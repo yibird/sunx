@@ -1,0 +1,367 @@
+---
+title: 架构与快速上手
+---
+
+import { CacheMultiTierFlow } from '../../../../components/flows/SunxFlows';
+
+# 架构与快速上手
+
+`@sunx/cache` 是基于 `@sunx/core` 构建的统一多级缓存基础设施，核心包**零第三方运行时依赖**。它用一套简洁的全异步 API，同时覆盖**进程内本地缓存（L1）**、**分布式远端缓存（L2）**以及 **L1 + L2 组合多级缓存**，开箱即带 O(1) LRU 容量淘汰、单调时钟 TTL、并发回源合并（`Singleflight`）、代际防脏写回填、免疫 ReDoS 的双指针 Glob 失效与跨实例失效广播协议。
+
+## 核心架构与部署形态
+
+在多级模式下，`@sunx/cache` 将 **L2 视为跨实例共享的权威副本**，将 **L1 视为可随时丢弃的高速内存副本**，默认提供集群级的**最终一致性**：
+
+| 部署模式 | 启用层级 | 适用场景 | 一致性与性能特点 |
+|---|---|---|---|
+| **单级本地（默认）** | 仅 L1（`MemoryStore`） | 单实例服务、进程内只读配置、短生命周期本地热缓存 | 零网络 RTT、亚微秒级读取；跨实例不共享 |
+| **单级远端** | 仅 L2（`local.enabled: false` + `remote.store`） | 多实例强共享状态、不希望占用业务进程堆内存 | 所有节点直连权威 L2，无需跨节点广播 |
+| **L1 + L2 多级（推荐）** | L1 `MemoryStore` + L2 远端 Store + `CacheNotifier` | 高并发读多写少业务（商品详情、用户资料、权限配置） | 热数据 L1 零 RTT 极速命中；写路径清除并广播失效，兼顾吞吐与一致性 |
+
+点击下方交互式流程图，切换 **L1 命中**、**L2 回填**、**Singleflight 防击穿** 与 **写删广播** 场景，直观查看完整读写流转：
+
+<CacheMultiTierFlow lang="zh" />
+
+## 安装
+
+```bash
+bun add @sunx/core @sunx/cache
+```
+
+:::tip 零第三方运行时依赖
+
+`@sunx/cache` 不绑定任何特定 Redis 客户端。本地开发与单机部署可直接使用内置 `MemoryStore`；接入 Redis 等远端 L2 时，可直接基于 Bun 原生 `Bun.RedisClient` 实现仅需少量代码的 `CacheStore` 与 `CacheNotifier`（详见 [自定义扩展与契约测试](./custom-extensions)）。
+
+:::
+
+## 接入方式
+
+`@sunx/cache` 同时支持 `@sunx/core` 依赖注入模块与无容器独立工厂两种入口，底层运行时完全一致。
+
+### 1. 静态配置接入（`CacheModule.forRoot`）
+
+应用内只需调用一次 `CacheModule.forRoot()`，再将**同一个返回的 `DynamicModule` 引用**导入根模块和需要注入 `Cache` 的业务模块：
+
+```ts
+import { createApp, defineModule } from "@sunx/core";
+import { CacheModule } from "@sunx/cache";
+
+export const cacheModule = CacheModule.forRoot({
+  namespace: "shop",
+  defaultTtl: 60_000, // 未显式指定 ttl 时默认 60 秒过期
+  local: {
+    maxEntries: 20_000,
+    sweepIntervalMs: 60_000,
+  },
+});
+
+const app = createApp(
+  defineModule({
+    name: "Root",
+    imports: [cacheModule],
+  }),
+);
+```
+
+### 2. 异步配置接入（`CacheModule.forRootAsync`）
+
+当配置需要来自强类型 `AppConfig`（或 `Config` / 其他异步 Provider）时，使用 `CacheModule.forRootAsync()`。外层结构（`useFactory`、`imports`、`inject`）会在调用期立即校验，工厂返回的配置在容器初始化阶段即刻完成 Fail-Closed 校验：
+
+```ts
+import { createApp, defineModule } from "@sunx/core";
+import { CacheModule } from "@sunx/cache";
+import { AppConfig } from "./config.ts";
+
+export const cacheModule = CacheModule.forRootAsync({
+  inject: [AppConfig],
+  useFactory: (config: AppConfig) => ({
+    namespace: config.values.cache.namespace,
+    defaultTtl: config.values.cache.defaultTtl,
+    local: {
+      maxEntries: config.values.cache.local.maxEntries,
+      defaultTtl: config.values.cache.local.defaultTtl,
+    },
+  }),
+});
+
+const app = createApp(
+  defineModule({
+    name: "Root",
+    imports: [cacheModule],
+  }),
+);
+```
+
+### 3. 无容器独立使用（`createCache` + `await using`）
+
+在 CLI 工具、一次性脚本或单元测试中，可直接调用 `createCache()`，并配合标准 TC39 `await using` 在离开作用域时自动清理定时器与订阅：
+
+```ts
+import { createCache } from "@sunx/cache";
+
+await using cache = await createCache({
+  namespace: "worker",
+  defaultTtl: 30_000,
+  local: { maxEntries: 5_000 },
+});
+
+await cache.set("config:tax-rate", 0.13);
+const rate = await cache.get<number>("config:tax-rate");
+console.log(rate); // 0.13
+```
+
+## 完整可运行示例：`ProductCacheService`
+
+下面的完整示例演示了真实业务服务中 `Cache` 的全部核心能力：读穿回源（`getOrSet`）、单键读写（`get` / `set`）、批量读写删（`mget` / `mset` / `mdel`）、TTL 与存在性检查（`getTtl` / `has`）、安全 Glob 批量失效（`delByPattern`）、以及 `namespace` 隔离：
+
+```ts
+import { createApp, createLogger, defineModule, Injectable } from "@sunx/core";
+import { Cache, CacheModule } from "@sunx/cache";
+
+interface Product {
+  readonly id: string;
+  readonly category: string;
+  readonly title: string;
+  readonly priceCents: number;
+}
+
+@Injectable()
+class ProductRepository {
+  readonly #records = new Map<string, Product>([
+    ["sku-1001", { id: "sku-1001", category: "audio", title: "Studio Headphones", priceCents: 29_900 }],
+    ["sku-1002", { id: "sku-1002", category: "audio", title: "USB Condenser Mic", priceCents: 18_900 }],
+    ["sku-2001", { id: "sku-2001", category: "keyboard", title: "Mechanical Keyboard", priceCents: 45_000 }],
+  ]);
+
+  async findById(id: string): Promise<Product | null> {
+    console.log(`[db] SELECT product ${id}`);
+    return this.#records.get(id) ?? null;
+  }
+
+  async findByIds(ids: readonly string[]): Promise<Product[]> {
+    console.log(`[db] SELECT products [${ids.join(", ")}]`);
+    return ids.flatMap((id) => {
+      const item = this.#records.get(id);
+      return item ? [item] : [];
+    });
+  }
+
+  async updatePrice(id: string, priceCents: number): Promise<Product | null> {
+    const existing = this.#records.get(id);
+    if (!existing) return null;
+    const updated: Product = { ...existing, priceCents };
+    this.#records.set(id, updated);
+    return updated;
+  }
+}
+
+@Injectable(Cache, ProductRepository)
+class ProductCacheService {
+  constructor(
+    private readonly cache: Cache,
+    private readonly repo: ProductRepository,
+  ) {}
+
+  /** 读穿缓存：命中直接返回，未命中合并并发请求查库；null 也会被缓存以防缓存穿透 */
+  async getProduct(id: string): Promise<Product | null> {
+    return this.cache.getOrSet(
+      `item:${id}`,
+      () => this.repo.findById(id),
+      { ttl: 120_000 },
+    );
+  }
+
+  /** 批量查询：先 mget 命中部分，未命中部分统一查库后再 mset 回填 */
+  async getProducts(ids: readonly string[]): Promise<Map<string, Product>> {
+    const keys = ids.map((id) => `item:${id}`);
+    const cached = await this.cache.mget<Product | null>(keys);
+
+    const result = new Map<string, Product>();
+    const missingIds: string[] = [];
+    for (const id of ids) {
+      const key = `item:${id}`;
+      if (cached.has(key)) {
+        const hit = cached.get(key);
+        if (hit !== null && hit !== undefined) result.set(id, hit);
+      } else {
+        missingIds.push(id);
+      }
+    }
+
+    if (missingIds.length > 0) {
+      const loaded = await this.repo.findByIds(missingIds);
+      const entries: [string, Product][] = [];
+      for (const product of loaded) {
+        result.set(product.id, product);
+        entries.push([`item:${product.id}`, product]);
+      }
+      if (entries.length > 0) {
+        await this.cache.mset(entries, { ttl: 120_000 });
+      }
+    }
+    return result;
+  }
+
+  /** 写入类目汇总快照（显式调用 set / get） */
+  async cacheCategoryBanner(category: string, text: string): Promise<void> {
+    await this.cache.set(`category:${category}:banner`, text, { ttl: 300_000 });
+  }
+
+  async getCategoryBanner(category: string): Promise<string | undefined> {
+    return this.cache.get<string>(`category:${category}:banner`);
+  }
+
+  /** 更新价格后精确删除单键 */
+  async updatePrice(id: string, priceCents: number): Promise<Product | null> {
+    const updated = await this.repo.updatePrice(id, priceCents);
+    if (updated) {
+      await this.cache.del(`item:${id}`);
+    }
+    return updated;
+  }
+
+  /** 批量下架多个商品 */
+  async evictProducts(ids: readonly string[]): Promise<number> {
+    return this.cache.mdel(ids.map((id) => `item:${id}`));
+  }
+
+  /** 按安全 Glob 批量清理某个类目下的全部缓存 */
+  async invalidateCategory(category: string): Promise<number> {
+    return this.cache.delByPattern(`category:${category}:*`);
+  }
+
+  /** 诊断辅助：检查单键是否存在及剩余 TTL（毫秒） */
+  async inspectKey(key: string): Promise<{ exists: boolean; ttlMs: number }> {
+    const [exists, ttlMs] = await Promise.all([
+      this.cache.has(key),
+      this.cache.getTtl(key),
+    ]);
+    return { exists, ttlMs };
+  }
+}
+
+// 装配应用：namespace 设为 "catalog"，物理 Key 自动带 "catalog:" 前缀
+const cacheModule = CacheModule.forRoot({
+  namespace: "catalog",
+  defaultTtl: 60_000,
+  local: { maxEntries: 10_000 },
+});
+
+const catalogModule = defineModule({
+  name: "Catalog",
+  imports: [cacheModule],
+  providers: [ProductRepository, ProductCacheService],
+  exports: [ProductCacheService],
+});
+
+const app = createApp(
+  defineModule({ name: "App", imports: [cacheModule, catalogModule] }),
+  { logger: createLogger({ level: "info" }) },
+);
+
+try {
+  await app.init();
+  await app.start();
+
+  const products = app.get(ProductCacheService);
+  const cache = app.get(Cache);
+
+  // 1. 首次读取走数据库，第二次直接命中缓存
+  console.log("first:", await products.getProduct("sku-1001"));
+  console.log("second (hit):", await products.getProduct("sku-1001"));
+
+  // 2. 检查存在性与剩余寿命
+  console.log("inspect:", await products.inspectKey("item:sku-1001"));
+
+  // 3. 批量 mget / mset（仅对未命中的 sku-1002 与 sku-2001 查库）
+  const batch = await products.getProducts(["sku-1001", "sku-1002", "sku-2001"]);
+  console.log("batch size:", batch.size);
+
+  // 4. 更新价格并单键失效
+  await products.updatePrice("sku-1001", 27_900);
+  console.log("after update:", await products.getProduct("sku-1001"));
+
+  // 5. 按 Glob 清理类目缓存，且仅作用于 "catalog" 命名空间
+  await products.cacheCategoryBanner("audio", "Summer Sale -20%");
+  console.log("banner:", await products.getCategoryBanner("audio"));
+  console.log("removed category keys:", await products.invalidateCategory("audio"));
+
+  // 6. 批量删除指定商品并查看当前 namespace 下剩余逻辑 Key
+  console.log("mdel count:", await products.evictProducts(["sku-1002", "sku-2001"]));
+  console.log("remaining keys:", await cache.getKeys());
+} finally {
+  await app.close();
+}
+```
+
+## 核心 API 速查表
+
+| 方法 | 返回值 | 说明 |
+|---|---|---|
+| `get<T>(key)` | `Promise<T \| undefined>` | 读取单个逻辑 Key；未命中返回 `undefined`，`null`、`false`、`0`、`""` 均原样返回 |
+| `set<T>(key, value, options?)` | `Promise<void>` | 写入单个逻辑 Key；拒绝顶层 `undefined`，`{ ttl }`（毫秒，`0` 永不过期）覆盖 `defaultTtl` |
+| `del(key)` | `Promise<boolean>` | 删除单个逻辑 Key，返回权威层删除前是否存在该 Key |
+| `mget<T>(keys)` | `Promise<Map<string, T>>` | 批量读取（自动去重、按输入顺序返回命中项）；多级模式下 L1 未命中项自动回源 L2 并回填 |
+| `mset<T>(entries, options?)` | `Promise<void>` | 批量写入（接受 `[key, value][]` 或 `ReadonlyMap<string, T>`）；先全量校验与序列化再写入，避免部分写入 |
+| `mdel(keys)` | `Promise<number>` | 批量删除（自动去重），返回权威层实际删除的存活条目数 |
+| `getOrSet<T>(key, factory, options?)` | `Promise<T>` | 读穿回源：L1 快路径 + `Singleflight` 防击穿 + 代际防脏写 + 重入死锁检测；`factory` 返回 `undefined` 时跳过写入 |
+| `has(key)` | `Promise<boolean>` | 优先查 L1，未命中再查 L2 |
+| `getTtl(key)` | `Promise<number>` | 剩余 TTL（毫秒）：`> 0` 剩余时间、`0` 不存在或已过期、`-1` 永不过期；多级模式以 L2 为权威 |
+| `getKeys()` / `getKeysByPattern(pattern)` | `Promise<string[]>` | 列出当前 `namespace` 下的逻辑 Key（依赖权威 Store 实现可选 `keys()` 方法） |
+| `delByPattern(pattern)` | `Promise<number>` | 按无正则双指针 Glob 删除当前 `namespace` 下匹配的 Key，并返回权威层删除数量 |
+| `clear()` | `Promise<void>` | 无 `namespace` 时调用底层 `store.clear()`；有 `namespace` 时安全转换为 `${namespace}:*` 模式删除 |
+| `close()` / `[Symbol.asyncDispose]()` | `Promise<void>` | 幂等取消 Notifier 订阅、排空 L1 写队列，并仅关闭由当前实例拥有的 Store / Notifier |
+
+## `MemoryStore` 与 O(1) LRU 配置
+
+未提供自定义 `local.store` 时，`Cache` 会自动创建并托管一个内置 `MemoryStore` 作为 L1；你也可以直接实例化它用于测试或自定义组合：
+
+```ts
+import { MemoryStore } from "@sunx/cache";
+
+const localStore = new MemoryStore({
+  maxEntries: 10_000, // 最大缓存条目数，默认 10,000
+  sweepIntervalMs: 0, // 后台定期清理间隔（毫秒）；默认 0（仅惰性清理），最大 2,147,483,647ms
+  clock: () => performance.now(), // 可选：单调时钟，默认 performance.now（单元测试可注入虚拟时钟）
+});
+```
+
+通过 `CacheOptions.local` 配置托管 `MemoryStore` 时，直接使用 `local.maxEntries` 与 `local.sweepIntervalMs` 即可：
+
+```ts
+const cacheModule = CacheModule.forRoot({
+  namespace: "catalog",
+  local: {
+    maxEntries: 50_000,
+    sweepIntervalMs: 60_000, // 每 60 秒后台清理已过期条目（定时器自动 .unref()，不阻塞退出）
+  },
+});
+```
+
+:::info `local.maxEntries` 与 `local.sweepIntervalMs` 的生效范围
+
+这两个配置项仅用于由 `Cache` 自动创建的默认 `MemoryStore`。如果你传入了自定义 `local.store`（哪怕也是自己 `new MemoryStore(...)`），请直接在该 Store 构造时配置容量与清理间隔，不要重复传递 `local.maxEntries` 或 `local.sweepIntervalMs`（否则初始化会抛出 `CacheConfigurationError` `SXC3001`）。
+
+:::
+
+### `MemoryStore` 的 O(1) 内部设计
+
+- **基于 `Map` 插入顺序的 O(1) LRU**：`get()`、`getWithTtl()`、`mget()` 命中时通过删再插将条目移至 `Map` 尾部以刷新最近使用顺序；无 TTL 条目读取**零时钟调用**。
+- **`#expirableCount` 驱动的 O(1) 有界淘汰**：内部追踪当前带有 TTL 的条目数量。写入达到 `maxEntries` 上限时：
+  - 若 `#expirableCount === 0`（表内无过期项），完全跳过过期扫描，直接 O(1) 淘汰队首最久未使用的条目；
+  - 若 `#expirableCount > 0`，最多扫描队首最老的 `64` 条记录优先回收已过期条目，若仍满则立即淘汰队首存活条目，确保稳态写入严格 O(1) 耗时。
+- **单调时钟 TTL 与内置统计**：默认基于 `performance.now()` 计算过期时间，彻底免疫 NTP 校时或系统时间回拨；同时暴露只读指标 `size`、`evictions`、`expirations` 与 `closed`。
+
+## 命名空间隔离与安全 Glob 失效
+
+- **严格命名空间边界**：非空 `namespace` 会作为 `${namespace}:` 前缀拼接到物理 Key 上，且在创建期强制禁止包含 `:`、空白字符、`*` 或 `?`。因此 `delByPattern()` 和 `clear()` 绝不会逃逸到共享后端的其他业务命名空间。
+- **迭代式双指针 Glob 匹配**：内置 `delByPattern(pattern)` 与 `getKeysByPattern(pattern)` 不依赖正则表达式引擎：
+  - `*` 匹配任意长度字符序列（包括换行符与 Unicode 辅助平面字符）；
+  - `?` 匹配任意单个 Unicode 码点（例如代理对 Emoji 计为 1 个字符）；
+  - 最坏时间复杂度 O(P × S)，彻底免疫 ReDoS，也无 `RegExp` 构造与 GC 开销。
+
+## 下一步
+
+- [多级一致性与生产配置](./multi-tier) — 深入 L1 + L2 写删广播模型、代际令牌（`KeyToken`）、`Singleflight` 死锁保护、故障降级策略与优雅停机。
+- [自定义缓存实战](./custom-cache) — 学习如何在同应用中注册多套独立 Token 缓存、用 `bun:sqlite` 构建本地持久化缓存、封装强类型防穿透缓存与 O(1) 标签失效缓存。
+- [自定义驱动与契约测试](./custom-extensions) — 掌握 `CacheStore`、`CacheNotifier`、`CacheSerializer`、`CacheObserver` 四大可插拔契约、原生 `Bun.RedisClient` 完整生产实现以及 `@sunx/cache/testing` 契约验证套件。

@@ -1,0 +1,8 @@
+[
+  { "type": "file", "name": "overview", "label": "HTTP 架构总览" },
+  { "type": "file", "name": "controllers-and-routing", "label": "控制器、路由与响应" },
+  { "type": "file", "name": "validation", "label": "类型安全输入校验" },
+  { "type": "file", "name": "cookies", "label": "Cookie 管理与签名" },
+  { "type": "file", "name": "middleware-and-errors", "label": "中间件、状态与错误处理" },
+  { "type": "file", "name": "realtime", "label": "SSE 与 WebSocket" }
+]

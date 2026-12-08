@@ -1,0 +1,5 @@
+# Bun test runner configuration (formatting & linting are managed by Vite+ in vite.config.ts).
+# Docs: https://bun.com/docs/runtime/bunfig
+
+[test]
+timeout = 10000

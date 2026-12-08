@@ -1,0 +1,99 @@
+# @sunx/http 兼容性说明
+
+**状态：pre-1.0。当前不承诺 semver。** 本文定义 HTTP 集成包的公共契约、运行语义与明确不包含的能力。
+
+## 公共入口
+
+只有包根入口 `packages/http/index.ts` 是公共 API。`src/` 下的 `RequestContext`、`RequestTracker`、`discoverController`、`discoverGateway`、`composeMiddleware`、`normalizeResult` 等均属于内部实现，深路径导入不受兼容性保护。
+
+当前公共运行时导出由 `test/public-api.test.ts` 固定；新增、删除或重命名导出必须同步更新该测试和本文档。公共类型（`HttpApp`、`ListeningHttpServer`、`HttpFactory`、`HttpFactoryOptions`、`ShutdownHooksOptions`、`ErrorFilter`、`ErrorFilterClass`、`ErrorFilterOptions`、`Input`、`HttpHandler`、`HttpContext`、`HttpMiddleware`、`HttpMiddlewareFn`、`StateKey`、`InjectRequestOptions`、`MultipartLimits`、`TrustedProxiesOption`、`CookieOptions`、`CookieSecret`、`CorsOptions`、`CorsOriginOption`、`CsrfOptions`、`CsrfDoubleSubmitOptions`、`SecurityHeadersOptions`、`RateLimitOptions`、`RateLimitStore`、`BodyLimitOptions`、`EtagOptions`、`HealthCheckOptions`、`RouteSchemas`、`RouteParams`、`RouteInfo`、`HttpModuleOptions`、`HttpModuleAsyncOptions`、`ControllerInput`、`GatewayInput`、`MiddlewareInput`、`HttpServerState`、`HttpStatus`、`HttpValidationError`、`HttpSchema`、`SchemaAdapter`、`SseEvent`、`SocketContext`、`UpgradeDecision` 等）适用同一套人工兼容性策略。
+
+## 启动应用
+
+- 主入口：`await HttpFactory.create(root, options)` 完成 Core `init()` 但不监听，返回 `HttpApp`。
+- `HttpApp.listen(port?)` 启动并返回 `ListeningHttpServer`（`HttpServer` + `app` + 幂等 `close()`）；重复调用返回同一实例。端口优先级：`listen(port)` > `HttpFactory` 的 `port` > `HttpModule` 的 `server.port`。
+- `HttpApp` 本身是 Core `Application`，额外提供 `server`、`use(...)`、`inject(...)`、`publish(...)`、`enableShutdownHooks()`、`drain()`、`[Symbol.asyncDispose]()` 与幂等的 `close()`（先 stop 再 close）。
+- `shutdownHooks: true` 在 create 时立即安装 SIGINT/SIGTERM；`enableShutdownHooks({ signals, onAfterClose })` 或直接传入 `signals` 数组可自定义信号与关闭后收尾钩子。`close()` 会移除监听器并执行一次 `onAfterClose`。
+- `app.inject(input)` / `server.fetch(input)` 支持零端口内存请求分发，未监听时懒编译路由并复用完整路由匹配、中间件、校验与 `ErrorFilter` 管线。
+- Root 必须导入 `HttpModule.forRoot()` / `forRootAsync()`；create/listen 失败时会关闭应用再抛出原始错误。
+- `serve(root, { application?, signals?, port? })` 是单次调用便捷入口，内部等价于 `HttpFactory.create()` + `listen()`，返回同一个 `ListeningHttpServer`。
+- 仍支持手动 `createApp` + `init/start/close`，用于需要完全自定义生命周期控制的场景。
+
+## 模块接入
+
+- HTTP 以普通 Core Module 接入：`HttpModule.forRoot()` / `forRootAsync()` 返回 `DynamicModule`，Provider 是 `HttpServer`，在 `onApplicationReady` 开始监听、`onApplicationShutdown` 停止。`forRootAsync()` 在调用期即校验 `options`、`useFactory`、`imports` 与 `inject`。
+- **默认自动发现**：未声明 `controllers`、`gateways` 或 `modules` 时，扫描应用图中所有带 `@Controller` / `@Gateway` 的 class Provider 并自动注册。
+- `prefix` 为所有已发现的 HTTP 路由自动拼接归一化全局前缀（如 `"/api/v1"`）。
+- `modules: [module]` 把扫描范围限制在列出的模块；声明 `controllers` 或 `gateways` 后进入精确模式，不再自动扫描。
+- `controllers`、`gateways` 可以直接传 token 或完整条目；`middleware` 支持 DI token、完整条目、直接的 `HttpMiddleware` 实例对象及纯函数 `(ctx, next) => Response`；条目 `module` 可省略，由唯一 class Provider 声明推断。工厂/`useValue`/alias 或多模块 class 声明冲突时必须显式提供 `module`。
+- `@UseMiddleware(...)` 可同时装饰 `@Controller` 类与路由方法，不关闭自动发现，按「全局 → Controller → 方法」顺序执行；`app.use(...)` / `server.use(...)` 在路由编译前追加全局中间件。
+- 目标模块必须出现在应用依赖图中（根模块直接/间接导入，或写进 `HttpModuleOptions.imports`）。
+- Controller/Gateway 实例通过 `MODULES.module(definition).resolve(...)` 解析，因此必须由该模块提供，**不要求**导出给其他模块；业务代码不应把 `MODULES` 当 Service Locator 使用。
+- Controller 必须使用 `@Controller` 或 `defineController` 并至少声明一条路由；Gateway 必须使用 `@Gateway` 并至少声明一个事件处理器。缺失、重复或路径冲突属于启动期 `HttpDefinitionError`。
+
+## 路由与请求
+
+- `@Controller(prefix)` 会补前导 `/`、去掉尾部 `/`；方法路径与前缀合并后折叠重复 `/`、去掉尾部 `/`（根路径保持 `/`）。路由按 `METHOD + path` 精确匹配。
+- 路由元数据由 `createMetadataKey` / `SetMetadata` 写入；方法级键覆盖类级键，可通过 `ctx.route.metadata` 读取。`ctx.route` 在启动期冻结。
+- 默认成功状态：POST 201，其它 200；`RouteSchemas.status` 可覆盖。`null`/`undefined` 为 204（显式 `status` 时使用该值）。`responseHeaders` 只作用于非 `Response` 结果。
+- 返回值：`Response` 原样；`SseStream` 转为 SSE 响应；字符串为 `text/plain`；对象为 JSON。
+- `defineController({ path, routes })` 与装饰器写入完全相同的元数据；`handler` 必须是原型上的方法。
+
+## 输入校验
+
+- 路由声明直接作为 `@Get`/`@Post`/... 的第二个参数：`{ params?, query?, headers?, body?, status?, responseHeaders?, timeoutMs?, preserveRawBody?, limits? }`。输入源可以是 Standard Schema v1 兼容 schema，或 `createSchemaAdapter` 创建的 Adapter；装饰器执行时拒绝其他对象，并给出迁移错误提示。
+- 框架不包含验证器，也不依赖任何验证器包。Zod、Valibot、ArkType 等通过 Standard Schema 自动接入；用户自行安装。
+- 校验结果是处理器参数的顶层字段：`Input<S, Path>` 的条件字段 `params` / `query` / `headers` / `body`。未声明的源保持原始形式（`params` 来自路径模板、`query` 是 `URLSearchParams`、`headers` 是 `Headers`、没有 `body`）；原始请求通过 `Input.req` 读取。默认直接消费请求体，需保留原始体时启用 `preserveRawBody: true`；multipart 上传可通过 `limits` 约束 `maxFileSize` / `maxFiles` / `allowedMimeTypes`（超限返回 413/415）。中间件接收 `HttpContext`，始终看到校验前的原始值。
+- query 转普通对象：单值字符串、重复键数组；headers 键小写。未声明的输入源不读取、不解析。
+- 校验发生在中间件之后、处理器之前。失败返回 `400 HttpValidationError`，默认响应 `details.issues` 包含 `{ source, path?, message }`。Adapter 的业务校验失败必须返回 issues，不应抛错。
+- JSON Schema 是可选元数据：Adapter 的 `jsonSchema` 或 Standard Schema `~standard.jsonSchema` 会进入 `RouteInfo.jsonSchema`；转换失败只省略元数据。纯 JSON Schema 对象不会被自动执行。
+- TypeBox 通过 `@sunx/http/typebox` 子路径提供适配器；`@sinclair/typebox` 是可选 peer dependency，只有使用该子路径时才需要安装。
+
+## 请求超时
+
+- `HttpModuleOptions.timeout`：全局接口超时，**单位毫秒**，默认 `30000`；`0` 关闭。
+- `RouteSchemas.timeoutMs`：按路由覆盖全局值；`0` 表示该路由不超时。
+- 超时返回 `504 { statusCode: 504, message: "Request timed out" }`，同时中止 `input.signal` / `ctx.signal`。SSE 路由与 WebSocket 连接不受请求超时影响。
+- 负数或非有限值在装饰器执行时抛 `HttpDefinitionError`。超时后处理器可能继续运行，但其响应会被丢弃；需要协作取消的处理器应监听 `input.signal`。
+
+## 优雅关闭
+
+- `app.stop()` 触发 HTTP drain：状态进入 `draining`，新请求默认收到 `503`（`connection: close`、`retry-after: 1`），满足 `shutdown.allowDuringDrain(request) === true` 或内置 `healthCheck()` liveness 路径的请求仍放行；在途请求继续完成，随后关闭 Bun 服务器、SSE 流和 WebSocket。
+- `shutdown.drainDelay`（毫秒）默认 `0`，用于 readiness/LB 把实例摘流后再停止监听；`shutdown.timeout`（毫秒）默认 `10000`，是本层等待在途请求/连接的上限。
+- 超时以 `HttpShutdownTimeoutError` 报告，强制关闭剩余连接并中止 `ctx.signal`；`app.stop()` 汇总为 `AggregateError`。Core `ApplicationOptions.closeTimeout` 是外层总时限，两者关系为：HTTP 内层先尽力收敛，Core 外层兜底。
+- 服务器 `state` 依次为 `idle → starting → listening → draining → stopped`；`url` / `port` 在停止后清空。`HttpServer` 与 `HttpApp` 均实现 `[Symbol.asyncDispose]()`。
+
+## 错误处理
+
+- `HttpStatus` 导出 IANA HTTP 状态码注册表中的标准代码（名称大写，如 `HttpStatus.NOT_FOUND`），类型为只读对象；413/422 保留 `PAYLOAD_TOO_LARGE` / `UNPROCESSABLE_ENTITY` 别名。`HttpStatusText` 提供标准 reason phrase；`HttpError` 省略 message 时使用该表，未注册状态仍回退到通用文本。
+- `HttpError(status, message?, options?)` 只接受 400–599 的整数状态；`details` 合并进响应，`headers` 合并进响应头，`expose: false` 时响应只返回标准状态文本。另提供 `BadRequestError`、`UnauthorizedError`、`ForbiddenError`、`NotFoundError`、`ConflictError`、`UnprocessableEntityError`、`TooManyRequestsError`、`InternalServerError`（默认 `expose: false`）、`ServiceUnavailableError` 快捷子类。
+- `ErrorFilter` 是唯一的错误扩展点：继承它并重写 `handleError(error, ctx)`；默认实现输出 `{ statusCode, message, details? }`（传 `{ includeCode: true }` 时附加 `code`），抛出 `Response` 直接透传，未知错误记录日志后返回通用 500，可通过 `super.handleError(error, ctx)` 复用。
+- `ErrorFilter` 在中间件链最内层终端内执行，保证错误日志携带外层追踪上下文且错误响应保留外层中间件响应头；外层仍保留安全兜底捕获中间件自身抛错。未匹配请求（404 / `OPTIONS` 预检）在存在全局中间件或自定义 `onError` 时走同一全局中间件与 `ErrorFilter` 管线。
+- `HttpModuleOptions.onError` 只接受继承 `ErrorFilter` 的类，不提供对象 mapper。类必须注册为唯一 class Provider，HttpServer 在启动期从容器解析，因此支持注入 Logger/Config 等依赖；未注册或多模块声明会导致启动失败。
+- 过滤器自身抛错时回退到通用 500，不会影响连接。
+- 中间件与处理器抛出的错误走同一映射；已写入的 Cookie 会合并进成功、错误与 504 响应。
+
+## Cookie
+
+- `ctx.cookies` 懒解析请求 `Cookie`（提供 `get`、`getAll`、`has`、`entries`），`set`/`setSigned`/`delete` 延迟到最终响应合并为多条 `Set-Cookie`（优先原地写入，不可变头自动回退克隆）。
+- `setSigned(name, value, secret, options?)` / `getSigned(name, secret)` 使用 HMAC-SHA256 对 `${name}=${value}` 签名并用 `timingSafeEqual` 恒定时间验签；`secret` 支持密钥数组（第 1 个签名、全部参与验签）以支持零停机密钥轮换。
+- 会拒绝浏览器必然丢弃或危险的属性组合：`__Secure-` 必须 `secure`；`__Host-` 必须 `secure`、`path: "/"` 且无 `domain`；`sameSite: "none"` 必须 `secure`。违规写入抛 `HttpDefinitionError`。
+
+## SSE
+
+- `SseStream` 使用标准 `text/event-stream` 帧；`id` / `event` / `retry` / 多行 `data` 均有固定格式；构造时发送一条初始注释，空心跳帧复用常量 `Uint8Array`。
+- `heartbeatMs` 默认 `15000`，`0` 关闭；`close()` 幂等并中止 `signal`；`onClose` 在关闭时同步回调，已关闭时通过微任务回调。
+- `SseStream.from(iterable)` 使用单槽位取消机制避免长连接 `Promise.race` 泄漏，在迭代结束、关闭或抛错时可靠清理；`@Sse` 处理器可返回 `SseStream`、`AsyncIterable` 或 `Response`。SSE 请求作用域延迟到流关闭时释放。
+
+## WebSocket Gateway
+
+- `@Gateway(path)` + `@OnUpgrade` / `@OnOpen` / `@OnMessage` / `@OnClose` / `@OnPing` / `@OnPong`；同一种事件只能声明一次。
+- `OnUpgrade` 返回 `true`/`undefined` 继续升级，返回 `{ allow: true, data }` 将只读数据透传至 `SocketContext.data`，返回 `Response` 直接响应，返回 `false`/`{ allow: false }` 得到 403；抛错得到 500。
+- `HttpServer.publish()` / `HttpApp.publish()` 透传底层 Bun topic 广播。
+- 每个连接拥有独立的 `data`、`state`、`signal` 与模块可见的 `scope`；连接关闭时作用域释放。Gateway 路径不得与已有 HTTP 路由冲突。
+- 文本消息为 `string`，二进制为 `Uint8Array`。
+
+## 内置中间件与扩展边界
+
+- 内置零依赖生产中间件：`cors()`（支持混合 `string | RegExp` 白名单、`credentials`、`allowPrivateNetwork` 与预检缓存头）、`csrf()`（Fetch Metadata `Sec-Fetch-Site` + `Origin`/`Referer` 校验与可选无状态双提交 Cookie）、`securityHeaders()`、`rateLimit()`（含可插拔 `RateLimitStore` 与有界内存默认实现）、`bodyLimit()`（`Content-Length` 快速拦截 + 分块流克隆有界计数 413）、`etag()`（RFC 9110 SHA-256 弱/强 ETag 与 `If-None-Match` 304 协商）、`healthCheck()`（liveness/readiness 探针，liveness 路径自动在排空期豁免）。
+- 压缩、幂等（见独立包 `@sunx/idempotency`）、OpenAPI（`@sunx/openapi`）、OpenTelemetry（`@sunx/observability`）、结构化日志（`@sunx/logger`）、静态文件、HTTP 客户端和跨服务 relay 仍**不属于**本包，应作为独立包通过中间件、路由元数据（`createMetadataKey` / `SetMetadata`）、类型化状态键（`createStateKey`）、`ctx.onAbort` 或 Core 生命周期接入。

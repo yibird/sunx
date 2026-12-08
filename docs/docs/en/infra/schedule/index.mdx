@@ -1,0 +1,357 @@
+---
+title: Architecture & Quick Start
+---
+
+import { ScheduleOverlapFlow } from '../../../../components/flows/SunxFlows';
+
+# Architecture & Quick Start
+
+`@sunx/schedule` is a **zero-dependency** in-process task scheduler built on `@sunx/core` and Bun 1.4.4+ native `Bun.cron`. It provides declarative `@Cron`, `@Interval`, and `@Once` method decorators with app-wide auto-discovery, dynamic runtime registration, IANA timezone resolution, bounded overlap/concurrency controls, cooperative `AbortSignal` timeouts, an execution wrapper hook (`wrapExecution`), and graceful shutdown draining.
+
+## Responsibility Boundary: Triggering vs. Durable Execution
+
+Before wiring it into your application, keep one crisp architectural boundary in mind: **`@sunx/schedule` owns *when to trigger inside a process*, not *how to reliably execute work across a cluster*.**
+
+| Dimension | `@sunx/schedule` (In-Process Triggering) | Paired with [`@sunx/queue`](/en/infra/queue) (Durable Execution) |
+|---|---|---|
+| Ideal Use Cases | Hot-cache warmups, local metric rollups, process heartbeats, triggering downstream jobs | Financial settlements, invoicing, bulk notifications, durable business workflows |
+| Persistence & Backfill | Does not persist schedules or backfill missed ticks across restarts | Persists jobs to Redis / BullMQ / RabbitMQ; surviving workers take over on crash |
+| Retries & Dead Letters | No built-in retries or backoff (records failure and notifies `onError`) | Exponential backoff, jitter, `maxAttempts`, and dead-letter queues (DLQ) |
+| Multi-Replica Execution | Every pod fires independently on its own schedule | Deterministic time-bucket `jobId` deduplication ensures once-per-window execution cluster-wide |
+
+<ScheduleOverlapFlow lang="en" />
+
+:::warning Clear Reliability Boundary
+
+`@sunx/schedule` **intentionally omits** schedule persistence, missed-tick backfilling, automatic retries, and distributed leader election. For any production job involving **money, billing, cluster-wide single execution, or automatic retries**, adopt the standard **Schedule trigger → deduplicated `@sunx/queue` job** architecture (see [Extensions & Distributed Patterns](./extensions-and-patterns)).
+
+:::
+
+## Installation
+
+```bash
+bun add @sunx/core @sunx/schedule
+```
+
+:::info Runtime Version Requirement
+
+Using non-`"UTC"` IANA timezones (such as `"Asia/Shanghai"` or `"America/New_York"`) requires **Bun >= 1.4.4**, where native `Bun.cron` and `Bun.cron.parse` honor the `tz` option. `@sunx/schedule` probes the runtime during config validation and fails fast with `ScheduleConfigurationError` / `ScheduleDefinitionError` if an older Bun version ignores `tz`, rather than silently falling back to UTC.
+
+:::
+
+## Three Declarative Decorators
+
+`@sunx/schedule` exports three standard TC39 method decorators plus the `CronExpression` constant map. **No class-level decorator is required** — any container-managed **Singleton** class provider with decorated public instance methods is discovered automatically by default.
+
+| Decorator | Underlying Engine | Parameter Constraints & Semantics | Typical Uses |
+|---|---|---|---|
+| `@Cron(expression, options?)` | Native `Bun.cron` | 5-field Cron expression (minute, hour, day-of-month, month, day-of-week) or `CronExpression` constant; optional IANA `timezone` | Nightly reconciliation, hourly rollups, weekday digests |
+| `@Interval(milliseconds, options?)` | Fixed-cadence timer | Safe integer `1` to `2_147_483_647` ms (~24.8 days); ticks at a fixed cadence from arming time without backfilling missed ticks | Sub-minute cache refreshes, health probes, local sampling |
+| `@Once(delay, options?)` | One-shot delayed timer | Safe integer `0` to `2_147_483_647` ms; runs at most once, `maxConcurrent` fixed at `1`; supports `autoRemove` | Post-boot warmups, one-time startup verification |
+
+### Built-in `CronExpression` Presets & Timezone Rules
+
+`CronExpression` freezes and exports all 7 named expressions natively supported by `Bun.cron`, usable in both `@Cron(...)` and dynamic `expression` definitions:
+
+| Constant | Expression Value | Cadence |
+|---|---|---|
+| `CronExpression.YEARLY` | `"@yearly"` | Jan 1st at 00:00 |
+| `CronExpression.ANNUALLY` | `"@annually"` | Alias for `@yearly` |
+| `CronExpression.MONTHLY` | `"@monthly"` | 1st of every month at 00:00 |
+| `CronExpression.WEEKLY` | `"@weekly"` | Every Sunday at 00:00 |
+| `CronExpression.DAILY` | `"@daily"` | Every day at 00:00 |
+| `CronExpression.MIDNIGHT` | `"@midnight"` | Alias for `@daily` |
+| `CronExpression.HOURLY` | `"@hourly"` | Top of every hour |
+
+- **Use `@Interval` for sub-minute cadences**: `Bun.cron` uses standard 5-field minute-resolution Cron expressions (no seconds field).
+- **Strict IANA timezone validation**: Defaults to `"UTC"`; set a module-wide default via `ScheduleModule.forRoot({ timezone })` and override per task with valid IANA names (e.g., `"Asia/Shanghai"`, `"America/New_York"`). Fixed numeric offsets like `"+08:00"` are rejected so DST and historical rules stay accurate. Invalid expressions or timezones throw `ScheduleDefinitionError` (`SXS4002`) immediately at registration/bootstrap.
+- **`@Once(0)` never runs synchronously**: Even with `delay: 0`, execution is deferred until the scheduler starts and always fires asynchronously via a timer.
+
+### Common Decorator Options (`CommonScheduleOptions`) & Discovery Rules
+
+| Option | Type | Default | Description |
+|---|---|---|---|
+| `id` | `string` | `${ProviderName}.${methodName}` | Stable unique identifier (non-empty, non-whitespace, `<= 256` chars, no control chars); **always set explicitly if code may be minified** |
+| `enabled` | `boolean` | `true` | Whether to arm automatically on start; `false` starts in `paused` state (still manually triggerable via `trigger()`) |
+| `overlap` | `"skip" \| "allow"` | Inherits module default (`"skip"`) | Policy when a new tick arrives while a previous run is still active |
+| `maxConcurrent` | `number` | Inherits module default (`1`) | Allowed to exceed `1` only when `overlap: "allow"`; passing `> 1` with `"skip"` or `"once"` throws `ScheduleDefinitionError` |
+| `timeout` | `number` | Inherits module default (unlimited) | Per-run timeout in milliseconds (`1` to `2_147_483_647`); aborts `context.signal` on deadline |
+| `description` | `string` | `undefined` | Human-readable description for diagnostics and admin UIs (excluded from uniqueness checks) |
+| `timezone` (`@Cron` only) | `string` | Inherits module default (`"UTC"`) | IANA timezone for this Cron schedule |
+| `autoRemove` (`@Once` only) | `boolean` | `false` on decorators | Remove from the registry immediately once terminal and idle |
+
+**Discovery & validation rules**:
+
+- **Public instance methods only**: Static methods, private (`#private`) methods, and `Symbol`-keyed methods are rejected; attaching more than one schedule decorator to the same method throws `ScheduleDefinitionError`.
+- **Singleton providers only**: Decorated providers must be container-managed Singletons (`scoped` and `transient` providers fail fast at bootstrap with `ScheduleDefinitionError`).
+- **Prototype inheritance**: Subclasses inherit un-overridden decorated methods from parent classes; overriding a method without re-applying a schedule decorator shadows and disables the parent schedule.
+- **Private module providers supported**: Discovered class providers do not need to be listed in `exports`.
+
+## Module Wiring & Standalone Factory
+
+### 1. `ScheduleModule.forRoot()` & Four Discovery Modes
+
+Call `ScheduleModule.forRoot()` (or `forRootAsync()`) once per application and import that **same returned `DynamicModule` reference** into both the root module and any feature module that injects `Scheduler` (see [Modules & Dependency Injection](/en/guide/core/modules-and-di)).
+
+```ts
+import { ScheduleModule } from "@sunx/schedule";
+
+// Mode 1: Default app-wide auto-discovery (neither modules nor schedules passed, autoDiscover !== false)
+// Scans every Singleton class provider in the application graph for @Cron / @Interval / @Once methods
+const autoMode = ScheduleModule.forRoot({
+  timezone: "Asia/Shanghai",
+  overlap: "skip",
+  timeout: 60_000,
+  autoStart: true,        // Default true: automatically arms schedules in onApplicationReady
+  keepAlive: true,        // Default true; set false to .unref() underlying handles for short-lived CLIs
+  maxSchedules: 10_000,   // Default 10_000: maximum entries allowed in the registry
+});
+
+// Mode 2: Module-scoped precision mode (scans only specified modules in the app graph)
+const moduleScopedMode = ScheduleModule.forRoot({
+  modules: [billingModule, reportModule],
+});
+
+// Mode 3: Explicit provider precision mode (disables app-wide scanning)
+// Explicit module is required for useFactory/useValue/alias providers or tokens declared in multiple modules
+const providerScopedMode = ScheduleModule.forRoot({
+  schedules: [
+    BillingTasks,
+    { provider: CUSTOM_REPORT_TASK, module: reportModule },
+  ],
+});
+
+// Mode 4: Dynamic-only mode (disables implicit scanning; register solely via scheduler.add())
+const dynamicOnlyMode = ScheduleModule.forRoot({
+  autoDiscover: false,
+  autoRemoveCompletedOnce: true,
+});
+```
+
+:::tip Lifecycle Ordering & Module Import Position
+
+- **Prepare (`onApplicationBootstrap`)**: Discovers providers, resolves Singletons, and validates all Cron expressions and IANA timezones — misconfigurations fail boot immediately.
+- **Arm (`onApplicationReady`)**: Starts timers only after every business module's bootstrap hook succeeds (when `autoStart: true`).
+- Import `scheduleModule` **after** your business modules in the root module's `imports` array so startup and shutdown hook ordering stays intuitive.
+
+:::
+
+### 2. `ScheduleModule.forRootAsync()`
+
+Use `ScheduleModule.forRootAsync()` when schedule settings depend on typed `AppConfig` (or base `Config` / other container providers):
+
+```ts
+import { ScheduleModule } from "@sunx/schedule";
+import { AppConfig } from "./config.ts";
+
+export const scheduleModule = ScheduleModule.forRootAsync({
+  imports: [alertModule], // Available to factory injection and added to the app module graph
+  inject: [AppConfig, AlertService],
+  useFactory: (config: AppConfig, alerts: AlertService) => ({
+    timezone: config.values.schedule.timezone,
+    autoStart: config.values.schedule.autoStart,
+    timeout: config.values.schedule.defaultTimeoutMs,
+    keepAlive: true,
+    maxSchedules: 10_000,
+    shutdown: { timeout: 10_000, abortRunning: true },
+    onError: (failure) => alerts.notifyScheduleFailure(failure),
+  }),
+});
+```
+
+### 3. `ScheduleModuleOptions` Reference
+
+| Option | Type | Default | Description |
+|---|---|---|---|
+| `autoStart` | `boolean` | `true` | Automatically call `scheduler.start()` during `onApplicationReady` |
+| `autoDiscover` | `boolean` | `true` | Scan all class providers app-wide when `modules` and `schedules` are omitted |
+| `modules` | `readonly ModuleInput[]` | `[]` | Specific modules to scan (activates precision mode, disabling full-graph scan) |
+| `schedules` | `readonly ScheduledProviderInput[]` | `[]` | Explicit provider tokens or `{ provider, module }` entries (takes precedence over `modules`) |
+| `imports` | `readonly ModuleInput[]` | `[]` | Additional modules to include in the app graph (top-level option on `forRootAsync`) |
+| `timezone` | `string` | `"UTC"` | Default IANA timezone for Cron schedules |
+| `overlap` | `"skip" \| "allow"` | `"skip"` | Default overlap policy |
+| `maxConcurrent` | `number` | `1` | Default concurrency cap when `overlap: "allow"` |
+| `timeout` | `number` | `undefined` | Default per-run timeout in milliseconds |
+| `keepAlive` | `boolean` | `true` | When `false`, calls `.unref()` on underlying `Bun.cron` and timer handles |
+| `maxSchedules` | `number` | `10_000` | Maximum number of registered schedule entries |
+| `autoRemoveCompletedOnce` | `boolean` | `false` | Immediately remove completed dynamic `once` schedules once idle |
+| `logger` | `Logger` | Core `LOGGER` | Custom logger override (automatically tagged with `package: "schedule"`) |
+| `onError` | `(ctx: ScheduleFailureContext) => void \| Promise<void>` | `undefined` | Side-channel failure/timeout callback (non-blocking, fault-isolated) |
+| `wrapExecution` | `ScheduleExecutionWrapper` | `undefined` | Around-execution hook for tracing, context binding, or timing |
+| `shutdown` | `{ timeout?: number; abortRunning?: boolean }` | `{ timeout: 10_000, abortRunning: true }` | Graceful shutdown drain timeout and abort signal toggle |
+
+### 4. Standalone Factory (`createScheduler`)
+
+Outside `@sunx/core` (such as CLI utilities or standalone scripts), use `createScheduler(options?)` — which accepts all `ScheduleModuleOptions` plus an optional `events?: EventBus` — with `await using` for automatic graceful draining and cleanup:
+
+```ts
+// standalone-scheduler.ts — Run: bun run standalone-scheduler.ts
+import { createScheduler } from "@sunx/schedule";
+
+await using scheduler = createScheduler({
+  timezone: "UTC",
+  keepAlive: false, // Unrefs handles so short-lived scripts can exit naturally
+  shutdown: { timeout: 5_000, abortRunning: true },
+});
+
+scheduler.add(
+  { id: "heartbeat", kind: "interval", milliseconds: 1_000 },
+  ({ runId, startedAt }) => {
+    console.log(`[heartbeat] run=${runId.slice(0, 8)} at=${new Date(startedAt).toISOString()}`);
+  },
+);
+
+await scheduler.start();
+await Bun.sleep(2_500);
+// Exiting scope runs [Symbol.asyncDispose]() → close(): graceful stop() followed by dispose()
+```
+
+## Complete Runnable Demo: `BillingTasks` & Deterministic Testing
+
+This self-contained example wires a `BillingTasks` provider using `@Cron`, `@Interval`, and `@Once`, injects `BillingService`, inspects `ScheduleTaskContext` (`id`, `runId`, `scheduledAt`, `startedAt`, `signal`), and demonstrates **0ms deterministic testing** via `autoStart: false` + `scheduler.trigger(id)`.
+
+```ts
+// demo-billing-schedule.ts — Run: bun run demo-billing-schedule.ts
+import { createApp, defineModule, Injectable } from "@sunx/core";
+import {
+  Cron,
+  CronExpression,
+  Interval,
+  Once,
+  ScheduleModule,
+  Scheduler,
+  type ScheduleTaskContext,
+} from "@sunx/schedule";
+
+@Injectable()
+class BillingService {
+  readonly settledRuns: string[] = [];
+  warmedUp = false;
+  cacheRefreshes = 0;
+
+  async preloadTaxRates(signal: AbortSignal): Promise<void> {
+    if (signal.aborted) return;
+    this.warmedUp = true;
+  }
+
+  async refreshExchangeRates(signal: AbortSignal): Promise<void> {
+    if (signal.aborted) return;
+    this.cacheRefreshes++;
+  }
+
+  async runDailyReconciliation(
+    runId: string,
+    scheduledAt: number,
+    signal: AbortSignal,
+  ): Promise<void> {
+    if (signal.aborted) return;
+    const bizDate = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Shanghai",
+    }).format(new Date(scheduledAt));
+    this.settledRuns.push(`${bizDate}#${runId.slice(0, 8)}`);
+  }
+}
+
+@Injectable(BillingService)
+class BillingTasks {
+  constructor(private readonly billing: BillingService) {}
+
+  // 1. Daily billing reconciliation at 02:30 Asia/Shanghai
+  @Cron("30 2 * * *", {
+    id: "billing.reconcile.daily",
+    timezone: "Asia/Shanghai",
+    timeout: 60_000,
+    description: "Run daily billing reconciliation at 02:30 CST",
+  })
+  async reconcileDaily(ctx: ScheduleTaskContext): Promise<void> {
+    if (ctx.signal.aborted) return;
+    const lagMs = ctx.startedAt - ctx.scheduledAt;
+    console.log(`[${ctx.id}] run=${ctx.runId.slice(0, 8)} lag=${lagMs}ms`);
+    await this.billing.runDailyReconciliation(ctx.runId, ctx.scheduledAt, ctx.signal);
+  }
+
+  // 2. Named Cron preset for hourly invoice metric rollups
+  @Cron(CronExpression.HOURLY, { id: "billing.metrics.hourly" })
+  async rollupHourlyMetrics(ctx: ScheduleTaskContext): Promise<void> {
+    if (ctx.signal.aborted) return;
+    console.log(`[${ctx.id}] kind=${ctx.kind} run=${ctx.runId.slice(0, 8)}`);
+  }
+
+  // 3. Fixed 15-second FX rate cache refresh with overlap skipping
+  @Interval(15_000, {
+    id: "billing.fx.refresh",
+    overlap: "skip",
+    timeout: 5_000,
+  })
+  async refreshFxCache(ctx: ScheduleTaskContext): Promise<void> {
+    await this.billing.refreshExchangeRates(ctx.signal);
+  }
+
+  // 4. One-shot startup preload 3 seconds after boot, auto-removed once settled
+  @Once(3_000, {
+    id: "billing.tax.preload",
+    autoRemove: true,
+    timeout: 10_000,
+  })
+  async preloadTaxRates(ctx: ScheduleTaskContext): Promise<void> {
+    await this.billing.preloadTaxRates(ctx.signal);
+  }
+}
+
+const billingModule = defineModule({
+  name: "BillingModule",
+  providers: [BillingService, BillingTasks],
+  exports: [BillingService],
+});
+
+// Deterministic test mode: disable autoStart so real timers never race your assertions
+const scheduleModule = ScheduleModule.forRoot({
+  autoStart: false,
+  timezone: "Asia/Shanghai",
+});
+
+const app = createApp(
+  defineModule({
+    name: "RootModule",
+    // Import scheduleModule after business modules for predictable lifecycle ordering
+    imports: [billingModule, scheduleModule],
+  }),
+);
+
+try {
+  await app.init();
+  await app.start();
+
+  const scheduler = app.get(Scheduler);
+  const billing = app.get(BillingService);
+
+  console.log(
+    "discovered:",
+    scheduler.list().map((item) => `${item.definition.id} (${item.status})`),
+  );
+
+  // Trigger deterministically without waiting on wall-clock timers
+  const preload = await scheduler.trigger("billing.tax.preload");
+  const refresh = await scheduler.trigger("billing.fx.refresh");
+  const reconcile = await scheduler.trigger("billing.reconcile.daily");
+
+  console.log("preload:", preload.status, "warmedUp:", billing.warmedUp);
+  console.log("preload auto-removed:", scheduler.get("billing.tax.preload") === undefined);
+  console.log("refresh:", refresh.status, "count:", billing.cacheRefreshes);
+  console.log("reconcile:", reconcile.status, "settled:", billing.settledRuns);
+} finally {
+  await app.stop();
+  await app.close();
+}
+```
+
+:::tip Why Test with `autoStart: false` + `scheduler.trigger()`?
+
+With `autoStart: false`, `app.init()` still runs full decorator discovery, Singleton resolution, and Cron/timezone validation so misconfigurations surface immediately — without arming any live timers. Your tests can then invoke `await scheduler.trigger(id)` and assert directly on the structured `ScheduleRunResult` (`status: "succeeded" | "failed" | "timed-out" | "skipped"`), eliminating flaky `Bun.sleep()` waits.
+
+:::
+
+## Next Steps
+
+- Need runtime tenant-configurable schedules, bounded concurrency, cooperative cancellation, or graceful draining? Continue to **[Dynamic Control, Overlap & Cancellation](./runtime-control)**.
+- Need execution wrappers, alert routing, Prometheus/OTel observability, or multi-replica high availability? Continue to **[Extensions & Distributed Patterns](./extensions-and-patterns)**.

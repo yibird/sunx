@@ -1,0 +1,367 @@
+---
+title: Architecture & Quick Start
+---
+
+import { CacheMultiTierFlow } from '../../../../components/flows/SunxFlows';
+
+# Architecture & Quick Start
+
+`@sunx/cache` is a unified, **zero-dependency** multi-level caching infrastructure built for `@sunx/core`. Through a single async API, it covers **in-process local caching (L1)**, **distributed remote caching (L2)**, and **combined L1 + L2 multi-tier caching** — shipping out of the box with O(1) LRU eviction, monotonic-clock TTLs, thundering-herd coalescing (`Singleflight`), epoch-guarded backfills, ReDoS-immune two-pointer Glob invalidation, and a cross-instance invalidation protocol.
+
+## Core Architecture & Topologies
+
+In multi-tier mode, `@sunx/cache` treats **L2 as the shared source of truth** across replicas and **L1 as a disposable, high-speed local copy**, providing cluster-wide **eventual consistency**:
+
+| Topology | Active Tiers | Best Fit | Consistency & Latency Profile |
+|---|---|---|---|
+| **Local-Only (Default)** | L1 only (`MemoryStore`) | Single-node services, local read-heavy configs, ephemeral hot caches | Zero network RTT, sub-microsecond reads; process-local only |
+| **Remote-Only** | L2 only (`local.enabled: false` + `remote.store`) | Strictly shared multi-instance state or tight process heap budgets | Every node reads authoritative L2 directly; no broadcast needed |
+| **L1 + L2 Multi-Tier (Recommended)** | L1 `MemoryStore` + L2 Remote Store + `CacheNotifier` | High-traffic read-heavy workloads (product details, profiles, feature flags) | Hot reads served from L1 at 0 RTT; writes clear L1, update L2, and broadcast invalidation |
+
+Explore the interactive diagram below to step through **L1 Hit**, **L2 Hit + Backfill**, **Double Miss + Singleflight**, and **Write / Delete + Broadcast**:
+
+<CacheMultiTierFlow lang="en" />
+
+## Installation
+
+```bash
+bun add @sunx/core @sunx/cache
+```
+
+:::tip Zero Third-Party Runtime Dependencies
+
+`@sunx/cache` never locks you into a specific Redis client library. Local development and single-node deployments work immediately with the built-in `MemoryStore`. When you add Redis as L2, you can implement `CacheStore` and `CacheNotifier` directly on Bun's native `Bun.RedisClient` in a handful of lines (see [Custom Extensions & Contracts](./custom-extensions)).
+
+:::
+
+## Wiring `@sunx/cache`
+
+`@sunx/cache` exposes both `@sunx/core` DI modules and a standalone factory backed by the exact same runtime.
+
+### 1. Static Module Registration (`CacheModule.forRoot`)
+
+Call `CacheModule.forRoot()` once and import that **exact same `DynamicModule` reference** into both your root module and any feature module that injects `Cache`:
+
+```ts
+import { createApp, defineModule } from "@sunx/core";
+import { CacheModule } from "@sunx/cache";
+
+export const cacheModule = CacheModule.forRoot({
+  namespace: "shop",
+  defaultTtl: 60_000, // 60s default TTL when callers omit { ttl }
+  local: {
+    maxEntries: 20_000,
+    sweepIntervalMs: 60_000,
+  },
+});
+
+const app = createApp(
+  defineModule({
+    name: "Root",
+    imports: [cacheModule],
+  }),
+);
+```
+
+### 2. Async Module Registration (`CacheModule.forRootAsync`)
+
+Use `CacheModule.forRootAsync()` when cache options depend on typed `AppConfig` (or base `Config` / other async providers). Outer structure (`useFactory`, `imports`, `inject`) is validated immediately on call, and resolved options fail closed during application initialization:
+
+```ts
+import { createApp, defineModule } from "@sunx/core";
+import { CacheModule } from "@sunx/cache";
+import { AppConfig } from "./config.ts";
+
+export const cacheModule = CacheModule.forRootAsync({
+  inject: [AppConfig],
+  useFactory: (config: AppConfig) => ({
+    namespace: config.values.cache.namespace,
+    defaultTtl: config.values.cache.defaultTtl,
+    local: {
+      maxEntries: config.values.cache.local.maxEntries,
+      defaultTtl: config.values.cache.local.defaultTtl,
+    },
+  }),
+});
+
+const app = createApp(
+  defineModule({
+    name: "Root",
+    imports: [cacheModule],
+  }),
+);
+```
+
+### 3. Standalone Usage (`createCache` + `await using`)
+
+For CLIs, scripts, or unit tests without a DI container, create a cache directly with `createCache()` and let TC39 `await using` clean up timers and subscriptions automatically:
+
+```ts
+import { createCache } from "@sunx/cache";
+
+await using cache = await createCache({
+  namespace: "worker",
+  defaultTtl: 30_000,
+  local: { maxEntries: 5_000 },
+});
+
+await cache.set("config:tax-rate", 0.13);
+const rate = await cache.get<number>("config:tax-rate");
+console.log(rate); // 0.13
+```
+
+## Complete Runnable Demo: `ProductCacheService`
+
+This end-to-end example exercises the core `Cache` surface in a realistic service: read-through loading (`getOrSet`), single-key `get`/`set`, batch `mget`/`mset`/`mdel`, `has`/`getTtl` inspection, safe Glob `delByPattern`, and `namespace` isolation:
+
+```ts
+import { createApp, createLogger, defineModule, Injectable } from "@sunx/core";
+import { Cache, CacheModule } from "@sunx/cache";
+
+interface Product {
+  readonly id: string;
+  readonly category: string;
+  readonly title: string;
+  readonly priceCents: number;
+}
+
+@Injectable()
+class ProductRepository {
+  readonly #records = new Map<string, Product>([
+    ["sku-1001", { id: "sku-1001", category: "audio", title: "Studio Headphones", priceCents: 29_900 }],
+    ["sku-1002", { id: "sku-1002", category: "audio", title: "USB Condenser Mic", priceCents: 18_900 }],
+    ["sku-2001", { id: "sku-2001", category: "keyboard", title: "Mechanical Keyboard", priceCents: 45_000 }],
+  ]);
+
+  async findById(id: string): Promise<Product | null> {
+    console.log(`[db] SELECT product ${id}`);
+    return this.#records.get(id) ?? null;
+  }
+
+  async findByIds(ids: readonly string[]): Promise<Product[]> {
+    console.log(`[db] SELECT products [${ids.join(", ")}]`);
+    return ids.flatMap((id) => {
+      const item = this.#records.get(id);
+      return item ? [item] : [];
+    });
+  }
+
+  async updatePrice(id: string, priceCents: number): Promise<Product | null> {
+    const existing = this.#records.get(id);
+    if (!existing) return null;
+    const updated: Product = { ...existing, priceCents };
+    this.#records.set(id, updated);
+    return updated;
+  }
+}
+
+@Injectable(Cache, ProductRepository)
+class ProductCacheService {
+  constructor(
+    private readonly cache: Cache,
+    private readonly repo: ProductRepository,
+  ) {}
+
+  /** Read-through lookup with Singleflight coalescing; caches null to prevent negative-lookup storms */
+  async getProduct(id: string): Promise<Product | null> {
+    return this.cache.getOrSet(
+      `item:${id}`,
+      () => this.repo.findById(id),
+      { ttl: 120_000 },
+    );
+  }
+
+  /** Batch read: satisfy hits via mget, fetch only missing IDs from DB, then backfill via mset */
+  async getProducts(ids: readonly string[]): Promise<Map<string, Product>> {
+    const keys = ids.map((id) => `item:${id}`);
+    const cached = await this.cache.mget<Product | null>(keys);
+
+    const result = new Map<string, Product>();
+    const missingIds: string[] = [];
+    for (const id of ids) {
+      const key = `item:${id}`;
+      if (cached.has(key)) {
+        const hit = cached.get(key);
+        if (hit !== null && hit !== undefined) result.set(id, hit);
+      } else {
+        missingIds.push(id);
+      }
+    }
+
+    if (missingIds.length > 0) {
+      const loaded = await this.repo.findByIds(missingIds);
+      const entries: [string, Product][] = [];
+      for (const product of loaded) {
+        result.set(product.id, product);
+        entries.push([`item:${product.id}`, product]);
+      }
+      if (entries.length > 0) {
+        await this.cache.mset(entries, { ttl: 120_000 });
+      }
+    }
+    return result;
+  }
+
+  /** Explicit single-key write/read for a category banner */
+  async cacheCategoryBanner(category: string, text: string): Promise<void> {
+    await this.cache.set(`category:${category}:banner`, text, { ttl: 300_000 });
+  }
+
+  async getCategoryBanner(category: string): Promise<string | undefined> {
+    return this.cache.get<string>(`category:${category}:banner`);
+  }
+
+  /** Update DB first, then invalidate the single cache key */
+  async updatePrice(id: string, priceCents: number): Promise<Product | null> {
+    const updated = await this.repo.updatePrice(id, priceCents);
+    if (updated) {
+      await this.cache.del(`item:${id}`);
+    }
+    return updated;
+  }
+
+  /** Batch-evict multiple products at once */
+  async evictProducts(ids: readonly string[]): Promise<number> {
+    return this.cache.mdel(ids.map((id) => `item:${id}`));
+  }
+
+  /** Invalidate every key under a category using ReDoS-safe Glob matching */
+  async invalidateCategory(category: string): Promise<number> {
+    return this.cache.delByPattern(`category:${category}:*`);
+  }
+
+  /** Diagnostic helper: inspect presence and remaining TTL in ms */
+  async inspectKey(key: string): Promise<{ exists: boolean; ttlMs: number }> {
+    const [exists, ttlMs] = await Promise.all([
+      this.cache.has(key),
+      this.cache.getTtl(key),
+    ]);
+    return { exists, ttlMs };
+  }
+}
+
+// Namespace "catalog" automatically prefixes every physical key with "catalog:"
+const cacheModule = CacheModule.forRoot({
+  namespace: "catalog",
+  defaultTtl: 60_000,
+  local: { maxEntries: 10_000 },
+});
+
+const catalogModule = defineModule({
+  name: "Catalog",
+  imports: [cacheModule],
+  providers: [ProductRepository, ProductCacheService],
+  exports: [ProductCacheService],
+});
+
+const app = createApp(
+  defineModule({ name: "App", imports: [cacheModule, catalogModule] }),
+  { logger: createLogger({ level: "info" }) },
+);
+
+try {
+  await app.init();
+  await app.start();
+
+  const products = app.get(ProductCacheService);
+  const cache = app.get(Cache);
+
+  // 1. First read hits DB; second read hits cache
+  console.log("first:", await products.getProduct("sku-1001"));
+  console.log("second (hit):", await products.getProduct("sku-1001"));
+
+  // 2. Check presence and remaining TTL
+  console.log("inspect:", await products.inspectKey("item:sku-1001"));
+
+  // 3. Batch mget/mset (only loads sku-1002 and sku-2001 from DB)
+  const batch = await products.getProducts(["sku-1001", "sku-1002", "sku-2001"]);
+  console.log("batch size:", batch.size);
+
+  // 4. Update price and invalidate single key
+  await products.updatePrice("sku-1001", 27_900);
+  console.log("after update:", await products.getProduct("sku-1001"));
+
+  // 5. Pattern invalidation scoped strictly to the "catalog" namespace
+  await products.cacheCategoryBanner("audio", "Summer Sale -20%");
+  console.log("banner:", await products.getCategoryBanner("audio"));
+  console.log("removed category keys:", await products.invalidateCategory("audio"));
+
+  // 6. Batch delete and inspect remaining logical keys in this namespace
+  console.log("mdel count:", await products.evictProducts(["sku-1002", "sku-2001"]));
+  console.log("remaining keys:", await cache.getKeys());
+} finally {
+  await app.close();
+}
+```
+
+## Public API Reference
+
+| Method | Return Type | Description |
+|---|---|---|
+| `get<T>(key)` | `Promise<T \| undefined>` | Reads a single logical key; returns `undefined` on miss (`null`, `false`, `0`, `""` are returned verbatim) |
+| `set<T>(key, value, options?)` | `Promise<void>` | Writes a single logical key; rejects top-level `undefined`; `{ ttl }` (ms, `0` = no expiry) overrides `defaultTtl` |
+| `del(key)` | `Promise<boolean>` | Deletes a single logical key and returns whether it existed in the authoritative tier |
+| `mget<T>(keys)` | `Promise<Map<string, T>>` | Batch-reads keys (deduplicated, preserves input order); L1 misses fall through to L2 and backfill L1 |
+| `mset<T>(entries, options?)` | `Promise<void>` | Batch-writes `[key, value][]` or `ReadonlyMap<string, T>`; validates and serializes all entries before writing |
+| `mdel(keys)` | `Promise<number>` | Batch-deletes deduplicated keys and returns the authoritative count of live entries removed |
+| `getOrSet<T>(key, factory, options?)` | `Promise<T>` | Read-through helper: L1 fast-path + `Singleflight` + epoch token safety + re-entrancy cycle detection; skips caching when `factory` returns `undefined` |
+| `has(key)` | `Promise<boolean>` | Checks L1 first, then L2 |
+| `getTtl(key)` | `Promise<number>` | Remaining TTL in ms: `> 0` remaining, `0` missing/expired, `-1` no expiry (authoritative L2 in multi-tier mode) |
+| `getKeys()` / `getKeysByPattern(pattern)` | `Promise<string[]>` | Lists logical keys in the current `namespace` (requires optional `store.keys()` on the authoritative store) |
+| `delByPattern(pattern)` | `Promise<number>` | Deletes matching keys in the current `namespace` using ReDoS-safe two-pointer Glob and returns authoritative count |
+| `clear()` | `Promise<void>` | Calls `store.clear()` when no `namespace` is set, or safely scopes to `${namespace}:*` when set |
+| `close()` / `[Symbol.asyncDispose]()` | `Promise<void>` | Idempotently unsubscribes notifier, drains the L1 serial write queue, and closes only owned stores/notifiers |
+
+## `MemoryStore` & O(1) LRU Configuration
+
+When `local.store` is omitted, `Cache` creates and manages an internal `MemoryStore` as L1. You can also instantiate `MemoryStore` directly for unit tests or custom compositions:
+
+```ts
+import { MemoryStore } from "@sunx/cache";
+
+const localStore = new MemoryStore({
+  maxEntries: 10_000, // Max cached entries, default 10,000
+  sweepIntervalMs: 0, // Periodic background sweep interval in ms; default 0 (lazy only), max 2,147,483,647ms
+  clock: () => performance.now(), // Optional monotonic clock (inject a virtual clock in tests)
+});
+```
+
+When using the managed default L1, configure it directly through `CacheOptions.local`:
+
+```ts
+const cacheModule = CacheModule.forRoot({
+  namespace: "catalog",
+  local: {
+    maxEntries: 50_000,
+    sweepIntervalMs: 60_000, // Reclaim expired keys every 60s (timer calls .unref() automatically)
+  },
+});
+```
+
+:::info Scope of `local.maxEntries` and `local.sweepIntervalMs`
+
+These two options apply exclusively to the auto-created internal `MemoryStore`. If you supply a custom `local.store` (even your own `new MemoryStore(...)`), configure capacity and sweep intervals directly on that store instance — passing `local.maxEntries` or `local.sweepIntervalMs` alongside `local.store` throws `CacheConfigurationError` (`SXC3001`).
+
+:::
+
+### Inside `MemoryStore`'s O(1) Design
+
+- **O(1) LRU via `Map` insertion order**: Hits on `get()`, `getWithTtl()`, and `mget()` delete and re-insert the entry at the tail to refresh recency; entries without a TTL perform **zero clock calls** on reads.
+- **O(1) bounded eviction via `#expirableCount`**: `MemoryStore` tracks how many stored entries carry a TTL. When a write reaches `maxEntries`:
+  - If `#expirableCount === 0`, expiration scanning is skipped completely and the oldest LRU entry is evicted in O(1).
+  - If `#expirableCount > 0`, it inspects at most the `64` oldest entries to reclaim expired items first, then evicts the oldest live entry if still at capacity — guaranteeing strictly O(1) steady-state writes.
+- **Monotonic-clock TTLs & readonly counters**: Uses `performance.now()` by default (immune to NTP or wall-clock jumps) and exposes readonly `size`, `evictions`, `expirations`, and `closed` properties.
+
+## Namespace Isolation & Safe Glob Invalidation
+
+- **Strict namespace boundaries**: Any non-empty `namespace` is prepended as `${namespace}:` to physical keys and forbids `:`, whitespace, `*`, and `?`. Neither `delByPattern()` nor `clear()` can escape into sibling namespaces on a shared backend.
+- **Iterative two-pointer Glob matcher**: `delByPattern(pattern)` and `getKeysByPattern(pattern)` match without `RegExp`:
+  - `*` matches any character sequence (including newlines and astral Unicode planes);
+  - `?` matches any single Unicode code point (surrogate pairs such as emoji count as 1 character);
+  - Worst-case O(P × S) — completely immune to ReDoS with zero regex allocation overhead.
+
+## Next Steps
+
+- [Multi-Tier & Production](./multi-tier) — Deep dive into L1 + L2 write/broadcast semantics, epoch tokens (`KeyToken`), `Singleflight` deadlock protection, failure policies, and graceful shutdown.
+- [Custom Caches in Practice](./custom-cache) — Register multiple named cache instances with custom DI tokens, build a persistent `SqliteCacheStore`, wrap strongly typed negative-caching domain caches, and implement O(1) tag-based invalidation.
+- [Custom Drivers & Contracts](./custom-extensions) — Implement `CacheStore`, `CacheNotifier`, `CacheSerializer`, and `CacheObserver` (with complete native `Bun.RedisClient` demos) and validate adapters with `@sunx/cache/testing`.

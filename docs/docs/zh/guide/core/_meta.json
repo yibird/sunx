@@ -1,0 +1,42 @@
+[
+  {
+    "type": "file",
+    "name": "concepts",
+    "label": "核心概念"
+  },
+  {
+    "type": "file",
+    "name": "modules-and-di",
+    "label": "模块边界与依赖注入"
+  },
+  {
+    "type": "file",
+    "name": "scopes-and-lifecycle",
+    "label": "作用域与生命周期"
+  },
+  {
+    "type": "file",
+    "name": "configuration",
+    "label": "配置管理"
+  },
+  {
+    "type": "file",
+    "name": "logger",
+    "label": "日志系统 (Logger)"
+  },
+  {
+    "type": "file",
+    "name": "event-bus",
+    "label": "事件总线 (EventBus)"
+  },
+  {
+    "type": "file",
+    "name": "diagnostics",
+    "label": "依赖诊断与错误体系"
+  },
+  {
+    "type": "file",
+    "name": "transform",
+    "label": "自动依赖注入 (Transform)"
+  }
+]

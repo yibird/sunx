@@ -1,0 +1,5 @@
+[
+  "index",
+  { "type": "file", "name": "transports-and-redaction", "label": "脱敏清洗、传输器与全链路追踪" },
+  { "type": "file", "name": "custom-extensions", "label": "自定义扩展与契约测试" }
+]

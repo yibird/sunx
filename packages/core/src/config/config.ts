@@ -1,0 +1,103 @@
+import { ConfigError } from "../error.ts";
+
+/**
+ * 当中间路径段允许为 `null` 或 `undefined` 时，运行时 `readPath()` 统一返回 `undefined`；
+ * 该辅助类型将 `null | undefined` 精确映射为 `undefined`（避免将实际返回 `undefined` 的路径误标为 `null`）。
+ */
+type UndefinedIfNullish<V> = Extract<V, null | undefined> extends never ? never : undefined;
+
+/** 强类型配置类构造器（`Config` 本身或其派生类 `class AppConfig extends Config<AppConfigValues> {}`）。 */
+export type ConfigConstructor<
+  T extends object = Record<string, unknown>,
+  C extends Config<T> = Config<T>,
+> = new (values: T) => C;
+
+/**
+ * 读取配置路径：
+ * - 优先匹配顶层自有键（覆盖单段键快路径及字面量含点顶层键如 `"a.b"`）；
+ * - 否则按 `"."` 逐段检查自有属性，绝不沿原型链查找（免疫原型污染）。
+ */
+function readPath(values: object, path: string): unknown {
+  if (Object.hasOwn(values, path)) {
+    return (values as Record<string, unknown>)[path];
+  }
+  if (path.indexOf(".") === -1) return undefined;
+  let current: unknown = values;
+  for (const segment of path.split(".")) {
+    if (current === null || typeof current !== "object" || !Object.hasOwn(current, segment)) {
+      return undefined;
+    }
+    current = (current as Record<string, unknown>)[segment];
+  }
+  return current;
+}
+
+/**
+ * 强类型、可直接作为 DI Token 注入的只读应用配置容器。
+ *
+ * 推荐结合 Schema 与派生类使用，使类型信息在构造函数注入与 `forRootAsync({ inject })` 中完整保留：
+ * ```ts
+ * export class AppConfig extends Config<AppConfigValues> {}
+ * ```
+ *
+ * 读取方式：
+ * - `config.values.http.timeoutMs` — 直接属性访问（任意嵌套深度，完整 IDE 自动补全）；
+ * - `config.get("http.timeoutMs")` — 1~3 段编译期校验路径（非法路径直接报 TS 错误）；
+ * - `config.getOrThrow("redis.url")` — 校验值非 `null`/`undefined` 并收窄返回类型，缺失时抛出 `ConfigError`。
+ *
+ * 注意：路径重载按深度显式展开而非递归条件类型，以避免破坏 `Config<T>` 的类型方差导致 `app.get(Config)` 推导失败。
+ */
+export class Config<T extends object = Record<string, unknown>> {
+  /** 完整的只读配置对象，适合直接属性访问、解构或读取超过 3 层的深层嵌套字段。 */
+  readonly values: T;
+
+  constructor(values: T) {
+    if (typeof values !== "object" || values === null || Array.isArray(values)) {
+      throw new ConfigError("Config values must be a non-null plain object.");
+    }
+    this.values = values;
+  }
+
+  /**
+   * 按顶层键或 1~3 段点分路径读取配置值；路径与返回类型均在编译期按 `T` 校验。
+   * 任意中间段为 `null`/`undefined` 时安全返回 `undefined` 且反映在返回类型中。
+   */
+  get<K extends keyof T>(key: K): T[K];
+  get<A extends Extract<keyof T, string>, B extends Extract<keyof NonNullable<T[A]>, string>>(
+    path: `${A}.${B}`,
+  ): NonNullable<T[A]>[B] | UndefinedIfNullish<T[A]>;
+  get<
+    A extends Extract<keyof T, string>,
+    B extends Extract<keyof NonNullable<T[A]>, string>,
+    C extends Extract<keyof NonNullable<NonNullable<T[A]>[B]>, string>,
+  >(
+    path: `${A}.${B}.${C}`,
+  ):
+    | NonNullable<NonNullable<T[A]>[B]>[C]
+    | UndefinedIfNullish<T[A]>
+    | UndefinedIfNullish<NonNullable<T[A]>[B]>;
+  get(path: string): unknown {
+    return readPath(this.values, path);
+  }
+
+  /**
+   * 读取必填配置值并收窄为 `NonNullable`；仅当解析值为 `undefined` 或 `null` 时抛出 `ConfigError`（保留 `false`、`0`、`""`）。
+   */
+  getOrThrow<K extends keyof T>(key: K): NonNullable<T[K]>;
+  getOrThrow<
+    A extends Extract<keyof T, string>,
+    B extends Extract<keyof NonNullable<T[A]>, string>,
+  >(path: `${A}.${B}`): NonNullable<NonNullable<T[A]>[B]>;
+  getOrThrow<
+    A extends Extract<keyof T, string>,
+    B extends Extract<keyof NonNullable<T[A]>, string>,
+    C extends Extract<keyof NonNullable<NonNullable<T[A]>[B]>, string>,
+  >(path: `${A}.${B}.${C}`): NonNullable<NonNullable<NonNullable<T[A]>[B]>[C]>;
+  getOrThrow(path: string): unknown {
+    const value = readPath(this.values, path);
+    if (value === undefined || value === null) {
+      throw new ConfigError(`Missing configuration key "${path}".`);
+    }
+    return value;
+  }
+}

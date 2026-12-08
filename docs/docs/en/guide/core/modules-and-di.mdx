@@ -1,0 +1,363 @@
+import { ModuleBoundaryFlow } from '../../../../components/flows/SunxFlows';
+
+# Modules & Dependency Injection
+
+:::tip New to Sunx?
+
+If terms like **Module**, **Provider**, **Token**, or **Scope** are still new, spend 3 minutes with [Core Concepts](/en/guide/core/concepts) first for plain-English explanations and runnable mini-demos.
+
+:::
+
+Dumping every service into one global container feels convenient in a tiny script, but on a real multi-engineer backend **an unbounded container quickly decays into a typed global variable pool**. Any domain can inject another domain's private repository or internal cache, turning every refactor into a guessing game.
+
+`@sunx/core` takes a stricter, calmer approach: **modules are encapsulated by default, and the entire dependency graph is compiled and validated during `app.init()` — before a single request hits production.**
+
+<ModuleBoundaryFlow lang="en" />
+
+## Three Ways to Define a Module
+
+Sunx supports three module shapes that interoperate freely: they can import and re-export one another in any combination.
+
+### 1. `defineModule()` Plain Object Modules
+
+The lightest form. At runtime `defineModule()` simply returns the definition object with zero wrapper overhead; at compile time its `CheckedModule` type verifies every typed token provider in `providers`:
+
+```ts
+import { defineModule } from "@sunx/core";
+import { OrderRepository } from "./repository.ts";
+import { OrderService } from "./service.ts";
+import { OrdersController } from "./controller.ts";
+
+export const OrdersModule = defineModule({
+  name: "OrdersModule", // optional — used for logs, dependency graph & error paths
+  imports: [InventoryModule],
+  providers: [OrderRepository, OrderService, OrdersController],
+  exports: [OrderService],
+});
+```
+
+:::info Object identity defines module identity
+
+The `name` field is purely for human diagnostics. **Module deduplication is based on object identity.** When two feature modules import the exact same `OrdersModule` reference, it is compiled once and its singletons are shared.
+
+:::
+
+### 2. `@Module()` Decorated Class Modules
+
+If you prefer class-based module declarations (or are migrating from NestJS), use the standard TC39 `@Module(...)` decorator:
+
+```ts
+import { Module } from "@sunx/core";
+import { OrderRepository } from "./repository.ts";
+import { OrderService } from "./service.ts";
+import { OrdersController } from "./controller.ts";
+
+@Module({
+  imports: [InventoryModule],
+  providers: [OrderRepository, OrderService, OrdersController],
+  exports: [OrderService],
+})
+export class OrdersModule {}
+```
+
+- The class name automatically becomes the module name, preventing drift between class and string names; the class reference is the module identity.
+- `@Module` writes cross-package metadata under `MODULE_METADATA` (`Symbol.for("sunx:module")`). Framework tooling can inspect either style uniformly via `readModuleDefinition(input)`.
+
+### 3. `DynamicModule` (`forRoot` / `forRootAsync`)
+
+When a module must be parameterized with external options or resolved asynchronously from container providers such as `AppConfig` / `Config`, return a `DynamicModule` — a module object referencing a base `module` definition whose `imports`, `providers`, and `exports` are merged with the dynamic fields:
+
+```ts
+import {
+  createToken,
+  defineModule,
+  type AsyncModuleConfig,
+  type DynamicModule,
+  type InjectionToken,
+} from "@sunx/core";
+
+export interface MailerOptions {
+  readonly apiKey: string;
+  readonly from: string;
+}
+
+export const MAILER_OPTIONS = createToken<MailerOptions>("mailer:options");
+export const MAILER_CLIENT = createToken<{ send(to: string, body: string): Promise<void> }>(
+  "mailer:client",
+);
+
+const MailerBaseModule = defineModule({ name: "MailerModule" });
+
+export class MailerModule {
+  static forRoot(options: MailerOptions): DynamicModule {
+    return {
+      module: MailerBaseModule,
+      providers: [
+        { provide: MAILER_OPTIONS, useValue: options },
+        {
+          provide: MAILER_CLIENT,
+          inject: [MAILER_OPTIONS],
+          useFactory: (cfg: MailerOptions) => ({
+            async send(to: string, body: string) {
+              // send email with cfg.apiKey / cfg.from
+            },
+          }),
+        },
+      ],
+      exports: [MAILER_CLIENT],
+    };
+  }
+
+  static forRootAsync<const D extends readonly InjectionToken[] = readonly []>(
+    options: AsyncModuleConfig<MailerOptions, D>,
+  ): DynamicModule {
+    return {
+      module: MailerBaseModule,
+      imports: options.imports ?? [],
+      providers: [
+        {
+          provide: MAILER_OPTIONS,
+          inject: options.inject ?? [],
+          useFactory: options.useFactory,
+        },
+        {
+          provide: MAILER_CLIENT,
+          inject: [MAILER_OPTIONS],
+          useFactory: (cfg: MailerOptions) => ({
+            async send(to: string, body: string) {
+              // send email with asynchronously resolved cfg
+            },
+          }),
+        },
+      ],
+      exports: [MAILER_CLIENT],
+    };
+  }
+}
+```
+
+:::warning Sharing a `DynamicModule` across feature modules
+
+Every call to `MailerModule.forRoot(...)` allocates a new `DynamicModule` object. To share one configured instance across multiple feature modules, **store the returned object in a shared constant** (for example `export const AppMailerModule = MailerModule.forRootAsync(...)`) or import and re-export it from a shared `InfraModule` — rather than invoking `forRoot()` twice.
+
+:::
+
+## All Four Provider Kinds
+
+A module's `providers` array accepts bare class constructors (shorthand) plus four explicit provider object shapes:
+
+| Provider Kind | Key Fields | Built by Container? | Supports `scope` / `eager` / `inject`? | Typical Use Case |
+|---|---|---|---|---|
+| **Class Provider** | `Class` or `{ provide, useClass }` | Yes | Yes | Services, repositories, controllers, stateful components |
+| **Value Provider** | `{ provide, useValue }` | No (external ref) | No | Constants, pre-built clients, test fakes |
+| **Factory Provider** | `{ provide, useFactory }` | Yes (sync or `async`) | Yes | Async handshakes, third-party SDK wrappers, conditional wiring |
+| **Alias Provider** | `{ provide, useAlias }` | No (forwards to target) | Inherits target `scope` | Binding an abstract token to an existing class without creating a second instance |
+
+```ts
+import { createToken, defineModule } from "@sunx/core";
+import { AppConfig } from "./config.ts";
+
+export interface PaymentGateway {
+  charge(amountCents: number): Promise<string>;
+}
+
+export const PAYMENT_GATEWAY = createToken<PaymentGateway>("payment:gateway");
+export const PAYMENT_CURRENCY = createToken<string>("payment:currency");
+export const OPTIONAL_TELEMETRY = createToken<{ record(name: string): void }>("telemetry");
+
+export const PaymentModule = defineModule({
+  name: "PaymentModule",
+  providers: [
+    // 1. Class Provider (shorthand for { provide: StripeGateway, useClass: StripeGateway })
+    StripeGateway,
+
+    // 2. Value Provider
+    { provide: PAYMENT_CURRENCY, useValue: "USD" },
+
+    // 3. Alias Provider: forwards PAYMENT_GATEWAY to the single StripeGateway instance
+    { provide: PAYMENT_GATEWAY, useAlias: StripeGateway },
+
+    // 4. Factory Provider: supports async factories and explicit optional dependencies
+    {
+      provide: BillingClient,
+      inject: [
+        AppConfig,
+        PAYMENT_GATEWAY,
+        { token: OPTIONAL_TELEMETRY, optional: true },
+      ],
+      useFactory: async (
+        config: AppConfig,
+        gateway: PaymentGateway,
+        telemetry?: { record(name: string): void },
+      ) => {
+        const endpoint = config.values.billing.endpoint;
+        const client = new BillingClient(endpoint, gateway, telemetry);
+        await client.handshake();
+        return client;
+      },
+    },
+  ],
+  exports: [PAYMENT_GATEWAY, BillingClient],
+});
+```
+
+:::tip Why `useAlias` instead of `useExisting`?
+
+Unlike NestJS's `useExisting`, Sunx names alias providers **`useAlias`**. An alias forwards one token to another without constructing a second instance, and inherits the target provider's effective scope (for example, an alias pointing to a `scoped` provider is treated as `scoped` during compile-time checks).
+
+:::
+
+## Explicit `exports` & Visibility Rules
+
+During compilation, each module builds three lookup tables: `local`, `visible`, and `exported`.
+
+1. **Private by default**: providers declared in `providers` are visible only inside their own module.
+2. **Explicit imports and exports**: only tokens listed in an imported module's `exports` become visible to the importing module.
+3. **Whole-module re-exporting**: if module A imports module B, A may place `B` directly in `exports: [B]` to forward every binding exported by B (ideal for a shared `InfraModule`).
+4. **Local shadowing**: local providers take precedence over imported tokens and can even shadow built-in tokens (`LOGGER`, `Config`, `EVENT_BUS`, `MODULES`, `APPLICATION_LIFECYCLE`) inside that module.
+5. **Ambiguity rejection**: importing two modules that export the same token pointing to **different** providers throws `ModuleDefinitionError` (`SWC2003`) immediately unless you disambiguate with a local provider or explicit token export.
+
+## Declaring Dependencies & Precedence
+
+Class constructor dependencies can be supplied in three ways, evaluated in **strict precedence order**:
+
+1. **Provider-level `inject: [...]` (highest precedence)**: set on `{ provide, useClass, inject }` — also supports optional dependencies via `{ token, optional: true }`.
+2. **Class-level `@Injectable(...)` or `static inject = [...]`**: works at runtime with zero build plugins. `@Injectable(...)` defines a non-writable `static inject` property. To avoid ESM TDZ issues with same-file forward references, you can write a lazy getter: `static get inject() { return [OrderRepository]; }`.
+3. **`@sunx/transform` compile-time metadata**: reads `Symbol.for("sunx:deps")`, inferring class parameters and `Injected<typeof TOKEN>` automatically.
+
+```ts
+import { Injectable, LOGGER, type Injected, type Logger } from "@sunx/core";
+import { AppConfig } from "./config.ts";
+
+// Option A: @Injectable(...) decorator (no transform needed; zero-arg classes still write @Injectable())
+@Injectable(OrderRepository, LOGGER)
+export class OrderService {
+  constructor(
+    private readonly repo: OrderRepository,
+    private readonly logger: Logger,
+  ) {}
+}
+
+// Option B: static inject (no transform needed; supports getter for ESM TDZ)
+export class AuditService {
+  static readonly inject = [AppConfig, LOGGER] as const;
+
+  constructor(
+    private readonly config: AppConfig,
+    private readonly logger: Logger,
+  ) {}
+}
+
+// Option C: @sunx/transform + Injected<typeof TOKEN> (zero decorator boilerplate; AppConfig injects directly as a class)
+export class NotificationService {
+  constructor(
+    private readonly orders: OrderService,
+    private readonly logger: Injected<typeof LOGGER>,
+    private readonly config: AppConfig,
+  ) {}
+}
+```
+
+:::warning The `inject(TOKEN)` synchronous escape hatch
+
+`@sunx/core` also exports `inject(TOKEN)` for reading a module-visible token synchronously inside a class field initializer or constructor body:
+
+```ts
+import { inject, LOGGER } from "@sunx/core";
+
+@Injectable()
+class LegacyAdapter {
+  private readonly logger = inject(LOGGER);
+}
+```
+
+Use it sparingly: `inject()` is an **explicit escape hatch, not automatic property injection**. Dependencies resolved through `inject()` do **not** enter the compile-time dependency graph (so missing tokens or scope errors surface during construction rather than compilation), and calling it outside container-managed class construction throws `InjectionContextError` (`SWC2016`). Prefer constructor parameters or explicit `inject` arrays.
+
+:::
+
+## Typed Tokens with `createToken<T>`
+
+Whenever a dependency is an interface, config object, database pool, or primitive rather than a concrete class, create a unique typed symbol token with `createToken<T>(description)`:
+
+```ts
+import { createToken } from "@sunx/core";
+
+export interface Clock {
+  now(): Date;
+}
+
+export const CLOCK = createToken<Clock>("app:clock");
+```
+
+- **At runtime**: it is an ordinary `Symbol("app:clock")`. Calling `createToken("app:clock")` twice returns **two distinct tokens**, eliminating string key collisions.
+- **At compile time**: it carries `TypedToken<Clock>`, giving `defineModule`, `@Module`, `app.get(CLOCK)`, `app.resolve(CLOCK)`, and `Injected<typeof CLOCK>` full end-to-end type checking.
+
+## Test Doubles with `overrides`
+
+In integration tests, you don't need to clone an entire module tree just to stub an external payment gateway. Pass `overrides` to `createApp()` or `HttpFactory.create()` — the container replaces the provider at its original declaration site for that `Application` instance only:
+
+```ts
+import { createApp } from "@sunx/core";
+import { RootModule } from "./app.module.ts";
+import { PAYMENT_GATEWAY, type PaymentGateway } from "./modules/payment/module.ts";
+
+const fakeGateway: PaymentGateway = {
+  async charge() {
+    return "tx_test_001";
+  },
+};
+
+const app = createApp(RootModule, {
+  overrides: [
+    { provide: PAYMENT_GATEWAY, useValue: fakeGateway },
+  ],
+});
+
+await app.init();
+// Every service injecting PAYMENT_GATEWAY receives fakeGateway
+```
+
+:::info Guard against stale mocks
+
+If `overrides` specifies a token that is **not registered anywhere in the application** (or specifies the same token twice), `app.init()` fails fast with `ProviderRegistrationError` (`SWC2002`). Refactors that remove an old token can never leave dead mocks silently ignored.
+
+:::
+
+## Module-Scoped Resolution: `app.module(Mod)` (`ModuleRef`)
+
+`app.get()` and `app.resolve()` only see providers visible to the root module. When a test needs to inspect a feature module's **private repository or controller**, acquire a narrowed `ModuleRef` with `app.module(Mod)`:
+
+```ts
+const ordersRef = app.module(OrdersModule);
+
+// Resolves private OrderRepository while still enforcing OrdersModule's visibility rules
+const repo = ordersRef.get(OrderRepository);
+const reqScope = ordersRef.createScope("request");
+```
+
+Framework integrations (`@sunx/http`, `@sunx/schedule`) use the built-in `MODULES` (`ModuleRegistry`) token internally to discover and resolve private controllers and scheduled handlers. **Application business code should never use `MODULES` as a global Service Locator.**
+
+## Compile-Time Diagnostics (`SWC2001`–`SWC2012`)
+
+Before `app.init()` completes, `ModuleCompiler` links the full dependency DAG and checks visibility, cycles, metadata, and scopes. Failures include exact resolution paths (such as `RootModule.OrderService -> OrdersModule.OrderRepository`):
+
+| Code | Error Class | Cause & Fix |
+|---|---|---|
+| `SWC2001` | `ProviderNotFoundError` | Token is not visible in the requesting module (not registered or owning module not imported) |
+| `SWC2002` | `ProviderRegistrationError` | Invalid provider shape, duplicate token in a module, unknown override token, or lazy singleton with startup hooks |
+| `SWC2003` | `ModuleDefinitionError` | Malformed module definition, exporting an invisible token, re-exporting a non-imported module, or ambiguous imports |
+| `SWC2004` | `ModuleCircularDependencyError` | Circular module `imports` (e.g. `OrdersModule -> BillingModule -> OrdersModule`) |
+| `SWC2005` | `CircularDependencyError` | Circular provider dependencies (including synchronous cycles via `inject()`) |
+| `SWC2006` | `DependencyMetadataError` | Missing class metadata (no transform & no `@Injectable`/`static inject`) or `unresolved` constructor parameter |
+| `SWC2007` | `ProviderNotExportedError` | Target token exists inside an imported module, but that module did not include it in `exports` |
+| `SWC2008` | `ApplicationStateError` | API called in an invalid lifecycle state (e.g. `get()` before `init()` or after `close()`) |
+| `SWC2009` | `LifecycleError` | A lifecycle hook (`onModuleInit`, `onApplicationBootstrap`, `onReady`, etc.) threw an error |
+| `SWC2010` | `AppError` (`ApplicationStartup`) | Wrapper for uncategorized `init()` / `start()` failures (original error kept on `cause`) |
+| `SWC2011` | `ProviderCreationError` | Class constructor or `useFactory` threw during instantiation (includes full `providerPath`) |
+| `SWC2012` | `ScopeViolationError` | Singleton depends directly or via Transient on a Scoped provider, or Scoped resolved without a `ScopeContext` |
+
+## Next Steps
+
+- Understand scopes, captive dependency protection, and the 6-phase lifecycle: [Scopes & Lifecycle](/en/guide/core/scopes-and-lifecycle)
+- Remove manual `@Injectable(...)` lists with build-time AST analysis: [Build-Time DI (Transform)](/en/guide/core/transform)
+- Load and validate multi-environment config at boot: [Configuration](/en/guide/core/configuration)

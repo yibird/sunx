@@ -1,0 +1,324 @@
+---
+title: 核心概念与外到内组合管线
+---
+
+import { ResiliencePipelineFlow } from '../../../../components/flows/SunxFlows';
+
+# 弹性保护策略（`@sunx/resilience`）
+
+在真实生产环境中，外部支付网关会突然超时、合作方 API 会触发限流、某个下游数据库可能因为慢查询拖垮整个连接池。`@sunx/resilience` 是 Sunx 内置的**零第三方运行时依赖**弹性保护基础设施，帮你用清晰、可组合的策略挡住故障扩散，而不是把雪崩暴露成大面积 `500`。
+
+它提供 **7 大核心策略**、由外向内嵌套的组合管线（`compose()` / `pipeline()`）、接入应用停机生命周期的 `ResilienceRegistry` / `ResilienceModule`，以及按需加载的 **HTTP 入站保护**（`@sunx/resilience/http`）、**分布式 Redis 限流**（`@sunx/resilience/redis`）与**限流存储契约测试**（`@sunx/resilience/testing`）。
+
+所有内部定时器均调用 `.unref?.()`，并在结束时确定性清理 `AbortSignal` 监听，绝不阻塞进程优雅退出或造成内存泄漏。
+
+## 一张通俗类比表记住 7 大弹性策略
+
+如果你刚接触容错与高可用设计，不用背术语——把 7 个策略对应到日常生活场景，30 秒就能彻底分清它们的分工：
+
+| 策略 API | 生活类比 | 解决的核心问题 | 典型使用场景 |
+|---|---|---|---|
+| `rateLimiter` | **景区限流闸机** | 控制单位时间内的通行流量，超额即拦截或平滑排队 | API 按 IP / 租户防刷、防止打爆合作方 QPS 配额 |
+| `circuitBreaker` | **家用空气开关 / 保险丝** | 下游持续报错或变慢时自动“跳闸”，微秒级快速失败，冷却后放探针试探恢复 | 支付网关、短信渠道、不稳定第三方微服务 |
+| `bulkhead` | **轮船水密隔舱** | 给单个依赖划定最大并发数与队列上限，一舱进水绝不拖沉整艘船 | 隔离慢报表查询、PDF 渲染、慢下游 RPC |
+| `retry` + `RetryBudget` | **礼貌重拨 + 防重拨风暴预算** | 遇到瞬时抖动按退避+随机抖动重拨；下游雪崩时由预算锁死总重试比例，避免制造重试风暴 | 网络闪断、上游偶发 `502` / `503` / 超时 |
+| `timeout` | **限时秒表** | 为单次调用设定严格死线，超时立刻掐表并下发 `AbortSignal` 取消操作 | 任何出站 `fetch`、RPC、数据库查询 |
+| `fallback` | **备胎 / 兜底方案** | 当主链路重试耗尽、熔断打开或超时后，平滑返回降级结果而不直接报 `500` | 返回陈旧缓存、默认汇率、异步补偿占位状态 |
+| `hedge` | **同时叫两辆车谁先到坐谁** | 主请求迟迟不回时并发发起备份请求，谁先返回用谁并立刻取消另一路，大幅压低 P99 长尾延迟 | **仅限幂等只读请求**（如商品详情、搜索、只读副本查询） |
+
+:::warning 记住 `hedge` 的红线
+
+`hedge` 会并发发出多份相同请求，**只能用于安全、幂等的只读调用**（如 `GET` 商品目录、查缓存副本）。绝不能把它套在扣款、下单、发短信等会产生副作用的写操作上！
+
+:::
+
+## 安装与子路径导出
+
+核心包与基于 Bun 原生 `Bun.RedisClient` 的分布式限流存储均无需安装任何第三方依赖：
+
+```bash
+bun add @sunx/core @sunx/resilience
+```
+
+`@sunx/resilience` 按职责拆分为 4 个正交导出入口，按需引入，保持冷启动轻量：
+
+| 导出路径 | 主要内容 | 可选 Peer |
+|---|---|---|
+| `@sunx/resilience` | 7 大核心策略、`RetryBudget`、`compose()` / `pipeline()`、`MemoryRateLimitStore`、`ResilienceRegistry`、`ResilienceModule`、`RESILIENCE_ERROR_CODES`、`RESILIENCE_EVENTS` | 无（仅依赖 `@sunx/core`） |
+| `@sunx/resilience/http` | `httpResilience()`、`httpRateLimit()`、`resilienceErrorToHttp()`、`defaultHttpRateLimitKey()`、`@UseResilience`、`@RateLimit`、`@CircuitBreaker`、`@Bulkhead`、`@Timeout` | `@sunx/http` |
+| `@sunx/resilience/redis` | `RedisRateLimitStore`、`SLIDING_WINDOW_LUA`、`TOKEN_BUCKET_LUA` | 无（Bun 1.4.4+ 原生 `Bun.RedisClient`） |
+| `@sunx/resilience/testing` | `verifyRateLimitStoreContract()` 官方限流存储契约测试套件 | 无 |
+
+## 统一执行契约：`ResiliencePolicy`
+
+全部 7 个内置策略以及组合后的管线都实现同一个极简接口 `ResiliencePolicy`：
+
+- `execute(fn, options?)`：执行受保护的同步/异步函数，可选传入 `{ signal?, key?, cost? }`。
+- 回调参数 `context`（`ResilienceContext`）：每次执行自动注入 `{ signal, attempt, policyName }`，直接把 `signal` 透传给 `fetch` 或底层客户端即可支持全链路协作取消。
+- `snapshot?()`：返回冻结的只读运行态快照（如熔断器状态、舱壁并发数、重试预算余量），可直接挂载到健康检查或内部运维看板。
+- `dispose?()`：幂等释放排队等待者、定时器或策略自有存储。
+
+## 为什么必须「由外向内」组合管线？
+
+单个策略只能防住一类故障；生产环境的出站调用通常需要把多个策略叠在一起。在 `@sunx/resilience` 中，`compose(...policies)` 和 `pipeline(name).use(...).build()` 严格按参数**从左到右（由外向内）**逐层包裹：
+
+<ResiliencePipelineFlow lang="zh" />
+
+推荐的黄金嵌套顺序（**由外向内**）是：
+
+```text
+fallback  →  retry  →  circuitBreaker  →  bulkhead  →  rateLimiter  →  timeout  →  下游调用
+```
+
+为什么每一层的位置不能随便互换？看 4 个最常见的顺序对比就一目了然：
+
+1. **`timeout` 放在最内层**：这样每次重试（`retry`）都拥有独立的单次超时秒表；如果把 `timeout` 放到 `retry` 外面，它就变成了“总时长预算”，单次卡死会直接吃光所有重试机会。（如果既要单次超时又要总超时，可以在 `retry` 外层再包一层总 `timeout`。）
+2. **`retry` 包裹在 `circuitBreaker` 外层**：每次重试都会先经过熔断器校验。一旦下游故障飙升触发跳闸（`CircuitOpenError`），默认 `shouldRetry` 会**立刻停止重试**并向上冒泡，绝不会在熔断后继续无意义重拨。如果顺序放反，单次请求的 3 次失败重试会被熔断器合并成仅仅 1 次失败样本，严重延迟跳闸时机。
+3. **`bulkhead` 与 `rateLimiter` 放在 `circuitBreaker` 内层**：只有通过熔断器放行的请求，才会占用并发舱壁槽位或消耗合作方 QPS 配额；下游已熔断时请求在第 3 层直接短路，白白省下宝贵的配额与连接槽位。
+4. **`fallback` 放在最外层**：它是最后一道防线——只有当重试耗尽、熔断打开、舱壁打满或单次超时彻底无法恢复时，才由 `fallback` 统一兜底。如果错把 `fallback` 放进 `retry` 内层，异常会被 `fallback` 提前吞掉，`retry` 永远以为调用成功了！
+
+## `compose()` 与流式 `pipeline()`
+
+`pipeline(name).use(...).build()` 适合为关键下游命名并组装多层管线；`compose(...)` 适合临时轻量组合。二者都会自动向下透传合并后的 `AbortSignal`，并在外层是 `retry` 或 `hedge` 时把递增后的 `attempt` 完整传递到最内层回调：
+
+```ts
+// pipeline-demo.ts — 运行命令：bun run pipeline-demo.ts
+import {
+  bulkhead,
+  circuitBreaker,
+  compose,
+  fallback,
+  pipeline,
+  rateLimiter,
+  retry,
+  timeout,
+} from "@sunx/resilience";
+
+// 写法 1：命名流式构建器（生产推荐）
+const paymentPipeline = pipeline("payment-gateway")
+  .use(
+    fallback({
+      name: "payment-fallback",
+      handler: () => ({ status: "queued_for_retry" as const, attempt: 0 }),
+    }),
+    retry({
+      name: "payment-retry",
+      maxAttempts: 3,
+      baseDelayMs: 50,
+      jitter: "full",
+    }),
+    circuitBreaker({
+      name: "payment-breaker",
+      failureRateThreshold: 0.5,
+      minimumCalls: 10,
+      openDurationMs: 15_000,
+    }),
+    bulkhead({
+      name: "payment-bulkhead",
+      maxConcurrent: 20,
+      maxQueue: 50,
+      queueTimeoutMs: 1_000,
+    }),
+    rateLimiter({
+      name: "payment-quota",
+      algorithm: "token-bucket",
+      limit: 100,
+      windowMs: 60_000,
+    }),
+    timeout({
+      name: "payment-timeout",
+      timeoutMs: 3_000,
+    }),
+  )
+  .build();
+
+let calls = 0;
+const result = await paymentPipeline.execute(
+  async ({ signal, attempt }) => {
+    calls += 1;
+    // 模拟第 1 次调用遭遇瞬时抖动，第 2 次重试成功
+    if (calls === 1) throw new Error("upstream 503");
+    if (signal.aborted) throw signal.reason;
+    return { status: "paid" as const, attempt };
+  },
+  { key: "merchant:acme" },
+);
+
+console.log("Payment result:", result); // { status: "paid", attempt: 2 }
+console.log("Pipeline snapshot:", JSON.stringify(paymentPipeline.snapshot(), null, 2));
+
+// 写法 2：轻量函数式组合（等价由外向内）
+const quickRead = compose(
+  retry({ maxAttempts: 2, baseDelayMs: 20 }),
+  timeout(2_000),
+);
+
+await paymentPipeline.dispose();
+await quickRead.dispose();
+```
+
+## 集中托管：`ResilienceModule` 与 `ResilienceRegistry`
+
+在实际项目中，不建议把熔断器或限流器散落成全局变量——如果策略没有接入应用生命周期，就无法自动共享日志与 `EventBus` 事件，也无法在停机时释放排队请求与底层存储。
+
+通过 `ResilienceModule.forRoot()` / `ResilienceModule.forRootAsync()` 将所有命名策略集中注册到 `ResilienceRegistry`：
+
+- **自动注入共享 `hooks`**：策略工厂参数 `(hooks) => ...` 自动携带单次包装好的 `packageLogger(logger, "resilience")` 与 Core `EVENT_BUS`（以及你在模块选项中注册的 `observers` / `clock`）。
+- **优雅停机自动释放**：`ResilienceRegistry` 实现了 Core 的 `OnApplicationShutdown`、`OnModuleDestroy`、`Disposable` 与标准 `Symbol.asyncDispose`，应用关闭时自动按需 `dispose()` 全部策略与自有存储。
+- **全局诊断快照**：调用 `registry.snapshots()` 一键导出全部命名策略的状态（熔断器是否打开、舱壁活跃数、重试预算剩余量），极易接入 `/readyz` 或运维看板。
+
+### 完整可运行 Demo：`ResilienceModule.forRoot()` + `ResilienceRegistry`
+
+```ts
+// registry-demo.ts — 运行命令：bun run registry-demo.ts
+import {
+  createApp,
+  createLogger,
+  defineModule,
+  EVENT_BUS,
+  Injectable,
+  type EventBus,
+} from "@sunx/core";
+import {
+  bulkhead,
+  circuitBreaker,
+  fallback,
+  pipeline,
+  RESILIENCE_EVENTS,
+  ResilienceModule,
+  ResilienceRegistry,
+  retry,
+  timeout,
+  type ResilienceEventPayloadMap,
+} from "@sunx/resilience";
+
+const resilienceModule = ResilienceModule.forRoot({
+  policies: {
+    inventory: (hooks) =>
+      pipeline("inventory-api")
+        .use(
+          fallback({
+            ...hooks,
+            name: "inventory-fallback",
+            handler: () => ({ sku: "unknown", stock: 0, degraded: true }),
+          }),
+          retry({
+            ...hooks,
+            name: "inventory-retry",
+            maxAttempts: 3,
+            baseDelayMs: 20,
+            jitter: "full",
+          }),
+          circuitBreaker({
+            ...hooks,
+            name: "inventory-cb",
+            failureThreshold: 3,
+            openDurationMs: 5_000,
+          }),
+          bulkhead({
+            ...hooks,
+            name: "inventory-bh",
+            maxConcurrent: 5,
+            maxQueue: 10,
+          }),
+          timeout({
+            ...hooks,
+            name: "inventory-timeout",
+            timeoutMs: 1_000,
+          }),
+        )
+        .build(),
+  },
+});
+
+@Injectable(ResilienceRegistry, EVENT_BUS)
+class InventoryService {
+  #calls = 0;
+
+  constructor(
+    private readonly resilience: ResilienceRegistry,
+    events: EventBus<ResilienceEventPayloadMap>,
+  ) {
+    events.on(RESILIENCE_EVENTS.RetryAttempted, (e) => {
+      console.log(`[event] retry attempt ${e.attempt}/${e.maxAttempts} in ${e.delayMs}ms`);
+    });
+  }
+
+  getStock(sku: string) {
+    return this.resilience.execute("inventory", async ({ signal, attempt }) => {
+      this.#calls += 1;
+      if (this.#calls === 1) {
+        throw new Error(`transient network error on attempt ${attempt}`);
+      }
+      if (signal.aborted) throw signal.reason;
+      return { sku, stock: 42, degraded: false };
+    });
+  }
+}
+
+const AppModule = defineModule({
+  name: "InventoryApp",
+  imports: [resilienceModule],
+  providers: [InventoryService],
+});
+
+const app = createApp(AppModule, { logger: createLogger({ level: "warn" }) });
+await app.init();
+
+const service = app.get(InventoryService);
+console.log("Stock:", await service.getStock("sku-100")); // { sku: "sku-100", stock: 42, degraded: false }
+console.log("Snapshots:", JSON.stringify(app.get(ResilienceRegistry).snapshots(), null, 2));
+
+// 关闭应用时自动释放所有受管策略与存储
+await app.close();
+```
+
+### 从配置动态构建：`ResilienceModule.forRootAsync()`
+
+生产环境通常从强类型 `AppConfig`（或 `Config` / 共享 Redis 客户端）读取超时时长：
+
+```ts
+import {
+  bulkhead,
+  circuitBreaker,
+  pipeline,
+  ResilienceModule,
+  retry,
+  timeout,
+} from "@sunx/resilience";
+import { AppConfig } from "./config.ts";
+
+export const resilienceModule = ResilienceModule.forRootAsync({
+  inject: [AppConfig],
+  useFactory: (config: AppConfig) => ({
+    policies: {
+      paymentGateway: (hooks) =>
+        pipeline("payment-gateway")
+          .use(
+            retry({ ...hooks, maxAttempts: 3, baseDelayMs: 100, jitter: "full" }),
+            circuitBreaker({
+              ...hooks,
+              failureRateThreshold: 0.5,
+              minimumCalls: 10,
+              openDurationMs: 15_000,
+            }),
+            bulkhead({ ...hooks, maxConcurrent: 20, maxQueue: 50 }),
+            timeout({ ...hooks, timeoutMs: config.values.payment.timeoutMs }),
+          )
+          .build(),
+    },
+  }),
+});
+```
+
+:::tip 显式模块可见性与脱离容器独立使用
+
+- 在 DI 应用中，只需调用一次 `ResilienceModule.forRoot()` / `forRootAsync()`，并将**同一个返回的 `DynamicModule` 引用**导入根模块和需要注入 `ResilienceRegistry` 的业务模块（详见[模块边界与依赖注入](/guide/core/modules-and-di)）。
+- 在 CLI 脚本或单测中，可直接调用 `createResilienceRegistry({ policies })` 脱离容器运行，并支持标准 `await using registry = createResilienceRegistry(...)` 自动释放；`registry` 上也自带 `registry.timeout()` / `registry.retry()` / `registry.circuitBreaker()` 等便捷方法，自动绑定共享 `hooks`。
+
+:::
+
+## 下一步阅读
+
+- [7 大弹性策略逐个详解](./policies)：深入每个策略的核心原理、关键配置项与独立可运行 Demo（含熔断器交互式状态机）。
+- [HTTP 入站防护、Redis 限流与自定义扩展](./http-and-custom)：了解 `@RateLimit` 等 HTTP 路由装饰器、跨节点原子 Redis Lua 限流、自定义策略 / `RateLimitStore` + 官方契约测试，以及完整错误码与事件表。

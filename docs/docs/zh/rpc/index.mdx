@@ -1,0 +1,224 @@
+---
+title: 架构与 TypeScript 端到端 RPC
+---
+
+import { RpcDualModeFlow } from '../../../components/flows/SunxFlows';
+
+# 架构与 TypeScript 端到端 RPC
+
+REST 非常适合面向外部开发者的开放 API，但在**前后端同构 Monorepo** 或**内部微服务高频互调**场景中，REST 往往意味着大量手写 URL 路径、重复定义请求/响应接口类型、手动解析状态码。
+
+`@sunx/rpc` 是一套专为 `@sunx/core` 与 `@sunx/http` 打造的**双模式生产级 RPC 包**，让你在一个 `Bun.serve` 端口上同时拥有：
+
+| 模式 | 入口路径 | 适用场景 | 第三方依赖 |
+|---|---|---|---|
+| **TypeScript 端到端 RPC** | `@sunx/rpc` | 全栈 TypeScript 前后端、Bun 微服务互调（零 `.proto`、零代码生成，仅凭 `import type` 获得 100% 自动补全） | **零第三方运行时依赖** |
+| **Connect & gRPC-Web（Protobuf）** | `@sunx/rpc/connect` | 跨语言微服务（Go / Java / Rust / Swift / 浏览器）、对齐 Protobuf 生态与 `dunx` 协议模型 | 零强制依赖（可选 peer `@connectrpc/connect` / `@bufbuild/protobuf`） |
+| **契约与内存测试工具** | `@sunx/rpc/testing` | `createTestRpcClient()` 零端口直连、`verifyRpcCodecContract()` 自定义编解码器验收 | **零第三方运行时依赖** |
+
+点击下方交互式流程图，切换 **TypeScript Unary**、**SSE 流式推送**、**Connect / gRPC-Web** 与 **原生 gRPC 415 门控** 场景，直观理解双模式如何共享同一套 HTTP 中间件管线：
+
+<RpcDualModeFlow lang="zh" />
+
+---
+
+## 安装
+
+```bash
+bun add @sunx/core @sunx/rpc
+```
+
+---
+
+## 3 分钟上手：定义路由 → 挂载服务 → 强类型客户端
+
+在 TypeScript RPC 模式下，每条远程过程（Procedure）分为三种清晰形态：
+
+- **`query`（只读查询）**：默认走 `GET /rpc/users.getById?input=...`（对浏览器与 CDN 缓存友好，参数超长时客户端自动切换 `POST`）。
+- **`mutation`（写变更）**：严格只允许 `POST /rpc/users.create`（发 `GET` 直接返回 `405 Method Not Allowed`）。
+- **`stream`（服务端流式推送）**：基于标准 `text/event-stream`（SSE）逐条下发强类型数据块，穿过任意代理/防火墙无压力，且支持客户端 `AbortSignal` 随时取消。
+
+### 1. 用 Standard Schema 定义过程与路由
+
+```ts
+import { z } from "zod";
+import {
+  defineProcedure,
+  defineRpcRouter,
+  RPC_CODES,
+  RpcError,
+} from "@sunx/rpc";
+
+export const usersRouter = defineRpcRouter({
+  // ① 只读查询（自动推导 input 与返回值类型）
+  getById: defineProcedure
+    .input(z.object({ id: z.string().min(1) }))
+    .query(async ({ input, ctx }) => {
+      const repo = await ctx.scope.resolve(UserRepository);
+      const user = await repo.findById(input.id);
+      if (!user) {
+        throw new RpcError(RPC_CODES.NotFound, `User ${input.id} not found`);
+      }
+      return user;
+    }),
+
+  // ② 写变更（仅允许 POST）
+  create: defineProcedure
+    .input(z.object({ name: z.string().min(2), email: z.string().email() }))
+    .output(z.object({ id: z.string(), name: z.string(), email: z.string() }))
+    .mutation(async ({ input, ctx }) => {
+      const repo = await ctx.scope.resolve(UserRepository);
+      return repo.create(input);
+    }),
+
+  // ③ 服务端流式推送（Server Streaming over SSE）
+  watchActivity: defineProcedure
+    .input(z.object({ userId: z.string() }))
+    .stream(async function* ({ input, signal }) {
+      for (let seq = 1; seq <= 3; seq++) {
+        if (signal.aborted) return;
+        yield { userId: input.userId, seq, at: Date.now() };
+      }
+    }),
+});
+
+export const appRouter = defineRpcRouter({
+  users: usersRouter,
+  health: defineProcedure.query(() => ({ ok: true as const })),
+});
+
+// 只导出类型给前端或调用方微服务，零服务端代码泄漏！
+export type AppRouter = typeof appRouter;
+```
+
+:::info 启动期展平与原型链安全
+
+`RpcServer` 在启动期将任意深度的嵌套 `defineRpcRouter()` 预展平为 O(1) 的 `Map<string, CompiledRpcProcedure>`，同时在定义期严格拦截 `__proto__`、`constructor`、`prototype` 及包含 `.` / `/` 的非法段名，运行时彻底免疫原型链污染。
+
+:::
+
+### 2. 通过 `RpcModule` 挂载到 `@sunx/http`（与 REST 共用同一端口）
+
+`RpcModule` 会自动接入 Core 的 `LOGGER`、`EVENT_BUS` 与模块作用域（`ctx.scope` 可解析 `imports` 导入模块的 `scoped` / `singleton` Provider），并导出可直接塞进 `HttpModule.forRoot({ middleware })` 的 `RpcMiddleware`：
+
+```ts
+import { defineModule } from "@sunx/core";
+import { cors, HttpFactory, HttpModule } from "@sunx/http";
+import { RpcMiddleware, RpcModule } from "@sunx/rpc";
+import { appRouter } from "./router.ts";
+import { UsersModule } from "./modules/users/module.ts";
+
+const rpcModule = RpcModule.forRoot({
+  prefix: "/rpc",
+  imports: [UsersModule], // 允许过程处理器通过 ctx.scope.resolve() 解析 UsersModule 导出的服务
+  router: appRouter,
+  maxBodyBytes: 1024 * 1024, // 默认 1 MiB 流式字节上限防 OOM
+  timeoutMs: 10_000,         // Unary 调用超时上限
+});
+
+const rootModule = defineModule({
+  name: "Root",
+  imports: [
+    UsersModule,
+    rpcModule,
+    HttpModule.forRoot({
+      imports: [rpcModule],
+      middleware: [
+        cors({ origin: "https://app.example.com" }),
+        RpcMiddleware, // 与普通 @Controller REST 路由共享同一端口、CORS、日志与优雅停机！
+      ],
+      server: { port: 3000 },
+    }),
+  ],
+});
+
+const app = await HttpFactory.create(rootModule);
+await app.listen();
+```
+
+更习惯在构造期直接注入业务 Service（而不在每个 handler 里写 `ctx.scope.resolve`）？使用 **`RpcModule.forRootAsync()`** 把依赖一次性注入路由工厂即可：
+
+```ts
+const rpcModule = RpcModule.forRootAsync({
+  imports: [UsersModule],
+  inject: [UserService],
+  useFactory: (users: UserService) => ({
+    prefix: "/rpc",
+    router: defineRpcRouter({
+      users: defineRpcRouter({
+        getById: defineProcedure
+          .input(z.object({ id: z.string() }))
+          .query(({ input }) => users.findById(input.id)),
+      }),
+    }),
+  }),
+});
+```
+
+### 3. 前端 / 调用方使用 `createRpcClient<AppRouter>()`
+
+```ts
+import { createRpcClient, RPC_CODES, RpcClientError } from "@sunx/rpc";
+import type { AppRouter } from "../server/router.ts";
+
+const rpc = createRpcClient<AppRouter>({
+  baseUrl: "http://localhost:3000/rpc",
+  headers: () => ({ authorization: `Bearer ${getAccessToken()}` }),
+  timeoutMs: 8_000,
+});
+
+// 100% 端到端类型推导与编辑器自动补全
+const status = await rpc.health.query();
+//    ^? { ok: true }
+
+try {
+  const user = await rpc.users.getById.query({ id: "u-1" });
+  //    ^? { id: string; name: string; email: string }
+  console.log(user.name);
+} catch (error) {
+  if (error instanceof RpcClientError && error.rpcCode === RPC_CODES.NotFound) {
+    console.warn("用户不存在:", error.message);
+  }
+}
+
+// 消费服务端流式推送（原生支持 AbortController 随时取消）
+const ac = new AbortController();
+for await (const evt of rpc.users.watchActivity.stream({ userId: "u-1" }, { signal: ac.signal })) {
+  console.log(evt.seq, evt.at);
+}
+```
+
+---
+
+## 零端口端到端集成测试（`createTestRpcClient`）
+
+无需启动 TCP 端口，直接把 `@sunx/http` 的 `HttpApp` 或独立 `RpcServer` 传给 `@sunx/rpc/testing` 的 `createTestRpcClient()`，即可在毫秒级内存测试中走通**完整的 CORS、日志、拦截器、输入校验与请求作用域释放**：
+
+```ts
+import { expect, test } from "bun:test";
+import { createTestRpcClient } from "@sunx/rpc/testing";
+import type { AppRouter } from "./router.ts";
+
+test("end-to-end RPC over in-memory app.inject()", async () => {
+  const app = await createTestHttpApp();
+  try {
+    const client = createTestRpcClient<AppRouter>(app);
+    expect(await client.health.query()).toEqual({ ok: true });
+
+    const created = await client.users.create.mutation({
+      name: "Ada",
+      email: "ada@sunx.dev",
+    });
+    expect(created.name).toBe("Ada");
+  } finally {
+    await app.close();
+  }
+});
+```
+
+---
+
+## 下一步
+
+- [Connect 与 gRPC-Web (Protobuf)](./connect-and-grpc-web) — 对接 `.proto` 跨语言微服务，了解 `Bun.serve` 下 Connect、gRPC-Web 与原生 gRPC 的协议差异。
+- [拦截器、可观测性与自定义扩展](./interceptors-and-extensions) — 编写鉴权/租户洋葱拦截器、接入 `@sunx/observability/rpc`、自定义 `RpcCodec` 与错误码速查。

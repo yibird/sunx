@@ -1,0 +1,440 @@
+---
+title: 架构与快速上手
+---
+
+import { QueueJobLifecycleFlow } from '../../../../components/flows/SunxFlows';
+
+# 任务队列（`@sunx/queue`）
+
+`@sunx/queue` 是与 `@sunx/core` 深度集成的可靠后台任务队列（Background Job Queue）。核心包**零第三方运行时依赖**，用一套统一 API 屏蔽底层存储差异，同时通过“诚实能力矩阵”接入 **Memory**、**Redis Streams（Bun 原生）**、**BullMQ** 与 **RabbitMQ** 四种驱动。
+
+无论你需要把耗时操作（发邮件、生成账单、异步 Webhook、视频转码）从 HTTP 请求链路中剥离，还是需要在多节点集群下实现失败重试、延迟投递、任务去重与死信回放，`@sunx/queue` 都能以极低的接入成本提供生产级保障。
+
+## 核心架构一览
+
+可以把 `@sunx/queue` 的运行时想象成一条职责清晰的生产—消费流水线：
+
+<QueueJobLifecycleFlow lang="zh" />
+
+核心概念拆解：
+
+- **`QueueManager`**：队列运行时核心管理器，统一编排驱动连接、Worker 并发消费、`@Processor` 自动发现、每任务独立作用域、可观测性与优雅停机排空。
+- **`Queue<T>`**：通过 `queueManager.queue<T>(name)` 获取的类型化门面（按队列名复用实例），负责 `enqueue()`、`enqueueBatch()`、`getJob()`、`removeJob()`、`getStats()`、`listDeadLetters()`、`replayDeadLetter()`、`purgeDeadLetters()` 及 `pause()` / `resume()`。
+- **声明式 `@Processor` / `@Process` 与函数式 `registerWorker()`**：既支持面向 DI 容器的类装饰器写法，也支持零样板的函数式 Worker 动态注册；两种方式共享同一套拦截器、超时、重试、作用域与事件体系。
+- **按需惰性创建的 `ScopeContext("job")`**：每个任务都可通过 `job.scope` 解析当前业务模块内可见的 `scoped` / `transient` Provider，任务完成后自动 `dispose()`；而不访问 `job.scope` 的 Singleton 处理器或函数式 Worker 零作用域开销。
+- **灵活的运行模式（`QueueMode`）**：
+  - `mode: "all"`（默认）：同时允许入队与消费，在 `onApplicationReady` 自动启动全部已注册 Worker（可通过 `autoStart: false` 改为手动 `start()`）。
+  - `mode: "producer"`：纯生产端模式，仅允许入队、查询与 DLQ 运维，**不启动任何消费者订阅**，专为在线 Web API 节点设计。
+
+## 安装与子路径导出
+
+核心包、`MemoryQueueDriver` 以及基于 Bun 1.4+ 原生 `Bun.RedisClient` 的 `RedisQueueDriver` 均**无需安装任何第三方依赖**：
+
+```bash
+bun add @sunx/core @sunx/queue
+```
+
+仅在使用 BullMQ 或 RabbitMQ 适配器时按需安装对应的可选 peer 依赖：
+
+```bash
+# 使用 @sunx/queue/bullmq 时
+bun add bullmq
+
+# 使用 @sunx/queue/rabbitmq 时
+bun add amqplib
+```
+
+`@sunx/queue` 提供 5 个正交子路径导出，按需引入，保持冷启动轻量：
+
+| 子路径 | 主要导出 | 第三方依赖 | 用途 |
+|---|---|---|---|
+| `@sunx/queue` | `QueueModule`、`QueueManager`、`Queue`、`createQueueManager`、`Processor`、`Process`、`MemoryQueueDriver`、`JsonQueueSerializer`、`SystemQueueClock`、`systemQueueClock`、`calculateBackoffDelay`、`QUEUE_EVENTS`、`QUEUE_ERROR_CODES`、所有错误类与契约类型 | 无 | 核心运行时、装饰器、内存驱动、退避工具与扩展接口 |
+| `@sunx/queue/redis` | `RedisQueueDriver`、`RedisQueueDriverOptions`、`RedisQueueClient`、`PROMOTE_DELAYED_LUA`、`START_JOB_LUA`、`ACK_JOB_LUA` | 无（Bun 1.4+ 原生 `Bun.RedisClient`） | 零依赖 Redis / Valkey Streams 分布式队列驱动 |
+| `@sunx/queue/bullmq` | `BullMQQueueDriver`、`BullMQQueueDriverOptions`、`BullMQModuleLike` 等兼容类型 | 可选 `bullmq >=5.0.0` | 接入已有 BullMQ 生态（支持原生优先级与 Lua 原子重试） |
+| `@sunx/queue/rabbitmq` | `RabbitMQQueueDriver`、`RabbitMQQueueDriverOptions`、`RabbitMQEnqueueDriverOptions`、`RabbitMQDelayStrategy` 等 | 可选 `amqplib >=0.10.0` | 接入标准 AMQP 0-9-1 Broker（支持 DLX 与路由逃生口） |
+| `@sunx/queue/testing` | `verifyQueueDriverContract`、`QueueDriverContractOptions` | 无 | 内置与第三方 `QueueDriver` 的官方契约测试套件 |
+
+## 模块接线与独立工厂
+
+`@sunx/queue` 同时支持 **DI 动态模块**（同步与异步）与 **无容器独立工厂** 三种接入方式。
+
+### 1. 同步接线：`QueueModule.forRoot()`
+
+适合配置已知或在单测、本地开发中快速启用（省略 `driver` 时自动创建并托管一个 `MemoryQueueDriver`）：
+
+```ts
+import { QueueModule } from "@sunx/queue";
+
+const queueModule = QueueModule.forRoot({
+  mode: "all",
+  defaults: {
+    concurrency: 4,
+    maxAttempts: 3,
+    backoff: { type: "exponential", delayMs: 500, maxDelayMs: 30_000, jitter: true },
+    timeout: 15_000,
+  },
+  shutdown: { timeout: 10_000, abortRunning: true },
+});
+```
+
+### 2. 异步接线：`QueueModule.forRootAsync()`
+
+生产环境通常从强类型 `AppConfig`（或 `Config` / 其他模块）动态读取连接串与观测组件。`forRootAsync()` 会在调用期立即校验 `useFactory` / `inject` / `imports` 结构，并在工厂返回后立刻校验选项（Fail-Closed）：
+
+```ts
+import { QueueModule } from "@sunx/queue";
+import { RedisQueueDriver } from "@sunx/queue/redis";
+import { queueTraceInterceptor } from "@sunx/logger/queue";
+import { AppConfig } from "./config.ts";
+
+const queueModule = QueueModule.forRootAsync({
+  inject: [AppConfig],
+  useFactory: (config: AppConfig) => ({
+    driver: new RedisQueueDriver({
+      url: config.getOrThrow("redis.url"),
+      keyPrefix: config.values.queue.prefix,
+    }),
+    // 驱动由本工厂专有创建，交由 QueueManager 在停机时统一关闭
+    ownsDriver: true,
+    interceptors: [queueTraceInterceptor()],
+    defaults: {
+      concurrency: 8,
+      maxAttempts: 5,
+      backoff: { type: "exponential", delayMs: 1_000, maxDelayMs: 60_000, jitter: true },
+    },
+    shutdown: { timeout: 20_000, abortRunning: true },
+  }),
+});
+```
+
+:::tip 显式模块可见性
+
+Sunx 遵循显式模块边界：一个应用只需调用一次 `QueueModule.forRoot()` 或 `QueueModule.forRootAsync()`，再将**同一个返回的 `DynamicModule` 对象**导入根模块以及需要注入 `QueueManager` 的业务模块中（详见[模块边界与依赖注入](/guide/core/modules-and-di)）。
+
+:::
+
+### 3. 脱离容器独立运行：`createQueueManager()`
+
+在 CLI 脚本、迁移任务或极简服务中，可以直接使用 `createQueueManager()`（支持标准 `await using` 异步释放协议）：
+
+```ts
+import { createQueueManager } from "@sunx/queue";
+
+await using manager = createQueueManager({
+  defaults: { maxAttempts: 3, backoff: { type: "fixed", delayMs: 100 } },
+});
+
+manager.registerWorker<{ path: string }>("thumbnails", async (job) => {
+  job.log("Generating thumbnail", { path: job.data.path });
+});
+
+await manager.start();
+await manager.queue<{ path: string }>("thumbnails").enqueue("resize", {
+  path: "/uploads/hero.png",
+});
+// 离开作用域自动触发 manager[Symbol.asyncDispose]()，优雅排空并关闭默认驱动
+```
+
+### `QueueModuleOptions` 配置速查
+
+| 选项 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
+| `driver` | `QueueDriver` | 内置 `MemoryQueueDriver` | 底层队列驱动；未传时自动创建内存驱动并由管理器托管关闭 |
+| `ownsDriver` | `boolean` | `false`（内部默认驱动恒为 `true`） | 停机时是否由 `QueueManager` 关闭外部传入的 `driver`（兼容别名 `closeDriver`） |
+| `serializer` | `QueueSerializer` | `JsonQueueSerializer` | 任务负载序列化器 |
+| `mode` | `"all" \| "producer"` | `"all"` | `"all"` 同时生产与消费；`"producer"` 仅入队与运维，不启动消费者 |
+| `autoStart` | `boolean` | `true` | 是否在 `onApplicationReady` 自动调用 `start()` |
+| `defaults` | `QueueDefaultsOptions` | `{ concurrency: 1, maxAttempts: 1, backoff: { type: "fixed", delayMs: 0 } }` | 全局默认并发度、最大尝试次数、退避策略与可选 `timeout` |
+| `processors` | `readonly ProcessorProviderInput[]` | `undefined` | 精确注册 `@Processor` 提供者列表（传 Token 或 `{ provider, module }`） |
+| `modules` | `readonly ModuleInput[]` | `undefined` | 限定扫描 `@Processor` 的业务模块列表 |
+| `imports` | `readonly ModuleInput[]` | `[]` | 一并纳入模块图的依赖模块 |
+| `interceptors` | `readonly QueueInterceptor[]` | `[]` | 全局入队 / 消费拦截器列表 |
+| `observers` | `readonly QueueObserver[]` | `[]` | 可观测性钩子列表（异常完全隔离） |
+| `logger` | `Logger` | Core 注入的 `LOGGER` | 自定义日志器覆盖 |
+| `shutdown` | `QueueShutdownOptions` | `{ timeout: 10_000, abortRunning: true }` | 优雅停机排空超时与是否触发在途任务 `AbortSignal` |
+| `clock` | `QueueClock` | `systemQueueClock` | 可注入时钟（用于 0ms 确定性单测） |
+
+## 完整可运行 Demo：订单通知流水线
+
+下面是一段零外部依赖、可直接运行的完整示例，串联了以下核心能力：
+
+1. 使用 `@Processor("notifications")` + `@Process("send-receipt")` 声明消费者，同时通过构造器注入 Singleton 服务，并通过 `job.scope.resolve()` 惰性获取每任务隔离的 Scoped 审计对象。
+2. 演示 `job.data`、`job.headers`、`job.signal`、`job.log()` 的标准用法。
+3. 演示单条入队（含 `delayMs` 延迟、`priority` 优先级、`jobId` 去重与 `deduplicationTtlMs`）和批量入队 `enqueueBatch()`。
+
+```ts
+// order-notifications.ts — 运行命令：bun run order-notifications.ts
+import {
+  createApp,
+  defineModule,
+  EVENT_BUS,
+  Injectable,
+  type EventBus,
+} from "@sunx/core";
+import {
+  Process,
+  Processor,
+  QUEUE_EVENTS,
+  QueueManager,
+  QueueModule,
+  type JobContext,
+  type QueueJobCompletedEvent,
+} from "@sunx/queue";
+
+interface ReceiptJob {
+  readonly orderId: string;
+  readonly email: string;
+  readonly totalCents: number;
+}
+
+// 1. 单例邮件发送服务（全进程共享）
+@Injectable()
+class ReceiptMailer {
+  readonly sent: string[] = [];
+
+  async send(email: string, subject: string, signal: AbortSignal): Promise<void> {
+    if (signal.aborted) throw signal.reason;
+    // 真实场景中可将 signal 直接传给 fetch(url, { signal })
+    this.sent.push(`${email} :: ${subject}`);
+  }
+}
+
+// 2. 任务级作用域（Scoped）审计记录器：每个任务拥有独立实例，任务结束后自动 dispose()
+@Injectable()
+class JobAuditTracker {
+  readonly traceId = crypto.randomUUID().slice(0, 8);
+  readonly steps: string[] = [];
+
+  record(step: string): void {
+    this.steps.push(step);
+  }
+
+  dispose(): void {
+    // 若持有临时缓冲、事务或连接，可在此释放
+  }
+}
+
+// 3. 声明式队列处理器
+@Injectable(ReceiptMailer)
+@Processor("notifications", {
+  concurrency: 2,
+  timeout: 5_000,
+  maxAttempts: 3,
+  backoff: { type: "exponential", delayMs: 50, maxDelayMs: 1_000, jitter: true },
+})
+class NotificationProcessor {
+  constructor(private readonly mailer: ReceiptMailer) {}
+
+  @Process("send-receipt")
+  async handleReceipt(job: JobContext<ReceiptJob>): Promise<void> {
+    if (job.signal.aborted) return;
+
+    // 仅在真正访问 job.scope 时惰性创建 ScopeContext("job")，任务结束自动 dispose()
+    const audit = await job.scope.resolve(JobAuditTracker);
+    audit.record(`start:${job.data.orderId}`);
+
+    job.log("Sending order receipt", {
+      orderId: job.data.orderId,
+      trace: audit.traceId,
+      channel: job.headers["x-channel"] ?? "email",
+    });
+
+    const amount = (job.data.totalCents / 100).toFixed(2);
+    await this.mailer.send(
+      job.data.email,
+      `Order #${job.data.orderId} Confirmed ($${amount})`,
+      job.signal,
+    );
+
+    audit.record("delivered");
+  }
+
+  // 省略任务名或传入 "*" 表示该队列的兜底处理器
+  @Process("*")
+  async handleUnknown(job: JobContext<unknown>): Promise<void> {
+    job.log("Received fallback notification job", { jobName: job.name });
+  }
+}
+
+// 4. 组装业务模块与队列模块
+const notificationModule = defineModule({
+  name: "Notifications",
+  providers: [
+    ReceiptMailer,
+    { provide: JobAuditTracker, useClass: JobAuditTracker, scope: "scoped" },
+    NotificationProcessor,
+  ],
+  exports: [ReceiptMailer],
+});
+
+const queueModule = QueueModule.forRoot({
+  // 默认使用内置 MemoryQueueDriver（完整支持 delay / priority / deduplication）
+  defaults: { concurrency: 2, maxAttempts: 3 },
+});
+
+const app = createApp(
+  defineModule({
+    name: "OrderApp",
+    imports: [notificationModule, queueModule],
+  }),
+);
+
+await app.init();
+
+// 监听完成事件以便观察运行结果
+const events = app.get<EventBus>(EVENT_BUS);
+let completedCount = 0;
+events.on(QUEUE_EVENTS.JobCompleted, (payload) => {
+  const event = payload as QueueJobCompletedEvent;
+  completedCount += 1;
+  console.log(
+    `[completed] queue=${event.queue} job=${event.jobName} id=${event.jobId} duration=${event.durationMs}ms`,
+  );
+});
+
+await app.start();
+
+// 5. 获取类型化 Queue<T> 门面并入队
+const queues = app.get(QueueManager);
+const notifications = queues.queue<ReceiptJob>("notifications");
+
+// (a) 带 jobId 去重 + 优先级入队（数值越小优先级越高）
+const first = await notifications.enqueue(
+  "send-receipt",
+  { orderId: "ORD-1001", email: "vip@example.com", totalCents: 19900 },
+  {
+    jobId: "receipt:ORD-1001",
+    deduplicationTtlMs: 60_000,
+    priority: 1,
+    headers: { "x-channel": "vip-email" },
+  },
+);
+const duplicate = await notifications.enqueue(
+  "send-receipt",
+  { orderId: "ORD-1001", email: "vip@example.com", totalCents: 19900 },
+  { jobId: "receipt:ORD-1001" },
+);
+console.log("deduplicated:", first.deduplicated, duplicate.deduplicated); // false, true
+
+// (b) 延迟投递（80ms 后进入可消费队列）
+await notifications.enqueue(
+  "send-receipt",
+  { orderId: "ORD-1002", email: "alice@example.com", totalCents: 4900 },
+  { delayMs: 80, priority: 5 },
+);
+
+// (c) 批量入队（提交前一次性完成全部条目的参数、能力与序列化校验）
+await notifications.enqueueBatch([
+  {
+    name: "send-receipt",
+    data: { orderId: "ORD-1003", email: "bob@example.com", totalCents: 2900 },
+    options: { priority: 10 },
+  },
+  {
+    name: "send-receipt",
+    data: { orderId: "ORD-1004", email: "carol@example.com", totalCents: 8900 },
+    options: { priority: 2 },
+  },
+]);
+
+// 等待全部 4 条唯一任务执行完毕
+const deadline = Date.now() + 2_000;
+while (completedCount < 4 && Date.now() < deadline) {
+  await Bun.sleep(20);
+}
+
+console.log("Sent receipts:", app.get(ReceiptMailer).sent);
+console.log("Queue stats:", await notifications.getStats());
+
+await app.close();
+```
+
+## 处理器发现策略与函数式 Worker
+
+`@sunx/queue` 提供四种可自由组合的消费者注册方式：
+
+1. **全应用图自动发现（默认）**：未传 `processors` 与 `modules` 时，管理器在 `onApplicationBootstrap` 自动扫描应用图中全部带 `@Processor` 装饰器的 class Provider。
+2. **模块级限定发现**：传入 `modules: [notificationModule]`，仅扫描指定业务模块（支持 `defineModule`、`@Module` 类与动态模块）。
+3. **精确列表注册**：传入 `processors: [NotificationProcessor]`，或在同名类分布于多个模块时使用 `processors: [{ provider: NotificationProcessor, module: notificationModule }]`。
+4. **函数式 `registerWorker()`**：可在启动前注册，也可在运行中动态注册（`mode === "all"` 时会自动开始订阅消费）：
+
+```ts
+queues.registerWorker<{ url: string; event: string }>(
+  "webhooks",
+  async (job) => {
+    const res = await fetch(job.data.url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ event: job.data.event }),
+      signal: job.signal,
+    });
+    if (!res.ok) throw new Error(`Webhook HTTP ${res.status}`);
+  },
+  {
+    jobName: "deliver", // 省略或 "*" 为该队列默认兜底处理器
+    module: notificationModule, // 可选：让 job.scope 拥有对应模块的 DI 可见性
+    concurrency: 8,
+    timeout: 10_000,
+    maxAttempts: 4,
+    backoff: { type: "exponential", delayMs: 500, jitter: true },
+  },
+);
+```
+
+:::info `@Processor` / `@Process` 校验约束
+
+- `@Processor(queueName, options?)` 只能修饰类，且不能在同一类上重复应用；类元数据不沿继承链隐式继承。
+- `@Process(jobName?)` 只能修饰公开、字符串命名的实例方法（拒绝 `static`、私有 `#method`、Symbol 方法以及同一方法重复修饰）。
+- 同一 `(queue, jobName)` 组合重复注册处理器会在启动/注册阶段立即抛出 `DuplicateProcessorError`（`SXQ8009`）。
+
+:::
+
+## `JobContext<T>` 与零开销惰性作用域
+
+每次消费任务时，处理器都会收到一个冻结的 `JobContext<T>` 对象：
+
+| 字段 / 方法 | 类型 | 说明 |
+|---|---|---|
+| `id` / `queue` / `name` | `string` | 任务 ID、队列名、任务名 |
+| `data` | `T` | 反序列化后的业务负载 |
+| `headers` | `Readonly<Record<string, string>>` | 随任务传递的只读字符串头（含拦截器注入的 `traceparent` / 租户头等） |
+| `attempt` / `maxAttempts` | `number` | 当前尝试序号（从 `1` 开始）与最大允许尝试次数 |
+| `createdAt` / `startedAt` | `number` | 入队时间戳与本次消费开始时间戳（epoch ms） |
+| `signal` | `AbortSignal` | 超时（`reason` 为 `QueueTimeoutError`）或停机（`reason` 为 `QueueStoppedError`）时触发的协作取消信号 |
+| `scope` | `ScopeContext` | `kind: "job"` 的 Core 任务作用域（**首次读取时惰性创建**） |
+| `log(message, context?)` | `void` | 写入已自动附带 `queue` / `jobId` / `jobName` / `attempt` 的结构化日志（异常自动隔离） |
+
+:::tip 零开销惰性 `job.scope`
+
+函数式 Worker 以及从不访问 `job.scope` 的 Singleton `@Processor` **不会触发任何作用域分配或销毁开销**；对于 Scoped / Transient `@Processor` 或主动读取了 `job.scope` 的处理器，运行时才会调用 `ModuleRef.createScope("job")`，并在任务成功、失败或超时后的 `finally` 中安全执行 `scope.dispose()`。
+
+:::
+
+## 生产部署拓扑：在线 API 与 Worker 独立扩缩容
+
+在微服务或容器化部署中，常将**在线 API 节点**（低延迟、按 QPS 扩容）与**后台 Worker 节点**（高吞吐、按队列积压扩容）分开部署：
+
+```ts
+// 1. Web API 节点：mode: "producer"，只入队与查状态，绝不拉取任务
+const apiQueueModule = QueueModule.forRoot({
+  driver: new RedisQueueDriver({ url: process.env.REDIS_URL! }),
+  ownsDriver: true,
+  mode: "producer",
+});
+
+// 2. 专用 Worker 节点：mode: "all"，用 modules 精确限定本进程负责消费的业务队列
+const workerQueueModule = QueueModule.forRoot({
+  driver: new RedisQueueDriver({ url: process.env.REDIS_URL! }),
+  ownsDriver: true,
+  mode: "all",
+  modules: [notificationModule, billingModule],
+  shutdown: { timeout: 20_000, abortRunning: true },
+});
+```
+
+如果你希望应用在 `app.start()` 后先完成预热检查再开始拉取任务，可以设置 `autoStart: false`，随后在就绪时机手动调用 `await app.get(QueueManager).start()`。
+
+## 下一步
+
+- [驱动选型、重试与死信队列](./drivers-and-reliability)：深入了解 4 种内置驱动的诚实能力矩阵、Redis Streams / BullMQ / RabbitMQ 生产配置、退避抖动、`UnrecoverableJobError`、死信运维、领域事件与错误码表。
+- [自定义驱动、拦截器与契约测试](./custom-extensions)：学习 5 大扩展契约——编写 `TenantContextInterceptor`、基于 `bun:sqlite` 实现持久化自定义驱动、定制序列化器与观测器、用 `FakeQueueClock` 实现 0ms 确定性单测并通过 `@sunx/queue/testing` 一键验证驱动契约。

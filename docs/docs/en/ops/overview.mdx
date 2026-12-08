@@ -1,0 +1,109 @@
+import { OpsGoldenChainFlow, TracePropagationFlow } from '../../../components/flows/SunxFlows';
+
+# Observability & Reliability Overview
+
+Getting a backend service to respond on localhost is the easy part. Keeping it **observable, duplicate-safe, and resilient against cascading failures** during traffic spikes, upstream timeouts, client retries, and rolling Kubernetes deployments is what separates prototypes from production systems.
+
+Sunx packages its entire production reliability and observability stack into **4 orthogonal, zero-third-party-runtime-dependency packages** that share the same `forRoot` / `forRootAsync` module conventions, strict resource ownership (`owns*`), machine-readable error code ranges, and graceful shutdown lifecycle:
+
+| Pillar | Package | Core Problem Solved | Key Capabilities |
+|---|---|---|---|
+| **Structured Logging** | [`@sunx/logger`](/en/ops/logger) | Machine-searchable logs, PII masking, automatic cross-async trace correlation | Flat NDJSON, `prettyFormat()`, rotating `FileTransport`, `AsyncLocalStorage`, W3C `traceparent` propagators |
+| **Metrics & Tracing** | [`@sunx/observability`](/en/ops/observability) | Golden signals (RED), distributed spans, Prometheus scraping & OTel bridging | 6 subsystem bridges, zero-dep OpenTelemetry adapter, zero-dep Prometheus `/metrics` exporter |
+| **Idempotency** | [`@sunx/idempotency`](/en/ops/idempotency) | Duplicate-safe payments/orders/webhooks, concurrent lock control, response replay | `@Idempotent`, `IdempotencyMiddleware`, Redis Lua fencing tokens, programmatic `IdempotencyService` |
+| **Resilience Policies** | [`@sunx/resilience`](/en/ops/resilience) | Rate limiting, circuit breaking, bulkheads, backoff retries, timeouts, fallback & hedging | 7 core policies, `compose()` / `pipeline()`, `ResilienceRegistry`, `@sunx/resilience/http`, `RedisRateLimitStore` |
+
+## How the Four Pillars Fit Together
+
+In a production Sunx service, logging, metrics, tracing, idempotency, and resilience interlock along two cohesive loops:
+
+1. **The Observability Loop (Logs + Metrics + Traces)**:
+   - At the HTTP edge, `httpTelemetry()` from `@sunx/observability/http` extracts incoming W3C `traceparent` headers and activates a server span.
+   - Immediately inside it, `httpLogging()` from `@sunx/logger/http` reads the active span's `traceId` and `spanId` (via `createOtelLogContextProvider(trace)`) and binds them into `AsyncLocalStorage`.
+   - Every downstream log line, cache lookup, queue job enqueue, background worker execution, scheduled run, and outbound email automatically inherits the same `traceId` — letting a single trace ID connect metric alerts, distributed traces, and structured logs.
+2. **The Reliability Loop (Inbound Protection + Idempotency + Outbound Resilience)**:
+   - **Inbound shedding**: `httpResilience()` / `httpRateLimit()` shed bursts and abusive clients at the perimeter (`429` / `503`) before touching downstream stores.
+   - **Duplicate-safe writes**: `IdempotencyMiddleware` + `@Idempotent` acquire atomic Redis locks and verify SHA-256 request fingerprints so client or gateway retries never double-charge or duplicate orders.
+   - **Outbound isolation**: `ResilienceRegistry` wraps payment gateways and third-party APIs in a `fallback -> retry(+RetryBudget) -> circuitBreaker -> bulkhead -> timeout` pipeline so a slow dependency cannot exhaust concurrency or cascade across the service.
+
+## Golden Middleware Ordering Diagram
+
+In `@sunx/http`, global middleware executes outside-in in registration order, while `ErrorFilter` wraps the innermost validation and controller handler (and errors thrown by middleware are also mapped into standard JSON HTTP responses).
+
+Following this **Golden Middleware Order** ensures Kubernetes probes are never rate-limited, error responses still receive CORS/security headers and structured access logs, and rate limiting sheds load before Redis idempotency locks or body hashing run:
+
+<OpsGoldenChainFlow lang="en" />
+
+:::tip Why must `httpTelemetry()` wrap `httpLogging()`?
+
+`httpTelemetry()` activates the OpenTelemetry Span via `telemetry.withSpan()`. Because `httpLogging()` runs immediately inside it, it calls `logger.readProviderContext()` and adopts that exact `traceId` and `spanId`. Reversing the order causes `httpLogging()` to mint a fresh `traceId` before OTel starts its span, splitting traces and logs apart.
+
+:::
+
+:::info Why does `httpResilience()` come before `IdempotencyMiddleware`?
+
+`IdempotencyMiddleware` clones and SHA-256 hashes request bodies and executes atomic Lua scripts against Redis. Placing rate limits and circuit breakers outside it rejects abusive or overloaded traffic with `429` / `503` before spending CPU or Redis round-trips.
+
+:::
+
+## End-to-End W3C `traceparent` Propagation
+
+Sunx standardizes on W3C Trace Context (`00-<32-hex traceId>-<16-hex spanId>-<2-hex flags>`) and `x-request-id` across the entire runtime — with zero manual `traceId` plumbing through service method signatures:
+
+<TracePropagationFlow lang="en" />
+
+Wiring the entire cross-module trace pipeline takes just 4 module-level hooks:
+
+```ts
+// 1. Global HTTP middleware
+app.use(httpTelemetry(telemetry, { ignore }), httpLogging(logger, { ignore }));
+
+// 2. Queue module: covers both enqueue injection and worker restoration (@Processor & registerWorker)
+QueueModule.forRoot({
+  interceptors: [queueTraceInterceptor()],
+  observers: [queueTelemetry(telemetry, { driver: "redis" })],
+});
+
+// 3. Schedule module: starts a fresh trace per scheduled execution
+ScheduleModule.forRoot({
+  wrapExecution: scheduleTraceWrapper(),
+});
+
+// 4. Email module: injects traceparent & X-Request-Id before send
+EmailModule.forRoot({
+  from: "no-reply@acme.dev",
+  onBeforeSend: emailTraceHook(),
+  observer: emailTelemetry(telemetry),
+});
+```
+
+## Shared `Bun.RedisClient` & Strict Ownership Boundaries
+
+Production services frequently combine distributed queues, idempotency locks, and rate limiting. Every Sunx Redis adapter natively accepts Bun 1.4.4+'s `Bun.RedisClient` (as well as `ioredis`-compatible clients) and enforces the **creator owns closing** rule:
+
+| Component | Reuse Pattern | Default `ownsClient` | Recommended `keyPrefix` |
+|---|---|---|---|
+| `RedisIdempotencyStore` | `new RedisIdempotencyStore({ client: sharedRedis })` or `IdempotencyModule.forRoot({ redis: sharedRedis })` | `false` | `"myapp:idempotency"` |
+| `RedisRateLimitStore` | `new RedisRateLimitStore({ client: sharedRedis })` | `false` | `"myapp:rl"` |
+| `RedisQueueDriver` | `new RedisQueueDriver({ client: sharedRedis })` | `false` | `"myapp:queue"` |
+
+During application shutdown, each module cleans up its own timers and subscriptions without ever closing the shared `sharedRedis` connection. Your entry point closes `logger` and `sharedRedis` last inside `app.enableShutdownHooks({ onAfterClose })` after all in-flight HTTP requests and queue workers have drained.
+
+## Error Codes & Shutdown Conventions
+
+All four packages adhere to [Error Codes, Events & Logging Conventions](/en/reference/conventions):
+
+| Package | Stable Error Code Range | Error Code Constant | Event Constant |
+|---|---|---|---|
+| `@sunx/logger` | `SXL1000`–`SXL1999` | `LOGGER_ERROR_CODES` | — (logging core) |
+| `@sunx/observability` | Side-channel isolated (never throws into app) | — (`safeTelemetry()` isolation) | — (consumes subsystem events) |
+| `@sunx/idempotency` | `SXI10000`–`SXI10999` | `IDEMPOTENCY_ERROR_CODES` | `IDEMPOTENCY_EVENTS` |
+| `@sunx/resilience` | `SXR11000`–`SXR11999` | `RESILIENCE_ERROR_CODES` | `RESILIENCE_EVENTS` |
+
+## Where to Go Next
+
+- [Structured Logging (`@sunx/logger`)](/en/ops/logger) — 7-stage deterministic pipeline, redaction & cycle guards, rotating file transport, and cross-module trace propagation.
+- [Metrics & Tracing (`@sunx/observability`)](/en/ops/observability) — Minimal `Telemetry` contract, all 6 subsystem bridges, OpenTelemetry wiring, and Prometheus `/metrics`.
+- [Idempotency (`@sunx/idempotency`)](/en/ops/idempotency) — `@Idempotent`, Redis Lua fencing tokens, SHA-256 request fingerprinting, and queue worker idempotency.
+- [Resilience Policies (`@sunx/resilience`)](/en/ops/resilience) — All 7 core policies, outer-to-inner composition, HTTP inbound decorators, and distributed Redis rate limiting.
+- [Production Service Blueprint](/en/ops/production-blueprint) — A complete, realistic **Order & Payment Platform** uniting configuration, logging, metrics, idempotency, resilience, cache, queue, storage, email, OpenAPI, graceful shutdown, and end-to-end tests.

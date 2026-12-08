@@ -1,0 +1,228 @@
+import { AppLifecycleFlow } from '../../../../components/flows/SunxFlows';
+
+# 作用域与生命周期
+
+依赖注入不仅决定“谁依赖谁”，更决定了**每个对象活多久、何时初始化、出错如何回滚，以及进程退出时按什么顺序体面释放资源**。
+
+`@sunx/core` 把实例复用边界（Scope）与 6 阶段应用生命周期紧密结合，在编译期阻断跨请求状态泄漏，并在运行时提供确定性的启动回滚与超时保护。
+
+## 三种 Provider 作用域
+
+`ClassProvider` 和 `FactoryProvider` 支持通过 `scope` 声明三种生命周期边界（默认 `"singleton"`）：
+
+### 1. `singleton`（单例：Eager 与 Lazy）
+
+实例随 `Application` 存活，整个应用内只创建一次并支持并发解析去重。Singleton 进一步分为两种创建时机：
+
+- **Eager Singleton（默认，`eager: true`）**：在 `app.init()` 阶段按依赖拓扑顺序全部创建完成。可以同步使用 `app.get()` 读取，并且可以参与启动生命周期钩子（`onModuleInit` / `onApplicationBootstrap` / `onApplicationReady`）。
+- **Lazy Singleton（`eager: false`）**：延迟到首次调用 `app.get()`（仅限纯同步构造）或 `await app.resolve()` 时创建。适合体积大、很少触发的重型客户端。
+
+:::warning Lazy Singleton 不能实现启动期钩子
+
+因为 Lazy Singleton 在 `app.init()` 和 `app.start()` 阶段尚未实例化，如果在 `eager: false` 的类上实现 `onModuleInit`、`onApplicationBootstrap` 或 `onApplicationReady`，编译器会在 `app.init()` 阶段直接拒绝并抛出 `ProviderRegistrationError`（`SWC2002`）。
+
+:::
+
+### 2. `scoped`（作用域级）
+
+实例绑定到某一个 `ScopeContext`（例如一次 HTTP 请求或一个后台任务）。**同一个 `ScopeContext` 内多次解析返回同一实例**，不同作用域完全隔离；当 `scope.dispose()` 被调用时，本作用域拥有的可释放实例会按逆创建顺序自动清理。
+
+在没有作用域的情况下直接调用 `app.get()` 或 `app.resolve()` 解析 Scoped Provider，会抛出 `ScopeViolationError`（`SWC2012`）。
+
+### 3. `transient`（瞬态）
+
+每次解析都创建全新实例，从不缓存。
+
+- 不能通过同步 `app.get()` 读取（会抛出 `ProviderNotReadyError` `SWC2015`），必须使用 `await app.resolve()` 或 `await scope.resolve()`。
+- **零内存泄漏追踪**：容器**只**记录实现了释放方法（`dispose()` / `[Symbol.asyncDispose]()` / `[Symbol.dispose]()`）的 Transient 实例；普通无状态 Transient 不会在作用域或应用桶中累积引用，高频创建也不会引发 OOM。
+
+### 作用域对比一览
+
+| 特性 | `singleton`（`eager: true`） | `singleton`（`eager: false`） | `scoped` | `transient` |
+|---|---|---|---|---|
+| 实例缓存边界 | `Application` | `Application` | `ScopeContext` | 不缓存（每次新建） |
+| `app.get()` 同步读取 | 支持 | 仅纯同步依赖支持 | 拒绝（`SWC2012`） | 拒绝（`SWC2015`） |
+| `app.resolve()` | 支持 | 支持 | 拒绝（`SWC2012`） | 支持 |
+| `scope.resolve()` | 复用应用单例 | 复用应用单例（剥离 scope） | 复用本作用域实例 | 每次新建（归本作用域释放） |
+| 生命周期钩子（`onModuleInit` 等） | 支持 | 启动钩子禁止，销毁钩子支持 | 不执行（用 `Disposable`） | 不执行（用 `Disposable`） |
+| `dispose()` / `Symbol.asyncDispose` | `app.close()` 逆序执行 | 创建后在 `app.close()` 逆序执行 | `scope.dispose()` 逆序执行 | 归所属作用域或应用逆序执行 |
+
+## 捕获依赖防护（Captive Dependency Protection）
+
+### 为什么 Singleton 绝对不能依赖 Scoped？
+
+设想这样一个线上事故：一个全局单例 `OrderService` 在构造函数里注入了请求级 `TenantContext`（`scope: "scoped"`）。
+
+1. 请求 A（租户 Alpha）首次触发构造，`OrderService` 永久持有了 Alpha 的 `TenantContext` 引用。
+2. 请求 A 结束，Alpha 的作用域释放。
+3. 请求 B（租户 Beta）进来，继续调用同一个 `OrderService`——结果它读到的竟然是**租户 Alpha 已经释放的上下文**，直接造成严重跨租户数据串号！
+
+为了彻底杜绝这类“捕获依赖（Captive Dependency）”缺陷，`@sunx/core` 在两个层面设防：
+
+- **编译期静态阻断**：在 `app.init()` 编译依赖图时，不仅检查 `Singleton → Scoped` 的直接依赖，还会穿透 `Transient` 链检查 `Singleton → Transient → Scoped` 的间接依赖（同时穿透 `useAlias` 别名）。一旦发现，立即抛出 `ScopeViolationError`（`SWC2012`）并打印完整路径。
+- **运行期作用域剥离**：即使一个 Lazy Singleton 是在某个请求 `ScopeContext` 内被首次触发解析，容器在构造该 Singleton 时也会自动剥离调用方的 `scope`，防止它通过构造期 `inject()` 意外捕获请求级实例。
+
+```ts
+// ❌ 启动期直接失败（SWC2012 ScopeViolationError）
+// Scope path: RootModule.OrderService -> RootModule.TenantContext
+defineModule({
+  providers: [
+    { provide: TenantContext, useClass: TenantContext, scope: "scoped" },
+    OrderService, // 默认 singleton，却依赖了 scoped 的 TenantContext
+  ],
+});
+
+// ✅ 正确解法 1：将需要持有请求态的服务也设为 scoped
+defineModule({
+  providers: [
+    { provide: TenantContext, useClass: TenantContext, scope: "scoped" },
+    { provide: OrderHandler, useClass: OrderHandler, scope: "scoped" },
+  ],
+});
+
+// ✅ 正确解法 2（推荐高频热路径）：保持 Service 为 singleton，把请求上下文作为方法参数显式传入，
+// 或像 @sunx/logger 一样利用 AsyncLocalStorage 传递横切追踪信息。
+```
+
+## 使用 `app.createScope(kind)` 与 `ScopeContext`
+
+当你在处理 HTTP 请求、后台队列任务或批处理作业时，可以为每次执行创建一个独立的 `ScopeContext`。`ScopeKind` 支持 `"request"`、`"job"`、`"custom"`（`app.createScope()` 默认 `"custom"`，`moduleRef.createScope()` 默认 `"request"`）：
+
+```ts
+import { createApp, defineModule, Injectable, type Disposable } from "@sunx/core";
+
+@Injectable()
+class UnitOfWork implements Disposable {
+  readonly id = Bun.randomUUIDv7();
+  committed = false;
+
+  commit() {
+    this.committed = true;
+  }
+
+  async dispose() {
+    if (!this.committed) {
+      // 自动回滚未提交事务并归还连接
+    }
+  }
+}
+
+const JobModule = defineModule({
+  name: "JobModule",
+  providers: [{ provide: UnitOfWork, useClass: UnitOfWork, scope: "scoped" }],
+  exports: [UnitOfWork],
+});
+
+const app = createApp(JobModule);
+await app.init();
+
+// 推荐：使用 TC39 显式资源管理 `await using`，离开代码块自动触发 scope.dispose()
+{
+  await using scope = app.createScope("job");
+  const uow1 = await scope.resolve(UnitOfWork);
+  const uow2 = await scope.resolve(UnitOfWork);
+  // 同一个作用域内严格复用同一实例
+  console.assert(uow1 === uow2);
+  uow1.commit();
+} // ← 自动等待进行中的异步创建，并按逆创建顺序执行 dispose()
+
+await app.close();
+```
+
+`scope.dispose()` 是**幂等**的：重复调用会共享同一个释放 Promise；释放前会等待该作用域内所有进行中的异步创建落定，然后逆序释放全部受管实例，并将多个释放错误汇总为 `AggregateError`（单个实例释放失败不会阻塞其余实例释放）。
+
+## 应用状态机与 6 阶段完整生命周期
+
+`Application` 维护严格的状态机：`created` → `initializing` → `initialized` → `starting` → `running` → `stopping` → `stopped`（初始化/启动失败或关闭超时则转入 `failed`）。
+
+<AppLifecycleFlow lang="zh" />
+
+### 各生命周期接口职责速查
+
+生命周期钩子**只对容器创建并持有的 Singleton 实例**生效（不含外部 `useValue`）：
+
+| 接口 / Token | 执行阶段 | 执行顺序 | 适用职责 |
+|---|---|---|---|
+| `OnModuleInit` | `app.init()` 末期 | 创建顺序 | 依赖已就绪后的本地状态初始化、订阅 `EVENT_BUS` |
+| `OnApplicationBootstrap` | `app.start()` 第一阶段 | 创建顺序 | 连接外部服务、发现 HTTP 路由、准备后台组件 |
+| `OnApplicationReady` | `app.start()` 第二阶段 | 创建顺序 | 依赖全部 bootstrap 完成后的工作（开启队列拉取、定时调度） |
+| `APPLICATION_LIFECYCLE` | 贯穿全程 | 回调按注册顺序同步执行 | 监听 `signal: AbortSignal` 协作取消后台循环，或注册 `onReady(cb)` |
+| `OnApplicationShutdown` | `app.stop()` / `app.close()` | **逆创建顺序** | 停止接单、排空在途 HTTP 请求与运行中任务 |
+| `OnModuleDestroy` | `app.close()`（作用域释放后） | **逆创建顺序** | 释放模块级逻辑资源与后台句柄 |
+| `Disposable` / `Symbol.asyncDispose` | `app.close()` 末期 / `scope.dispose()` | **逆创建顺序** | 关闭底层连接池、文件句柄（优先级 `dispose()` → `Symbol.asyncDispose` → `Symbol.dispose`，至多执行一次） |
+
+### 使用 `APPLICATION_LIFECYCLE` 协作取消
+
+对于需要感知“应用已完全就绪”和“开始停机”的后台组件，直接注入内建 `APPLICATION_LIFECYCLE` Token：
+
+```ts
+import {
+  APPLICATION_LIFECYCLE,
+  Injectable,
+  type ApplicationLifecycle,
+  type OnModuleInit,
+} from "@sunx/core";
+
+@Injectable(APPLICATION_LIFECYCLE)
+export class HeartbeatWorker implements OnModuleInit {
+  private unsubscribe?: () => void;
+
+  constructor(private readonly lifecycle: ApplicationLifecycle) {}
+
+  onModuleInit() {
+    // 仅在全部 bootstrap 与 onApplicationReady 成功后才触发
+    this.unsubscribe = this.lifecycle.onReady(() => {
+      const timer = setInterval(() => {
+        if (this.lifecycle.signal.aborted) {
+          clearInterval(timer);
+          return;
+        }
+        // 发送心跳
+      }, 5_000);
+
+      // stop() / close() 或启动失败时 signal 同步中止，立刻清理定时器
+      this.lifecycle.signal.addEventListener("abort", () => clearInterval(timer), { once: true });
+    });
+  }
+
+  dispose() {
+    this.unsubscribe?.();
+  }
+}
+```
+
+## 启动回滚语义（Startup Rollback）
+
+假设应用共有 10 个基础设施 Singleton：第 1~5 个已经成功连上了 PostgreSQL、Redis 和 S3，但第 6 个在 `onModuleInit()` 或 `onApplicationBootstrap()` 中因为配置错误或网络不通抛出了异常。如果不做回滚，前 5 个已打开的 TCP 连接就会永远泄漏、甚至挂住进程退出。
+
+`@sunx/core` 在 `init()` 和 `start()` 失败时会自动执行确定性回滚：
+
+1. **同步中止信号**：立即中止 `APPLICATION_LIFECYCLE.signal`，并丢弃尚未执行的 `onReady` 回调。
+2. **清理残留作用域**：如果初始化或启动过程中打开了任何 `ScopeContext`，先执行 `closeScopes()`。
+3. **逆序销毁已创建单例**：对已成功创建的 Singleton 逆序执行 `onModuleDestroy()` 与 `dispose()`。
+4. **保留根因错误**：回滚期间的清理异常会被吞掉，绝不掩盖最初的启动失败原因；状态转入 `failed`；非 `AppError` 异常会被包装为 `AppError(ERROR_CODES.ApplicationStartup, ..., { cause })`。
+
+## 关闭超时保护（`closeTimeout`）
+
+在容器化部署（如 Kubernetes `terminationGracePeriodSeconds`）中，你不能允许某个卡死的网络连接无限拖延停机流程。通过 `closeTimeout` 可以为整个 `app.close()` 设定**总截止时限（毫秒）**：
+
+```ts
+const app = createApp(RootModule, {
+  closeTimeout: 10_000, // 覆盖 shutdown → closeScopes → destroy 全部三阶段总耗时
+});
+```
+
+- `app.close()` 幂等：多次并发调用会复用同一个关闭 Promise；如果此前 `app.stop()` 仍在运行，`close()` 会先等待其落定，避免与销毁阶段并发冲突。
+- 如果在 10 秒内未能完成某个阶段，会立即抛出 `ShutdownTimeoutError`（`SWC2014`），并通过 `error.phase` 准确指出卡在哪个阶段（`"running shutdown hooks"`、`"disposing scopes"` 或 `"destroying providers"`）。
+- **绝不伪装成已释放**：超时后应用状态转为 `failed`（而非 `stopped`），容器被标记关闭以阻断新解析，但仍会在 `finally` 中清空事件总线并尽力刷盘 `logger.flush?.()`。
+
+:::tip 支持 `await using app = createApp(...)`
+
+`Application`（以及 `HttpApp`）原生实现了 `[Symbol.asyncDispose]()` 并直接委托给 `close()`。在 CLI 脚本或一次性任务里使用 `await using`，可以确保即使中间抛出异常也能自动触发优雅关闭。
+
+:::
+
+## 下一步
+
+- 在启动期统一加载多环境配置文件与环境变量，并用 Zod 提前兜底：[配置管理](/guide/core/configuration)
+- 了解依赖图快照、诊断回调与错误码体系：[依赖诊断与错误体系](/guide/core/diagnostics)

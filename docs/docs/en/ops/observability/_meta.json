@@ -1,0 +1,8 @@
+[
+  "index",
+  {
+    "type": "file",
+    "name": "otel-and-prometheus",
+    "label": "OpenTelemetry, Prometheus & Custom Adapters"
+  }
+]

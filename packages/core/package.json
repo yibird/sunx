@@ -1,0 +1,14 @@
+{
+  "name": "@sunx/core",
+  "module": "index.ts",
+  "type": "module",
+  "exports": "./index.ts",
+  "scripts": {
+    "typecheck": "bun check",
+    "test": "bun test ./test",
+    "bench": "bun run ./bench/core.bench.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
+  }
+}

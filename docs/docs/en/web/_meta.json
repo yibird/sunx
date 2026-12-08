@@ -1,0 +1,12 @@
+[
+  { "type": "file", "name": "overview", "label": "HTTP Architecture Overview" },
+  {
+    "type": "file",
+    "name": "controllers-and-routing",
+    "label": "Controllers, Routing & Responses"
+  },
+  { "type": "file", "name": "validation", "label": "Type-Safe Validation" },
+  { "type": "file", "name": "cookies", "label": "Cookies & Signed Cookies" },
+  { "type": "file", "name": "middleware-and-errors", "label": "Middleware, State & Errors" },
+  { "type": "file", "name": "realtime", "label": "SSE & WebSocket" }
+]

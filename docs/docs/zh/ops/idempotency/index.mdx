@@ -1,0 +1,322 @@
+---
+title: 通俗理解幂等与 HTTP 快速上手
+---
+
+import { IdempotencyStateFlow } from '../../../../components/flows/SunxFlows';
+
+# 通俗理解幂等与 HTTP 快速上手
+
+## 从一个地铁里的真实事故说起
+
+想象一下这个几乎每个后端工程师都遇到过的场景：
+
+> 用户坐在地铁里刷手机下单买了一杯 ¥99 的礼盒，刚点完「确认支付」，列车钻进隧道信号断了。
+> 实际上，这笔扣款请求**已经到达服务器并扣款成功**，只是返回的 `201 Created` 响应丢在了隧道里。
+> 手机 App 等了 5 秒超时，弹出“网络异常”——用户以为没付成功，**顺手又点了一次支付**（或者客户端 SDK 自动重试了一次）。
+
+在分布式系统里，有一条铁律：**超时并不等于失败**。如果没有幂等保护，服务器就会把第二次请求当成一笔全新的交易，结果用户银行卡被**扣款两次**，后台生出两张一模一样的订单。
+
+`@sunx/idempotency` 就是为了用几行声明式代码把这类“网络抖动 → 重复扣款”的隐患彻底扼杀在门口。它是零第三方运行时依赖的幂等基础设施，同时覆盖 **HTTP 声明式幂等**（`@Idempotent` + `IdempotencyMiddleware`）与 **后台任务 / Webhook 编程式幂等**（`IdempotencyService`）。
+
+### 三个核心问题，30 秒吃透幂等原理
+
+在看代码之前，先弄懂三个最常让人困惑的设计细节：
+
+1. **什么是幂等键（`Idempotency-Key`）？**
+   可以把它想象成一次下单意图对应的**“唯一取餐号”**。客户端在用户打开结算页或点击按钮时生成一个唯一字符串（如 UUIDv7，例如 `pay-order-1001`），无论这笔请求因为弱网超时重试多少次，都携带**同一个** `Idempotency-Key` 请求头。服务端看到相同的 Key，就知道：“哦，这是同一笔结账的重试，不是新订单！”
+2. **为什么还要校验 SHA-256 请求指纹（`422`）？**
+   假设客户端代码有 Bug，第一次用 `Idempotency-Key: pay-order-1001` 发起 `¥99` 扣款成功后，下一次**误复用了同一个 Key** 却把金额改成了 `¥999`！如果服务端只看 Key 不看内容，就会静默把上次 `¥99` 的旧回执返回给前端，造成极其隐蔽的账务错误。
+   因此，`@sunx/idempotency` 默认对 `METHOD + PATH + 字典序排序后的 Query + Content-Type + 克隆请求体` 计算 **SHA-256 指纹**：一旦发现同 Key 但参数变了，立刻返回 **`422 Unprocessable Entity`（`SXI10005`）** 告警拦截！而且底层只读取 `ctx.req.clone()`，**绝不消耗原始请求流**，与 `@sunx/http` 的 Zod / Standard Schema 输入校验 100% 兼容。
+3. **为什么并发到达要返回 `409 Conflict`，而重试已完成请求直接返回 `Idempotency-Replayed: true`？**
+   - **还在扣款中（`processing`）**：用户 50ms 内手抖连点两次，第一次请求还在等银行接口返回，此时根本还没有最终结果可以重放，也不能放行第二次去重复扣款！所以默认立即返回 **`409 Conflict`**（附带 `Retry-After` 头提示稍后重试；短耗时接口也可切到 `onConflict: "wait"` 自动等第一次完成再一起拿结果）。
+   - **已经扣款成功（`completed`）**：服务器已经把第一次成功的 `201` 响应快照存好了，重试到达时**直接跳过 Controller 业务逻辑**，把原封不动的响应返回给客户端，并贴上 **`Idempotency-Replayed: true`** 响应头，告诉调用方“这是安全重放的历史结果，没有二次扣款”。
+   - **下游报错失败**：如果第一次请求抛了异常或返回非缓存状态码（默认非 `2xx`），框架会自动**释放锁**，让客户端修复或稍后用同一个 Key 安全重试。
+
+点击下方交互式状态机，亲手切换 **首次下单**、**超时重放**、**同 Key 改金额（422）**、**手抖并发双击（409）** 与 **下游异常解锁** 五大真实场景：
+
+<IdempotencyStateFlow lang="zh" />
+
+---
+
+## 安装与导出路径
+
+```bash
+bun add @sunx/core @sunx/http @sunx/idempotency
+```
+
+`@sunx/idempotency` 提供 3 个正交导出入口，核心与 Redis 存储均**零第三方运行时依赖**：
+
+| 入口路径 | 核心导出 | 用途 |
+|---|---|---|
+| `@sunx/idempotency` | `@Idempotent`、`@SkipIdempotency`、`IdempotencyMiddleware`、`IdempotencyService`、`createIdempotencyService`、`IdempotencyModule`、`MemoryIdempotencyStore`、`RedisIdempotencyStore`、`getIdempotencyContext`、指纹工具、错误码与事件常量 | HTTP 声明式幂等、编程式服务与模块接线 |
+| `@sunx/idempotency/redis` | `RedisIdempotencyStore` 与 4 段原子 Lua 脚本常量（`ACQUIRE_LUA`、`COMPLETE_LUA`、`RELEASE_LUA`、`EXTEND_LUA`） | 多实例分布式 Redis 幂等存储（原生支持 `Bun.RedisClient` 与 `ioredis`） |
+| `@sunx/idempotency/testing` | `verifyIdempotencyStoreContract()`、`createFakeRedisClient()` | 自定义 `IdempotencyStore` 契约测试与无 Redis 单元测试 |
+
+---
+
+## HTTP 1 分钟快速上手（完整可运行示例）
+
+下面的完整示例无需启动外部 Redis，直接用内置 `MemoryIdempotencyStore` + `@Idempotent` + `IdempotencyMiddleware` + `app.inject()`（零端口内存注入）跑通三条最关键的路径：
+
+1. **第 1 次请求**：真实扣款 1 次，返回 `201 Created`。
+2. **第 2 次重试**（同 Key + 同 Body）：直接重放缓存的 `201`，附带 `Idempotency-Replayed: true`，扣款计数仍为 `1`。
+3. **第 3 次改金额**（同 Key + 金额从 `9900` 改成 `99900`）：触发 SHA-256 指纹校验失败，返回 `422 Unprocessable Entity`（`SXI10005`），扣款计数仍为 `1`。
+
+```ts
+import { defineModule, Injectable } from "@sunx/core";
+import { Controller, HttpFactory, HttpModule, Post, type HttpContext } from "@sunx/http";
+import {
+  getIdempotencyContext,
+  IdempotencyMiddleware,
+  IdempotencyModule,
+  Idempotent,
+} from "@sunx/idempotency";
+
+interface ChargeBody {
+  readonly orderId: string;
+  readonly amountCents: number;
+}
+
+let chargeCount = 0;
+
+@Injectable()
+@Controller("/payments")
+class PaymentsController {
+  @Post("/")
+  @Idempotent({ ttlMs: 24 * 60 * 60 * 1000 })
+  async charge(ctx: HttpContext) {
+    const body = (await ctx.req.json()) as ChargeBody;
+    chargeCount += 1;
+    const idem = getIdempotencyContext(ctx);
+
+    return ctx.json(
+      {
+        paymentId: `pay_${chargeCount}`,
+        orderId: body.orderId,
+        amountCents: body.amountCents,
+        storageKey: idem?.storageKey,
+      },
+      { status: 201 },
+    );
+  }
+}
+
+// 1. 注册幂等模块（省略 store / redis 时默认使用进程内 MemoryIdempotencyStore）
+const idempotencyModule = IdempotencyModule.forRoot({
+  ttlMs: 24 * 60 * 60 * 1000,
+});
+
+const paymentsModule = defineModule({
+  name: "PaymentsModule",
+  providers: [PaymentsController],
+});
+
+// 2. 将 IdempotencyMiddleware 挂载到 HttpModule（显式导入 idempotencyModule）
+const httpModule = HttpModule.forRoot({
+  imports: [idempotencyModule],
+  middleware: [IdempotencyMiddleware],
+});
+
+await using app = await HttpFactory.create(
+  defineModule({
+    name: "AppModule",
+    imports: [idempotencyModule, paymentsModule, httpModule],
+  }),
+);
+
+// 场景 1：首次发起扣款 -> 真实执行，返回 201
+const first = await app.inject({
+  method: "POST",
+  path: "/payments",
+  headers: { "Idempotency-Key": "pay-order-1001" },
+  json: { orderId: "ord_1001", amountCents: 9900 },
+});
+console.log("1st:", first.status, first.headers.get("idempotency-replayed"), await first.json());
+// -> 201, null, { paymentId: "pay_1", orderId: "ord_1001", amountCents: 9900, storageKey: "POST:/payments:pay-order-1001" }
+
+// 场景 2：超时重试（同 Key + 同 Body）-> 重放缓存响应，chargeCount 仍为 1
+const replay = await app.inject({
+  method: "POST",
+  path: "/payments",
+  headers: { "Idempotency-Key": "pay-order-1001" },
+  json: { orderId: "ord_1001", amountCents: 9900 },
+});
+console.log("2nd:", replay.status, replay.headers.get("idempotency-replayed"), await replay.json());
+// -> 201, "true", { paymentId: "pay_1", ... }
+
+// 场景 3：复用同 Key 但修改了金额 -> SHA-256 指纹不一致，返回 422 (SXI10005)
+const tampered = await app.inject({
+  method: "POST",
+  path: "/payments",
+  headers: { "Idempotency-Key": "pay-order-1001" },
+  json: { orderId: "ord_1001", amountCents: 99900 },
+});
+console.log("3rd:", tampered.status, await tampered.json());
+// -> 422 (chargeCount 依然是 1！)
+```
+
+:::tip 未标注 `@Idempotent` 的路由零开销放行
+
+`IdempotencyMiddleware` 只会对标注了 `@Idempotent` 的路由（或标注在类上且未被 `@SkipIdempotency()` 豁免的路由）介入处理。普通查询接口完全不读请求体、也不访问任何存储，开销几乎为零。
+
+:::
+
+---
+
+## 类级保护、方法覆盖与只读豁免
+
+如果一个 Controller 里绝大部分都是写接口，可以直接把 `@Idempotent(...)` 挂在 **Controller 类上**，单个方法可以按字段覆盖类级选项，只读查询端点用 `@SkipIdempotency()` 豁免：
+
+```ts
+import { Injectable } from "@sunx/core";
+import { Controller, Get, Post, type HttpContext } from "@sunx/http";
+import { Idempotent, SkipIdempotency } from "@sunx/idempotency";
+
+@Injectable()
+@Controller("/orders")
+@Idempotent({ keyPrefix: "orders", ttlMs: 24 * 60 * 60 * 1000 })
+export class OrdersController {
+  // 继承类级配置：读取 Idempotency-Key，按 "orders:POST:/orders:<key>" 隔离
+  @Post("/")
+  create() {
+    return { orderId: Bun.randomUUIDv7() };
+  }
+
+  // 方法级按字段覆盖类级配置：改为并发等待重放（适合前端双击防抖）
+  @Post("/:orderId/confirm")
+  @Idempotent({ onConflict: "wait", waitTimeoutMs: 5_000, pollIntervalMs: 50 })
+  confirm(ctx: HttpContext<{ orderId: string }>) {
+    return { confirmed: true, orderId: ctx.params.orderId };
+  }
+
+  // 只读端点显式豁免幂等检查
+  @Get("/:orderId")
+  @SkipIdempotency()
+  findOne(ctx: HttpContext<{ orderId: string }>) {
+    return { orderId: ctx.params.orderId };
+  }
+}
+```
+
+---
+
+## 核心配置项详解
+
+### 1. 执行模式：`replay` vs `lock-only`
+
+| 模式 | 行为说明 | 适用场景 |
+|---|---|---|
+| `mode: "replay"`（默认） | 首次成功后将状态码、过滤后的响应头及 Base64 编码响应体存入存储；后续重复请求直接还原并重放原响应，附加 `Idempotency-Replayed: true` | 支付扣款、创建订单、发放优惠券等需要让客户端无感拿到原结果的写接口 |
+| `mode: "lock-only"` | **不缓冲也不序列化响应体**，仅记录已完成标记；后续携带相同 Key 到达时直接返回 **`409 Conflict`（`reason: "completed"`）** | 批量导入、触发大报表导出等响应体庞大或无需重放正文的接口 |
+
+在 `"replay"` 模式下，`IdempotencyMiddleware` 默认做好了多项安全防护：
+
+- **敏感头与 hop-by-hop 头自动剥离**：持久化前会自动剔除 `DEFAULT_IGNORED_RESPONSE_HEADERS` 中的响应头（包含 `set-cookie`、`connection`、`keep-alive`、`proxy-authenticate`、`proxy-authorization`、`te`、`trailer`、`transfer-encoding`、`upgrade`、`date`、`content-length`），避免重放时泄漏会话 Cookie 或破坏连接协议。你还可以通过 `ignoredResponseHeaders` 追加黑名单，或用 `allowedResponseHeaders` 仅保留白名单头。
+- **SSE 流自动跳过缓存**：遇到 `Content-Type: text/event-stream` 响应时不会缓冲流，会记录告警并释放锁。
+- **响应头提示可定制**：默认重放时附加 `Idempotency-Replayed: true`（可通过 `exposeReplayedHeader: false` 关闭或用 `replayedHeader` 改名）；若想在响应中回显客户端传来的幂等键，可开启 `exposeKeyHeader: true`。
+
+### 2. 大响应体保护与可缓存状态码（`maxResponseBytes` / `shouldCacheStatus`）
+
+为了防止某个异常庞大的响应把 Redis 或进程内存撑爆，中间件对请求体与响应体都设有硬上限：
+
+- **`maxResponseBytes`**：允许缓存的最大响应体字节数，默认 **`1_048_576`（1 MiB）**。
+- **`onResponseTooLarge`**：当响应体超过 `maxResponseBytes` 时的策略：
+  - `"skip"`（默认）：记录一条 `warn` 告警、释放锁，并**把完整实时响应正常返回给客户端**（不中断业务）。
+  - `"error"`：释放锁并抛出 `IdempotencyResponseTooLargeError`，映射为 HTTP **`500`**（错误码 `SXI10008`，且 `expose: false` 不向外部泄漏内部字节数细节）。
+- **`maxBodyBytes`**：计算请求 SHA-256 指纹时最多读取的克隆请求体字节数，默认 **`1_048_576`（1 MiB）**。
+- **`shouldCacheStatus`**：控制哪些 HTTP 状态码应写入完成态缓存，默认仅缓存 `200 <= status < 300`。当处理器抛错或返回不在缓存范围内的状态码（如 `400`、`422`、`500`）时，会自动释放锁以便客户端安全重试。
+
+```ts
+@Post("/export")
+@Idempotent({
+  // 限制单条缓存响应不超过 256 KiB；超出时跳过缓存而不是报错
+  maxResponseBytes: 256 * 1024,
+  onResponseTooLarge: "skip",
+  // 只缓存 200 和 201，其它状态码（例如 202 异步受理中）不写入完成态
+  shouldCacheStatus: (status) => status === 200 || status === 201,
+})
+createExport() {
+  return { exportId: Bun.randomUUIDv7() };
+}
+```
+
+### 3. 必填 vs 可选幂等键（`required`）与键清洗保护
+
+- **`required: true`（默认）**：客户端未提供 `Idempotency-Key`（或自定义 `key` 解析器返回 `null` / `undefined` / 空白字符串）时，直接拒绝并返回 **`400 Bad Request`（`SXI10002`）**。资金与交易类接口强烈建议保持 `true`。
+- **`required: false`**：未提供键时**直接放行**执行业务逻辑；一旦客户端提供了键，则正常启用完整的防重与重放保护。非常适合在老接口渐进式灰度接入幂等期间兼容尚未升级的旧版 App。
+- **键清洗与防注入保护**：无论必填还是可选，只要传入了键，中间件都会校验它不能为空白、长度不超过 `maxKeyLength`（默认 `256`），且不能包含 ASCII 控制字符（如 `\r`、`\n`、`\0`）；违规立即返回 **`400 Bad Request`（`SXI10003`）**。
+
+```ts
+@Post("/drafts")
+@Idempotent({
+  required: false,          // 旧客户端不传头也放行；新版客户端传头即享防重
+  header: "X-Request-Id",   // 也可以自定义读取其它请求头（大小写不敏感）
+})
+saveDraft() {
+  return { saved: true };
+}
+```
+
+### 4. 自定义键解析器：按用户 / 租户隔离，彻底杜绝跨租户 Key 碰撞！
+
+默认情况下，`scopeByRoute: true` 会把存储键自动拼成 `[keyPrefix]:METHOD:PATH:rawKey`（例如 `POST:/payments:order-1`），这已经隔离了不同接口之间的同名 Key。
+
+:::warning 生产环境必须警惕跨用户 / 跨租户 Key 碰撞！
+
+如果只用客户端传来的 `Idempotency-Key`，想象一下：用户 A 和用户 B 各自购买了同一件商品，客户端恰好都传了简单的 `Idempotency-Key: checkout-1`（甚至恶意用户猜到了别人的 Key）。如果没有把当前登录用户或租户 ID 拼进 Key，**用户 B 可能会直接重放拿到用户 A 的订单响应**，或无端触发 `422` 冲突！
+
+:::
+
+通过 `key: (ctx) => ...` 自定义解析器，把认证中间件写入的用户 / 租户身份与请求头拼在一起，即可 100% 实现租户级隔离：
+
+```ts
+@Post("/checkout")
+@Idempotent({
+  keyPrefix: "checkout",
+  // 将认证用户 ID 与客户端幂等键组合，防止不同用户传相同 Key 发生串单！
+  key: (ctx) => {
+    const userId = ctx.headers.get("x-user-id"); // 实际项目通常来自鉴权中间件的 ctx.state
+    const headerKey = ctx.headers.get("idempotency-key");
+    return userId && headerKey ? `${userId}:${headerKey}` : undefined;
+  },
+})
+checkout(ctx: HttpContext) {
+  return { ok: true, userId: ctx.headers.get("x-user-id") };
+}
+```
+
+`key` 解析器同样支持 `async`，甚至可以从 `ctx.req.clone().json()` 读取业务单号作为幂等键（因为只读克隆体，不会影响下游路由的 body 解析与校验）：
+
+```ts
+@Post("/webhook/partner")
+@Idempotent({
+  key: async (ctx) => {
+    const payload = (await ctx.req.clone().json()) as { eventId?: string };
+    return payload.eventId ? `partner:${payload.eventId}` : undefined;
+  },
+})
+onPartnerWebhook(ctx: HttpContext) {
+  return { received: true };
+}
+```
+
+### 5. 并发冲突策略与存储故障降级
+
+| 维度 | 选项 | 行为与选型建议 |
+|---|---|---|
+| **并发冲突（`onConflict`）** | `"reject"`（默认） | 首个请求仍在处理时，并发重复请求立刻收到 **`409 Conflict`** + `Retry-After` 头（默认 `1` 秒，`retryAfterSeconds: 0` 可关闭）。适合高吞吐 API 与自带退避重试的 Webhook 投递方 |
+| **并发冲突（`onConflict`）** | `"wait"` | 按 `pollIntervalMs`（默认 `50`ms）轮询等待，最多等 `waitTimeoutMs`（默认 `5_000`ms）并响应 `ctx.signal` 中止；前序成功即**直接重放结果**，前序失败释放锁则尝试接管重跑；超时返 `409`。适合前端双击防抖 |
+| **存储故障（`failureMode`）** | `"fail-closed"`（默认） | 当 Redis 宕机或超时时，宁可返回 **`503 Service Unavailable`（`SXI10006`）** 也不放行，死守不重复扣款的底线（资金/交易类必选） |
+| **存储故障（`failureMode`）** | `"fail-open"` | 记录 `warn` 日志并触发 `idempotency.store.failed` 事件后放行执行，可用性优先于严格防重（适合非核心写接口） |
+
+---
+
+## 下一章
+
+在单机跑通 HTTP 幂等后，生产集群还面临三个进阶挑战：
+
+- 为什么简单的 Redis `SET NX` 会在 GC 卡顿后导致“旧请求覆写新结果”？**栅栏令牌（Fencing Token）** 如何彻底消灭这个分布式难题？
+- 如何在 `@sunx/queue` 后台消费者与 Stripe Webhook 中复用 **`IdempotencyService.execute()`**？
+- 如何编写一个通过官方契约测试（`verifyIdempotencyStoreContract()`）的自定义存储（例如基于 `bun:sqlite`）？
+
+继续阅读下一章：[栅栏令牌、后台任务与自定义存储 →](./redis-workers-and-custom)

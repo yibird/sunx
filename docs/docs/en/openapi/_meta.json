@@ -1,0 +1,5 @@
+[
+  { "type": "file", "name": "index", "label": "Overview & Module Setup" },
+  { "type": "file", "name": "decorators-and-schemas", "label": "Decorators & Content Types" },
+  { "type": "file", "name": "renderers-and-cli", "label": "Renderers, Auth & CLI Export" }
+]

@@ -1,0 +1,183 @@
+import { expect, test } from "bun:test";
+import pkg from "../package.json";
+import * as observability from "../index.ts";
+import * as cacheSubpath from "../src/cache.ts";
+import * as emailSubpath from "../src/email.ts";
+import * as httpSubpath from "../src/http.ts";
+import * as otelSubpath from "../src/otel.ts";
+import * as prometheusSubpath from "../src/prometheus.ts";
+import * as queueSubpath from "../src/queue.ts";
+import * as rpcSubpath from "../src/rpc.ts";
+import * as scheduleSubpath from "../src/schedule.ts";
+import * as storageSubpath from "../src/storage.ts";
+
+const ROOT_RUNTIME_EXPORTS = [
+  "DEFAULT_PROMETHEUS_BUCKETS",
+  "ObservabilityModule",
+  "PROMETHEUS_CONTENT_TYPE",
+  "TELEMETRY",
+  "cacheTelemetry",
+  "composeTelemetry",
+  "createOtelLogContextProvider",
+  "createOtelTelemetry",
+  "createPrometheusTelemetry",
+  "emailTelemetry",
+  "httpTelemetry",
+  "queueEventsTelemetry",
+  "queueTelemetry",
+  "rpcTelemetry",
+  "safeTelemetry",
+  "scheduleTelemetry",
+  "storageTelemetry",
+].sort();
+
+test("@sunx/observability root runtime public API is fixed", () => {
+  expect(Object.keys(observability).sort()).toEqual(ROOT_RUNTIME_EXPORTS);
+  expect((observability as Record<string, unknown>).default).toBeUndefined();
+});
+
+test("@sunx/observability subpath runtime public APIs and package exports are fixed", () => {
+  expect(pkg.exports).toEqual({
+    ".": "./index.ts",
+    "./http": "./src/http.ts",
+    "./cache": "./src/cache.ts",
+    "./schedule": "./src/schedule.ts",
+    "./storage": "./src/storage.ts",
+    "./queue": "./src/queue.ts",
+    "./email": "./src/email.ts",
+    "./rpc": "./src/rpc.ts",
+    "./otel": "./src/otel.ts",
+    "./prometheus": "./src/prometheus.ts",
+  });
+  expect(Object.keys(httpSubpath).sort()).toEqual(["httpTelemetry"]);
+  expect(Object.keys(cacheSubpath).sort()).toEqual(["cacheTelemetry"]);
+  expect(Object.keys(scheduleSubpath).sort()).toEqual(["scheduleTelemetry"]);
+  expect(Object.keys(storageSubpath).sort()).toEqual(["storageTelemetry"]);
+  expect(Object.keys(queueSubpath).sort()).toEqual(["queueEventsTelemetry", "queueTelemetry"]);
+  expect(Object.keys(emailSubpath).sort()).toEqual(["emailTelemetry"]);
+  expect(Object.keys(rpcSubpath).sort()).toEqual(["rpcTelemetry"]);
+  expect(Object.keys(otelSubpath).sort()).toEqual([
+    "createOtelLogContextProvider",
+    "createOtelTelemetry",
+  ]);
+  expect(Object.keys(prometheusSubpath).sort()).toEqual([
+    "DEFAULT_PROMETHEUS_BUCKETS",
+    "PROMETHEUS_CONTENT_TYPE",
+    "createPrometheusTelemetry",
+  ]);
+
+  expect(httpSubpath.httpTelemetry).toBe(observability.httpTelemetry);
+  expect(cacheSubpath.cacheTelemetry).toBe(observability.cacheTelemetry);
+  expect(scheduleSubpath.scheduleTelemetry).toBe(observability.scheduleTelemetry);
+  expect(storageSubpath.storageTelemetry).toBe(observability.storageTelemetry);
+  expect(queueSubpath.queueTelemetry).toBe(observability.queueTelemetry);
+  expect(queueSubpath.queueEventsTelemetry).toBe(observability.queueEventsTelemetry);
+  expect(emailSubpath.emailTelemetry).toBe(observability.emailTelemetry);
+  expect(rpcSubpath.rpcTelemetry).toBe(observability.rpcTelemetry);
+});
+
+test("safeTelemetry returns sync values and isolates sync throws and async rejections", async () => {
+  expect(observability.safeTelemetry(() => 42)).toBe(42);
+  expect(
+    observability.safeTelemetry(() => {
+      throw new Error("sync boom");
+    }),
+  ).toBeUndefined();
+
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown): void => {
+    unhandled.push(reason);
+  };
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    // 返回原生 rejected Promise
+    observability.safeTelemetry(() => Promise.reject(new Error("async boom")));
+    // 返回自定义 rejected Thenable
+    observability.safeTelemetry(() => ({
+      then(_resolve?: unknown, reject?: (reason: unknown) => void) {
+        reject?.(new Error("thenable boom"));
+      },
+    }));
+    // 返回异步函数（函数本身带 then 属性的极端场景）
+    const fnWithThen = Object.assign(() => {}, {
+      then(_resolve?: unknown, reject?: (reason: unknown) => void) {
+        reject?.(new Error("callable thenable boom"));
+      },
+    });
+    observability.safeTelemetry(() => fnWithThen);
+    // `.then` getter 同步抛错时也被安全隔离
+    observability.safeTelemetry(() =>
+      Object.defineProperty({}, "then", {
+        get() {
+          throw new Error("getter boom");
+        },
+      }),
+    );
+
+    await Bun.sleep(10);
+    expect(unhandled).toHaveLength(0);
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+  }
+});
+
+test("composeTelemetry fans out metrics/spans with isolation and ObservabilityModule exports TELEMETRY", async () => {
+  const events: string[] = [];
+  const sinkA: observability.Telemetry = {
+    counter(name, value) {
+      events.push(`a:c:${name}:${value ?? 1}`);
+    },
+    histogram(name, value) {
+      events.push(`a:h:${name}:${value}`);
+    },
+    startSpan(name) {
+      events.push(`a:start:${name}`);
+      return {
+        end() {
+          events.push(`a:end:${name}`);
+        },
+      };
+    },
+  };
+  const sinkB: observability.Telemetry = {
+    counter() {
+      throw new Error("boom");
+    },
+    histogram(name, value) {
+      events.push(`b:h:${name}:${value}`);
+    },
+    startSpan(name) {
+      events.push(`b:start:${name}`);
+      return {
+        end() {
+          events.push(`b:end:${name}`);
+        },
+      };
+    },
+  };
+  const composed = observability.composeTelemetry(sinkA, undefined, sinkB);
+  composed.counter?.("hits", 2);
+  composed.histogram?.("latency", 12);
+  const span = composed.startSpan?.("op");
+  span?.end();
+  expect(events).toEqual([
+    "a:c:hits:2",
+    "a:h:latency:12",
+    "b:h:latency:12",
+    "a:start:op",
+    "b:start:op",
+    "a:end:op",
+    "b:end:op",
+  ]);
+
+  const { createApp, defineModule } = await import("@sunx/core");
+  const app = createApp(
+    defineModule({
+      name: "ObsApp",
+      imports: [observability.ObservabilityModule.forRoot(composed)],
+    }),
+  );
+  await app.init();
+  expect(app.get(observability.TELEMETRY)).toBe(composed);
+  await app.close();
+});

@@ -1,0 +1,373 @@
+import { createToken, Injectable, type Logger } from "@sunx/core";
+import { HttpError, type HttpContext, type HttpMiddleware, type HttpNext } from "@sunx/http";
+import type { SerializedHttpResponse } from "./contracts.ts";
+import {
+  getIdempotencyMetadata,
+  validateIdempotentOptions,
+  type IdempotentOptions,
+} from "./decorators.ts";
+import {
+  IDEMPOTENCY_ERROR_CODES,
+  IdempotencyConflictError,
+  IdempotencyKeyError,
+  IdempotencyKeyMissingError,
+  IdempotencyPayloadMismatchError,
+  IdempotencyResponseTooLargeError,
+  IdempotencyStoreError,
+} from "./errors.ts";
+import {
+  attachResponseHeaders,
+  buildStorageKey,
+  computeRequestFingerprint,
+  DEFAULT_IGNORED_RESPONSE_HEADERS,
+  deserializeHttpResponse,
+  normalizeIdempotencyKey,
+  serializeHttpResponse,
+} from "./fingerprint.ts";
+import { IdempotencyService } from "./service.ts";
+
+/** `IdempotencyMiddleware` 绑定的全局默认 HTTP 选项 DI Token（由 `IdempotencyModule` 自动注册）。 */
+export const IDEMPOTENCY_HTTP_OPTIONS = createToken<IdempotencyMiddlewareOptions>(
+  "sunx:idempotency:http:options",
+);
+
+const REQUEST_IDEMPOTENCY_STATE_KEY = Symbol.for("sunx.idempotency.http.context");
+
+/** 绑定到当前 HTTP 请求的幂等上下文信息，供下游业务处理器或日志中间件读取。 */
+export interface HttpIdempotencyContext {
+  /** 客户端提供或自定义解析出的原始幂等键。 */
+  readonly rawKey: string;
+  /** 组合了前缀与路由范围后的完整存储键。 */
+  readonly storageKey: string;
+  /** 计算出的请求指纹（关闭指纹校验时为 `undefined`）。 */
+  readonly fingerprint?: string;
+  /** 本次请求是否命中重放缓存（进入处理器时恒为 `false`）。 */
+  readonly replayed: boolean;
+}
+
+/** `IdempotencyMiddleware` 全局默认选项（可被类级与方法级 `@Idempotent(...)` 覆盖）。 */
+export interface IdempotencyMiddlewareOptions extends IdempotentOptions {
+  /** 可选日志器（记录跳过超大响应或流式响应等告警）。 */
+  readonly logger?: Logger;
+}
+
+const DEFAULT_HEADER = "idempotency-key";
+const DEFAULT_REPLAYED_HEADER = "Idempotency-Replayed";
+const DEFAULT_MAX_BODY_BYTES = 1_048_576; // 1 MiB
+const DEFAULT_MAX_RESPONSE_BYTES = 1_048_576; // 1 MiB
+const DEFAULT_RETRY_AFTER_SECONDS = 1;
+
+function defaultShouldCacheStatus(status: number): boolean {
+  return status >= 200 && status < 300;
+}
+
+function isSseResponse(response: Response): boolean {
+  const contentType = response.headers.get("content-type");
+  return contentType !== null && contentType.toLowerCase().startsWith("text/event-stream");
+}
+
+function buildHeaderSet(ignored: readonly string[] | undefined): ReadonlySet<string> {
+  const set = new Set<string>(DEFAULT_IGNORED_RESPONSE_HEADERS);
+  if (ignored !== undefined) {
+    for (const h of ignored) set.add(h.toLowerCase());
+  }
+  return set;
+}
+
+function buildAllowedHeaderSet(
+  allowed: readonly string[] | undefined,
+): ReadonlySet<string> | undefined {
+  if (allowed === undefined) return undefined;
+  return new Set(allowed.map((h) => h.toLowerCase()));
+}
+
+/** 读取当前 HTTP 请求已解析的幂等上下文信息。 */
+export function getIdempotencyContext(ctx: HttpContext): HttpIdempotencyContext | undefined {
+  return ctx.state.get(REQUEST_IDEMPOTENCY_STATE_KEY) as HttpIdempotencyContext | undefined;
+}
+
+/** 将幂等领域错误映射为语义准确的 `@sunx/http` `HttpError`，保留稳定 `SXI10xxx` 错误码。 */
+function mapIdempotencyErrorToHttp(error: unknown, retryAfterSeconds: number): never {
+  if (error instanceof IdempotencyKeyMissingError) {
+    throw new HttpError(400, error.message, {
+      code: error.code,
+      cause: error,
+    });
+  }
+  if (error instanceof IdempotencyKeyError) {
+    throw new HttpError(400, error.message, {
+      code: error.code,
+      cause: error,
+    });
+  }
+  if (error instanceof IdempotencyPayloadMismatchError) {
+    throw new HttpError(422, error.message, {
+      code: error.code,
+      cause: error,
+    });
+  }
+  if (error instanceof IdempotencyConflictError) {
+    const headers =
+      error.reason === "in-flight" && retryAfterSeconds > 0
+        ? { "retry-after": String(retryAfterSeconds) }
+        : undefined;
+    throw new HttpError(409, error.message, {
+      code: error.code,
+      cause: error,
+      ...(headers === undefined ? {} : { headers }),
+    });
+  }
+  if (error instanceof IdempotencyStoreError) {
+    throw new HttpError(503, "Idempotency service temporarily unavailable.", {
+      code: error.code,
+      cause: error,
+    });
+  }
+  if (error instanceof IdempotencyResponseTooLargeError) {
+    throw new HttpError(500, "Idempotent response exceeded maximum cacheable size.", {
+      code: error.code,
+      cause: error,
+      expose: false,
+    });
+  }
+  throw error;
+}
+
+/**
+ * HTTP 幂等中间件：
+ * - 以 `@Injectable` 类 Provider 形式由 `IdempotencyModule` 导出，可直接传入
+ *   `HttpModule.forRoot({ middleware: [IdempotencyMiddleware] })` 而无需手动指定 module；
+ * - 未标注 `@Idempotent`（或标注了 `@SkipIdempotency()`）的路由直接放行，零额外存储开销；
+ * - 标注了 `@Idempotent` 的路由自动完成 Key 提取与校验、路由隔离、请求指纹比对、
+ *   分布式锁互斥/等待、响应安全序列化重放与异常自动释放锁。
+ */
+@Injectable(IdempotencyService, IDEMPOTENCY_HTTP_OPTIONS)
+export class IdempotencyMiddleware implements HttpMiddleware {
+  readonly #service: IdempotencyService;
+  readonly #defaults: IdempotencyMiddlewareOptions;
+
+  constructor(service: IdempotencyService, defaults: IdempotencyMiddlewareOptions = {}) {
+    validateIdempotentOptions(defaults);
+    this.#service = service;
+    this.#defaults = defaults;
+  }
+
+  async handle(ctx: HttpContext, next: HttpNext): Promise<Response> {
+    const routeMeta = getIdempotencyMetadata(ctx.route);
+    if (routeMeta === undefined) {
+      return next();
+    }
+
+    const opts: IdempotencyMiddlewareOptions = { ...this.#defaults, ...routeMeta };
+    const headerName = opts.header ?? DEFAULT_HEADER;
+    const required = opts.required ?? true;
+    const scopeByRoute = opts.scopeByRoute ?? true;
+    const maxKeyLength = opts.maxKeyLength ?? this.#service.maxKeyLength;
+    const maxBodyBytes = opts.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
+    const maxResponseBytes = opts.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
+    const onResponseTooLarge = opts.onResponseTooLarge ?? "skip";
+    const shouldCacheStatus = opts.shouldCacheStatus ?? defaultShouldCacheStatus;
+    const exposeReplayedHeader = opts.exposeReplayedHeader ?? true;
+    const replayedHeader = opts.replayedHeader ?? DEFAULT_REPLAYED_HEADER;
+    const exposeKeyHeader = opts.exposeKeyHeader ?? false;
+    const retryAfterSeconds = opts.retryAfterSeconds ?? DEFAULT_RETRY_AFTER_SECONDS;
+    const mode = opts.mode ?? "replay";
+
+    // 1. 提取原始幂等键（自定义函数优先，否则读取请求头）
+    let rawKeyInput: string | null | undefined;
+    if (opts.key !== undefined) {
+      rawKeyInput = await opts.key(ctx);
+    } else {
+      rawKeyInput = ctx.headers.get(headerName);
+    }
+
+    if (rawKeyInput === null || rawKeyInput === undefined || rawKeyInput.trim().length === 0) {
+      if (!required) {
+        return next();
+      }
+      const missingErr = new IdempotencyKeyMissingError(
+        opts.key !== undefined
+          ? "Idempotency key is required."
+          : `Missing required idempotency key header "${headerName}".`,
+        opts.key !== undefined ? undefined : { header: headerName },
+      );
+      mapIdempotencyErrorToHttp(missingErr, retryAfterSeconds);
+    }
+
+    let rawKey: string;
+    try {
+      rawKey = normalizeIdempotencyKey(rawKeyInput, maxKeyLength);
+    } catch (error) {
+      mapIdempotencyErrorToHttp(error, retryAfterSeconds);
+    }
+
+    // 2. 存储键作用域组合
+    const storageKey = buildStorageKey({
+      rawKey,
+      ...(opts.keyPrefix === undefined ? {} : { keyPrefix: opts.keyPrefix }),
+      ...(scopeByRoute ? { routeScope: `${ctx.method}:${ctx.path}` } : {}),
+    });
+
+    // 3. 计算请求指纹（默认开启，保护同一 Key 不同 Payload 的误用）
+    let fingerprint: string | undefined;
+    const fingerprintOpt = opts.fingerprint ?? true;
+    if (fingerprintOpt === true) {
+      fingerprint = await computeRequestFingerprint(ctx, maxBodyBytes);
+    } else if (typeof fingerprintOpt === "function") {
+      fingerprint = await fingerprintOpt(ctx);
+    }
+
+    // 4. 尝试原子进入幂等执行
+    let began;
+    try {
+      began = await this.#service.begin<SerializedHttpResponse>({
+        key: storageKey,
+        ...(fingerprint === undefined ? {} : { fingerprint }),
+        ...(opts.ttlMs === undefined ? {} : { ttlMs: opts.ttlMs }),
+        ...(opts.lockTtlMs === undefined ? {} : { lockTtlMs: opts.lockTtlMs }),
+        ...(opts.renewIntervalMs === undefined ? {} : { renewIntervalMs: opts.renewIntervalMs }),
+        mode,
+        ...(opts.onConflict === undefined ? {} : { onConflict: opts.onConflict }),
+        ...(opts.waitTimeoutMs === undefined ? {} : { waitTimeoutMs: opts.waitTimeoutMs }),
+        ...(opts.pollIntervalMs === undefined ? {} : { pollIntervalMs: opts.pollIntervalMs }),
+        ...(opts.failureMode === undefined ? {} : { failureMode: opts.failureMode }),
+        signal: ctx.signal,
+      });
+    } catch (error) {
+      mapIdempotencyErrorToHttp(error, retryAfterSeconds);
+    }
+
+    // 5. 命中已完成缓存：还原并重放原始 HTTP 响应
+    if (began.status === "replayed") {
+      ctx.state.set(
+        REQUEST_IDEMPOTENCY_STATE_KEY,
+        Object.freeze({
+          rawKey,
+          storageKey,
+          ...(fingerprint === undefined ? {} : { fingerprint }),
+          replayed: true,
+        } satisfies HttpIdempotencyContext),
+      );
+
+      const cached = began.record.value;
+      if (cached === undefined) {
+        throw new HttpError(409, `Idempotency key "${rawKey}" has already been completed.`, {
+          code: IDEMPOTENCY_ERROR_CODES.Conflict,
+        });
+      }
+      const extraHeaders: Array<readonly [string, string]> = [];
+      if (exposeReplayedHeader) {
+        extraHeaders.push([replayedHeader, "true"]);
+      }
+      if (exposeKeyHeader) {
+        extraHeaders.push([headerName, rawKey]);
+      }
+      return deserializeHttpResponse(cached, extraHeaders);
+    }
+
+    // 6. fail-open 降级直通
+    if (began.status === "bypassed") {
+      ctx.state.set(
+        REQUEST_IDEMPOTENCY_STATE_KEY,
+        Object.freeze({
+          rawKey,
+          storageKey,
+          ...(fingerprint === undefined ? {} : { fingerprint }),
+          replayed: false,
+        } satisfies HttpIdempotencyContext),
+      );
+      return next();
+    }
+
+    // 7. 首次获取锁：执行下游控制器与校验链
+    const { lock } = began;
+    ctx.state.set(
+      REQUEST_IDEMPOTENCY_STATE_KEY,
+      Object.freeze({
+        rawKey,
+        storageKey,
+        ...(fingerprint === undefined ? {} : { fingerprint }),
+        replayed: false,
+      } satisfies HttpIdempotencyContext),
+    );
+
+    let response: Response;
+    try {
+      response = await next();
+    } catch (error) {
+      await lock.release("handler-error");
+      throw error;
+    }
+
+    try {
+      // 不可缓存的状态码（默认非 2xx）或 SSE 流式响应：释放锁以便客户端安全重试
+      if (!shouldCacheStatus(response.status)) {
+        await lock.release(`status-${response.status}`);
+        return response;
+      }
+
+      if (mode === "lock-only") {
+        await lock.complete(undefined, opts.ttlMs);
+        return exposeKeyHeader ? attachResponseHeaders(response, [[headerName, rawKey]]) : response;
+      }
+
+      if (isSseResponse(response)) {
+        this.#warn("Skipping idempotency response caching for SSE stream", {
+          event: "idempotency.http.streamSkipped",
+          key: storageKey,
+          path: ctx.path,
+        });
+        await lock.release("sse-stream");
+        return response;
+      }
+
+      const serializedResult = await serializeHttpResponse(response, {
+        maxResponseBytes,
+        ignoredHeaders: buildHeaderSet(opts.ignoredResponseHeaders),
+        allowedHeaders: buildAllowedHeaderSet(opts.allowedResponseHeaders),
+      });
+
+      if (serializedResult.tooLarge) {
+        await lock.release("response-too-large");
+        if (onResponseTooLarge === "error") {
+          mapIdempotencyErrorToHttp(
+            new IdempotencyResponseTooLargeError(serializedResult.size, maxResponseBytes),
+            retryAfterSeconds,
+          );
+        }
+        this.#warn(
+          "Skipping idempotency response caching because response exceeds maxResponseBytes",
+          {
+            event: "idempotency.http.responseTooLarge",
+            key: storageKey,
+            path: ctx.path,
+            size: serializedResult.size,
+            maxResponseBytes,
+          },
+        );
+        return response;
+      }
+
+      await lock.complete(serializedResult.serialized, opts.ttlMs);
+      return exposeKeyHeader ? attachResponseHeaders(response, [[headerName, rawKey]]) : response;
+    } finally {
+      lock.stopHeartbeat();
+    }
+  }
+
+  #warn(message: string, context: Record<string, unknown>): void {
+    try {
+      this.#defaults.logger?.warn(message, context);
+    } catch {
+      // 日志异常隔离
+    }
+  }
+}
+
+/** 创建独立 `IdempotencyMiddleware` 实例的便捷工厂函数（无需 DI 模块也可直接使用）。 */
+export function createIdempotencyMiddleware(
+  service: IdempotencyService,
+  options: IdempotencyMiddlewareOptions = {},
+): IdempotencyMiddleware {
+  return new IdempotencyMiddleware(service, options);
+}

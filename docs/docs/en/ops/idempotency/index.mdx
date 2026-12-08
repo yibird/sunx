@@ -1,0 +1,322 @@
+---
+title: Idempotency Explained & HTTP Quick Start
+---
+
+import { IdempotencyStateFlow } from '../../../../components/flows/SunxFlows';
+
+# Idempotency Explained & HTTP Quick Start
+
+## It Starts with One Subway Tunnel
+
+Picture a scenario almost every backend engineer eventually debugs in production:
+
+> A customer is riding the subway and taps **Pay $99** on their phone. Right after the tap, the train enters a tunnel and loses cell signal.
+> In reality, the payment request **already reached your server and charged the card** — only the `201 Created` response got lost on the way back.
+> Five seconds later, the mobile app times out and shows "Network error." Thinking the payment failed, **the customer taps Pay again** (or the HTTP client SDK automatically retries).
+
+In distributed systems, one rule never bends: **a timeout does not mean failure**. Without an idempotency layer, your server treats that retry as a brand-new purchase — charging the customer twice and creating duplicate orders.
+
+`@sunx/idempotency` eliminates double-charges with a few declarative lines. Built with **zero third-party runtime dependencies**, it covers both **declarative HTTP endpoints** (`@Idempotent` + `IdempotencyMiddleware`) and **programmatic background workers & webhooks** (`IdempotencyService`).
+
+### Three Core Questions, Answered in 30 Seconds
+
+Before jumping into code, three simple concepts unlock the entire design:
+
+1. **What is an `Idempotency-Key`?**
+   Think of it as a **unique checkout ticket number** for a single user intent. When the client opens checkout or submits an action, it generates one unique string (such as a UUIDv7, e.g. `pay-order-1001`) and sends that **same** `Idempotency-Key` header on every retry caused by timeouts or shaky networks. When your server sees the same key again, it immediately recognizes: *"This is a retry of the same checkout, not a new order."*
+2. **Why verify a SHA-256 request fingerprint (`422`)?**
+   Suppose a buggy client charges `$99` with `Idempotency-Key: pay-order-1001`, then accidentally **reuses that exact key** for a different request charging `$999`. If the server only checked the key and ignored the payload, it would silently replay the old `$99` receipt — causing a subtle billing bug.
+   By default, `@sunx/idempotency` hashes `METHOD + PATH + lexicographically sorted query params + Content-Type + cloned request body` with **SHA-256**. Reusing a key with a modified payload is immediately rejected with **`422 Unprocessable Entity` (`SXI10005`)**. Because it reads only `ctx.req.clone()`, it **never consumes the original request stream** and stays 100% compatible with `@sunx/http` Zod / Standard Schema validation.
+3. **Why return `409 Conflict` for concurrent duplicates, but `Idempotency-Replayed: true` after completion?**
+   - **Still running (`processing`)**: If the user double-taps 50ms apart while the first payment is still waiting on the bank, there is no finished response to replay yet — and letting the second request execute would double-charge! By default, the middleware immediately returns **`409 Conflict`** with a `Retry-After` header (or you can opt into `onConflict: "wait"` on fast endpoints to wait for request #1 and return its response seamlessly).
+   - **Already completed (`completed`)**: The server already saved a snapshot of the first `201` response. Any retry skips your controller logic entirely, replays the saved response verbatim, and attaches **`Idempotency-Replayed: true`** so callers know it is a safe replay rather than a second charge.
+   - **Downstream failure**: If request #1 throws an exception or returns a non-cacheable status (anything outside `2xx` by default), the lock is **automatically released** so the client can safely retry with the same key.
+
+Use the interactive state machine below to step through all five real-world paths — **First Charge**, **Timeout Replay**, **Modified Payload (`422`)**, **Double-Click Race (`409`)**, and **Error Unlock**:
+
+<IdempotencyStateFlow lang="en" />
+
+---
+
+## Installation & Entry Points
+
+```bash
+bun add @sunx/core @sunx/http @sunx/idempotency
+```
+
+`@sunx/idempotency` ships three orthogonal entry points with **zero third-party runtime dependencies**:
+
+| Entry Point | Key Exports | Purpose |
+|---|---|---|
+| `@sunx/idempotency` | `@Idempotent`, `@SkipIdempotency`, `IdempotencyMiddleware`, `IdempotencyService`, `createIdempotencyService`, `IdempotencyModule`, `MemoryIdempotencyStore`, `RedisIdempotencyStore`, `getIdempotencyContext`, fingerprint helpers, errors & events | Declarative HTTP middleware, programmatic service & DI wiring |
+| `@sunx/idempotency/redis` | `RedisIdempotencyStore` and the 4 atomic Lua script constants (`ACQUIRE_LUA`, `COMPLETE_LUA`, `RELEASE_LUA`, `EXTEND_LUA`) | Multi-node distributed Redis store (native `Bun.RedisClient` + `ioredis` support) |
+| `@sunx/idempotency/testing` | `verifyIdempotencyStoreContract()`, `createFakeRedisClient()` | Contract test suite for custom `IdempotencyStore` implementations & Redis-free unit tests |
+
+---
+
+## 1-Minute HTTP Quick Start (Complete Runnable Demo)
+
+This self-contained example requires no external Redis — it uses the built-in `MemoryIdempotencyStore`, `@Idempotent`, `IdempotencyMiddleware`, and zero-port `app.inject()` to verify all three core behaviors:
+
+1. **1st call**: executes the handler once, charging the order and returning `201 Created`.
+2. **2nd call (retry with same key + same body)**: skips the handler, replays the cached `201` response with `Idempotency-Replayed: true`, and keeps `chargeCount === 1`.
+3. **3rd call (same key + modified amount)**: fails SHA-256 fingerprint verification and returns `422 Unprocessable Entity` (`SXI10005`), keeping `chargeCount === 1`.
+
+```ts
+import { defineModule, Injectable } from "@sunx/core";
+import { Controller, HttpFactory, HttpModule, Post, type HttpContext } from "@sunx/http";
+import {
+  getIdempotencyContext,
+  IdempotencyMiddleware,
+  IdempotencyModule,
+  Idempotent,
+} from "@sunx/idempotency";
+
+interface ChargeBody {
+  readonly orderId: string;
+  readonly amountCents: number;
+}
+
+let chargeCount = 0;
+
+@Injectable()
+@Controller("/payments")
+class PaymentsController {
+  @Post("/")
+  @Idempotent({ ttlMs: 24 * 60 * 60 * 1000 })
+  async charge(ctx: HttpContext) {
+    const body = (await ctx.req.json()) as ChargeBody;
+    chargeCount += 1;
+    const idem = getIdempotencyContext(ctx);
+
+    return ctx.json(
+      {
+        paymentId: `pay_${chargeCount}`,
+        orderId: body.orderId,
+        amountCents: body.amountCents,
+        storageKey: idem?.storageKey,
+      },
+      { status: 201 },
+    );
+  }
+}
+
+// 1. Register IdempotencyModule (defaults to in-process MemoryIdempotencyStore when store/redis is omitted)
+const idempotencyModule = IdempotencyModule.forRoot({
+  ttlMs: 24 * 60 * 60 * 1000,
+});
+
+const paymentsModule = defineModule({
+  name: "PaymentsModule",
+  providers: [PaymentsController],
+});
+
+// 2. Wire IdempotencyMiddleware into HttpModule (explicitly importing idempotencyModule)
+const httpModule = HttpModule.forRoot({
+  imports: [idempotencyModule],
+  middleware: [IdempotencyMiddleware],
+});
+
+await using app = await HttpFactory.create(
+  defineModule({
+    name: "AppModule",
+    imports: [idempotencyModule, paymentsModule, httpModule],
+  }),
+);
+
+// Scenario 1: First payment request -> charges once and returns 201
+const first = await app.inject({
+  method: "POST",
+  path: "/payments",
+  headers: { "Idempotency-Key": "pay-order-1001" },
+  json: { orderId: "ord_1001", amountCents: 9900 },
+});
+console.log("1st:", first.status, first.headers.get("idempotency-replayed"), await first.json());
+// -> 201, null, { paymentId: "pay_1", orderId: "ord_1001", amountCents: 9900, storageKey: "POST:/payments:pay-order-1001" }
+
+// Scenario 2: Timeout retry (same key + same body) -> replays cached 201, chargeCount stays 1
+const replay = await app.inject({
+  method: "POST",
+  path: "/payments",
+  headers: { "Idempotency-Key": "pay-order-1001" },
+  json: { orderId: "ord_1001", amountCents: 9900 },
+});
+console.log("2nd:", replay.status, replay.headers.get("idempotency-replayed"), await replay.json());
+// -> 201, "true", { paymentId: "pay_1", ... }
+
+// Scenario 3: Same key with modified amount -> SHA-256 mismatch, rejected with 422 (SXI10005)
+const tampered = await app.inject({
+  method: "POST",
+  path: "/payments",
+  headers: { "Idempotency-Key": "pay-order-1001" },
+  json: { orderId: "ord_1001", amountCents: 99900 },
+});
+console.log("3rd:", tampered.status, await tampered.json());
+// -> 422 (chargeCount is still 1!)
+```
+
+:::tip Zero Overhead on Non-Idempotent Routes
+
+`IdempotencyMiddleware` only activates on routes decorated with `@Idempotent` (or routes inside a class-level `@Idempotent` controller without `@SkipIdempotency()`). Read-only or undecorated endpoints pass straight through without reading the body or touching any store.
+
+:::
+
+---
+
+## Class-Level Protection, Method Overrides & Exemptions
+
+When most endpoints in a controller are mutations, decorate the controller class with `@Idempotent(...)`, override individual fields on specific methods, and exempt read-only routes with `@SkipIdempotency()`:
+
+```ts
+import { Injectable } from "@sunx/core";
+import { Controller, Get, Post, type HttpContext } from "@sunx/http";
+import { Idempotent, SkipIdempotency } from "@sunx/idempotency";
+
+@Injectable()
+@Controller("/orders")
+@Idempotent({ keyPrefix: "orders", ttlMs: 24 * 60 * 60 * 1000 })
+export class OrdersController {
+  // Inherits class defaults: reads Idempotency-Key, scoped as "orders:POST:/orders:<key>"
+  @Post("/")
+  create() {
+    return { orderId: Bun.randomUUIDv7() };
+  }
+
+  // Method-level fields override class defaults: wait for in-flight duplicate (ideal for double-clicks)
+  @Post("/:orderId/confirm")
+  @Idempotent({ onConflict: "wait", waitTimeoutMs: 5_000, pollIntervalMs: 50 })
+  confirm(ctx: HttpContext<{ orderId: string }>) {
+    return { confirmed: true, orderId: ctx.params.orderId };
+  }
+
+  // Explicitly exempt read-only endpoints
+  @Get("/:orderId")
+  @SkipIdempotency()
+  findOne(ctx: HttpContext<{ orderId: string }>) {
+    return { orderId: ctx.params.orderId };
+  }
+}
+```
+
+---
+
+## Essential HTTP Options Explained
+
+### 1. Execution Modes: `replay` vs `lock-only`
+
+| Mode | Behavior | Best For |
+|---|---|---|
+| `mode: "replay"` (default) | Persists status code, filtered response headers, and Base64-encoded body after the first success; replays the saved response on retries with `Idempotency-Replayed: true` | Payments, order creation, coupon issuance — any write where retrying clients expect the original payload |
+| `mode: "lock-only"` | **Never buffers or serializes the response body**; marks the key completed after the first run and returns **`409 Conflict` (`reason: "completed"`)** on duplicates | Bulk imports, report triggers, or large responses where you only need duplicate prevention |
+
+In `"replay"` mode, `IdempotencyMiddleware` applies strict safety defaults out of the box:
+
+- **Strips hop-by-hop & sensitive headers**: Before persisting a response, headers in `DEFAULT_IGNORED_RESPONSE_HEADERS` (`set-cookie`, `connection`, `keep-alive`, `proxy-authenticate`, `proxy-authorization`, `te`, `trailer`, `transfer-encoding`, `upgrade`, `date`, `content-length`) are automatically stripped so replayed responses never leak session cookies or break HTTP framing. Customize further with `ignoredResponseHeaders` (denylist) or `allowedResponseHeaders` (allowlist).
+- **Auto-skips SSE streams**: Responses with `Content-Type: text/event-stream` are never buffered; the middleware logs a warning and releases the lock.
+- **Customizable replay headers**: Replays include `Idempotency-Replayed: true` by default (disable with `exposeReplayedHeader: false` or rename via `replayedHeader`). Set `exposeKeyHeader: true` to echo the client's idempotency key back in response headers.
+
+### 2. Oversized Response Guards & Cacheable Status Codes (`maxResponseBytes` / `shouldCacheStatus`)
+
+To prevent unexpectedly huge payloads from exhausting Redis or heap memory, both request and response reads are strictly bounded:
+
+- **`maxResponseBytes`**: Maximum response body size eligible for caching, defaulting to **`1_048_576` (1 MiB)**.
+- **`onResponseTooLarge`**: What happens when a response exceeds `maxResponseBytes`:
+  - `"skip"` (default): logs a `warn` message, releases the lock, and **returns the live response intact** to the caller.
+  - `"error"`: releases the lock and throws `IdempotencyResponseTooLargeError`, mapped to HTTP **`500`** (`SXI10008`, `expose: false` so internal byte counts are not leaked).
+- **`maxBodyBytes`**: Maximum cloned request body bytes read when computing the SHA-256 fingerprint, defaulting to **`1_048_576` (1 MiB)**.
+- **`shouldCacheStatus`**: Predicate deciding which HTTP status codes are committed to completed state; defaults to `200 <= status < 300`. Any thrown error or non-cacheable status (such as `400`, `422`, or `500`) automatically releases the lock so clients can retry cleanly.
+
+```ts
+@Post("/export")
+@Idempotent({
+  // Cap cached response snapshots at 256 KiB; skip caching instead of failing the request
+  maxResponseBytes: 256 * 1024,
+  onResponseTooLarge: "skip",
+  // Cache only 200 and 201; leave 202 Accepted or error statuses uncached
+  shouldCacheStatus: (status) => status === 200 || status === 201,
+})
+createExport() {
+  return { exportId: Bun.randomUUIDv7() };
+}
+```
+
+### 3. Required vs Optional Keys (`required`) & Input Hardening
+
+- **`required: true` (default)**: Rejects requests missing `Idempotency-Key` (or where a custom `key` resolver returns `null`, `undefined`, or blank text) with **`400 Bad Request` (`SXI10002`)**. Keep this `true` on financial and critical write endpoints.
+- **`required: false`**: Lets requests without a key pass through normally, while still applying full idempotency protection whenever a key is supplied — ideal for rolling out idempotency gradually without breaking older mobile app versions.
+- **Key sanitization**: Whenever a key is provided, blank values, keys exceeding `maxKeyLength` (default `256`), and keys containing ASCII control characters (`\r`, `\n`, `\0`) are immediately rejected with **`400 Bad Request` (`SXI10003`)**.
+
+```ts
+@Post("/drafts")
+@Idempotent({
+  required: false,          // Legacy clients pass through; upgraded clients get replay protection
+  header: "X-Request-Id",   // Optionally read a custom header name (case-insensitive)
+})
+saveDraft() {
+  return { saved: true };
+}
+```
+
+### 4. Custom Key Extractors: Per-User / Per-Tenant Scoping to Prevent Key Collisions
+
+By default, `scopeByRoute: true` scopes storage keys as `[keyPrefix]:METHOD:PATH:rawKey` (for example `POST:/payments:order-1`), isolating keys across endpoints.
+
+:::warning Guard Against Cross-Tenant Key Collisions in Production
+
+If you rely solely on a client-supplied `Idempotency-Key`, imagine User A and User B both buying the same product while sending a simple `Idempotency-Key: checkout-1` (or an attacker guessing another user's key). Without scoping the key by authenticated user or tenant ID, **User B could replay User A's cached order response** or hit unexpected `422` errors!
+
+:::
+
+Use a custom `key` resolver to combine the authenticated user/tenant ID with the client header so keys can never collide across tenants:
+
+```ts
+@Post("/checkout")
+@Idempotent({
+  keyPrefix: "checkout",
+  // Scope every client key by authenticated userId to prevent cross-tenant collisions!
+  key: (ctx) => {
+    const userId = ctx.headers.get("x-user-id"); // In production, read from auth middleware's ctx.state
+    const headerKey = ctx.headers.get("idempotency-key");
+    return userId && headerKey ? `${userId}:${headerKey}` : undefined;
+  },
+})
+checkout(ctx: HttpContext) {
+  return { ok: true, userId: ctx.headers.get("x-user-id") };
+}
+```
+
+Custom `key` resolvers can also be `async` and inspect `ctx.req.clone().json()` to derive a business key without interfering with downstream body parsing or schema validation:
+
+```ts
+@Post("/webhook/partner")
+@Idempotent({
+  key: async (ctx) => {
+    const payload = (await ctx.req.clone().json()) as { eventId?: string };
+    return payload.eventId ? `partner:${payload.eventId}` : undefined;
+  },
+})
+onPartnerWebhook(ctx: HttpContext) {
+  return { received: true };
+}
+```
+
+### 5. Concurrent Conflict Strategies & Store Failure Modes
+
+| Dimension | Option | Behavior & When to Choose |
+|---|---|---|
+| **In-flight conflict (`onConflict`)** | `"reject"` (default) | Immediately returns **`409 Conflict`** with `Retry-After` (default `1`s; set `retryAfterSeconds: 0` to omit). Best for high-throughput APIs and webhook senders with built-in backoff |
+| **In-flight conflict (`onConflict`)** | `"wait"` | Polls every `pollIntervalMs` (default `50`ms) up to `waitTimeoutMs` (default `5_000`ms), respecting `ctx.signal`. Replays the result as soon as request #1 finishes, or re-acquires the lock if request #1 fails; returns `409` on timeout. Ideal for double-click protection |
+| **Store failure (`failureMode`)** | `"fail-closed"` (default) | Returns **`503 Service Unavailable` (`SXI10006`)** whenever Redis is unreachable rather than risking duplicate charges (essential for financial mutations) |
+| **Store failure (`failureMode`)** | `"fail-open"` | Logs a `warn` message, emits `idempotency.store.failed`, and allows the request to proceed when availability outweighs strict deduplication |
+
+---
+
+## Next Chapter
+
+Once single-node HTTP idempotency is working, multi-instance production systems raise three deeper questions:
+
+- Why can naive Redis `SET NX` locks let a stalled request overwrite a newer request's result — and how do **Fencing Tokens** eliminate that race completely?
+- How do you use **`IdempotencyService.execute()`** inside `@sunx/queue` workers and Stripe webhook handlers?
+- How do you build a custom `IdempotencyStore` (for example on `bun:sqlite`) and verify it against the official `verifyIdempotencyStoreContract()` suite?
+
+Continue to [Fencing Locks, Workers & Custom Stores →](./redis-workers-and-custom)

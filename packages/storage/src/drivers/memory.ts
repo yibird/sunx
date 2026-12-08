@@ -1,0 +1,286 @@
+import type {
+  StorageCopyOptions,
+  StorageData,
+  StorageDriver,
+  StorageGetOptions,
+  StorageListOptions,
+  StorageListResult,
+  StorageObjectMetadata,
+  StoragePresignOptions,
+  StoragePutOptions,
+  StorageReadResult,
+} from "../contracts.ts";
+import {
+  assertValidRange,
+  bytesToStream,
+  computeEtag,
+  freezeMetadata,
+  toUint8Array,
+} from "../data.ts";
+import {
+  StorageCapabilityError,
+  StorageConfigurationError,
+  StorageNotFoundError,
+  StorageSizeLimitError,
+} from "../errors.ts";
+import { inferContentType, normalizeStorageKey, normalizeStoragePrefix } from "../key.ts";
+import { paginateStorageList } from "../list.ts";
+
+/** `MemoryStorageDriver` 配置选项。 */
+export interface MemoryStorageDriverOptions {
+  /** 驱动标识名，默认 `"memory"`。 */
+  readonly name?: string;
+  /** 内存总字节容量上限；超出时抛出 `StorageSizeLimitError`。 */
+  readonly maxBytes?: number;
+  /** 内存最大对象数量上限；超出时抛出 `StorageSizeLimitError`。 */
+  readonly maxObjects?: number;
+  /** 可选自定义预签名 URL 回调；未配置时 `presign()` 诚实抛出 `StorageCapabilityError`。 */
+  readonly presign?: (key: string, options?: StoragePresignOptions) => string | Promise<string>;
+}
+
+interface StoredEntry {
+  readonly bytes: Uint8Array;
+  readonly metadata: StorageObjectMetadata;
+}
+
+function assertPositiveIntegerOption(value: number | undefined, name: string): number | undefined {
+  if (value === undefined) return undefined;
+  if (!Number.isInteger(value) || value <= 0) {
+    throw new StorageConfigurationError(`${name} must be a positive integer.`);
+  }
+  return value;
+}
+
+/**
+ * 零 I/O 内存存储驱动：基于 `Map` 存储字节切片与元数据，支持容量/数量上限、Range 读取、分页列举与可选预签名回调。
+ * 适合单元测试、本地开发与短生命周期临时对象存储。
+ */
+export class MemoryStorageDriver implements StorageDriver {
+  readonly name: string;
+  readonly #maxBytes: number | undefined;
+  readonly #maxObjects: number | undefined;
+  readonly #presign:
+    | ((key: string, options?: StoragePresignOptions) => string | Promise<string>)
+    | undefined;
+  readonly #entries = new Map<string, StoredEntry>();
+  #usedBytes = 0;
+
+  constructor(options: MemoryStorageDriverOptions = {}) {
+    if (
+      options.name !== undefined &&
+      (typeof options.name !== "string" || options.name.trim().length === 0)
+    ) {
+      throw new StorageConfigurationError("MemoryStorageDriver name must be a non-empty string.");
+    }
+    if (options.presign !== undefined && typeof options.presign !== "function") {
+      throw new StorageConfigurationError("MemoryStorageDriver presign must be a function.");
+    }
+    this.name = options.name?.trim() || "memory";
+    this.#maxBytes = assertPositiveIntegerOption(options.maxBytes, "maxBytes");
+    this.#maxObjects = assertPositiveIntegerOption(options.maxObjects, "maxObjects");
+    this.#presign = options.presign;
+  }
+
+  /** 当前存储的对象数量（与 `objectCount` 相同）。 */
+  get size(): number {
+    return this.#entries.size;
+  }
+
+  /** 当前存储的对象数量。 */
+  get objectCount(): number {
+    return this.#entries.size;
+  }
+
+  /** 当前占用的总字节数。 */
+  get usedBytes(): number {
+    return this.#usedBytes;
+  }
+
+  /** 清空内存中的所有对象并归零容量计数。 */
+  clear(): void {
+    this.#entries.clear();
+    this.#usedBytes = 0;
+  }
+
+  async put(
+    key: string,
+    data: StorageData,
+    options?: StoragePutOptions,
+  ): Promise<StorageObjectMetadata> {
+    const normalizedKey = normalizeStorageKey(key);
+    const existing = this.#entries.get(normalizedKey);
+
+    // 新增对象前先校验对象数量上限，避免先读完整体流才报错。
+    if (
+      existing === undefined &&
+      this.#maxObjects !== undefined &&
+      this.#entries.size >= this.#maxObjects
+    ) {
+      throw new StorageSizeLimitError(this.#maxObjects, this.#entries.size + 1);
+    }
+
+    const baseUsed = this.#usedBytes - (existing?.bytes.byteLength ?? 0);
+    const availableBytes =
+      this.#maxBytes === undefined ? undefined : Math.max(0, this.#maxBytes - baseUsed);
+
+    let bytes: Uint8Array;
+    try {
+      bytes = await toUint8Array(data, availableBytes);
+    } catch (error) {
+      if (error instanceof StorageSizeLimitError && this.#maxBytes !== undefined) {
+        const actualTotal =
+          error.actualBytes === undefined ? undefined : baseUsed + error.actualBytes;
+        throw new StorageSizeLimitError(this.#maxBytes, actualTotal, { cause: error });
+      }
+      throw error;
+    }
+
+    // 异步读取流期间可能发生并发写入，提交前基于最新容量再次校验。
+    const latestExisting = this.#entries.get(normalizedKey);
+    if (
+      latestExisting === undefined &&
+      this.#maxObjects !== undefined &&
+      this.#entries.size >= this.#maxObjects
+    ) {
+      throw new StorageSizeLimitError(this.#maxObjects, this.#entries.size + 1);
+    }
+    const latestBaseUsed = this.#usedBytes - (latestExisting?.bytes.byteLength ?? 0);
+    const nextUsedBytes = latestBaseUsed + bytes.byteLength;
+    if (this.#maxBytes !== undefined && nextUsedBytes > this.#maxBytes) {
+      throw new StorageSizeLimitError(this.#maxBytes, nextUsedBytes);
+    }
+
+    const metadata = freezeMetadata({
+      key: normalizedKey,
+      size: bytes.byteLength,
+      contentType: options?.contentType ?? inferContentType(normalizedKey),
+      etag: computeEtag(bytes),
+      lastModified: new Date(),
+      ...(options?.customMetadata === undefined ? {} : { customMetadata: options.customMetadata }),
+    });
+
+    this.#entries.set(normalizedKey, { bytes, metadata });
+    this.#usedBytes = nextUsedBytes;
+    return metadata;
+  }
+
+  async get(key: string, options?: StorageGetOptions): Promise<StorageReadResult | undefined> {
+    const normalizedKey = normalizeStorageKey(key);
+    assertValidRange(options?.range);
+
+    const entry = this.#entries.get(normalizedKey);
+    if (!entry) return undefined;
+
+    const slice =
+      options?.range === undefined
+        ? entry.bytes
+        : entry.bytes.subarray(options.range.start, options.range.end);
+
+    return Object.freeze({
+      body: bytesToStream(slice),
+      metadata: entry.metadata,
+    });
+  }
+
+  async stat(key: string): Promise<StorageObjectMetadata | undefined> {
+    const normalizedKey = normalizeStorageKey(key);
+    return this.#entries.get(normalizedKey)?.metadata;
+  }
+
+  async exists(key: string): Promise<boolean> {
+    const normalizedKey = normalizeStorageKey(key);
+    return this.#entries.has(normalizedKey);
+  }
+
+  async delete(key: string): Promise<boolean> {
+    const normalizedKey = normalizeStorageKey(key);
+    const existing = this.#entries.get(normalizedKey);
+    if (!existing) return false;
+    this.#entries.delete(normalizedKey);
+    this.#usedBytes -= existing.bytes.byteLength;
+    return true;
+  }
+
+  async deleteMany(keys: readonly string[]): Promise<number> {
+    let deleted = 0;
+    for (const key of keys) {
+      if (await this.delete(key)) deleted++;
+    }
+    return deleted;
+  }
+
+  async copy(
+    sourceKey: string,
+    destinationKey: string,
+    options?: StorageCopyOptions,
+  ): Promise<StorageObjectMetadata> {
+    const normalizedSource = normalizeStorageKey(sourceKey);
+    const normalizedDest = normalizeStorageKey(destinationKey);
+    const source = this.#entries.get(normalizedSource);
+    if (!source) {
+      throw new StorageNotFoundError(normalizedSource);
+    }
+
+    const existingDest = this.#entries.get(normalizedDest);
+    if (
+      existingDest === undefined &&
+      this.#maxObjects !== undefined &&
+      this.#entries.size >= this.#maxObjects
+    ) {
+      throw new StorageSizeLimitError(this.#maxObjects, this.#entries.size + 1);
+    }
+
+    const nextUsedBytes =
+      this.#usedBytes - (existingDest?.bytes.byteLength ?? 0) + source.bytes.byteLength;
+    if (this.#maxBytes !== undefined && nextUsedBytes > this.#maxBytes) {
+      throw new StorageSizeLimitError(this.#maxBytes, nextUsedBytes);
+    }
+
+    const copiedBytes = source.bytes.slice();
+    const metadata = freezeMetadata({
+      key: normalizedDest,
+      size: copiedBytes.byteLength,
+      contentType:
+        options?.contentType ?? source.metadata.contentType ?? inferContentType(normalizedDest),
+      etag: source.metadata.etag,
+      lastModified: new Date(),
+      ...(options?.customMetadata !== undefined
+        ? { customMetadata: options.customMetadata }
+        : source.metadata.customMetadata !== undefined
+          ? { customMetadata: source.metadata.customMetadata }
+          : {}),
+    });
+
+    this.#entries.set(normalizedDest, { bytes: copiedBytes, metadata });
+    this.#usedBytes = nextUsedBytes;
+    return metadata;
+  }
+
+  async list(options?: StorageListOptions): Promise<StorageListResult> {
+    const normalizedPrefix =
+      options?.prefix === undefined
+        ? ""
+        : normalizeStoragePrefix(options.prefix, { preserveTrailingSlash: true });
+    const entries = this.#entries.values();
+    return paginateStorageList(
+      (function* () {
+        for (const entry of entries) {
+          yield entry.metadata;
+        }
+      })(),
+      { ...options, prefix: normalizedPrefix },
+    );
+  }
+
+  presign(key: string, options?: StoragePresignOptions): string | Promise<string> {
+    const normalizedKey = normalizeStorageKey(key);
+    if (!this.#presign) {
+      throw new StorageCapabilityError("presign", this.name);
+    }
+    return this.#presign(normalizedKey, options);
+  }
+
+  close(): void {
+    this.clear();
+  }
+}

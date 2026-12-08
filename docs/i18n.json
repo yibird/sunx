@@ -1,0 +1,18 @@
+{
+  "prevPageText": {
+    "zh": "上一页",
+    "en": "Previous Page"
+  },
+  "nextPageText": {
+    "zh": "下一页",
+    "en": "Next Page"
+  },
+  "outlineTitle": {
+    "zh": "本页目录",
+    "en": "ON THIS PAGE"
+  },
+  "searchPlaceholderText": {
+    "zh": "搜索文档...",
+    "en": "Search docs..."
+  }
+}

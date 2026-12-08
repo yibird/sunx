@@ -1,0 +1,34 @@
+{
+  "name": "@sunx/email",
+  "module": "./index.ts",
+  "type": "module",
+  "description": "@sunx/core integrated email sender with pluggable memory, log, Resend, webhook and optional SMTP transports",
+  "exports": {
+    ".": "./index.ts",
+    "./resend": "./src/transports/resend.ts",
+    "./webhook": "./src/transports/webhook.ts",
+    "./smtp": "./src/transports/smtp.ts",
+    "./testing": "./src/testing/contracts.ts"
+  },
+  "scripts": {
+    "typecheck": "bun check",
+    "test": "bun test ./test",
+    "test:coverage": "bun test --coverage ./test",
+    "example": "bun examples/basic.ts"
+  },
+  "dependencies": {
+    "@sunx/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
+  },
+  "peerDependencies": {
+    "nodemailer": ">=6.9.0",
+    "typescript": "^7"
+  },
+  "peerDependenciesMeta": {
+    "nodemailer": {
+      "optional": true
+    }
+  }
+}

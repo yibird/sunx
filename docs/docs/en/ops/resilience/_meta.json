@@ -1,0 +1,5 @@
+[
+  "index",
+  { "type": "file", "name": "policies", "label": "The 7 Policies Explained" },
+  { "type": "file", "name": "http-and-custom", "label": "HTTP Guards, Redis & Custom Extensions" }
+]

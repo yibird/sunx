@@ -1,0 +1,39 @@
+{
+  "name": "@sunx/observability",
+  "module": "./index.ts",
+  "type": "module",
+  "scripts": {
+    "typecheck": "bun check",
+    "test": "bun test ./test",
+    "test:coverage": "bun test --coverage ./test"
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
+  },
+  "peerDependencies": {
+    "typescript": "^7"
+  },
+  "description": "Optional dependency-free metrics/tracing bridges and OTel/Prometheus adapters for Sunx HTTP, RPC, Cache, Schedule, Storage, Queue and Email",
+  "exports": {
+    ".": "./index.ts",
+    "./http": "./src/http.ts",
+    "./cache": "./src/cache.ts",
+    "./schedule": "./src/schedule.ts",
+    "./storage": "./src/storage.ts",
+    "./queue": "./src/queue.ts",
+    "./email": "./src/email.ts",
+    "./rpc": "./src/rpc.ts",
+    "./otel": "./src/otel.ts",
+    "./prometheus": "./src/prometheus.ts"
+  },
+  "dependencies": {
+    "@sunx/cache": "workspace:*",
+    "@sunx/core": "workspace:*",
+    "@sunx/email": "workspace:*",
+    "@sunx/http": "workspace:*",
+    "@sunx/queue": "workspace:*",
+    "@sunx/rpc": "workspace:*",
+    "@sunx/schedule": "workspace:*",
+    "@sunx/storage": "workspace:*"
+  }
+}

@@ -1,0 +1,5 @@
+[
+  "index",
+  { "type": "file", "name": "production-guide", "label": "Streaming, Security & Multi-Disk" },
+  { "type": "file", "name": "custom-extensions", "label": "Custom Drivers & Extensions" }
+]

@@ -1,0 +1,112 @@
+[
+  {
+    "type": "dir",
+    "name": "guide/start",
+    "label": "快速开始",
+    "collapsible": true,
+    "collapsed": false
+  },
+  {
+    "type": "dir",
+    "name": "guide/core",
+    "label": "核心机制",
+    "collapsible": true,
+    "collapsed": false
+  },
+  { "type": "divider" },
+  {
+    "type": "dir",
+    "name": "web",
+    "label": "HTTP 与 Web",
+    "collapsible": true,
+    "collapsed": false
+  },
+  {
+    "type": "dir",
+    "name": "rpc",
+    "label": "RPC 远程调用 (RPC)",
+    "collapsible": true,
+    "collapsed": true
+  },
+  {
+    "type": "dir",
+    "name": "openapi",
+    "label": "OpenAPI 文档",
+    "collapsible": true,
+    "collapsed": false
+  },
+  { "type": "divider" },
+  {
+    "type": "dir",
+    "name": "infra/cache",
+    "label": "多级缓存 (Cache)",
+    "collapsible": true,
+    "collapsed": true
+  },
+  {
+    "type": "dir",
+    "name": "infra/storage",
+    "label": "对象存储 (Storage)",
+    "collapsible": true,
+    "collapsed": true
+  },
+  {
+    "type": "dir",
+    "name": "infra/queue",
+    "label": "任务队列 (Queue)",
+    "collapsible": true,
+    "collapsed": true
+  },
+  {
+    "type": "dir",
+    "name": "infra/schedule",
+    "label": "定时调度 (Schedule)",
+    "collapsible": true,
+    "collapsed": true
+  },
+  {
+    "type": "dir",
+    "name": "infra/email",
+    "label": "邮件发送 (Email)",
+    "collapsible": true,
+    "collapsed": true
+  },
+  { "type": "divider" },
+  {
+    "type": "dir",
+    "name": "ops/logger",
+    "label": "结构化日志 (Logger)",
+    "collapsible": true,
+    "collapsed": true
+  },
+  {
+    "type": "dir",
+    "name": "ops/observability",
+    "label": "指标与追踪 (Observability)",
+    "collapsible": true,
+    "collapsed": true
+  },
+  { "type": "divider" },
+  {
+    "type": "dir",
+    "name": "ops/idempotency",
+    "label": "幂等 (Idempotency)",
+    "collapsible": true,
+    "collapsed": true
+  },
+  {
+    "type": "dir",
+    "name": "ops/resilience",
+    "label": "弹性保护 (Resilience)",
+    "collapsible": true,
+    "collapsed": true
+  },
+  { "type": "divider" },
+  {
+    "type": "dir",
+    "name": "reference",
+    "label": "参考",
+    "collapsible": true,
+    "collapsed": false
+  }
+]

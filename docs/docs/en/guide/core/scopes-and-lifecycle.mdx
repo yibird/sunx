@@ -1,0 +1,226 @@
+import { AppLifecycleFlow } from '../../../../components/flows/SunxFlows';
+
+# Scopes & Lifecycle
+
+Dependency injection doesn't just decide *who depends on whom* — it decides **how long every instance lives, when it initializes, how failures roll back cleanly, and in what order resources shut down when the process exits**.
+
+`@sunx/core` pairs three clear provider scopes with a deterministic 6-phase application lifecycle, eliminating cross-request leaks at compile time and protecting shutdowns with strict timeouts.
+
+## Three Provider Scopes
+
+Both `ClassProvider` and `FactoryProvider` accept a `scope` option (defaulting to `"singleton"`):
+
+### 1. `singleton` (Eager vs. Lazy)
+
+A singleton lives for the lifetime of the `Application`, is instantiated at most once, and deduplicates concurrent `resolve()` calls. Singletons come in two modes:
+
+- **Eager Singleton (default, `eager: true`)**: created in topological dependency order during `app.init()`. Readable synchronously via `app.get()`, and eligible for startup lifecycle hooks (`onModuleInit`, `onApplicationBootstrap`, `onApplicationReady`).
+- **Lazy Singleton (`eager: false`)**: deferred until the first `app.get()` (if purely synchronous) or `await app.resolve()`. Useful for heavy, rarely triggered clients.
+
+:::warning Lazy singletons cannot implement startup hooks
+
+Because a lazy singleton does not exist during `app.init()` or `app.start()`, implementing `onModuleInit`, `onApplicationBootstrap`, or `onApplicationReady` on an `eager: false` class is rejected at compile time with `ProviderRegistrationError` (`SWC2002`).
+
+:::
+
+### 2. `scoped`
+
+A scoped instance is cached inside a specific `ScopeContext` (such as an HTTP request or background job). **Multiple resolutions within the same `ScopeContext` return the same instance**, while different scopes are isolated. Calling `scope.dispose()` releases owned instances in reverse creation order.
+
+Attempting to read a scoped provider directly from `app.get()` or `app.resolve()` without a scope fails with `ScopeViolationError` (`SWC2012`).
+
+### 3. `transient`
+
+A fresh instance is created on every resolution — never cached.
+
+- Cannot be read via synchronous `app.get()` (throws `ProviderNotReadyError` `SWC2015`); always use `await app.resolve()` or `await scope.resolve()`.
+- **Zero-leak ownership tracking**: the container only tracks transient instances that actually implement a disposer (`dispose()`, `[Symbol.asyncDispose]()`, or `[Symbol.dispose]()`). Stateless transients never accumulate references in memory even at extreme throughput.
+
+### Scope Comparison Matrix
+
+| Behavior | `singleton` (`eager: true`) | `singleton` (`eager: false`) | `scoped` | `transient` |
+|---|---|---|---|---|
+| Cache boundary | `Application` | `Application` | `ScopeContext` | None (new every time) |
+| Synchronous `app.get()` | Allowed | Only if sync-constructible | Rejected (`SWC2012`) | Rejected (`SWC2015`) |
+| `app.resolve()` | Allowed | Allowed | Rejected (`SWC2012`) | Allowed |
+| `scope.resolve()` | Shared app singleton | Shared app singleton (strips scope) | Shared per scope | New instance (owned by scope) |
+| Lifecycle hooks (`onModuleInit`, etc.) | Supported | Startup hooks rejected; destroy hooks supported | Not invoked (use `Disposable`) | Not invoked (use `Disposable`) |
+| `dispose()` / `Symbol.asyncDispose` | Reverse order on `app.close()` | Reverse order on `app.close()` (if created) | Reverse order on `scope.dispose()` | Reverse order on owning scope/app |
+
+## Captive Dependency Protection
+
+### Why a Singleton Must Never Depend on a Scoped Provider
+
+Imagine a classic production incident: a singleton `OrderService` injects a request-scoped `TenantContext` (`scope: "scoped"`).
+
+1. Request A (Tenant Alpha) triggers instantiation, and `OrderService` permanently stores Tenant Alpha's `TenantContext`.
+2. Request A finishes and disposes its scope.
+3. Request B (Tenant Beta) hits the same singleton `OrderService` — and silently reads **Tenant Alpha's disposed context**, causing a cross-tenant data leak!
+
+`@sunx/core` blocks captive dependencies at two layers:
+
+- **Compile-time graph validation**: during `app.init()`, the compiler traces both direct `Singleton -> Scoped` edges and indirect `Singleton -> Transient -> Scoped` chains (as well as `useAlias` targets). Any match fails immediately with `ScopeViolationError` (`SWC2012`) and prints the exact scope path.
+- **Runtime scope stripping**: even when a lazy singleton is first triggered from inside an active `ScopeContext`, the injector strips the caller's scope before constructing the singleton so `inject()` cannot accidentally capture a request-scoped instance.
+
+```ts
+// ❌ Rejected at app.init() with SWC2012 ScopeViolationError
+// Scope path: RootModule.OrderService -> RootModule.TenantContext
+defineModule({
+  providers: [
+    { provide: TenantContext, useClass: TenantContext, scope: "scoped" },
+    OrderService, // singleton depending on scoped TenantContext
+  ],
+});
+
+// ✅ Fix 1: move the request-bound consumer to scoped as well
+defineModule({
+  providers: [
+    { provide: TenantContext, useClass: TenantContext, scope: "scoped" },
+    { provide: OrderHandler, useClass: OrderHandler, scope: "scoped" },
+  ],
+});
+
+// ✅ Fix 2 (best for hot paths): keep the service a singleton and pass request data explicitly
+// as method parameters — or propagate cross-cutting trace context via AsyncLocalStorage.
+```
+
+## `app.createScope(kind)` & `ScopeContext`
+
+Create an isolated execution boundary with `app.createScope(kind)`. `ScopeKind` accepts `"request"`, `"job"`, or `"custom"` (`app.createScope()` defaults to `"custom"`; `moduleRef.createScope()` defaults to `"request"`):
+
+```ts
+import { createApp, defineModule, Injectable, type Disposable } from "@sunx/core";
+
+@Injectable()
+class UnitOfWork implements Disposable {
+  readonly id = Bun.randomUUIDv7();
+  committed = false;
+
+  commit() {
+    this.committed = true;
+  }
+
+  async dispose() {
+    if (!this.committed) {
+      // roll back uncommitted transaction and release DB connection
+    }
+  }
+}
+
+const JobModule = defineModule({
+  name: "JobModule",
+  providers: [{ provide: UnitOfWork, useClass: UnitOfWork, scope: "scoped" }],
+  exports: [UnitOfWork],
+});
+
+const app = createApp(JobModule);
+await app.init();
+
+// Recommended: TC39 Explicit Resource Management (`await using`) calls scope.dispose() automatically
+{
+  await using scope = app.createScope("job");
+  const uow1 = await scope.resolve(UnitOfWork);
+  const uow2 = await scope.resolve(UnitOfWork);
+  console.assert(uow1 === uow2);
+  uow1.commit();
+} // ← waits for pending async creations, then disposes owned instances in reverse order
+
+await app.close();
+```
+
+`scope.dispose()` is **idempotent**: concurrent calls share the same Promise. Before disposing instances, it waits for any in-flight async creations inside that scope, releases owned resources in reverse creation order, and aggregates multiple failures into an `AggregateError` so one failing disposer never prevents others from cleaning up.
+
+## Application State Machine & 6-Phase Lifecycle
+
+`Application` enforces an explicit state machine: `created` → `initializing` → `initialized` → `starting` → `running` → `stopping` → `stopped` (or `failed` on startup failure / close timeout).
+
+<AppLifecycleFlow lang="en" />
+
+### Lifecycle Interfaces & Hooks Reference
+
+Lifecycle hooks run **only on container-created Singleton instances** (not `useValue` objects, and not `scoped`/`transient` instances which use `Disposable` / `Symbol.asyncDispose`):
+
+| Interface / Token | Phase | Order | Best Suited For |
+|---|---|---|---|
+| `OnModuleInit` | End of `app.init()` | Creation order | Local initialization after dependencies are built, subscribing to `EVENT_BUS` |
+| `OnApplicationBootstrap` | `app.start()` phase 1 | Creation order | Connecting external clients, discovering routes, preparing subsystems |
+| `OnApplicationReady` | `app.start()` phase 2 | Creation order | Starting background consumers or schedulers that require full bootstrap first |
+| `APPLICATION_LIFECYCLE` | Entire lifetime | `onReady` callbacks run synchronously in registration order | Cooperative cancellation via `signal: AbortSignal` and `onReady(cb)` listeners |
+| `OnApplicationShutdown` | `app.stop()` / `app.close()` | **Reverse** creation order | Stopping intake, draining in-flight HTTP requests and active jobs |
+| `OnModuleDestroy` | `app.close()` (after scopes) | **Reverse** creation order | Releasing module-level resources and handles |
+| `Disposable` / `Symbol.asyncDispose` | End of `app.close()` / `scope.dispose()` | **Reverse** creation order | Closing pools/files (priority: `dispose()` → `Symbol.asyncDispose` → `Symbol.dispose`, at most once) |
+
+### Cooperative Cancellation via `APPLICATION_LIFECYCLE`
+
+Inject the built-in `APPLICATION_LIFECYCLE` token into background loops so they start only once the app is fully ready and halt immediately when shutdown begins:
+
+```ts
+import {
+  APPLICATION_LIFECYCLE,
+  Injectable,
+  type ApplicationLifecycle,
+  type OnModuleInit,
+} from "@sunx/core";
+
+@Injectable(APPLICATION_LIFECYCLE)
+export class HeartbeatWorker implements OnModuleInit {
+  private unsubscribe?: () => void;
+
+  constructor(private readonly lifecycle: ApplicationLifecycle) {}
+
+  onModuleInit() {
+    this.unsubscribe = this.lifecycle.onReady(() => {
+      const timer = setInterval(() => {
+        if (this.lifecycle.signal.aborted) {
+          clearInterval(timer);
+          return;
+        }
+        // send heartbeat
+      }, 5_000);
+
+      // signal aborts synchronously on stop(), close(), or startup failure
+      this.lifecycle.signal.addEventListener("abort", () => clearInterval(timer), { once: true });
+    });
+  }
+
+  dispose() {
+    this.unsubscribe?.();
+  }
+}
+```
+
+## Startup Rollback Semantics
+
+Suppose an application has 10 infrastructure singletons: the first 5 open connections to PostgreSQL, Redis, and S3, and the 6th throws inside `onModuleInit()` or `onApplicationBootstrap()`. Without rollback, those 5 open sockets leak and hang the process.
+
+`@sunx/core` guarantees automatic rollback whenever `init()` or `start()` fails:
+
+1. **Abort signal immediately**: `APPLICATION_LIFECYCLE.signal` aborts synchronously and pending `onReady` callbacks are cleared.
+2. **Close open scopes**: if any `ScopeContext` was created during startup, `closeScopes()` cleans it up first.
+3. **Destroy created singletons**: every already-instantiated singleton runs `onModuleDestroy()` and `dispose()` in reverse creation order.
+4. **Preserve the root cause**: cleanup exceptions during rollback are swallowed so they never hide the real startup error; state becomes `"failed"`; non-`AppError` failures are wrapped in `AppError(ERROR_CODES.ApplicationStartup, ..., { cause })`.
+
+## Shutdown Deadlines (`closeTimeout`)
+
+In Kubernetes or containerized deployments, a stuck network connection must not block termination forever. Configure a single total deadline across all close phases with `closeTimeout` (milliseconds):
+
+```ts
+const app = createApp(RootModule, {
+  closeTimeout: 10_000, // total budget across shutdown → closeScopes → destroy
+});
+```
+
+- `app.close()` is idempotent and waits for any in-flight `app.stop()` before closing scopes or destroying providers.
+- If the deadline expires, `app.close()` rejects with `ShutdownTimeoutError` (`SWC2014`), exposing `error.phase` (`"running shutdown hooks"`, `"disposing scopes"`, or `"destroying providers"`) and `error.timeout`.
+- **No false "clean shutdown"**: on timeout, the application transitions to `"failed"` (never `"stopped"`), marks the container closed to reject future lookups, and still clears `app.events` and calls `logger.flush?.()` in `finally`.
+
+:::tip Explicit disposal with `await using`
+
+Both `Application` and `HttpApp` implement `[Symbol.asyncDispose]()` delegating to `close()`. Writing `await using app = createApp(RootModule)` in scripts or tests ensures graceful teardown even when an exception is thrown.
+
+:::
+
+## Next Steps
+
+- Load multi-environment files, overlay env vars, and validate with Standard Schema at boot: [Configuration](/en/guide/core/configuration)
+- Inspect the compiled dependency graph, listen to diagnostics, and handle typed errors: [Diagnostics & Errors](/en/guide/core/diagnostics)

@@ -1,0 +1,10 @@
+[
+  { "type": "file", "name": "packages", "label": "包矩阵与导出清单" },
+  { "type": "file", "name": "../infra/overview", "label": "模块集成统一约定" },
+  { "type": "file", "name": "../ops/overview", "label": "可观测与高可用协同全景" },
+  { "type": "file", "name": "../ops/production-blueprint", "label": "完整生产服务实战蓝图" },
+  { "type": "file", "name": "conventions", "label": "错误码、事件与日志契约" },
+  { "type": "file", "name": "testing", "label": "测试与契约验证指南" },
+  { "type": "file", "name": "benchmarks", "label": "框架基准测试对比" },
+  { "type": "file", "name": "performance", "label": "架构性能与调优" }
+]

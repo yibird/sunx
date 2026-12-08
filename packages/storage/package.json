@@ -1,0 +1,25 @@
+{
+  "name": "@sunx/storage",
+  "module": "./index.ts",
+  "type": "module",
+  "description": "@sunx/core integrated object and file storage with memory, local filesystem, and S3 drivers",
+  "scripts": {
+    "typecheck": "bun check",
+    "test": "bun test ./test",
+    "test:coverage": "bun test --coverage ./test",
+    "example": "bun examples/basic.ts"
+  },
+  "exports": {
+    ".": "./index.ts",
+    "./testing": "./src/testing/contracts.ts"
+  },
+  "dependencies": {
+    "@sunx/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
+  },
+  "peerDependencies": {
+    "typescript": "^7"
+  }
+}

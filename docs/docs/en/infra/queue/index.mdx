@@ -1,0 +1,440 @@
+---
+title: Architecture & Quick Start
+---
+
+import { QueueJobLifecycleFlow } from '../../../../components/flows/SunxFlows';
+
+# Job Queue (`@sunx/queue`)
+
+`@sunx/queue` is a reliable background job queue tightly integrated with `@sunx/core`. Its core package has **zero third-party runtime dependencies**, unifies **Memory**, **Redis Streams (Bun native)**, **BullMQ**, and **RabbitMQ** behind an honest `capabilities` matrix, and gives every job clean DI scoping, cooperative cancellation, backoff retries, and dead-letter handling.
+
+Whether you need to offload slow work (emails, invoice generation, webhook delivery, media processing) from HTTP handlers or run distributed multi-node workers with delayed jobs, deduplication, and DLQ replay, `@sunx/queue` keeps your application code portable across drivers.
+
+## Architecture at a Glance
+
+Think of `@sunx/queue` as a clean producer-to-consumer pipeline:
+
+<QueueJobLifecycleFlow lang="en" />
+
+Key building blocks:
+
+- **`QueueManager`**: The runtime orchestrator managing driver connections, worker concurrency, `@Processor` discovery, per-job DI scopes, observability, and graceful shutdown draining.
+- **`Queue<T>`**: A typed producer and ops facade obtained via `queueManager.queue<T>(name)` (cached per queue name), providing `enqueue()`, `enqueueBatch()`, `getJob()`, `removeJob()`, `getStats()`, `listDeadLetters()`, `replayDeadLetter()`, `purgeDeadLetters()`, `pause()`, and `resume()`.
+- **Declarative `@Processor` / `@Process` & Functional `registerWorker()`**: Write DI-powered processor classes or register lightweight functional workers dynamically — both share the exact same interceptors, timeouts, retries, job scopes, and domain events.
+- **Zero-Overhead Lazy `ScopeContext("job")`**: Every job can resolve module-visible `scoped` / `transient` providers via `job.scope` with automatic `dispose()` in `finally`; singleton processors and functional workers that never read `job.scope` pay zero allocation cost.
+- **Deployment Modes (`QueueMode`)**:
+  - `mode: "all"` (default): Enables both producing and consuming, automatically starting all registered workers in `onApplicationReady` (or manually via `start()` when `autoStart: false`).
+  - `mode: "producer"`: Producer-only mode for web API pods — allows enqueueing, stats, and DLQ operations without ever starting consumer subscriptions.
+
+## Installation & Subpath Exports
+
+The core package, `MemoryQueueDriver`, and the Bun-native `RedisQueueDriver` require **zero third-party dependencies**:
+
+```bash
+bun add @sunx/core @sunx/queue
+```
+
+Install optional production peer dependencies only when using those adapters:
+
+```bash
+# When using @sunx/queue/bullmq
+bun add bullmq
+
+# When using @sunx/queue/rabbitmq
+bun add amqplib
+```
+
+`@sunx/queue` ships 5 clean subpath exports so cold starts stay lean:
+
+| Subpath | Key Exports | Third-Party Deps | Purpose |
+|---|---|---|---|
+| `@sunx/queue` | `QueueModule`, `QueueManager`, `Queue`, `createQueueManager`, `Processor`, `Process`, `MemoryQueueDriver`, `JsonQueueSerializer`, `SystemQueueClock`, `systemQueueClock`, `calculateBackoffDelay`, `QUEUE_EVENTS`, `QUEUE_ERROR_CODES`, error classes & contracts | None | Core runtime, decorators, memory driver, backoff utilities & extension interfaces |
+| `@sunx/queue/redis` | `RedisQueueDriver`, `RedisQueueDriverOptions`, `RedisQueueClient`, `PROMOTE_DELAYED_LUA`, `START_JOB_LUA`, `ACK_JOB_LUA` | None (Bun 1.4+ native `Bun.RedisClient`) | Zero-dependency distributed queue on Redis / Valkey Streams |
+| `@sunx/queue/bullmq` | `BullMQQueueDriver`, `BullMQQueueDriverOptions`, `BullMQModuleLike`, etc. | Optional `bullmq >=5.0.0` | Existing BullMQ ecosystem with priority queues and native Lua retries |
+| `@sunx/queue/rabbitmq` | `RabbitMQQueueDriver`, `RabbitMQQueueDriverOptions`, `RabbitMQEnqueueDriverOptions`, `RabbitMQDelayStrategy`, etc. | Optional `amqplib >=0.10.0` | Standard AMQP 0-9-1 broker adapter with DLX & routing escape hatches |
+| `@sunx/queue/testing` | `verifyQueueDriverContract`, `QueueDriverContractOptions` | None | Official capability-aware contract test suite for any `QueueDriver` |
+
+## Module Wiring & Standalone Factory
+
+`@sunx/queue` supports both `@sunx/core` DI dynamic modules (`forRoot` / `forRootAsync`) and a containerless factory (`createQueueManager`).
+
+### 1. Synchronous Wiring: `QueueModule.forRoot()`
+
+Ideal for local development, tests, or statically known options (omitting `driver` automatically creates and owns a `MemoryQueueDriver`):
+
+```ts
+import { QueueModule } from "@sunx/queue";
+
+const queueModule = QueueModule.forRoot({
+  mode: "all",
+  defaults: {
+    concurrency: 4,
+    maxAttempts: 3,
+    backoff: { type: "exponential", delayMs: 500, maxDelayMs: 30_000, jitter: true },
+    timeout: 15_000,
+  },
+  shutdown: { timeout: 10_000, abortRunning: true },
+});
+```
+
+### 2. Asynchronous Wiring: `QueueModule.forRootAsync()`
+
+In production, load connection strings and observability hooks from typed `AppConfig` (or base `Config` / other modules). `forRootAsync()` validates outer structure (`useFactory`, `inject`, `imports`) immediately at call time and normalizes resolved options fail-closed:
+
+```ts
+import { QueueModule } from "@sunx/queue";
+import { RedisQueueDriver } from "@sunx/queue/redis";
+import { queueTraceInterceptor } from "@sunx/logger/queue";
+import { AppConfig } from "./config.ts";
+
+const queueModule = QueueModule.forRootAsync({
+  inject: [AppConfig],
+  useFactory: (config: AppConfig) => ({
+    driver: new RedisQueueDriver({
+      url: config.getOrThrow("redis.url"),
+      keyPrefix: config.values.queue.prefix,
+    }),
+    // Driver is created exclusively for this module; transfer close ownership to QueueManager
+    ownsDriver: true,
+    interceptors: [queueTraceInterceptor()],
+    defaults: {
+      concurrency: 8,
+      maxAttempts: 5,
+      backoff: { type: "exponential", delayMs: 1_000, maxDelayMs: 60_000, jitter: true },
+    },
+    shutdown: { timeout: 20_000, abortRunning: true },
+  }),
+});
+```
+
+:::tip Explicit Module Visibility
+
+Sunx avoids implicit global modules. Call `QueueModule.forRoot()` or `QueueModule.forRootAsync()` once per app and import the **same returned `DynamicModule` reference** into both the root module and every business module that injects `QueueManager` (see [Modules & Dependency Injection](/en/guide/core/modules-and-di)).
+
+:::
+
+### 3. Standalone Factory: `createQueueManager()`
+
+For CLI scripts, one-off migrations, or minimal services without a DI container, use `createQueueManager()` (supports standard `await using` async disposal):
+
+```ts
+import { createQueueManager } from "@sunx/queue";
+
+await using manager = createQueueManager({
+  defaults: { maxAttempts: 3, backoff: { type: "fixed", delayMs: 100 } },
+});
+
+manager.registerWorker<{ path: string }>("thumbnails", async (job) => {
+  job.log("Generating thumbnail", { path: job.data.path });
+});
+
+await manager.start();
+await manager.queue<{ path: string }>("thumbnails").enqueue("resize", {
+  path: "/uploads/hero.png",
+});
+// Leaving the block invokes manager[Symbol.asyncDispose](), draining in-flight jobs & closing the default driver
+```
+
+### `QueueModuleOptions` Reference
+
+| Option | Type | Default | Description |
+|---|---|---|---|
+| `driver` | `QueueDriver` | Built-in `MemoryQueueDriver` | Underlying driver; omitted creates an internal memory driver owned by the manager |
+| `ownsDriver` | `boolean` | `false` (`true` for internal default driver) | Whether `QueueManager` closes an externally supplied `driver` on shutdown (alias: `closeDriver`) |
+| `serializer` | `QueueSerializer` | `JsonQueueSerializer` | Job payload serializer |
+| `mode` | `"all" \| "producer"` | `"all"` | `"all"` produces and consumes; `"producer"` only enqueues and runs admin ops |
+| `autoStart` | `boolean` | `true` | Automatically calls `start()` during `onApplicationReady` |
+| `defaults` | `QueueDefaultsOptions` | `{ concurrency: 1, maxAttempts: 1, backoff: { type: "fixed", delayMs: 0 } }` | Global default concurrency, attempts, backoff, and optional `timeout` |
+| `processors` | `readonly ProcessorProviderInput[]` | `undefined` | Explicit list of `@Processor` provider tokens (or `{ provider, module }`) |
+| `modules` | `readonly ModuleInput[]` | `undefined` | Restrict `@Processor` discovery to specific modules |
+| `imports` | `readonly ModuleInput[]` | `[]` | Additional modules included in the module graph |
+| `interceptors` | `readonly QueueInterceptor[]` | `[]` | Global enqueue/execution interceptors |
+| `observers` | `readonly QueueObserver[]` | `[]` | Fault-isolated observability hooks |
+| `logger` | `Logger` | Core `LOGGER` | Custom logger override |
+| `shutdown` | `QueueShutdownOptions` | `{ timeout: 10_000, abortRunning: true }` | Graceful drain timeout and whether to abort in-flight `job.signal` |
+| `clock` | `QueueClock` | `systemQueueClock` | Injectable clock for 0ms deterministic unit tests |
+
+## Complete Runnable Demo: Order Notification Pipeline
+
+Copy and run this zero-dependency example to see the full workflow in action:
+
+1. Declares `@Processor("notifications")` + `@Process("send-receipt")`, injects a singleton `ReceiptMailer`, and lazily resolves a per-job scoped `JobAuditTracker` via `job.scope.resolve()`.
+2. Uses `job.data`, `job.headers`, `job.signal`, and `job.log()`.
+3. Enqueues jobs with `jobId` deduplication (`deduplicationTtlMs`), `priority`, `delayMs`, and batch validation via `enqueueBatch()`.
+
+```ts
+// order-notifications.ts — run with: bun run order-notifications.ts
+import {
+  createApp,
+  defineModule,
+  EVENT_BUS,
+  Injectable,
+  type EventBus,
+} from "@sunx/core";
+import {
+  Process,
+  Processor,
+  QUEUE_EVENTS,
+  QueueManager,
+  QueueModule,
+  type JobContext,
+  type QueueJobCompletedEvent,
+} from "@sunx/queue";
+
+interface ReceiptJob {
+  readonly orderId: string;
+  readonly email: string;
+  readonly totalCents: number;
+}
+
+// 1. Singleton mailer service shared across the app
+@Injectable()
+class ReceiptMailer {
+  readonly sent: string[] = [];
+
+  async send(email: string, subject: string, signal: AbortSignal): Promise<void> {
+    if (signal.aborted) throw signal.reason;
+    // In production, forward `signal` directly to fetch(url, { signal })
+    this.sent.push(`${email} :: ${subject}`);
+  }
+}
+
+// 2. Scoped audit tracker: isolated per job and auto-disposed when the job finishes
+@Injectable()
+class JobAuditTracker {
+  readonly traceId = crypto.randomUUID().slice(0, 8);
+  readonly steps: string[] = [];
+
+  record(step: string): void {
+    this.steps.push(step);
+  }
+
+  dispose(): void {
+    // Release per-job buffers, transactions, or handles here
+  }
+}
+
+// 3. Declarative processor class
+@Injectable(ReceiptMailer)
+@Processor("notifications", {
+  concurrency: 2,
+  timeout: 5_000,
+  maxAttempts: 3,
+  backoff: { type: "exponential", delayMs: 50, maxDelayMs: 1_000, jitter: true },
+})
+class NotificationProcessor {
+  constructor(private readonly mailer: ReceiptMailer) {}
+
+  @Process("send-receipt")
+  async handleReceipt(job: JobContext<ReceiptJob>): Promise<void> {
+    if (job.signal.aborted) return;
+
+    // ScopeContext("job") is created lazily on first access and auto-disposed on exit
+    const audit = await job.scope.resolve(JobAuditTracker);
+    audit.record(`start:${job.data.orderId}`);
+
+    job.log("Sending order receipt", {
+      orderId: job.data.orderId,
+      trace: audit.traceId,
+      channel: job.headers["x-channel"] ?? "email",
+    });
+
+    const amount = (job.data.totalCents / 100).toFixed(2);
+    await this.mailer.send(
+      job.data.email,
+      `Order #${job.data.orderId} Confirmed ($${amount})`,
+      job.signal,
+    );
+
+    audit.record("delivered");
+  }
+
+  // Omitting jobName or passing "*" registers the catch-all fallback handler
+  @Process("*")
+  async handleUnknown(job: JobContext<unknown>): Promise<void> {
+    job.log("Received fallback notification job", { jobName: job.name });
+  }
+}
+
+// 4. Assemble modules
+const notificationModule = defineModule({
+  name: "Notifications",
+  providers: [
+    ReceiptMailer,
+    { provide: JobAuditTracker, useClass: JobAuditTracker, scope: "scoped" },
+    NotificationProcessor,
+  ],
+  exports: [ReceiptMailer],
+});
+
+const queueModule = QueueModule.forRoot({
+  // Uses built-in MemoryQueueDriver by default (full delay / priority / deduplication)
+  defaults: { concurrency: 2, maxAttempts: 3 },
+});
+
+const app = createApp(
+  defineModule({
+    name: "OrderApp",
+    imports: [notificationModule, queueModule],
+  }),
+);
+
+await app.init();
+
+// Observe completion events on Core's EventBus
+const events = app.get<EventBus>(EVENT_BUS);
+let completedCount = 0;
+events.on(QUEUE_EVENTS.JobCompleted, (payload) => {
+  const event = payload as QueueJobCompletedEvent;
+  completedCount += 1;
+  console.log(
+    `[completed] queue=${event.queue} job=${event.jobName} id=${event.jobId} duration=${event.durationMs}ms`,
+  );
+});
+
+await app.start();
+
+// 5. Enqueue via a typed Queue<T> facade
+const queues = app.get(QueueManager);
+const notifications = queues.queue<ReceiptJob>("notifications");
+
+// (a) Deduplicated + prioritized job (lower priority number runs first)
+const first = await notifications.enqueue(
+  "send-receipt",
+  { orderId: "ORD-1001", email: "vip@example.com", totalCents: 19900 },
+  {
+    jobId: "receipt:ORD-1001",
+    deduplicationTtlMs: 60_000,
+    priority: 1,
+    headers: { "x-channel": "vip-email" },
+  },
+);
+const duplicate = await notifications.enqueue(
+  "send-receipt",
+  { orderId: "ORD-1001", email: "vip@example.com", totalCents: 19900 },
+  { jobId: "receipt:ORD-1001" },
+);
+console.log("deduplicated:", first.deduplicated, duplicate.deduplicated); // false, true
+
+// (b) Delayed delivery (becomes ready after 80ms)
+await notifications.enqueue(
+  "send-receipt",
+  { orderId: "ORD-1002", email: "alice@example.com", totalCents: 4900 },
+  { delayMs: 80, priority: 5 },
+);
+
+// (c) Batch enqueue (validates options, capabilities, and serialization for all items before submitting)
+await notifications.enqueueBatch([
+  {
+    name: "send-receipt",
+    data: { orderId: "ORD-1003", email: "bob@example.com", totalCents: 2900 },
+    options: { priority: 10 },
+  },
+  {
+    name: "send-receipt",
+    data: { orderId: "ORD-1004", email: "carol@example.com", totalCents: 8900 },
+    options: { priority: 2 },
+  },
+]);
+
+// Wait for all 4 unique jobs to finish
+const deadline = Date.now() + 2_000;
+while (completedCount < 4 && Date.now() < deadline) {
+  await Bun.sleep(20);
+}
+
+console.log("Sent receipts:", app.get(ReceiptMailer).sent);
+console.log("Queue stats:", await notifications.getStats());
+
+await app.close();
+```
+
+## Processor Discovery & Functional Workers
+
+`@sunx/queue` supports four composable consumer registration strategies:
+
+1. **App-wide auto-discovery (default)**: When neither `processors` nor `modules` is provided, `onApplicationBootstrap` scans the entire application graph for `@Processor`-decorated class providers.
+2. **Module-scoped discovery**: Pass `modules: [notificationModule]` to scan only selected modules (`defineModule`, `@Module` classes, or dynamic modules).
+3. **Explicit processor list**: Pass `processors: [NotificationProcessor]` or `processors: [{ provider: NotificationProcessor, module: notificationModule }]` when disambiguating shared tokens.
+4. **Functional `registerWorker()`**: Register handlers before startup or dynamically at runtime (in `mode: "all"`, dynamically added queues begin consuming immediately):
+
+```ts
+queues.registerWorker<{ url: string; event: string }>(
+  "webhooks",
+  async (job) => {
+    const res = await fetch(job.data.url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ event: job.data.event }),
+      signal: job.signal,
+    });
+    if (!res.ok) throw new Error(`Webhook HTTP ${res.status}`);
+  },
+  {
+    jobName: "deliver", // Omit or pass "*" for default fallback handler
+    module: notificationModule, // Optional: binds job.scope to this module's DI visibility
+    concurrency: 8,
+    timeout: 10_000,
+    maxAttempts: 4,
+    backoff: { type: "exponential", delayMs: 500, jitter: true },
+  },
+);
+```
+
+:::info `@Processor` / `@Process` Validation Rules
+
+- `@Processor(queueName, options?)` can only decorate a class once; class metadata is never implicitly inherited by subclasses.
+- `@Process(jobName?)` can only decorate a public, string-named instance method (`static`, private `#method`, Symbol methods, and duplicate decorators throw `QueueDefinitionError`).
+- Registering duplicate handlers for the same `(queue, jobName)` pair immediately throws `DuplicateProcessorError` (`SXQ8009`).
+
+:::
+
+## `JobContext<T>` & Zero-Overhead Lazy Job Scopes
+
+Every handler receives a frozen `JobContext<T>`:
+
+| Field / Method | Type | Description |
+|---|---|---|
+| `id` / `queue` / `name` | `string` | Job ID, queue name, and job name |
+| `data` | `T` | Deserialized job payload |
+| `headers` | `Readonly<Record<string, string>>` | Frozen string metadata headers (including interceptor-injected `traceparent` / tenant headers) |
+| `attempt` / `maxAttempts` | `number` | Current 1-based attempt number and maximum allowed attempts |
+| `createdAt` / `startedAt` | `number` | Enqueue timestamp and attempt start timestamp (epoch ms) |
+| `signal` | `AbortSignal` | Cooperative abort signal triggered on timeout (`QueueTimeoutError`) or shutdown (`QueueStoppedError`) |
+| `scope` | `ScopeContext` | `kind: "job"` Core DI scope (**lazily created on first access**) |
+| `log(message, context?)` | `void` | Writes structured logs pre-bound with `queue`, `jobId`, `jobName`, and `attempt` (fault-isolated) |
+
+:::tip Zero-Overhead Lazy `job.scope`
+
+Functional workers and Singleton `@Processor` classes that never touch `job.scope` pay **zero scope allocation or teardown cost**. For Scoped/Transient processors — or whenever `job.scope` is accessed — the runtime calls `ModuleRef.createScope("job")` and safely runs `scope.dispose()` in `finally` across success, failure, and timeout paths.
+
+:::
+
+## Production Topology: Splitting API & Worker Pods
+
+Scale latency-sensitive web APIs independently from throughput-bound background workers:
+
+```ts
+// 1. Web API pods: mode: "producer" — enqueues & inspects only, never pulls jobs
+const apiQueueModule = QueueModule.forRoot({
+  driver: new RedisQueueDriver({ url: process.env.REDIS_URL! }),
+  ownsDriver: true,
+  mode: "producer",
+});
+
+// 2. Dedicated Worker pods: mode: "all" — scope modules to the queues this pod owns
+const workerQueueModule = QueueModule.forRoot({
+  driver: new RedisQueueDriver({ url: process.env.REDIS_URL! }),
+  ownsDriver: true,
+  mode: "all",
+  modules: [notificationModule, billingModule],
+  shutdown: { timeout: 20_000, abortRunning: true },
+});
+```
+
+If you need to finish warmup checks after `app.start()` before pulling jobs, set `autoStart: false` and call `await app.get(QueueManager).start()` once ready.
+
+## Next Steps
+
+- [Drivers, Retries & DLQ](./drivers-and-reliability): Compare all 4 drivers via the honest capability matrix, configure Redis Streams / BullMQ / RabbitMQ in production, tune backoff & `UnrecoverableJobError`, operate dead-letter queues, and inspect all `QUEUE_EVENTS` and `QUEUE_ERROR_CODES`.
+- [Custom Drivers, Interceptors & Contracts](./custom-extensions): Master all 5 extension points — build a `TenantContextInterceptor`, write a durable `SqliteQueueDriver`, customize serializers and observers, test delayed retries in 0ms with `FakeQueueClock`, and verify custom drivers with `@sunx/queue/testing`.

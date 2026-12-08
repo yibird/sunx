@@ -1,0 +1,30 @@
+{
+  "name": "@sunx/idempotency",
+  "module": "./index.ts",
+  "type": "module",
+  "description": "Zero-dependency HTTP and programmatic idempotency for @sunx/core and @sunx/http with @Idempotent decorator, reusable Bun RedisClient store, fencing tokens, payload fingerprinting, and response replay",
+  "engines": {
+    "bun": ">=1.4.4"
+  },
+  "exports": {
+    ".": "./index.ts",
+    "./redis": "./src/stores/redis.ts",
+    "./testing": "./src/testing/contracts.ts"
+  },
+  "scripts": {
+    "typecheck": "bun check",
+    "test": "bun test ./test",
+    "test:coverage": "bun test --coverage ./test",
+    "example": "bun examples/basic.ts"
+  },
+  "dependencies": {
+    "@sunx/core": "workspace:*",
+    "@sunx/http": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
+  },
+  "peerDependencies": {
+    "typescript": "^7"
+  }
+}

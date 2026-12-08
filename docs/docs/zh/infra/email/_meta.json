@@ -1,0 +1,5 @@
+[
+  "index",
+  { "type": "file", "name": "templates-and-safety", "label": "模板系统、安全防护与异步削峰" },
+  { "type": "file", "name": "custom-extensions", "label": "自定义传输器、钩子与契约测试" }
+]

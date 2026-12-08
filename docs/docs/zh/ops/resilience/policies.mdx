@@ -1,0 +1,449 @@
+---
+title: 7 大弹性策略逐个详解
+---
+
+import { CircuitBreakerFlow } from '../../../../components/flows/SunxFlows';
+
+# 7 大弹性策略逐个详解
+
+本章逐一拆解 `@sunx/resilience` 内置的 7 个核心策略：它们各自解决什么问题、为什么这样设计、核心参数怎么配，以及开箱即用的精简代码 Demo。每个策略既可以单独调用，也可以无缝放入 `pipeline()` 或 `ResilienceRegistry` 中组合使用。
+
+---
+
+## 1. 限流器（`rateLimiter`）
+
+**生活类比：景区限流闸机**——限制每个用户、租户或 IP 在单位时间内能通过的请求量，防止恶意刷接口或打爆第三方 API 配额。
+
+### 固定窗口 vs 滑动窗口 vs 令牌桶
+
+常见限流算法有三种，先看清它们的区别再选型：
+
+| 算法 | 原理与特点 | `@sunx/resilience` 支持 |
+|---|---|---|
+| **固定窗口（Fixed Window）** | 把时间切成固定块（如每分钟清零计数）。实现简单，但存在经典的**边界双倍突发漏洞**：用户在 `00:59` 瞬间发 100 次、`01:01` 又发 100 次，2 秒内实际放过 200 次请求。 | **刻意不采用**（避免边界毛刺） |
+| **平滑滑动窗口（`"sliding-window"`，默认）** | 仅记录上一窗口与当前窗口计数，按时间流逝权重估算当前滑动区间总量：`prev * weight + curr`。既消灭了 2× 边界突发，又只占 `O(1)` 内存。 | **内置默认算法** |
+| **令牌桶（`"token-bucket"`）** | 以固定速率 `refillPerSecond` 往桶里持续注水，桶满上限为 `limit`。平时积攒令牌允许短时突发，长期匀速削峰，还支持 `cost > 1` 按权重扣费（如按 Token 数或批量条数计费）。 | **内置支持** |
+
+### 关键配置与特性
+
+- **双超额模式（`mode`）**：
+  - `"reject"`（默认）：超额立即抛出 `RateLimitExceededError`（`SXR11005`，携带 `limit`、`remaining`、`resetAt`、`retryAfterMs`、`key`）。
+  - `"wait"`：在 `maxWaitMs`（默认等于 `windowMs`）内按 `retryAfterMs` 平滑等待配额恢复，并响应调用方 `AbortSignal`；超时仍不足则抛出 `RateLimitExceededError`。
+- **可插拔存储与防内存泄漏**：默认自动创建进程内 `MemoryRateLimitStore`（自带 `maxKeys: 10_000` 有界 LRU 淘汰与过期清理，防止高基数攻击打爆内存）；多副本集群可无缝切换为 [`RedisRateLimitStore`](./http-and-custom)。
+- **存储故障降级（`failureMode`）**：默认 `"fail-open"`（Redis 短暂抖动时记告警并放行，保核心接口可用）；对强计费/风控场景可设为 `"fail-closed"`（存储失败抛出 `ResilienceStoreError`）。
+
+### 可运行 Demo
+
+```ts
+// rate-limiter-demo.ts — 运行命令：bun run rate-limiter-demo.ts
+import { rateLimiter, RateLimitExceededError } from "@sunx/resilience";
+
+// 1) 平滑滑动窗口：每个租户每分钟最多 2 次，超限立刻拒绝
+const loginLimiter = rateLimiter({
+  name: "login-limit",
+  algorithm: "sliding-window",
+  limit: 2,
+  windowMs: 60_000,
+  mode: "reject",
+});
+
+await loginLimiter.execute(() => "ok-1", { key: "ip:203.0.113.10" });
+await loginLimiter.execute(() => "ok-2", { key: "ip:203.0.113.10" });
+
+try {
+  await loginLimiter.execute(() => "ok-3", { key: "ip:203.0.113.10" });
+} catch (err) {
+  if (err instanceof RateLimitExceededError) {
+    console.log("Rejected!", {
+      code: err.code,               // "SXR11005"
+      remaining: err.remaining,     // 0
+      retryAfterMs: err.retryAfterMs,
+    });
+  }
+}
+
+// 2) 令牌桶 + wait 模式 + 权重扣费（cost > 1）
+const llmLimiter = rateLimiter({
+  name: "llm-tokens",
+  algorithm: "token-bucket",
+  limit: 10,             // 桶容量：最多瞬时突发 10 个单位
+  windowMs: 1_000,
+  refillPerSecond: 10,   // 每秒匀速补充 10 个令牌
+  mode: "wait",          // 配额不足时最多等待 500ms
+  maxWaitMs: 500,
+});
+
+// 一次批量调用消耗 6 个令牌，下一次再消耗 6 个会自动平滑等待 ~200ms 后放行
+await llmLimiter.execute(() => "batch-1", { key: "tenant:acme", cost: 6 });
+await llmLimiter.execute(() => "batch-2", { key: "tenant:acme", cost: 6 });
+
+await loginLimiter.dispose();
+await llmLimiter.dispose();
+```
+
+---
+
+## 2. 熔断器（`circuitBreaker`）
+
+**生活类比：家用空气开关 / 保险丝**——当下游支付网关或第三方服务大面积故障时，继续源源不断地发请求只会把本服务的连接池也一起拖死。熔断器会自动“拉闸断电”，在冷却期内微秒级快速失败，既保护自己，也给下游留出恢复喘息的窗口。
+
+<CircuitBreakerFlow lang="zh" />
+
+除图中展示的自动三态（`closed` → `open` → `half-open` → `closed`）外，`@sunx/resilience` 还提供第 4 种**运维手动锁定态 `isolated`**：
+
+- **触发跳闸的两种方式（可同时配置）**：
+  - **连续失败计数**：`failureThreshold`（当未配置比率规则时默认 `5`）。
+  - **时间滑动窗口比率（`O(1)` 环形桶）**：配置 `failureRateThreshold`（如 `0.5` 表示 50% 失败）和/或 `slowCallDurationMs` + `slowCallRateThreshold`（把“不报错但极慢”的半死依赖也纳入熔断），由 `windowMs`（默认 `10_000`ms）、`bucketCount`（1–100，默认 `10`）和 `minimumCalls`（默认 `10`，防冷启动低样本误跳闸）共同控制。
+- **半开探测恢复**：打开持续 `openDurationMs`（默认 `30_000`ms）后自动转入 `half-open`，最多并发放行 `halfOpenMaxCalls`（默认 `1`）个探针请求；连续成功 `halfOpenSuccessThreshold`（默认 `1`）次复位为 `closed`，任意探针失败（或慢调用且启用了慢调用率规则）立即退回 `open` 重新冷却。
+- **精准故障过滤**：通过 `shouldTrip(error)` 排除业务校验错误（如 HTTP 400），避免用户输错参数把支付通道熔断；还可通过 `shouldTripResult(result)` 将返回的 HTTP 5xx `Response` 计为故障。
+- **运维手控 API**：
+  - `breaker.isolate()`：立即锁定为 `isolated` 拒绝所有流量（用于故障演练或紧急摘除依赖），不会因冷却到期自动恢复。
+  - `breaker.reset()`：人工复位为 `closed` 并清空所有历史统计桶。
+  - `breaker.state` / `breaker.metrics()`：实时读取状态、连续失败数、窗口调用数、失败率与慢调用率。
+
+### 可运行 Demo
+
+```ts
+// circuit-breaker-demo.ts — 运行命令：bun run circuit-breaker-demo.ts
+import { circuitBreaker, CircuitOpenError } from "@sunx/resilience";
+
+class BusinessValidationError extends Error {}
+
+const paymentBreaker = circuitBreaker({
+  name: "payment-breaker",
+  failureThreshold: 3,          // 连续失败 3 次即跳闸
+  failureRateThreshold: 0.5,    // 或 10s 窗口内满 10 次且失败率 >= 50% 跳闸
+  windowMs: 10_000,
+  bucketCount: 10,
+  minimumCalls: 10,
+  slowCallDurationMs: 2_000,
+  slowCallRateThreshold: 0.8,
+  openDurationMs: 15_000,       // 熔断冷却 15 秒后进入 half-open 探测
+  halfOpenMaxCalls: 2,
+  halfOpenSuccessThreshold: 2,
+  // 业务参数错误不计入熔断故障
+  shouldTrip: (err) => !(err instanceof BusinessValidationError),
+  onStateChange: ({ from, to }) => {
+    console.log(`[breaker] ${from} -> ${to}`);
+  },
+});
+
+// 模拟连续 3 次下游故障触发跳闸
+for (let i = 0; i < 3; i++) {
+  await paymentBreaker.execute(() => Promise.reject(new Error("502 Bad Gateway"))).catch(() => {});
+}
+
+// 第 4 次调用微秒级快速失败，不再触碰下游
+try {
+  await paymentBreaker.execute(() => "never-reached");
+} catch (err) {
+  if (err instanceof CircuitOpenError) {
+    console.log("Fast-failed:", { state: err.state, retryAfterMs: err.retryAfterMs });
+  }
+}
+
+console.log("Metrics:", paymentBreaker.metrics());
+
+// 运维应急：手动隔离演练 & 确认恢复后手动复位
+paymentBreaker.isolate(); // state === "isolated"
+paymentBreaker.reset();   // state === "closed"
+```
+
+---
+
+## 3. 舱壁隔离（`bulkhead`）
+
+**生活类比：轮船水密隔舱**——一艘船被铁板分隔成多个独立舱室，就算某个舱室撞礁进水，其它舱室依然安全漂浮。
+
+在后端服务里，如果没有并发隔离，一旦“生成 PDF 报表”接口变慢，几百个堆积请求会瞬间占满全部数据库连接与工作线程，连最简单的登录、下单接口也被一起拖垮。`bulkhead` 通过**并发信号量 + 可选有界 FIFO 队列**把每个慢依赖锁在自己的并发配额里：
+
+- **`maxConcurrent`**：允许同时执行的最大并发数（必填正整数）。
+- **`maxQueue`**：并发槽位占满时最多排队的等待数，默认 `0`（即满载立即抛出 `BulkheadRejectedError`）。
+- **`queueTimeoutMs`**：可选排队等待超时；超时立即出队并抛出 `BulkheadRejectedError`（`reason: "queue-timeout"`）。
+- **无抢占与防泄漏保障**：槽位释放时直接交接给队首等待者（避免高并发下后来的请求插队）；排队期间如果调用方 `AbortSignal` 中止会立刻从队列移除，绝不占坑；`dispose()` 会干净拒绝所有排队等待者（`reason: "disposed"`）。
+
+### 可运行 Demo
+
+```ts
+// bulkhead-demo.ts — 运行命令：bun run bulkhead-demo.ts
+import { bulkhead, BulkheadRejectedError } from "@sunx/resilience";
+
+const reportBulkhead = bulkhead({
+  name: "report-export",
+  maxConcurrent: 2,     // 最多同时跑 2 个报表任务
+  maxQueue: 1,          // 额外最多允许 1 个请求排队
+  queueTimeoutMs: 500,  // 排队超过 500ms 自动放弃
+});
+
+const slowJob = (id: number) =>
+  reportBulkhead.execute(async () => {
+    await Bun.sleep(100);
+    return `done-${id}`;
+  });
+
+// 同时发起 4 个请求：2 个立即执行、1 个进队列、第 4 个立即被舱壁拒绝
+const results = await Promise.allSettled([slowJob(1), slowJob(2), slowJob(3), slowJob(4)]);
+
+console.log("Outcomes:", results.map((r) => (r.status === "fulfilled" ? r.value : (r.reason as BulkheadRejectedError).reason)));
+// ["done-1", "done-2", "done-3", "capacity"]
+
+console.log("Live stats:", reportBulkhead.stats());
+// { active: 0, queued: 0, maxConcurrent: 2, maxQueue: 1, availableSlots: 2, availableQueue: 1 }
+
+reportBulkhead.dispose();
+```
+
+---
+
+## 4. 退避重试与重试预算（`retry` + `RetryBudget`）
+
+**生活类比：礼貌重拨 + 防重拨风暴预算**——电话占线时，每次多等一会儿再打（指数退避），而且每个人把等待时间错开一点（随机抖动），避免所有人整点一起打把交换机打崩；如果整片基站都停电了，就停止无谓重拨（重试预算）。
+
+### 为什么必须同时理解「Full Jitter」和「RetryBudget」？
+
+1. **为什么默认用指数退避 + Full Jitter（`jitter: "full"`）？**
+   假设下游抖动 1 秒，1000 个请求同时失败。如果大家都用固定延迟或无抖动的指数退避（第 100ms、200ms、400ms），这 1000 个请求会在完全相同的毫秒再次齐刷刷砸向下游，形成“惊群效应（Thundering Herd）”。`jitter: "full"` 会把等待时间均匀随机打散在 `[0, cappedDelay]` 区间内，把尖峰平滑摊开。
+2. **为什么生产高流量链路强烈建议配 `RetryBudget`？**
+   当下游只是偶发 1% 抖动时，重试能把成功率拉回 99.99%；但当下游**彻底宕机**时，如果每个请求都固定重试 3 次，总流量会瞬间放大成平时的 **3 倍**，让本就濒死的下游彻底起不来。`new RetryBudget(...)`（借鉴 Google SRE 与 Envoy）在滑动时间窗口内把总重试量严格限制在正常请求数的固定比例内（例如 `retryRatio: 0.2`，最多增加 20% 流量），同时通过 `minRetriesPerSecond` 保证低流量时段也有保底重试额度！
+
+### 核心选项一览
+
+- `maxAttempts`：总尝试次数（**包含首次调用**），默认 `3`。
+- `backoff`：`"fixed" | "linear" | "exponential"`（默认 `"exponential"`），配合 `baseDelayMs`（默认 `100`）、`maxDelayMs`（默认 `30_000`）、`factor`（默认 `2`）。
+- `jitter`：`"none" | "full"`（默认）`| "equal" | "decorrelated"`。也导出了纯函数 `calculateRetryDelay()` 方便单测或复用。
+- `shouldRetry`：默认已自动排除 `CircuitOpenError`、`BulkheadRejectedError`、`RateLimitExceededError`、`ResilienceConfigurationError`、`ResilienceClosedError`、`ResiliencePolicyNotFoundError` 与 `AbortError`，绝不会对已熔断或已限流的服务空转重试。
+- `shouldRetryResult` & `retryAfter`：即使函数没抛异常（例如 `fetch` 返回了 `429` / `503` `Response`），也可按返回值触发重试，并优先尊重服务端返回的 `Retry-After` 响应头！
+
+### 可运行 Demo
+
+```ts
+// retry-demo.ts — 运行命令：bun run retry-demo.ts
+import { retry, RetryBudget } from "@sunx/resilience";
+
+// 10 秒滑动窗口内，重试流量最多占正常请求的 20%（低流量时每秒至少保留 10 次保底重试）
+const paymentRetryBudget = new RetryBudget({
+  ttlMs: 10_000,
+  retryRatio: 0.2,
+  minRetriesPerSecond: 10,
+  bucketCount: 10,
+});
+
+const gatewayRetry = retry({
+  name: "payment-retry",
+  maxAttempts: 3,
+  backoff: "exponential",
+  baseDelayMs: 50,
+  maxDelayMs: 2_000,
+  factor: 2,
+  jitter: "full",
+  budget: paymentRetryBudget,
+  // 针对 HTTP 429 / 5xx 返回值也能自动重试
+  shouldRetryResult: (res) => res instanceof Response && (res.status === 429 || res.status >= 500),
+  retryAfter: (_err, res) => {
+    if (res instanceof Response) {
+      const sec = Number(res.headers.get("retry-after"));
+      return Number.isFinite(sec) ? sec * 1_000 : undefined;
+    }
+    return undefined;
+  },
+  onRetry: ({ attempt, maxAttempts, delayMs, reason }) => {
+    console.log(`Retry #${attempt}/${maxAttempts} in ${delayMs}ms (reason=${reason})`);
+  },
+});
+
+let attemptCount = 0;
+const payload = await gatewayRetry.execute(async ({ attempt }) => {
+  attemptCount += 1;
+  if (attemptCount < 3) {
+    throw new Error(`temporary 503 on attempt ${attempt}`);
+  }
+  return { ok: true, succeededOnAttempt: attempt };
+});
+
+console.log("Result:", payload); // { ok: true, succeededOnAttempt: 3 }
+console.log("Budget stats:", paymentRetryBudget.stats());
+```
+
+---
+
+## 5. 单次超时与协作取消（`timeout`）
+
+**生活类比：限时秒表**——给每一次外部调用设定绝对上限，到点就吹哨中止，防止一个失联 TCP 连接把请求永久挂死。
+
+`timeout` 支持两种超时模式（`strategy`），并自动联动外层传入的 `AbortSignal`：
+
+| 模式 | 行为说明 | 适用场景 |
+|---|---|---|
+| `"aggressive"`（默认） | 到期瞬间**立即**抛出 `ResilienceTimeoutError`（`SXR11002`）并中止内部 `signal`，同时安全吞掉孤立 Promise 的迟到 rejection，防止未处理异常崩溃进程。 | 出站 `fetch`、第三方 HTTP API、需要第一时间返回用户的请求 |
+| `"cooperative"` | 到期中止 `signal`，但**等待回调完成清理**（如回滚数据库事务、关闭文件句柄）后再抛出 `ResilienceTimeoutError`。 | 需要确保事务回滚或资源安全释放的内部协作任务 |
+
+:::tip 简写形式
+
+不需要自定义名称或策略时，可直接传入毫秒数：`timeout(3_000)` 等价于 `timeout({ timeoutMs: 3_000 })`。
+
+:::
+
+### 可运行 Demo：协作取消与 `signal` 透传
+
+```ts
+// timeout-demo.ts — 运行命令：bun run timeout-demo.ts
+import { ResilienceTimeoutError, timeout } from "@sunx/resilience";
+
+// 协作式超时：触发超时后等待内部清理逻辑完成后再抛错
+const dbTxTimeout = timeout({
+  name: "order-tx-timeout",
+  timeoutMs: 80,
+  strategy: "cooperative",
+  onTimeout: ({ policy, timeoutMs, durationMs }) => {
+    console.log(`[timeout] ${policy} exceeded ${timeoutMs}ms (actual=${durationMs}ms)`);
+  },
+});
+
+let rolledBack = false;
+
+try {
+  await dbTxTimeout.execute(async ({ signal }) => {
+    // 把 signal 透传给可取消的异步步骤（实际项目中直接传给 fetch(..., { signal }) 等）
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, 1_000);
+      signal.addEventListener(
+        "abort",
+        () => {
+          clearTimeout(timer);
+          // 收到中止信号后执行安全清理/事务回滚
+          rolledBack = true;
+          resolve();
+        },
+        { once: true },
+      );
+    });
+  });
+} catch (err) {
+  if (err instanceof ResilienceTimeoutError) {
+    console.log("Timed out cleanly:", { code: err.code, rolledBack });
+    // { code: "SXR11002", rolledBack: true }
+  }
+}
+```
+
+---
+
+## 6. 降级兜底（`fallback`）
+
+**生活类比：汽车备胎 / 兜底方案**——当推荐引擎挂了、汇率服务熔断了，用户并不想看到冰冷的 `500 Internal Server Error`。通过 `fallback` 返回一份陈旧缓存、热门榜单或异步补偿占位，就能保住核心体验。
+
+### 关键设计细节
+
+- **选择性降级（`shouldFallback`）**：不要盲目兜底所有错误！例如用户传了非法参数抛出的 `ValidationError` 应该直接返回 400，只对 `CircuitOpenError`、`ResilienceTimeoutError` 或网络故障降级。
+- **默认尊重调用方取消（`fallbackOnAbort: false`）**：如果浏览器已经断开连接或上游主动中止了 `signal`，`fallback` 默认直接透传取消异常，绝不做无用功。
+- **函数简写与强类型**：支持直接传 `fallback((err, ctx) => defaultValue)`，也支持完整配置对象 `fallback<Quote>({ handler, shouldFallback, onFallback })`。
+
+### 可运行 Demo
+
+```ts
+// fallback-demo.ts — 运行命令：bun run fallback-demo.ts
+import { CircuitOpenError, fallback, ResilienceTimeoutError } from "@sunx/resilience";
+
+interface FxQuote {
+  readonly pair: string;
+  readonly rate: number;
+  readonly stale: boolean;
+}
+
+class InvalidCurrencyError extends Error {}
+
+const quoteFallback = fallback<FxQuote>({
+  name: "fx-quote-fallback",
+  // 只在熔断或超时时降级；参数校验错误继续向上抛出
+  shouldFallback: (err) =>
+    err instanceof CircuitOpenError || err instanceof ResilienceTimeoutError,
+  handler: (_err, _ctx) => ({
+    pair: "USD/CNY",
+    rate: 7.2,
+    stale: true,
+  }),
+  onFallback: ({ policy, durationMs }) => {
+    console.log(`[fallback] ${policy} served stale quote in ${durationMs}ms`);
+  },
+});
+
+// 1) 遇到超时 -> 返回类型安全的兜底汇率
+const degraded = await quoteFallback.execute<FxQuote>(() =>
+  Promise.reject(new ResilienceTimeoutError(500, "fx-upstream")),
+);
+console.log("Degraded quote:", degraded); // { pair: "USD/CNY", rate: 7.2, stale: true }
+
+// 2) 遇到业务参数错误 -> 不触发降级，原样抛出
+try {
+  await quoteFallback.execute<FxQuote>(() => Promise.reject(new InvalidCurrencyError("bad pair")));
+} catch (err) {
+  console.log("Passed through:", (err as Error).message); // "bad pair"
+}
+```
+
+---
+
+## 7. 对冲请求降低长尾 P99（`hedge`）
+
+**生活类比：赶飞机时同时叫两辆车，谁先到坐谁**——大部分时候第 1 辆车 3 分钟就到了；但如果某次正好遇上它堵车（长尾抖动），等 80ms 还没动静就立刻再派一辆备份车，哪辆先到就上哪辆，同时取消另一辆。
+
+这正是 Google 经典论文 *The Tail at Scale* 提出的长尾延迟优化策略：
+
+- 主请求发出后，若超过 `delayMs` 仍未返回（或提前遭遇满足 `shouldHedgeError` 的异常），立即并发拉起下一次备份尝试，最多额外发起 `maxHedges` 次（默认 `1`，总最大并发为 `1 + maxHedges`）。
+- **首个成功即立刻返回结果，并同步 `abort` 其余所有较慢的在途请求**，把 P99 尾延迟直接砍半甚至降低一个数量级。
+
+:::warning 严禁用于非幂等写操作！
+
+`hedge` 在触发时会让多个相同请求同时抵达下游。**请严格只对安全、幂等的只读接口（如商品详情、搜索查询、只读数据库副本）使用 `hedge`**；绝不要用于扣款、库存扣减、创建订单或发送邮件！
+
+:::
+
+### 可运行 Demo
+
+```ts
+// hedge-demo.ts — 运行命令：bun run hedge-demo.ts
+import { hedge } from "@sunx/resilience";
+
+const catalogHedge = hedge({
+  name: "catalog-read-hedge",
+  delayMs: 40,   // 主请求 40ms 还没回来就并发发起备份读
+  maxHedges: 1,  // 总并发上限 = 1 + 1 = 2
+  onHedge: ({ hedgeIndex, delayMs }) => {
+    console.log(`[hedge] spawned backup #${hedgeIndex} after ${delayMs}ms`);
+  },
+});
+
+let primaryAborted = false;
+
+const item = await catalogHedge.execute(async ({ signal, attempt }) => {
+  if (attempt === 1) {
+    // 模拟主节点发生 GC 抖动（需要 300ms）
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(resolve, 300);
+      signal.addEventListener(
+        "abort",
+        () => {
+          clearTimeout(timer);
+          primaryAborted = true;
+          reject(signal.reason);
+        },
+        { once: true },
+      );
+    });
+    return { sku: "sku-1", from: "slow-primary" };
+  }
+
+  // 备份副本 10ms 极速响应，立即胜出并取消慢主请求！
+  await Bun.sleep(10);
+  return { sku: "sku-1", from: "fast-replica" };
+});
+
+console.log("Winner:", item, "primaryAborted:", primaryAborted);
+// Winner: { sku: "sku-1", from: "fast-replica" } primaryAborted: true
+```
+
+## 下一步
+
+掌握了 7 大核心策略之后，前往下一章学习如何通过装饰器把它们一键挂到 HTTP 控制器、如何切换到多节点 Redis 限流，以及如何编写自定义策略与存储扩展：
+
+- [HTTP 入站防护、Redis 限流与自定义扩展](./http-and-custom)

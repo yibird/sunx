@@ -1,0 +1,30 @@
+import { defineModule } from "@sunx/core";
+import { Controller, Gateway, Get, OnOpen, type SocketContext } from "@sunx/http";
+import { serveExample } from "./_shared.ts";
+
+@Controller("/discovered")
+class DiscoveredController {
+  @Get("/")
+  index() {
+    return { discovered: true };
+  }
+}
+
+@Gateway("/discovered-ws")
+class DiscoveredGateway {
+  @OnOpen()
+  open(ctx: SocketContext): void {
+    ctx.send("discovered");
+  }
+}
+
+const feature = defineModule({
+  providers: [DiscoveredController, DiscoveredGateway],
+});
+
+await serveExample({
+  name: "Modules",
+  feature,
+  // 默认会扫描全图；modules 用于把扫描范围限制在指定模块。
+  http: { modules: [feature] },
+});

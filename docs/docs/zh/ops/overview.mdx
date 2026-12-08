@@ -1,0 +1,109 @@
+import { OpsGoldenChainFlow, TracePropagationFlow } from '../../../components/flows/SunxFlows';
+
+# 可观测与高可用全景
+
+把一个后端服务跑通很容易，让它在流量尖峰、下游超时、网络抖动、客户端重试和 Pod 滚动发布时依然**可观测、不重复扣款、不级联雪崩**，才是生产环境的真正门槛。
+
+Sunx 将这一整套生产韧性与可观测能力拆分为 **4 个零第三方运行时依赖、正交组合的独立包**，共享统一的 `forRoot` / `forRootAsync` 模块范式、外部连接所有权边界（`owns*`）、机器可读错误码段与标准优雅停机契约：
+
+| 支柱 | 包 | 解决的核心问题 | 典型出口 / 能力 |
+|---|---|---|---|
+| **结构化日志** | [`@sunx/logger`](/ops/logger) | 机器可检索日志、敏感信息脱敏、跨异步边界链路关联 | 扁平 NDJSON、`prettyFormat()`、轮转 `FileTransport`、`AsyncLocalStorage`、W3C `traceparent` 透传 |
+| **指标与追踪** | [`@sunx/observability`](/ops/observability) | 黄金信号（RED）、分布式 Span、Prometheus 指标与 OTel 桥接 | 6 大子系统桥接、零依赖 OTel 适配器、零依赖 Prometheus `/metrics` 导出器 |
+| **接口与任务幂等** | [`@sunx/idempotency`](/ops/idempotency) | 支付/下单/Webhook 重复提交防重、并发冲突控制、响应重放 | `@Idempotent`、`IdempotencyMiddleware`、Redis Lua 栅栏令牌、`IdempotencyService` |
+| **弹性保护策略** | [`@sunx/resilience`](/ops/resilience) | 限流、熔断、舱壁隔离、退避重试、超时、降级与对冲 | 7 大核心策略、`compose()` / `pipeline()`、`ResilienceRegistry`、`@sunx/resilience/http`、`RedisRateLimitStore` |
+
+## 四大能力如何协同工作
+
+在一个生产级 Sunx 服务中，日志、指标、追踪、幂等与弹性保护并不是彼此孤立的工具，而是围绕两条主轴紧密咬合：
+
+1. **可观测性闭环（Logs + Metrics + Traces）**：
+   - 入口由 `@sunx/observability/http` 的 `httpTelemetry()` 解析上游 W3C `traceparent` 并激活服务端 Span；
+   - 紧随其后的 `@sunx/logger/http` 的 `httpLogging()` 自动读取该活跃 Span 的 `traceId` / `spanId`（通过 `createOtelLogContextProvider(trace)`），写入进程内 `AsyncLocalStorage`；
+   - 请求链路内所有业务日志、缓存操作、队列投递、后台 Worker 消费、定时调度与邮件发送，自动携带同一条 `traceId`，实现 **一条 Trace ID 串联指标告警、调用链与全部日志**。
+2. **高可用闭环（Inbound Protection + Idempotency + Outbound Resilience）**：
+   - **入站流量防护**：在到达业务与存储前，用 `httpResilience()` / `httpRateLimit()` 挡住突发洪峰与恶意刷量（返回 `429` / `503`）；
+   - **写操作幂等兜底**：通过 `IdempotencyMiddleware` + `@Idempotent` 在分布式 Redis 上加锁并校验 SHA-256 请求指纹，防止客户端或网关重试造成重复下单、重复扣款；
+   - **出站依赖隔离**：通过 `ResilienceRegistry` 为支付网关、第三方 API、外部存储等出站调用配置 `fallback -> retry(+RetryBudget) -> circuitBreaker -> bulkhead -> timeout` 管线，将外部抖动隔离在局部舱壁内。
+
+## 黄金中间件顺序图
+
+在 `@sunx/http` 中，全局中间件按注册顺序由外向内包裹执行，而 `ErrorFilter` 位于路由校验与处理器最内层（且外层中间件抛出的 `HttpError` 同样由框架映射为标准 JSON 响应）。
+
+遵循下方的**黄金中间件顺序**，可以确保探针不被误杀、错误响应也携带安全头与访问日志、限流在触碰 Redis 幂等锁之前完成削峰：
+
+<OpsGoldenChainFlow lang="zh" />
+
+:::tip 为什么 `httpTelemetry()` 必须在 `httpLogging()` 外层？
+
+`httpTelemetry()` 通过 `telemetry.withSpan()` 激活 OpenTelemetry Span 上下文；紧邻其后的 `httpLogging()` 会自动调用 `logger.readProviderContext()` 复用这个完全相同的 `traceId` 与 `spanId`。如果两者顺序颠倒，`httpLogging()` 会先自行生成一个新的 `traceId`，导致日志与追踪链分裂成两条 Trace。
+
+:::
+
+:::info 为什么 `httpResilience()` 要放在 `IdempotencyMiddleware` 之前？
+
+`IdempotencyMiddleware` 需要克隆并计算请求体的 SHA-256 指纹，还要向 Redis 发起原子 Lua 脚本。把限流与熔断放在外层，可以在过载或遭遇重放攻击时于边缘层直接返回 `429` / `503`，既保护 Redis，也不必消耗 CPU 计算请求体哈希。
+
+:::
+
+## 端到端 W3C `traceparent` 全链路透传
+
+Sunx 在整个基础设施层统一采用标准 W3C Trace Context（`00-<32位traceId>-<16位spanId>-<2位flags>`）与 `x-request-id`，无需在每个业务函数手动层层传递 `ctx` 或 `traceId` 参数：
+
+<TracePropagationFlow lang="zh" />
+
+仅需 4 行模块级接入配置，就能打通上述整条链路：
+
+```ts
+// 1. HTTP 全局中间件
+app.use(httpTelemetry(telemetry, { ignore }), httpLogging(logger, { ignore }));
+
+// 2. Queue 模块：自动覆盖入队注入与消费还原（含 @Processor 与 registerWorker）
+QueueModule.forRoot({
+  interceptors: [queueTraceInterceptor()],
+  observers: [queueTelemetry(telemetry, { driver: "redis" })],
+});
+
+// 3. Schedule 模块：每次定时运行开启新 Trace
+ScheduleModule.forRoot({
+  wrapExecution: scheduleTraceWrapper(),
+});
+
+// 4. Email 模块：发信前自动注入 traceparent 与 X-Request-Id
+EmailModule.forRoot({
+  from: "no-reply@acme.dev",
+  onBeforeSend: emailTraceHook(),
+  observer: emailTelemetry(telemetry),
+});
+```
+
+## 共享 Redis 连接与严格所有权边界
+
+生产服务往往同时使用分布式队列、分布式幂等锁与分布式限流。Sunx 的所有 Redis 适配器均直接兼容 Bun 1.4.4+ 原生 `Bun.RedisClient`（以及 `ioredis` 风格客户端），并严格遵守**谁创建、谁关闭**的所有权边界：
+
+| 组件 | 复用外部客户端写法 | 默认 `ownsClient` | 推荐 `keyPrefix` |
+|---|---|---|---|
+| `RedisIdempotencyStore` | `new RedisIdempotencyStore({ client: sharedRedis })` 或 `IdempotencyModule.forRoot({ redis: sharedRedis })` | `false` | `"myapp:idempotency"` |
+| `RedisRateLimitStore` | `new RedisRateLimitStore({ client: sharedRedis })` | `false` | `"myapp:rl"` |
+| `RedisQueueDriver` | `new RedisQueueDriver({ client: sharedRedis })` | `false` | `"myapp:queue"` |
+
+在应用停机阶段，各模块只清理自身定时器和内部状态，**绝不会越权关闭共享的 `sharedRedis`**；由入口处 `app.enableShutdownHooks({ onAfterClose })` 在所有业务请求与 Worker 彻底排空后再统一关闭 `logger` 与 `sharedRedis`。
+
+## 统一错误码与优雅停机约定
+
+4 个包严格遵循 [错误码、事件与日志契约](/reference/conventions)：
+
+| 包 | 稳定错误码段 | 错误码常量 | 事件常量 |
+|---|---|---|---|
+| `@sunx/logger` | `SXL1000`–`SXL1999` | `LOGGER_ERROR_CODES` | —（日志系统自身） |
+| `@sunx/observability` | 旁路隔离，不向业务抛错 | —（通过 `safeTelemetry()` 隔离） | —（消费各包事件） |
+| `@sunx/idempotency` | `SXI10000`–`SXI10999` | `IDEMPOTENCY_ERROR_CODES` | `IDEMPOTENCY_EVENTS` |
+| `@sunx/resilience` | `SXR11000`–`SXR11999` | `RESILIENCE_ERROR_CODES` | `RESILIENCE_EVENTS` |
+
+## 阅读路线
+
+- [结构化日志（`@sunx/logger`）](/ops/logger) — 深入 7 步确定性管线、脱敏与防爆清洗、轮转文件传输与跨模块追踪透传。
+- [指标与追踪（`@sunx/observability`）](/ops/observability) — 掌握 `Telemetry` 契约、6 大子系统桥接、OpenTelemetry 联调与 Prometheus `/metrics`。
+- [接口与任务幂等（`@sunx/idempotency`）](/ops/idempotency) — 学习 `@Idempotent`、Redis Lua 栅栏令牌、请求指纹防篡改与 Worker 幂等。
+- [弹性保护策略（`@sunx/resilience`）](/ops/resilience) — 精通 7 大弹性策略、外到内管线组合、HTTP 入站装饰器与分布式 Redis 限流。
+- [完整生产服务实战蓝图](/ops/production-blueprint) — 通过一套完整的**订单与支付平台**工程源码，把配置、日志、指标、幂等、弹性、缓存、队列、存储、邮件与端到端测试一次串起来。

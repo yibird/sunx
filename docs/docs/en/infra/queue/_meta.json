@@ -1,0 +1,9 @@
+[
+  "index",
+  { "type": "file", "name": "drivers-and-reliability", "label": "Drivers, Retries & DLQ" },
+  {
+    "type": "file",
+    "name": "custom-extensions",
+    "label": "Custom Drivers, Interceptors & Contracts"
+  }
+]

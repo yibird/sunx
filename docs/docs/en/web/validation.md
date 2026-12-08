@@ -1,0 +1,316 @@
+# Type-Safe Validation
+
+`@sunx/http` bundles no validation library and forces no third-party validator dependency. It speaks **Standard Schema v1** natively with zero adapters, and supports **TypeBox** via `@sunx/http/typebox` as well as any custom validator through `createSchemaAdapter()`.
+
+Undeclared input sources are **never read or parsed**. Declared sources are decoded, validated, and transformed after middleware and before the handler runs, surfacing with complete static type inference on `Input<S, Path>`.
+
+## Zero-Adapter Standard Schema v1 Support
+
+Any library implementing Standard Schema v1 drops directly into the route decorator's second argument (**Zod 4**, **Valibot**, and **ArkType** are tested end-to-end):
+
+### Zod
+
+```ts
+import { Controller, Get, Post, defineRouteSchemas, type Input } from "@sunx/http";
+import { z } from "zod";
+
+const createUserSchema = defineRouteSchemas({
+  headers: z.object({
+    "x-tenant-id": z.string().min(1),
+  }),
+  body: z.object({
+    name: z.string().min(2).max(64),
+    age: z.coerce.number().int().positive(),
+    email: z.email(),
+  }),
+});
+
+const getUserSchema = defineRouteSchemas({
+  params: z.object({
+    id: z.coerce.number().int().positive(),
+  }),
+  query: z.object({
+    expand: z.enum(["profile", "roles"]).optional(),
+    tags: z.union([z.string(), z.array(z.string())]).optional(),
+  }),
+});
+
+@Controller("/users")
+export class UsersController {
+  @Post("/", createUserSchema)
+  create(input: Input<typeof createUserSchema>) {
+    // input.headers["x-tenant-id"] -> string
+    // input.body                   -> { name: string; age: number; email: string }
+    return {
+      tenant: input.headers["x-tenant-id"],
+      user: input.body,
+    };
+  }
+
+  @Get("/:id", getUserSchema)
+  find(input: Input<typeof getUserSchema, "/:id">) {
+    // input.params.id    -> number (validated & coerced)
+    // input.query.expand -> "profile" | "roles" | undefined
+    // input.req.params   -> raw string params always accessible via input.req
+    return {
+      id: input.params.id,
+      expand: input.query.expand,
+    };
+  }
+}
+```
+
+### Valibot and ArkType
+
+Both natively implement Standard Schema v1, so usage is identical:
+
+```ts
+import * as v from "valibot";
+import { type } from "arktype";
+import { Controller, Get, Post, defineRouteSchemas, type Input } from "@sunx/http";
+
+// Valibot
+const searchSchema = defineRouteSchemas({
+  query: v.object({
+    q: v.pipe(v.string(), v.minLength(1)),
+    limit: v.optional(v.pipe(v.string(), v.transform(Number), v.integer(), v.minValue(1)), "20"),
+  }),
+});
+
+// ArkType
+const updateRoleSchema = defineRouteSchemas({
+  params: type({ id: "string.numeric.parse" }),
+  body: type({ role: "'admin' | 'member'" }),
+});
+
+@Controller("/directory")
+export class DirectoryController {
+  @Get("/search", searchSchema)
+  search(input: Input<typeof searchSchema>) {
+    // input.query -> { q: string; limit: number }
+    return input.query;
+  }
+
+  @Post("/:id/role", updateRoleSchema)
+  updateRole(input: Input<typeof updateRoleSchema, "/:id/role">) {
+    // input.params.id -> number, input.body.role -> "admin" | "member"
+    return { id: input.params.id, role: input.body.role };
+  }
+}
+```
+
+## TypeBox Adapter (`@sunx/http/typebox`)
+
+TypeBox produces native JSON Schema, combining ultra-fast compiled validation with out-of-the-box OpenAPI schema generation. Install the optional peer dependency `@sinclair/typebox` and import `typebox()` from `@sunx/http/typebox`:
+
+```sh
+bun add @sinclair/typebox
+```
+
+```ts
+import { Type } from "@sinclair/typebox";
+import { Controller, Post, defineRouteSchemas, type Input } from "@sunx/http";
+import { typebox } from "@sunx/http/typebox";
+
+const ParamsSchema = Type.Object({
+  id: Type.Integer({ minimum: 1 }),
+});
+
+const CreateOrderSchema = Type.Object({
+  sku: Type.String({ minLength: 1 }),
+  quantity: Type.Integer({ minimum: 1, default: 1 }),
+});
+
+const createOrderRoute = defineRouteSchemas({
+  params: typebox(ParamsSchema),
+  body: typebox(CreateOrderSchema),
+});
+
+@Controller("/stores/:id/orders")
+export class StoreOrdersController {
+  @Post("/", createOrderRoute)
+  create(input: Input<typeof createOrderRoute, "/:id">) {
+    // input.params.id     -> number
+    // input.body.quantity -> number (defaults to 1 if omitted)
+    return { storeId: input.params.id, order: input.body };
+  }
+}
+```
+
+`typebox(schema)` precompiles the validator via `TypeCompiler.Compile(schema)`, runs **Clone → Clean → Default → Convert → Check → Decode** at runtime, and exposes the underlying JSON Schema on `route.jsonSchema` for `@sunx/openapi`.
+
+### Custom Adapters: `createSchemaAdapter`
+
+To plug in any other validation library or hand-written rule, wrap it with `createSchemaAdapter<T>(validate, options?)`. By contract, validation failures must return `{ issues }` rather than throwing exceptions:
+
+```ts
+import { createSchemaAdapter, defineRouteSchemas } from "@sunx/http";
+
+const EvenIdParams = createSchemaAdapter<{ id: number }>(
+  (value) => {
+    const id = Number((value as { id?: unknown }).id);
+    if (!Number.isInteger(id) || id % 2 !== 0) {
+      return {
+        issues: [{ message: "id must be an even integer", path: ["id"] }],
+      };
+    }
+    return { value: { id } };
+  },
+  {
+    // Optional JSON Schema metadata for OpenAPI generation
+    jsonSchema: {
+      type: "object",
+      properties: { id: { type: "integer" } },
+      required: ["id"],
+    },
+  },
+);
+
+const routeSchema = defineRouteSchemas({ params: EvenIdParams });
+```
+
+## `defineRouteSchemas` and `Input<S, Path>` Inference
+
+`defineRouteSchemas` returns the exact object passed in with zero runtime overhead. Its sole purpose is preserving literal schema types via TypeScript `const` type parameters so `Input<typeof schema, Path>` infers all four input sources accurately:
+
+| Input Source | When Schema Is Declared | When Schema Is Omitted | Raw Value Passed to Validator |
+| --- | --- | --- | --- |
+| `params` | `InferSchemaOutput<S["params"]>` | `RouteParams<Path>` (every `:param` as `string`) | `Record<string, string>` |
+| `query` | `InferSchemaOutput<S["query"]>` | `URLSearchParams` | `Object.create(null)` object: single values as `string`, repeated keys as `string[]` |
+| `headers` | `InferSchemaOutput<S["headers"]>` | `Headers` | `Object.create(null)` object with lowercased header keys |
+| `body` | `InferSchemaOutput<S["body"]>` | Property absent (`"body" in input === false`) | Value decoded according to `Content-Type` |
+
+:::tip Prototype Pollution Defense
+
+`query`, form `body`, and `headers` objects are constructed with `Object.create(null)` before validation so untrusted keys such as `__proto__` or `constructor` can never pollute prototypes.
+
+:::
+
+### Full `RouteSchemas` Reference
+
+Pass input schemas and route options directly in the decorator's second argument object (do **not** nest them inside `{ schema: ... }`):
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `params` | `HttpSchema` | `undefined` | Path parameter validation schema |
+| `query` | `HttpSchema` | `undefined` | Query string validation schema |
+| `headers` | `HttpSchema` | `undefined` | Request headers validation schema (lowercased keys) |
+| `body` | `HttpSchema` | `undefined` | Request body validation schema |
+| `status` | `number` | `201` for `POST`, `200` otherwise | Explicit success status code (`200`–`599`) |
+| `responseHeaders` | `Bun.HeadersInit` | `undefined` | Static response headers (applied to non-`Response` returns) |
+| `timeoutMs` | `number` | Global `timeout` | Per-route timeout override in ms (`0` disables timeout) |
+| `preserveRawBody` | `boolean` | `false` | Clones the request before decoding `body` so the handler can still read `input.req` |
+| `limits` | `MultipartLimits` | `undefined` | File size, count, and MIME allowlist limits for `multipart/form-data` |
+
+## Body Decoding Rules
+
+Body decoding runs **only** when a `body` schema is declared, dispatching by normalized `Content-Type` (parameters like `; charset=utf-8` stripped and lowercased):
+
+| `Content-Type` | Decoding Behavior & Value Passed to Validator | Failure Handling |
+| --- | --- | --- |
+| `application/json` or `*+json` (e.g. `application/merge-patch+json`) | `JSON.parse()`; blank body yields `undefined` | Malformed JSON → `400 HttpValidationError` (`source: "body"`) |
+| `application/x-www-form-urlencoded` | `request.formData()` → null-prototype plain object (repeated keys become arrays) | Malformed form data → `400 HttpValidationError` |
+| `multipart/form-data` | `request.formData()` → enforces `limits`, then converts to plain object (`File` / `Blob` values) | Limit violations → `413` / `415 HttpError`; malformed → `400` |
+| `application/octet-stream` | `new Uint8Array(await source.arrayBuffer())` | Read error → `400 HttpValidationError` |
+| Anything else (e.g. `text/plain`, `application/xml`, or omitted) | `await source.text()` as `string` | Read error → `400 HttpValidationError` |
+
+If the request has no body (`request.body === null`, or no `transfer-encoding` and `content-length: 0`), `undefined` is passed to the `body` schema. If an upstream middleware has already consumed the stream (`request.bodyUsed === true`), `@sunx/http` throws a `500 HttpError` (`expose: false`) to distinguish server orchestration bugs from client input errors.
+
+### Preserving the Raw Body (`preserveRawBody: true`)
+
+By default, body decoding consumes `request` directly to avoid 2–3× memory duplication. For webhook handlers that need to verify an HMAC signature over the exact raw payload while still validating a typed `input.body`, enable `preserveRawBody: true` and read the untouched payload from `input.req`:
+
+```ts
+const webhookSchema = defineRouteSchemas({
+  preserveRawBody: true,
+  headers: z.object({
+    "x-signature-256": z.string().min(1),
+  }),
+  body: z.object({
+    event: z.string(),
+    payload: z.record(z.string(), z.unknown()),
+  }),
+});
+
+@Post("/webhooks/payments", webhookSchema)
+async handleWebhook(input: Input<typeof webhookSchema>) {
+  const rawBody = await input.req.text();
+  verifyHmacSha256(rawBody, input.headers["x-signature-256"]);
+  return { received: input.body.event };
+}
+```
+
+## Multipart Uploads and `limits`
+
+For `multipart/form-data` routes, configure `limits` to reject oversized files, excessive file counts, or disallowed MIME types before the body schema executes:
+
+| Limit Option | Type | Error Status | Description |
+| --- | --- | --- | --- |
+| `maxFileSize` | `number` (positive integer, bytes) | `413 Content Too Large` | Maximum size in bytes of any single uploaded file |
+| `maxFiles` | `number` (non-negative integer) | `413 Content Too Large` | Maximum number of file entries allowed in one request |
+| `allowedMimeTypes` | `readonly string[]` | `415 Unsupported Media Type` | MIME allowlist supporting exact types (`"image/png"`), type wildcards (`"image/*"`), and `"*/*"` |
+
+```ts
+import { Controller, Post, defineRouteSchemas, type Input } from "@sunx/http";
+import { z } from "zod";
+
+const uploadAvatarSchema = defineRouteSchemas({
+  limits: {
+    maxFiles: 1,
+    maxFileSize: 5 * 1024 * 1024, // 5 MiB
+    allowedMimeTypes: ["image/png", "image/jpeg", "image/webp"],
+  },
+  body: z.object({
+    caption: z.string().max(120).optional(),
+    avatar: z.instanceof(File),
+  }),
+});
+
+@Controller("/profile")
+export class ProfileController {
+  @Post("/avatar", uploadAvatarSchema)
+  async uploadAvatar(input: Input<typeof uploadAvatarSchema>) {
+    const bytes = await input.body.avatar.arrayBuffer();
+    return {
+      filename: input.body.avatar.name,
+      size: bytes.byteLength,
+      caption: input.body.caption,
+    };
+  }
+}
+```
+
+:::tip Pair With Global Body Size Cap
+
+`limits.maxFileSize` enforces per-file limits per route. Pair it with `HttpModule.forRoot({ server: { maxRequestBodySize: 10 * 1024 * 1024 } })` so Bun rejects oversized payloads at the transport layer as well.
+
+:::
+
+## Structured `HttpValidationError` Issues
+
+When any declared `params`, `query`, `headers`, or `body` schema fails, `@sunx/http` aggregates issues across all failing sources and throws `HttpValidationError` (HTTP `400`, stable error code `SXH5001`).
+
+Every issue is strictly normalized to a JSON-safe `{ source, path?, message }` tuple. Raw validator internals (such as Valibot's `input` / `received`) are **never forwarded**, preventing credential leaks or serialization crashes on `BigInt` / cyclic values:
+
+```json
+{
+  "statusCode": 400,
+  "message": "Request validation failed",
+  "details": {
+    "issues": [
+      {
+        "source": "params",
+        "path": ["id"],
+        "message": "Invalid input: expected number, received NaN"
+      },
+      {
+        "source": "body",
+        "path": ["email"],
+        "message": "Invalid email address"
+      }
+    ]
+  }
+}
+```
+
+To expose `"code": "SXH5001"` in JSON error bodies or customize the error response envelope, see [Middleware, State & Errors](/en/web/middleware-and-errors).

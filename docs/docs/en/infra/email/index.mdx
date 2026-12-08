@@ -1,0 +1,307 @@
+---
+title: Architecture & Quick Start
+---
+
+import { EmailPipelineFlow } from '../../../../components/flows/SunxFlows';
+
+# Architecture & Quick Start
+
+`@sunx/email` is a unified, secure, testable email delivery infrastructure built for `@sunx/core` and Bun. Its design principle is straightforward: **centralize every tricky part of email delivery — security validation, staging safety redirects, attachment normalization, typed templates, and selective retries — inside a single `Mailer` facade, while keeping the delivery transport completely pluggable.**
+
+The entire core package (including in-memory, structured-log, Resend HTTP API, and generic Webhook transports) ships with **zero third-party runtime dependencies**. You only install the optional peer dependency `nodemailer` if you explicitly need traditional SMTP delivery.
+
+---
+
+## How `@sunx/email` Works at a Glance
+
+Application code depends only on `Mailer` — never directly on Resend, SMTP, or test stubs:
+
+<EmailPipelineFlow lang="en" />
+
+---
+
+## Installation
+
+The core package, `MemoryEmailTransport`, `LogEmailTransport`, `@sunx/email/resend`, and `@sunx/email/webhook` have zero third-party dependencies:
+
+```bash
+bun add @sunx/core @sunx/email
+```
+
+Install the optional peer dependency `nodemailer` only when using the SMTP subpath (`@sunx/email/smtp`):
+
+```bash
+bun add nodemailer
+```
+
+---
+
+## All 5 Built-In & Subpath Transports Compared
+
+The root entrypoint `@sunx/email` never implicitly imports optional transport subpaths, keeping cold starts and dependency graphs minimal:
+
+| Transport | Import Path | Runtime Dependency | `sendBatch()` | `verify()` | Typical Use Case |
+|---|---|---|---|---|---|
+| `MemoryEmailTransport` | `@sunx/email` | None | Native | Yes | Unit & integration tests; bounded default `maxMessages: 1000` FIFO eviction (or `Infinity`); exposes `outbox`, `size`, `last()`, `findByRecipient()`, `clear()` |
+| `LogEmailTransport` | `@sunx/email` | None | Sequential fallback | Yes | Local development; emits structured `email.log.sent` events via Core `Logger` (`level: "info"`, `includeBody: false` by default to prevent secret leaks) |
+| `ResendEmailTransport` | `@sunx/email/resend` | Native `fetch` | Native (`POST /emails/batch`, auto-chunked at 100) | Throws `SXE9006` | Modern production HTTP email API; supports `Idempotency-Key`, zero-copy Base64 attachments, `transportOptions` (e.g. `scheduled_at`), and 408/429/5xx/timeout retry classification |
+| `WebhookEmailTransport` | `@sunx/email/webhook` | Native `fetch` | Sequential fallback | Throws `SXE9006` | Internal mail gateways, Mailpit, enterprise notification APIs; supports `POST`/`PUT`, static `headers`, sync/async `sign(body)` hooks, and 408/429/5xx/timeout classification |
+| `SmtpEmailTransport` | `@sunx/email/smtp` | Optional peer `nodemailer` | Sequential fallback | Yes (delegates to `transporter.verify()`) | Corporate SMTP, self-hosted Postfix / AWS SES SMTP; lazy dynamic `import("nodemailer")`, connection pooling (`pool: true`), and injectable `transporter`/`createTransport` offline test stubs |
+
+### Production Transport Configuration Examples
+
+```ts
+// 1. Resend HTTP API (zero third-party dependencies)
+import { ResendEmailTransport } from "@sunx/email/resend";
+
+const resend = new ResendEmailTransport({
+  apiKey: process.env.RESEND_API_KEY!,
+  // baseUrl: "https://api.resend.com", // override for private proxy or test stub
+  timeoutMs: 10_000,
+});
+
+// 2. Generic Webhook Gateway with HMAC-SHA256 signing (zero third-party dependencies)
+import { WebhookEmailTransport } from "@sunx/email/webhook";
+
+const webhook = new WebhookEmailTransport({
+  url: "https://mail-gateway.internal/v1/send",
+  method: "POST",
+  headers: { "X-Service": "billing" },
+  timeoutMs: 8_000,
+  sign: (body) => ({
+    "X-Signature": new Bun.CryptoHasher("sha256", process.env.WEBHOOK_SECRET!)
+      .update(body)
+      .digest("hex"),
+  }),
+});
+
+// 3. Pooled SMTP Transport (optional peer: nodemailer)
+import { SmtpEmailTransport } from "@sunx/email/smtp";
+
+const smtp = new SmtpEmailTransport({
+  host: "smtp.example.com",
+  port: 587,
+  secure: false,
+  pool: true,
+  connectionTimeout: 10_000,
+  auth: { user: "apikey", pass: process.env.SMTP_PASS! },
+});
+```
+
+:::info `SmtpEmailTransport` Lazy Loading & Pool Ownership
+
+`SmtpEmailTransport` dynamically runs `import("nodemailer")` only on the first `send()` or `verify()` call (throwing a clear `EmailConfigurationError` `SXE9001` with install instructions if missing).
+
+Resource ownership rules are explicit at both layers:
+- Inside `SmtpEmailTransport`: when constructed from `host`, `url`, or `createTransport`, `ownsTransporter` defaults to `true`. When you inject a pre-built `options.transporter`, `ownsTransporter` defaults to `false` (it will not close your external pool).
+- Inside `Mailer`: omitting `transport` auto-creates and owns a `MemoryEmailTransport` (`ownsTransport: true`). Passing an external `transport` defaults `ownsTransport` to `false`. Set `ownsTransport: true` on `MailerOptions` if you want `Mailer.close()` and `@sunx/core` shutdown hooks to close your SMTP pool automatically.
+
+:::
+
+---
+
+## Three Ways to Wire `Mailer`: `forRoot`, `forRootAsync`, and `createMailer`
+
+### 1. Synchronous Module Setup: `EmailModule.forRoot()`
+
+Ideal when configuration is known up front (local development, tests, or static environment config). Options are **eagerly validated once** at registration time, Core `LOGGER` is injected and wrapped once via `packageLogger(logger, "email")`, and owned transports are idempotently closed on application shutdown or startup rollback:
+
+```ts
+import { createApp, defineModule, Injectable } from "@sunx/core";
+import { EmailModule, LogEmailTransport, Mailer } from "@sunx/email";
+
+const emailModule = EmailModule.forRoot({
+  transport: new LogEmailTransport({ level: "info" }),
+  ownsTransport: true,
+  from: { name: "Sunx Team", address: "no-reply@example.com" },
+  replyTo: "support@example.com",
+  headers: { "X-App-Name": "sunx-demo" },
+});
+
+@Injectable(Mailer)
+class WelcomeService {
+  constructor(private readonly mailer: Mailer) {}
+
+  sendGreeting(to: string) {
+    return this.mailer.send({
+      to,
+      subject: "Welcome to Sunx",
+      text: "Your account is ready.",
+    });
+  }
+}
+
+const appModule = defineModule({
+  name: "AppModule",
+  imports: [emailModule],
+  providers: [WelcomeService],
+  exports: [WelcomeService],
+});
+
+const app = createApp(appModule);
+```
+
+### 2. Async Factory Setup: `EmailModule.forRootAsync()`
+
+Production services usually resolve API keys, default sender addresses, and staging `overrideTo` values from typed `AppConfig` (or base `Config` / another async module). Use `imports` and `inject` with `forRootAsync()`; the resolved options are eagerly validated before `Mailer` is instantiated:
+
+```ts
+import { EmailModule, LogEmailTransport } from "@sunx/email";
+import { ResendEmailTransport } from "@sunx/email/resend";
+import { emailTraceHook } from "@sunx/logger";
+import { AppConfig } from "./config.ts";
+
+export const emailModule = EmailModule.forRootAsync({
+  inject: [AppConfig],
+  useFactory: (config: AppConfig) => {
+    const { mail } = config.values;
+    return {
+      from: {
+        name: "Sunx Notifications",
+        address: mail.from,
+      },
+      replyTo: mail.replyTo,
+      transport: mail.resendApiKey
+        ? new ResendEmailTransport({ apiKey: mail.resendApiKey, timeoutMs: 10_000 })
+        : new LogEmailTransport({ level: "info" }),
+      overrideTo: mail.overrideTo,
+      retry: { maxAttempts: 3, delayMs: 250, maxDelayMs: 2_000, jitter: true },
+      onBeforeSend: emailTraceHook(),
+    };
+  },
+});
+```
+
+### 3. Standalone Usage (No DI Container): `createMailer()`
+
+For CLI tools, standalone scripts, or unit tests, call `createMailer()` directly. `Mailer` implements `[Symbol.asyncDispose]()`, so `await using` automatically closes owned transports when leaving scope:
+
+```ts
+import { createMailer, LogEmailTransport } from "@sunx/email";
+
+await using mailer = createMailer({
+  from: "no-reply@example.com",
+  transport: new LogEmailTransport({ level: "info" }),
+});
+
+await mailer.send({
+  to: "ada@example.com",
+  subject: "Verification Code",
+  text: "Your verification code is 482910 (valid for 5 minutes).",
+});
+```
+
+---
+
+## Complete Runnable Demo: Rich Mail, Attachments, Inline `cid:`, Batch & `verify()`
+
+This self-contained script exercises every core capability of `Mailer` — `text` + `html` bodies, multiple `to`/`cc`/`bcc`/`replyTo` address formats, file attachments and inline `cid:` images, `tags`, `headers`, `idempotencyKey`, atomic `sendBatch()`, and `verify()`. Save as `demo-email.ts` and run `bun run demo-email.ts`:
+
+```ts
+// demo-email.ts — run with: bun run demo-email.ts
+import { createMailer, MemoryEmailTransport } from "@sunx/email";
+
+const transport = new MemoryEmailTransport({ maxMessages: 100 });
+
+await using mailer = createMailer({
+  transport,
+  ownsTransport: true,
+  from: { name: "Sunx Billing", address: "billing@example.com" },
+  replyTo: "Support <support@example.com>",
+  headers: { "X-App-Env": "demo" },
+});
+
+// 1. Connectivity check (supported by Memory/Log/SMTP; Resend/Webhook throw EmailCapabilityError SXE9006)
+await mailer.verify();
+
+// 2. Full-featured email: multiple recipients, text+HTML, file & inline cid: attachments, tags, headers, idempotencyKey
+const pngHeader = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+
+const receipt = await mailer.send({
+  // Accepts bare email strings, "Display Name <addr>", or { name, address } objects
+  to: [
+    "alice@example.com",
+    { name: "Bob, Finance", address: "bob@example.com" },
+  ],
+  cc: ["Audit <audit@example.com>"],
+  bcc: ["archive@example.com"],
+  replyTo: ["billing-help@example.com"],
+  subject: "Your March 2026 Statement is Ready",
+  text: "Hello, your March 2026 statement is attached to this email.",
+  html: [
+    '<p>Hello, please find your <strong>March 2026 statement</strong> attached.</p>',
+    '<p><img src="cid:brand-logo@sunx" alt="Sunx Logo" /></p>',
+  ].join(""),
+  attachments: [
+    // UTF-8 text attachment; omitted contentType is inferred as text/csv; charset=utf-8
+    {
+      filename: "statement-2026-03.csv",
+      content: "item,amount\nCloud Hosting,199.00\n",
+    },
+    // Base64-encoded string attachment (strictly validated during decoding)
+    {
+      filename: "notes.txt",
+      content: Buffer.from("Paid via auto-debit.\n").toString("base64"),
+      encoding: "base64",
+    },
+    // Inline binary image referenced via cid:brand-logo@sunx in HTML
+    {
+      filename: "logo.png",
+      content: pngHeader,
+      contentType: "image/png",
+      cid: "brand-logo@sunx",
+    },
+  ],
+  headers: {
+    "X-Invoice-Id": "inv_202603_001",
+  },
+  tags: [
+    { name: "category", value: "billing" },
+    { name: "month", value: "2026-03" },
+  ],
+  idempotencyKey: "invoice-2026-03-001",
+});
+
+console.log("Single email sent:", {
+  id: receipt.id,
+  transport: receipt.transport,
+  accepted: receipt.accepted,
+});
+
+// 3. Fail-fast batch delivery: validates every item up front so invalid batches never send partial mail
+const batchResults = await mailer.sendBatch([
+  {
+    to: "user1@example.com",
+    subject: "Scheduled Maintenance Notice",
+    text: "Maintenance starts Sunday at 02:00 UTC for 10 minutes.",
+    idempotencyKey: "maint-202603-u1",
+  },
+  {
+    to: "user2@example.com",
+    subject: "Scheduled Maintenance Notice",
+    text: "Maintenance starts Sunday at 02:00 UTC for 10 minutes.",
+    idempotencyKey: "maint-202603-u2",
+  },
+]);
+
+console.log("Batch delivered count:", batchResults.length);
+
+// 4. Inspect immutable outbox snapshots in tests via MemoryEmailTransport
+console.log("Outbox total:", transport.size);
+console.log("Emails to alice:", transport.findByRecipient("alice@example.com").length);
+console.log("Last subject:", transport.last()?.message.subject);
+```
+
+:::tip Cross-Transport Consistency of `sendBatch()` & `verify()`
+
+- `sendBatch(messages)` normalizes and validates **every message** (including `onBeforeSend` hooks) before dispatching a single email. If any item is invalid, the entire batch fails immediately with `EmailValidationError` (`SXE9002`) with zero partial delivery. Transports implementing native `sendBatch()` (like `ResendEmailTransport` with 100-item chunks and `MemoryEmailTransport`) run natively; all others fall back sequentially.
+- `verify()` lets startup probes confirm transport credentials and reachability. HTTP transports without a health-check endpoint (`ResendEmailTransport`, `WebhookEmailTransport`) explicitly throw `EmailCapabilityError` (`SXE9006`) instead of silently faking success.
+
+:::
+
+---
+
+## Next Steps
+
+- [Templates, Safety & Async Queues](./templates-and-safety) — Deep dive into typed templates with `escapeHtml()`, adapting React Email, CRLF/NUL & `overrideTo` safety rails, selective exponential backoff, and async queue delivery with DLQ replay.
+- [Custom Transports, Hooks & Contracts](./custom-extensions) — Build a production third-party HTTP transport (Postmark), a multi-channel failover wrapper, custom `onBeforeSend` / `EmailObserver` / `EmailClock` extensions, and run the official `@sunx/email/testing` contract suite.

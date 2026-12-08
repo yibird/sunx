@@ -1,0 +1,34 @@
+# @sunx/logger 兼容性说明
+
+**状态：pre-1.0。当前不承诺 semver。**
+
+## 公共入口
+
+- 稳定公共入口仅包含 `package.json` 中声明的 4 个导出路径：
+  - `@sunx/logger`（`packages/logger/index.ts`）：核心结构化 Logger、管线（Context / Serializers / Filters / Mask & Sanitize）、扁平 `jsonFormat`、`prettyFormat`、W3C `traceparent`、`AsyncLocalStorage` 上下文、零依赖跨模块追踪桥接（`scheduleTraceWrapper()`、`emailTraceHook()`）、4 种内置传输器（`ConsoleTransport`、`FileTransport`、`StreamTransport`、`MemoryTransport`）、标准动态模块 `LoggerModule`（`forRoot` / `forRootAsync`）与错误体系（零第三方运行时依赖）。
+  - `@sunx/logger/http`（`packages/logger/src/http.ts`）：HTTP 请求追踪与访问日志中间件 `httpLogging()`、`getRequestTrace()`、`getRequestLogger()`（可选 peer `@sunx/http`）。
+  - `@sunx/logger/queue`（`packages/logger/src/queue.ts`）：异步队列链路透传 `queueTraceInterceptor()`、`injectQueueTraceHeaders()`、`runJobWithLogContext()`、`withJobLogContext()`、`queueLoggingObserver()`（可选 peer `@sunx/queue`）。
+  - `@sunx/logger/testing`（`packages/logger/src/testing/contracts.ts`）：`createTestLogger()` 与 `verifyLogTransportContract()` 契约测试套件。
+- 根入口不导入 `@sunx/http`、`@sunx/queue`、`@sunx/schedule`、`@sunx/email` 或 `./testing`；`src/` 下其余深路径不属于稳定公共契约。
+- 公共运行时导出清单与错误码集合由 `test/public-api.test.ts` 固定，无默认导出（`default`）。
+
+## 运行时与依赖约束
+
+- 运行时基线为 Bun 1.4.4+（依赖 `node:async_hooks`、`node:fs/promises`、`crypto.getRandomValues` 与 `Bun.randomUUIDv7`）。
+- 仅依赖 `@sunx/core`；`@sunx/http` 与 `@sunx/queue` 仅作为对应子路径的可选 `peerDependencies`。
+
+## 字段保护、脱敏与旁路隔离语义
+
+- `jsonFormat()` 输出扁平单行 NDJSON，顶层保留字段为 `timestamp`、`level`、`message`、`event`、`package`、`traceId`、`spanId`、`requestId`、`error`。
+- 信封字段（`timestamp`、`level`、`message` 及显式传入的 `error`）与权威追踪字段（来自 `contextProviders` 或 `AsyncLocalStorage` 的 `traceId`、`spanId`、`requestId`）**永不被业务上下文覆盖**；冲突业务字段默认以 `ctx_` 前缀（可配置为 `"drop"`）安全隔离输出。
+- 默认开启内置敏感字段脱敏（`password`、`token`、`authorization`、`cookie`、`set-cookie`、`apiKey`、`creditCard` 等），并与祖先循环引用检测、最大深度及截断保护在同一趟遍历中完成。
+- 所有 `debug()` / `info()` / `warn()` / `error()` 调用严格执行旁路异常隔离：任何 `contextProvider`、`serializer`、`filter`、`format` 或 `transport.write()` 抛错均路由至 `onError` 且绝不抛向业务代码。
+
+## 文件轮转与优雅关闭语义
+
+- `FileTransport` 以追加模式（`"a"`）打开活跃文件，重启不会截断存量日志；轮转前先释放当前文件句柄再执行 `rename`，兼容 Windows 与 POSIX；`maxFiles` 仅清理匹配本传输器归档命名规则的最旧历史文件。
+- `StructuredLogger` 提供幂等 `close()`、`dispose()`、`flush()` 与 `[Symbol.asyncDispose]()`；`LoggerModule` 为标准动态模块类（`forRoot()` / `forRootAsync()`），默认在停机与销毁钩子仅执行非破坏性 `flush()`（`closeOnDestroy` 默认 `false`），确保关闭与销毁阶段不丢日志。
+
+## 错误码契约
+
+错误码段 `SXL1000`–`SXL1999` 归属 `@sunx/logger`；已发布错误码（`SXL1000`–`SXL1002`）永久保留、不重命名、不复用。

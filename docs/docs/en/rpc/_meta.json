@@ -1,0 +1,9 @@
+[
+  "index",
+  { "type": "file", "name": "connect-and-grpc-web", "label": "Connect & gRPC-Web (Protobuf)" },
+  {
+    "type": "file",
+    "name": "interceptors-and-extensions",
+    "label": "Interceptors, Telemetry & Extensions"
+  }
+]

@@ -1,0 +1,25 @@
+{
+  "name": "@sunx/cache",
+  "module": "./index.ts",
+  "type": "module",
+  "scripts": {
+    "typecheck": "bun check",
+    "test": "bun test ./test",
+    "test:coverage": "bun test --coverage ./test",
+    "example": "bun examples/basic.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
+  },
+  "peerDependencies": {
+    "typescript": "^7"
+  },
+  "description": "@sunx/core integrated cache with memory store and multi-level coordination",
+  "exports": {
+    ".": "./index.ts",
+    "./testing": "./src/testing/contracts.ts"
+  },
+  "dependencies": {
+    "@sunx/core": "workspace:*"
+  }
+}

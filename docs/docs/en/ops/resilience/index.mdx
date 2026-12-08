@@ -1,0 +1,322 @@
+---
+title: Core Concepts & Pipeline Composition
+---
+
+import { ResiliencePipelineFlow } from '../../../../components/flows/SunxFlows';
+
+# Resilience Policies (`@sunx/resilience`)
+
+In production, payment gateways stall, partner APIs enforce strict quotas, and a single slow dependency can drain your entire connection pool. `@sunx/resilience` is Sunx's **zero-third-party-runtime-dependency** fault-tolerance library — built to contain failures cleanly rather than letting one unhealthy upstream cascade into widespread `500` errors.
+
+It provides **7 composable core policies**, outside-in pipelines (`compose()` / `pipeline()`), lifecycle-managed `ResilienceRegistry` and `ResilienceModule`, plus optional subpaths for **HTTP inbound guards** (`@sunx/resilience/http`), **distributed Redis rate limiting** (`@sunx/resilience/redis`), and **rate-limit store contract testing** (`@sunx/resilience/testing`).
+
+All internal timers call `.unref?.()` and deterministically clean up `AbortSignal` listeners so policies never block graceful shutdown or leak memory.
+
+## Remember All 7 Policies in 30 Seconds
+
+If you are new to resilience engineering, skip the jargon — match each policy to a real-world analogy and you will know immediately when to reach for it:
+
+| Policy API | Everyday Analogy | Problem It Solves | Typical Use Case |
+|---|---|---|---|
+| `rateLimiter` | **Theme-park entry turnstile** | Caps how many requests pass per time window, rejecting excess or queuing smoothly | Per-IP / per-tenant API throttling, protecting partner QPS quotas |
+| `circuitBreaker` | **Household circuit breaker / fuse** | Automatically trips open when failures or slow calls spike, failing fast in microseconds until cooldown probes confirm recovery | Payment gateways, SMS providers, flaky microservices |
+| `bulkhead` | **Watertight ship compartments** | Bounds max concurrent executions and queue depth per dependency so one flooded compartment cannot sink the whole ship | Isolating slow report exports, PDF rendering, or slow downstream RPCs |
+| `retry` + `RetryBudget` | **Polite redial + anti-storm budget** | Redials transient failures with backoff + jitter; caps cluster-wide retry volume during outages so retries never turn into a self-inflicted DDoS | Brief network blips, occasional `502` / `503` / timeouts |
+| `timeout` | **Strict stopwatch** | Sets an upper bound on a single attempt and aborts its `AbortSignal` on expiry so calls never hang forever | Every outbound `fetch`, RPC, or database call |
+| `fallback` | **Spare tire / safety net** | Returns a safe degraded response after retries exhaust, circuits open, or calls time out instead of surfacing raw `500`s | Stale cache reads, default FX rates, queued compensation status |
+| `hedge` | **Calling two cabs and taking whichever arrives first** | Spawns a backup attempt when the primary call runs past a latency threshold, returning the first winner and aborting the slower call to slash P99 tail latency | **Idempotent read-only calls ONLY** (catalog lookups, search, read replicas) |
+
+:::warning Respect the Red Line for `hedge`
+
+`hedge` intentionally runs multiple identical calls in flight at the same time. **Only use `hedge` on safe, idempotent read operations** (such as `GET` catalog reads or replica queries). Never wrap credit-card charges, order creation, or SMS sends in `hedge`!
+
+:::
+
+## Installation & Subpath Exports
+
+The core package and the Bun-native Redis rate-limit store require **zero third-party runtime dependencies**:
+
+```bash
+bun add @sunx/core @sunx/resilience
+```
+
+`@sunx/resilience` exposes 4 focused subpaths so cold starts stay lean:
+
+| Subpath | Key Exports | Optional Peer |
+|---|---|---|
+| `@sunx/resilience` | All 7 core policies, `RetryBudget`, `compose()` / `pipeline()`, `MemoryRateLimitStore`, `ResilienceRegistry`, `ResilienceModule`, `RESILIENCE_ERROR_CODES`, `RESILIENCE_EVENTS` | None (`@sunx/core` only) |
+| `@sunx/resilience/http` | `httpResilience()`, `httpRateLimit()`, `resilienceErrorToHttp()`, `defaultHttpRateLimitKey()`, `@UseResilience`, `@RateLimit`, `@CircuitBreaker`, `@Bulkhead`, `@Timeout` | `@sunx/http` |
+| `@sunx/resilience/redis` | `RedisRateLimitStore`, `SLIDING_WINDOW_LUA`, `TOKEN_BUCKET_LUA` | None (Bun 1.4.4+ native `Bun.RedisClient`) |
+| `@sunx/resilience/testing` | `verifyRateLimitStoreContract()` store conformance suite | None |
+
+## The Uniform `ResiliencePolicy` Contract
+
+All 7 built-in policies and every composed pipeline implement the same minimal `ResiliencePolicy` interface:
+
+- `execute(fn, options?)`: Runs a sync/async operation with optional `{ signal?, key?, cost? }`.
+- Injected `ResilienceContext`: Passes `{ signal, attempt, policyName }` into `fn` so you can forward `signal` straight to `fetch` or database clients for end-to-end cancellation.
+- `snapshot?()`: Returns a frozen diagnostic snapshot (breaker state, bulkhead active/queued counts, retry budget stats) ready for health checks or ops dashboards.
+- `dispose?()`: Idempotently rejects queued waiters, clears timers, and closes owned stores.
+
+## Why Pipelines Must Be Ordered Outside-In
+
+A single policy protects against one failure mode; real outbound calls layer several together. In `@sunx/resilience`, `compose(...policies)` and `pipeline(name).use(...).build()` wrap policies **from left to right (outermost to innermost)**:
+
+<ResiliencePipelineFlow lang="en" />
+
+The recommended golden order (**outside-in**) is:
+
+```text
+fallback  →  retry  →  circuitBreaker  →  bulkhead  →  rateLimiter  →  timeout  →  downstream call
+```
+
+Why does this exact order matter? Look at what breaks if you swap adjacent layers:
+
+1. **`timeout` belongs innermost**: Each retry attempt gets its own independent deadline. Placing `timeout` outside `retry` turns it into an overall budget where one hung attempt burns every remaining retry. (If you want both per-attempt and total deadlines, place a second outer `timeout` around `retry`.)
+2. **`retry` wraps `circuitBreaker`**: Every retry checks the breaker first. Once the upstream trips open (`CircuitOpenError`), the default `shouldRetry` predicate **stops retrying immediately** instead of hammering a dead dependency. Reversing them collapses 3 failed retries into a single breaker sample, delaying tripping dangerously.
+3. **`bulkhead` and `rateLimiter` sit inside `circuitBreaker`**: Only requests admitted by a healthy circuit consume concurrency slots or third-party QPS quotas. When the circuit is open, calls short-circuit at layer 3 without wasting quota or slots.
+4. **`fallback` belongs outermost**: It is the final safety net — catching unrecovered failures only after retries, circuit breaking, bulkhead checks, and timeouts have done their job. Putting `fallback` inside `retry` swallows errors prematurely so `retry` never fires!
+
+## `compose()` & Fluent `pipeline()`
+
+Use `pipeline(name).use(...).build()` for named production pipelines and `compose(...)` for lightweight ad-hoc chains. Both automatically merge `AbortSignal` instances and forward the incrementing `attempt` counter from outer `retry` or `hedge` layers down to the innermost callback:
+
+```ts
+// pipeline-demo.ts — run with: bun run pipeline-demo.ts
+import {
+  bulkhead,
+  circuitBreaker,
+  compose,
+  fallback,
+  pipeline,
+  rateLimiter,
+  retry,
+  timeout,
+} from "@sunx/resilience";
+
+// Option 1: Named fluent builder (recommended for production)
+const paymentPipeline = pipeline("payment-gateway")
+  .use(
+    fallback({
+      name: "payment-fallback",
+      handler: () => ({ status: "queued_for_retry" as const, attempt: 0 }),
+    }),
+    retry({
+      name: "payment-retry",
+      maxAttempts: 3,
+      baseDelayMs: 50,
+      jitter: "full",
+    }),
+    circuitBreaker({
+      name: "payment-breaker",
+      failureRateThreshold: 0.5,
+      minimumCalls: 10,
+      openDurationMs: 15_000,
+    }),
+    bulkhead({
+      name: "payment-bulkhead",
+      maxConcurrent: 20,
+      maxQueue: 50,
+      queueTimeoutMs: 1_000,
+    }),
+    rateLimiter({
+      name: "payment-quota",
+      algorithm: "token-bucket",
+      limit: 100,
+      windowMs: 60_000,
+    }),
+    timeout({
+      name: "payment-timeout",
+      timeoutMs: 3_000,
+    }),
+  )
+  .build();
+
+let calls = 0;
+const result = await paymentPipeline.execute(
+  async ({ signal, attempt }) => {
+    calls += 1;
+    // Simulate a transient glitch on attempt 1; attempt 2 recovers
+    if (calls === 1) throw new Error("upstream 503");
+    if (signal.aborted) throw signal.reason;
+    return { status: "paid" as const, attempt };
+  },
+  { key: "merchant:acme" },
+);
+
+console.log("Payment result:", result); // { status: "paid", attempt: 2 }
+console.log("Pipeline snapshot:", JSON.stringify(paymentPipeline.snapshot(), null, 2));
+
+// Option 2: Lightweight functional shorthand (same outside-in order)
+const quickRead = compose(
+  retry({ maxAttempts: 2, baseDelayMs: 20 }),
+  timeout(2_000),
+);
+
+await paymentPipeline.dispose();
+await quickRead.dispose();
+```
+
+## Centralized Management: `ResilienceModule` & `ResilienceRegistry`
+
+Rather than scattering module-level breaker and limiter globals across files, register named policies centrally with `ResilienceModule.forRoot()` or `ResilienceModule.forRootAsync()`:
+
+- **Automatic runtime `hooks` wiring**: Every policy factory `(hooks) => ...` receives the shared `packageLogger(logger, "resilience")`, Core `EVENT_BUS`, and any configured `observers` / `clock`.
+- **Graceful teardown**: `ResilienceRegistry` implements `OnApplicationShutdown`, `OnModuleDestroy`, `Disposable`, and `Symbol.asyncDispose` — automatically disposing all managed policies and owned stores on shutdown.
+- **Unified observability**: `registry.snapshots()` exports every policy's live state (open circuits, bulkhead load, retry budgets) in one call for `/readyz` or admin endpoints.
+
+### Complete Runnable Demo: `ResilienceModule.forRoot()` + `ResilienceRegistry`
+
+```ts
+// registry-demo.ts — run with: bun run registry-demo.ts
+import {
+  createApp,
+  createLogger,
+  defineModule,
+  EVENT_BUS,
+  Injectable,
+  type EventBus,
+} from "@sunx/core";
+import {
+  bulkhead,
+  circuitBreaker,
+  fallback,
+  pipeline,
+  RESILIENCE_EVENTS,
+  ResilienceModule,
+  ResilienceRegistry,
+  retry,
+  timeout,
+  type ResilienceEventPayloadMap,
+} from "@sunx/resilience";
+
+const resilienceModule = ResilienceModule.forRoot({
+  policies: {
+    inventory: (hooks) =>
+      pipeline("inventory-api")
+        .use(
+          fallback({
+            ...hooks,
+            name: "inventory-fallback",
+            handler: () => ({ sku: "unknown", stock: 0, degraded: true }),
+          }),
+          retry({
+            ...hooks,
+            name: "inventory-retry",
+            maxAttempts: 3,
+            baseDelayMs: 20,
+            jitter: "full",
+          }),
+          circuitBreaker({
+            ...hooks,
+            name: "inventory-cb",
+            failureThreshold: 3,
+            openDurationMs: 5_000,
+          }),
+          bulkhead({
+            ...hooks,
+            name: "inventory-bh",
+            maxConcurrent: 5,
+            maxQueue: 10,
+          }),
+          timeout({
+            ...hooks,
+            name: "inventory-timeout",
+            timeoutMs: 1_000,
+          }),
+        )
+        .build(),
+  },
+});
+
+@Injectable(ResilienceRegistry, EVENT_BUS)
+class InventoryService {
+  #calls = 0;
+
+  constructor(
+    private readonly resilience: ResilienceRegistry,
+    events: EventBus<ResilienceEventPayloadMap>,
+  ) {
+    events.on(RESILIENCE_EVENTS.RetryAttempted, (e) => {
+      console.log(`[event] retry attempt ${e.attempt}/${e.maxAttempts} in ${e.delayMs}ms`);
+    });
+  }
+
+  getStock(sku: string) {
+    return this.resilience.execute("inventory", async ({ signal, attempt }) => {
+      this.#calls += 1;
+      if (this.#calls === 1) {
+        throw new Error(`transient network error on attempt ${attempt}`);
+      }
+      if (signal.aborted) throw signal.reason;
+      return { sku, stock: 42, degraded: false };
+    });
+  }
+}
+
+const AppModule = defineModule({
+  name: "InventoryApp",
+  imports: [resilienceModule],
+  providers: [InventoryService],
+});
+
+const app = createApp(AppModule, { logger: createLogger({ level: "warn" }) });
+await app.init();
+
+const service = app.get(InventoryService);
+console.log("Stock:", await service.getStock("sku-100")); // { sku: "sku-100", stock: 42, degraded: false }
+console.log("Snapshots:", JSON.stringify(app.get(ResilienceRegistry).snapshots(), null, 2));
+
+// Automatically disposes all managed policies and owned stores
+await app.close();
+```
+
+### Dynamic Configuration: `ResilienceModule.forRootAsync()`
+
+In production, construct policies dynamically from typed `AppConfig` (or base `Config` / a shared Redis client):
+
+```ts
+import {
+  bulkhead,
+  circuitBreaker,
+  pipeline,
+  ResilienceModule,
+  retry,
+  timeout,
+} from "@sunx/resilience";
+import { AppConfig } from "./config.ts";
+
+export const resilienceModule = ResilienceModule.forRootAsync({
+  inject: [AppConfig],
+  useFactory: (config: AppConfig) => ({
+    policies: {
+      paymentGateway: (hooks) =>
+        pipeline("payment-gateway")
+          .use(
+            retry({ ...hooks, maxAttempts: 3, baseDelayMs: 100, jitter: "full" }),
+            circuitBreaker({
+              ...hooks,
+              failureRateThreshold: 0.5,
+              minimumCalls: 10,
+              openDurationMs: 15_000,
+            }),
+            bulkhead({ ...hooks, maxConcurrent: 20, maxQueue: 50 }),
+            timeout({ ...hooks, timeoutMs: config.values.payment.timeoutMs }),
+          )
+          .build(),
+    },
+  }),
+});
+```
+
+:::tip Explicit Module Visibility & Standalone Usage
+
+- In DI apps, call `ResilienceModule.forRoot()` / `forRootAsync()` once and import the **same returned `DynamicModule` reference** into both the root module and every business module injecting `ResilienceRegistry` (see [Modules & Dependency Injection](/en/guide/core/modules-and-di)).
+- In CLI tools or tests, use `createResilienceRegistry({ policies })` without a container (supports `await using registry = createResilienceRegistry(...)`). The registry also exposes convenience builders like `registry.timeout()`, `registry.retry()`, and `registry.circuitBreaker()` pre-bound to its shared `hooks`.
+
+:::
+
+## Continue Reading
+
+- [The 7 Policies Explained](./policies): Deep dive into each policy's mechanics, configuration options, and runnable demos (including an interactive circuit breaker state machine).
+- [HTTP Guards, Redis & Custom Extensions](./http-and-custom): Route decorators (`@RateLimit`, `@CircuitBreaker`, `@Bulkhead`, `@Timeout`, `@UseResilience`), atomic Redis Lua rate limiting, custom policies and `RateLimitStore` + official contract testing, plus full error code and event tables.

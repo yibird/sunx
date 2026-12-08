@@ -1,0 +1,8 @@
+[
+  "index",
+  {
+    "type": "file",
+    "name": "redis-workers-and-custom",
+    "label": "Fencing Locks, Workers & Custom Stores"
+  }
+]

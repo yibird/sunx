@@ -1,0 +1,5 @@
+[
+  "index",
+  { "type": "file", "name": "policies", "label": "7 大弹性策略逐个详解" },
+  { "type": "file", "name": "http-and-custom", "label": "HTTP 入站防护、Redis 限流与自定义扩展" }
+]

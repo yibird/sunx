@@ -1,0 +1,91 @@
+import { expect, test } from "bun:test";
+import * as http from "../index.ts";
+
+const RUNTIME_EXPORTS = [
+  "BadRequestError",
+  "ConflictError",
+  "CookieJar",
+  "Controller",
+  "Delete",
+  "ErrorFilter",
+  "ForbiddenError",
+  "Gateway",
+  "Get",
+  "Head",
+  "HttpDefinitionError",
+  "HttpError",
+  "HttpFactory",
+  "HttpModule",
+  "HttpServer",
+  "HttpShutdownTimeoutError",
+  "HttpStatus",
+  "HttpStatusText",
+  "HttpValidationError",
+  "HTTP_ERROR_CODES",
+  "InternalServerError",
+  "NotFoundError",
+  "OnClose",
+  "OnMessage",
+  "OnOpen",
+  "OnPing",
+  "OnPong",
+  "OnUpgrade",
+  "Options",
+  "Patch",
+  "Post",
+  "Put",
+  "ServiceUnavailableError",
+  "SetMetadata",
+  "Sse",
+  "SseStream",
+  "TooManyRequestsError",
+  "UnauthorizedError",
+  "UnprocessableEntityError",
+  "UseMiddleware",
+  "bodyLimit",
+  "controllersFromModules",
+  "cors",
+  "createMetadataKey",
+  "createSchemaAdapter",
+  "createStateKey",
+  "csrf",
+  "defaultStatusFor",
+  "defineController",
+  "defineRouteSchemas",
+  "describeController",
+  "etag",
+  "healthCheck",
+  "html",
+  "json",
+  "noContent",
+  "rateLimit",
+  "redirect",
+  "securityHeaders",
+  "serve",
+  "text",
+].sort();
+
+test("the runtime public API is a reviewed, fixed surface", () => {
+  expect(Object.keys(http).sort()).toEqual(RUNTIME_EXPORTS);
+  expect((http as Record<string, unknown>).default).toBeUndefined();
+});
+
+test("internal router, server and context classes stay private", () => {
+  const internals = [
+    "RequestContext",
+    "RequestTracker",
+    "composeMiddleware",
+    "discoverController",
+    "discoverGateway",
+    "markController",
+  ];
+  for (const name of internals) expect(name in http).toBe(false);
+});
+
+test("metadata keys are isolated symbols and describe their purpose", () => {
+  const first = http.createMetadataKey("sunx.test:one");
+  const second = http.createMetadataKey("sunx.test:one");
+  expect(first).not.toBe(second);
+  expect(first.description).toBe("sunx.test:one");
+  expect(http.createMetadataKey().description).toBe("sunx.http.metadata");
+});

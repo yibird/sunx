@@ -1,0 +1,5 @@
+[
+  "index",
+  { "type": "file", "name": "connect-and-grpc-web", "label": "Connect 与 gRPC-Web (Protobuf)" },
+  { "type": "file", "name": "interceptors-and-extensions", "label": "拦截器、可观测性与自定义扩展" }
+]

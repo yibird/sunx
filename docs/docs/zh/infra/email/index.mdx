@@ -1,0 +1,307 @@
+---
+title: 架构与快速上手
+---
+
+import { EmailPipelineFlow } from '../../../../components/flows/SunxFlows';
+
+# 架构与快速上手
+
+`@sunx/email` 是为 `@sunx/core` 与 Bun 打造的统一邮件发送基础设施。它的核心设计原则很直接：**把邮件发送中最容易踩坑的安全校验、环境防误发、附件规范化、模板渲染和重试策略收口在同一个 `Mailer` 门面里，而让底层传输通道保持可插拔、零绑定。**
+
+整个核心包（含内存、日志、Resend HTTP API 与通用 Webhook 传输器）**零第三方运行时依赖**；只有当你明确要对接传统 SMTP 服务器时，才按需安装可选 peer 依赖 `nodemailer`。
+
+---
+
+## 一张图看懂 `@sunx/email` 的工作流水线
+
+业务代码永远只依赖同一个 `Mailer` 类，不关心底层究竟是测试内存箱、Resend API、企业自建 Webhook 还是 SMTP 连接池：
+
+<EmailPipelineFlow lang="zh" />
+
+---
+
+## 安装
+
+核心包与 `MemoryEmailTransport`、`LogEmailTransport`、`@sunx/email/resend`、`@sunx/email/webhook` 均零第三方依赖：
+
+```bash
+bun add @sunx/core @sunx/email
+```
+
+仅在使用传统 SMTP 传输器（`@sunx/email/smtp`）时，按需安装可选 peer 依赖 `nodemailer`：
+
+```bash
+bun add nodemailer
+```
+
+---
+
+## 五大内置与子路径传输器对比
+
+根入口 `@sunx/email` 绝不会隐式加载任何可选传输模块，避免在无服务器或轻量化服务中引入多余依赖：
+
+| 传输器 | 导入路径 | 运行时依赖 | 批量发送 `sendBatch()` | 连通性校验 `verify()` | 典型适用场景 |
+|---|---|---|---|---|---|
+| `MemoryEmailTransport` | `@sunx/email` | 无 | 原生支持 | 支持 | 单元测试与集成测试；默认 `maxMessages: 1000` 按 FIFO 淘汰防内存泄漏（支持 `Infinity`）；提供 `outbox`、`size`、`last()`、`findByRecipient()`、`clear()` |
+| `LogEmailTransport` | `@sunx/email` | 无 | 逐封回退 | 支持 | 本地开发调试；通过 Core `Logger` 输出结构化事件 `email.log.sent`，默认 `level: "info"`、`includeBody: false` 不打印正文防泄露 |
+| `ResendEmailTransport` | `@sunx/email/resend` | 原生 `fetch` | 原生支持（`POST /emails/batch`，自动按 100 封分片） | 不支持（抛 `SXE9006`） | 现代生产邮件 HTTP API；支持 `Idempotency-Key`、零拷贝 Base64 附件、`transportOptions`（如 `scheduled_at`）及 408/429/5xx/超时可重试分类 |
+| `WebhookEmailTransport` | `@sunx/email/webhook` | 原生 `fetch` | 逐封回退 | 不支持（抛 `SXE9006`） | 自建邮件网关、Mailpit 或企业通知平台；支持 `POST`/`PUT`、静态 `headers`、同步/异步 `sign(body)` 签名钩子与 408/429/5xx/超时分类 |
+| `SmtpEmailTransport` | `@sunx/email/smtp` | 可选 peer `nodemailer` | 逐封回退 | 支持（透传 `transporter.verify()`） | 企业邮局、自建 Postfix / AWS SES SMTP；延迟动态 `import("nodemailer")`、支持 `pool: true` 连接池、支持注入 `transporter`/`createTransport` 离线测试 |
+
+### 生产传输器配置速览
+
+```ts
+// 1. Resend HTTP API（零第三方依赖）
+import { ResendEmailTransport } from "@sunx/email/resend";
+
+const resend = new ResendEmailTransport({
+  apiKey: process.env.RESEND_API_KEY!,
+  // baseUrl: "https://api.resend.com", // 可覆盖为私有代理或本地测试桩
+  timeoutMs: 10_000,
+});
+
+// 2. 通用 Webhook 网关 + HMAC-SHA256 签名（零第三方依赖）
+import { WebhookEmailTransport } from "@sunx/email/webhook";
+
+const webhook = new WebhookEmailTransport({
+  url: "https://mail-gateway.internal/v1/send",
+  method: "POST",
+  headers: { "X-Service": "billing" },
+  timeoutMs: 8_000,
+  sign: (body) => ({
+    "X-Signature": new Bun.CryptoHasher("sha256", process.env.WEBHOOK_SECRET!)
+      .update(body)
+      .digest("hex"),
+  }),
+});
+
+// 3. SMTP 连接池（可选 peer: nodemailer）
+import { SmtpEmailTransport } from "@sunx/email/smtp";
+
+const smtp = new SmtpEmailTransport({
+  host: "smtp.example.com",
+  port: 587,
+  secure: false,
+  pool: true,
+  connectionTimeout: 10_000,
+  auth: { user: "apikey", pass: process.env.SMTP_PASS! },
+});
+```
+
+:::info `SmtpEmailTransport` 的延迟加载与连接池所有权
+
+`SmtpEmailTransport` 仅在首次调用 `send()` 或 `verify()` 时动态 `import("nodemailer")`；如果尚未安装，会抛出包含明确安装指引的 `EmailConfigurationError`（`SXE9001`）。
+
+关于资源释放所有权：
+- 若你通过 `host` / `url` / `createTransport` 让 `SmtpEmailTransport` 内部创建连接池，其 `ownsTransporter` 默认为 `true`；若直接传入外部已创建的 `options.transporter`，`ownsTransporter` 默认为 `false`（不代为关闭）。
+- 同样地，在 `Mailer` 层面，省略 `transport` 时 `Mailer` 会自动创建并拥有一个 `MemoryEmailTransport`（`ownsTransport` 默认为 `true`）；传入外部 `transport` 实例时，`ownsTransport` 默认为 `false`。若希望在应用停机或 `mailer.close()` 时由 `Mailer` 托管关闭 SMTP 连接池，请显式设置 `ownsTransport: true`。
+
+:::
+
+---
+
+## 三种接入方式：`forRoot`、`forRootAsync` 与 `createMailer`
+
+### 1. 静态模块配置：`EmailModule.forRoot()`
+
+适合配置在启动前已确定的场景（如本地开发、集成测试或读取固定环境变量）。配置会在调用 `forRoot()` 时**单次急切校验**，并自动注入 Core `LOGGER`（通过 `packageLogger(logger, "email")` 单次包装），应用关闭或启动回滚时自动幂等释放受管传输器：
+
+```ts
+import { createApp, defineModule, Injectable } from "@sunx/core";
+import { EmailModule, LogEmailTransport, Mailer } from "@sunx/email";
+
+const emailModule = EmailModule.forRoot({
+  transport: new LogEmailTransport({ level: "info" }),
+  ownsTransport: true,
+  from: { name: "Sunx 团队", address: "no-reply@example.com" },
+  replyTo: "support@example.com",
+  headers: { "X-App-Name": "sunx-demo" },
+});
+
+@Injectable(Mailer)
+class WelcomeService {
+  constructor(private readonly mailer: Mailer) {}
+
+  sendGreeting(to: string) {
+    return this.mailer.send({
+      to,
+      subject: "欢迎使用 Sunx",
+      text: "您的账号已就绪。",
+    });
+  }
+}
+
+const appModule = defineModule({
+  name: "AppModule",
+  imports: [emailModule],
+  providers: [WelcomeService],
+  exports: [WelcomeService],
+});
+
+const app = createApp(appModule);
+```
+
+### 2. 异步工厂配置：`EmailModule.forRootAsync()`
+
+生产环境通常需要从强类型 `AppConfig`（或 `Config` / 其他异步模块）中读取 API Key、默认发件人以及预发环境的 `overrideTo`。通过 `forRootAsync()` 的 `imports` 与 `inject` 即可完成依赖注入，工厂返回值同样会立即经过严格校验：
+
+```ts
+import { EmailModule, LogEmailTransport } from "@sunx/email";
+import { ResendEmailTransport } from "@sunx/email/resend";
+import { emailTraceHook } from "@sunx/logger";
+import { AppConfig } from "./config.ts";
+
+export const emailModule = EmailModule.forRootAsync({
+  inject: [AppConfig],
+  useFactory: (config: AppConfig) => {
+    const { mail } = config.values;
+    return {
+      from: {
+        name: "Sunx Notifications",
+        address: mail.from,
+      },
+      replyTo: mail.replyTo,
+      transport: mail.resendApiKey
+        ? new ResendEmailTransport({ apiKey: mail.resendApiKey, timeoutMs: 10_000 })
+        : new LogEmailTransport({ level: "info" }),
+      overrideTo: mail.overrideTo,
+      retry: { maxAttempts: 3, delayMs: 250, maxDelayMs: 2_000, jitter: true },
+      onBeforeSend: emailTraceHook(),
+    };
+  },
+});
+```
+
+### 3. 独立使用（无 DI 容器）：`createMailer()`
+
+在 CLI 脚本、定时任务脚本或独立单测中，可直接调用 `createMailer()`。`Mailer` 实现了标准异步释放协议 `[Symbol.asyncDispose]()`，搭配 `await using` 可在作用域结束时自动调用 `close()`：
+
+```ts
+import { createMailer, LogEmailTransport } from "@sunx/email";
+
+await using mailer = createMailer({
+  from: "no-reply@example.com",
+  transport: new LogEmailTransport({ level: "info" }),
+});
+
+await mailer.send({
+  to: "ada@example.com",
+  subject: "登录验证码",
+  text: "您的验证码为 482910，5 分钟内有效。",
+});
+```
+
+---
+
+## 完整可运行 Demo：发信、附件、内联图片、批量与校验
+
+下面的独立脚本覆盖了 `@sunx/email` 的全套核心发送能力——纯文本 + HTML 双格式、多种地址写法与 `to`/`cc`/`bcc`/`replyTo`、文件附件与 `cid:` 内联图片、`tags`、`headers`、`idempotencyKey`、`sendBatch()` 以及 `verify()`。保存为 `demo-email.ts` 后直接执行 `bun run demo-email.ts` 即可运行：
+
+```ts
+// demo-email.ts — 运行命令：bun run demo-email.ts
+import { createMailer, MemoryEmailTransport } from "@sunx/email";
+
+const transport = new MemoryEmailTransport({ maxMessages: 100 });
+
+await using mailer = createMailer({
+  transport,
+  ownsTransport: true,
+  from: { name: "Sunx 账单中心", address: "billing@example.com" },
+  replyTo: "Support <support@example.com>",
+  headers: { "X-App-Env": "demo" },
+});
+
+// 1. 连通性校验（Memory/Log/SMTP 支持；Resend/Webhook 会抛出 EmailCapabilityError SXE9006）
+await mailer.verify();
+
+// 2. 发送完整功能邮件：多收件人 + 双格式正文 + 文件附件 + cid 内联图片 + 标签 + 幂等键
+const pngHeader = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+
+const receipt = await mailer.send({
+  // 支持纯邮箱、"显示名 <addr>" 或 { name, address } 三种写法
+  to: [
+    "alice@example.com",
+    { name: "Bob, Finance", address: "bob@example.com" },
+  ],
+  cc: ["Audit <audit@example.com>"],
+  bcc: ["archive@example.com"],
+  replyTo: ["billing-help@example.com"],
+  subject: "2026 年 3 月账单已出炉",
+  text: "您好，2026 年 3 月对账单已附在邮件中，请查收。",
+  html: [
+    '<p>您好，请查收附件中的 <strong>2026 年 3 月对账单</strong>。</p>',
+    '<p><img src="cid:brand-logo@sunx" alt="Sunx Logo" /></p>',
+  ].join(""),
+  attachments: [
+    // UTF-8 文本附件，省略 contentType 时自动按扩展名推断为 text/csv; charset=utf-8
+    {
+      filename: "statement-2026-03.csv",
+      content: "item,amount\nCloud Hosting,199.00\n",
+    },
+    // Base64 编码字符串附件（严格校验 Base64 格式）
+    {
+      filename: "notes.txt",
+      content: Buffer.from("Paid via auto-debit.\n").toString("base64"),
+      encoding: "base64",
+    },
+    // 内联二进制图片附件（通过 cid 与 HTML 中的 cid:brand-logo@sunx 关联）
+    {
+      filename: "logo.png",
+      content: pngHeader,
+      contentType: "image/png",
+      cid: "brand-logo@sunx",
+    },
+  ],
+  headers: {
+    "X-Invoice-Id": "inv_202603_001",
+  },
+  tags: [
+    { name: "category", value: "billing" },
+    { name: "month", value: "2026-03" },
+  ],
+  idempotencyKey: "invoice-2026-03-001",
+});
+
+console.log("单封发送成功:", {
+  id: receipt.id,
+  transport: receipt.transport,
+  accepted: receipt.accepted,
+});
+
+// 3. 原子校验的批量发送：先全量校验所有消息，任一非法则整批快速失败，绝不产生部分发送
+const batchResults = await mailer.sendBatch([
+  {
+    to: "user1@example.com",
+    subject: "系统维护通知",
+    text: "周日 02:00 将进行 10 分钟维护。",
+    idempotencyKey: "maint-202603-u1",
+  },
+  {
+    to: "user2@example.com",
+    subject: "系统维护通知",
+    text: "周日 02:00 将进行 10 分钟维护。",
+    idempotencyKey: "maint-202603-u2",
+  },
+]);
+
+console.log("批量发送条数:", batchResults.length);
+
+// 4. 在测试中通过 MemoryEmailTransport 检查发件箱快照
+console.log("发件箱总数:", transport.size);
+console.log("发给 alice 的邮件数:", transport.findByRecipient("alice@example.com").length);
+console.log("最近一封邮件主题:", transport.last()?.message.subject);
+```
+
+:::tip 关于 `sendBatch()` 与 `verify()` 的跨传输器一致性
+
+- `sendBatch(messages)` 在触达底层传输器前，会先对**整批消息**完成地址、主题、邮件头、附件上限与 `onBeforeSend` 校验；任一条目不合法都会在发出第一封邮件前直接抛出 `EmailValidationError`（`SXE9002`）。若底层传输器原生支持批量（如 `ResendEmailTransport` 的 100 封/片接口、`MemoryEmailTransport`），直接走原生批量通道；否则透明按序逐封回退发送。
+- `verify()` 用于在启动探针或健康检查中确认传输通道凭据是否有效。对于不提供连通性探测接口的 HTTP 传输器（`ResendEmailTransport`、`WebhookEmailTransport`），调用 `mailer.verify()` 会显式抛出 `EmailCapabilityError`（`SXE9006`），而不是静默返回成功。
+
+:::
+
+---
+
+## 下一步
+
+- [模板系统、安全防护与异步削峰](./templates-and-safety) — 深入掌握类型化模板与 `escapeHtml()`、适配 React Email、CRLF/NUL 与 `overrideTo` 防线、指数退避重试，以及搭配 `@sunx/queue` 实现异步削峰与死信重放。
+- [自定义传输器、钩子与契约测试](./custom-extensions) — 学习如何实现第三方 HTTP 传输器（以 Postmark 为例）、主备故障转移包装器、`onBeforeSend` / `EmailObserver` / `EmailClock` 扩展，并用 `@sunx/email/testing` 跑通官方契约测试。

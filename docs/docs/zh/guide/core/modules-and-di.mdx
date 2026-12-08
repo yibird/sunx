@@ -1,0 +1,363 @@
+import { ModuleBoundaryFlow } from '../../../../components/flows/SunxFlows';
+
+# 模块边界与依赖注入
+
+:::tip 第一次接触 Sunx？
+
+如果你还不熟悉 **Module、Provider、Token、Scope** 这些概念，建议先花 3 分钟阅读上一节 [核心概念](/guide/core/concepts)（带完整小 Demo），再回到本页看进阶细节会更轻松。
+
+:::
+
+在小型脚本里，把所有服务塞进一个全局容器看起来很省事；但在多人协作的真实工程中，**没有边界的全局容器很快就会退化成“带类型提示的全局变量池”**——任何模块都可以随手注入其他域的私有仓储、内部缓存甚至未公开实现，重构牵一发而动全身。
+
+`@sunx/core` 的核心思想很简单：**每个模块默认封闭，依赖关系在 `app.init()` 阶段完整编译校验，而不是等到线上请求落到某条冷路径才崩溃。**
+
+<ModuleBoundaryFlow lang="zh" />
+
+## 三种模块定义方式
+
+Sunx 支持三种模块声明形态，它们在编译期完全互通，可以互相 `imports` 与整体 `exports` 再导出。
+
+### 1. `defineModule()` 函数式对象模块
+
+最轻量的写法。`defineModule()` 在运行时只返回原对象（零包装开销），但在 TypeScript 编译期会通过 `CheckedModule` 逐条校验 `providers` 中每个类型化 Token 与实现是否匹配：
+
+```ts
+import { defineModule } from "@sunx/core";
+import { OrderRepository } from "./repository.ts";
+import { OrderService } from "./service.ts";
+import { OrdersController } from "./controller.ts";
+
+export const OrdersModule = defineModule({
+  name: "OrdersModule", // 可选，仅用于日志、依赖图与错误路径诊断
+  imports: [InventoryModule],
+  providers: [OrderRepository, OrderService, OrdersController],
+  exports: [OrderService],
+});
+```
+
+:::info 模块身份由“对象引用”决定
+
+`defineModule` 的 `name` 只是可读标签，**模块去重依据的是定义对象的引用本身**。只要多个上游模块导入的是同一个 `OrdersModule` 常量引用，它就只会被编译一次并共享内部单例。
+
+:::
+
+### 2. `@Module()` 类装饰器模块
+
+如果你更偏爱面向对象的模块风格（或从 NestJS 迁移），可以使用基于标准 TC39 装饰器的 `@Module(...)`：
+
+```ts
+import { Module } from "@sunx/core";
+import { OrderRepository } from "./repository.ts";
+import { OrderService } from "./service.ts";
+import { OrdersController } from "./controller.ts";
+
+@Module({
+  imports: [InventoryModule],
+  providers: [OrderRepository, OrderService, OrdersController],
+  exports: [OrderService],
+})
+export class OrdersModule {}
+```
+
+- 类名自动作为模块名称，避免类名与 `name` 字段漂移；类构造函数本身就是模块身份。
+- 装饰器会写入跨包识别协议 `MODULE_METADATA`（`Symbol.for("sunx:module")`）；框架工具可通过 `readModuleDefinition(input)` 统一读取普通模块对象或 `@Module` 类。
+
+### 3. `DynamicModule`（`forRoot` / `forRootAsync`）
+
+当模块需要根据外部配置或容器内其他 Provider（如 `AppConfig` / `Config`）动态装配时，可以返回 `DynamicModule`——即带有 `module` 基础定义字段的模块对象：
+
+```ts
+import {
+  createToken,
+  defineModule,
+  type AsyncModuleConfig,
+  type DynamicModule,
+  type InjectionToken,
+} from "@sunx/core";
+
+export interface MailerOptions {
+  readonly apiKey: string;
+  readonly from: string;
+}
+
+export const MAILER_OPTIONS = createToken<MailerOptions>("mailer:options");
+export const MAILER_CLIENT = createToken<{ send(to: string, body: string): Promise<void> }>(
+  "mailer:client",
+);
+
+const MailerBaseModule = defineModule({ name: "MailerModule" });
+
+export class MailerModule {
+  static forRoot(options: MailerOptions): DynamicModule {
+    return {
+      module: MailerBaseModule,
+      providers: [
+        { provide: MAILER_OPTIONS, useValue: options },
+        {
+          provide: MAILER_CLIENT,
+          inject: [MAILER_OPTIONS],
+          useFactory: (cfg: MailerOptions) => ({
+            async send(to: string, body: string) {
+              // 使用 cfg.apiKey / cfg.from 发送邮件
+            },
+          }),
+        },
+      ],
+      exports: [MAILER_CLIENT],
+    };
+  }
+
+  static forRootAsync<const D extends readonly InjectionToken[] = readonly []>(
+    options: AsyncModuleConfig<MailerOptions, D>,
+  ): DynamicModule {
+    return {
+      module: MailerBaseModule,
+      imports: options.imports ?? [],
+      providers: [
+        {
+          provide: MAILER_OPTIONS,
+          inject: options.inject ?? [],
+          useFactory: options.useFactory,
+        },
+        {
+          provide: MAILER_CLIENT,
+          inject: [MAILER_OPTIONS],
+          useFactory: (cfg: MailerOptions) => ({
+            async send(to: string, body: string) {
+              // 使用异步解析后的 cfg 发送邮件
+            },
+          }),
+        },
+      ],
+      exports: [MAILER_CLIENT],
+    };
+  }
+}
+```
+
+:::warning 动态模块的共享规则
+
+每次调用 `MailerModule.forRoot(...)` 都会返回一个新的 `DynamicModule` 对象引用。如果你希望多个业务模块共享同一份动态模块实例，**请先把它存成模块级常量**（如 `export const AppMailerModule = MailerModule.forRootAsync(...)`），或者在 `InfraModule` 中导入并整体 re-export，不要在两个模块里各自调用一次 `forRoot()`。
+
+:::
+
+## 四种 Provider 类型
+
+模块 `providers` 数组支持直接传入类构造器简写，也支持四种完整对象形态：
+
+| Provider 类型 | 关键字段 | 是否由容器构造 | 支持 `scope` / `eager` / `inject` | 典型场景 |
+|---|---|---|---|---|
+| **Class Provider** | `Class` 或 `{ provide, useClass }` | 是 | 支持 | Service、Repository、Controller、带状态组件 |
+| **Value Provider** | `{ provide, useValue }` | 否（外部对象） | 不支持 | 静态常量、已建立的外部客户端、测试桩 |
+| **Factory Provider** | `{ provide, useFactory }` | 是（支持 `async`） | 支持 | 需要异步连接、第三方 SDK 封装、条件分支构造 |
+| **Alias Provider** | `{ provide, useAlias }` | 否（转发至目标） | 继承目标 `scope` | 将抽象 Token 映射到具体实现类，不重复建实例 |
+
+```ts
+import { createToken, defineModule } from "@sunx/core";
+import { AppConfig } from "./config.ts";
+
+export interface PaymentGateway {
+  charge(amountCents: number): Promise<string>;
+}
+
+export const PAYMENT_GATEWAY = createToken<PaymentGateway>("payment:gateway");
+export const PAYMENT_CURRENCY = createToken<string>("payment:currency");
+export const OPTIONAL_TELEMETRY = createToken<{ record(name: string): void }>("telemetry");
+
+export const PaymentModule = defineModule({
+  name: "PaymentModule",
+  providers: [
+    // 1. Class Provider（简写等价于 { provide: StripeGateway, useClass: StripeGateway }）
+    StripeGateway,
+
+    // 2. Value Provider
+    { provide: PAYMENT_CURRENCY, useValue: "USD" },
+
+    // 3. Alias Provider：将抽象 Token 转发到已注册的 StripeGateway 单例，绝不创建第二个实例
+    { provide: PAYMENT_GATEWAY, useAlias: StripeGateway },
+
+    // 4. Factory Provider：支持异步工厂与显式可选依赖 { token, optional: true }
+    {
+      provide: BillingClient,
+      inject: [
+        AppConfig,
+        PAYMENT_GATEWAY,
+        { token: OPTIONAL_TELEMETRY, optional: true },
+      ],
+      useFactory: async (
+        config: AppConfig,
+        gateway: PaymentGateway,
+        telemetry?: { record(name: string): void },
+      ) => {
+        const endpoint = config.values.billing.endpoint;
+        const client = new BillingClient(endpoint, gateway, telemetry);
+        await client.handshake();
+        return client;
+      },
+    },
+  ],
+  exports: [PAYMENT_GATEWAY, BillingClient],
+});
+```
+
+:::tip 为什么别名字段叫 `useAlias` 而不是 `useExisting`？
+
+与 NestJS 的 `useExisting` 不同，Sunx 统一将别名 Provider 的字段命名为 **`useAlias`**。它把一个 Token 透明指向目标 Provider，**不会创建额外实例**，并自动继承目标的有效作用域（例如指向 Scoped Provider 的别名在编译期同样被视为 Scoped）。
+
+:::
+
+## 显式 `exports` 与可见性隔离规则
+
+在模块编译期，每个模块维护三张索引表：`local`（本地声明）、`visible`（可见集合）、`exported`（对外导出）。规则非常明确：
+
+1. **默认私有**：`providers` 中注册的 Token 只在当前模块 `visible`，外部无法访问。
+2. **显式导入与导出**：只有被导入模块显式放入 `exports` 的 Token，才会进入当前模块的 `visible`。
+3. **整体再导出**：如果模块 A 导入了模块 B，A 可以直接写 `exports: [B]`，把 B 导出的全部绑定原样转发给 A 的调用方（非常适合打造统一的 `InfraModule`）。
+4. **本地遮蔽（Shadowing）**：本模块 `providers` 中声明的 Token 优先于导入的 Token，也可以局部遮蔽内建 Token（`LOGGER`、`Config`、`EVENT_BUS`、`MODULES`、`APPLICATION_LIFECYCLE`）。
+5. **歧义报错**：如果一个模块同时导入了 B 和 C，二者都导出了同一个 Token 且指向**不同的** Provider，编译器会立即抛出 `ModuleDefinitionError`（`SWC2003`），要求你在本模块本地声明或显式指定导出以消歧。
+
+## 声明构造依赖与解析优先级
+
+类 Provider 的构造依赖支持三种声明方式，按以下**严格优先级**生效：
+
+1. **Provider 级 `inject` 数组（最高优先级）**：写在 `{ provide, useClass, inject: [...] }` 中，同时支持 `{ token, optional: true }` 可选依赖。
+2. **类级 `@Injectable(...)` 装饰器 / `static inject = [...]`**：零构建依赖、运行时直接生效。`@Injectable(...)` 本质上是在类上定义不可写的 `static inject`。如果存在同文件循环引用或 ESM TDZ 问题，还可以使用延迟求值的 getter：`static get inject() { return [OrderRepository]; }`。
+3. **`@sunx/transform` 编译期元数据**：读取 `Symbol.for("sunx:deps")`，支持直接从构造函数参数类型与 `Injected<typeof TOKEN>` 推断。
+
+```ts
+import { Injectable, LOGGER, type Injected, type Logger } from "@sunx/core";
+import { AppConfig } from "./config.ts";
+
+// 方式 A：@Injectable(...) 装饰器（无需 Transform，零参类也必须写 @Injectable()）
+@Injectable(OrderRepository, LOGGER)
+export class OrderService {
+  constructor(
+    private readonly repo: OrderRepository,
+    private readonly logger: Logger,
+  ) {}
+}
+
+// 方式 B：static inject 属性（同样无需 Transform，支持 getter 规避 TDZ）
+export class AuditService {
+  static readonly inject = [AppConfig, LOGGER] as const;
+
+  constructor(
+    private readonly config: AppConfig,
+    private readonly logger: Logger,
+  ) {}
+}
+
+// 方式 C：配合 @sunx/transform + Injected<typeof TOKEN>（零装饰器样板；AppConfig 作为普通类可直接注入）
+export class NotificationService {
+  constructor(
+    private readonly orders: OrderService,
+    private readonly logger: Injected<typeof LOGGER>,
+    private readonly config: AppConfig,
+  ) {}
+}
+```
+
+:::warning 关于 `inject(TOKEN)` 同步逃生口
+
+`@sunx/core` 还导出了 `inject(TOKEN)` 函数，允许在类字段初始化器或构造函数体中同步读取当前模块可见的依赖：
+
+```ts
+import { inject, LOGGER } from "@sunx/core";
+
+@Injectable()
+class LegacyAdapter {
+  private readonly logger = inject(LOGGER);
+}
+```
+
+请注意：`inject()` 是**显式逃生口，不是自动属性注入**。通过 `inject()` 读取的依赖**不进入编译期依赖图**（因此无法在启动前完成可见性、循环或作用域静态校验），且只能用于同步就绪的依赖（在构造之外调用会抛 `InjectionContextError` `SWC2016`）。业务代码请始终优先使用构造函数参数或显式 `inject` 数组。
+
+:::
+
+## 类型化 Token：`createToken<T>`
+
+当依赖不是具体类（例如接口、配置对象、数据库连接池、字符串常量）时，使用 `createToken<T>(description)` 创建带类型契约的唯一 Symbol Token：
+
+```ts
+import { createToken } from "@sunx/core";
+
+export interface Clock {
+  now(): Date;
+}
+
+export const CLOCK = createToken<Clock>("app:clock");
+```
+
+- **运行时**：它就是一个普通的 `Symbol("app:clock")`。即使传入相同的描述字符串，两次调用 `createToken("app:clock")` 也会生成**两个完全不同的 Token**，杜绝字符串 Key 命名冲突。
+- **编译期**：它携带 `TypedToken<Clock>` 类型标记，使得 `defineModule`、`@Module`、`app.get(CLOCK)`、`app.resolve(CLOCK)` 和 `Injected<typeof CLOCK>` 全部具备完整的端到端类型检查。
+
+## 测试替身：`overrides`
+
+写集成测试时，不需要为了替换一个外部支付网关而复制整棵模块树。在 `createApp()` 或 `HttpFactory.create()` 中传入 `overrides`，容器会在目标 Token 的**原始声明位置**替换实现，且只影响当前这个 `Application` 实例：
+
+```ts
+import { createApp } from "@sunx/core";
+import { RootModule } from "./app.module.ts";
+import { PAYMENT_GATEWAY, type PaymentGateway } from "./modules/payment/module.ts";
+
+const fakeGateway: PaymentGateway = {
+  async charge() {
+    return "tx_test_001";
+  },
+};
+
+const app = createApp(RootModule, {
+  overrides: [
+    { provide: PAYMENT_GATEWAY, useValue: fakeGateway },
+  ],
+});
+
+await app.init();
+// 所有注入了 PAYMENT_GATEWAY 的 Service 都会拿到 fakeGateway
+```
+
+:::info 安全护栏：拒绝静默失效的覆盖
+
+如果 `overrides` 里包含了应用中**从未注册**的 Token，或者重复覆盖了同一个 Token，`app.init()` 会立即抛出 `ProviderRegistrationError`（`SWC2002`）。这能防止重构删除了某个旧 Token 后，测试里的 Mock 还在默默“空转”。
+
+:::
+
+## 模块级解析句柄：`app.module(Mod)`（`ModuleRef`）
+
+`app.get()` 和 `app.resolve()` 只能访问根模块 `visible` 集合中的 Provider。如果你需要在单元测试中直接检验某个特性模块的**私有仓储或私有控制器**，可以通过 `app.module(Mod)` 获取该模块专属的 `ModuleRef`：
+
+```ts
+const ordersRef = app.module(OrdersModule);
+
+// 可以访问 OrdersModule 内部的私有 OrderRepository，但仍严格受限于 OrdersModule 的可见性
+const repo = ordersRef.get(OrderRepository);
+const reqScope = ordersRef.createScope("request");
+```
+
+框架集成包（如 `@sunx/http`、`@sunx/schedule`）内部通过内建的 `MODULES`（`ModuleRegistry`）Token 发现并解析各模块的私有 Controller 与定时任务处理器。**业务代码不应把 `MODULES` 当作全局 Service Locator 使用。**
+
+## 编译期依赖图诊断（`SWC2001`–`SWC2012`）
+
+在 `app.init()` 完成之前，`ModuleCompiler` 会对整棵模块树执行完整的拓扑链接、循环检测与作用域合法性检查。任何违背模块契约的错误都会附带精确的解析链（例如 `RootModule.OrderService -> OrdersModule.OrderRepository`）：
+
+| 错误码 | 错误类 | 触发场景与排查方向 |
+|---|---|---|
+| `SWC2001` | `ProviderNotFoundError` | 当前模块可见范围内找不到该 Token（未注册，或未导入提供它的模块） |
+| `SWC2002` | `ProviderRegistrationError` | Provider 结构非法、同模块重复注册、`overrides` 目标不存在，或 lazy Singleton 实现了启动钩子 |
+| `SWC2003` | `ModuleDefinitionError` | 模块定义非法、导出了不可见 Token、再导出了未导入的模块，或导入了两个同 Token 冲突模块 |
+| `SWC2004` | `ModuleCircularDependencyError` | 模块 `imports` 形成环（如 `OrdersModule -> BillingModule -> OrdersModule`） |
+| `SWC2005` | `CircularDependencyError` | Provider 依赖形成环（包括构造期 `inject()` 触发的同步循环） |
+| `SWC2006` | `DependencyMetadataError` | 类缺少依赖元数据（未启 Transform 且未写 `@Injectable`/`static inject`），或构造参数无法映射为运行时 Token |
+| `SWC2007` | `ProviderNotExportedError` | 目标 Token 确实存在于已导入的模块中，但对方没有将其加入 `exports` |
+| `SWC2008` | `ApplicationStateError` | 在不允许的应用状态下调用 API（如初始化前调用 `get()` 或关闭后调用 `resolve()`） |
+| `SWC2009` | `LifecycleError` | 某个生命周期钩子（`onModuleInit`、`onApplicationBootstrap`、`onReady` 等）执行抛错 |
+| `SWC2010` | `AppError`（`ApplicationStartup`） | `init()` / `start()` 阶段未归类的意外失败包装（原始异常保存在 `cause`） |
+| `SWC2011` | `ProviderCreationError` | 类构造函数或 `useFactory` 执行期间抛出异常（附带完整 `providerPath`） |
+| `SWC2012` | `ScopeViolationError` | Singleton 直接或经由 Transient 间接依赖 Scoped，或在无 `ScopeContext` 时解析 Scoped |
+
+## 下一步
+
+- 掌握三种作用域、防止跨请求捕获泄漏与 6 阶段完整生命周期：[作用域与生命周期](/guide/core/scopes-and-lifecycle)
+- 告别 `@Injectable(...)` 手写依赖列表：[编译期无侵入 DI（Transform）](/guide/core/transform)
+- 学习如何在启动前加载与校验多环境配置：[配置管理](/guide/core/configuration)

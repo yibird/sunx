@@ -1,0 +1,44 @@
+{
+  "name": "@sunx/rpc",
+  "module": "./index.ts",
+  "type": "module",
+  "description": "Dual-mode RPC for @sunx/core and @sunx/http: zero-dependency end-to-end type-safe TypeScript RPC (Unary & Streaming) plus Connect & gRPC-Web Protobuf protocol support",
+  "engines": {
+    "bun": ">=1.4.4"
+  },
+  "exports": {
+    ".": "./index.ts",
+    "./connect": "./src/connect/index.ts",
+    "./testing": "./src/testing/contracts.ts"
+  },
+  "scripts": {
+    "typecheck": "bun check",
+    "test": "bun test ./test",
+    "test:coverage": "bun test --coverage ./test",
+    "example": "bun examples/basic.ts"
+  },
+  "dependencies": {
+    "@sunx/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@sunx/http": "workspace:*",
+    "@types/bun": "latest"
+  },
+  "peerDependencies": {
+    "@sunx/http": "workspace:*",
+    "@connectrpc/connect": ">=1.6.0 || >=2.0.0",
+    "@bufbuild/protobuf": ">=1.10.0 || >=2.0.0",
+    "typescript": "^7"
+  },
+  "peerDependenciesMeta": {
+    "@sunx/http": {
+      "optional": true
+    },
+    "@connectrpc/connect": {
+      "optional": true
+    },
+    "@bufbuild/protobuf": {
+      "optional": true
+    }
+  }
+}

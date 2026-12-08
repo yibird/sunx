@@ -1,0 +1,317 @@
+import { HttpRequestFlow, HttpShutdownFlow } from '../../../components/flows/SunxFlows';
+
+# HTTP 架构总览
+
+`@sunx/http` 是基于 Bun 原生能力构建的 HTTP、SSE 与 WebSocket 集成包，构建于 `@sunx/core` 的显式模块与作用域体系之上，**核心零第三方运行时依赖**。它以普通 Core 模块的形式接入应用图，不引入第二套容器或生命周期系统。
+
+## 设计核心：直接编译至 `Bun.serve` 原生路由表
+
+与传统 Node/Bun Web 框架在 JavaScript 层维护 Radix Tree 或正则路由器不同，`@sunx/http` 在启动期完成全部 `@Controller`、`@Gateway`、中间件与响应头的静态分析与折叠，并直接输出标准路由表交给 `Bun.serve({ routes, fetch, websocket })`：
+
+- **零 JS 路由器开销**：静态路径与 `:param` 动态路径由 Bun 底层 C++/Zig 原生路由表直接分发。
+- **同步快路径（Fast Path）**：当一条路由未挂载中间件、未声明输入 Schema 且非 SSE 时，直接调用处理器并跳过异步管线闭包与请求追踪器开销，同步返回值零额外 `Promise` 分配。
+- **启动期预折叠管线**：存在中间件、校验或 SSE 的路由，在启动期一次性组合为单条调用链，热路径无动态遍历、无重复 `Headers` 构造。
+- **按需懒创建上下文**：每个请求的 `query`、`cookies`、`ip`、`signal`、`state` 与 `scope` 均在首次访问时创建；不使用的能力零分配。
+
+:::tip 装饰器运行时要求
+
+`@Controller` / `@Get` / `@Injectable` 等类的构造依赖注入元数据由 `@sunx/transform` 在编译或加载期写入，运行应用时需启用 preload（详见 [编译期无侵入 DI](/guide/core/transform)）：
+
+```sh
+bun --preload @sunx/transform/preload ./src/main.ts
+```
+
+:::
+
+## 完整请求执行生命周期
+
+`@sunx/http` 将 `ErrorFilter` 放置在中间件链的**最内层终端**内执行。这一设计保证了业务异常、校验失败（400）与超时错误（504）的日志均完整保留在外层 `AsyncLocalStorage` / 追踪 Span 中，同时错误响应也会自动获得外层中间件写入的 `x-request-id`、CORS 与安全响应头。
+
+<HttpRequestFlow lang="zh" />
+
+:::info 未匹配请求为何也经过全局中间件？
+
+浏览器跨域请求发出的 `OPTIONS` 预检请求、K8s 探针访问的 `/livez` 与 `/readyz`，通常并不会在业务 Controller 中声明路由。让未匹配请求统一流经全局中间件与 `ErrorFilter`，使得 `cors()`、`healthCheck()` 以及日志/追踪中间件无需任何额外路由即可无缝生效；而在未注册全局中间件与自定义过滤器时，仍保留零开销 404 直出。
+
+:::
+
+## 启动方式：`HttpFactory.create` 与 `serve`
+
+`@sunx/http` 提供两套官方启动入口：面向精细生命周期控制的 `HttpFactory.create()`，以及适合脚本或轻量服务的单次调用入口 `serve()`。
+
+### 推荐方式：`HttpFactory.create()`
+
+`HttpFactory.create(root, options)` 会创建 Core `Application`、执行 `app.init()` 完成依赖图校验与异步模块初始化，但**暂不绑定 TCP 端口**。你可以先注册额外全局中间件、执行 `app.inject()` 预热或挂载信号钩子，最后再调用 `app.listen()` 开始接流量。
+
+```ts
+import { createLogger, defineModule } from "@sunx/core";
+import {
+  Controller,
+  Get,
+  HttpFactory,
+  HttpModule,
+  cors,
+  healthCheck,
+  securityHeaders,
+  type Input,
+} from "@sunx/http";
+
+class UserService {
+  find(id: string) {
+    return { id, name: `user-${id}` };
+  }
+}
+
+@Controller("/users")
+class UsersController {
+  constructor(private readonly users: UserService) {}
+
+  @Get("/:id")
+  find(input: Input<{}, "/:id">) {
+    return this.users.find(input.params.id);
+  }
+}
+
+const usersModule = defineModule({
+  name: "Users",
+  providers: [UserService, UsersController],
+});
+
+const rootModule = defineModule({
+  name: "Root",
+  imports: [
+    usersModule,
+    HttpModule.forRoot({
+      prefix: "/api/v1",
+      timeout: 30_000,
+      server: { port: 3000, hostname: "0.0.0.0" },
+      shutdown: { drainDelay: 2_000, timeout: 10_000 },
+    }),
+  ],
+});
+
+const logger = createLogger();
+const app = await HttpFactory.create(rootModule, { logger });
+
+// 在 listen() 或首次 inject() 之前追加全局中间件
+app.use(
+  healthCheck({ checks: { db: async () => true } }),
+  securityHeaders({ hsts: true }),
+  cors({ origin: ["https://app.example.com"], credentials: true }),
+);
+
+// 安装 SIGINT / SIGTERM 优雅关闭与收尾钩子
+app.enableShutdownHooks({
+  signals: ["SIGINT", "SIGTERM"],
+  onAfterClose: async () => {
+    await logger.close?.();
+  },
+});
+
+const server = await app.listen();
+console.log(`Listening on ${server.url}`);
+```
+
+`HttpFactory.create()` 返回的 `HttpApp` 本身就是 Core `Application`，额外扩展了以下能力：
+
+| 成员 | 说明 |
+| --- | --- |
+| `app.server` | 底层 `ListeningHttpServer` 实例（`listen()` 后 `url`、`port` 可用） |
+| `app.use(...middlewares)` | 在 `listen()` 或首次 `inject()` 编译路由前追加全局中间件，支持链式调用 |
+| `app.inject(input)` | 零端口内存请求注入，完整复用路由、中间件、校验与 `ErrorFilter` 管线 |
+| `app.publish(topic, data, compress?)` | 向订阅指定 WebSocket topic 的全部连接广播消息；未监听时返回 `0` |
+| `app.listen(port?)` | 启动应用（触发 `onApplicationBootstrap` → `onApplicationReady`）并绑定端口；幂等 |
+| `app.enableShutdownHooks(options?)` | 注册信号处理器与 `onAfterClose` 收尾回调；幂等 |
+| `app.drain()` | 进入排空态并等待在途请求与长连接收敛；不关闭 Core 容器 |
+| `app.close()` / `await using app` | 幂等停止服务、释放作用域、销毁容器并执行一次 `onAfterClose` |
+
+### 快捷方式：`serve()`
+
+当无需在 `init()` 与 `listen()` 之间插入逻辑时，可以使用 `serve()` 一步启动。其内部等价于 `HttpFactory.create()` + `app.listen()`，且监听失败时会自动清理已初始化的容器与信号监听：
+
+```ts
+import { serve } from "@sunx/http";
+
+const server = await serve(rootModule, {
+  port: 3000,
+  signals: true,
+  application: { logger },
+});
+
+console.log(server.url); // http://localhost:3000/
+// 关闭整个应用：
+await server.close();
+```
+
+### 端口优先级
+
+当多个位置指定了端口时，生效优先级从高到低为：
+
+```text
+app.listen(port)  >  HttpFactory.create(root, { port })  >  HttpModule.forRoot({ server: { port } })  >  3000 (默认)
+```
+
+传入 `port: 0` 可让操作系统分配随机空闲端口，常用于并行集成测试，监听后通过 `server.port` 或 `server.url` 读取实际地址。
+
+## `HttpModule.forRoot` 与 `HttpModule.forRootAsync`
+
+`HttpModule` 以标准 Core `DynamicModule` 导出 `HttpServer`。
+
+### 静态配置：`HttpModule.forRoot(options)`
+
+| 选项 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `prefix` | `string` | `undefined` | 全局路由前缀（如 `"/api/v1"`），自动归一化并拼接到所有 HTTP 路由之前 |
+| `modules` | `readonly ModuleInput[]` | `undefined` | 范围限制模式：仅扫描指定模块中的 `@Controller` / `@Gateway` |
+| `controllers` | `readonly ControllerInput[]` | `undefined` | 精确模式：显式注册 Controller（声明后关闭自动发现） |
+| `gateways` | `readonly GatewayInput[]` | `undefined` | 精确模式：显式注册 WebSocket Gateway（声明后关闭自动发现） |
+| `middleware` | `readonly MiddlewareInput[]` | `undefined` | 全局中间件列表，按声明顺序执行 |
+| `imports` | `readonly ModuleInput[]` | `undefined` | 仅服务 HTTP、根模块未直接导入的业务模块 |
+| `server` | `HttpServerSettings` | `{ port: 3000 }` | 透传给 `Bun.serve` 的监听配置（`port`、`hostname`、`tls`、`idleTimeout`、`maxRequestBodySize`、`development`、`trustedProxies`） |
+| `timeout` | `number` | `30_000` | 全局接口超时（毫秒），`0` 关闭；SSE 与 WebSocket 不受影响 |
+| `shutdown` | `HttpShutdownOptions` | `{ drainDelay: 0, timeout: 10_000 }` | 优雅关闭排空延迟、超时上限与排空豁免规则 |
+| `onError` | `ErrorFilterClass` | 内置 `ErrorFilter` | 继承 `ErrorFilter` 并注册为唯一 class Provider 的类 |
+
+### 异步配置：`HttpModule.forRootAsync(options)`
+
+当端口、CORS 白名单、信任代理或超时时间需要从配置服务或容器异步读取时，使用 `HttpModule.forRootAsync`：
+
+```ts
+import { HttpModule, cors, securityHeaders } from "@sunx/http";
+import { AppConfig } from "./config.ts";
+
+const httpModule = HttpModule.forRootAsync({
+  inject: [AppConfig],
+  useFactory: (config: AppConfig) => ({
+    prefix: config.values.http.prefix,
+    timeout: config.values.http.timeoutMs,
+    server: {
+      port: config.values.http.port,
+      hostname: config.values.http.hostname,
+      trustedProxies: 1,
+    },
+    middleware: [
+      securityHeaders({ hsts: config.values.app.env === "production" }),
+      cors({ origin: config.values.http.corsOrigin, credentials: true }),
+    ],
+    shutdown: {
+      drainDelay: 2_000,
+      timeout: 15_000,
+    },
+  }),
+});
+```
+
+`forRootAsync` 在调用期即校验 `options`、`useFactory`、`imports` 与 `inject`，并在 `app.init()` 阶段解析依赖并校验工厂返回的选项对象。
+
+## 零端口测试注入：`app.inject()`
+
+单元测试与契约测试无需绑定真实 TCP 端口。`app.inject()`（以及底层的 `server.fetch()`）在首次调用时懒编译全部路由、中间件、输入校验与 `ErrorFilter`，直接在内存中派发请求并返回标准 `Response`：
+
+```ts
+import { describe, expect, test } from "bun:test";
+import { HttpFactory } from "@sunx/http";
+
+describe("Users API", () => {
+  test("creates and reads a user without opening a socket", async () => {
+    await using app = await HttpFactory.create(rootModule);
+
+    const createRes = await app.inject({
+      method: "POST",
+      path: "/api/v1/users",
+      headers: { "x-trace-id": "req-001" },
+      json: { name: "Ada", age: 30 },
+    });
+    expect(createRes.status).toBe(201);
+
+    const getRes = await app.inject({
+      path: "/api/v1/users/1",
+      query: { expand: "profile" },
+      remoteAddress: "10.0.0.5",
+    });
+    expect(getRes.status).toBe(200);
+    expect(await getRes.json()).toEqual({ id: "1", name: "user-1" });
+  });
+});
+```
+
+`app.inject()` 支持三种入参形式：
+
+- **路径或 URL 字符串**：如 `app.inject("/api/v1/users")`（默认 `GET`）。
+- **标准 `Request` 对象**：如 `app.inject(new Request("http://localhost/api/v1/users", { method: "POST" }))`。
+- **`InjectRequestOptions` 对象**：支持 `method`、`path` / `url`、`headers`、`query`（对象或 `URLSearchParams`）、`json`（自动序列化并补齐 `content-type`）、`body`（对象自动转 JSON，`FormData` / `Uint8Array` / `string` 等原样传递）、`remoteAddress`（模拟对端 IP 测试 `ctx.ip` 与 `trustedProxies`）以及 `signal`。
+
+:::tip `await using` 自动释放资源
+
+`HttpApp` 与 `HttpServer` 均实现了 `[Symbol.asyncDispose]()`。在测试中使用 `await using app = await HttpFactory.create(...)`，即使断言失败也能保证容器与作用域被确定性关闭。
+
+:::
+
+## Kubernetes 友好优雅停机与排空
+
+`HttpServer` 内部维护严格的状态机：
+
+```text
+idle ──▶ starting ──▶ listening ──▶ draining ──▶ stopped
+```
+
+监听启动绑定在 Core 生命周期的 `onApplicationReady` 阶段——只有当数据库连接池、缓存、队列等所有业务 `onApplicationBootstrap` 钩子全部成功后，HTTP 服务器才会开始对外接流量。
+
+当进程收到 `SIGTERM`/`SIGINT`、或主动调用 `app.drain()` / `app.close()` 时，排空流程按以下步骤执行：
+
+<HttpShutdownFlow lang="zh" />
+
+### K8s 生产推荐配置
+
+```ts
+import { HttpFactory, HttpModule, healthCheck } from "@sunx/http";
+
+const httpModule = HttpModule.forRoot({
+  timeout: 30_000,
+  middleware: [
+    healthCheck({
+      livenessPath: "/livez",   // 排空期自动豁免，防止 kubelet 误杀仍在收尾的 Pod
+      readinessPath: "/readyz", // 排空期返回 503，通知 Service 立即摘除流量
+      checks: {
+        postgres: async () => db.ping(),
+        redis: async () => redis.ping(),
+      },
+    }),
+  ],
+  shutdown: {
+    drainDelay: 3_000,          // 等待 Endpoints 传播与 LB 摘流
+    timeout: 15_000,            // 须小于 K8s terminationGracePeriodSeconds 与 Core closeTimeout
+    allowDuringDrain: (req) => new URL(req.url).pathname === "/metrics",
+  },
+});
+
+const app = await HttpFactory.create(rootModule, {
+  logger,
+  closeTimeout: 25_000,         // Core 外层总兜底时限
+});
+
+app.enableShutdownHooks({
+  signals: ["SIGINT", "SIGTERM"],
+  onAfterClose: async () => {
+    // 确保日志缓冲与追踪导出器在进程退出前刷新完毕
+    await logger.close?.();
+  },
+});
+
+await app.listen(3000);
+```
+
+:::warning `shutdown.timeout` 与 Core `closeTimeout` 的关系
+
+`shutdown.timeout` 是 HTTP 内层等待在途请求与长连接收敛的时限，超时后抛出 `HttpShutdownTimeoutError`（错误码 `SXH5003`）并强制断开残留连接；Core 的 `ApplicationOptions.closeTimeout` 则是整个应用关闭的外层总时限。生产环境建议保证：`shutdown.drainDelay < shutdown.timeout < closeTimeout < K8s terminationGracePeriodSeconds`。
+
+:::
+
+## 下一步
+
+- [控制器、路由与响应](/web/controllers-and-routing)：深入了解路由装饰器、`HttpContext` 与响应归一化。
+- [类型安全输入校验](/web/validation)：接入 Zod / Valibot / ArkType / TypeBox 与文件上传限制。
+- [Cookie 管理与签名](/web/cookies)：掌握 `CookieJar`、安全前缀强校验、HMAC-SHA256 签名与零停机密钥轮换。
+- [中间件、状态与错误处理](/web/middleware-and-errors)：掌握 4 种中间件形式、7 个内置生产中间件与自定义 `ErrorFilter`。
+- [SSE 与 WebSocket](/web/realtime)：构建长连接实时推送与双向网关。
+- [OpenAPI 文档](/openapi)：从路由 Schema 自动生成 OpenAPI 3.1/3.2 文档与交互式页面。

@@ -1,0 +1,452 @@
+---
+title: The 7 Policies Explained
+---
+
+import { CircuitBreakerFlow } from '../../../../components/flows/SunxFlows';
+
+# The 7 Policies Explained
+
+This chapter walks through all 7 built-in policies in `@sunx/resilience` one by one — explaining what each policy solves, how its key parameters work, and giving you a concise, runnable demo. Every policy works standalone or composed inside `pipeline()` and `ResilienceRegistry`.
+
+---
+
+## 1. Rate Limiter (`rateLimiter`)
+
+**Analogy: Theme-park entry turnstile** — caps how many requests a user, tenant, or IP can make per time window so traffic spikes or abusive clients cannot overwhelm your service or burn through third-party API quotas.
+
+### Fixed Window vs. Sliding Window vs. Token Bucket
+
+Before configuring a limiter, understand how the three classic algorithms compare:
+
+| Algorithm | How It Works | Supported in `@sunx/resilience` |
+|---|---|---|
+| **Fixed Window** | Splits time into rigid buckets (e.g., reset every minute). Simple, but suffers from the classic **2× boundary burst**: a client sends 100 requests at `00:59` and 100 more at `01:01`, slipping 200 requests through in 2 seconds. | **Intentionally omitted** (avoids boundary spikes) |
+| **Smooth Sliding Window (`"sliding-window"`, default)** | Tracks only the previous and current window counts and estimates rolling load as `prev * weight + curr`. Eliminates 2× boundary bursts in `O(1)` memory. | **Built-in default** |
+| **Token Bucket (`"token-bucket"`)** | Continuously refills tokens at `refillPerSecond` up to bucket capacity `limit`. Allows controlled short bursts while enforcing a smooth long-term rate, and supports weighted `cost > 1` consumption (e.g., per LLM token or batch size). | **Built-in** |
+
+### Key Options & Capabilities
+
+- **Exceed behavior (`mode`)**:
+  - `"reject"` (default): Immediately throws `RateLimitExceededError` (`SXR11005` with `limit`, `remaining`, `resetAt`, `retryAfterMs`, and `key`).
+  - `"wait"`: Smoothly sleeps for `retryAfterMs` up to `maxWaitMs` (defaults to `windowMs`) while honoring `AbortSignal`, throwing `RateLimitExceededError` only if quota will not recover in time.
+- **Pluggable store with leak protection**: Defaults to an in-process `MemoryRateLimitStore` with bounded LRU eviction (`maxKeys: 10_000` by default) to prevent high-cardinality IP attacks from exhausting RAM. For multi-pod deployments, swap in [`RedisRateLimitStore`](./http-and-custom).
+- **Store failure handling (`failureMode`)**: Defaults to `"fail-open"` (logs a warning and admits traffic if Redis blips so core APIs stay up). Use `"fail-closed"` for strict billing/abuse gates to throw `ResilienceStoreError`.
+
+### Runnable Demo
+
+```ts
+// rate-limiter-demo.ts — run with: bun run rate-limiter-demo.ts
+import { rateLimiter, RateLimitExceededError } from "@sunx/resilience";
+
+// 1) Smooth sliding window: max 2 login attempts per IP per minute, reject immediately
+const loginLimiter = rateLimiter({
+  name: "login-limit",
+  algorithm: "sliding-window",
+  limit: 2,
+  windowMs: 60_000,
+  mode: "reject",
+});
+
+await loginLimiter.execute(() => "ok-1", { key: "ip:203.0.113.10" });
+await loginLimiter.execute(() => "ok-2", { key: "ip:203.0.113.10" });
+
+try {
+  await loginLimiter.execute(() => "ok-3", { key: "ip:203.0.113.10" });
+} catch (err) {
+  if (err instanceof RateLimitExceededError) {
+    console.log("Rejected!", {
+      code: err.code,               // "SXR11005"
+      remaining: err.remaining,     // 0
+      retryAfterMs: err.retryAfterMs,
+    });
+  }
+}
+
+// 2) Token bucket + wait mode + weighted cost > 1
+const llmLimiter = rateLimiter({
+  name: "llm-tokens",
+  algorithm: "token-bucket",
+  limit: 10,             // burst capacity of 10 units
+  windowMs: 1_000,
+  refillPerSecond: 10,   // smoothly refills 10 tokens/sec
+  mode: "wait",          // wait up to 500ms for tokens to refill
+  maxWaitMs: 500,
+});
+
+// First batch spends 6 tokens; second batch smoothly waits ~200ms and succeeds
+await llmLimiter.execute(() => "batch-1", { key: "tenant:acme", cost: 6 });
+await llmLimiter.execute(() => "batch-2", { key: "tenant:acme", cost: 6 });
+
+await loginLimiter.dispose();
+await llmLimiter.dispose();
+```
+
+---
+
+## 2. Circuit Breaker (`circuitBreaker`)
+
+**Analogy: Household circuit breaker / fuse** — when a downstream payment gateway or microservice starts failing en masse, continuing to send traffic only exhausts your own connections and prolongs the outage. A circuit breaker trips open to fail fast in microseconds, giving the upstream room to recover.
+
+<CircuitBreakerFlow lang="en" />
+
+Beyond the automatic 3-state loop (`closed` → `open` → `half-open` → `closed`), `@sunx/resilience` also supports a 4th **operator-controlled `isolated`** state:
+
+- **Two tripping modes (usable individually or together)**:
+  - **Consecutive failures**: `failureThreshold` (defaults to `5` when no rate rule is configured).
+  - **Sliding-window ratios (`O(1)` ring buckets)**: Configure `failureRateThreshold` (e.g., `0.5` for 50%) and/or `slowCallDurationMs` + `slowCallRateThreshold` (catches "browned-out" slow dependencies), tuned via `windowMs` (default `10_000`ms), `bucketCount` (1–100, default `10`), and `minimumCalls` (default `10` to prevent cold-start false trips).
+- **Half-open recovery probing**: After `openDurationMs` (default `30_000`ms), transitions to `half-open` allowing up to `halfOpenMaxCalls` (default `1`) concurrent probes. Reaching `halfOpenSuccessThreshold` (default `1`) consecutive successes resets to `closed`; any failure (or slow probe when slow-call rules are enabled) immediately re-opens the circuit.
+- **Selective fault classification**: Use `shouldTrip(error)` to ignore business validation errors (like HTTP 400) so bad user input never trips a gateway breaker, and `shouldTripResult(result)` to count HTTP 5xx `Response` values as failures.
+- **Operator controls**:
+  - `breaker.isolate()`: Locks the circuit in `"isolated"` until manually cleared (ideal for game-day drills or emergency shedding).
+  - `breaker.reset()`: Manually restores `"closed"` and clears all rolling buckets.
+  - `breaker.state` / `breaker.metrics()`: Live state, consecutive failures, window call totals, failure rate, and slow-call rate.
+
+### Runnable Demo
+
+```ts
+// circuit-breaker-demo.ts — run with: bun run circuit-breaker-demo.ts
+import { circuitBreaker, CircuitOpenError } from "@sunx/resilience";
+
+class BusinessValidationError extends Error {}
+
+const paymentBreaker = circuitBreaker({
+  name: "payment-breaker",
+  failureThreshold: 3,          // trip after 3 consecutive failures
+  failureRateThreshold: 0.5,    // or >= 50% failures over 10s (min 10 calls)
+  windowMs: 10_000,
+  bucketCount: 10,
+  minimumCalls: 10,
+  slowCallDurationMs: 2_000,
+  slowCallRateThreshold: 0.8,
+  openDurationMs: 15_000,       // cool down 15s before entering half-open
+  halfOpenMaxCalls: 2,
+  halfOpenSuccessThreshold: 2,
+  // Never trip the breaker for client validation errors
+  shouldTrip: (err) => !(err instanceof BusinessValidationError),
+  onStateChange: ({ from, to }) => {
+    console.log(`[breaker] ${from} -> ${to}`);
+  },
+});
+
+// Trigger 3 consecutive failures to trip the circuit open
+for (let i = 0; i < 3; i++) {
+  await paymentBreaker.execute(() => Promise.reject(new Error("502 Bad Gateway"))).catch(() => {});
+}
+
+// The 4th call fails fast in microseconds without calling downstream
+try {
+  await paymentBreaker.execute(() => "never-reached");
+} catch (err) {
+  if (err instanceof CircuitOpenError) {
+    console.log("Fast-failed:", { state: err.state, retryAfterMs: err.retryAfterMs });
+  }
+}
+
+console.log("Metrics:", paymentBreaker.metrics());
+
+// Operator controls: emergency isolation & manual reset
+paymentBreaker.isolate(); // state === "isolated"
+paymentBreaker.reset();   // state === "closed"
+```
+
+---
+
+## 3. Bulkhead (`bulkhead`)
+
+**Analogy: Watertight ship compartments** — a hull divided into isolated compartments keeps floating even if one section floods.
+
+Without concurrency isolation, a single sluggish "export PDF report" endpoint can pile up hundreds of in-flight calls and starve unrelated login or checkout endpoints of sockets and DB connections. `bulkhead` bounds each dependency with a **concurrency semaphore + optional bounded FIFO queue**:
+
+- **`maxConcurrent`**: Maximum simultaneous executions (required positive integer).
+- **`maxQueue`**: Maximum waiters queued when all slots are busy (defaults to `0` = immediate rejection).
+- **`queueTimeoutMs`**: Optional max time a request may wait in the queue before rejecting with `BulkheadRejectedError` (`reason: "queue-timeout"`).
+- **Fairness & leak safety**: Released slots hand off directly to the head of the queue (no race steals); aborting the caller's `AbortSignal` removes a waiter immediately; `dispose()` rejects all queued waiters cleanly (`reason: "disposed"`).
+
+### Runnable Demo
+
+```ts
+// bulkhead-demo.ts — run with: bun run bulkhead-demo.ts
+import { bulkhead, BulkheadRejectedError } from "@sunx/resilience";
+
+const reportBulkhead = bulkhead({
+  name: "report-export",
+  maxConcurrent: 2,     // run at most 2 exports at once
+  maxQueue: 1,          // allow at most 1 queued waiter
+  queueTimeoutMs: 500,  // reject if queued longer than 500ms
+});
+
+const slowJob = (id: number) =>
+  reportBulkhead.execute(async () => {
+    await Bun.sleep(100);
+    return `done-${id}`;
+  });
+
+// Launch 4 calls at once: 2 execute immediately, 1 queues, 4th rejects with reason: "capacity"
+const results = await Promise.allSettled([slowJob(1), slowJob(2), slowJob(3), slowJob(4)]);
+
+console.log(
+  "Outcomes:",
+  results.map((r) => (r.status === "fulfilled" ? r.value : (r.reason as BulkheadRejectedError).reason)),
+);
+// ["done-1", "done-2", "done-3", "capacity"]
+
+console.log("Live stats:", reportBulkhead.stats());
+// { active: 0, queued: 0, maxConcurrent: 2, maxQueue: 1, availableSlots: 2, availableQueue: 1 }
+
+reportBulkhead.dispose();
+```
+
+---
+
+## 4. Retry + Retry Budget (`retry` + `RetryBudget`)
+
+**Analogy: Polite redial + anti-storm budget** — wait progressively longer between redials (exponential backoff), stagger everyone's timing randomly so callers do not collide on the exact same millisecond (jitter), and stop piling on if the entire downstream exchange is down (retry budget).
+
+### Why Exponential Backoff + Full Jitter + `RetryBudget` Matter
+
+1. **Why Exponential Backoff + Full Jitter (`jitter: "full"`, default)?**
+   Suppose a downstream blips for 1 second and 1,000 requests fail together. With fixed or unjittered backoff (100ms, 200ms, 400ms), all 1,000 clients retry in synchronized waves — a classic **thundering herd**. `jitter: "full"` spreads each retry uniformly across `[0, cappedDelay]`, smoothing spikes out.
+2. **Why add `RetryBudget` on high-traffic calls?**
+   Retries turn a 1% transient glitch into 99.99% reliability, **but during a total outage**, blind 3-attempt retries instantly multiply traffic by **3×**, preventing a struggling service from recovering. Inspired by Google SRE and Envoy, `new RetryBudget(...)` caps retries to a fixed ratio of normal requests (e.g., `retryRatio: 0.2` = at most +20% retry traffic) over a sliding window while guaranteeing `minRetriesPerSecond` at low traffic!
+
+### Key Options
+
+- `maxAttempts`: Total attempts **including the initial call** (default `3`).
+- `backoff`: `"fixed" | "linear" | "exponential"` (default `"exponential"`), with `baseDelayMs` (default `100`), `maxDelayMs` (default `30_000`), and `factor` (default `2`).
+- `jitter`: `"none" | "full"` (default) `| "equal" | "decorrelated"`. The standalone helper `calculateRetryDelay()` is also exported.
+- `shouldRetry`: Automatically skips `CircuitOpenError`, `BulkheadRejectedError`, `RateLimitExceededError`, `ResilienceConfigurationError`, `ResilienceClosedError`, `ResiliencePolicyNotFoundError`, and `AbortError` by default so retries never hammer an already-tripped circuit or exhausted quota.
+- `shouldRetryResult` & `retryAfter`: Retry on returned values (such as HTTP `429` / `503` `Response` objects) without throwing, and honor server-provided `Retry-After` hints.
+
+### Runnable Demo
+
+```ts
+// retry-demo.ts — run with: bun run retry-demo.ts
+import { retry, RetryBudget } from "@sunx/resilience";
+
+// Allow retries up to 20% of normal requests over 10s (minimum floor: 10 retries/sec)
+const paymentRetryBudget = new RetryBudget({
+  ttlMs: 10_000,
+  retryRatio: 0.2,
+  minRetriesPerSecond: 10,
+  bucketCount: 10,
+});
+
+const gatewayRetry = retry({
+  name: "payment-retry",
+  maxAttempts: 3,
+  backoff: "exponential",
+  baseDelayMs: 50,
+  maxDelayMs: 2_000,
+  factor: 2,
+  jitter: "full",
+  budget: paymentRetryBudget,
+  // Retry non-throwing HTTP 429 / 5xx responses too
+  shouldRetryResult: (res) => res instanceof Response && (res.status === 429 || res.status >= 500),
+  retryAfter: (_err, res) => {
+    if (res instanceof Response) {
+      const sec = Number(res.headers.get("retry-after"));
+      return Number.isFinite(sec) ? sec * 1_000 : undefined;
+    }
+    return undefined;
+  },
+  onRetry: ({ attempt, maxAttempts, delayMs, reason }) => {
+    console.log(`Retry #${attempt}/${maxAttempts} in ${delayMs}ms (reason=${reason})`);
+  },
+});
+
+let attemptCount = 0;
+const payload = await gatewayRetry.execute(async ({ attempt }) => {
+  attemptCount += 1;
+  if (attemptCount < 3) {
+    throw new Error(`temporary 503 on attempt ${attempt}`);
+  }
+  return { ok: true, succeededOnAttempt: attempt };
+});
+
+console.log("Result:", payload); // { ok: true, succeededOnAttempt: 3 }
+console.log("Budget stats:", paymentRetryBudget.stats());
+```
+
+---
+
+## 5. Timeout & Cooperative Cancellation (`timeout`)
+
+**Analogy: Strict stopwatch** — puts a hard ceiling on every outbound call and fires `AbortSignal` when time runs out so a dead TCP socket can never stall a request forever.
+
+`timeout` links automatically to any parent `AbortSignal` and supports two strategies (`strategy`):
+
+| Strategy | Behavior | Best For |
+|---|---|---|
+| `"aggressive"` (default) | Rejects **immediately** on expiry with `ResilienceTimeoutError` (`SXR11002`), aborts the child `signal`, and safely swallows late rejections from the orphaned promise so the process never crashes with an unhandled rejection. | Outbound `fetch`, third-party HTTP APIs, latency-sensitive handlers |
+| `"cooperative"` | Aborts the child `signal` and **awaits cleanup** (such as rolling back a transaction or releasing file handles) before throwing `ResilienceTimeoutError`. | Cooperative tasks that must finish rollback before unwinding |
+
+:::tip Shorthand Form
+
+When defaults suffice, pass a plain millisecond number: `timeout(3_000)` is equivalent to `timeout({ timeoutMs: 3_000 })`.
+
+:::
+
+### Runnable Demo: Cooperative `signal` Forwarding
+
+```ts
+// timeout-demo.ts — run with: bun run timeout-demo.ts
+import { ResilienceTimeoutError, timeout } from "@sunx/resilience";
+
+// Cooperative timeout: aborts signal and waits for rollback before throwing
+const dbTxTimeout = timeout({
+  name: "order-tx-timeout",
+  timeoutMs: 80,
+  strategy: "cooperative",
+  onTimeout: ({ policy, timeoutMs, durationMs }) => {
+    console.log(`[timeout] ${policy} exceeded ${timeoutMs}ms (actual=${durationMs}ms)`);
+  },
+});
+
+let rolledBack = false;
+
+try {
+  await dbTxTimeout.execute(async ({ signal }) => {
+    // Forward signal to cancellable async work (e.g. fetch(..., { signal }))
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, 1_000);
+      signal.addEventListener(
+        "abort",
+        () => {
+          clearTimeout(timer);
+          // Perform safe cleanup / transaction rollback on abort
+          rolledBack = true;
+          resolve();
+        },
+        { once: true },
+      );
+    });
+  });
+} catch (err) {
+  if (err instanceof ResilienceTimeoutError) {
+    console.log("Timed out cleanly:", { code: err.code, rolledBack });
+    // { code: "SXR11002", rolledBack: true }
+  }
+}
+```
+
+---
+
+## 6. Fallback (`fallback`)
+
+**Analogy: Spare tire / safety net** — when recommendations time out or an FX provider's circuit opens, users prefer a cached snapshot or sensible default over a raw `500 Internal Server Error`.
+
+### Key Details
+
+- **Selective degradation (`shouldFallback`)**: Only fall back on infrastructure/resilience errors (like `CircuitOpenError` or `ResilienceTimeoutError`), letting client validation errors bubble up cleanly.
+- **Honors caller cancellation (`fallbackOnAbort: false` by default)**: If the client disconnected or aborted `signal`, `fallback` rethrows immediately instead of doing wasted work.
+- **Function shorthand & strong typing**: Pass a handler directly via `fallback((err, ctx) => defaultValue)` or a typed options object `fallback<Quote>({ handler, shouldFallback, onFallback })`.
+
+### Runnable Demo
+
+```ts
+// fallback-demo.ts — run with: bun run fallback-demo.ts
+import { CircuitOpenError, fallback, ResilienceTimeoutError } from "@sunx/resilience";
+
+interface FxQuote {
+  readonly pair: string;
+  readonly rate: number;
+  readonly stale: boolean;
+}
+
+class InvalidCurrencyError extends Error {}
+
+const quoteFallback = fallback<FxQuote>({
+  name: "fx-quote-fallback",
+  // Degrade only on open circuits or timeouts; rethrow validation errors
+  shouldFallback: (err) =>
+    err instanceof CircuitOpenError || err instanceof ResilienceTimeoutError,
+  handler: (_err, _ctx) => ({
+    pair: "USD/CNY",
+    rate: 7.2,
+    stale: true,
+  }),
+  onFallback: ({ policy, durationMs }) => {
+    console.log(`[fallback] ${policy} served stale quote in ${durationMs}ms`);
+  },
+});
+
+// 1) Timeout -> returns typed stale fallback
+const degraded = await quoteFallback.execute<FxQuote>(() =>
+  Promise.reject(new ResilienceTimeoutError(500, "fx-upstream")),
+);
+console.log("Degraded quote:", degraded); // { pair: "USD/CNY", rate: 7.2, stale: true }
+
+// 2) Business validation error -> bypasses fallback and rethrows
+try {
+  await quoteFallback.execute<FxQuote>(() => Promise.reject(new InvalidCurrencyError("bad pair")));
+} catch (err) {
+  console.log("Passed through:", (err as Error).message); // "bad pair"
+}
+```
+
+---
+
+## 7. Hedged Requests for P99 Tail Latency (`hedge`)
+
+**Analogy: Calling two cabs to the airport and taking whichever arrives first** — most of the time cab #1 arrives quickly, but if it hits a sudden traffic jam (tail latency), waiting a short `delayMs` and dispatching a backup cab lets you take whichever shows up first and immediately cancel the slower one.
+
+Inspired by Google's *The Tail at Scale*:
+
+- If the primary attempt takes longer than `delayMs` (or fails early with an error matching `shouldHedgeError`), `hedge` launches up to `maxHedges` backup attempts concurrently (default `1`, total max concurrency = `1 + maxHedges`).
+- **The first attempt to resolve wins immediately and aborts every slower in-flight attempt** via its per-attempt `context.signal`, dramatically shrinking P99 tail latency.
+
+:::warning Strictly for Safe, Idempotent Read Calls Only!
+
+`hedge` executes multiple copies of the same call concurrently. **Only apply `hedge` to safe, idempotent read operations** (such as product catalog lookups, search queries, or read-only database replicas). Never use `hedge` on payments, inventory deductions, order creation, or email/SMS sends!
+
+:::
+
+### Runnable Demo
+
+```ts
+// hedge-demo.ts — run with: bun run hedge-demo.ts
+import { hedge } from "@sunx/resilience";
+
+const catalogHedge = hedge({
+  name: "catalog-read-hedge",
+  delayMs: 40,   // launch a backup read if primary exceeds 40ms
+  maxHedges: 1,  // max concurrent attempts = 1 + 1 = 2
+  onHedge: ({ hedgeIndex, delayMs }) => {
+    console.log(`[hedge] spawned backup #${hedgeIndex} after ${delayMs}ms`);
+  },
+});
+
+let primaryAborted = false;
+
+const item = await catalogHedge.execute(async ({ signal, attempt }) => {
+  if (attempt === 1) {
+    // Simulate a slow primary node hitting a 300ms GC pause
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(resolve, 300);
+      signal.addEventListener(
+        "abort",
+        () => {
+          clearTimeout(timer);
+          primaryAborted = true;
+          reject(signal.reason);
+        },
+        { once: true },
+      );
+    });
+    return { sku: "sku-1", from: "slow-primary" };
+  }
+
+  // Backup replica responds in 10ms, wins, and aborts the slow primary!
+  await Bun.sleep(10);
+  return { sku: "sku-1", from: "fast-replica" };
+});
+
+console.log("Winner:", item, "primaryAborted:", primaryAborted);
+// Winner: { sku: "sku-1", from: "fast-replica" } primaryAborted: true
+```
+
+## Next Step
+
+Ready to guard incoming HTTP routes with decorators, switch to distributed Redis rate limiting, or build custom policies and rate-limit stores?
+
+- [HTTP Guards, Redis & Custom Extensions](./http-and-custom)

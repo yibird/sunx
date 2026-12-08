@@ -1,0 +1,357 @@
+---
+title: 架构与快速上手
+---
+
+import { ScheduleOverlapFlow } from '../../../../components/flows/SunxFlows';
+
+# 架构与快速上手
+
+`@sunx/schedule` 是基于 `@sunx/core` 与 Bun 1.4.4+ 原生 `Bun.cron` 打造的进程内任务调度基础设施，**零第三方运行时依赖**。它提供声明式 `@Cron` / `@Interval` / `@Once` 方法装饰器、全应用图自动发现、动态运行时注册、IANA 时区解析、重叠并发控制、基于 `AbortSignal` 的协作式超时取消、执行包装钩子（`wrapExecution`）与优雅停机排空。
+
+## 职责边界：触发器而非任务队列
+
+在接入之前，先用一句话厘清 `@sunx/schedule` 的定位：**它只负责“当前进程内何时触发”，不负责“跨进程可靠地完成任务”。**
+
+| 能力维度 | `@sunx/schedule`（进程内触发） | 搭配 [`@sunx/queue`](/infra/queue)（可靠执行） |
+|---|---|---|
+| 典型场景 | 热点缓存预热、本地指标汇总、进程心跳、触发下游队列 | 财务结算、账单扣款、邮件群发、必须落库且不能丢的定时作业 |
+| 持久化与重启补偿 | 不持久化计划，不补偿重启期间错过的触发 | 作业持久化至 Redis / BullMQ / RabbitMQ，崩溃后由其他节点接管 |
+| 失败重试与死信 | 不内置重试与退避（仅记录失败并回调 `onError`） | 内置指数退避、随机抖动、最大重试次数与死信队列（DLQ） |
+| 多副本单次执行 | 每个 Pod 独立触发（多副本会各自跑一遍） | 按时间桶生成确定性 `jobId` 去重，全集群每周期仅消费一次 |
+
+<ScheduleOverlapFlow lang="zh" />
+
+:::warning 清晰的可靠性边界
+
+`@sunx/schedule` **刻意不内置**计划持久化、错过补发（backfill）、失败重试、分布式选主或跨节点锁。凡是涉及**资金、账单、单次执行保证或需要失败自动重试**的生产任务，请采用 **Schedule 定时触发 → `@sunx/queue` 幂等入队** 的标准组合架构（详见 [扩展集成与分布式实战](./extensions-and-patterns)）。
+
+:::
+
+## 安装
+
+```bash
+bun add @sunx/core @sunx/schedule
+```
+
+:::info 运行时版本要求
+
+使用非 `"UTC"` 的 IANA 时区（如 `"Asia/Shanghai"`、`"America/New_York"`）时，需要 **Bun >= 1.4.4**，以确保原生 `Bun.cron` / `Bun.cron.parse` 的 `tz` 选项真正生效。`@sunx/schedule` 会在配置校验期自动探测当前 Bun 运行时；若检测到旧版 Bun 忽略时区参数，会立刻抛出 `ScheduleConfigurationError` / `ScheduleDefinitionError`，绝不静默退化为 UTC。
+
+:::
+
+## 三种声明式装饰器
+
+`@sunx/schedule` 提供三个标准 TC39 方法装饰器与命名表达式常量 `CronExpression`，**无需额外的类级装饰器**——任何由 Core 容器管理的 **Singleton** class Provider 只要包含被装饰的公开实例方法，即可被自动发现。
+
+| 装饰器 | 底层机制 | 参数范围与说明 | 典型用途 |
+|---|---|---|---|
+| `@Cron(expression, options?)` | 原生 `Bun.cron` | 5 字段 Cron 表达式（分、时、日、月、周）或 `CronExpression` 命名常量；支持独立 IANA `timezone` | 每天凌晨对账、每小时指标汇总、工作日晨报 |
+| `@Interval(milliseconds, options?)` | 固定周期定时器 | 安全整数 `1` 至 `2_147_483_647` ms（约 24.8 天）；从装载时刻起按固定节拍触发，错过不补发 | 秒级缓存刷新、连接池探活、本地指标采样 |
+| `@Once(delay, options?)` | 一次性延迟定时器 | 安全整数 `0` 至 `2_147_483_647` ms；最多执行一次，`maxConcurrent` 固定为 `1`；支持 `autoRemove` | 启动后延迟预热、一次性配置检查 |
+
+### 内置 `CronExpression` 命名常量与时区规则
+
+`CronExpression` 冻结导出了 `Bun.cron` 原生支持的 7 个命名表达式常量，可直接用于 `@Cron(...)` 或动态注册的 `expression` 字段：
+
+| 常量 | 表达式值 | 含义 |
+|---|---|---|
+| `CronExpression.YEARLY` | `"@yearly"` | 每年 1 月 1 日 00:00 |
+| `CronExpression.ANNUALLY` | `"@annually"` | 同 `@yearly` |
+| `CronExpression.MONTHLY` | `"@monthly"` | 每月 1 日 00:00 |
+| `CronExpression.WEEKLY` | `"@weekly"` | 每周日 00:00 |
+| `CronExpression.DAILY` | `"@daily"` | 每天 00:00 |
+| `CronExpression.MIDNIGHT` | `"@midnight"` | 同 `@daily` |
+| `CronExpression.HOURLY` | `"@hourly"` | 每小时整点 |
+
+- **亚分钟级周期请用 `@Interval`**：标准 `Bun.cron` 采用 5 字段格式（精确到分钟），不支持秒字段。
+- **严格校验 IANA 时区名**：默认时区为 `"UTC"`；在 `ScheduleModule.forRoot({ timezone })` 中可设置全局默认时区，在单条 `@Cron` 中按需覆盖（如 `"Asia/Shanghai"`、`"America/New_York"`）。拒绝 `"+08:00"` 等纯数字偏移写法，确保夏令时与历史时区规则正确；非法表达式或时区会在启动/注册期立刻抛出 `ScheduleDefinitionError`（`SXS4002`）。
+- **`@Once(0)` 不会同步执行**：即使 `delay: 0`，也始终在调度器启动后通过异步定时器触发，绝不在注册阶段同步阻塞。
+
+### 装饰器公共选项（`CommonScheduleOptions`）与发现规则
+
+| 选项 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
+| `id` | `string` | `${ProviderName}.${methodName}` | 稳定的任务唯一标识（非空、非纯空白、长度 `<= 256`、不含控制字符）；**代码可能混淆压缩时务必显式指定** |
+| `enabled` | `boolean` | `true` | 调度器启动时是否自动装载；设为 `false` 等价于初始处于 `paused` 状态（仍可手动 `trigger()`） |
+| `overlap` | `"skip" \| "allow"` | 继承模块配置（默认 `"skip"`） | 上一次执行未落定时新触发的处理策略 |
+| `maxConcurrent` | `number` | 继承模块配置（默认 `1`） | 仅在 `overlap: "allow"` 下允许大于 `1`；`"skip"` 模式与 `"once"` 任务传入 `> 1` 会抛出 `ScheduleDefinitionError` |
+| `timeout` | `number` | 继承模块配置（默认不限制） | 单次执行超时毫秒数（`1` 至 `2_147_483_647`），超时后通过 `context.signal` 协作取消 |
+| `description` | `string` | `undefined` | 诊断与运维展示用描述，不参与唯一性校验 |
+| `timezone`（仅 `@Cron`） | `string` | 继承模块配置（默认 `"UTC"`） | 单条 Cron 任务使用的 IANA 时区名 |
+| `autoRemove`（仅 `@Once`） | `boolean` | 装饰器默认 `false` | 任务进入终态且全部在途执行落定后是否立刻从注册表移除 |
+
+**发现与校验约束**：
+
+- **仅限公开实例方法**：装饰器拒绝静态方法、私有方法（`#private`）与 `Symbol` 方法名；同一个方法不能叠加多个调度装饰器。
+- **严格 Singleton 约束**：包含调度方法的 Provider 必须是 Core 容器管理的 **Singleton**（拒绝 `scoped` 与 `transient`，否则启动期抛出 `ScheduleDefinitionError`）。
+- **原型链继承行为**：子类未覆写父类调度方法时自动继承该调度；若子类覆写了同名方法但未重新标注装饰器，则父类调度不再生效。
+- **支持模块私有 Provider**：被发现的 class Provider 无需列入模块的 `exports` 数组。
+
+## 模块接线与独立工厂
+
+### 1. `ScheduleModule.forRoot()` 与四种发现模式
+
+每个应用只需调用一次 `ScheduleModule.forRoot()`（或 `forRootAsync()`），并将**同一个返回的 `DynamicModule` 引用**导入根模块以及需要注入 `Scheduler` 的业务模块（详见 [模块边界与依赖注入](/guide/core/modules-and-di)）。
+
+```ts
+import { ScheduleModule } from "@sunx/schedule";
+
+// 模式 1：默认全图自动发现（未传 modules / schedules 且 autoDiscover !== false）
+// 自动扫描整个应用依赖图中所有带 @Cron / @Interval / @Once 的 Singleton class Provider
+const autoMode = ScheduleModule.forRoot({
+  timezone: "Asia/Shanghai",
+  overlap: "skip",
+  timeout: 60_000,
+  autoStart: true,        // 默认 true：在 onApplicationReady 阶段自动装载并开始触发
+  keepAlive: true,        // 默认 true；设为 false 对底层句柄调用 unref()，适合 CLI/短脚本
+  maxSchedules: 10_000,   // 默认 10_000：注册表条目上限
+});
+
+// 模式 2：精确模块模式（仅扫描指定模块；模块必须已在应用图中或通过 imports 引入）
+const moduleScopedMode = ScheduleModule.forRoot({
+  modules: [billingModule, reportModule],
+});
+
+// 模式 3：精确 Provider 模式（传入 schedules 后不再全图自动发现）
+// useFactory / useValue / alias 或多模块同名声明时，必须显式提供 module 字段
+const providerScopedMode = ScheduleModule.forRoot({
+  schedules: [
+    BillingTasks,
+    { provider: CUSTOM_REPORT_TASK, module: reportModule },
+  ],
+});
+
+// 模式 4：关闭隐式全图扫描，仅使用运行期 scheduler.add() 动态注册
+const dynamicOnlyMode = ScheduleModule.forRoot({
+  autoDiscover: false,
+  autoRemoveCompletedOnce: true,
+});
+```
+
+:::tip 生命周期时序与模块导入顺序
+
+- **准备阶段（`onApplicationBootstrap`）**：完成 Provider 发现、单例解析、Cron 表达式与时区校验；校验失败直接阻断应用启动（Fail-Fast）。
+- **自动启动（`onApplicationReady`）**：待所有业务模块的 bootstrap 钩子成功完成后，若 `autoStart: true` 才正式装载定时器开始触发。
+- 推荐在根模块的 `imports` 数组中将 `scheduleModule` 放在业务模块之后，让启动与停机顺序更直观。
+
+:::
+
+### 2. `ScheduleModule.forRootAsync()` 异步配置
+
+需要从强类型 `AppConfig`（或 `Config` / 其他异步 Provider）读取时区、超时、日志与包装器配置时，使用 `ScheduleModule.forRootAsync()`：
+
+```ts
+import { ScheduleModule } from "@sunx/schedule";
+import { AppConfig } from "./config.ts";
+
+export const scheduleModule = ScheduleModule.forRootAsync({
+  imports: [alertModule], // 同时参与工厂依赖解析与目标模块图
+  inject: [AppConfig, AlertService],
+  useFactory: (config: AppConfig, alerts: AlertService) => ({
+    timezone: config.values.schedule.timezone,
+    autoStart: config.values.schedule.autoStart,
+    timeout: config.values.schedule.defaultTimeoutMs,
+    keepAlive: true,
+    maxSchedules: 10_000,
+    shutdown: { timeout: 10_000, abortRunning: true },
+    onError: (failure) => alerts.notifyScheduleFailure(failure),
+  }),
+});
+```
+
+### 3. `ScheduleModuleOptions` 完整配置速查
+
+| 选项 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
+| `autoStart` | `boolean` | `true` | 是否在 `onApplicationReady` 自动调用 `scheduler.start()` |
+| `autoDiscover` | `boolean` | `true` | 未指定 `modules` 与 `schedules` 时是否扫描全图带调度装饰器的 class Provider |
+| `modules` | `readonly ModuleInput[]` | `[]` | 精确扫描的模块列表（进入精确模式，关闭全图扫描） |
+| `schedules` | `readonly ScheduledProviderInput[]` | `[]` | 精确注册的 Provider 列表（进入精确模式；优先于 `modules`） |
+| `imports` | `readonly ModuleInput[]` | `[]` | 随调度模块一并引入应用图的附加模块（`forRootAsync` 在外层提供） |
+| `timezone` | `string` | `"UTC"` | 全局默认 Cron IANA 时区 |
+| `overlap` | `"skip" \| "allow"` | `"skip"` | 全局默认重叠策略 |
+| `maxConcurrent` | `number` | `1` | `"allow"` 模式的全局默认最大并发数 |
+| `timeout` | `number` | `undefined` | 全局默认单次执行超时（毫秒） |
+| `keepAlive` | `boolean` | `true` | 为 `false` 时对底层 `Bun.cron` 与定时器调用 `.unref()`，不阻止进程自然退出 |
+| `maxSchedules` | `number` | `10_000` | 注册表最大条目数上限 |
+| `autoRemoveCompletedOnce` | `boolean` | `false` | 动态 `once` 任务落定后是否立刻自动移出注册表 |
+| `logger` | `Logger` | Core `LOGGER` | 自定义 Logger（自动包装 `package: "schedule"` 字段） |
+| `onError` | `(ctx: ScheduleFailureContext) => void \| Promise<void>` | `undefined` | 失败/超时旁路回调（不阻塞执行，异常自动隔离） |
+| `wrapExecution` | `ScheduleExecutionWrapper` | `undefined` | 执行包装钩子（追踪、上下文绑定、耗时统计） |
+| `shutdown` | `{ timeout?: number; abortRunning?: boolean }` | `{ timeout: 10_000, abortRunning: true }` | 停机排空超时与是否向活动任务发送中止信号 |
+
+### 4. 脱离容器使用：`createScheduler()`
+
+在 CLI 工具、后台脚本或无需 `@sunx/core` 依赖注入容器的场景中，可直接调用 `createScheduler(options?)`（支持全部 `ScheduleModuleOptions` 并额外接受可选的 `events?: EventBus`），配合 TypeScript `await using` 离开作用域自动优雅停机并释放句柄：
+
+```ts
+// standalone-scheduler.ts — 运行命令：bun run standalone-scheduler.ts
+import { createScheduler } from "@sunx/schedule";
+
+await using scheduler = createScheduler({
+  timezone: "UTC",
+  keepAlive: false, // 句柄调用 unref()，不会拖住短生命周期脚本退出
+  shutdown: { timeout: 5_000, abortRunning: true },
+});
+
+scheduler.add(
+  { id: "heartbeat", kind: "interval", milliseconds: 1_000 },
+  ({ runId, startedAt }) => {
+    console.log(`[heartbeat] run=${runId.slice(0, 8)} at=${new Date(startedAt).toISOString()}`);
+  },
+);
+
+await scheduler.start();
+await Bun.sleep(2_500);
+// 离开作用域自动执行 [Symbol.asyncDispose]() → close()：先 stop() 排空，再 dispose() 清理全部句柄
+```
+
+## 完整可运行 Demo：账单定时任务与确定性测试
+
+下面演示一个完整的账单后台模块 `BillingTasks`：同时使用 `@Cron`、`@Interval`、`@Once`，通过构造函数注入业务服务，读取 `ScheduleTaskContext` 的全部关键字段（`id`、`runId`、`scheduledAt`、`startedAt`、`signal`），并演示如何借助 `autoStart: false` + `scheduler.trigger(id)` 在测试或运维脚本里以 **0ms 确定性**方式验证定时任务。
+
+```ts
+// demo-billing-schedule.ts — 运行命令：bun run demo-billing-schedule.ts
+import { createApp, defineModule, Injectable } from "@sunx/core";
+import {
+  Cron,
+  CronExpression,
+  Interval,
+  Once,
+  ScheduleModule,
+  Scheduler,
+  type ScheduleTaskContext,
+} from "@sunx/schedule";
+
+@Injectable()
+class BillingService {
+  readonly settledRuns: string[] = [];
+  warmedUp = false;
+  cacheRefreshes = 0;
+
+  async preloadTaxRates(signal: AbortSignal): Promise<void> {
+    if (signal.aborted) return;
+    this.warmedUp = true;
+  }
+
+  async refreshExchangeRates(signal: AbortSignal): Promise<void> {
+    if (signal.aborted) return;
+    this.cacheRefreshes++;
+  }
+
+  async runDailyReconciliation(
+    runId: string,
+    scheduledAt: number,
+    signal: AbortSignal,
+  ): Promise<void> {
+    if (signal.aborted) return;
+    const bizDate = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Shanghai",
+    }).format(new Date(scheduledAt));
+    this.settledRuns.push(`${bizDate}#${runId.slice(0, 8)}`);
+  }
+}
+
+@Injectable(BillingService)
+class BillingTasks {
+  constructor(private readonly billing: BillingService) {}
+
+  // 1. 每天上海时间 02:30 执行账单日终对账
+  @Cron("30 2 * * *", {
+    id: "billing.reconcile.daily",
+    timezone: "Asia/Shanghai",
+    timeout: 60_000,
+    description: "每日凌晨 02:30 生成账单对账单",
+  })
+  async reconcileDaily(ctx: ScheduleTaskContext): Promise<void> {
+    if (ctx.signal.aborted) return;
+    const lagMs = ctx.startedAt - ctx.scheduledAt;
+    console.log(`[${ctx.id}] run=${ctx.runId.slice(0, 8)} lag=${lagMs}ms`);
+    await this.billing.runDailyReconciliation(ctx.runId, ctx.scheduledAt, ctx.signal);
+  }
+
+  // 2. 使用内置命名表达式常量每小时汇总一次发票指标
+  @Cron(CronExpression.HOURLY, { id: "billing.metrics.hourly" })
+  async rollupHourlyMetrics(ctx: ScheduleTaskContext): Promise<void> {
+    if (ctx.signal.aborted) return;
+    console.log(`[${ctx.id}] kind=${ctx.kind} run=${ctx.runId.slice(0, 8)}`);
+  }
+
+  // 3. 每 15 秒刷新汇率热点缓存（跳过重叠，防止下游慢查询堆积）
+  @Interval(15_000, {
+    id: "billing.fx.refresh",
+    overlap: "skip",
+    timeout: 5_000,
+  })
+  async refreshFxCache(ctx: ScheduleTaskContext): Promise<void> {
+    await this.billing.refreshExchangeRates(ctx.signal);
+  }
+
+  // 4. 启动后延迟 3 秒预热税率表，完成后自动从注册表清理
+  @Once(3_000, {
+    id: "billing.tax.preload",
+    autoRemove: true,
+    timeout: 10_000,
+  })
+  async preloadTaxRates(ctx: ScheduleTaskContext): Promise<void> {
+    await this.billing.preloadTaxRates(ctx.signal);
+  }
+}
+
+const billingModule = defineModule({
+  name: "BillingModule",
+  providers: [BillingService, BillingTasks],
+  exports: [BillingService],
+});
+
+// 测试与确定性验证模式：关闭 autoStart，避免定时器在测试过程中意外抢跑
+const scheduleModule = ScheduleModule.forRoot({
+  autoStart: false,
+  timezone: "Asia/Shanghai",
+});
+
+const app = createApp(
+  defineModule({
+    name: "RootModule",
+    // 将 scheduleModule 放在业务模块之后导入，生命周期顺序更清晰
+    imports: [billingModule, scheduleModule],
+  }),
+);
+
+try {
+  await app.init();
+  await app.start();
+
+  const scheduler = app.get(Scheduler);
+  const billing = app.get(BillingService);
+
+  console.log(
+    "discovered:",
+    scheduler.list().map((item) => `${item.definition.id} (${item.status})`),
+  );
+
+  // 不等待真实时钟，确定性手动触发并断言结构化结果
+  const preload = await scheduler.trigger("billing.tax.preload");
+  const refresh = await scheduler.trigger("billing.fx.refresh");
+  const reconcile = await scheduler.trigger("billing.reconcile.daily");
+
+  console.log("preload:", preload.status, "warmedUp:", billing.warmedUp);
+  console.log("preload auto-removed:", scheduler.get("billing.tax.preload") === undefined);
+  console.log("refresh:", refresh.status, "count:", billing.cacheRefreshes);
+  console.log("reconcile:", reconcile.status, "settled:", billing.settledRuns);
+} finally {
+  await app.stop();
+  await app.close();
+}
+```
+
+:::tip 为什么用 `autoStart: false` + `scheduler.trigger()` 做测试？
+
+在 `autoStart: false` 模式下，`app.init()` 仍会执行完整的装饰器发现、单例解析、Cron 表达式与 IANA 时区校验，确保上线前就能发现配置错误；但不会装载任何真实定时器。测试代码随后可以通过 `await scheduler.trigger(id)` 同步等待单次执行的 `ScheduleRunResult`（`status: "succeeded" | "failed" | "timed-out" | "skipped"`），既不需要 `Bun.sleep()`，也不会产生脆弱的时间竞争。
+
+:::
+
+## 下一步
+
+- 需要按租户在运行期动态增删改任务、控制重叠并发与超时取消？继续阅读 **[动态调度、并发控制与取消](./runtime-control)**。
+- 需要接入链路追踪、自定义执行包装器、告警路由、指标监控或多副本集群高可用？继续阅读 **[扩展集成与分布式实战](./extensions-and-patterns)**。

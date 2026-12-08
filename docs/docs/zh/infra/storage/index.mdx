@@ -1,0 +1,377 @@
+---
+title: 架构与快速上手
+---
+
+import { StorageArchitectureFlow } from '../../../../components/flows/SunxFlows';
+
+# 架构与快速上手
+
+在后端业务里，文件与对象存储几乎无处不在：用户头像、导出报表、私有合同、临时中转文件……痛点也很现实——本地开发想用内存或本地磁盘，生产要切 AWS S3 / Cloudflare R2 / MinIO / 阿里云 OSS，业务一多还要区分“公开静态盘”和“私有加密盘”，外加路径穿越防护、大文件防 OOM 与优雅停机。
+
+`@sunx/storage` 基于 `@sunx/core` 与 Bun 1.4+ 原生能力（`Bun.file`、`Bun.write`、`Bun.S3Client`）构建，**零第三方运行时依赖**，用一套统一的流式接口解决上述全部问题。
+
+---
+
+## 一张图看懂三层架构
+
+`@sunx/storage` 采用清晰的三层分层设计，把“通用治理”与“后端存储实现”彻底解耦：
+
+<StorageArchitectureFlow lang="zh" />
+
+:::tip 一套业务代码，环境无缝切换
+
+业务层只依赖 `Storage` 或 `StorageManager` 门面：单元测试用 `MemoryStorageDriver`，单机/开发环境用 `LocalStorageDriver`，生产多副本集群切 `S3StorageDriver`——无需修改任何业务读写逻辑。
+
+:::
+
+---
+
+## 安装
+
+```bash
+bun add @sunx/core @sunx/storage
+```
+
+---
+
+## 内置三大驱动对比与选型
+
+| 驱动 | 底层实现 | 预签名 `presign()` | 原生 `copy()` | 批量 `deleteMany()` | 典型适用场景 |
+|---|---|---|---|---|---|
+| `MemoryStorageDriver` | 进程内 `Map` + `Uint8Array`（SHA-256 ETag） | 可选自定义回调 | 是（深拷贝） | 是 | 单元测试、本地快速原型、有界内存临时对象（支持 `maxBytes` / `maxObjects`） |
+| `LocalStorageDriver` | `Bun.file` / `Bun.write` + `node:fs/promises` | 可选自定义回调 | 是（`copyFile` + 原子 `rename`） | 是（去重 + 并发 16） | 单机部署、挂载共享卷（NFS / EBS）、本地暂存盘 |
+| `S3StorageDriver` | Bun 1.4+ 原生 `Bun.S3Client` | 原生支持（`GET` / `PUT` / `HEAD` / `DELETE`） | 门面自动流式 `get` → `put` 回退 | 是（去重 + 并发 16） | 生产无状态多副本服务：AWS S3、Cloudflare R2、MinIO、阿里云 OSS、腾讯云 COS |
+
+---
+
+## 模块接入与独立使用
+
+`StorageModule.forRoot()` 与 `StorageModule.forRootAsync()` 均同时向容器导出两个 Token：
+
+- `Storage`：默认磁盘实例（单磁盘模式下即为唯一磁盘；多磁盘模式下等价于 `manager.default`）。
+- `StorageManager`：多磁盘注册表，按名称切换磁盘（`manager.disk("private")`）。
+
+### 1. 同步注册：`StorageModule.forRoot()`
+
+**单磁盘模式**（直接传入 `StorageOptions`；不传 `driver` 时自动创建一个内部 `MemoryStorageDriver`）：
+
+```ts
+import { LocalStorageDriver, StorageModule } from "@sunx/storage";
+
+export const storageModule = StorageModule.forRoot({
+  driver: new LocalStorageDriver({ root: "./data/uploads", cleanupEmptyDirs: true }),
+  prefix: "app",
+  maxObjectSize: 20 * 1024 * 1024, // 单对象上限 20 MiB
+  ownsDriver: true,
+});
+```
+
+**多磁盘模式**（传入 `StorageManagerOptions` 的 `disks` 映射表）：
+
+```ts
+import { LocalStorageDriver, S3StorageDriver, StorageModule } from "@sunx/storage";
+
+export const storageModule = StorageModule.forRoot({
+  default: "public",
+  disks: {
+    public: {
+      driver: new S3StorageDriver({
+        bucket: "my-public-assets",
+        region: "auto",
+        endpoint: process.env.R2_ENDPOINT,
+        accessKeyId: process.env.R2_ACCESS_KEY_ID,
+        secretAccessKey: process.env.R2_SECRET_ACCESS_KEY,
+        acl: "public-read",
+      }),
+      maxObjectSize: 10 * 1024 * 1024,
+    },
+    private: {
+      driver: new S3StorageDriver({
+        bucket: "my-private-docs",
+        region: "auto",
+        endpoint: process.env.R2_ENDPOINT,
+        accessKeyId: process.env.R2_ACCESS_KEY_ID,
+        secretAccessKey: process.env.R2_SECRET_ACCESS_KEY,
+      }),
+      defaultPresignExpiresInSeconds: 300, // 预签名链接默认 5 分钟过期
+    },
+    scratch: {
+      driver: new LocalStorageDriver({ root: "/tmp/sunx-scratch", cleanupEmptyDirs: true }),
+      ownsDriver: true,
+    },
+  },
+});
+```
+
+### 2. 异步注册：`StorageModule.forRootAsync()`
+
+生产环境通常从强类型 `AppConfig`（或 `Config` / 其他异步 Provider）读取桶名与凭证。`forRootAsync()` 支持声明 `imports` 与 `inject`，并在工厂解析完成后立即校验配置结构，同时自动继承容器的 `LOGGER`：
+
+```ts
+import { LocalStorageDriver, S3StorageDriver, StorageModule } from "@sunx/storage";
+import { storageTelemetry } from "@sunx/observability";
+import { AppConfig } from "./config.ts";
+
+export const storageModule = StorageModule.forRootAsync({
+  inject: [AppConfig],
+  useFactory: (config: AppConfig) => ({
+    default: "public",
+    // 全局观测器：未单独配置 observer/observers 的磁盘自动继承
+    observers: [storageTelemetry(telemetry)],
+    disks: {
+      public: {
+        driver: new S3StorageDriver({
+          bucket: config.values.s3.publicBucket,
+          endpoint: config.values.s3.endpoint,
+          accessKeyId: config.values.s3.accessKeyId,
+          secretAccessKey: config.values.s3.secretAccessKey,
+          skipExistenceCheckOnDelete: true,
+        }),
+        maxObjectSize: 10 * 1024 * 1024,
+      },
+      private: {
+        driver: new LocalStorageDriver({
+          root: config.values.storage.privateRoot,
+          cleanupEmptyDirs: true,
+        }),
+        ownsDriver: true,
+      },
+    },
+  }),
+});
+```
+
+:::info 显式模块可见性
+
+Sunx 没有隐藏的全局模块。请在一个共享文件中调用一次 `StorageModule.forRoot()` 或 `forRootAsync()`，再将**同一个返回的 `DynamicModule` 引用**导入到根模块以及需要注入 `Storage` / `StorageManager` 的业务模块中（详见[模块边界与依赖注入](/guide/core/modules-and-di)）。
+
+:::
+
+### 3. 独立工厂（无 DI 容器）
+
+在 CLI 脚本、定时任务或单元测试中，可直接通过 `createStorage()` / `createStorageManager()` 创建实例，并配合 `await using` 自动释放资源：
+
+```ts
+import {
+  createStorage,
+  createStorageManager,
+  MemoryStorageDriver,
+} from "@sunx/storage";
+
+// 单磁盘独立实例
+await using storage = createStorage({
+  driver: new MemoryStorageDriver({ maxBytes: 16 * 1024 * 1024 }),
+  prefix: "tenant-a",
+  ownsDriver: true,
+});
+
+await storage.put("invoices/2026-01.json", JSON.stringify({ total: 19900 }));
+const invoice = await storage.getJson<{ total: number }>("invoices/2026-01.json");
+
+// 多磁盘独立管理器
+await using manager = createStorageManager({
+  default: "public",
+  disks: {
+    public: { driver: new MemoryStorageDriver(), ownsDriver: true },
+    private: { driver: new MemoryStorageDriver(), ownsDriver: true },
+  },
+});
+console.log("已注册磁盘:", manager.names(), "默认磁盘:", manager.defaultName);
+```
+
+---
+
+## 完整可运行 Demo：`AvatarStorageService`
+
+下面的完整示例涵盖 `Storage` 与 `StorageManager` 的核心日常用法——包括多磁盘切换（`public` vs `private`）、`scope(prefix)` 租户/用户沙箱隔离，以及 `put`、`get`、`getBytes`、`getText`、`getJson`、`stat`、`exists`、`copy`、`move`、`delete`、`deleteMany`、`list` 与 `listAll`：
+
+```ts
+// avatar-storage-demo.ts — 运行命令：bun run avatar-storage-demo.ts
+import { createApp, createLogger, defineModule, Injectable } from "@sunx/core";
+import {
+  MemoryStorageDriver,
+  Storage,
+  StorageManager,
+  StorageModule,
+} from "@sunx/storage";
+
+interface AvatarProfile {
+  readonly userId: string;
+  readonly filename: string;
+  readonly updatedAt: string;
+}
+
+@Injectable(Storage, StorageManager)
+class AvatarStorageService {
+  constructor(
+    private readonly defaultDisk: Storage, // 等价于 manager.disk("public")
+    private readonly manager: StorageManager,
+  ) {}
+
+  /** 为单个用户创建零成本前缀隔离视图（不会越权读写其他用户对象） */
+  private userPublicScope(userId: string): Storage {
+    return this.defaultDisk.scope(`users/${userId}`);
+  }
+
+  /** 将头像原图与元数据写入 public 盘，将审计日志写入 private 盘 */
+  async uploadAvatar(userId: string, pngBytes: Uint8Array, note: string) {
+    const userScope = this.userPublicScope(userId);
+    const privateDisk = this.manager.disk("private");
+
+    // 1. put：写入二进制头像与 JSON 档案
+    const imageMeta = await userScope.put("avatar.png", pngBytes, {
+      contentType: "image/png",
+      customMetadata: { owner: userId },
+    });
+
+    const profile: AvatarProfile = {
+      userId,
+      filename: "avatar.png",
+      updatedAt: new Date().toISOString(),
+    };
+    await userScope.put("profile.json", JSON.stringify(profile), {
+      contentType: "application/json; charset=utf-8",
+    });
+
+    // 2. 写入私有磁盘（与公开盘完全隔离）
+    await privateDisk.put(`audit/${userId}/latest.txt`, note, {
+      contentType: "text/plain; charset=utf-8",
+    });
+
+    return imageMeta;
+  }
+
+  async inspectUser(userId: string) {
+    const userScope = this.userPublicScope(userId);
+    const privateDisk = this.manager.disk("private");
+
+    // 3. stat / exists：查询元数据与存在性
+    const hasAvatar = await userScope.exists("avatar.png");
+    const meta = await userScope.stat("avatar.png");
+
+    // 4. get / getBytes / getJson / getText：按需读取流、字节、JSON 或文本
+    const streamObj = await userScope.get("avatar.png");
+    await streamObj?.body.cancel(); // 若不消费流，及时 cancel 释放资源
+    const bytes = await userScope.getBytes("avatar.png");
+    const profile = await userScope.getJson<AvatarProfile>("profile.json");
+    const auditNote = await privateDisk.getText(`audit/${userId}/latest.txt`);
+
+    return { hasAvatar, meta, byteLength: bytes?.byteLength ?? 0, profile, auditNote };
+  }
+
+  async rotateAndCleanup(userId: string) {
+    const userScope = this.userPublicScope(userId);
+
+    // 5. copy & move：先备份，再归档迁移（move 先确认复制成功才删源对象）
+    await userScope.copy("avatar.png", "archive/avatar-v1.png");
+    await userScope.move("archive/avatar-v1.png", "archive/2026/avatar-v1.png");
+
+    // 6. list：按 "/" 折叠目录并查看当前层级
+    const page = await userScope.list({ delimiter: "/", limit: 50 });
+
+    // 7. listAll：自动翻页遍历该用户视图下的全部对象
+    const allKeys: string[] = [];
+    for await (const item of userScope.listAll()) {
+      allKeys.push(item.key);
+    }
+
+    // 8. delete & deleteMany：单个删除与自动去重批量删除
+    const removedSingle = await userScope.delete("profile.json");
+    const removedBatch = await userScope.deleteMany([
+      "avatar.png",
+      "archive/2026/avatar-v1.png",
+      "non-existent.png", // 不存在不会报错，不计入删除数量
+    ]);
+
+    return {
+      topLevelObjects: page.objects.map((o) => o.key),
+      subDirs: page.prefixes,
+      allKeys,
+      removedSingle,
+      removedBatch,
+    };
+  }
+}
+
+// 组装多磁盘 StorageModule 与业务模块
+const storageModule = StorageModule.forRoot({
+  default: "public",
+  disks: {
+    public: {
+      driver: new MemoryStorageDriver({ maxBytes: 8 * 1024 * 1024 }),
+      prefix: "cdn",
+      ownsDriver: true,
+    },
+    private: {
+      driver: new MemoryStorageDriver({ maxBytes: 8 * 1024 * 1024 }),
+      prefix: "vault",
+      ownsDriver: true,
+    },
+  },
+});
+
+const avatarModule = defineModule({
+  name: "AvatarModule",
+  imports: [storageModule],
+  providers: [AvatarStorageService],
+  exports: [AvatarStorageService],
+});
+
+const app = createApp(
+  { name: "AvatarDemoApp", imports: [storageModule, avatarModule] },
+  { logger: createLogger({ level: "warn" }) },
+);
+
+try {
+  await app.init();
+  await app.start();
+
+  const service = app.get(AvatarStorageService);
+  const fakePng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+  const saved = await service.uploadAvatar("u-42", fakePng, "uploaded via web");
+  console.log("已上传（逻辑 Key）:", saved.key, "大小:", saved.size, "ETag:", saved.etag);
+
+  const info = await service.inspectUser("u-42");
+  console.log("读取结果:", {
+    hasAvatar: info.hasAvatar,
+    byteLength: info.byteLength,
+    profile: info.profile,
+    auditNote: info.auditNote,
+  });
+
+  const cleanup = await service.rotateAndCleanup("u-42");
+  console.log("列举与清理:", cleanup);
+} finally {
+  await app.stop();
+  await app.close(); // 自动幂等关闭所有受管磁盘
+}
+```
+
+---
+
+## 核心 API 速查表
+
+| 方法 / 属性 | 说明 |
+|---|---|
+| `put(key, data, options?)` | 写入 `string \| Uint8Array \| ArrayBuffer \| ArrayBufferView \| Blob \| ReadableStream<Uint8Array>`，返回冻结的 `StorageObjectMetadata` |
+| `get(key, options?)` | 读取 `{ body, metadata }`，不存在返回 `undefined`；支持半开区间 `range: { start, end? }` |
+| `getOrThrow(key, options?)` | 与 `get()` 相同，不存在时抛出 `StorageNotFoundError`（`SXT7003`） |
+| `getBytes` / `getText` / `getJson<T>` / `getStream` | 便捷读取完整 `Uint8Array`、UTF-8 文本、JSON 或原始 `ReadableStream<Uint8Array>` |
+| `stat(key)` / `exists(key)` | 查询冻结对象元数据或判断对象是否存在 |
+| `delete(key)` / `deleteMany(keys)` | 删除单个对象（返回 `boolean`）或自动去重有界并发批量删除（返回实际删除数量） |
+| `copy(src, dst, options?)` | 复制对象；驱动无原生 `copy()` 时自动走流式 `get` → `put` 回退并遵守 `maxObjectSize` |
+| `move(src, dst, options?)` | 先复制到目标 Key，确认成功后才删除源对象；同 Key 移动不会误删自身 |
+| `list(options?)` | 按 `prefix`、`delimiter`、`limit`（默认 `1000`）、`cursor` 分页列举，返回冻结的 `{ objects, prefixes, cursor?, truncated }` |
+| `listAll(options?)` | `AsyncIterable<StorageObjectMetadata>`，自动按游标连续遍历全部匹配对象 |
+| `presign(key, options?)` | 生成预签名 URL（默认 `method: "GET"`、`expiresInSeconds: 900`）；不支持时抛出 `StorageCapabilityError`（`SXT7005`） |
+| `scope(prefix)` | 创建绑定子前缀的轻量隔离视图（共享底层驱动与根生命周期） |
+| `driverName` / `prefix` / `closed` | 查询当前实例的驱动名、命名空间前缀与关闭状态 |
+| `close()` / `[Symbol.asyncDispose]()` | 幂等关闭由当前根实例拥有的驱动（`StorageManager` 还提供 `default`、`defaultName`、`disk(name?)`、`has(name)`、`names()`） |
+
+---
+
+## 下一步
+
+- 准备上线大文件流式上传、HTTP 206 Range 播放、S3/R2 预签名直传与安全加固？继续阅读 **[流式传输、安全与多磁盘](./production-guide)**。
+- 需要对接自建存储后端、用装饰器给任意驱动加上透明加密，或编写自定义观测器与契约测试？继续阅读 **[自定义驱动与扩展开发](./custom-extensions)**。

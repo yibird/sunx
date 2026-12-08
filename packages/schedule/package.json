@@ -1,0 +1,25 @@
+{
+  "name": "@sunx/schedule",
+  "module": "./index.ts",
+  "type": "module",
+  "scripts": {
+    "typecheck": "bun check",
+    "test": "bun test ./test",
+    "test:coverage": "bun test --coverage ./test",
+    "example": "bun examples/basic.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
+  },
+  "peerDependencies": {
+    "typescript": "^7"
+  },
+  "description": "@sunx/core integrated in-process scheduler with cron, interval and one-shot tasks",
+  "exports": "./index.ts",
+  "engines": {
+    "bun": ">=1.4.4"
+  },
+  "dependencies": {
+    "@sunx/core": "workspace:*"
+  }
+}

@@ -1,0 +1,9 @@
+[
+  "index",
+  { "type": "file", "name": "runtime-control", "label": "Dynamic Control, Overlap & Cancellation" },
+  {
+    "type": "file",
+    "name": "extensions-and-patterns",
+    "label": "Extensions & Distributed Patterns"
+  }
+]

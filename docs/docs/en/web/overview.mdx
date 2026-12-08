@@ -1,0 +1,316 @@
+import { HttpRequestFlow, HttpShutdownFlow } from '../../../components/flows/SunxFlows';
+
+# HTTP Architecture Overview
+
+`@sunx/http` is the Bun-native HTTP, SSE, and WebSocket integration package built on top of `@sunx/core`'s explicit module and scope system with **zero third-party runtime dependencies** in its core. It plugs into the application graph as a standard Core module rather than introducing a second container or lifecycle mechanism.
+
+## Core Architecture: Direct Compilation onto `Bun.serve`'s Native Route Table
+
+Unlike traditional Node/Bun web frameworks that maintain a JavaScript radix tree or regex router on every request, `@sunx/http` statically analyzes and folds every `@Controller`, `@Gateway`, middleware chain, and static response header at startup, compiling them directly into the native route table passed to `Bun.serve({ routes, fetch, websocket })`:
+
+- **Zero JS router overhead**: Static paths and `:param` dynamic segments are dispatched natively by Bun's underlying route table.
+- **Synchronous fast path**: Routes with no middleware, no input schemas, and no SSE invoke their handler directly, skipping async middleware closures and request-tracker bookkeeping—with zero extra `Promise` allocations for synchronous return values.
+- **Startup-folded pipelines**: Routes with middleware, validation, or SSE compile once at startup into a single flat execution chain with pre-normalized `Headers`.
+- **Lazy per-request context**: `query`, `cookies`, `ip`, `signal`, `state`, and `scope` are created only on first access, paying zero allocation cost when unused.
+
+:::tip Decorator Runtime Requirement
+
+Constructor DI metadata for `@Controller`, `@Get`, and `@Injectable` classes is emitted at load/build time by `@sunx/transform`. Run your application with the preload flag (see [Compile-Time Non-Intrusive DI](/en/guide/core/transform)):
+
+```sh
+bun --preload @sunx/transform/preload ./src/main.ts
+```
+
+:::
+
+## Full Request Execution Lifecycle
+
+`@sunx/http` runs `ErrorFilter` **inside the innermost terminal** of the middleware chain. This guarantees that error logs for business exceptions, validation failures (`400`), and timeouts (`504`) stay inside outer `AsyncLocalStorage` contexts and tracing spans—and that error responses automatically inherit headers set by outer middleware (such as `x-request-id`, CORS, and security headers).
+
+<HttpRequestFlow lang="en" />
+
+:::info Why Do Unmatched Requests Flow Through Global Middleware?
+
+Browser `OPTIONS` preflight requests and Kubernetes probes (`/livez`, `/readyz`) rarely have explicit controller routes. Routing unmatched requests through global middleware and `ErrorFilter` allows `cors()`, `healthCheck()`, and logging/tracing middleware to work seamlessly with zero boilerplate routes, while preserving an ultra-fast direct 404 path whenever no global middleware or custom `onError` filter is configured.
+
+:::
+
+## Bootstrapping: `HttpFactory.create` vs `serve`
+
+`@sunx/http` provides two startup entry points: `HttpFactory.create()` for full lifecycle control, and `serve()` as a single-call convenience wrapper.
+
+### Recommended: `HttpFactory.create()`
+
+`HttpFactory.create(root, options)` creates the Core `Application` and runs `app.init()` (validating the dependency graph and initializing async modules) **without binding a TCP port yet**. You can append middleware with `app.use()`, run in-memory smoke checks via `app.inject()`, and install shutdown hooks before calling `app.listen()`.
+
+```ts
+import { createLogger, defineModule } from "@sunx/core";
+import {
+  Controller,
+  Get,
+  HttpFactory,
+  HttpModule,
+  cors,
+  healthCheck,
+  securityHeaders,
+  type Input,
+} from "@sunx/http";
+
+class UserService {
+  find(id: string) {
+    return { id, name: `user-${id}` };
+  }
+}
+
+@Controller("/users")
+class UsersController {
+  constructor(private readonly users: UserService) {}
+
+  @Get("/:id")
+  find(input: Input<{}, "/:id">) {
+    return this.users.find(input.params.id);
+  }
+}
+
+const usersModule = defineModule({
+  name: "Users",
+  providers: [UserService, UsersController],
+});
+
+const rootModule = defineModule({
+  name: "Root",
+  imports: [
+    usersModule,
+    HttpModule.forRoot({
+      prefix: "/api/v1",
+      timeout: 30_000,
+      server: { port: 3000, hostname: "0.0.0.0" },
+      shutdown: { drainDelay: 2_000, timeout: 10_000 },
+    }),
+  ],
+});
+
+const logger = createLogger();
+const app = await HttpFactory.create(rootModule, { logger });
+
+// Append global middleware before listen() or the first inject() call
+app.use(
+  healthCheck({ checks: { db: async () => true } }),
+  securityHeaders({ hsts: true }),
+  cors({ origin: ["https://app.example.com"], credentials: true }),
+);
+
+// Install SIGINT / SIGTERM graceful shutdown and after-close cleanup
+app.enableShutdownHooks({
+  signals: ["SIGINT", "SIGTERM"],
+  onAfterClose: async () => {
+    await logger.close?.();
+  },
+});
+
+const server = await app.listen();
+console.log(`Listening on ${server.url}`);
+```
+
+The `HttpApp` returned by `HttpFactory.create()` is itself a Core `Application`, extended with HTTP-specific controls:
+
+| Member | Description |
+| --- | --- |
+| `app.server` | Underlying `ListeningHttpServer` instance (`url` and `port` become available after `listen()`) |
+| `app.use(...middlewares)` | Appends global middleware before route compilation (`listen()` or first `inject()`); chainable |
+| `app.inject(input)` | Zero-port in-memory request dispatch reusing full routing, middleware, validation, and `ErrorFilter` |
+| `app.publish(topic, data, compress?)` | Broadcasts to all WebSocket clients subscribed to `topic`; returns `0` when not listening |
+| `app.listen(port?)` | Starts the application (`onApplicationBootstrap` → `onApplicationReady`) and binds the port; idempotent |
+| `app.enableShutdownHooks(options?)` | Installs OS signal handlers and an optional `onAfterClose` callback; idempotent |
+| `app.drain()` | Enters draining state and waits for in-flight requests and long-lived connections to finish without closing the Core container |
+| `app.close()` / `await using app` | Idempotently stops the server, disposes scopes, destroys the container, and runs `onAfterClose` once |
+
+### Single-Call Shorthand: `serve()`
+
+When you do not need hooks between `init()` and `listen()`, use `serve()`. It performs `HttpFactory.create()` + `app.listen()` and automatically closes the application and detaches signal handlers if binding the port fails:
+
+```ts
+import { serve } from "@sunx/http";
+
+const server = await serve(rootModule, {
+  port: 3000,
+  signals: true,
+  application: { logger },
+});
+
+console.log(server.url); // http://localhost:3000/
+await server.close();
+```
+
+### Port Precedence
+
+When a port is configured in multiple places, precedence from highest to lowest is:
+
+```text
+app.listen(port)  >  HttpFactory.create(root, { port })  >  HttpModule.forRoot({ server: { port } })  >  3000 (default)
+```
+
+Pass `port: 0` to let the OS assign an ephemeral free port (ideal for parallel integration tests), then read `server.port` or `server.url` after `listen()` resolves.
+
+## `HttpModule.forRoot` and `HttpModule.forRootAsync`
+
+`HttpModule` registers and exports `HttpServer` as a standard Core `DynamicModule`.
+
+### Static Configuration: `HttpModule.forRoot(options)`
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `prefix` | `string` | `undefined` | Global route prefix (e.g. `"/api/v1"`), normalized and prepended to all discovered HTTP routes |
+| `modules` | `readonly ModuleInput[]` | `undefined` | Scoped discovery: scans only `@Controller` / `@Gateway` providers in the listed modules |
+| `controllers` | `readonly ControllerInput[]` | `undefined` | Explicit mode: registers listed controllers and disables app-wide auto-discovery |
+| `gateways` | `readonly GatewayInput[]` | `undefined` | Explicit mode: registers listed WebSocket gateways and disables app-wide auto-discovery |
+| `middleware` | `readonly MiddlewareInput[]` | `undefined` | Global middleware executed in declaration order |
+| `imports` | `readonly ModuleInput[]` | `undefined` | Modules imported solely for HTTP when not already imported by the root module |
+| `server` | `HttpServerSettings` | `{ port: 3000 }` | Settings forwarded to `Bun.serve` (`port`, `hostname`, `tls`, `idleTimeout`, `maxRequestBodySize`, `development`, `trustedProxies`) |
+| `timeout` | `number` | `30_000` | Global request timeout in milliseconds; `0` disables timeouts. Does not apply to SSE or WebSockets |
+| `shutdown` | `HttpShutdownOptions` | `{ drainDelay: 0, timeout: 10_000 }` | Graceful shutdown drain delay, convergence timeout, and drain exemption predicate |
+| `onError` | `ErrorFilterClass` | Built-in `ErrorFilter` | Custom `ErrorFilter` subclass registered as a unique class Provider |
+
+### Async Configuration: `HttpModule.forRootAsync(options)`
+
+Use `HttpModule.forRootAsync` when server ports, CORS origins, trusted proxies, or timeouts must be resolved from container services or configuration providers:
+
+```ts
+import { HttpModule, cors, securityHeaders } from "@sunx/http";
+import { AppConfig } from "./config.ts";
+
+const httpModule = HttpModule.forRootAsync({
+  inject: [AppConfig],
+  useFactory: (config: AppConfig) => ({
+    prefix: config.values.http.prefix,
+    timeout: config.values.http.timeoutMs,
+    server: {
+      port: config.values.http.port,
+      hostname: config.values.http.hostname,
+      trustedProxies: 1,
+    },
+    middleware: [
+      securityHeaders({ hsts: config.values.app.env === "production" }),
+      cors({ origin: config.values.http.corsOrigin, credentials: true }),
+    ],
+    shutdown: {
+      drainDelay: 2_000,
+      timeout: 15_000,
+    },
+  }),
+});
+```
+
+`forRootAsync` eagerly validates `options`, `useFactory`, `imports`, and `inject` at wiring time, then resolves dependencies and validates the returned options during `app.init()`.
+
+## Zero-Port In-Memory Testing: `app.inject()`
+
+Unit and contract tests never need to open a TCP socket. On its first invocation, `app.inject()` (and `server.fetch()`) lazily compiles all controllers, middleware chains, validation schemas, and the `ErrorFilter`, dispatching requests in memory and returning a standard `Response`:
+
+```ts
+import { describe, expect, test } from "bun:test";
+import { HttpFactory } from "@sunx/http";
+
+describe("Users API", () => {
+  test("creates and reads a user without binding a port", async () => {
+    await using app = await HttpFactory.create(rootModule);
+
+    const createRes = await app.inject({
+      method: "POST",
+      path: "/api/v1/users",
+      headers: { "x-trace-id": "req-001" },
+      json: { name: "Ada", age: 30 },
+    });
+    expect(createRes.status).toBe(201);
+
+    const getRes = await app.inject({
+      path: "/api/v1/users/1",
+      query: { expand: "profile" },
+      remoteAddress: "10.0.0.5",
+    });
+    expect(getRes.status).toBe(200);
+    expect(await getRes.json()).toEqual({ id: "1", name: "user-1" });
+  });
+});
+```
+
+`app.inject()` accepts three input forms:
+
+- **Path or URL string**: e.g. `app.inject("/api/v1/users")` (defaults to `GET`).
+- **Standard `Request` instance**: e.g. `app.inject(new Request("http://localhost/api/v1/users", { method: "POST" }))`.
+- **`InjectRequestOptions` object**: supports `method`, `path` / `url`, `headers`, `query` (plain object or `URLSearchParams`), `json` (auto-stringified with `content-type: application/json`), `body` (plain objects auto-stringified; `FormData`, `Uint8Array`, `string`, etc. passed as-is), `remoteAddress` (simulates peer IP for testing `ctx.ip` and `trustedProxies`), and `signal`.
+
+:::tip Deterministic Cleanup with `await using`
+
+Both `HttpApp` and `HttpServer` implement `[Symbol.asyncDispose]()`. Using `await using app = await HttpFactory.create(...)` in tests ensures containers and scopes are always torn down even if an assertion fails.
+
+:::
+
+## Kubernetes-Safe Graceful Shutdown & Draining
+
+`HttpServer` follows a strict five-state lifecycle machine:
+
+```text
+idle ──▶ starting ──▶ listening ──▶ draining ──▶ stopped
+```
+
+The server begins listening during Core's `onApplicationReady` phase—traffic is only accepted after all `onApplicationBootstrap` hooks (database pools, caches, queues) succeed.
+
+When the process receives `SIGTERM`/`SIGINT` or you call `app.drain()` / `app.close()`, draining runs in this exact sequence:
+
+<HttpShutdownFlow lang="en" />
+
+### Production Kubernetes Setup
+
+```ts
+import { HttpFactory, HttpModule, healthCheck } from "@sunx/http";
+
+const httpModule = HttpModule.forRoot({
+  timeout: 30_000,
+  middleware: [
+    healthCheck({
+      livenessPath: "/livez",   // Auto-exempt during drain so kubelet does not SIGKILL
+      readinessPath: "/readyz", // Returns 503 during drain so Service removes the endpoint
+      checks: {
+        postgres: async () => db.ping(),
+        redis: async () => redis.ping(),
+      },
+    }),
+  ],
+  shutdown: {
+    drainDelay: 3_000,          // Allow endpoint propagation & LB deregistration
+    timeout: 15_000,            // Keep below K8s terminationGracePeriodSeconds and Core closeTimeout
+    allowDuringDrain: (req) => new URL(req.url).pathname === "/metrics",
+  },
+});
+
+const app = await HttpFactory.create(rootModule, {
+  logger,
+  closeTimeout: 25_000,         // Outer Core shutdown deadline
+});
+
+app.enableShutdownHooks({
+  signals: ["SIGINT", "SIGTERM"],
+  onAfterClose: async () => {
+    // Flush log buffers and telemetry exporters before process exit
+    await logger.close?.();
+  },
+});
+
+await app.listen(3000);
+```
+
+:::warning Relationship Between `shutdown.timeout` and Core `closeTimeout`
+
+`shutdown.timeout` bounds how long the HTTP layer waits for in-flight requests and connections before throwing `HttpShutdownTimeoutError` (`SXH5003`) and force-closing stragglers. Core's `ApplicationOptions.closeTimeout` is the outer deadline for the entire application teardown. In production, configure: `shutdown.drainDelay < shutdown.timeout < closeTimeout < K8s terminationGracePeriodSeconds`.
+
+:::
+
+## Next Steps
+
+- [Controllers, Routing & Responses](/en/web/controllers-and-routing): Route decorators, `HttpContext`, and response normalization.
+- [Type-Safe Validation](/en/web/validation): Standard Schema v1 (Zod, Valibot, ArkType), TypeBox, body decoding, and multipart upload limits.
+- [Cookies & Signed Cookies](/en/web/cookies): `CookieJar`, browser security prefix enforcement, HMAC-SHA256 signing, and zero-downtime key rotation.
+- [Middleware, State & Errors](/en/web/middleware-and-errors): All 4 middleware forms, 7 built-in middlewares, HTTP errors, and DI `ErrorFilter`.
+- [SSE & WebSocket](/en/web/realtime): Streaming SSE and bidirectional WebSocket gateways.
+- [OpenAPI](/en/openapi): Generating OpenAPI 3.1/3.2 specs and interactive UI from route schemas.

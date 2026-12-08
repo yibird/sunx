@@ -1,0 +1,199 @@
+import {
+  createToken,
+  defineModule,
+  EVENT_BUS,
+  LOGGER,
+  packageLogger,
+  type AsyncModuleConfig,
+  type DynamicModule,
+  type EventBus,
+  type Logger,
+  type ProviderDependency,
+  type ResolvedDependencies,
+} from "@sunx/core";
+import { validateIdempotentOptions } from "./decorators.ts";
+import { IdempotencyConfigurationError } from "./errors.ts";
+import {
+  IDEMPOTENCY_HTTP_OPTIONS,
+  IdempotencyMiddleware,
+  type IdempotencyMiddlewareOptions,
+} from "./middleware.ts";
+import {
+  createIdempotencyService,
+  IdempotencyService,
+  validateIdempotencyServiceOptions,
+  type IdempotencyServiceOptions,
+} from "./service.ts";
+
+/** `IdempotencyModule.forRoot()` 完整配置：合并核心服务选项与 HTTP 中间件默认选项。 */
+export type IdempotencyModuleOptions = IdempotencyServiceOptions &
+  Omit<
+    IdempotencyMiddlewareOptions,
+    | "ttlMs"
+    | "lockTtlMs"
+    | "renewIntervalMs"
+    | "mode"
+    | "onConflict"
+    | "waitTimeoutMs"
+    | "pollIntervalMs"
+    | "failureMode"
+    | "maxKeyLength"
+    | "logger"
+  >;
+
+/** `IdempotencyModule.forRootAsync()` 异步配置；`imports` 用于声明工厂依赖（如共享 Redis 连接）所在的模块。 */
+export type IdempotencyModuleAsyncOptions<D extends readonly ProviderDependency[] = readonly []> =
+  AsyncModuleConfig<IdempotencyModuleOptions | undefined | void, D>;
+
+const IDEMPOTENCY_OPTIONS = createToken<IdempotencyModuleOptions>("sunx:idempotency:options");
+const IDEMPOTENCY_BASE_MODULE = defineModule({ name: "IdempotencyModule" });
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function validateModuleOptions(options: unknown): void {
+  validateIdempotencyServiceOptions(options);
+  validateIdempotentOptions(options);
+}
+
+function extractHttpOptions(
+  config: IdempotencyModuleOptions,
+  logger: Logger,
+): IdempotencyMiddlewareOptions {
+  return {
+    ...(config.key === undefined ? {} : { key: config.key }),
+    ...(config.header === undefined ? {} : { header: config.header }),
+    ...(config.keyPrefix === undefined ? {} : { keyPrefix: config.keyPrefix }),
+    ...(config.scopeByRoute === undefined ? {} : { scopeByRoute: config.scopeByRoute }),
+    ...(config.required === undefined ? {} : { required: config.required }),
+    ...(config.ttlMs === undefined ? {} : { ttlMs: config.ttlMs }),
+    ...(config.lockTtlMs === undefined ? {} : { lockTtlMs: config.lockTtlMs }),
+    ...(config.renewIntervalMs === undefined ? {} : { renewIntervalMs: config.renewIntervalMs }),
+    ...(config.mode === undefined ? {} : { mode: config.mode }),
+    ...(config.onConflict === undefined ? {} : { onConflict: config.onConflict }),
+    ...(config.waitTimeoutMs === undefined ? {} : { waitTimeoutMs: config.waitTimeoutMs }),
+    ...(config.pollIntervalMs === undefined ? {} : { pollIntervalMs: config.pollIntervalMs }),
+    ...(config.failureMode === undefined ? {} : { failureMode: config.failureMode }),
+    ...(config.fingerprint === undefined ? {} : { fingerprint: config.fingerprint }),
+    ...(config.shouldCacheStatus === undefined
+      ? {}
+      : { shouldCacheStatus: config.shouldCacheStatus }),
+    ...(config.maxKeyLength === undefined ? {} : { maxKeyLength: config.maxKeyLength }),
+    ...(config.maxBodyBytes === undefined ? {} : { maxBodyBytes: config.maxBodyBytes }),
+    ...(config.maxResponseBytes === undefined ? {} : { maxResponseBytes: config.maxResponseBytes }),
+    ...(config.onResponseTooLarge === undefined
+      ? {}
+      : { onResponseTooLarge: config.onResponseTooLarge }),
+    ...(config.ignoredResponseHeaders === undefined
+      ? {}
+      : { ignoredResponseHeaders: config.ignoredResponseHeaders }),
+    ...(config.allowedResponseHeaders === undefined
+      ? {}
+      : { allowedResponseHeaders: config.allowedResponseHeaders }),
+    ...(config.exposeReplayedHeader === undefined
+      ? {}
+      : { exposeReplayedHeader: config.exposeReplayedHeader }),
+    ...(config.replayedHeader === undefined ? {} : { replayedHeader: config.replayedHeader }),
+    ...(config.exposeKeyHeader === undefined ? {} : { exposeKeyHeader: config.exposeKeyHeader }),
+    ...(config.retryAfterSeconds === undefined
+      ? {}
+      : { retryAfterSeconds: config.retryAfterSeconds }),
+    logger,
+  };
+}
+
+const serviceProvider = {
+  provide: IdempotencyService,
+  inject: [IDEMPOTENCY_OPTIONS, LOGGER, EVENT_BUS] as const,
+  useFactory: (
+    config: IdempotencyModuleOptions,
+    logger: Logger,
+    eventBus: EventBus,
+  ): IdempotencyService =>
+    createIdempotencyService({
+      ...config,
+      logger: packageLogger(config.logger ?? logger, "idempotency"),
+      eventBus: config.eventBus ?? eventBus,
+    }),
+};
+
+const httpOptionsProvider = {
+  provide: IDEMPOTENCY_HTTP_OPTIONS,
+  inject: [IDEMPOTENCY_OPTIONS, LOGGER] as const,
+  useFactory: (config: IdempotencyModuleOptions, logger: Logger): IdempotencyMiddlewareOptions =>
+    extractHttpOptions(config, packageLogger(config.logger ?? logger, "idempotency")),
+};
+
+/**
+ * 将 `IdempotencyService` 与 `IdempotencyMiddleware` 注册为 `@sunx/core` 动态模块：
+ * - 自动接入 Core `LOGGER`（`packageLogger(logger, "idempotency")`）与 `EVENT_BUS`；
+ * - `IdempotencyMiddleware` 以 class Provider 注册并导出，可直接传给
+ *   `HttpModule.forRoot({ middleware: [IdempotencyMiddleware] })`；
+ * - 支持通过 `forRootAsync` 注入容器中已有的共享 `Bun.RedisClient` / `ioredis` 实例实现连接复用。
+ */
+export class IdempotencyModule {
+  /** 注册同步幂等配置，调用时立即校验配置合法性。 */
+  static forRoot(options: IdempotencyModuleOptions = {}): DynamicModule {
+    validateModuleOptions(options);
+    return {
+      module: IDEMPOTENCY_BASE_MODULE,
+      providers: [
+        { provide: IDEMPOTENCY_OPTIONS, useValue: options },
+        serviceProvider,
+        httpOptionsProvider,
+        IdempotencyMiddleware,
+      ],
+      exports: [IdempotencyService, IdempotencyMiddleware],
+    };
+  }
+
+  /**
+   * 从 Core 容器异步构造幂等配置（推荐用于复用容器中的共享 Redis 连接）。
+   */
+  static forRootAsync<const D extends readonly ProviderDependency[] = readonly []>(
+    options: IdempotencyModuleAsyncOptions<D>,
+  ): DynamicModule {
+    if (!isRecord(options)) {
+      throw new IdempotencyConfigurationError(
+        "IdempotencyModule.forRootAsync options must be an object.",
+      );
+    }
+    if (typeof options.useFactory !== "function") {
+      throw new IdempotencyConfigurationError(
+        "IdempotencyModule.forRootAsync requires a useFactory function.",
+      );
+    }
+    if (options.inject !== undefined && !Array.isArray(options.inject)) {
+      throw new IdempotencyConfigurationError(
+        "IdempotencyModule.forRootAsync inject must be an array.",
+      );
+    }
+    if (options.imports !== undefined && !Array.isArray(options.imports)) {
+      throw new IdempotencyConfigurationError(
+        "IdempotencyModule.forRootAsync imports must be an array.",
+      );
+    }
+
+    return {
+      module: IDEMPOTENCY_BASE_MODULE,
+      imports: [...(options.imports ?? [])],
+      providers: [
+        {
+          provide: IDEMPOTENCY_OPTIONS,
+          inject: (options.inject ?? []) as readonly ProviderDependency[],
+          useFactory: async (...dependencies: unknown[]) => {
+            const resolved =
+              (await options.useFactory(...(dependencies as ResolvedDependencies<D>))) ?? {};
+            validateModuleOptions(resolved);
+            return resolved;
+          },
+        },
+        serviceProvider,
+        httpOptionsProvider,
+        IdempotencyMiddleware,
+      ],
+      exports: [IdempotencyService, IdempotencyMiddleware],
+    };
+  }
+}

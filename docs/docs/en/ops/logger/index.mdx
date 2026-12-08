@@ -1,0 +1,353 @@
+---
+title: Core Concepts & 7-Stage Pipeline
+---
+
+import { LoggerPipelineFlow } from '../../../../components/flows/SunxFlows';
+
+# Core Concepts & 7-Stage Pipeline
+
+`@sunx/logger` is a **zero-third-party-runtime-dependency** production structured logger built for `@sunx/core` and Bun. Because `StructuredLogger` directly implements `@sunx/core`'s `Logger` interface, passing it once to `createApp(root, { logger })` or `HttpFactory.create(root, { logger })` upgrades logging across every Sunx package (HTTP, Cache, Storage, Queue, Schedule, Email, Idempotency, Resilience, and OpenAPI) with zero intrusive code changes.
+
+---
+
+## Why Structured JSON Logging Beats `console.log`
+
+Early in a project, it is tempting to log with plain strings:
+
+```ts
+console.log("Order failed:", orderId, "user:", userId, err);
+```
+
+That looks fine on a single laptop, but once your service runs across multiple production containers, plain-text logs quickly break down:
+
+- **Brittle regex searches**: Free-form text makes extracting fields like `orderId`, `durationMs`, or `status` unreliable across teammates and services.
+- **Broken multi-line stack traces**: A 15-line `Error.stack` often gets split by Fluent Bit, Filebeat, or Loki into 15 separate, disconnected log records.
+- **No direct aggregation or alerting**: Answering "which route returned the most 5xx responses in the last 5 minutes?" or "show every log line for this `traceId`" becomes painful with raw strings.
+
+**Structured logging** turns every log call into a single-line flat JSON object (NDJSON) where timestamp, level, message, event name, `traceId`, error stack, and business fields each live in their own typed key. Locally, you can switch to `prettyFormat()` for colorized terminal readability; in production, switch to `jsonFormat()` so Loki, Elasticsearch, ClickHouse, and Datadog can index, filter, and alert on every field out of the box.
+
+---
+
+## Installation & Entry Points
+
+```bash
+bun add @sunx/core @sunx/logger
+```
+
+`@sunx/logger` exposes 4 compatibility-protected entry points without pulling unused sibling packages into the root bundle:
+
+| Entry Point | Key Exports | Optional Peer |
+|---|---|---|
+| `@sunx/logger` | `createStructuredLogger`, `isStructuredLogger`, `LoggerModule`, `STRUCTURED_LOGGER`, `jsonFormat`, `prettyFormat`, `buildFlatRecord`, `safeJsonStringify`, 4 built-in transports, `DEFAULT_MASK_FIELDS`, `createSanitizer`, `serializeError` / `serializeRequest` / `serializeResponse`, `runWithLogContext` / `updateLogContext` / `getLogContext`, W3C `traceparent` helpers, `scheduleTraceWrapper`, `emailTraceHook`, `RESERVED_LOG_FIELDS`, error classes | None (`@sunx/core` only) |
+| `@sunx/logger/http` | `httpLogging()`, `getRequestTrace()`, `getRequestLogger()` (plus ALS & `traceparent` re-exports) | `@sunx/http` |
+| `@sunx/logger/queue` | `queueTraceInterceptor()`, `injectQueueTraceHeaders()`, `runJobWithLogContext()`, `withJobLogContext()`, `queueLoggingObserver()` | `@sunx/queue` |
+| `@sunx/logger/testing` | `createTestLogger()`, `verifyLogTransportContract()` | None |
+
+---
+
+## The 7-Stage Deterministic Pipeline
+
+Every `debug()`, `info()`, `warn()`, and `error()` call flows through the exact same 7 stages. Use the interactive diagram below to step through full production delivery, zero-allocation debug skips, early filter drops, and reserved-field collision isolation:
+
+<LoggerPipelineFlow lang="en" />
+
+### Stage-by-Stage Walkthrough (Plain English)
+
+1. **Stage 1: Level Gate (Zero-Allocation Fast Exit)**
+   Immediately compares the log level (`debug(10) < info(20) < warn(30) < error(40) < silent(100)`) against the active root level, any per-package `packageLevels` override, and the lowest level accepted by any transport. If disabled, it returns right away — **no `AsyncLocalStorage` lookup, no `contextProviders` calls, and zero heap allocations**.
+2. **Stage 2: Context Assembly & Reserved-Field Protection**
+   Merges context sources in strict precedence order: `base < AsyncLocalStorage < contextProviders < child() < callContext`. Separates the 9 protected reserved top-level keys from business context so user data can never corrupt log envelopes or trace IDs.
+3. **Stage 3: Field Serializers**
+   Projects complex objects into plain data before filtering and redaction. By default, `error` uses the built-in `serializeError` (preserving `name`, `message`, `code`, `stack`, `cause` chains, `AggregateError.errors`, and custom enumerable properties). You can also attach built-in `serializeRequest` / `serializeResponse` or custom serializers.
+4. **Stage 4: Filters & Sampling**
+   Executes `options.filters` sequentially (`(entry) => entry | undefined`). As soon as any filter returns `undefined`, the record is dropped immediately — **skipping redaction, JSON serialization, and disk I/O**.
+5. **Stage 5: Single-Pass Redaction & Sanitization**
+   One depth-first pass redacts secrets (23 built-in keys + custom paths/regex/`censor`), breaks true circular references while keeping shared DAG objects intact, enforces depth/string/array/key caps, and safely converts `Date`, `BigInt`, `Map`, `Set`, and `Uint8Array`.
+6. **Stage 6: Per-Transport Formatting (Reference-Cached)**
+   Each transport can use the logger's default `format` or supply its own `transport.format` (for instance, `prettyFormat()` for the console and `jsonFormat()` for files). When multiple transports share the **same** formatter function reference, each entry is formatted only once and reused.
+7. **Stage 7: Isolated Multi-Transport Delivery**
+   Filters each transport against its own `transport.level` and invokes `transport.write(formatted, entry)`.
+
+:::tip Side-Channel Error Isolation Across the Entire Pipeline
+
+Logging is strictly a side-channel concern — **a logging failure must never crash business traffic**. Across all 7 stages, any exception thrown by `contextProviders`, `serializers`, `timestamp`, `filters`, `format`, or `transport.write()` (both synchronous throws and rejected Promises) is caught and routed to `options.onError(error, source)` instead of escaping to caller code.
+
+:::
+
+---
+
+## Flat NDJSON (`jsonFormat`) vs Local Pretty Output (`prettyFormat`)
+
+### Production Default: Single-Line Flat `jsonFormat()`
+
+`jsonFormat()` is the default formatter. It writes single-line flat NDJSON with top-level reserved keys in deterministic order (`timestamp`, `level`, `message`, `event`, `package`, `traceId`, `spanId`, `requestId`, business fields, isolated collision fields, `error`) — ready for direct indexing in Loki, Elasticsearch, ClickHouse, and Datadog:
+
+```json
+{"timestamp":"2026-12-07T07:10:00.123Z","level":"info","message":"POST /api/v1/orders 201","event":"http.request.completed","package":"http","traceId":"4bf92f3577b34da6a3ce929d0e0e4736","spanId":"00f067aa0ba902b7","requestId":"0196e8c2-1b90-7a12-8c4a-9e0d3f771234","method":"POST","route":"/api/v1/orders","path":"/api/v1/orders","status":201,"durationMs":14.28}
+```
+
+Serialization uses `safeJsonStringify()`, so even if a custom `LogFilter` later injects a `BigInt` or circular reference, formatting will never throw a `TypeError`.
+
+### Local Development: Colorized `prettyFormat()`
+
+Reading raw JSON lines during local development gets tiring fast. `prettyFormat()` renders the exact same `LogEntry` into compact, human-scannable terminal lines with indented multi-line error `cause` chains:
+
+```text
+07:10:00.123 INFO  [http] [trace:4bf92f35] POST /api/v1/orders 201 event=http.request.completed requestId=0196e8c2-1b90-7a12-8c4a-9e0d3f771234 method=POST route=/api/v1/orders path=/api/v1/orders status=201 durationMs=14.28
+07:10:01.045 ERROR [orders] [trace:4bf92f35] Charge failed event=payment.failed orderId=ord_42
+  Error [E_GATEWAY]: Upstream payment timeout
+      at PaymentService.charge (src/payment.ts:48:15)
+  Caused by:
+    Error: Socket hang up
+```
+
+Configuration options:
+
+```ts
+import { jsonFormat, prettyFormat } from "@sunx/logger";
+
+// Production: flat NDJSON
+const prodFormat = jsonFormat({
+  collisionStrategy: "prefix", // "prefix" (default) | "drop"
+  collisionPrefix: "ctx_",     // default "ctx_"
+});
+
+// Local development: colorized terminal output
+const devFormat = prettyFormat({
+  colors: true,                // defaults to process.stdout.isTTY & respects NO_COLOR
+  timestampFormat: "time",     // "time" (HH:MM:SS.mmm, default) | "iso" | "none"
+  fullTraceId: false,          // false (default) shows first 8 chars; true shows all 32 chars
+  collisionStrategy: "prefix", // matches jsonFormat
+  collisionPrefix: "ctx_",
+});
+```
+
+---
+
+## Reserved-Field Collision Protection (`RESERVED_LOG_FIELDS`)
+
+Consider a very common production hazard: your endpoint receives a third-party webhook body like this:
+
+```json
+{ "level": "vip", "timestamp": 1700000000, "message": "OK", "requestId": "ext-99", "orderId": "ord_42" }
+```
+
+If you log it with `logger.info("Webhook received", payload)`, a naive logger that simply spreads objects together will overwrite your real `level` with `"vip"`, replace your ISO `timestamp` with a number, clobber your `message`, and wipe out your real `requestId` — instantly breaking dashboards, alerts, and trace lookups.
+
+`@sunx/logger` protects **9 reserved top-level fields** (exported as `RESERVED_LOG_FIELDS`):
+
+`timestamp`, `level`, `message`, `event`, `package`, `traceId`, `spanId`, `requestId`, `error`
+
+The protection rules are simple and strict:
+
+- **Envelope fields can never be overwritten**: `timestamp`, `level`, `message`, and an explicit `error` passed as the 2nd argument to `logger.error(msg, err, ctx)` always belong to the framework.
+- **Authoritative trace fields can never be overwritten**: `traceId`, `spanId`, and `requestId` supplied by `contextProviders` (such as OpenTelemetry) or `AsyncLocalStorage` (such as `httpLogging()`) always win over business payload keys.
+- **Invalid field types never pollute top-level schema**: If business context passes a non-string or empty `event`, `package`, or non-authoritative trace key (e.g., `{ event: 123 }`), it is also safely isolated as a collision so downstream log schemas stay clean.
+- **Two isolation strategies (`collisionStrategy`)**:
+  - `"prefix"` (default): Keeps all framework fields intact and renames colliding business keys with `collisionPrefix` (default `"ctx_"`). If the prefixed key also collides, `_1`, `_2`, ... is appended automatically (`ctx_level_1`) — **safe schema without losing business data**.
+  - `"drop"`: Keeps all framework fields intact and discards colliding business keys.
+
+### Before / After Runnable Demo
+
+```ts
+import {
+  createStructuredLogger,
+  jsonFormat,
+  MemoryTransport,
+  runWithLogContext,
+} from "@sunx/logger";
+
+const webhookPayload = {
+  level: "vip",
+  timestamp: 1700000000,
+  message: "OK",
+  requestId: "ext-99",
+  orderId: "ord_42",
+};
+
+// Strategy 1: Default collisionStrategy: "prefix" (protects schema & keeps payload data)
+const prefixMem = new MemoryTransport();
+const prefixLogger = createStructuredLogger({
+  format: jsonFormat({ collisionStrategy: "prefix", collisionPrefix: "ctx_" }),
+  transports: [prefixMem],
+});
+
+runWithLogContext({ requestId: "req-real-001" }, () => {
+  prefixLogger.info("Webhook received", webhookPayload);
+});
+
+console.log(prefixMem.lines[0]);
+// Output (reserved keys protected; colliding payload keys renamed to ctx_*):
+// {
+//   "timestamp": "2026-12-07T07:10:00.123Z",
+//   "level": "info",
+//   "message": "Webhook received",
+//   "requestId": "req-real-001",
+//   "orderId": "ord_42",
+//   "ctx_timestamp": 1700000000,
+//   "ctx_level": "vip",
+//   "ctx_message": "OK",
+//   "ctx_requestId": "ext-99"
+// }
+
+// Strategy 2: collisionStrategy: "drop" (discards colliding business keys)
+const dropMem = new MemoryTransport();
+const dropLogger = createStructuredLogger({
+  format: jsonFormat({ collisionStrategy: "drop" }),
+  transports: [dropMem],
+});
+
+runWithLogContext({ requestId: "req-real-001" }, () => {
+  dropLogger.info("Webhook received", webhookPayload);
+});
+
+console.log(dropMem.lines[0]);
+// Output (safe orderId kept; colliding keys dropped):
+// {
+//   "timestamp": "2026-12-07T07:10:00.123Z",
+//   "level": "info",
+//   "message": "Webhook received",
+//   "requestId": "req-real-001",
+//   "orderId": "ord_42"
+// }
+```
+
+---
+
+## Quick Start (Runnable Demo)
+
+### 1. Standalone Logger: `child()` & Dynamic Runtime Levels
+
+`StructuredLogger` lets you raise or lower verbosity globally or per `package` at runtime without restarting the process. Every existing `child()` logger reflects the change immediately:
+
+```ts
+import {
+  ConsoleTransport,
+  createStructuredLogger,
+  jsonFormat,
+  prettyFormat,
+} from "@sunx/logger";
+
+const isProd = Bun.env.NODE_ENV === "production";
+
+// Supports explicit close()/dispose() as well as standard `await using`
+await using logger = createStructuredLogger({
+  level: isProd ? "info" : "debug",
+  base: { service: "order-api", env: isProd ? "prod" : "dev" },
+  packageLevels: { queue: "warn" }, // keep queue quieter by default
+  transports: [
+    new ConsoleTransport({
+      format: isProd ? jsonFormat() : prettyFormat(),
+    }),
+  ],
+});
+
+// Derived child loggers share the root logger's dynamic levels and transports
+const orderLog = logger.child({ package: "orders" });
+const queueLog = logger.child({ package: "queue" });
+
+orderLog.info("Order created", { event: "order.created", orderId: "ord_1001", amount: 199 });
+
+// Incident debugging: temporarily turn on debug logs for "queue" only
+logger.setPackageLevel("queue", "debug");
+if (queueLog.isLevelEnabled("debug")) {
+  // Guard expensive diagnostic snapshots when debug is disabled
+  queueLog.debug("Inspecting queue depth", { event: "queue.inspect", pending: 42 });
+}
+
+// Clear override by passing undefined (falls back to global level)
+logger.setPackageLevel("queue", undefined);
+// Or update the global level (immediately affects orderLog, queueLog, and all children)
+logger.setLevel("warn");
+```
+
+### 2. Wiring into `@sunx/core` / `@sunx/http` & `LoggerModule`
+
+Pass the same pre-created `logger` to both `HttpFactory.create(..., { logger })` (or `createApp(..., { logger })`) and `LoggerModule.forRoot(logger)` to get two benefits at once:
+
+1. **Framework-wide upgrade**: Core, HTTP, Cache, Queue, Schedule, and other Sunx packages emit structured logs automatically.
+2. **DI export & graceful flush**: Services can inject `STRUCTURED_LOGGER` for runtime `setLevel()` / `setPackageLevel()` / `flush()`, and shutdown hooks flush buffered logs automatically.
+
+```ts
+import {
+  defineModule,
+  Injectable,
+  LOGGER,
+  type Logger,
+} from "@sunx/core";
+import { AppConfig } from "./config.ts";
+import { HttpFactory, HttpModule } from "@sunx/http";
+import {
+  ConsoleTransport,
+  createStructuredLogger,
+  FileTransport,
+  jsonFormat,
+  LoggerModule,
+  STRUCTURED_LOGGER,
+  type StructuredLogger,
+} from "@sunx/logger";
+
+// Inject lightweight Core LOGGER for normal logs; inject STRUCTURED_LOGGER when tuning levels or flushing
+@Injectable(LOGGER, STRUCTURED_LOGGER)
+class DiagnosticsService {
+  constructor(
+    private readonly log: Logger,
+    private readonly structured: StructuredLogger,
+  ) {}
+
+  enableVerboseQueue(): void {
+    this.structured.setPackageLevel("queue", "debug");
+    this.log.info("Enabled queue debug logs", { event: "ops.logLevel.updated" });
+  }
+}
+
+// Option A (Recommended): Pre-create one instance and share it with HttpFactory and LoggerModule
+const logger = createStructuredLogger({
+  level: "info",
+  base: { service: "order-api" },
+  transports: [
+    new ConsoleTransport({ format: jsonFormat() }),
+    new FileTransport({
+      path: "./logs/app.log",
+      rotate: { maxSize: "50mb", daily: true, maxFiles: 14 },
+    }),
+  ],
+});
+
+const AppModule = defineModule({
+  name: "AppModule",
+  imports: [LoggerModule.forRoot(logger), HttpModule.forRoot({})],
+  providers: [DiagnosticsService],
+});
+
+const app = await HttpFactory.create(AppModule, { logger });
+
+// Close file handles cleanly after app.close() finishes flushing final teardown logs
+app.enableShutdownHooks({ onAfterClose: () => logger.close() });
+```
+
+When building logger options asynchronously from typed `AppConfig` (or base `Config` / another async provider), use `LoggerModule.forRootAsync()`:
+
+```ts
+const AsyncLogModule = LoggerModule.forRootAsync({
+  inject: [AppConfig],
+  useFactory: (config: AppConfig) => ({
+    level: config.values.log.level,
+    base: { service: config.values.app.name },
+    transports: [new ConsoleTransport({ format: jsonFormat() })],
+  }),
+});
+```
+
+:::info Why `closeOnDestroy` Defaults to `false`
+
+Both `LoggerModule.forRoot()` and `forRootAsync()` default `closeOnDestroy` to `false`: during `onApplicationShutdown` and `onModuleDestroy`, the module performs a non-destructive `logger.flush()` instead of closing handles early. That guarantees the final teardown log lines emitted while modules are shutting down still reach disk safely. Close handles afterward via `app.enableShutdownHooks({ onAfterClose: () => logger.close() })`, or pass `{ closeOnDestroy: true }` explicitly if the container exclusively owns the logger instance.
+
+:::
+
+---
+
+## Next Steps
+
+- [Redaction, Transports & Tracing](./transports-and-redaction) — Deep dive into single-pass redaction, production rotating files, and zero-boilerplate cross-async tracing with `AsyncLocalStorage`.
+- [Custom Extensions & Contracts](./custom-extensions) — Build custom `LogTransport`, `LogFilter`, `LogFormat`, and `LogSerializer` plugins and verify them with the official contract test suite.

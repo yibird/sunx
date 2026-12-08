@@ -1,0 +1,5 @@
+[
+  { "type": "file", "name": "index", "label": "总览与模块接入" },
+  { "type": "file", "name": "decorators-and-schemas", "label": "装饰器与内容类型推导" },
+  { "type": "file", "name": "renderers-and-cli", "label": "UI 渲染器、鉴权与 CLI 导出" }
+]

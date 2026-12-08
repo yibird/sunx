@@ -1,0 +1,112 @@
+[
+  {
+    "type": "dir",
+    "name": "guide/start",
+    "label": "Getting Started",
+    "collapsible": true,
+    "collapsed": false
+  },
+  {
+    "type": "dir",
+    "name": "guide/core",
+    "label": "Core Architecture",
+    "collapsible": true,
+    "collapsed": false
+  },
+  { "type": "divider" },
+  {
+    "type": "dir",
+    "name": "web",
+    "label": "HTTP & Web",
+    "collapsible": true,
+    "collapsed": false
+  },
+  {
+    "type": "dir",
+    "name": "rpc",
+    "label": "RPC",
+    "collapsible": true,
+    "collapsed": true
+  },
+  {
+    "type": "dir",
+    "name": "openapi",
+    "label": "OpenAPI",
+    "collapsible": true,
+    "collapsed": false
+  },
+  { "type": "divider" },
+  {
+    "type": "dir",
+    "name": "infra/cache",
+    "label": "Cache",
+    "collapsible": true,
+    "collapsed": true
+  },
+  {
+    "type": "dir",
+    "name": "infra/storage",
+    "label": "Storage",
+    "collapsible": true,
+    "collapsed": true
+  },
+  {
+    "type": "dir",
+    "name": "infra/queue",
+    "label": "Queue",
+    "collapsible": true,
+    "collapsed": true
+  },
+  {
+    "type": "dir",
+    "name": "infra/schedule",
+    "label": "Schedule",
+    "collapsible": true,
+    "collapsed": true
+  },
+  {
+    "type": "dir",
+    "name": "infra/email",
+    "label": "Email",
+    "collapsible": true,
+    "collapsed": true
+  },
+  { "type": "divider" },
+  {
+    "type": "dir",
+    "name": "ops/logger",
+    "label": "Structured Logging",
+    "collapsible": true,
+    "collapsed": true
+  },
+  {
+    "type": "dir",
+    "name": "ops/observability",
+    "label": "Metrics & Tracing",
+    "collapsible": true,
+    "collapsed": true
+  },
+  { "type": "divider" },
+  {
+    "type": "dir",
+    "name": "ops/idempotency",
+    "label": "Idempotency",
+    "collapsible": true,
+    "collapsed": true
+  },
+  {
+    "type": "dir",
+    "name": "ops/resilience",
+    "label": "Resilience",
+    "collapsible": true,
+    "collapsed": true
+  },
+  { "type": "divider" },
+  {
+    "type": "dir",
+    "name": "reference",
+    "label": "Reference",
+    "collapsible": true,
+    "collapsed": false
+  }
+]

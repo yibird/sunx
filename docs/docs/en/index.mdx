@@ -1,0 +1,41 @@
+---
+pageType: home
+
+hero:
+  name: Sunx
+  text: Modular Backend Infrastructure at Bun Speed
+  tagline: Zero reflect-metadata, zero experimentalDecorators, zero JavaScript router. Explicit DI, HTTP/SSE/WS, OpenAPI, structured logging, caching, queues, idempotency, and resilience — built for production.
+  actions:
+    - theme: brand
+      text: 5-Minute Quick Start
+      link: /en/guide/start/quick-start
+    - theme: alt
+      text: Why Sunx
+      link: /en/guide/start/introduction
+    - theme: alt
+      text: Production Blueprint
+      link: /en/ops/production-blueprint
+  image:
+    src: /logo.svg
+    alt: Sunx Logo
+
+features:
+  - title: Zero-Reflection Microkernel DI
+    details: Explicit module visibility boundaries compiled ahead of time with cycle and captive-scope checks. 231M ops/s singleton hot gets, plus optional @sunx/transform and Injected<typeof TOKEN>.
+    icon: ⚡
+  - title: Native Bun HTTP, SSE & WebSocket
+    details: Compiles directly onto Bun.serve's native route table with zero JS router overhead. Includes built-in CORS, security headers, rate limiting, K8s probes, Standard Schema validation, and zero-port app.inject().
+    icon: 🌐
+  - title: 13 Orthogonal Production Packages
+    details: Zero third-party runtime dependencies in core packages — HTTP, OpenAPI, Logger, Observability, Cache, Storage, Queue, Schedule, Email, Idempotency, and Resilience compose cleanly on demand.
+    icon: 🧩
+  - title: End-to-End Observability & Reliability
+    details: Flat redacted JSON logging with AsyncLocalStorage traceId propagation across HTTP, Queue, Schedule, and Email — plus built-in OpenTelemetry, Prometheus /metrics, Redis Lua idempotency, and 7 resilience policies.
+    icon: 🛡️
+  - title: Unified Contracts & Resource Ownership
+    details: Consistent forRoot / forRootAsync modules, reserved error code ranges (SXL1000–SXR11999), stable domain events, explicit owns* client boundaries, and standard Symbol.asyncDispose shutdown.
+    icon: 📐
+  - title: First-Class Testing & Verification
+    details: In-memory app.inject() API testing, createTestLogger(), and reusable /testing contract suites across drivers and transports — backed by 1,040+ passing tests and 97%–100% coverage.
+    icon: ✅
+---

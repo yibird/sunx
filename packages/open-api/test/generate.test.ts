@@ -1,0 +1,367 @@
+import { describe, expect, test } from "bun:test";
+import { defineModule } from "@sunx/core";
+import { Controller, Delete, Get, Post, type JsonSchema, type StandardSchemaV1 } from "@sunx/http";
+import {
+  ApiDoc,
+  ApiHidden,
+  ApiResponse,
+  generateDocument,
+  type OpenApiControllerEntry,
+} from "../index.ts";
+
+const schemaWith = (json: JsonSchema): StandardSchemaV1 => ({
+  "~standard": {
+    version: 1,
+    vendor: "test",
+    validate: (value) => ({ value }),
+    jsonSchema: {
+      input: () => json,
+      output: () => json,
+    },
+  },
+});
+
+const opaque: StandardSchemaV1 = {
+  "~standard": {
+    version: 1,
+    vendor: "opaque",
+    validate: (value) => ({ value }),
+  },
+};
+
+const paramsJson = {
+  type: "object",
+  properties: { id: { type: "string", description: "User id" } },
+  required: ["id"],
+} satisfies JsonSchema;
+
+const queryJson = {
+  type: "object",
+  properties: { verbose: { type: "boolean", description: "Include details" } },
+  required: ["verbose"],
+} satisfies JsonSchema;
+
+const bodyJson = {
+  $schema: "https://json-schema.org/draft/2020-12/schema",
+  $ref: "#/$defs/CreateUser",
+  $defs: {
+    CreateUser: {
+      type: "object",
+      properties: {
+        name: { type: "string" },
+        tags: { type: "array", items: { $ref: "#/$defs/Tag" } },
+      },
+      required: ["name"],
+    },
+    Tag: {
+      type: "object",
+      properties: { label: { type: "string" } },
+      required: ["label"],
+    },
+  },
+} satisfies JsonSchema;
+
+const publicUserJson = {
+  $id: "PublicUser",
+  type: "object",
+  properties: { id: { type: "string" }, name: { type: "string" } },
+  required: ["id", "name"],
+} satisfies JsonSchema;
+
+const Params = schemaWith(paramsJson);
+const Query = schemaWith(queryJson);
+const Body = schemaWith(bodyJson);
+const PublicUser = schemaWith(publicUserJson);
+
+@ApiDoc({ tags: ["users"], description: "User management" })
+@Controller("/users")
+class UsersController {
+  @ApiDoc({ summary: "Find user", description: "Reads one user." })
+  @Get("/:id", { params: Params, query: Query })
+  find() {
+    return null;
+  }
+
+  @Post("/", { body: Body, status: 201 })
+  @ApiResponse({
+    201: { description: "Created user", schema: PublicUser },
+    404: { description: "Not found" },
+  })
+  create() {
+    return null;
+  }
+
+  @ApiHidden()
+  @Get("/internal")
+  internal() {
+    return null;
+  }
+
+  @Delete("/:id", { params: Params, status: 204 })
+  remove() {
+    return null;
+  }
+}
+
+@Controller("/opaque")
+class OpaqueController {
+  @Post("/", { body: opaque, query: opaque })
+  create() {
+    return null;
+  }
+}
+
+const feature = defineModule({ name: "Feature", providers: [UsersController, OpaqueController] });
+
+const controllers = [
+  { controller: UsersController, module: feature },
+  { controller: OpaqueController, module: feature },
+] as const satisfies readonly OpenApiControllerEntry[];
+
+const info = {
+  title: "Payments",
+  version: "1.4.0",
+  description: "Generated from route schemas.",
+  servers: [{ url: "https://api.example.com" }],
+};
+
+describe("generateDocument", () => {
+  const generated = generateDocument({ ...info, controllers });
+  const { document } = generated;
+
+  test("emits OpenAPI 3.1 with sorted paths and tags", () => {
+    expect(document.openapi).toBe("3.1.0");
+    expect(document.info).toEqual({
+      title: "Payments",
+      version: "1.4.0",
+      description: "Generated from route schemas.",
+    });
+    expect(document.servers).toEqual([{ url: "https://api.example.com" }]);
+    expect(Object.keys(document.paths)).toEqual(["/opaque", "/users", "/users/{id}"]);
+    expect(document.tags).toEqual([{ name: "Opaque" }, { name: "users" }]);
+  });
+
+  test("builds operations from route metadata", () => {
+    const find = document.paths["/users/{id}"]?.get;
+    expect(find?.operationId).toBe("UsersController_find");
+    expect(find?.tags).toEqual(["users"]);
+    expect(find?.summary).toBe("Find user");
+    expect(find?.description).toBe("Reads one user.");
+    expect(find?.parameters).toEqual([
+      {
+        name: "id",
+        in: "path",
+        required: true,
+        description: "User id",
+        schema: { type: "string", description: "User id" },
+      },
+      {
+        name: "verbose",
+        in: "query",
+        required: true,
+        description: "Include details",
+        schema: { type: "boolean", description: "Include details" },
+      },
+    ]);
+    expect(find?.responses["200"]).toEqual({ description: "OK" });
+    expect(find?.responses["400"]?.content?.["application/json"]).toEqual({
+      schema: { $ref: "#/components/schemas/ValidationError" },
+    });
+  });
+
+  test("lifts $defs into components and references request bodies", () => {
+    const create = document.paths["/users"]?.post;
+    expect(create?.requestBody).toEqual({
+      required: true,
+      content: {
+        "application/json": {
+          schema: { $ref: "#/components/schemas/CreateUser" },
+        },
+      },
+    });
+    expect(document.components.schemas["CreateUser"]).toMatchObject({
+      title: "CreateUser",
+      type: "object",
+      required: ["name"],
+    });
+    expect(document.components.schemas["Tag"]).toMatchObject({
+      title: "Tag",
+      type: "object",
+      required: ["label"],
+    });
+    expect(JSON.stringify(document.components.schemas["CreateUser"])).not.toContain("#/$defs/");
+  });
+
+  test("documents response schemas with output JSON Schema", () => {
+    const create = document.paths["/users"]?.post;
+    expect(create?.responses["201"]).toEqual({
+      description: "Created user",
+      content: {
+        "application/json": {
+          schema: { $ref: "#/components/schemas/PublicUser" },
+        },
+      },
+    });
+    expect(create?.responses["404"]).toEqual({ description: "Not found" });
+    expect(document.components.schemas["PublicUser"]).toMatchObject({
+      title: "PublicUser",
+      required: ["id", "name"],
+    });
+  });
+
+  test("documents 204 without content and hides internal routes", () => {
+    const remove = document.paths["/users/{id}"]?.delete;
+    expect(remove?.responses["204"]).toEqual({ description: "No Content" });
+    expect(remove?.responses["204"]).not.toHaveProperty("content");
+    expect(remove?.parameters).toHaveLength(1);
+    expect(document.paths["/users/{id}"]?.get?.operationId).not.toBe("UsersController_internal");
+    expect(JSON.stringify(document)).not.toContain("/users/internal");
+  });
+
+  test("returns warnings for schemas without JSON Schema", () => {
+    const opaqueOperation = document.paths["/opaque"]?.post;
+    const description =
+      opaqueOperation?.requestBody?.content["application/json"]?.schema["description"];
+    expect(typeof description).toBe("string");
+    expect(description as string).toContain("validator did not provide JSON Schema");
+    expect(generated.warnings.some((warning) => warning.includes("body is declared"))).toBe(true);
+    expect(generated.warnings.some((warning) => warning.includes("query is declared"))).toBe(true);
+  });
+
+  test("is deterministic", () => {
+    const second = generateDocument({ ...info, controllers });
+    expect(JSON.stringify(second.document)).toBe(JSON.stringify(document));
+    expect(second.warnings).toEqual(generated.warnings);
+  });
+});
+
+test("class and method ApiDoc compose per field", () => {
+  const generated = generateDocument({ title: "API", version: "1", controllers });
+  const find = generated.document.paths["/users/{id}"]?.get;
+  expect(find?.tags).toEqual(["users"]);
+  expect(find?.summary).toBe("Find user");
+  expect(find?.description).toBe("Reads one user.");
+});
+
+test("rejects response schemas on 204 and invalid statuses", () => {
+  @Controller("/bad")
+  class BadController {
+    @ApiResponse({ 204: { schema: PublicUser } })
+    @Get("/")
+    bad() {
+      return null;
+    }
+  }
+  const badFeature = defineModule({ name: "Bad", providers: [BadController] });
+  expect(() =>
+    generateDocument({
+      title: "API",
+      version: "1",
+      controllers: [{ controller: BadController, module: badFeature }],
+    }),
+  ).toThrow(/cannot declare a response schema/);
+
+  @Controller("/bad-status")
+  class BadStatusController {
+    @ApiResponse({ 42: { description: "Nope" } })
+    @Get("/")
+    bad() {
+      return null;
+    }
+  }
+  const statusFeature = defineModule({ name: "BadStatus", providers: [BadStatusController] });
+  expect(() =>
+    generateDocument({
+      title: "API",
+      version: "1",
+      controllers: [{ controller: BadStatusController, module: statusFeature }],
+    }),
+  ).toThrow(/between 100 and 599/);
+});
+
+test("rejects duplicate routes and non-class controller tokens", () => {
+  @Controller("/same")
+  class FirstController {
+    @Get("/")
+    index() {
+      return null;
+    }
+  }
+  @Controller("/same")
+  class SecondController {
+    @Get("/")
+    index() {
+      return null;
+    }
+  }
+  const duplicateFeature = defineModule({
+    name: "Duplicate",
+    providers: [FirstController, SecondController],
+  });
+  expect(() =>
+    generateDocument({
+      title: "API",
+      version: "1",
+      controllers: [
+        { controller: FirstController, module: duplicateFeature },
+        { controller: SecondController, module: duplicateFeature },
+      ],
+    }),
+  ).toThrow(/Route collision: GET \/same/);
+
+  expect(() =>
+    generateDocument({
+      title: "API",
+      version: "1",
+      controllers: [{ controller: "token" as never, module: duplicateFeature }],
+    }),
+  ).toThrow();
+});
+
+test("validates document info in the standalone generator", () => {
+  expect(() => generateDocument({ title: "", version: "1", controllers: [] })).toThrow(
+    /title must be a non-empty string/,
+  );
+  expect(() =>
+    generateDocument({
+      title: "API",
+      version: "1",
+      controllers: [],
+      description: 1 as never,
+    }),
+  ).toThrow(/description must be a string/);
+  expect(() =>
+    generateDocument({
+      title: "API",
+      version: "1",
+      controllers: [],
+      servers: ["nope" as never],
+    }),
+  ).toThrow(/servers\[0\] must be an object/);
+  expect(() =>
+    generateDocument({
+      title: "API",
+      version: "1",
+      controllers: "nope" as never,
+    }),
+  ).toThrow(/controllers must be an array/);
+});
+
+test("warns when there are no visible operations", () => {
+  @ApiHidden()
+  @Controller("/hidden")
+  class HiddenController {
+    @Get("/")
+    index() {
+      return null;
+    }
+  }
+  const hiddenFeature = defineModule({ name: "Hidden", providers: [HiddenController] });
+  const generated = generateDocument({
+    title: "API",
+    version: "1",
+    controllers: [{ controller: HiddenController, module: hiddenFeature }],
+  });
+  expect(generated.document.paths).toEqual({});
+  expect(generated.warnings[0]).toContain("has no operations");
+});

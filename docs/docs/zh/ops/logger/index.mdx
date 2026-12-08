@@ -1,0 +1,353 @@
+---
+title: 核心概念与 7 步管线
+---
+
+import { LoggerPipelineFlow } from '../../../../components/flows/SunxFlows';
+
+# 核心概念与 7 步管线
+
+`@sunx/logger` 是面向 `@sunx/core` 与 Bun 打造的**零第三方运行时依赖**生产级结构化日志包。它直接实现 `@sunx/core` 的 `Logger` 接口——只要在启动应用时把实例传给 `createApp(root, { logger })` 或 `HttpFactory.create(root, { logger })`，全框架（HTTP、Cache、Storage、Queue、Schedule、Email、Idempotency、Resilience、OpenAPI）的内置日志就会自动升级为统一的结构化日志，无需改动任何业务代码。
+
+---
+
+## 为什么结构化 JSON 日志远胜 `console.log`？
+
+刚上手后端服务时，很多人习惯直接写：
+
+```ts
+console.log("Order failed:", orderId, "user:", userId, err);
+```
+
+本地调试看起来很方便，但一上生产、部署到多台容器后，痛点会立刻暴露出来：
+
+- **查日志靠猜正则**：自由拼接的字符串很难稳定提取 `orderId`、`durationMs` 或 `status`，不同同学写出来的格式五花八门。
+- **多行堆栈被日志采集器截断**：`Error.stack` 占十几行，Fluent Bit / Filebeat / Loki 很容易把一条报错拆成十几条支离破碎的日志。
+- **无法直接聚合与告警**：你想统计“过去 5 分钟哪个接口 5xx 最多”或“按 `traceId` 串起一次下单经过的所有服务”，纯文本几乎无从下手。
+
+**结构化日志（Structured Logging）**把每一条日志变成一行规整的 JSON 对象（NDJSON）：消息、级别、时间、事件名、链路 `traceId`、错误堆栈和业务字段各自独立成键。本地开发时你依然可以用 `prettyFormat()` 在终端看彩色排版；到了线上切回 `jsonFormat()`，Loki、Elasticsearch、ClickHouse、Datadog 就能直接按字段秒级检索与绘图。
+
+---
+
+## 安装与 4 个公共入口
+
+```bash
+bun add @sunx/core @sunx/logger
+```
+
+`@sunx/logger` 提供 4 个受兼容性保护的入口路径，核心入口不隐式引入任何可选兄弟包：
+
+| 入口路径 | 核心导出 | 可选 Peer 依赖 |
+|---|---|---|
+| `@sunx/logger` | `createStructuredLogger`、`isStructuredLogger`、`LoggerModule`、`STRUCTURED_LOGGER`、`jsonFormat`、`prettyFormat`、`buildFlatRecord`、`safeJsonStringify`、4 种内置传输器、`DEFAULT_MASK_FIELDS`、`createSanitizer`、`serializeError` / `serializeRequest` / `serializeResponse`、`runWithLogContext` / `updateLogContext` / `getLogContext`、W3C `traceparent` 工具集、`scheduleTraceWrapper`、`emailTraceHook`、`RESERVED_LOG_FIELDS`、错误体系 | 无（仅依赖 `@sunx/core`） |
+| `@sunx/logger/http` | `httpLogging()`、`getRequestTrace()`、`getRequestLogger()`（同时导出 ALS 与 `traceparent` 常用工具） | `@sunx/http` |
+| `@sunx/logger/queue` | `queueTraceInterceptor()`、`injectQueueTraceHeaders()`、`runJobWithLogContext()`、`withJobLogContext()`、`queueLoggingObserver()` | `@sunx/queue` |
+| `@sunx/logger/testing` | `createTestLogger()`、`verifyLogTransportContract()` | 无 |
+
+---
+
+## 7 步确定性日志管线
+
+每一条日志调用（`debug` / `info` / `warn` / `error`）都严格按以下 7 个阶段流动。点击下方交互式流程图，可以直观对比“正常落盘”、“低级别短路”、“Filter 早停”与“保留键冲突保护”四条路径：
+
+<LoggerPipelineFlow lang="zh" />
+
+### 逐阶段拆解（大白话版）
+
+1. **Stage 1：级别门控（Level Gate）——零分配短路**
+   一进来先比对当前级别是否达标（权重 `debug(10) < info(20) < warn(30) < error(40) < silent(100)`），同时考虑 `packageLevels` 按包覆盖以及所有传输器的最低接收级别。如果达不到阈值，直接 `return`——**不读 `AsyncLocalStorage`、不调 `contextProviders`、零对象分配**，线上放心留 `logger.debug(...)`。
+2. **Stage 2：上下文组装与保留字段保护**
+   按固定优先级由低到高合并来源：`base < AsyncLocalStorage < contextProviders < child() < 单次调用 context`。同时把 9 个框架保留字段与业务上下文分流，防止业务数据覆盖真实日志信封或链路追踪 ID。
+3. **Stage 3：字段级序列化（Serializers）**
+   在过滤和脱敏之前，先把难以直接 JSON 化的对象投影为纯数据。默认对 `error` 字段启用 `serializeError`（完整保留 `name`、`message`、`code`、`stack`、`cause` 链、`AggregateError.errors` 及自定义可枚举属性）；也可按需挂载内置的 `serializeRequest` / `serializeResponse` 或自定义序列化器。
+4. **Stage 4：过滤与采样（Filters）**
+   按顺序执行 `options.filters` 中的每个 `(entry) => entry | undefined`。只要任意一个过滤器返回 `undefined`，日志立即丢弃，**省去后面整套脱敏、JSON 序列化和磁盘 I/O 的开销**。
+5. **Stage 5：单趟脱敏与防爆清洗**
+   只做一次深度优先遍历，同时完成：敏感键脱敏（内置 23 项 + 自定义路径/正则/`censor`）、真循环引用检测、深度/字符串/数组/键数截断，以及 `Date`、`BigInt`、`Map`、`Set`、`Uint8Array` 等非 JSON 类型的安全转换。
+6. **Stage 6：按传输器格式化（同引用复用）**
+   每个传输器可以使用 Logger 的默认 `format`，也可以指定自己的 `transport.format`（比如终端用 `prettyFormat()`、文件用 `jsonFormat()`）。如果多个传输器共享**同一个** formatter 函数引用，每条日志只序列化一次并缓存复用。
+7. **Stage 7：多端旁路输出与严格故障隔离**
+   再按各个传输器自己的 `transport.level` 过滤并调用 `transport.write(formatted, entry)`。
+
+:::tip 全链路旁路异常隔离
+
+日志永远是旁路观测能力，**绝不应该把正常业务搞崩**。在 7 步管线中，无论 `contextProviders`、`serializers`、`timestamp`、`filters`、`format` 还是 `transport.write()`（包括同步抛错与异步 Promise rejection）发生异常，都会被安全捕获并路由给 `options.onError(error, source)`，绝不会抛向调用方业务代码。
+
+:::
+
+---
+
+## 扁平 NDJSON（`jsonFormat`）vs 本地彩色格式（`prettyFormat`）
+
+### 生产推荐：单行扁平 `jsonFormat()`
+
+`jsonFormat()` 是默认格式化器，输出单行扁平 NDJSON，顶层保留字段固定排在最前面（`timestamp` → `level` → `message` → `event` → `package` → `traceId` → `spanId` → `requestId` → 业务字段 → 冲突隔离字段 → `error`），可以直接送进 Loki、Elasticsearch、ClickHouse 或 Datadog 建立索引：
+
+```json
+{"timestamp":"2026-12-07T07:10:00.123Z","level":"info","message":"POST /api/v1/orders 201","event":"http.request.completed","package":"http","traceId":"4bf92f3577b34da6a3ce929d0e0e4736","spanId":"00f067aa0ba902b7","requestId":"0196e8c2-1b90-7a12-8c4a-9e0d3f771234","method":"POST","route":"/api/v1/orders","path":"/api/v1/orders","status":201,"durationMs":14.28}
+```
+
+底层序列化统一走 `safeJsonStringify()`，即使自定义的 `LogFilter` 在后期不小心往 `entry` 里塞了 `BigInt` 或循环引用，也不会抛出 `TypeError`。
+
+### 本地开发：终端彩色 `prettyFormat()`
+
+本地跑服务时，盯着一整屏原始 JSON 很费眼。切换到 `prettyFormat()` 后，同一条日志会自动排成人类一眼可读的彩色行，出错时还会多行缩进展示完整 `cause` 链：
+
+```text
+07:10:00.123 INFO  [http] [trace:4bf92f35] POST /api/v1/orders 201 event=http.request.completed requestId=0196e8c2-1b90-7a12-8c4a-9e0d3f771234 method=POST route=/api/v1/orders path=/api/v1/orders status=201 durationMs=14.28
+07:10:01.045 ERROR [orders] [trace:4bf92f35] Charge failed event=payment.failed orderId=ord_42
+  Error [E_GATEWAY]: Upstream payment timeout
+      at PaymentService.charge (src/payment.ts:48:15)
+  Caused by:
+    Error: Socket hang up
+```
+
+配置选项如下：
+
+```ts
+import { jsonFormat, prettyFormat } from "@sunx/logger";
+
+// 生产环境：扁平 NDJSON
+const prodFormat = jsonFormat({
+  collisionStrategy: "prefix", // "prefix"（默认）| "drop"
+  collisionPrefix: "ctx_",     // 默认 "ctx_"
+});
+
+// 本地开发环境：彩色终端排版
+const devFormat = prettyFormat({
+  colors: true,                // 缺省时自动检测 process.stdout.isTTY 并尊重 NO_COLOR 环境变量
+  timestampFormat: "time",     // "time" (HH:MM:SS.mmm，默认) | "iso" | "none"
+  fullTraceId: false,          // false（默认）仅显示前 8 位；true 显示完整 32 位
+  collisionStrategy: "prefix", // 与 jsonFormat 一致
+  collisionPrefix: "ctx_",
+});
+```
+
+---
+
+## 保留字段冲突保护（`RESERVED_LOG_FIELDS`）
+
+试想一个线上非常容易踩的坑：你的接口收到了第三方 Webhook 回调，回调体长这样：
+
+```json
+{ "level": "vip", "timestamp": 1700000000, "message": "OK", "requestId": "ext-99", "orderId": "ord_42" }
+```
+
+如果你顺手写了 `logger.info("Webhook received", payload)`，普通日志库做一次浅合并后，真实日志级别 `info` 会被覆盖成 `"vip"`、真实时间会被改成数字 `1700000000`、真实消息会被覆写成 `"OK"`、你自己的 `requestId` 也会丢掉——告警规则和链路排查当场失效！
+
+`@sunx/logger` 明确划定了 **9 个受保护的顶层保留字段**（导出常量 `RESERVED_LOG_FIELDS`）：
+
+`timestamp`、`level`、`message`、`event`、`package`、`traceId`、`spanId`、`requestId`、`error`
+
+保护规则清晰且确定：
+
+- **信封字段永不被覆盖**：`timestamp`、`level`、`message`，以及 `logger.error(msg, err, ctx)` 第 2 参数显式传入的 `error`，永远以框架为准。
+- **权威追踪字段永不被覆盖**：来自 `contextProviders`（如 OpenTelemetry）或 `AsyncLocalStorage`（如 `httpLogging()`）的 `traceId`、`spanId`、`requestId` 具备权威优先级，业务上下文里的同名键无法篡改它们。
+- **非法类型不污染顶层模式**：如果业务传入的 `event`、`package`（或非权威追踪键）不是非空字符串（例如 `{ event: 123 }`），同样会被隔离为冲突字段，保证下游日志系统的字段 Schema 始终干净。
+- **两种隔离策略（`collisionStrategy`）**：
+  - `"prefix"`（默认）：保留框架顶层字段，把冲突的业务键统一加上 `collisionPrefix`（默认 `"ctx_"`）展开；如果加前缀后依然撞名，自动递增后缀 `_1`、`_2`（如 `ctx_level_1`），**既保护结构又不丢业务数据**。
+  - `"drop"`：保留框架顶层字段，直接丢弃冲突业务键。
+
+### 前后对比可运行示例
+
+```ts
+import {
+  createStructuredLogger,
+  jsonFormat,
+  MemoryTransport,
+  runWithLogContext,
+} from "@sunx/logger";
+
+const webhookPayload = {
+  level: "vip",
+  timestamp: 1700000000,
+  message: "OK",
+  requestId: "ext-99",
+  orderId: "ord_42",
+};
+
+// 策略 1：默认 collisionStrategy: "prefix"（既不覆盖，也不丢数据）
+const prefixMem = new MemoryTransport();
+const prefixLogger = createStructuredLogger({
+  format: jsonFormat({ collisionStrategy: "prefix", collisionPrefix: "ctx_" }),
+  transports: [prefixMem],
+});
+
+runWithLogContext({ requestId: "req-real-001" }, () => {
+  prefixLogger.info("Webhook received", webhookPayload);
+});
+
+console.log(prefixMem.lines[0]);
+// 实际输出（保留字段完整受保护，冲突业务键自动重命名为 ctx_*）：
+// {
+//   "timestamp": "2026-12-07T07:10:00.123Z",
+//   "level": "info",
+//   "message": "Webhook received",
+//   "requestId": "req-real-001",
+//   "orderId": "ord_42",
+//   "ctx_timestamp": 1700000000,
+//   "ctx_level": "vip",
+//   "ctx_message": "OK",
+//   "ctx_requestId": "ext-99"
+// }
+
+// 策略 2：collisionStrategy: "drop"（直接丢弃冲突业务键，只留安全业务字段）
+const dropMem = new MemoryTransport();
+const dropLogger = createStructuredLogger({
+  format: jsonFormat({ collisionStrategy: "drop" }),
+  transports: [dropMem],
+});
+
+runWithLogContext({ requestId: "req-real-001" }, () => {
+  dropLogger.info("Webhook received", webhookPayload);
+});
+
+console.log(dropMem.lines[0]);
+// 实际输出（仅保留 orderId，冲突键已安全丢弃）：
+// {
+//   "timestamp": "2026-12-07T07:10:00.123Z",
+//   "level": "info",
+//   "message": "Webhook received",
+//   "requestId": "req-real-001",
+//   "orderId": "ord_42"
+// }
+```
+
+---
+
+## 快速上手（可运行 Demo）
+
+### 1. 独立使用：子日志器、`child()` 与运行时动态调级
+
+`StructuredLogger` 支持运行时随时调整全局级别或按 `package` 精准开启 `debug`（无需重启进程），且所有早已派生出来的 `child()` 实例都会**即时生效**：
+
+```ts
+import {
+  ConsoleTransport,
+  createStructuredLogger,
+  jsonFormat,
+  prettyFormat,
+} from "@sunx/logger";
+
+const isProd = Bun.env.NODE_ENV === "production";
+
+// 支持显式 close()/dispose()，也支持标准 `await using` 自动释放资源
+await using logger = createStructuredLogger({
+  level: isProd ? "info" : "debug",
+  base: { service: "order-api", env: isProd ? "prod" : "dev" },
+  packageLevels: { queue: "warn" }, // 默认压低 queue 包噪音
+  transports: [
+    new ConsoleTransport({
+      format: isProd ? jsonFormat() : prettyFormat(),
+    }),
+  ],
+});
+
+// 派生按模块划分的 child logger，共享根实例的动态级别与传输器
+const orderLog = logger.child({ package: "orders" });
+const queueLog = logger.child({ package: "queue" });
+
+orderLog.info("Order created", { event: "order.created", orderId: "ord_1001", amount: 199 });
+
+// 线上排障：临时只把 queue 包打开到 debug，不影响其他模块
+logger.setPackageLevel("queue", "debug");
+if (queueLog.isLevelEnabled("debug")) {
+  // 只有在真正会输出时，才去拼装开销较大的诊断快照
+  queueLog.debug("Inspecting queue depth", { event: "queue.inspect", pending: 42 });
+}
+
+// 排障结束：传 undefined 清除覆盖，回退至全局 level
+logger.setPackageLevel("queue", undefined);
+// 也可全局调级（立即影响 orderLog、queueLog 等所有 child）
+logger.setLevel("warn");
+```
+
+### 2. 接入 `@sunx/core` / `@sunx/http` 与 `LoggerModule`
+
+把同一个 `logger` 同时传给 `HttpFactory.create(..., { logger })`（或 `createApp(..., { logger })`）和 `LoggerModule.forRoot(logger)`，就能同时获得两项能力：
+
+1. **接管框架内置日志**：Core、HTTP、Cache、Queue、Schedule 等包内部自动使用该结构化 Logger。
+2. **DI 导出与停机刷盘**：业务服务可以注入 `STRUCTURED_LOGGER` 动态调用 `setLevel()` / `setPackageLevel()` / `flush()`，并在应用关闭时自动把缓冲日志刷盘。
+
+```ts
+import {
+  defineModule,
+  Injectable,
+  LOGGER,
+  type Logger,
+} from "@sunx/core";
+import { AppConfig } from "./config.ts";
+import { HttpFactory, HttpModule } from "@sunx/http";
+import {
+  ConsoleTransport,
+  createStructuredLogger,
+  FileTransport,
+  jsonFormat,
+  LoggerModule,
+  STRUCTURED_LOGGER,
+  type StructuredLogger,
+} from "@sunx/logger";
+
+// 业务代码可注入轻量 Core LOGGER；需要动态调级或手动 flush 时注入 STRUCTURED_LOGGER
+@Injectable(LOGGER, STRUCTURED_LOGGER)
+class DiagnosticsService {
+  constructor(
+    private readonly log: Logger,
+    private readonly structured: StructuredLogger,
+  ) {}
+
+  enableVerboseQueue(): void {
+    this.structured.setPackageLevel("queue", "debug");
+    this.log.info("Enabled queue debug logs", { event: "ops.logLevel.updated" });
+  }
+}
+
+// 方式 A（推荐）：预创建实例，同时传给 HttpFactory.create 与 LoggerModule.forRoot
+const logger = createStructuredLogger({
+  level: "info",
+  base: { service: "order-api" },
+  transports: [
+    new ConsoleTransport({ format: jsonFormat() }),
+    new FileTransport({
+      path: "./logs/app.log",
+      rotate: { maxSize: "50mb", daily: true, maxFiles: 14 },
+    }),
+  ],
+});
+
+const AppModule = defineModule({
+  name: "AppModule",
+  imports: [LoggerModule.forRoot(logger), HttpModule.forRoot({})],
+  providers: [DiagnosticsService],
+});
+
+const app = await HttpFactory.create(AppModule, { logger });
+
+// 在应用彻底关闭后再释放文件句柄
+app.enableShutdownHooks({ onAfterClose: () => logger.close() });
+```
+
+如果你的日志级别或服务名需要从配置中心异步读取，可以使用 `LoggerModule.forRootAsync()`：
+
+```ts
+const AsyncLogModule = LoggerModule.forRootAsync({
+  inject: [AppConfig],
+  useFactory: (config: AppConfig) => ({
+    level: config.values.log.level,
+    base: { service: config.values.app.name },
+    transports: [new ConsoleTransport({ format: jsonFormat() })],
+  }),
+});
+```
+
+:::info 为什么 `closeOnDestroy` 默认为 `false`？
+
+`LoggerModule.forRoot()` 与 `forRootAsync()` 的生命周期选项 `closeOnDestroy` 默认为 `false`：在 `onApplicationShutdown` 和 `onModuleDestroy` 阶段只会执行非破坏性的 `logger.flush()`，而不会提前关闭底层句柄。这样应用销毁阶段最后打出的几条停机日志依然能安全落盘；随后再在 `app.enableShutdownHooks({ onAfterClose: () => logger.close() })` 中统一关闭文件句柄即可。如果你把独立实例完全交给容器托管，也可以显式传入 `{ closeOnDestroy: true }`。
+
+:::
+
+---
+
+## 下一步
+
+- [脱敏清洗、传输器与全链路追踪](./transports-and-redaction) —— 掌握单趟敏感脱敏、生产轮转文件传输器，以及基于 `AsyncLocalStorage` 的跨 HTTP / Queue / Schedule / Email 全链路追踪。
+- [自定义扩展与契约测试](./custom-extensions) —— 动手编写自定义 `LogTransport`、`LogFilter`、`LogFormat`、`LogSerializer`，并用官方契约测试验证你的实现。

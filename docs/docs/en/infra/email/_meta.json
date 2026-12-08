@@ -1,0 +1,5 @@
+[
+  "index",
+  { "type": "file", "name": "templates-and-safety", "label": "Templates, Safety & Async Queues" },
+  { "type": "file", "name": "custom-extensions", "label": "Custom Transports, Hooks & Contracts" }
+]

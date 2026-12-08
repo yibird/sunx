@@ -1,0 +1,81 @@
+{
+  "name": "sunx",
+  "module": "index.ts",
+  "type": "module",
+  "private": true,
+  "workspaces": [
+    "packages/core",
+    "packages/transform",
+    "packages/http",
+    "packages/cache",
+    "packages/schedule",
+    "packages/open-api",
+    "packages/observability",
+    "packages/storage",
+    "packages/queue",
+    "packages/email",
+    "packages/logger",
+    "packages/idempotency",
+    "packages/resilience",
+    "packages/rpc"
+  ],
+  "scripts": {
+    "prepare": "simple-git-hooks",
+    "hooks:install": "simple-git-hooks",
+    "fmt": "vp fmt",
+    "fmt:check": "vp fmt --check",
+    "lint": "vp lint",
+    "lint:fix": "vp lint --fix",
+    "vp:check": "vp check",
+    "vp:check:fix": "vp check --fix",
+    "staged": "vp staged",
+    "commit": "czg",
+    "commitlint": "commitlint",
+    "audit": "bun audit",
+    "typecheck": "bun check -p packages/core && bun check -p packages/transform && bun check -p packages/http && bun check -p packages/cache && bun check -p packages/schedule && bun check -p packages/open-api && bun check -p packages/observability && bun check -p packages/storage && bun check -p packages/queue && bun check -p packages/email && bun check -p packages/logger && bun check -p packages/idempotency && bun check -p packages/resilience && bun check -p packages/rpc && bun check vite.config.ts commitlint.config.ts",
+    "test": "bun --cwd packages/core test && bun --cwd packages/transform test && bun --cwd packages/http test && bun --cwd packages/cache test && bun --cwd packages/schedule test && bun --cwd packages/open-api test && bun --cwd packages/observability test && bun --cwd packages/storage test && bun --cwd packages/queue test && bun --cwd packages/email test && bun --cwd packages/logger test && bun --cwd packages/idempotency test && bun --cwd packages/resilience test && bun --cwd packages/rpc test",
+    "test:coverage": "bun test --cwd packages/core --coverage ./test && bun test --cwd packages/transform --coverage ./test && bun --cwd packages/http test:coverage && bun test --cwd packages/cache --coverage ./test && bun --cwd packages/schedule test:coverage && bun --cwd packages/open-api test:coverage && bun --cwd packages/observability test:coverage && bun --cwd packages/storage test:coverage && bun --cwd packages/queue test:coverage && bun --cwd packages/email test:coverage && bun --cwd packages/logger test:coverage && bun --cwd packages/idempotency test:coverage && bun --cwd packages/resilience test:coverage && bun --cwd packages/rpc test:coverage",
+    "bench": "bun run --cwd packages/core bench",
+    "build": "bun build ./packages/core/index.ts --target=bun --outdir=./packages/core/dist && bun build ./packages/transform/src/index.ts ./packages/transform/src/preload.ts --target=bun --packages=external --outdir=./packages/transform/dist && bun build ./packages/http/index.ts ./packages/http/src/validation/typebox.ts --target=bun --packages=external --outdir=./packages/http/dist && bun build ./packages/cache/index.ts ./packages/cache/src/testing/contracts.ts --target=bun --packages=external --outdir=./packages/cache/dist && bun build ./packages/schedule/index.ts --target=bun --packages=external --outdir=./packages/schedule/dist && bun build ./packages/open-api/index.ts ./packages/open-api/src/renderers/scalar/index.ts ./packages/open-api/src/renderers/swagger/index.ts ./packages/open-api/src/testing/contracts.ts ./packages/open-api/src/cli.ts --target=bun --packages=external --outdir=./packages/open-api/dist && bun build ./packages/observability/index.ts ./packages/observability/src/http.ts ./packages/observability/src/cache.ts ./packages/observability/src/schedule.ts ./packages/observability/src/storage.ts ./packages/observability/src/queue.ts ./packages/observability/src/email.ts ./packages/observability/src/rpc.ts ./packages/observability/src/otel.ts ./packages/observability/src/prometheus.ts --target=bun --packages=external --outdir=./packages/observability/dist && bun build ./packages/storage/index.ts ./packages/storage/src/testing/contracts.ts --target=bun --packages=external --outdir=./packages/storage/dist && bun build ./packages/queue/index.ts ./packages/queue/src/drivers/redis.ts ./packages/queue/src/drivers/bullmq.ts ./packages/queue/src/drivers/rabbitmq.ts ./packages/queue/src/testing/contracts.ts --target=bun --packages=external --outdir=./packages/queue/dist && bun build ./packages/email/index.ts ./packages/email/src/transports/resend.ts ./packages/email/src/transports/webhook.ts ./packages/email/src/transports/smtp.ts ./packages/email/src/testing/contracts.ts --target=bun --packages=external --outdir=./packages/email/dist && bun build ./packages/logger/index.ts ./packages/logger/src/http.ts ./packages/logger/src/queue.ts ./packages/logger/src/testing/contracts.ts --target=bun --packages=external --outdir=./packages/logger/dist && bun build ./packages/idempotency/index.ts ./packages/idempotency/src/stores/redis.ts ./packages/idempotency/src/testing/contracts.ts --target=bun --packages=external --outdir=./packages/idempotency/dist && bun build ./packages/resilience/index.ts ./packages/resilience/src/http.ts ./packages/resilience/src/stores/redis-rate-limit.ts ./packages/resilience/src/testing/contracts.ts --target=bun --packages=external --outdir=./packages/resilience/dist && bun build ./packages/rpc/index.ts ./packages/rpc/src/connect/index.ts ./packages/rpc/src/testing/contracts.ts --target=bun --packages=external --outdir=./packages/rpc/dist",
+    "bench:http": "bun run --cwd packages/http bench:http",
+    "docs:typecheck": "bun check -p docs",
+    "docs:dev": "bun run --cwd docs dev --host 127.0.0.1",
+    "docs:build": "bun run --cwd docs build",
+    "docs:preview": "bun run --cwd docs preview",
+    "verify": "bun run vp:check && bun run typecheck && bun run docs:typecheck && bun run test && bun run build"
+  },
+  "config": {
+    "commitizen": {
+      "path": "cz-git"
+    }
+  },
+  "simple-git-hooks": {
+    "pre-commit": "bunx vp staged",
+    "commit-msg": "bunx commitlint --edit ${1}",
+    "pre-push": "bun run vp:check && bun run typecheck"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0",
+    "@sunx/cache": "workspace:*",
+    "@sunx/core": "workspace:*",
+    "@sunx/email": "workspace:*",
+    "@sunx/http": "workspace:*",
+    "@sunx/idempotency": "workspace:*",
+    "@sunx/logger": "workspace:*",
+    "@sunx/observability": "workspace:*",
+    "@sunx/openapi": "workspace:*",
+    "@sunx/queue": "workspace:*",
+    "@sunx/resilience": "workspace:*",
+    "@sunx/rpc": "workspace:*",
+    "@sunx/schedule": "workspace:*",
+    "@sunx/storage": "workspace:*",
+    "@sunx/transform": "workspace:*",
+    "@types/bun": "latest",
+    "cz-git": "^1.14.1",
+    "czg": "^1.14.1",
+    "simple-git-hooks": "^2.14.0",
+    "typescript": "^7",
+    "vite-plus": "^1.9.0"
+  }
+}

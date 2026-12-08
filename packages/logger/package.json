@@ -1,0 +1,38 @@
+{
+  "name": "@sunx/logger",
+  "module": "./index.ts",
+  "type": "module",
+  "description": "Zero-dependency structured logger for @sunx/core with flat JSON/Pretty formats, redaction, rotating file/console/stream transports, AsyncLocalStorage context, and optional HTTP/Queue trace correlation",
+  "exports": {
+    ".": "./index.ts",
+    "./http": "./src/http.ts",
+    "./queue": "./src/queue.ts",
+    "./testing": "./src/testing/contracts.ts"
+  },
+  "scripts": {
+    "typecheck": "bun check",
+    "test": "bun test ./test",
+    "test:coverage": "bun test --coverage ./test"
+  },
+  "dependencies": {
+    "@sunx/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@sunx/http": "workspace:*",
+    "@sunx/queue": "workspace:*",
+    "@types/bun": "latest"
+  },
+  "peerDependencies": {
+    "@sunx/http": "workspace:*",
+    "@sunx/queue": "workspace:*",
+    "typescript": "^7"
+  },
+  "peerDependenciesMeta": {
+    "@sunx/http": {
+      "optional": true
+    },
+    "@sunx/queue": {
+      "optional": true
+    }
+  }
+}

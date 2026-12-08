@@ -1,0 +1,37 @@
+{
+  "name": "@sunx/resilience",
+  "module": "./index.ts",
+  "type": "module",
+  "description": "Zero-dependency resilience patterns for @sunx/core: timeout, retry with budget, circuit breaker, bulkhead, rate limiter (memory & Redis), fallback, hedge, policy pipelines, and optional @sunx/http integration",
+  "engines": {
+    "bun": ">=1.4.4"
+  },
+  "exports": {
+    ".": "./index.ts",
+    "./http": "./src/http.ts",
+    "./redis": "./src/stores/redis-rate-limit.ts",
+    "./testing": "./src/testing/contracts.ts"
+  },
+  "scripts": {
+    "typecheck": "bun check",
+    "test": "bun test ./test",
+    "test:coverage": "bun test --coverage ./test",
+    "example": "bun examples/basic.ts"
+  },
+  "dependencies": {
+    "@sunx/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@sunx/http": "workspace:*",
+    "@types/bun": "latest"
+  },
+  "peerDependencies": {
+    "@sunx/http": "workspace:*",
+    "typescript": "^7"
+  },
+  "peerDependenciesMeta": {
+    "@sunx/http": {
+      "optional": true
+    }
+  }
+}

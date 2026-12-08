@@ -1,0 +1,24 @@
+{
+  "name": "@sunx/transform",
+  "module": "./src/index.ts",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./preload": "./src/preload.ts"
+  },
+  "scripts": {
+    "typecheck": "bun check",
+    "test": "bun test ./test"
+  },
+  "description": "Bun plugin for constructor injection in @sunx/core",
+  "devDependencies": {
+    "@types/bun": "latest"
+  },
+  "peerDependencies": {
+    "@types/bun": ">=1.4.3",
+    "typescript": ">=5.0.0"
+  },
+  "dependencies": {
+    "oxc-parser": "^0.160.0"
+  }
+}

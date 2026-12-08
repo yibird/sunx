@@ -1,0 +1,6 @@
+[
+  "index",
+  { "type": "file", "name": "multi-tier", "label": "Multi-Tier & Production" },
+  { "type": "file", "name": "custom-cache", "label": "Custom Caches in Practice" },
+  { "type": "file", "name": "custom-extensions", "label": "Custom Drivers & Contracts" }
+]

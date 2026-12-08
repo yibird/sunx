@@ -1,0 +1,41 @@
+{
+  "name": "@sunx/queue",
+  "description": "@sunx/core integrated reliable background job queue with Memory, Redis, BullMQ and RabbitMQ drivers",
+  "module": "./index.ts",
+  "type": "module",
+  "engines": {
+    "bun": ">=1.4.4"
+  },
+  "exports": {
+    ".": "./index.ts",
+    "./redis": "./src/drivers/redis.ts",
+    "./bullmq": "./src/drivers/bullmq.ts",
+    "./rabbitmq": "./src/drivers/rabbitmq.ts",
+    "./testing": "./src/testing/contracts.ts"
+  },
+  "scripts": {
+    "typecheck": "bun check",
+    "test": "bun test ./test",
+    "test:coverage": "bun test --coverage ./test",
+    "example": "bun examples/basic.ts"
+  },
+  "dependencies": {
+    "@sunx/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
+  },
+  "peerDependencies": {
+    "bullmq": ">=5.0.0",
+    "rabbitmq-client": ">=4.0.0",
+    "typescript": "^7"
+  },
+  "peerDependenciesMeta": {
+    "bullmq": {
+      "optional": true
+    },
+    "rabbitmq-client": {
+      "optional": true
+    }
+  }
+}

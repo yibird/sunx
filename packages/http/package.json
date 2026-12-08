@@ -1,0 +1,36 @@
+{
+  "name": "@sunx/http",
+  "module": "./index.ts",
+  "type": "module",
+  "scripts": {
+    "typecheck": "bun check",
+    "test": "bun test --preload @sunx/transform/preload ./test",
+    "test:coverage": "bun test --coverage ./test",
+    "bench:http": "bun run ./bench/http-framework.bench.ts",
+    "example": "bun --preload @sunx/transform/preload examples/basic.ts"
+  },
+  "devDependencies": {
+    "@sinclair/typebox": "0.34.52",
+    "@sunx/transform": "workspace:*",
+    "@types/bun": "latest",
+    "arktype": "2.2.10",
+    "valibot": "1.5.0",
+    "zod": "4.6.7"
+  },
+  "peerDependencies": {
+    "@sinclair/typebox": ">=0.34.0",
+    "typescript": "^7"
+  },
+  "peerDependenciesMeta": {
+    "@sinclair/typebox": {
+      "optional": true
+    }
+  },
+  "exports": {
+    ".": "./index.ts",
+    "./typebox": "./src/validation/typebox.ts"
+  },
+  "dependencies": {
+    "@sunx/core": "workspace:*"
+  }
+}

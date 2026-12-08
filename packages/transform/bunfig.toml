@@ -1,0 +1,12 @@
+[test]
+coverageThreshold = { lines = 0.9, functions = 0.9 }
+coverageReporter = ["text", "lcov"]
+coverageSkipTestFiles = true
+# 联调用到的 Core 及内存中的测试构建产物不属于 Transform 源码。
+coveragePathIgnorePatterns = [
+  "**/core/**",
+  "**/test/**",
+  "**/examples/**",
+  "**/dist/**",
+  "data:*/**",
+]

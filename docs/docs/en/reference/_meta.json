@@ -1,0 +1,10 @@
+[
+  { "type": "file", "name": "packages", "label": "Package Matrix & Exports" },
+  { "type": "file", "name": "../infra/overview", "label": "Module Conventions" },
+  { "type": "file", "name": "../ops/overview", "label": "Observability & Reliability Flow" },
+  { "type": "file", "name": "../ops/production-blueprint", "label": "Production Blueprint" },
+  { "type": "file", "name": "conventions", "label": "Error Codes, Events & Logs" },
+  { "type": "file", "name": "testing", "label": "Testing & Contract Suites" },
+  { "type": "file", "name": "benchmarks", "label": "Framework Benchmarks" },
+  { "type": "file", "name": "performance", "label": "Performance & Tuning" }
+]

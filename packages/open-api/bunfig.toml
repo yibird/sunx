@@ -1,0 +1,13 @@
+[test]
+# Bun applies thresholds per file; this package reports overall coverage instead.
+coverageReporter = ["text"]
+coverageSkipTestFiles = true
+coveragePathIgnorePatterns = [
+  "**/core/**",
+  "**/transform/**",
+  "**/http/**",
+  "**/test/**",
+  "**/dist/**",
+  "**/examples/**",
+  "**/src/testing/**",
+]
