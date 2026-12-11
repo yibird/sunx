@@ -49,6 +49,7 @@ export class EmailModule {
     const prepared = prepareMailerOptions(options);
     return {
       module: EMAIL_BASE_MODULE,
+      rootToken: Mailer,
       providers: [{ provide: EMAIL_PREPARED_OPTIONS, useValue: prepared }, mailerProvider],
       exports: [Mailer],
     };
@@ -76,6 +77,7 @@ export class EmailModule {
 
     return {
       module: EMAIL_BASE_MODULE,
+      rootToken: Mailer,
       imports: [...(options.imports ?? [])],
       providers: [
         {

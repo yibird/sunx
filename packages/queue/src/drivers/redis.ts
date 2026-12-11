@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { createLogger, type Logger } from "@sunx/core";
 import {
   systemQueueClock,
   type DriverConsumeOptions,
@@ -86,6 +87,18 @@ export interface RedisQueueDriverOptions {
   readonly completedJobTtlMs?: number;
   /** 单队列死信流最大保留条数，默认 `10_000`（写入时使用 `XADD ... MAXLEN ~ <maxDeadLetters>` 限制流长度）。 */
   readonly maxDeadLetters?: number;
+  /**
+   * 延迟任务晋升（`ZSET -> Stream`）的最小间隔毫秒数，默认 `100`。
+   * 空闲轮询不再每次都执行晋升脚本，避免空转时持续占用 Redis。
+   */
+  readonly promoteIntervalMs?: number;
+  /**
+   * 跨实例暂停标志（`{prefix}:{queue}:stats` 的 `paused` 字段）的缓存刷新间隔毫秒数，默认 `1_000`。
+   * 本实例的 `pause()` 立即生效；其他实例写入的暂停标志最长在该间隔后才被本实例感知。
+   */
+  readonly pauseSyncIntervalMs?: number;
+  /** 驱动内部故障日志出口；未提供时退化为直接写 `console.error`，绝不静默吞掉故障。 */
+  readonly logger?: Logger;
   /** 可注入时钟（便于 0ms 确定性单元测试）。 */
   readonly clock?: QueueClock;
 }
@@ -133,11 +146,14 @@ export const PROMOTE_DELAYED_LUA = [
  * ARGV[1] = jobId
  * ARGV[2] = consumerGroup
  * ARGV[3] = stream entryId
- * ARGV[4] = startedAt (epoch ms)
+ * ARGV[4] = startedAt (epoch ms), ARGV[5] = lease, ARGV[6] = consumerName
  */
 export const START_JOB_LUA = [
+  "local pending = redis.call('XPENDING', KEYS[3], ARGV[2], ARGV[3], ARGV[3], 1)",
+  "if #pending == 0 or pending[1][2] ~= ARGV[6] then return nil end",
   "local raw = redis.call('HGET', KEYS[1], ARGV[1])",
   "if not raw then",
+  "  if redis.call('HDEL', KEYS[2], 'lease:' .. ARGV[3]) == 1 then redis.call('HINCRBY', KEYS[2], 'active', -1) end",
   "  redis.call('XACK', KEYS[3], ARGV[2], ARGV[3])",
   "  redis.call('XDEL', KEYS[3], ARGV[3])",
   "  return nil",
@@ -148,8 +164,40 @@ export const START_JOB_LUA = [
   "job.startedAt = tonumber(ARGV[4])",
   "local updated = cjson.encode(job)",
   "redis.call('HSET', KEYS[1], ARGV[1], updated)",
-  "redis.call('HINCRBY', KEYS[2], 'active', 1)",
+  "if redis.call('HSET', KEYS[2], 'lease:' .. ARGV[3], ARGV[5]) == 1 then redis.call('HINCRBY', KEYS[2], 'active', 1) end",
   "return updated",
+].join("\n");
+
+/** 单次结算脚本最多淘汰的终态记录条数，避免无界 `ZRANGEBYSCORE` 阻塞 Redis 主线程。 */
+const EVICT_BATCH_SIZE = 100;
+
+/**
+ * 终态索引有界淘汰公共 Lua 片段（被 `ACK_JOB_LUA` 与 `DEAD_LETTER_JOB_LUA` 共用）：
+ * 按 `completedJobTtlMs` 与 `maxCompletedJobs` 淘汰最旧的终态记录，单次最多淘汰 `EVICT_BATCH_SIZE` 条。
+ * 每次结算至多新增 1 条终态记录并再次触发淘汰，因此积压会在后续结算中逐步收敛，无需额外的后台清理任务。
+ */
+const EVICT_TERMINAL_LUA = [
+  "local function evictTerminal(jobsKey, completedKey, finishedAt, maxKeep, ttlMs)",
+  "  local function removeAll(ids)",
+  "    local n = #ids",
+  "    local i = 1",
+  "    while i <= n do",
+  "      local j = math.min(i + 499, n)",
+  "      redis.call('HDEL', jobsKey, unpack(ids, i, j))",
+  "      redis.call('ZREM', completedKey, unpack(ids, i, j))",
+  "      i = j + 1",
+  "    end",
+  "  end",
+  "  if ttlMs > 0 then",
+  `    local expired = redis.call('ZRANGEBYSCORE', completedKey, '-inf', finishedAt - ttlMs, 'LIMIT', 0, ${EVICT_BATCH_SIZE})`,
+  "    if #expired > 0 then removeAll(expired) end",
+  "  end",
+  "  local card = redis.call('ZCARD', completedKey)",
+  "  if card > maxKeep then",
+  `    local overflow = redis.call('ZRANGEBYSCORE', completedKey, '-inf', '+inf', 'LIMIT', 0, math.min(card - maxKeep, ${EVICT_BATCH_SIZE}))`,
+  "    if #overflow > 0 then removeAll(overflow) end",
+  "  end",
+  "end",
 ].join("\n");
 
 /**
@@ -169,40 +217,23 @@ export const START_JOB_LUA = [
  * ARGV[9] = statField ('completed' | 'failed')
  */
 export const ACK_JOB_LUA = [
-  "local function evict(jobsKey, completedKey, ids)",
-  "  local n = #ids",
-  "  local i = 1",
-  "  while i <= n do",
-  "    local j = math.min(i + 499, n)",
-  "    redis.call('HDEL', jobsKey, unpack(ids, i, j))",
-  "    redis.call('ZREM', completedKey, unpack(ids, i, j))",
-  "    i = j + 1",
-  "  end",
-  "end",
+  EVICT_TERMINAL_LUA,
+  "local lease = 'lease:' .. ARGV[3]",
+  "if redis.call('HGET', KEYS[2], lease) ~= ARGV[10] then return 0 end",
+  "local finishedAt = tonumber(ARGV[6]) or 0",
   "if ARGV[4] == '1' then",
   "  redis.call('HDEL', KEYS[1], ARGV[1])",
   "  redis.call('ZREM', KEYS[4], ARGV[1])",
   "else",
-  "  redis.call('HSET', KEYS[1], ARGV[1], ARGV[5])",
-  "  local finishedAt = tonumber(ARGV[6]) or 0",
-  "  redis.call('ZADD', KEYS[4], finishedAt, ARGV[1])",
-  "  local ttlMs = tonumber(ARGV[8]) or 0",
-  "  if ttlMs > 0 then",
-  "    local expired = redis.call('ZRANGEBYSCORE', KEYS[4], '-inf', finishedAt - ttlMs)",
-  "    if #expired > 0 then",
-  "      evict(KEYS[1], KEYS[4], expired)",
-  "    end",
-  "  end",
-  "  local maxKeep = tonumber(ARGV[7]) or 10000",
-  "  local card = redis.call('ZCARD', KEYS[4])",
-  "  if card > maxKeep then",
-  "    local overflow = redis.call('ZRANGE', KEYS[4], 0, card - maxKeep - 1)",
-  "    if #overflow > 0 then",
-  "      evict(KEYS[1], KEYS[4], overflow)",
-  "    end",
+  "  -- 任务可能已被 removeJob 原子删除：绝不复活已移除的任务记录",
+  "  if redis.call('HEXISTS', KEYS[1], ARGV[1]) == 1 then",
+  "    redis.call('HSET', KEYS[1], ARGV[1], ARGV[5])",
+  "    redis.call('ZADD', KEYS[4], finishedAt, ARGV[1])",
+  "    evictTerminal(KEYS[1], KEYS[4], finishedAt, tonumber(ARGV[7]) or 10000, tonumber(ARGV[8]) or 0)",
   "  end",
   "end",
   "local statField = ARGV[9] or 'completed'",
+  "redis.call('HDEL', KEYS[2], lease)",
   "redis.call('HINCRBY', KEYS[2], statField, 1)",
   "redis.call('HINCRBY', KEYS[2], 'active', -1)",
   "redis.call('XACK', KEYS[3], ARGV[2], ARGV[3])",
@@ -210,9 +241,142 @@ export const ACK_JOB_LUA = [
   "return 1",
 ].join("\n");
 
+/**
+ * 任务入队原子 Lua 脚本（将 `HSET` + `ZADD`/`XADD` 合并为 1 次 RTT）：
+ * 杜绝进程在两步之间崩溃时留下「Hash 有记录但流中没有消息」的永久孤儿任务。
+ * KEYS[1] = jobs Hash
+ * KEYS[2] = delayed ZSET
+ * KEYS[3] = main Stream
+ * ARGV[1] = jobId
+ * ARGV[2] = 任务 JSON
+ * ARGV[3] = availableAt (epoch ms)
+ * ARGV[4] = delayed ('1' | '0')
+ */
+export const ENQUEUE_JOB_LUA = [
+  "if KEYS[4] then",
+  "  local existing = redis.call('GET', KEYS[4])",
+  "  if existing then return existing end",
+  "  redis.call('SET', KEYS[4], ARGV[1], 'PX', ARGV[5])",
+  "end",
+  "redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])",
+  "if ARGV[4] == '1' then",
+  "  redis.call('ZADD', KEYS[2], tonumber(ARGV[3]) or 0, ARGV[1])",
+  "else",
+  "  redis.call('XADD', KEYS[3], '*', 'jobId', ARGV[1], 'envelope', ARGV[2])",
+  "end",
+  "return 1",
+].join("\n");
+
+/**
+ * 任务重投原子 Lua 脚本（将状态写回 + 重新投递 + `XACK` + `XDEL` + active 递减合并为 1 次 RTT）：
+ * KEYS[1] = jobs Hash
+ * KEYS[2] = delayed ZSET
+ * KEYS[3] = main Stream
+ * KEYS[4] = stats Hash
+ * ARGV[1] = jobId
+ * ARGV[2] = updated job JSON
+ * ARGV[3] = availableAt (epoch ms)
+ * ARGV[4] = delayed ('1' | '0')
+ * ARGV[5] = consumerGroup
+ * ARGV[6] = stream entryId
+ */
+export const REQUEUE_JOB_LUA = [
+  "local lease = 'lease:' .. ARGV[6]",
+  "if redis.call('HGET', KEYS[4], lease) ~= ARGV[7] then return 0 end",
+  "redis.call('HDEL', KEYS[4], lease)",
+  "-- 任务可能已被 removeJob 原子删除：绝不复活已移除的任务记录",
+  "if redis.call('HEXISTS', KEYS[1], ARGV[1]) == 1 then",
+  "  redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])",
+  "  if ARGV[4] == '1' then",
+  "    redis.call('ZADD', KEYS[2], tonumber(ARGV[3]) or 0, ARGV[1])",
+  "  else",
+  "    redis.call('XADD', KEYS[3], '*', 'jobId', ARGV[1], 'envelope', ARGV[2])",
+  "  end",
+  "end",
+  "redis.call('HINCRBY', KEYS[4], 'active', -1)",
+  "redis.call('XACK', KEYS[3], ARGV[5], ARGV[6])",
+  "redis.call('XDEL', KEYS[3], ARGV[6])",
+  "return 1",
+].join("\n");
+
+/**
+ * 死信归档原子 Lua 脚本（将状态写回 + 终态索引登记 + 死信流写入 + 统计更新 + `XACK` + `XDEL` 合并为 1 次 RTT）：
+ * 死信任务同样登记进 `{prefix}:{queue}:completed` 有界索引，使其可被 `evictTerminal` 淘汰，
+ * 否则 jobs Hash 会随死信量无界增长，与「有界内存」承诺相悖。
+ * KEYS[1] = jobs Hash
+ * KEYS[2] = completed ZSET (终态任务有界索引)
+ * KEYS[3] = dlq Stream
+ * KEYS[4] = stats Hash
+ * KEYS[5] = main Stream
+ * ARGV[1] = jobId
+ * ARGV[2] = updated job JSON
+ * ARGV[3] = finishedAt (epoch ms)
+ * ARGV[4] = 死信记录 JSON
+ * ARGV[5] = maxCompletedJobs
+ * ARGV[6] = completedJobTtlMs (0 表示不按时间过期)
+ * ARGV[7] = maxDeadLetters
+ * ARGV[8] = consumerGroup
+ * ARGV[9] = stream entryId
+ */
+export const DEAD_LETTER_JOB_LUA = [
+  EVICT_TERMINAL_LUA,
+  "local lease = 'lease:' .. ARGV[9]",
+  "if redis.call('HGET', KEYS[4], lease) ~= ARGV[10] then return 0 end",
+  "redis.call('HDEL', KEYS[4], lease)",
+  "local finishedAt = tonumber(ARGV[3]) or 0",
+  "-- 任务可能已被 removeJob 原子删除：绝不复活已移除的任务记录",
+  "if redis.call('HEXISTS', KEYS[1], ARGV[1]) == 1 then",
+  "  redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])",
+  "  redis.call('ZADD', KEYS[2], finishedAt, ARGV[1])",
+  "  evictTerminal(KEYS[1], KEYS[2], finishedAt, tonumber(ARGV[5]) or 10000, tonumber(ARGV[6]) or 0)",
+  "end",
+  "redis.call('XADD', KEYS[3], 'MAXLEN', '~', ARGV[7], '*', 'jobId', ARGV[1], 'record', ARGV[4])",
+  "redis.call('HINCRBY', KEYS[4], 'failed', 1)",
+  "redis.call('HINCRBY', KEYS[4], 'active', -1)",
+  "redis.call('XACK', KEYS[5], ARGV[8], ARGV[9])",
+  "redis.call('XDEL', KEYS[5], ARGV[9])",
+  "return 1",
+].join("\n");
+
+/**
+ * 任务移除原子 Lua 脚本（读取 + 删除合并为 1 次 RTT，并与结算脚本同处一个原子边界）：
+ * 由于 Redis 单线程串行执行脚本，`REMOVE_JOB_LUA` 与 `ACK_JOB_LUA` 不会交错，
+ * 再配合结算脚本中的 `HEXISTS` 守卫，并发 ack 无法复活刚被移除的任务。
+ * KEYS[1] = jobs Hash
+ * KEYS[2] = delayed ZSET
+ * KEYS[3] = completed ZSET
+ * ARGV[1] = jobId
+ * ARGV[2] = 去重键前缀（`{prefix}:{queue}:dedup:`）
+ */
+export const REMOVE_JOB_LUA = [
+  "local raw = redis.call('HGET', KEYS[1], ARGV[1])",
+  "if not raw then return nil end",
+  "redis.call('HDEL', KEYS[1], ARGV[1])",
+  "redis.call('ZREM', KEYS[2], ARGV[1])",
+  "redis.call('ZREM', KEYS[3], ARGV[1])",
+  "local job = cjson.decode(raw)",
+  "if type(job.deduplicationKey) == 'string' then",
+  "  redis.call('DEL', ARGV[2] .. job.deduplicationKey)",
+  "end",
+  "return 1",
+].join("\n");
+
 const PROMOTE_DELAYED_SCRIPT = compileLuaScript(PROMOTE_DELAYED_LUA);
 const START_JOB_SCRIPT = compileLuaScript(START_JOB_LUA);
 const ACK_JOB_SCRIPT = compileLuaScript(ACK_JOB_LUA);
+const ENQUEUE_JOB_SCRIPT = compileLuaScript(ENQUEUE_JOB_LUA);
+const REQUEUE_JOB_SCRIPT = compileLuaScript(REQUEUE_JOB_LUA);
+const DEAD_LETTER_JOB_SCRIPT = compileLuaScript(DEAD_LETTER_JOB_LUA);
+const REMOVE_JOB_SCRIPT = compileLuaScript(REMOVE_JOB_LUA);
+
+/** 连续零延迟紧接轮询的上限，防止 `nextDelay = 0` 无限忙等。 */
+const MAX_FAST_POLLS = 3;
+/** 轮询连续失败时的退避上限毫秒数。 */
+const MAX_POLL_ERROR_BACKOFF_MS = 5_000;
+/** 连续失败计数上限，避免 `2 ** streak` 溢出。 */
+const MAX_POLL_ERROR_STREAK = 6;
+
+const FALLBACK_LOGGER = createLogger({ level: "error" }).child({ package: "queue" });
 
 const REDIS_CAPABILITIES: QueueDriverCapabilities = Object.freeze({
   delay: true,
@@ -261,6 +425,16 @@ interface RedisSubscriptionRuntime {
   closed: boolean;
   polling: boolean;
   lastClaimAt: number;
+  /** 上次执行延迟任务晋升脚本的时间戳。 */
+  lastPromoteAt: number;
+  /** 上次同步 Redis 中跨实例暂停标志的时间戳。 */
+  lastPauseSyncAt: number;
+  /** 缓存的跨实例暂停标志（`{prefix}:{queue}:stats` 的 `paused` 字段）。 */
+  remotePaused: boolean;
+  /** 连续零延迟紧接轮询次数。 */
+  fastPollStreak: number;
+  /** 连续轮询失败次数，用于指数退避。 */
+  errorStreak: number;
   timer?: QueueTimerHandle;
   readonly activePromises: Set<Promise<void>>;
 }
@@ -392,10 +566,12 @@ export class RedisQueueDriver implements QueueDriver {
   readonly #maxCompletedJobs: number;
   readonly #completedJobTtlMs: number;
   readonly #maxDeadLetters: number;
+  readonly #promoteIntervalMs: number;
+  readonly #pauseSyncIntervalMs: number;
+  readonly #logger: Logger;
   readonly #clock: QueueClock;
 
   readonly #initializedGroups = new Set<string>();
-  readonly #pausedQueues = new Set<string>();
   readonly #subscriptions = new Set<RedisSubscriptionRuntime>();
   #closed = false;
 
@@ -455,6 +631,24 @@ export class RedisQueueDriver implements QueueDriver {
       options.maxDeadLetters === undefined
         ? 10_000
         : assertInteger(options.maxDeadLetters, 1, Number.MAX_SAFE_INTEGER, "maxDeadLetters");
+    this.#promoteIntervalMs =
+      options.promoteIntervalMs === undefined
+        ? 100
+        : assertInteger(options.promoteIntervalMs, 1, 60_000, "promoteIntervalMs");
+    this.#pauseSyncIntervalMs =
+      options.pauseSyncIntervalMs === undefined
+        ? 1_000
+        : assertInteger(options.pauseSyncIntervalMs, 1, 60_000, "pauseSyncIntervalMs");
+    if (options.logger !== undefined) {
+      if (!isObjectLike(options.logger) || typeof options.logger.error !== "function") {
+        throw new QueueConfigurationError(
+          "RedisQueueDriver logger must implement the @sunx/core Logger interface.",
+        );
+      }
+      this.#logger = options.logger;
+    } else {
+      this.#logger = FALLBACK_LOGGER;
+    }
     this.#clock = options.clock ?? systemQueueClock;
 
     if (options.client !== undefined) {
@@ -491,23 +685,6 @@ export class RedisQueueDriver implements QueueDriver {
     }
 
     const now = this.#clock.now();
-    if (job.deduplicationKey !== undefined) {
-      const dedupKey = this.#dedupKey(job.queue, job.deduplicationKey);
-      const ttl = job.deduplicationTtlMs ?? this.#defaultDeduplicationTtlMs;
-      const setReply = await this.#send(
-        "SET",
-        [dedupKey, job.id, "NX", "PX", String(ttl)],
-        "enqueue",
-        job.queue,
-      );
-      if (setReply !== "OK") {
-        const existingId = await this.#send("GET", [dedupKey], "enqueue", job.queue);
-        return Object.freeze({
-          id: typeof existingId === "string" && existingId.length > 0 ? existingId : job.id,
-          deduplicated: true,
-        });
-      }
-    }
 
     const stored: StoredRedisJob = {
       id: job.id,
@@ -528,25 +705,22 @@ export class RedisQueueDriver implements QueueDriver {
     };
 
     const raw = JSON.stringify(stored);
-    await this.#send("HSET", [this.#jobsKey(job.queue), job.id, raw], "enqueue", job.queue);
-
-    if (job.delayMs > 0) {
-      await this.#send(
-        "ZADD",
-        [this.#delayedKey(job.queue), String(stored.availableAt), job.id],
-        "enqueue",
-        job.queue,
-      );
-    } else {
-      await this.#send(
-        "XADD",
-        [this.#streamKey(job.queue), "*", "jobId", job.id, "envelope", raw],
-        "enqueue",
-        job.queue,
-      );
+    // 原子入队（1 次 RTT）：HSET 与 ZADD/XADD 必须在同一个脚本内完成，
+    // 否则进程在两次往返之间崩溃会留下「Hash 有记录但流中没有消息」的永久孤儿任务。
+    const keys = [
+      this.#jobsKey(job.queue),
+      this.#delayedKey(job.queue),
+      this.#streamKey(job.queue),
+    ];
+    const args = [job.id, raw, String(stored.availableAt), job.delayMs > 0 ? "1" : "0"];
+    if (job.deduplicationKey !== undefined) {
+      keys.push(this.#dedupKey(job.queue, job.deduplicationKey));
+      args.push(String(job.deduplicationTtlMs ?? this.#defaultDeduplicationTtlMs));
     }
-
-    return Object.freeze({ id: job.id, deduplicated: false });
+    const result = await this.#evalScript(ENQUEUE_JOB_SCRIPT, keys, args, "enqueue", job.queue);
+    return typeof result === "string"
+      ? Object.freeze({ id: result, deduplicated: true })
+      : Object.freeze({ id: job.id, deduplicated: false });
   }
 
   async enqueueBatch(jobs: readonly DriverJobEnvelope[]): Promise<readonly DriverEnqueueResult[]> {
@@ -590,6 +764,11 @@ export class RedisQueueDriver implements QueueDriver {
       closed: false,
       polling: false,
       lastClaimAt: 0,
+      lastPromoteAt: 0,
+      lastPauseSyncAt: Number.NEGATIVE_INFINITY,
+      remotePaused: false,
+      fastPollStreak: 0,
+      errorStreak: 0,
       activePromises: new Set(),
     };
     this.#subscriptions.add(sub);
@@ -627,16 +806,16 @@ export class RedisQueueDriver implements QueueDriver {
   }
 
   async removeJob(queue: string, id: string): Promise<boolean> {
-    const raw = await this.#send("HGET", [this.#jobsKey(queue), id], "removeJob", queue);
-    if (typeof raw !== "string") return false;
-    const parsed = JSON.parse(raw) as StoredRedisJob;
-    await this.#send("HDEL", [this.#jobsKey(queue), id], "removeJob", queue);
-    await this.#send("ZREM", [this.#delayedKey(queue), id], "removeJob", queue);
-    await this.#send("ZREM", [this.#completedKey(queue), id], "removeJob", queue);
-    if (parsed.deduplicationKey !== undefined) {
-      await this.#send("DEL", [this.#dedupKey(queue, parsed.deduplicationKey)], "removeJob", queue);
-    }
-    return true;
+    // 原子移除（1 次 RTT）：读取 + HDEL + ZREM + 去重键清理在同一个脚本内完成。
+    // 结算脚本（ACK / 重投 / 死信）均带 `HEXISTS` 守卫，因此并发 ack 无法复活已移除的任务。
+    const reply = await this.#evalScript(
+      REMOVE_JOB_SCRIPT,
+      [this.#jobsKey(queue), this.#delayedKey(queue), this.#completedKey(queue)],
+      [id, this.#dedupKey(queue, "")],
+      "removeJob",
+      queue,
+    );
+    return reply !== null && reply !== undefined && reply !== false;
   }
 
   async getStats(queue: string): Promise<QueueStats> {
@@ -650,7 +829,7 @@ export class RedisQueueDriver implements QueueDriver {
     const active = Math.max(0, Number(stats.active ?? 0));
     const totalInStream = Math.max(0, Number(streamLen ?? 0));
     const waiting = Math.max(0, totalInStream - active);
-    const paused = this.#pausedQueues.has(queue) || stats.paused === "1";
+    const paused = stats.paused === "1";
 
     return Object.freeze({
       queue,
@@ -757,15 +936,23 @@ export class RedisQueueDriver implements QueueDriver {
   }
 
   async pause(queue: string): Promise<void> {
-    this.#pausedQueues.add(queue);
     await this.#send("HSET", [this.#statsKey(queue), "paused", "1"], "pause", queue);
+    for (const sub of this.#subscriptions) {
+      if (sub.queue === queue) {
+        sub.remotePaused = true;
+        sub.lastPauseSyncAt = this.#clock.now();
+      }
+    }
   }
 
   async resume(queue: string): Promise<void> {
-    this.#pausedQueues.delete(queue);
     await this.#send("HSET", [this.#statsKey(queue), "paused", "0"], "resume", queue);
     for (const sub of this.#subscriptions) {
-      if (sub.queue === queue && !sub.closed && !sub.paused) {
+      if (sub.queue !== queue || sub.closed) continue;
+      // 本实例刚刚写入 resumed：立即失效缓存，避免旧的 remotePaused 快照继续阻塞消费
+      sub.remotePaused = false;
+      sub.lastPauseSyncAt = this.#clock.now();
+      if (!sub.paused) {
         this.#schedulePoll(sub, 0);
       }
     }
@@ -906,92 +1093,150 @@ export class RedisQueueDriver implements QueueDriver {
     sub.timer = handle;
   }
 
+  /**
+   * 判断当前订阅是否应停止拉取。
+   * 本实例的 `pause()` / 订阅级 `pause()` 立即生效；Redis 中的跨实例暂停标志按
+   * `pauseSyncIntervalMs` 缓存刷新，因此其他实例写入的暂停最长在该间隔后才被感知（默认 1s），
+   * 空闲轮询不会为此多出一次往返。
+   */
+  async #isPaused(sub: RedisSubscriptionRuntime): Promise<boolean> {
+    if (sub.paused) return true;
+    const now = this.#clock.now();
+    if (now - sub.lastPauseSyncAt >= this.#pauseSyncIntervalMs) {
+      const raw = await this.#send(
+        "HGET",
+        [this.#statsKey(sub.queue), "paused"],
+        "pauseCheck",
+        sub.queue,
+      );
+      sub.remotePaused = raw === "1";
+      sub.lastPauseSyncAt = now;
+    }
+    return sub.remotePaused;
+  }
+
+  /**
+   * 计算下一次轮询延迟：本次有产出且仍有余量时允许最多 `MAX_FAST_POLLS` 次零延迟紧接轮询，
+   * 之后一律退避到 `pollIntervalMs`，避免 `nextDelay = 0` 无地板忙等；
+   * 轮询失败时按连续失败次数指数退避，避免故障期间继续全速冲击 Redis。
+   */
+  #nextPollDelay(sub: RedisSubscriptionRuntime, receivedCount: number, failed: boolean): number {
+    if (failed) {
+      sub.fastPollStreak = 0;
+      sub.errorStreak = Math.min(sub.errorStreak + 1, MAX_POLL_ERROR_STREAK);
+      return Math.min(
+        sub.pollIntervalMs * 2 ** sub.errorStreak,
+        Math.max(MAX_POLL_ERROR_BACKOFF_MS, sub.pollIntervalMs),
+      );
+    }
+    sub.errorStreak = 0;
+    if (
+      receivedCount > 0 &&
+      sub.inFlight < sub.concurrency &&
+      sub.fastPollStreak < MAX_FAST_POLLS
+    ) {
+      sub.fastPollStreak += 1;
+      return 0;
+    }
+    sub.fastPollStreak = 0;
+    return sub.pollIntervalMs;
+  }
+
   async #pollOnce(sub: RedisSubscriptionRuntime): Promise<void> {
     if (this.#closed || sub.closed || sub.polling) return;
-    if (sub.paused || this.#pausedQueues.has(sub.queue)) {
-      this.#schedulePoll(sub, sub.pollIntervalMs);
-      return;
-    }
-
-    const available = sub.concurrency - sub.inFlight;
-    if (available <= 0) {
-      this.#schedulePoll(sub, sub.pollIntervalMs);
-      return;
-    }
 
     sub.polling = true;
     let receivedCount = 0;
+    let failed = false;
 
     try {
-      // 1. 将到期延迟任务从 ZSET 原子晋升回主 Stream
-      await this.promoteDelayed(sub.queue);
+      if (!(await this.#isPaused(sub)) && sub.concurrency - sub.inFlight > 0) {
+        // 1. 将到期延迟任务从 ZSET 原子晋升回主 Stream（按 promoteIntervalMs 节流，避免空闲空转）
+        const now = this.#clock.now();
+        if (now - sub.lastPromoteAt >= this.#promoteIntervalMs) {
+          sub.lastPromoteAt = now;
+          await this.promoteDelayed(sub.queue);
+        }
 
-      // 2. 定期通过 XAUTOCLAIM 接管崩溃消费者遗留的超时 PEL 消息
-      const now = this.#clock.now();
-      let remaining = sub.concurrency - sub.inFlight;
-      if (remaining > 0 && now - sub.lastClaimAt >= this.#claimIntervalMs) {
-        sub.lastClaimAt = now;
-        const claimRaw = await this.#send(
-          "XAUTOCLAIM",
-          [
-            this.#streamKey(sub.queue),
-            this.#consumerGroup,
-            this.#consumerName,
-            String(this.#claimIdleMs),
-            "0-0",
-            "COUNT",
-            String(remaining),
-          ],
-          "xautoclaim",
-          sub.queue,
-        );
-        const claimed = parseXAutoClaimReply(claimRaw);
-        for (const entry of claimed) {
-          this.#dispatchStreamEntry(sub, entry);
-          receivedCount += 1;
+        // 2. 定期通过 XAUTOCLAIM 接管崩溃消费者遗留的超时 PEL 消息
+        let remaining = sub.concurrency - sub.inFlight;
+        if (remaining > 0 && now - sub.lastClaimAt >= this.#claimIntervalMs) {
+          sub.lastClaimAt = now;
+          const claimRaw = await this.#send(
+            "XAUTOCLAIM",
+            [
+              this.#streamKey(sub.queue),
+              this.#consumerGroup,
+              this.#consumerName,
+              String(this.#claimIdleMs),
+              "0-0",
+              "COUNT",
+              String(remaining),
+            ],
+            "xautoclaim",
+            sub.queue,
+          );
+          const claimed = parseXAutoClaimReply(claimRaw);
+          for (const entry of claimed) {
+            this.#dispatchStreamEntry(sub, entry);
+            receivedCount += 1;
+          }
+        }
+
+        // 3. 读取主 Stream 新任务
+        remaining = sub.concurrency - sub.inFlight;
+        if (remaining > 0 && !this.#closed && !sub.closed && !sub.paused && !sub.remotePaused) {
+          const streamKey = this.#streamKey(sub.queue);
+          const readRaw = await this.#send(
+            "XREADGROUP",
+            [
+              "GROUP",
+              this.#consumerGroup,
+              this.#consumerName,
+              "COUNT",
+              String(remaining),
+              "STREAMS",
+              streamKey,
+              ">",
+            ],
+            "xreadgroup",
+            sub.queue,
+          );
+          const entries = parseXReadGroupReply(readRaw, streamKey);
+          for (const entry of entries) {
+            this.#dispatchStreamEntry(sub, entry);
+            receivedCount += 1;
+          }
         }
       }
-
-      // 3. 读取主 Stream 新任务
-      remaining = sub.concurrency - sub.inFlight;
-      if (
-        remaining > 0 &&
-        !this.#closed &&
-        !sub.closed &&
-        !sub.paused &&
-        !this.#pausedQueues.has(sub.queue)
-      ) {
-        const streamKey = this.#streamKey(sub.queue);
-        const readRaw = await this.#send(
-          "XREADGROUP",
-          [
-            "GROUP",
-            this.#consumerGroup,
-            this.#consumerName,
-            "COUNT",
-            String(remaining),
-            "STREAMS",
-            streamKey,
-            ">",
-          ],
-          "xreadgroup",
-          sub.queue,
-        );
-        const entries = parseXReadGroupReply(readRaw, streamKey);
-        for (const entry of entries) {
-          this.#dispatchStreamEntry(sub, entry);
-          receivedCount += 1;
-        }
-      }
-    } catch {
-      // 轮询瞬态故障不终止订阅循环，下个周期自动重试
+    } catch (cause) {
+      // 轮询瞬态故障不终止订阅循环，但必须可见：记录日志并进入指数退避
+      failed = true;
+      this.#logError(
+        "queue.driver.redis.pollFailed",
+        `Redis poll failed for queue "${sub.queue}"; backing off.`,
+        cause,
+        { queue: sub.queue, errorStreak: sub.errorStreak + 1 },
+      );
     } finally {
       sub.polling = false;
       if (!this.#closed && !sub.closed) {
-        const nextDelay =
-          receivedCount > 0 && sub.inFlight < sub.concurrency ? 0 : sub.pollIntervalMs;
-        this.#schedulePoll(sub, nextDelay);
+        this.#schedulePoll(sub, this.#nextPollDelay(sub, receivedCount, failed));
       }
+    }
+  }
+
+  /** 记录驱动内部故障；日志实现自身抛错时隔离，避免日志旁路反过来打断消费循环。 */
+  #logError(
+    event: string,
+    message: string,
+    error: unknown,
+    context: Record<string, unknown>,
+  ): void {
+    try {
+      this.#logger.error(message, error, { event, driver: this.name, ...context });
+    } catch {
+      // 日志旁路故障隔离
     }
   }
 
@@ -1014,25 +1259,43 @@ export class RedisQueueDriver implements QueueDriver {
         [this.#streamKey(sub.queue), this.#consumerGroup, entry.entryId],
         "ack",
         sub.queue,
-      ).catch(() => {});
+      ).catch((cause: unknown) => {
+        this.#logError(
+          "queue.driver.redis.ackFailed",
+          `Failed to acknowledge malformed stream entry on queue "${sub.queue}".`,
+          cause,
+          { queue: sub.queue, entryId: entry.entryId },
+        );
+      });
       return;
     }
 
     const resolvedJobId = jobId;
-    sub.inFlight += 1;
-    const execution = (async () => {
-      const queue = sub.queue;
-      const streamKey = this.#streamKey(queue);
-      const jobsKey = this.#jobsKey(queue);
-      const statsKey = this.#statsKey(queue);
-      const completedKey = this.#completedKey(queue);
+    const queue = sub.queue;
+    const streamKey = this.#streamKey(queue);
+    const jobsKey = this.#jobsKey(queue);
+    const statsKey = this.#statsKey(queue);
+    const completedKey = this.#completedKey(queue);
+    const dlqKey = this.#dlqKey(queue);
 
+    sub.inFlight += 1;
+    // 领取或接管同一 PEL 消息会替换租约，过期的投递不能结算新所有者的任务。
+    const lease = crypto.randomUUID();
+
+    const execution = (async () => {
       // 原子开始任务（1 次 RTT）：校验存在性 + attempt 自增 + 标记 active + active 计数 +1；
       // 若任务已被 removeJob 删除，脚本内自动完成 XACK + XDEL 并返回 nil。
       const startedRaw = await this.#evalScript(
         START_JOB_SCRIPT,
         [jobsKey, statsKey, streamKey],
-        [resolvedJobId, this.#consumerGroup, entry.entryId, String(this.#clock.now())],
+        [
+          resolvedJobId,
+          this.#consumerGroup,
+          entry.entryId,
+          String(this.#clock.now()),
+          lease,
+          this.#consumerName,
+        ],
         "consume",
         queue,
       );
@@ -1043,11 +1306,19 @@ export class RedisQueueDriver implements QueueDriver {
       const stored = JSON.parse(startedRaw) as StoredRedisJob;
       const headers = isRecord(stored.headers) ? stored.headers : EMPTY_HEADERS;
 
+      // settled 只在 Redis 结算真正成功之后才置 true，失败时外层 catch 才能进入兜底恢复；
+      // settling 仅用于并发互斥，避免同一次投递被并发结算两次。
       let settled = false;
-      const finishDelivery = async (): Promise<void> => {
-        await this.#send("XACK", [streamKey, this.#consumerGroup, entry.entryId], "ack", queue);
-        await this.#send("XDEL", [streamKey, entry.entryId], "xdel", queue);
-        await this.#send("HINCRBY", [statsKey, "active", "-1"], "ack", queue);
+      let settling = false;
+      const settle = async (run: () => Promise<void>): Promise<void> => {
+        if (settled || settling) return;
+        settling = true;
+        try {
+          await run();
+          settled = true;
+        } finally {
+          settling = false;
+        }
       };
 
       const delivery: DriverDelivery = Object.freeze({
@@ -1062,103 +1333,12 @@ export class RedisQueueDriver implements QueueDriver {
         ...(stored.timeout === undefined ? {} : { timeout: stored.timeout }),
         createdAt: stored.createdAt,
         ...(stored.driverOptions === undefined ? {} : { driverOptions: stored.driverOptions }),
-        ack: async () => {
-          if (settled) return;
-          settled = true;
-          const finishedAt = this.#clock.now();
-          stored.status = "completed";
-          stored.finishedAt = finishedAt;
-          // 原子确认完成（1 次 RTT）：按配置删除或写入并有界淘汰 jobs + 更新统计 + XACK + XDEL
-          await this.#evalScript(
-            ACK_JOB_SCRIPT,
-            [jobsKey, statsKey, streamKey, completedKey],
-            [
-              stored.id,
-              this.#consumerGroup,
-              entry.entryId,
-              this.#removeOnComplete ? "1" : "0",
-              this.#removeOnComplete ? "" : JSON.stringify(stored),
-              String(finishedAt),
-              String(this.#maxCompletedJobs),
-              String(this.#completedJobTtlMs),
-              "completed",
-            ],
-            "ack",
-            queue,
-          );
-        },
-        nack: async (options: DriverNackOptions) => {
-          if (settled) return;
-          settled = true;
-          const now = this.#clock.now();
-          const reason = options.reason ?? "Job failed";
-
-          if (options.requeue) {
-            const delayMs = Math.max(0, options.delayMs ?? 0);
-            stored.delayMs = delayMs;
-            stored.availableAt = now + delayMs;
-            stored.failedReason = reason;
-            stored.status = delayMs > 0 ? "delayed" : "waiting";
-            const updatedJson = JSON.stringify(stored);
-            await this.#send("HSET", [jobsKey, stored.id, updatedJson], "nack", queue);
-            if (delayMs > 0) {
-              await this.#send(
-                "ZADD",
-                [this.#delayedKey(queue), String(stored.availableAt), stored.id],
-                "nack",
-                queue,
-              );
-            } else {
-              await this.#send(
-                "XADD",
-                [streamKey, "*", "jobId", stored.id, "envelope", updatedJson],
-                "nack",
-                queue,
-              );
-            }
-            await finishDelivery();
-            return;
-          }
-
-          stored.finishedAt = now;
-          stored.failedReason = reason;
-
-          if (options.deadLetter) {
-            await this.#send("HINCRBY", [statsKey, "failed", "1"], "nack", queue);
-            stored.status = "dead-lettered";
-            const dlqRecord: DriverDeadLetterRecord = Object.freeze({
-              id: stored.id,
-              queue: stored.queue,
-              name: stored.name,
-              payload: stored.payload,
-              headers,
-              attempts: stored.attempt,
-              maxAttempts: stored.maxAttempts,
-              reason,
-              failedAt: now,
-              createdAt: stored.createdAt,
-            });
-            await this.#send("HSET", [jobsKey, stored.id, JSON.stringify(stored)], "nack", queue);
-            await this.#send(
-              "XADD",
-              [
-                this.#dlqKey(queue),
-                "MAXLEN",
-                "~",
-                String(this.#maxDeadLetters),
-                "*",
-                "jobId",
-                stored.id,
-                "record",
-                JSON.stringify(dlqRecord),
-              ],
-              "nack",
-              queue,
-            );
-            await finishDelivery();
-          } else {
-            stored.status = "failed";
-            // 非 DLQ 终态失败同样纳入有界终态索引并原子清理，防止 jobs Hash 无界增长
+        ack: () =>
+          settle(async () => {
+            const finishedAt = this.#clock.now();
+            stored.status = "completed";
+            stored.finishedAt = finishedAt;
+            // 原子确认完成（1 次 RTT）：按配置删除或写入并有界淘汰 jobs + 更新统计 + XACK + XDEL
             await this.#evalScript(
               ACK_JOB_SCRIPT,
               [jobsKey, statsKey, streamKey, completedKey],
@@ -1166,24 +1346,116 @@ export class RedisQueueDriver implements QueueDriver {
                 stored.id,
                 this.#consumerGroup,
                 entry.entryId,
-                "0",
-                JSON.stringify(stored),
-                String(now),
+                this.#removeOnComplete ? "1" : "0",
+                this.#removeOnComplete ? "" : JSON.stringify(stored),
+                String(finishedAt),
                 String(this.#maxCompletedJobs),
                 String(this.#completedJobTtlMs),
-                "failed",
+                "completed",
+                lease,
               ],
-              "nack",
+              "ack",
               queue,
             );
-          }
-        },
+          }),
+        nack: (options: DriverNackOptions) =>
+          settle(async () => {
+            const now = this.#clock.now();
+            const reason = options.reason ?? "Job failed";
+
+            if (options.requeue) {
+              const delayMs = Math.max(0, options.delayMs ?? 0);
+              stored.delayMs = delayMs;
+              stored.availableAt = now + delayMs;
+              stored.failedReason = reason;
+              stored.status = delayMs > 0 ? "delayed" : "waiting";
+              // 原子重投（1 次 RTT）：写回状态 + 重新投递 + XACK + XDEL + active 递减
+              await this.#evalScript(
+                REQUEUE_JOB_SCRIPT,
+                [jobsKey, this.#delayedKey(queue), streamKey, statsKey],
+                [
+                  stored.id,
+                  JSON.stringify(stored),
+                  String(stored.availableAt),
+                  delayMs > 0 ? "1" : "0",
+                  this.#consumerGroup,
+                  entry.entryId,
+                  lease,
+                ],
+                "nack",
+                queue,
+              );
+              return;
+            }
+
+            stored.finishedAt = now;
+            stored.failedReason = reason;
+
+            if (options.deadLetter) {
+              stored.status = "dead-lettered";
+              const dlqRecord: DriverDeadLetterRecord = Object.freeze({
+                id: stored.id,
+                queue: stored.queue,
+                name: stored.name,
+                payload: stored.payload,
+                headers,
+                attempts: stored.attempt,
+                maxAttempts: stored.maxAttempts,
+                reason,
+                failedAt: now,
+                createdAt: stored.createdAt,
+              });
+              // 原子死信归档（1 次 RTT）：写回状态 + 登记终态有界索引（否则 jobs Hash 无界泄漏）
+              // + 写入死信流 + 统计更新 + XACK + XDEL
+              await this.#evalScript(
+                DEAD_LETTER_JOB_SCRIPT,
+                [jobsKey, completedKey, dlqKey, statsKey, streamKey],
+                [
+                  stored.id,
+                  JSON.stringify(stored),
+                  String(now),
+                  JSON.stringify(dlqRecord),
+                  String(this.#maxCompletedJobs),
+                  String(this.#completedJobTtlMs),
+                  String(this.#maxDeadLetters),
+                  this.#consumerGroup,
+                  entry.entryId,
+                  lease,
+                ],
+                "nack",
+                queue,
+              );
+            } else {
+              stored.status = "failed";
+              // 非 DLQ 终态失败同样纳入有界终态索引并原子清理，防止 jobs Hash 无界增长
+              await this.#evalScript(
+                ACK_JOB_SCRIPT,
+                [jobsKey, statsKey, streamKey, completedKey],
+                [
+                  stored.id,
+                  this.#consumerGroup,
+                  entry.entryId,
+                  "0",
+                  JSON.stringify(stored),
+                  String(now),
+                  String(this.#maxCompletedJobs),
+                  String(this.#completedJobTtlMs),
+                  "failed",
+                  lease,
+                ],
+                "nack",
+                queue,
+              );
+            }
+          }),
       });
 
       try {
         await sub.handler(delivery);
       } catch (cause) {
-        if (!settled) {
+        // 处理器抛出且尚未成功结算（例如 ack 脚本失败）时兜底归档死信，
+        // 避免任务永久滞留 PEL 并在后续 XAUTOCLAIM 时被重复执行。
+        if (!settled && !settling) {
           await delivery.nack({
             requeue: false,
             deadLetter: true,
@@ -1193,14 +1465,21 @@ export class RedisQueueDriver implements QueueDriver {
         }
       }
     })()
-      .catch(() => {
-        // 防止未捕获的 Promise rejection 终止进程
+      .catch((cause: unknown) => {
+        // 防止未捕获的 Promise rejection 终止进程，但绝不静默：任务将滞留 PEL 等待 XAUTOCLAIM 接管
+        this.#logError(
+          "queue.driver.redis.deliveryFailed",
+          `Failed to settle job "${resolvedJobId}" on queue "${queue}".`,
+          cause,
+          { queue, jobId: resolvedJobId },
+        );
       })
       .finally(() => {
+        // active 由持有租约的 Redis 脚本更新；客户端不能根据响应丢失推断脚本没有提交。
         sub.inFlight -= 1;
         sub.activePromises.delete(execution);
-        if (!this.#closed && !sub.closed && !sub.paused && !this.#pausedQueues.has(sub.queue)) {
-          this.#schedulePoll(sub, 0);
+        if (!this.#closed && !sub.closed && !sub.paused && !sub.remotePaused) {
+          this.#schedulePoll(sub, this.#nextPollDelay(sub, 1, false));
         }
       });
 

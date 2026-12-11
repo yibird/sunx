@@ -17,8 +17,10 @@ import {
   IdempotencyMiddleware,
   IdempotencyModule,
   Idempotent,
+  MemoryIdempotencyStore,
   RedisIdempotencyStore,
   SkipIdempotency,
+  type IdempotencyStore,
   type RedisIdempotencyClient,
 } from "../index.ts";
 import { createFakeRedisClient } from "../src/testing/contracts.ts";
@@ -38,6 +40,26 @@ const orderBodySchema = createSchemaAdapter<{ readonly item: string; readonly am
 );
 
 describe("@sunx/idempotency HTTP integration", () => {
+  it("rejects protected routes before listening when their middleware is missing", async () => {
+    @Injectable()
+    @Controller("/orders")
+    class Orders {
+      @Idempotent()
+      @Post("/")
+      create() {
+        throw new Error("must not execute");
+      }
+    }
+    const app = await HttpFactory.create(
+      defineModule({ providers: [Orders], imports: [HttpModule.forRoot()] }),
+    );
+    try {
+      await expect(app.listen(0)).rejects.toThrow(/IdempotencyMiddleware/);
+      expect(app.server.port).toBeUndefined();
+    } finally {
+      await app.close();
+    }
+  });
   it("replays @Idempotent endpoint responses, validates fingerprints, and supports custom keys + schema validation", async () => {
     const sharedRedis = createFakeRedisClient({ mode: "bun" });
     const REDIS_CLIENT = createToken<RedisIdempotencyClient>("test:redis");
@@ -514,6 +536,104 @@ describe("@sunx/idempotency HTTP integration", () => {
     } finally {
       await server.close();
       expect(fakeRedis.closed()).toBe(false);
+    }
+  });
+
+  it("returns 503 when the completed record cannot be persisted and scopes keys by route template", async () => {
+    const baseStore = new MemoryIdempotencyStore();
+    const flakyStore: IdempotencyStore = {
+      name: "flaky-complete",
+      acquire: (input) => baseStore.acquire(input),
+      complete: async (input) => {
+        if (input.key.includes("boom")) throw new Error("redis write failed");
+        if (input.key.includes("lost")) return false;
+        return baseStore.complete(input);
+      },
+      release: (key, token) => baseStore.release(key, token),
+      extend: (key, token, ttl) => baseStore.extend(key, token, ttl),
+      get: (key) => baseStore.get(key),
+      delete: (key) => baseStore.delete(key),
+    };
+
+    let boomRuns = 0;
+    let lostRuns = 0;
+    let payRuns = 0;
+
+    @Injectable()
+    @Controller("/v2")
+    class FlakyCompleteController {
+      @Post("/boom")
+      @Idempotent()
+      boom() {
+        boomRuns += 1;
+        return { ok: true };
+      }
+
+      @Post("/lost")
+      @Idempotent()
+      lost() {
+        lostRuns += 1;
+        return { ok: true };
+      }
+
+      @Post("/orders/:orderId/pay")
+      @Idempotent({ key: () => "shared-key" })
+      pay(ctx: HttpContext<{ orderId: string }>) {
+        payRuns += 1;
+        return { paid: ctx.params.orderId };
+      }
+    }
+
+    const mod = defineModule({ providers: [FlakyCompleteController] });
+    const idempotency = IdempotencyModule.forRoot({ store: flakyStore, lockTtlMs: 60_000 });
+    const http = HttpModule.forRoot({
+      imports: [idempotency],
+      middleware: [IdempotencyMiddleware],
+      server: { port: 0 },
+    });
+
+    const app = await HttpFactory.create(defineModule({ imports: [mod, idempotency, http] }));
+    const server = await app.listen(0);
+    const base = server.url!.replace(/\/$/, "");
+
+    try {
+      // complete() 存储异常：处理器已执行但记录未写入 => 必须 503，绝不能是 200
+      const boom = await fetch(`${base}/v2/boom`, {
+        method: "POST",
+        headers: { "Idempotency-Key": "boom-1" },
+      });
+      expect(boom.status).toBe(503);
+      expect(boomRuns).toBe(1);
+
+      // 记录未持久化 => 锁仍持有，客户端重试不会重复执行
+      const boomRetry = await fetch(`${base}/v2/boom`, {
+        method: "POST",
+        headers: { "Idempotency-Key": "boom-1" },
+      });
+      expect(boomRetry.status).toBe(409);
+      expect(boomRuns).toBe(1);
+
+      // complete() 返回 false（锁所有权丢失）=> 同样是 503
+      const lost = await fetch(`${base}/v2/lost`, {
+        method: "POST",
+        headers: { "Idempotency-Key": "lost-1" },
+      });
+      expect(lost.status).toBe(503);
+      expect(lostRuns).toBe(1);
+
+      // 存储键按路由模板聚合（`ctx.path` 在 @sunx/http 中即路由模板，而非具体请求路径）
+      const pay1 = await fetch(`${base}/v2/orders/1/pay`, { method: "POST" });
+      expect(pay1.status).toBe(201);
+      const sameResource = await fetch(`${base}/v2/orders/1/pay`, { method: "POST" });
+      expect(sameResource.headers.get("idempotency-replayed")).toBe("true");
+      const differentResource = await fetch(`${base}/v2/orders/2/pay`, { method: "POST" });
+      expect(differentResource.status).toBe(422);
+      expect(payRuns).toBe(1);
+      expect((await baseStore.get("POST:/v2/orders/:orderId/pay:shared-key"))?.state).toBe(
+        "completed",
+      );
+    } finally {
+      await server.close();
     }
   });
 });

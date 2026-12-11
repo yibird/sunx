@@ -32,7 +32,7 @@
 
 ## Store 契约
 
-- Store 值统一为字符串；序列化由 Cache 核心完成。
+- Store 值统一为字符串；默认 `createCache()` 只接受 JSON 值。`Date` 请先转为字符串，`Map` / `Set` 请显式转换；默认序列化器只写普通数据属性，不接受 getter。普通 DTO 接口无需声明索引签名；需要保留富类型时传入 `CacheSerializer<Value>`。读取旧记录不会将字符串还原为 `Date`。
 - Store 收到 namespace 处理后的物理 Key。
 - `getTtl` 必须返回毫秒语义；已过期 Key 不得返回正 TTL。
 - `keys?()` 是可选方法，返回物理 Key；实现应支持 Glob pattern，Redis 应使用 SCAN/MATCH。

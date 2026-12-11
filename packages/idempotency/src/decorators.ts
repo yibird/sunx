@@ -1,4 +1,10 @@
-import { createMetadataKey, SetMetadata, type HttpContext, type RouteInfo } from "@sunx/http";
+import {
+  createMetadataKey,
+  SetMetadata,
+  type HttpContext,
+  type HttpMiddleware,
+  type RouteInfo,
+} from "@sunx/http";
 import type {
   IdempotencyConflictStrategy,
   IdempotencyFailureMode,
@@ -83,8 +89,25 @@ export interface IdempotentOptions {
 }
 
 /** 内部类级与方法级元数据键，使方法级 `@Idempotent` 可按字段覆盖类级 `@Idempotent`。 */
-const IDEMPOTENCY_CLASS_KEY = createMetadataKey<IdempotentOptions>("sunx.idempotency.class");
-const IDEMPOTENCY_METHOD_KEY = createMetadataKey<IdempotentOptions>("sunx.idempotency.method");
+export const IDEMPOTENCY_HANDLERS = new WeakSet<HttpMiddleware>();
+function requireMiddleware(route: RouteInfo, middleware: readonly HttpMiddleware[]): void {
+  if (
+    !route.metadata.get(IDEMPOTENCY_SKIP_KEY) &&
+    !middleware.some((mw) => IDEMPOTENCY_HANDLERS.has(mw))
+  ) {
+    throw new IdempotencyConfigurationError(
+      `${route.method} ${route.path} uses @Idempotent but is missing IdempotencyMiddleware.`,
+    );
+  }
+}
+const IDEMPOTENCY_CLASS_KEY = createMetadataKey<IdempotentOptions>(
+  "sunx.idempotency.class",
+  requireMiddleware,
+);
+const IDEMPOTENCY_METHOD_KEY = createMetadataKey<IdempotentOptions>(
+  "sunx.idempotency.method",
+  requireMiddleware,
+);
 const IDEMPOTENCY_SKIP_KEY = createMetadataKey<boolean>("sunx.idempotency.skip");
 
 /** 公共元数据键引用（指向方法级配置；建议通过 `getIdempotencyMetadata(route)` 读取合并后的完整配置）。 */

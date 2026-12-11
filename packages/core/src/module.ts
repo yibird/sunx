@@ -376,6 +376,7 @@ export class ModuleCompiler {
   private readonly metadata = new WeakMap<RuntimeConstructor, readonly InjectionToken[]>();
   private readonly overrides = new Map<InjectionToken, ProviderLike>();
   private readonly usedOverrides = new Set<InjectionToken>();
+  private readonly rootTokens = new Set<InjectionToken>();
 
   constructor(overrides: readonly ProviderLike[] = []) {
     for (const raw of overrides) {
@@ -624,6 +625,17 @@ export class ModuleCompiler {
         throw new ModuleDefinitionError(
           `Dynamic module "${moduleName(def, definition)}" must reference a module definition or an @Module class.`,
         );
+      }
+      const rootToken = (definition as DynamicModule).rootToken;
+      if (rootToken !== undefined) {
+        if (!isToken(rootToken))
+          throw new ModuleDefinitionError("Dynamic module rootToken must be an injection token.");
+        if (this.rootTokens.has(rootToken)) {
+          throw new ModuleDefinitionError(
+            `Duplicate forRoot registration for ${getTokenName(rootToken)}. Import the same configured module object instead.`,
+          );
+        }
+        this.rootTokens.add(rootToken);
       }
       base = dynamic;
       baseDefinition = baseClass ?? (dynamic as ModuleDefinition);

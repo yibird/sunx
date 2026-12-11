@@ -37,14 +37,51 @@ test("scoped instances require a context and are reused within it; transients ar
   const [t1, t2] = await Promise.all([first.resolve(TRANSIENT), first.resolve(TRANSIENT)]);
   expect(t1).not.toBe(t2);
   expect(transientCalls).toBe(2);
-  expect(await app.resolve(TRANSIENT)).not.toBe(t1);
-  expect(transientCalls).toBe(3);
+  await expect(app.resolve(TRANSIENT)).rejects.toBeInstanceOf(ScopeViolationError);
+  expect(transientCalls).toBe(2);
 
   await first.dispose();
   await first.dispose();
   await expect(first.resolve(SCOPED)).rejects.toBeInstanceOf(ScopeViolationError);
   await second.dispose();
   await app.close();
+});
+
+test("disposable transients and aliases require an owner before the factory runs", async () => {
+  let created = 0,
+    disposed = 0;
+  const root = defineModule({
+    providers: [
+      {
+        provide: "resource",
+        scope: "transient",
+        useFactory: () => {
+          created++;
+          return {
+            dispose() {
+              disposed++;
+            },
+          };
+        },
+      },
+      { provide: "alias", useAlias: "resource" },
+    ],
+  });
+  const app = createApp(root);
+  try {
+    await app.init();
+    await expect(app.resolve("resource")).rejects.toBeInstanceOf(ScopeViolationError);
+    await expect(app.module(root).resolve("alias")).rejects.toBeInstanceOf(ScopeViolationError);
+    expect(created).toBe(0);
+    {
+      await using scope = app.createScope();
+      await scope.resolve("alias");
+    }
+    expect(disposed).toBe(1);
+  } finally {
+    await app.close();
+  }
+  expect(disposed).toBe(1);
 });
 
 test("scope disposal releases only its own instances in reverse creation order", async () => {

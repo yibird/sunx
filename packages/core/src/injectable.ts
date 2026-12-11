@@ -2,6 +2,8 @@ import type { InjectionToken } from "./contracts.ts";
 import { ProviderRegistrationError } from "./error.ts";
 import { isConstructor, isToken } from "./token.ts";
 
+export const NO_DECORATOR_DEPENDENCIES: readonly InjectionToken[] = Object.freeze([]);
+
 /**
  * 在类上显式声明构造依赖，无需 Transform preload。
  *
@@ -16,7 +18,8 @@ export function Injectable(...dependencies: readonly InjectionToken[]) {
       );
     }
   }
-  const declared = Object.freeze([...dependencies]);
+  const declared =
+    dependencies.length === 0 ? NO_DECORATOR_DEPENDENCIES : Object.freeze(dependencies);
 
   return <T extends abstract new (...args: never[]) => object>(
     target: T,

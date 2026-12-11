@@ -17,6 +17,23 @@ export type ObservabilityModuleAsyncOptions<D extends readonly ProviderDependenc
 
 const OBSERVABILITY_BASE_MODULE = defineModule({ name: "ObservabilityModule" });
 
+function validateTelemetry(telemetry: Telemetry): Telemetry {
+  const methods = [
+    "startSpan",
+    "withSpan",
+    "extractContext",
+    "injectContext",
+    "counter",
+    "histogram",
+  ] as const;
+  if (!telemetry || !methods.some((method) => typeof telemetry[method] === "function")) {
+    throw new TypeError(
+      "ObservabilityModule requires a Telemetry adapter with at least one method. Pass the adapter directly, not { telemetry }.",
+    );
+  }
+  return telemetry;
+}
+
 /**
  * 将 `Telemetry` 注册为 `@sunx/core` 动态模块并导出 `TELEMETRY` 令牌，
  * 便于业务模块通过 DI 统一共享 `composeTelemetry(otel, prometheus)` 实例。
@@ -25,7 +42,8 @@ export class ObservabilityModule {
   static forRoot(telemetry: Telemetry): DynamicModule {
     return {
       module: OBSERVABILITY_BASE_MODULE,
-      providers: [{ provide: TELEMETRY, useValue: telemetry }],
+      rootToken: TELEMETRY,
+      providers: [{ provide: TELEMETRY, useValue: validateTelemetry(telemetry) }],
       exports: [TELEMETRY],
     };
   }
@@ -35,13 +53,14 @@ export class ObservabilityModule {
   ): DynamicModule {
     return {
       module: OBSERVABILITY_BASE_MODULE,
+      rootToken: TELEMETRY,
       imports: [...(options.imports ?? [])],
       providers: [
         {
           provide: TELEMETRY,
           inject: (options.inject ?? []) as readonly ProviderDependency[],
           useFactory: async (...deps: unknown[]) =>
-            await options.useFactory(...(deps as ResolvedDependencies<D>)),
+            validateTelemetry(await options.useFactory(...(deps as ResolvedDependencies<D>))),
         },
       ],
       exports: [TELEMETRY],

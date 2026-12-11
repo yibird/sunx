@@ -220,7 +220,7 @@ test("singleflight can be disabled and TTL is passed to set", async () => {
 
 test("serialization errors and custom async serializers are wrapped", async () => {
   const instance = await cache();
-  const circular: Record<string, unknown> = {};
+  const circular: { self?: typeof circular } = {};
   circular.self = circular;
   await expect(instance.set("circular", circular)).rejects.toBeInstanceOf(CacheSerializationError);
   await expect(instance.set("undefined", undefined as never)).rejects.toBeInstanceOf(CacheError);
@@ -433,7 +433,7 @@ test("batch mget, mset and mdel handle deduplication, falsy values, Map input, T
     { ttl: 10_000 },
   );
 
-  await instance.mset(new Map<string, unknown>([["mapKey", { ok: true }]]));
+  await instance.mset(new Map([["mapKey", { ok: true }]]));
   await instance.mset([]);
   await instance.mset(new Map());
 
@@ -481,6 +481,7 @@ test("batch mget, mset and mdel handle deduplication, falsy values, Map input, T
   ).rejects.toBeInstanceOf(CacheConfigurationError);
   await expect(
     instance.mset(
+      // @ts-expect-error 模拟未检查的 JS 调用，验证整批不写入。
       new Map<string, unknown>([
         ["ok-before-bad", 1],
         ["bad", undefined],
@@ -489,7 +490,7 @@ test("batch mget, mset and mdel handle deduplication, falsy values, Map input, T
   ).rejects.toBeInstanceOf(CacheConfigurationError);
   expect(await instance.has("ok-before-bad")).toBe(false);
 
-  const circular: Record<string, unknown> = {};
+  const circular: { self?: typeof circular } = {};
   circular.self = circular;
   await expect(
     instance.mset([

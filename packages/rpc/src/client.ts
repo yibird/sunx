@@ -90,15 +90,21 @@ type RpcClientBranch<TRoutes extends RpcRouterRecord> = {
 
 const textDecoder = new TextDecoder();
 
+/**
+ * 合并客户端默认头与单次调用覆盖头。
+ * 常见路径（无单次覆盖头）只构造 1 个 `Headers`，避免每次调用多分配 2 个中间对象。
+ */
 function mergeHeaders(
   base: Bun.HeadersInit | undefined,
   override: Bun.HeadersInit | undefined,
 ): Headers {
-  const out = new Headers();
-  if (base) {
-    new Headers(base).forEach((value, key) => out.set(key, value));
+  if (override === undefined) {
+    return base === undefined ? new Headers() : new Headers(base);
   }
-  if (override) {
+  const out = base === undefined ? new Headers() : new Headers(base);
+  if (override instanceof Headers) {
+    override.forEach((value, key) => out.set(key, value));
+  } else {
     new Headers(override).forEach((value, key) => out.set(key, value));
   }
   return out;
@@ -253,7 +259,8 @@ export function createRpcClient<TRouter extends RpcRouter<any>>(
         throw parseErrorEnvelope(procedure, res.status, text);
       }
 
-      const bytes = new Uint8Array(await res.arrayBuffer());
+      // Response.bytes() 直接返回 Uint8Array，省去先物化 ArrayBuffer 再包一层视图的开销
+      const bytes = await res.bytes();
       if (bytes.byteLength === 0) return undefined;
       const decoded = codec.decode(bytes);
       if (decoded !== null && typeof decoded === "object" && "result" in decoded) {
@@ -299,104 +306,178 @@ export function createRpcClient<TRouter extends RpcRouter<any>>(
     callOpts?: RpcCallOptions,
   ): AsyncIterable<unknown> => ({
     async *[Symbol.asyncIterator]() {
-      const req = await buildRequest(procedure, "stream", input, callOpts, callOpts?.signal);
-      await options.onRequest?.(req, procedure);
-      let res: Response;
-      try {
-        res = await fetchFn(req);
-      } catch (error) {
-        throw new RpcClientError(
-          procedure,
-          callOpts?.signal?.aborted ? RPC_CODES.Canceled : RPC_CODES.Unavailable,
-          error instanceof Error ? error.message : String(error),
-          { code: RPC_ERROR_CODES.ClientTransport, cause: error },
-        );
-      }
-      await options.onResponse?.(res, procedure);
+      const timeoutMs = callOpts?.timeoutMs ?? defaultTimeoutMs;
+      const externalSignal = callOpts?.signal;
+      const controller = new AbortController();
+      const cleanups: Array<() => void> = [];
 
-      if (!res.ok) {
-        const text = await res.text();
-        throw parseErrorEnvelope(procedure, res.status, text);
-      }
-      if (!res.body) return;
-
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-
-      const parseFrame = (rawFrame: string): { event: string; data: string } | undefined => {
-        const trimmed = rawFrame.trim();
-        if (trimmed.length === 0) return undefined;
-        let event = "message";
-        const dataLines: string[] = [];
-        for (const line of rawFrame.split(/\r?\n/)) {
-          if (line.startsWith(":")) continue;
-          if (line.startsWith("event:")) {
-            event = line.slice(6).trim();
-          } else if (line.startsWith("data:")) {
-            dataLines.push(line.startsWith("data: ") ? line.slice(6) : line.slice(5));
-          }
+      if (externalSignal) {
+        if (externalSignal.aborted) {
+          controller.abort(externalSignal.reason);
+        } else {
+          const onExternalAbort = () => controller.abort(externalSignal.reason);
+          externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+          cleanups.push(() => externalSignal.removeEventListener("abort", onExternalAbort));
         }
-        return { event, data: dataLines.join("\n") };
-      };
+      }
+
+      let timedOut = false;
+      if (timeoutMs > 0) {
+        const timer = setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, timeoutMs);
+        if (typeof (timer as { unref?: () => void }).unref === "function") {
+          (timer as { unref: () => void }).unref();
+        }
+        cleanups.push(() => clearTimeout(timer));
+      }
+
+      // 超时必须能打断挂起中的 reader.read()：服务端长时间静默时，仅在读前检查信号是不够的
+      let rejectOnAbort: ((reason: unknown) => void) | undefined;
+      const abortPromise = new Promise<never>((_resolve, reject) => {
+        rejectOnAbort = reject;
+      });
+      abortPromise.catch(() => undefined);
+      const onAbortSignal = () => rejectOnAbort?.(controller.signal.reason);
+      controller.signal.addEventListener("abort", onAbortSignal, { once: true });
+      cleanups.push(() => controller.signal.removeEventListener("abort", onAbortSignal));
 
       try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
+        const req = await buildRequest(procedure, "stream", input, callOpts, controller.signal);
+        await options.onRequest?.(req, procedure);
+        let res: Response;
+        try {
+          controller.signal.throwIfAborted();
+          res = await Promise.race([fetchFn(req), abortPromise]);
+        } catch (error) {
+          if (controller.signal.aborted) throw error;
+          throw new RpcClientError(
+            procedure,
+            RPC_CODES.Unavailable,
+            error instanceof Error ? error.message : String(error),
+            { code: RPC_ERROR_CODES.ClientTransport, cause: error },
+          );
+        }
+        await options.onResponse?.(res, procedure);
 
-          while (true) {
-            const sepMatch = /\r?\n\r?\n/.exec(buffer);
-            if (!sepMatch) break;
-            const rawFrame = buffer.slice(0, sepMatch.index);
-            buffer = buffer.slice(sepMatch.index + sepMatch[0].length);
-            const frame = parseFrame(rawFrame);
-            if (!frame) continue;
-            if (frame.event === "end") return;
-            if (frame.event === "error") {
-              throw parseErrorEnvelope(procedure, 500, frame.data);
+        if (!res.ok) {
+          const text = await res.text();
+          throw parseErrorEnvelope(procedure, res.status, text);
+        }
+        if (!res.body) return;
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+
+        const parseFrame = (rawFrame: string): { event: string; data: string } | undefined => {
+          const trimmed = rawFrame.trim();
+          if (trimmed.length === 0) return undefined;
+          let event = "message";
+          const dataLines: string[] = [];
+          for (const line of rawFrame.split(/\r?\n/)) {
+            if (line.startsWith(":")) continue;
+            if (line.startsWith("event:")) {
+              event = line.slice(6).trim();
+            } else if (line.startsWith("data:")) {
+              dataLines.push(line.startsWith("data: ") ? line.slice(6) : line.slice(5));
             }
+          }
+          return { event, data: dataLines.join("\n") };
+        };
+
+        try {
+          while (true) {
+            const readPromise = reader.read();
+            // 竞速放弃后 readPromise 仍可能拒绝，先挂处理器避免未处理拒绝逃逸
+            readPromise.catch(() => undefined);
+            const { done, value } = await Promise.race([readPromise, abortPromise]);
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+
+            while (true) {
+              const sepMatch = /\r?\n\r?\n/.exec(buffer);
+              if (!sepMatch) break;
+              const rawFrame = buffer.slice(0, sepMatch.index);
+              buffer = buffer.slice(sepMatch.index + sepMatch[0].length);
+              const frame = parseFrame(rawFrame);
+              if (!frame) continue;
+              if (frame.event === "end") return;
+              if (frame.event === "error") {
+                throw parseErrorEnvelope(procedure, 500, frame.data);
+              }
+              if (frame.event === "data" || frame.event === "message") {
+                yield codec.decode(frame.data);
+              }
+            }
+          }
+
+          const trailing = buffer + decoder.decode();
+          const frame = parseFrame(trailing);
+          if (frame) {
+            if (frame.event === "error") throw parseErrorEnvelope(procedure, 500, frame.data);
             if (frame.event === "data" || frame.event === "message") {
               yield codec.decode(frame.data);
             }
           }
+        } finally {
+          await reader.cancel().catch(() => undefined);
+          reader.releaseLock();
         }
-
-        const trailing = buffer + decoder.decode();
-        const frame = parseFrame(trailing);
-        if (frame) {
-          if (frame.event === "error") throw parseErrorEnvelope(procedure, 500, frame.data);
-          if (frame.event === "data" || frame.event === "message") {
-            yield codec.decode(frame.data);
-          }
+      } catch (error) {
+        // 仅在超时/取消时改写错误；服务端错误帧等既有 RpcClientError 与其他异常保持原样上抛
+        if (error instanceof RpcClientError) throw error;
+        if (timedOut) {
+          throw new RpcClientError(
+            procedure,
+            RPC_CODES.DeadlineExceeded,
+            `RPC stream "${procedure}" timed out after ${timeoutMs}ms.`,
+            { code: RPC_ERROR_CODES.Timeout, httpStatus: 504, cause: error },
+          );
         }
+        if (controller.signal.aborted) {
+          throw new RpcClientError(
+            procedure,
+            RPC_CODES.Canceled,
+            `RPC stream "${procedure}" was canceled.`,
+            { code: RPC_ERROR_CODES.ClientTransport, httpStatus: 408, cause: error },
+          );
+        }
+        throw error;
       } finally {
-        await reader.cancel().catch(() => undefined);
-        reader.releaseLock();
+        for (const fn of cleanups) fn();
       }
     },
   });
 
-  const createProxy = (segments: readonly string[]): unknown => {
+  const createBranch = (segments: readonly string[]): unknown => {
     const leafKind = segments.length >= 2 ? segments[segments.length - 1] : undefined;
+    const isLeaf = leafKind === "query" || leafKind === "mutation" || leafKind === "stream";
+    // 过程路径只在建节点时拼接一次，避免每次调用都重复 slice + join
+    const procedure = isLeaf ? segments.slice(0, -1).join(".") : "";
     const target =
-      leafKind === "query" || leafKind === "mutation" || leafKind === "stream"
-        ? (input?: unknown, callOpts?: RpcCallOptions) => {
-            const procedure = segments.slice(0, -1).join(".");
-            return leafKind === "stream"
-              ? invokeStream(procedure, input, callOpts)
-              : invokeUnary(procedure, leafKind, input, callOpts);
-          }
-        : () => undefined;
+      leafKind === "query" || leafKind === "mutation"
+        ? (input?: unknown, callOpts?: RpcCallOptions) =>
+            invokeUnary(procedure, leafKind, input, callOpts)
+        : leafKind === "stream"
+          ? (input?: unknown, callOpts?: RpcCallOptions) => invokeStream(procedure, input, callOpts)
+          : () => undefined;
 
+    // 子节点懒创建并缓存：重复属性访问退化为一次 Map 查找，不再每次分配 Proxy + 展开数组
+    const children = new Map<string, unknown>();
     return new Proxy(target, {
       get(_target, prop) {
         if (typeof prop === "symbol" || prop === "then") return undefined;
-        return createProxy([...segments, prop]);
+        let child = children.get(prop);
+        if (child === undefined) {
+          child = createBranch([...segments, prop]);
+          children.set(prop, child);
+        }
+        return child;
       },
     });
   };
 
-  return createProxy([]) as RpcClient<TRouter>;
+  return createBranch([]) as RpcClient<TRouter>;
 }

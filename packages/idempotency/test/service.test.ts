@@ -308,6 +308,95 @@ describe("IdempotencyService", () => {
     await expect(service.get("any")).rejects.toBeInstanceOf(IdempotencyClosedError);
   });
 
+  it("fails loudly when the completed record cannot be persisted", async () => {
+    const baseStore = new MemoryIdempotencyStore();
+    let failMode: "throw" | "lost" | "ok" = "throw";
+    const flakyStore: IdempotencyStore = {
+      name: "flaky-complete",
+      acquire: (input) => baseStore.acquire(input),
+      complete: async (input) => {
+        if (failMode === "throw") throw new Error("redis write failed");
+        if (failMode === "lost") return false;
+        return baseStore.complete(input);
+      },
+      release: (key, token) => baseStore.release(key, token),
+      extend: (key, token, ttl) => baseStore.extend(key, token, ttl),
+      get: (key) => baseStore.get(key),
+      delete: (key) => baseStore.delete(key),
+      close: () => baseStore.close(),
+    };
+
+    const service = createIdempotencyService({ store: flakyStore, lockTtlMs: 60_000 });
+    let calls = 0;
+    const handler = async (): Promise<string> => {
+      calls += 1;
+      return "charged";
+    };
+
+    // 1. 存储抛错：必须抛出 IdempotencyStoreError，绝不能返回「假成功」
+    await expect(service.execute({ key: "persist:1" }, handler)).rejects.toBeInstanceOf(
+      IdempotencyStoreError,
+    );
+    expect(calls).toBe(1);
+    expect((await service.get("persist:1"))?.state).toBe("processing");
+
+    // 2. 锁所有权丢失（complete 返回 false）：同样必须显式失败
+    failMode = "lost";
+    try {
+      await service.execute({ key: "persist:2" }, handler);
+      expect.unreachable("should throw");
+    } catch (err) {
+      expect(err).toBeInstanceOf(IdempotencyStoreError);
+      expect((err as IdempotencyStoreError).operation).toBe("complete");
+    }
+    expect(calls).toBe(2);
+    expect((await service.get("persist:2"))?.state).toBe("processing");
+
+    // 3. 记录未持久化 => 锁仍然持有，客户端重试不会重复执行
+    await expect(service.execute({ key: "persist:1" }, handler)).rejects.toBeInstanceOf(
+      IdempotencyConflictError,
+    );
+    expect(calls).toBe(2);
+
+    await service.close();
+  });
+
+  it("rejects asymmetric fingerprints instead of failing open", async () => {
+    const service = createIdempotencyService();
+    let calls = 0;
+    const handler = async (): Promise<string> => {
+      calls += 1;
+      return "ok";
+    };
+
+    // 已存记录带指纹 -> 后续请求缺失指纹必须被拒绝（不能静默重放/重新执行）
+    await service.execute({ key: "fp:1", fingerprint: "sha256:aaa" }, handler);
+    await expect(service.execute({ key: "fp:1" }, handler)).rejects.toBeInstanceOf(
+      IdempotencyPayloadMismatchError,
+    );
+
+    // 反向：已存记录不带指纹 -> 后续携带指纹的请求同样拒绝
+    await service.execute({ key: "fp:2" }, handler);
+    await expect(
+      service.execute({ key: "fp:2", fingerprint: "sha256:bbb" }, handler),
+    ).rejects.toBeInstanceOf(IdempotencyPayloadMismatchError);
+
+    // 两端都无指纹时保持原有重放语义
+    const replayed = await service.execute({ key: "fp:2" }, handler);
+    expect(replayed.replayed).toBe(true);
+    expect(calls).toBe(2);
+
+    // 处理中（processing）记录同样执行 fail-closed 指纹校验
+    const began = await service.begin({ key: "fp:3", fingerprint: "sha256:ccc" });
+    expect(began.status).toBe("acquired");
+    await expect(service.begin({ key: "fp:3" })).rejects.toBeInstanceOf(
+      IdempotencyPayloadMismatchError,
+    );
+    if (began.status === "acquired") await began.lock.release();
+
+    await service.close();
+  });
+
   it("rejects invalid configuration and invalid keys", async () => {
     expect(() =>
       createIdempotencyService({

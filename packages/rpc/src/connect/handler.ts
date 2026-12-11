@@ -14,7 +14,6 @@ import {
   type RpcObservation,
   type RpcObserver,
   type RpcProcedureMeta,
-  type RpcStateKey,
 } from "../contracts.ts";
 import {
   normalizeRpcError,
@@ -25,11 +24,21 @@ import {
   RpcError,
   RpcPayloadTooLargeError,
   RpcProcedureNotFoundError,
-  RpcTimeoutError,
   RpcUnsupportedProtocolError,
 } from "../errors.ts";
 import { RPC_EVENTS, type RpcEventPayloadMap } from "../events.ts";
 import type { RpcHttpContextLike, RpcHttpMiddleware } from "../server.ts";
+import {
+  bindAbort,
+  composeInterceptors,
+  createRpcCallContext,
+  drainActiveWork,
+  emitRpcEvent,
+  notifyRpcObservers,
+  trackActive,
+  extractPathname,
+  normalizePrefixCore,
+} from "../shared.ts";
 import {
   decodeBase64Bytes,
   decodeEnvelopeFrames,
@@ -221,53 +230,8 @@ export function defineConnectService<
   });
 }
 
-function normalizeConnectPrefix(prefix: string | undefined): string {
-  if (!prefix) return "";
-  const trimmed = prefix.trim();
-  if (trimmed === "" || trimmed === "/") return "";
-  const leading = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
-  return leading.replace(/\/+$/, "");
-}
-
-function extractPathname(url: string): string {
-  const schemeEnd = url.indexOf("://");
-  const pathStart = schemeEnd === -1 ? 0 : url.indexOf("/", schemeEnd + 3);
-  if (pathStart === -1) return "/";
-  const queryIdx = url.indexOf("?", pathStart);
-  const hashIdx = url.indexOf("#", pathStart);
-  let end = url.length;
-  if (queryIdx !== -1 && queryIdx < end) end = queryIdx;
-  if (hashIdx !== -1 && hashIdx < end) end = hashIdx;
-  return url.slice(pathStart, end) || "/";
-}
-
 function capitalizeMethod(name: string): string {
   return name.length > 0 ? name[0]!.toUpperCase() + name.slice(1) : name;
-}
-
-function composeInterceptors<T>(
-  interceptors: readonly RpcInterceptor[],
-  ctx: RpcCallContext,
-  terminal: () => Promise<T>,
-): Promise<T> {
-  if (interceptors.length === 0) return terminal();
-  let index = -1;
-  const dispatch = (i: number): Promise<T> => {
-    if (i <= index) {
-      return Promise.reject(
-        new RpcError(RPC_CODES.Internal, "RPC interceptor invoked next() multiple times."),
-      );
-    }
-    index = i;
-    const fn = interceptors[i];
-    if (!fn) return terminal();
-    try {
-      return Promise.resolve(fn(ctx, () => dispatch(i + 1)));
-    } catch (error) {
-      return Promise.reject(error);
-    }
-  };
-  return dispatch(0);
 }
 
 function nativeGrpcRejectedResponse(contentType: string): Response {
@@ -360,7 +324,7 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
         "ConnectServer requires at least one service in `services` or a `routes` callback.",
       );
     }
-    this.prefix = normalizeConnectPrefix(options.prefix);
+    this.prefix = normalizePrefixCore(options.prefix ?? "");
     this.#routesFactory = options.routes;
     this.#createConnectRouter = options.createConnectRouter;
 
@@ -454,30 +418,12 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
   async drain(timeoutMs = this.#shutdownTimeoutMs): Promise<void> {
     if (this.#state === "closed") return;
     this.#state = "draining";
-    const reason = new RpcClosedError("Connect RPC server is shutting down.");
-    for (const ac of this.#activeControllers) {
-      if (!ac.signal.aborted) ac.abort(reason);
-    }
-    if (this.#activeWork.size === 0) return;
-    const pending = Promise.allSettled([...this.#activeWork]);
-    if (timeoutMs <= 0) {
-      await pending;
-      return;
-    }
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      await Promise.race([
-        pending,
-        new Promise<void>((resolve) => {
-          timer = setTimeout(resolve, timeoutMs);
-          if (typeof (timer as { unref?: () => void }).unref === "function") {
-            (timer as { unref: () => void }).unref();
-          }
-        }),
-      ]);
-    } finally {
-      if (timer !== undefined) clearTimeout(timer);
-    }
+    await drainActiveWork({
+      activeControllers: this.#activeControllers,
+      activeWork: this.#activeWork,
+      timeoutMs,
+      reason: new RpcClosedError("Connect RPC server is shutting down."),
+    });
   }
 
   async close(): Promise<void> {
@@ -614,7 +560,7 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
       ? "grpc-web"
       : "connect";
     const controller = new AbortController();
-    const cleanup = this.#bindAbort(controller, externalSignal ?? request.signal, this.#timeoutMs);
+    const cleanup = bindAbort(controller, externalSignal ?? request.signal, this.#timeoutMs);
     const work = handler({
       url: request.url,
       method: request.method,
@@ -828,11 +774,7 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
   ): Promise<Response> {
     const responseHeaders = new Headers();
     const controller = new AbortController();
-    const cleanupSignal = this.#bindAbort(
-      controller,
-      externalSignal ?? request.signal,
-      this.#timeoutMs,
-    );
+    const cleanupSignal = bindAbort(controller, externalSignal ?? request.signal, this.#timeoutMs);
     let ownedScope: ScopeContext | undefined;
     const startedAt = performance.now();
 
@@ -964,7 +906,7 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
   ): Promise<Response> {
     const responseHeaders = new Headers();
     const controller = new AbortController();
-    const cleanupSignal = this.#bindAbort(controller, externalSignal ?? request.signal, 0);
+    const cleanupSignal = bindAbort(controller, externalSignal ?? request.signal, 0);
     let ownedScope: ScopeContext | undefined;
     const startedAt = performance.now();
 
@@ -1184,91 +1126,19 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
     readonly httpContext?: unknown;
     readonly getScope: () => ScopeContext;
   }): RpcCallContext {
-    let state: Map<symbol, unknown> | undefined;
-    return {
-      procedure: args.procedure,
-      kind: args.kind,
-      protocol: args.protocol,
-      request: args.request,
-      headers: args.headers,
-      responseHeaders: args.responseHeaders,
-      signal: args.signal,
-      meta: args.meta,
-      ...(args.httpContext !== undefined ? { httpContext: args.httpContext } : {}),
-      get scope(): ScopeContext {
-        return args.getScope();
-      },
-      get<T>(key: RpcStateKey<T>): T | undefined {
-        return state?.get(key) as T | undefined;
-      },
-      set<T>(key: RpcStateKey<T>, value: T): void {
-        if (!state) state = new Map();
-        state.set(key, value);
-      },
-    };
-  }
-
-  #bindAbort(
-    controller: AbortController,
-    externalSignal: AbortSignal | undefined,
-    timeoutMs: number,
-  ): () => void {
-    const cleanups: Array<() => void> = [];
-    if (externalSignal) {
-      if (externalSignal.aborted) {
-        controller.abort(externalSignal.reason);
-      } else {
-        const onAbort = () => controller.abort(externalSignal.reason);
-        externalSignal.addEventListener("abort", onAbort, { once: true });
-        cleanups.push(() => externalSignal.removeEventListener("abort", onAbort));
-      }
-    }
-    if (timeoutMs > 0) {
-      const timer = setTimeout(() => {
-        if (!controller.signal.aborted) controller.abort(new RpcTimeoutError(timeoutMs));
-      }, timeoutMs);
-      if (typeof (timer as { unref?: () => void }).unref === "function") {
-        (timer as { unref: () => void }).unref();
-      }
-      cleanups.push(() => clearTimeout(timer));
-    }
-    return () => {
-      for (const fn of cleanups) fn();
-    };
+    return createRpcCallContext(args);
   }
 
   #trackActive(controller: AbortController, work: Promise<unknown>): void {
-    this.#activeControllers.add(controller);
-    this.#activeWork.add(work);
-    const done = () => {
-      this.#activeControllers.delete(controller);
-      this.#activeWork.delete(work);
-    };
-    work.then(done, done);
+    trackActive(this.#activeControllers, this.#activeWork, controller, work);
   }
 
   #emitEvent<K extends keyof RpcEventPayloadMap>(event: K, payload: RpcEventPayloadMap[K]): void {
-    if (!this.#events) return;
-    try {
-      (this.#events as unknown as EventBus).emit(event, Object.freeze(payload));
-    } catch {
-      // 旁路隔离
-    }
+    emitRpcEvent(this.#events, event, payload);
   }
 
   #notifyObservers(observation: RpcObservation): void {
-    if (this.#observers.length === 0) return;
-    const frozen = Object.freeze(observation);
-    for (const observer of this.#observers) {
-      try {
-        const res = observer.onCall?.(frozen);
-        if (res && typeof (res as Promise<unknown>).catch === "function") {
-          void (res as Promise<unknown>).catch(() => undefined);
-        }
-      } catch {
-        // 旁路隔离
-      }
-    }
+    notifyRpcObservers(this.#observers, observation);
   }
 }
 

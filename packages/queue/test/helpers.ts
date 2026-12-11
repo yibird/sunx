@@ -20,7 +20,11 @@ import {
 } from "../src/drivers/rabbitmq.ts";
 import {
   ACK_JOB_LUA,
+  DEAD_LETTER_JOB_LUA,
+  ENQUEUE_JOB_LUA,
   PROMOTE_DELAYED_LUA,
+  REMOVE_JOB_LUA,
+  REQUEUE_JOB_LUA,
   START_JOB_LUA,
   type RedisQueueClient,
 } from "../src/drivers/redis.ts";
@@ -170,6 +174,12 @@ export class FakeRedisQueueClient implements RedisQueueClient {
   closed = false;
   resp3Mode = false;
   failNextCommand?: { readonly command: string; readonly error: Error };
+  /**
+   * 注入指定 Lua 脚本接下来 `times`（默认 1）次执行失败。
+   * 比 `failNextCommand` 更细粒度：START / ACK / 重投 / 死信 / 入队全部走 `EVALSHA`，
+   * 仅凭命令名无法区分具体脚本。
+   */
+  failScript?: { readonly source: string; readonly error: Error; readonly times?: number };
   readonly commandLog: Array<{ readonly command: string; readonly args: readonly string[] }> = [];
 
   constructor(
@@ -592,6 +602,13 @@ export class FakeRedisQueueClient implements RedisQueueClient {
   }
 
   #execScript(source: string, rest: string[]): unknown {
+    const injected = this.failScript;
+    if (injected !== undefined && injected.source === source) {
+      const remaining = (injected.times ?? 1) - 1;
+      this.failScript = remaining > 0 ? { ...injected, times: remaining } : undefined;
+      throw injected.error;
+    }
+
     const numKeys = Number(rest[0]!);
     const keys = rest.slice(1, 1 + numKeys);
     const argv = rest.slice(1 + numKeys);
@@ -632,9 +649,12 @@ export class FakeRedisQueueClient implements RedisQueueClient {
       const groupName = argv[1]!;
       const entryId = argv[2]!;
       const startedAt = Number(argv[3]!);
+      const pending = this.#getGroupMap(streamKey).get(groupName)?.pel.get(entryId);
+      if (!pending || pending.consumer !== argv[5]) return null;
 
       const raw = this.#hashes.get(jobsKey)?.get(jobId);
       if (raw === undefined) {
+        if (this.#cmdHDel([statsKey, `lease:${entryId}`])) this.#cmdHIncrBy(statsKey, "active", -1);
         this.#cmdXAck([streamKey, groupName, entryId]);
         this.#cmdXDel([streamKey, entryId]);
         return null;
@@ -645,7 +665,8 @@ export class FakeRedisQueueClient implements RedisQueueClient {
       parsed.startedAt = startedAt;
       const updated = JSON.stringify(parsed);
       this.#cmdHSet([jobsKey, jobId, updated]);
-      this.#cmdHIncrBy(statsKey, "active", 1);
+      if (this.#cmdHSet([statsKey, `lease:${entryId}`, argv[4]!]))
+        this.#cmdHIncrBy(statsKey, "active", 1);
       return updated;
     }
 
@@ -663,37 +684,16 @@ export class FakeRedisQueueClient implements RedisQueueClient {
       const maxKeep = Number(argv[6] ?? 10_000);
       const ttlMs = Number(argv[7] ?? 0);
       const statField = argv[8] || "completed";
+      if (this.#hashes.get(statsKey)?.get(`lease:${entryId}`) !== argv[9]) return 0;
+      this.#cmdHDel([statsKey, `lease:${entryId}`]);
 
       if (removeOnComplete) {
         this.#cmdHDel([jobsKey, jobId]);
         this.#cmdZRem([completedKey, jobId]);
-      } else {
+      } else if (this.#hashes.get(jobsKey)?.has(jobId)) {
         this.#cmdHSet([jobsKey, jobId, updatedJson]);
         this.#cmdZAdd(completedKey, finishedAt, jobId);
-        const zset = this.#zsets.get(completedKey);
-        if (zset) {
-          if (ttlMs > 0) {
-            const cutoff = finishedAt - ttlMs;
-            const expired: string[] = [];
-            for (const [id, score] of zset.entries()) {
-              if (score <= cutoff) expired.push(id);
-            }
-            if (expired.length > 0) {
-              this.#cmdHDel([jobsKey, ...expired]);
-              this.#cmdZRem([completedKey, ...expired]);
-            }
-          }
-          if (zset.size > maxKeep) {
-            const ordered = [...zset.entries()].sort((a, b) =>
-              a[1] !== b[1] ? a[1] - b[1] : a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0,
-            );
-            const overflow = ordered.slice(0, zset.size - maxKeep).map(([id]) => id);
-            if (overflow.length > 0) {
-              this.#cmdHDel([jobsKey, ...overflow]);
-              this.#cmdZRem([completedKey, ...overflow]);
-            }
-          }
-        }
+        this.#evictTerminal(jobsKey, completedKey, finishedAt, maxKeep, ttlMs);
       }
 
       this.#cmdHIncrBy(statsKey, statField, 1);
@@ -703,7 +703,157 @@ export class FakeRedisQueueClient implements RedisQueueClient {
       return 1;
     }
 
+    if (source === ENQUEUE_JOB_LUA) {
+      const jobsKey = keys[0]!;
+      const delayedKey = keys[1]!;
+      const streamKey = keys[2]!;
+      const jobId = argv[0]!;
+      const raw = argv[1]!;
+      const availableAt = Number(argv[2] ?? 0);
+      const delayed = argv[3] === "1";
+      if (keys[3]) {
+        const existing = this.#cmdGet(keys[3]);
+        if (existing !== null) return existing;
+        this.#cmdSet([keys[3], jobId, "PX", argv[4]!]);
+      }
+
+      this.#cmdHSet([jobsKey, jobId, raw]);
+      if (delayed) {
+        this.#cmdZAdd(delayedKey, availableAt, jobId);
+      } else {
+        this.#cmdXAdd([streamKey, "*", "jobId", jobId, "envelope", raw]);
+      }
+      return 1;
+    }
+
+    if (source === REQUEUE_JOB_LUA) {
+      const jobsKey = keys[0]!;
+      const delayedKey = keys[1]!;
+      const streamKey = keys[2]!;
+      const statsKey = keys[3]!;
+      const jobId = argv[0]!;
+      const updatedJson = argv[1]!;
+      const availableAt = Number(argv[2] ?? 0);
+      const delayed = argv[3] === "1";
+      const groupName = argv[4]!;
+      const entryId = argv[5]!;
+      if (this.#hashes.get(statsKey)?.get(`lease:${entryId}`) !== argv[6]) return 0;
+      this.#cmdHDel([statsKey, `lease:${entryId}`]);
+
+      if (this.#hashes.get(jobsKey)?.has(jobId)) {
+        this.#cmdHSet([jobsKey, jobId, updatedJson]);
+        if (delayed) {
+          this.#cmdZAdd(delayedKey, availableAt, jobId);
+        } else {
+          this.#cmdXAdd([streamKey, "*", "jobId", jobId, "envelope", updatedJson]);
+        }
+      }
+      this.#cmdHIncrBy(statsKey, "active", -1);
+      this.#cmdXAck([streamKey, groupName, entryId]);
+      this.#cmdXDel([streamKey, entryId]);
+      return 1;
+    }
+
+    if (source === DEAD_LETTER_JOB_LUA) {
+      const jobsKey = keys[0]!;
+      const completedKey = keys[1]!;
+      const dlqKey = keys[2]!;
+      const statsKey = keys[3]!;
+      const streamKey = keys[4]!;
+      const jobId = argv[0]!;
+      const updatedJson = argv[1]!;
+      const finishedAt = Number(argv[2] ?? 0);
+      const recordJson = argv[3]!;
+      const maxKeep = Number(argv[4] ?? 10_000);
+      const ttlMs = Number(argv[5] ?? 0);
+      const maxDeadLetters = argv[6]!;
+      const groupName = argv[7]!;
+      const entryId = argv[8]!;
+      if (this.#hashes.get(statsKey)?.get(`lease:${entryId}`) !== argv[9]) return 0;
+      this.#cmdHDel([statsKey, `lease:${entryId}`]);
+
+      if (this.#hashes.get(jobsKey)?.has(jobId)) {
+        this.#cmdHSet([jobsKey, jobId, updatedJson]);
+        this.#cmdZAdd(completedKey, finishedAt, jobId);
+        this.#evictTerminal(jobsKey, completedKey, finishedAt, maxKeep, ttlMs);
+      }
+      this.#cmdXAdd([
+        dlqKey,
+        "MAXLEN",
+        "~",
+        maxDeadLetters,
+        "*",
+        "jobId",
+        jobId,
+        "record",
+        recordJson,
+      ]);
+      this.#cmdHIncrBy(statsKey, "failed", 1);
+      this.#cmdHIncrBy(statsKey, "active", -1);
+      this.#cmdXAck([streamKey, groupName, entryId]);
+      this.#cmdXDel([streamKey, entryId]);
+      return 1;
+    }
+
+    if (source === REMOVE_JOB_LUA) {
+      const jobsKey = keys[0]!;
+      const delayedKey = keys[1]!;
+      const completedKey = keys[2]!;
+      const jobId = argv[0]!;
+      const dedupPrefix = argv[1]!;
+
+      const raw = this.#hashes.get(jobsKey)?.get(jobId);
+      if (raw === undefined) return null;
+      this.#cmdHDel([jobsKey, jobId]);
+      this.#cmdZRem([delayedKey, jobId]);
+      this.#cmdZRem([completedKey, jobId]);
+      const parsed = JSON.parse(raw) as { deduplicationKey?: unknown };
+      if (typeof parsed.deduplicationKey === "string") {
+        this.#cmdDel([`${dedupPrefix}${parsed.deduplicationKey}`]);
+      }
+      return 1;
+    }
+
     throw new Error("Unsupported fake Redis Lua script");
+  }
+
+  /** 镜像 `EVICT_TERMINAL_LUA`：按 TTL 与 maxKeep 有界淘汰最旧的终态记录（单次最多 100 条）。 */
+  #evictTerminal(
+    jobsKey: string,
+    completedKey: string,
+    finishedAt: number,
+    maxKeep: number,
+    ttlMs: number,
+  ): void {
+    const zset = this.#zsets.get(completedKey);
+    if (!zset) return;
+    const ordered = (): Array<[string, number]> =>
+      [...zset.entries()].sort((a, b) =>
+        a[1] !== b[1] ? a[1] - b[1] : a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0,
+      );
+    const removeAll = (ids: readonly string[]): void => {
+      if (ids.length === 0) return;
+      this.#cmdHDel([jobsKey, ...ids]);
+      this.#cmdZRem([completedKey, ...ids]);
+    };
+
+    if (ttlMs > 0) {
+      const cutoff = finishedAt - ttlMs;
+      removeAll(
+        ordered()
+          .filter(([, score]) => score <= cutoff)
+          .slice(0, 100)
+          .map(([id]) => id),
+      );
+    }
+    const card = zset.size;
+    if (card > maxKeep) {
+      removeAll(
+        ordered()
+          .slice(0, Math.min(card - maxKeep, 100))
+          .map(([id]) => id),
+      );
+    }
   }
 }
 

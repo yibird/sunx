@@ -3,6 +3,7 @@ import { HttpError, type HttpContext, type HttpMiddleware, type HttpNext } from 
 import type { SerializedHttpResponse } from "./contracts.ts";
 import {
   getIdempotencyMetadata,
+  IDEMPOTENCY_HANDLERS,
   validateIdempotentOptions,
   type IdempotentOptions,
 } from "./decorators.ts";
@@ -24,7 +25,7 @@ import {
   normalizeIdempotencyKey,
   serializeHttpResponse,
 } from "./fingerprint.ts";
-import { IdempotencyService } from "./service.ts";
+import { IdempotencyService, type IdempotencyLockHandle } from "./service.ts";
 
 /** `IdempotencyMiddleware` 绑定的全局默认 HTTP 选项 DI Token（由 `IdempotencyModule` 自动注册）。 */
 export const IDEMPOTENCY_HTTP_OPTIONS = createToken<IdempotencyMiddlewareOptions>(
@@ -150,6 +151,7 @@ export class IdempotencyMiddleware implements HttpMiddleware {
     validateIdempotentOptions(defaults);
     this.#service = service;
     this.#defaults = defaults;
+    IDEMPOTENCY_HANDLERS.add(this);
   }
 
   async handle(ctx: HttpContext, next: HttpNext): Promise<Response> {
@@ -201,7 +203,7 @@ export class IdempotencyMiddleware implements HttpMiddleware {
       mapIdempotencyErrorToHttp(error, retryAfterSeconds);
     }
 
-    // 2. 存储键作用域组合
+    // 2. 存储键作用域组合（`ctx.path` 在 @sunx/http 中已是路由模板，见 RequestContext 构造）
     const storageKey = buildStorageKey({
       rawKey,
       ...(opts.keyPrefix === undefined ? {} : { keyPrefix: opts.keyPrefix }),
@@ -307,7 +309,7 @@ export class IdempotencyMiddleware implements HttpMiddleware {
       }
 
       if (mode === "lock-only") {
-        await lock.complete(undefined, opts.ttlMs);
+        await this.#completeOrReject(lock, undefined, opts.ttlMs, storageKey, retryAfterSeconds);
         return exposeKeyHeader ? attachResponseHeaders(response, [[headerName, rawKey]]) : response;
       }
 
@@ -348,11 +350,57 @@ export class IdempotencyMiddleware implements HttpMiddleware {
         return response;
       }
 
-      await lock.complete(serializedResult.serialized, opts.ttlMs);
+      await this.#completeOrReject(
+        lock,
+        serializedResult.serialized,
+        opts.ttlMs,
+        storageKey,
+        retryAfterSeconds,
+      );
       return exposeKeyHeader ? attachResponseHeaders(response, [[headerName, rawKey]]) : response;
+    } catch (error) {
+      // 序列化/提交阶段抛错必须立即释放锁，否则该 Key 会被持有到 lockTtlMs（默认 30s），
+      // 期间所有重试都只能拿到 409。
+      // 注意：若错误来自 complete()，句柄已结算（settled），release() 为空操作，
+      // 锁会保留至 TTL —— 这是刻意的 fail-closed，避免客户端重试导致重复执行。
+      await lock.release("middleware-error");
+      throw error;
     } finally {
       lock.stopHeartbeat();
     }
+  }
+
+  /**
+   * 提交完成态；失败必须显式拒绝（503），绝不返回「假成功」：
+   * 处理器已经执行，若记录未持久化却仍返回 200，客户端重试会重复执行。
+   */
+  async #completeOrReject(
+    lock: IdempotencyLockHandle<SerializedHttpResponse>,
+    value: SerializedHttpResponse | undefined,
+    ttlMs: number | undefined,
+    storageKey: string,
+    retryAfterSeconds: number,
+  ): Promise<void> {
+    let persisted: boolean;
+    try {
+      persisted = await lock.complete(value, ttlMs);
+    } catch (error) {
+      // 存储异常（IdempotencyStoreError）统一映射为 503，绝不降级放行。
+      mapIdempotencyErrorToHttp(error, retryAfterSeconds);
+    }
+    if (persisted) return;
+    this.#warn("Idempotency record was not persisted; rejecting instead of returning a false 200", {
+      event: "idempotency.http.completeNotPersisted",
+      key: storageKey,
+    });
+    mapIdempotencyErrorToHttp(
+      new IdempotencyStoreError(
+        this.#service.storeName,
+        "complete",
+        `Idempotency record for key "${storageKey}" was not persisted (lock ownership lost or service closed).`,
+      ),
+      retryAfterSeconds,
+    );
   }
 
   #warn(message: string, context: Record<string, unknown>): void {

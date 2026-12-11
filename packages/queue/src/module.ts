@@ -75,6 +75,7 @@ export class QueueModule {
     const normalized = normalizeQueueModuleOptions(options);
     return {
       module: QUEUE_BASE_MODULE,
+      rootToken: QueueManager,
       imports: [...normalized.imports],
       providers: [{ provide: QUEUE_OPTIONS, useValue: normalized }, queueManagerProvider],
       exports: [QueueManager],
@@ -103,6 +104,7 @@ export class QueueModule {
 
     return {
       module: QUEUE_BASE_MODULE,
+      rootToken: QueueManager,
       imports: [...(options.imports ?? [])],
       providers: [
         {

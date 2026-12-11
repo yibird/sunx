@@ -122,6 +122,7 @@ export class LoggerModule {
 
     return {
       module: LOGGER_BASE_MODULE,
+      rootToken: STRUCTURED_LOGGER,
       providers: [
         { provide: STRUCTURED_LOGGER, useValue: logger },
         // 使用 useFactory 让容器将其识别为急切受管单例并自动挂载 onApplicationShutdown / onModuleDestroy 钩子。
@@ -163,6 +164,7 @@ export class LoggerModule {
 
     return {
       module: LOGGER_BASE_MODULE,
+      rootToken: STRUCTURED_LOGGER,
       imports: [...(options.imports ?? [])],
       providers: [
         {

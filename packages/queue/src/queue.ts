@@ -14,6 +14,7 @@ import {
   type ScopeContext,
 } from "@sunx/core";
 import { calculateBackoffDelay } from "./backoff.ts";
+import { executeJob } from "./execution.ts";
 import type {
   DeadLetterRecord,
   DriverDelivery,
@@ -641,6 +642,9 @@ export class QueueManager
   async dispose(): Promise<void> {
     if (this.#disposed) return;
     this.#disposed = true;
+    // stop() 会永久记忆化首次调用的结果，因此此处传入的 abortRunning 可能在 stop() 已执行过时被静默丢弃；
+    // 必须在这里直接中止所有在途任务，dispose() 才能真正打断仍在运行（含已超时但物理执行未结束）的处理器。
+    this.#abortRunning();
     await this.stop({ timeout: this.#options.shutdown.timeout, abortRunning: true }).catch(
       () => {},
     );
@@ -1092,10 +1096,7 @@ export class QueueManager
     this.#shutdownController.abort(new QueueStoppedError());
 
     if (abortRunning) {
-      const stopError = new QueueStoppedError();
-      for (const active of this.#inFlight) {
-        active.controller.abort(stopError);
-      }
+      this.#abortRunning();
     }
 
     const stoppedQueues: string[] = [];
@@ -1134,6 +1135,14 @@ export class QueueManager
     }
 
     await this.#closeOwnedDriverOnce();
+  }
+
+  /** 向所有仍在途的任务（含已超时但物理执行尚未结束的任务）广播协作取消信号。 */
+  #abortRunning(): void {
+    const stopError = new QueueStoppedError();
+    for (const active of this.#inFlight) {
+      active.controller.abort(stopError);
+    }
   }
 
   /** 至多关闭一次自有驱动（防止 `onApplicationShutdown` → `onModuleDestroy` 双重关闭）。 */
@@ -1448,8 +1457,14 @@ export class QueueManager
         await this.#settleTerminalFailure(delivery, error, durationMs, unrecoverable);
       }
     } finally {
-      this.#inFlight.delete(activeEntry);
-      resolveSettled();
+      // 超时后底层物理执行可能仍在运行：并发记账与停机排空必须等到它真正结束才释放，
+      // 否则 stop() 排空会漏掉这些仍在跑的任务、abortRunning 也无法再中断它们。
+      // 用 then(onFulfilled, onRejected) 而非 finally()，避免派生出的 promise 再次拒绝成未捕获异常。
+      const release = (): void => {
+        this.#inFlight.delete(activeEntry);
+        resolveSettled();
+      };
+      void physicalExecution.then(release, release);
     }
   }
 
@@ -1584,69 +1599,15 @@ export class QueueManager
     job: JobContext<unknown>,
     invoke: () => Promise<void>,
   ): Promise<void> {
-    const interceptors = this.#executionInterceptors;
-    if (interceptors.length === 0) {
-      await invoke();
-      return;
-    }
-
-    const runLayer = async (index: number): Promise<void> => {
-      if (index >= interceptors.length) {
-        await invoke();
-        return;
-      }
-      const interceptor = interceptors[index]!;
-      let nextCalled = false;
-      let downstreamSucceeded = false;
-      let downstreamFailed = false;
-      let downstreamError: unknown;
-
-      const next = async (): Promise<void> => {
-        nextCalled = true;
-        try {
-          await runLayer(index + 1);
-          downstreamSucceeded = true;
-        } catch (cause) {
-          downstreamFailed = true;
-          downstreamError = cause;
-          throw cause;
-        }
-      };
-
-      try {
-        await interceptor.wrapExecution!(job, next);
-      } catch (cause) {
-        if (!nextCalled) {
-          this.#logError(
-            "queue.interceptor.executionFailed",
-            `Queue interceptor wrapExecution() failed before calling next() for job "${job.name}" (${job.id}).`,
-            cause,
-            { queue: job.queue, jobId: job.id, jobName: job.name, attempt: job.attempt },
-          );
-          await runLayer(index + 1);
-          return;
-        }
-        if (downstreamFailed) {
-          throw cause === downstreamError ? cause : downstreamError;
-        }
-        if (downstreamSucceeded) {
-          this.#logError(
-            "queue.interceptor.executionFailed",
-            `Queue interceptor wrapExecution() failed after next() resolved for job "${job.name}" (${job.id}).`,
-            cause,
-            { queue: job.queue, jobId: job.id, jobName: job.name, attempt: job.attempt },
-          );
-          return;
-        }
-        throw cause;
-      }
-
-      if (downstreamFailed) {
-        throw downstreamError;
-      }
-    };
-
-    await runLayer(0);
+    if (this.#executionInterceptors.length === 0) return invoke();
+    return executeJob(this.#executionInterceptors, job, invoke, (phase, cause) => {
+      this.#logError(
+        "queue.interceptor.executionFailed",
+        `Queue interceptor wrapExecution() failed ${phase} for job "${job.name}" (${job.id}).`,
+        cause,
+        { queue: job.queue, jobId: job.id, jobName: job.name, attempt: job.attempt },
+      );
+    });
   }
 
   #recordEnqueued(

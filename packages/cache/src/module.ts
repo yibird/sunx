@@ -46,6 +46,7 @@ export class CacheModule {
   static forRoot(options: CacheModuleOptions = {}): DynamicModule {
     return {
       module: CACHE_BASE_MODULE,
+      rootToken: Cache,
       providers: [{ provide: CACHE_OPTIONS, useValue: options }, cacheProvider],
       exports: [Cache],
     };
@@ -72,6 +73,7 @@ export class CacheModule {
     }
     return {
       module: CACHE_BASE_MODULE,
+      rootToken: Cache,
       imports: [...(options.imports ?? [])],
       providers: [
         {

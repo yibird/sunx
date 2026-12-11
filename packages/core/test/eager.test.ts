@@ -98,8 +98,10 @@ test("async lazy and transient factories use the synchronous dependency assembly
   });
   await app.init();
   expect(await app.resolve(LAZY)).toEqual({ ready: 1, missing: undefined });
-  const first = await app.resolve(TRANSIENT);
-  const second = await app.resolve(TRANSIENT);
+  const scope = app.createScope();
+  const first = await scope.resolve(TRANSIENT);
+  const second = await scope.resolve(TRANSIENT);
+  await scope.dispose();
   expect(first).not.toBe(second);
   await app.close();
 });
@@ -118,7 +120,7 @@ test("an async transient failure propagates as a provider creation error", async
     ],
   });
   await app.init();
-  await expect(app.resolve(TRANSIENT)).rejects.toBeInstanceOf(ProviderCreationError);
+  await expect(app.createScope().resolve(TRANSIENT)).rejects.toBeInstanceOf(ProviderCreationError);
   await app.close();
 });
 

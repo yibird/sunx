@@ -6,11 +6,13 @@ import {
   createIdempotencyMiddleware,
   createIdempotencyService,
   getIdempotencyMetadata,
+  IDEMPOTENCY_METADATA_KEY,
   IdempotencyConfigurationError,
   IdempotencyModule,
   Idempotent,
   normalizeIdempotencyKey,
   SkipIdempotency,
+  type IdempotentOptions,
 } from "../index.ts";
 import {
   attachResponseHeaders,
@@ -64,6 +66,23 @@ function makeContext(url: string, init: RequestInit = {}, routeMeta?: RouteInfo)
     html: (v, i) => new Response(v, i),
     redirect: (u, s = 302) => Response.redirect(u, s),
     noContent: (i) => new Response(null, { ...i, status: 204 }),
+  };
+}
+
+/** 构造带 `@Idempotent` 元数据与指定路由模板的上下文，用于独立驱动 `IdempotencyMiddleware`。 */
+function makeIdempotentContext(
+  url: string,
+  routeTemplate: string,
+  options: IdempotentOptions = {},
+  init: RequestInit = {},
+): HttpContext {
+  const ctx = makeContext(url, init);
+  const metadata = new Map<symbol, unknown>([
+    [IDEMPOTENCY_METADATA_KEY as symbol, Object.freeze({ ...options })],
+  ]);
+  return {
+    ...ctx,
+    route: { ...ctx.route, path: routeTemplate, metadata } as unknown as RouteInfo,
   };
 }
 
@@ -215,6 +234,48 @@ describe("@Idempotent decorator, module validation & fingerprint utilities", () 
 
     // 确认 @SkipIdempotency 返回可用方法装饰器
     expect(typeof SkipIdempotency()).toBe("function");
+    await service.close();
+  });
+
+  it("releases the lock when response serialization throws instead of leaking it until lockTtlMs", async () => {
+    const service = createIdempotencyService({ lockTtlMs: 30_000 });
+    const mw = createIdempotencyMiddleware(service);
+    const ctx = makeIdempotentContext(
+      "http://example.com/pay",
+      "/pay",
+      {},
+      { method: "POST", headers: { "idempotency-key": "k1" } },
+    );
+
+    let runs = 0;
+    const brokenStream = (): Response => {
+      runs += 1;
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.error(new Error("body stream boom"));
+          },
+        }),
+        { status: 200, headers: { "content-type": "text/plain" } },
+      );
+    };
+
+    await expect(mw.handle(ctx, async () => brokenStream())).rejects.toThrow("body stream boom");
+    expect(runs).toBe(1);
+    // 锁必须立即释放：否则该 Key 会被持有 30s，期间所有重试都只能拿到 409
+    expect(await service.get("POST:/pay:k1")).toBeUndefined();
+
+    // 重试可以重新执行（不再是 409）
+    let retryRuns = 0;
+    const retried = await mw.handle(ctx, async () => {
+      retryRuns += 1;
+      return Response.json({ ok: true }, { status: 201 });
+    });
+    expect(retried.status).toBe(201);
+    expect(retryRuns).toBe(1);
+    expect(runs).toBe(1);
+    expect((await service.get("POST:/pay:k1"))?.state).toBe("completed");
+
     await service.close();
   });
 });

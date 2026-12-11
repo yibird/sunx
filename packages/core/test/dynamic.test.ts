@@ -52,6 +52,21 @@ test("the same dynamic object is compiled once; distinct instances stay separate
   await separate.close();
 });
 
+test("rootToken rejects separate registrations across private branches, not repeated imports or independent apps", async () => {
+  const shared: DynamicModule = { module: {}, rootToken: CONFIG };
+  for (let i = 0; i < 2; i++) {
+    const app = createApp({ imports: [{ imports: [shared] }, { imports: [shared] }] });
+    await app.init();
+    await app.close();
+  }
+  const duplicate = createApp({ imports: [{ imports: [shared] }, { imports: [{ ...shared }] }] });
+  try {
+    await expect(duplicate.init()).rejects.toThrow(/Duplicate forRoot registration/);
+  } finally {
+    await duplicate.close();
+  }
+});
+
 test("module references use the dynamic definition identity, not the base definition", async () => {
   const dynamic = databaseForRoot("identity");
   const app = createApp({ name: "Root", imports: [dynamic] });

@@ -14,6 +14,8 @@ import type {
   CacheOperation,
   CacheOperationOutcome,
   CacheSerializer,
+  JsonValue,
+  JsonData,
   CacheSetOptions,
   CacheStore,
   CacheStoreSetEntry,
@@ -44,8 +46,7 @@ import {
 import { Singleflight } from "./singleflight.ts";
 import { MemoryStore } from "./stores/memory-store.ts";
 
-/** 单条失效通知消息允许携带的最大 Key 数量；超出时在发送端分片广播，接收端同样按此上限校验。 */
-const MAX_INVALIDATION_KEYS = 1_024;
+import { isInvalidationMessage, MAX_INVALIDATION_KEYS } from "./invalidation.ts";
 
 /**
  * 在途读 / 回源操作的代际令牌（Epoch Token）。
@@ -85,44 +86,6 @@ const outcomeMapHit = (result: Map<string, unknown>): CacheOperationOutcome =>
   result.size > 0 ? "hit" : "miss";
 
 /**
- * 严格校验跨实例失效通知消息格式（协议版本 1）。
- * - `keys`、`pattern`、`clear` 必须严格三选一（存在其余字段且不为 `undefined` 时直接拒绝）；
- * - 任何字段类型、范围或长度不合法都会返回 `false`，由接收方降级清空当前 namespace 的 L1 以防脏读。
- */
-function isInvalidationMessage(
-  value: unknown,
-  maxKeyLength: number,
-): value is CacheInvalidationMessage {
-  if (!isRecord(value)) return false;
-  if (value.version !== 1) return false;
-  if (typeof value.id !== "string" || value.id.length === 0) return false;
-  if (typeof value.namespace !== "string") return false;
-  if (typeof value.origin !== "string" || value.origin.length === 0) return false;
-  if (typeof value.createdAt !== "number" || !Number.isFinite(value.createdAt)) return false;
-
-  const hasKeys = value.keys !== undefined;
-  const hasPattern = value.pattern !== undefined;
-  const hasClear = value.clear !== undefined;
-  if ((hasKeys ? 1 : 0) + (hasPattern ? 1 : 0) + (hasClear ? 1 : 0) !== 1) return false;
-
-  if (hasKeys) {
-    if (!Array.isArray(value.keys)) return false;
-    const keys = value.keys as unknown[];
-    if (keys.length === 0 || keys.length > MAX_INVALIDATION_KEYS) return false;
-    if (
-      !keys.every((key) => typeof key === "string" && key.length > 0 && key.length <= maxKeyLength)
-    )
-      return false;
-  }
-  if (hasPattern) {
-    if (typeof value.pattern !== "string") return false;
-    if (value.pattern.length === 0 || value.pattern.length > maxKeyLength) return false;
-  }
-  if (hasClear && value.clear !== true) return false;
-  return true;
-}
-
-/**
  * 公共缓存 API；请通过 `createCache()` 或 `CacheModule` 创建实例。
  *
  * 架构与并发一致性模型：
@@ -137,22 +100,33 @@ function isInvalidationMessage(
  *    - 本地读与远程 L2 操作均不被该队列阻塞，关闭时会等待已有写任务排空后再释放托管的 `MemoryStore`。
  */
 /** 绑定前缀的轻量缓存视图；共享父级 `Cache` 的分层存储、Singleflight 与观测器，`clear()` 仅清理当前前缀。 */
-export interface ScopedCache {
+type Accepted<Value, T> = [Value] extends [JsonValue]
+  ? [JsonValue] extends [Value]
+    ? JsonData<T>
+    : Value
+  : Value;
+type Writable<Value, T> = T & ({} | null) & Accepted<Value, T>;
+type CacheFactory<Value, T> = (() => T | Promise<T>) &
+  ([T] extends [Accepted<Value, T> | undefined] ? unknown : never);
+
+export interface ScopedCache<Value = JsonValue> {
   readonly namespace: string;
   readonly closed: boolean;
   get<T = unknown>(key: string): Promise<T | undefined>;
   mget<T = unknown>(keys: readonly string[]): Promise<Map<string, T>>;
   /** 写入单个逻辑 Key；拒绝顶层 `undefined`，`null` 等其他值均可正常缓存。 */
-  set<T>(key: string, value: Exclude<T, undefined>, options?: CacheSetOptions): Promise<void>;
+  set<T>(key: string, value: Writable<Value, T>, options?: CacheSetOptions): Promise<void>;
   /** 批量写入多个逻辑 Key（支持 `[key, value][]` 或 `Map<string, T>`）；拒绝 `undefined`。 */
   mset(
-    entries: readonly (readonly [string, {} | null])[] | ReadonlyMap<string, {} | null>,
+    entries:
+      | readonly (readonly [string, Value & ({} | null)])[]
+      | ReadonlyMap<string, Value & ({} | null)>,
     options?: CacheSetOptions,
   ): Promise<void>;
   mset<T>(
     entries:
-      | readonly (readonly [string, Exclude<T, undefined>])[]
-      | ReadonlyMap<string, Exclude<T, undefined>>,
+      | readonly (readonly [string, Writable<Value, T>])[]
+      | ReadonlyMap<string, Writable<Value, T>>,
     options?: CacheSetOptions,
   ): Promise<void>;
   del(key: string): Promise<boolean>;
@@ -163,8 +137,8 @@ export interface ScopedCache {
   getKeysByPattern(pattern: string): Promise<string[]>;
   delByPattern(pattern: string): Promise<number>;
   clear(): Promise<void>;
-  getOrSet<T>(key: string, factory: () => T | Promise<T>, options?: CacheSetOptions): Promise<T>;
-  scope(prefix: string): ScopedCache;
+  getOrSet<T>(key: string, factory: CacheFactory<Value, T>, options?: CacheSetOptions): Promise<T>;
+  scope(prefix: string): ScopedCache<Value>;
 }
 
 const SCOPE_SEGMENT_PATTERN = /^[^:\s*?]+$/;
@@ -185,7 +159,9 @@ function assertScopePrefix(prefix: unknown): string {
 }
 
 /** 读取单个逻辑 Key；未命中返回 `undefined`，`null`/`false`/`0`/`""` 均原样返回。 */
-export class Cache implements OnApplicationShutdown, OnModuleDestroy, Disposable, AsyncDisposable {
+export class Cache<Value = JsonValue>
+  implements OnApplicationShutdown, OnModuleDestroy, Disposable, AsyncDisposable
+{
   readonly #namespace: string;
   readonly #defaultTtl: number;
   readonly #maxKeyLength: number;
@@ -247,6 +223,13 @@ export class Cache implements OnApplicationShutdown, OnModuleDestroy, Disposable
   }
 
   /** 规范化配置、创建默认本地 `MemoryStore`（如需要）并建立 Notifier 订阅；初始化失败时自动回滚资源。 */
+  static create(
+    options?: CacheOptions & { readonly serializer?: undefined },
+  ): Promise<Cache<JsonValue>>;
+  static create<Value>(
+    options: CacheOptions<Value> & { readonly serializer: CacheSerializer<Value> },
+  ): Promise<Cache<Value>>;
+  static create(options: CacheOptions): Promise<Cache>;
   static async create(options: CacheOptions = {}): Promise<Cache> {
     const normalized = normalizeCacheOptions(options);
     // 与 CacheModule 保持一致：凡提供外部 logger 均附加 `package: "cache"` 结构化字段。
@@ -472,7 +455,7 @@ export class Cache implements OnApplicationShutdown, OnModuleDestroy, Disposable
   }
 
   /** 写入单个逻辑 Key；拒绝顶层 `undefined`，`null` 等其他值均可正常缓存。 */
-  set<T>(key: string, value: Exclude<T, undefined>, options?: CacheSetOptions): Promise<void> {
+  set<T>(key: string, value: Writable<Value, T>, options?: CacheSetOptions): Promise<void> {
     if (this.#observers.length === 0) return this.#setValue(key, value, options);
     return this.#observed("set", () => this.#setValue(key, value, options));
   }
@@ -523,13 +506,15 @@ export class Cache implements OnApplicationShutdown, OnModuleDestroy, Disposable
    * - 写入成功后通过单条（或按上限分片的）`CacheInvalidationMessage` 批量广播失效，大幅减少通知 RTT。
    */
   mset(
-    entries: readonly (readonly [string, {} | null])[] | ReadonlyMap<string, {} | null>,
+    entries:
+      | readonly (readonly [string, Value & ({} | null)])[]
+      | ReadonlyMap<string, Value & ({} | null)>,
     options?: CacheSetOptions,
   ): Promise<void>;
   mset<T>(
     entries:
-      | readonly (readonly [string, Exclude<T, undefined>])[]
-      | ReadonlyMap<string, Exclude<T, undefined>>,
+      | readonly (readonly [string, Writable<Value, T>])[]
+      | ReadonlyMap<string, Writable<Value, T>>,
     options?: CacheSetOptions,
   ): Promise<void>;
   mset<T>(
@@ -869,7 +854,7 @@ export class Cache implements OnApplicationShutdown, OnModuleDestroy, Disposable
    * 返回绑定子前缀的轻量缓存视图（等价于所有 Key 自动加 `${prefix}:` 前缀）；
    * `clear()` 仅清理该前缀下的条目，不会影响同实例的其他前缀，也不拥有底层连接生命周期。
    */
-  scope(prefix: string): ScopedCache {
+  scope(prefix: string): ScopedCache<Value> {
     this.#assertOpen();
     const clean = assertScopePrefix(prefix);
     return createScopedCacheView(this, clean);
@@ -894,7 +879,7 @@ export class Cache implements OnApplicationShutdown, OnModuleDestroy, Disposable
    */
   async getOrSet<T>(
     key: string,
-    factory: () => T | Promise<T>,
+    factory: CacheFactory<Value, T>,
     options?: CacheSetOptions,
   ): Promise<T> {
     const hasObservers = this.#observers.length > 0;
@@ -1667,11 +1652,9 @@ export class Cache implements OnApplicationShutdown, OnModuleDestroy, Disposable
 }
 
 /** 手动创建 `Cache` 实例的工厂函数；`CacheModule` 内部也通过此入口创建。 */
-export function createCache(options: CacheOptions = {}): Promise<Cache> {
-  return Cache.create(options);
-}
+export const createCache: typeof Cache.create = Cache.create;
 
-function createScopedCacheView(root: Cache, scopePrefix: string): ScopedCache {
+function createScopedCacheView<Value>(root: Cache<Value>, scopePrefix: string): ScopedCache<Value> {
   const withPrefix = `${scopePrefix}:`;
   const qualifyKey = (key: string): string => {
     if (typeof key !== "string" || key.length === 0) {
@@ -1708,17 +1691,19 @@ function createScopedCacheView(root: Cache, scopePrefix: string): ScopedCache {
       }
       return stripped;
     },
-    set<T>(key: string, value: Exclude<T, undefined>, options?: CacheSetOptions): Promise<void> {
+    set<T>(key: string, value: Writable<Value, T>, options?: CacheSetOptions): Promise<void> {
       return root.set(qualifyKey(key), value, options);
     },
     mset<T>(
-      entries: readonly (readonly [string, T])[] | ReadonlyMap<string, T>,
+      entries:
+        | readonly (readonly [string, Writable<Value, T>])[]
+        | ReadonlyMap<string, Writable<Value, T>>,
       options?: CacheSetOptions,
     ): Promise<void> {
       if (entries instanceof Map) {
-        const mapped = new Map<string, Exclude<T, undefined>>();
-        for (const [k, v] of entries) mapped.set(qualifyKey(k), v as Exclude<T, undefined>);
-        return root.mset(mapped, options);
+        const mapped = new Map<string, Writable<Value, T>>();
+        for (const [k, v] of entries) mapped.set(qualifyKey(k), v);
+        return root.mset<T>(mapped, options);
       }
       if (!Array.isArray(entries)) {
         throw new CacheConfigurationError(
@@ -1729,9 +1714,9 @@ function createScopedCacheView(root: Cache, scopePrefix: string): ScopedCache {
         if (!Array.isArray(entry) || entry.length < 2) {
           throw new CacheConfigurationError("Each Cache mset entry must be a [key, value] pair.");
         }
-        return [qualifyKey(entry[0]), entry[1] as Exclude<T, undefined>] as const;
+        return [qualifyKey(entry[0]), entry[1] as Writable<Value, T>] as const;
       });
-      return root.mset(mapped, options);
+      return root.mset<T>(mapped, options);
     },
     del(key: string): Promise<boolean> {
       return root.del(qualifyKey(key));
@@ -1765,10 +1750,14 @@ function createScopedCacheView(root: Cache, scopePrefix: string): ScopedCache {
     async clear(): Promise<void> {
       await root.delByPattern(`${withPrefix}*`);
     },
-    getOrSet<T>(key: string, factory: () => T | Promise<T>, options?: CacheSetOptions): Promise<T> {
+    getOrSet<T>(
+      key: string,
+      factory: CacheFactory<Value, T>,
+      options?: CacheSetOptions,
+    ): Promise<T> {
       return root.getOrSet(qualifyKey(key), factory, options);
     },
-    scope(subPrefix: string): ScopedCache {
+    scope(subPrefix: string): ScopedCache<Value> {
       const cleanSub = assertScopePrefix(subPrefix);
       return createScopedCacheView(root, `${scopePrefix}:${cleanSub}`);
     },

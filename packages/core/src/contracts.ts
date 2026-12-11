@@ -10,7 +10,7 @@ export type TypedToken<T> = symbol & { readonly [tokenType]: T };
 export type InjectionToken<T = unknown> =
   | (abstract new (...args: never[]) => T)
   | TypedToken<T>
-  | symbol
+  | (symbol & { readonly [tokenType]?: never })
   | string;
 /** 可实例化的类构造器类型。 */
 export type Constructor<T = unknown> = new (...args: never[]) => T;
@@ -175,6 +175,8 @@ export interface ModuleDefinition {
  * 与基础定义合并；对象身份决定模块实例，重复导入同一对象才共享实例。
  */
 export interface DynamicModule extends ModuleDefinition {
+  /** 同一应用图只允许一个对象注册此根 Token；重复导入同一对象不受影响。 */
+  readonly rootToken?: InjectionToken;
   readonly module: ModuleInput;
 }
 

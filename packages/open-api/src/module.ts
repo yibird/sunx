@@ -71,13 +71,6 @@ const validateDocsRoutes = (routes: readonly RouteInfo[], mount: DocsMount): voi
   }
 };
 
-/** 若当前模块作用域可见的 `HttpServer` 暴露了全局 `prefix`，在未显式配置 `prefix` 时自动对齐。 */
-const readServerPrefix = (server: unknown): string | undefined => {
-  if (typeof server !== "object" || server === null) return undefined;
-  const candidate = (server as { readonly prefix?: unknown }).prefix;
-  return typeof candidate === "string" ? normalizeRoutePrefix(candidate) : undefined;
-};
-
 /** 从全应用模块注册表扫描所有 `@Controller` class Provider，自动排除文档 Controller 并按类去重。 */
 const discoverAppControllers = (
   registry: ModuleRegistry,
@@ -203,7 +196,7 @@ export class OpenApiModule {
         inject: [MODULES, { token: HttpServer, optional: true }],
         eager: true,
         useFactory: async (registry: ModuleRegistry, httpServer: HttpServer | undefined) => {
-          const prefix = config.prefix ?? readServerPrefix(httpServer);
+          const prefix = config.prefix ?? httpServer?.prefix;
           const effectiveConfig: ResolvedOpenApiOptions = Object.freeze({ ...config, prefix });
           const controllers = discoverAppControllers(registry, DocsController, config.controllers);
           const routes = collectRouteInfos(controllers, prefix);
@@ -282,7 +275,7 @@ export class OpenApiModule {
           const info = resolveDocumentInfo(result);
           const authorize = resolveAuthorize(result.authorize);
           const factoryPrefix = normalizeRoutePrefix(result.prefix);
-          const prefix = factoryPrefix ?? resolved.prefix ?? readServerPrefix(httpServer);
+          const prefix = factoryPrefix ?? resolved.prefix ?? httpServer?.prefix;
 
           const controllers = resolved.autoDiscover
             ? discoverAppControllers(registry, DocsController, resolved.controllers)

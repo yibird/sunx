@@ -1,5 +1,6 @@
 import { DEPENDENCIES_METADATA, type InjectionToken } from "./contracts.ts";
 import { DependencyMetadataError } from "./error.ts";
+import { NO_DECORATOR_DEPENDENCIES } from "./injectable.ts";
 import { isToken } from "./token.ts";
 
 /**
@@ -24,7 +25,11 @@ export function readClassDependencies(
       const detail = cause instanceof Error ? cause.message : String(cause);
       throw fail(`Could not read static inject: ${detail}`, cause);
     }
-    if (declared !== undefined) {
+    // 空装饰器是标记，不覆盖 Transform 的签名；用户手写的空 static inject 仍需完整校验。
+    if (
+      declared !== undefined &&
+      !(declared === NO_DECORATOR_DEPENDENCIES && Object.hasOwn(type, DEPENDENCIES_METADATA))
+    ) {
       if (!Array.isArray(declared)) throw fail("static inject must be an array of runtime tokens.");
       if (declared.length < type.length)
         throw fail("static inject is missing required constructor parameters.");

@@ -80,9 +80,9 @@ Token 的运行时 key 改变属于破坏性变更；`@sunx/transform` 与 Core 
 
 ## 行为边界
 
-- `app.get()` 只同步读取已落定的 Value/Singleton（可同步创建依赖已就绪的 lazy Singleton）；Scoped、Transient、异步创建使用 `resolve()` 或作用域。
+- `app.get()` 只同步读取已落定的 Value/Singleton（可同步创建依赖已就绪的 lazy Singleton）；Scoped、Transient 必须通过 `scope.resolve()` 直接获取，不能直接调用 `app.resolve()` 或 `ModuleRef.resolve()`。异步 Singleton 可使用 `app.resolve()`。
 - `inject()` 只在容器同步构造类实例期间可用，遵守声明模块的可见性；它是显式逃生口，不是自动属性注入，字段依赖不进入编译期依赖图。优先使用构造函数参数或 Provider 的显式 `inject`。
-- 类 Provider 的构造依赖解析优先级为：Provider `inject` > 类静态 `inject` / `@Injectable(...)` > Transform 元数据。静态声明不需要 Transform preload；无参类也必须显式声明空依赖。
+- 类 Provider 的构造依赖解析优先级为：Provider `inject` > 类静态 `inject` / `@Injectable(...)` > Transform 元数据。裸 `@Injectable()` 不覆盖 Transform 签名；显式传入的 Token 或手写 `static inject` 仍优先。静态声明不需要 Transform preload。
 - `close()` 幂等；关闭超时不会伪装成已释放；关闭结束时非破坏性地调用可选 `logger.flush?.()`（绝不关闭外部 Logger，失败被隔离）。
 - `Application` 与 `ScopeContext` 实现标准 `[Symbol.asyncDispose]()`，分别委托给 `close()` 与 `dispose()`；容器实例释放按 `dispose()` > `[Symbol.asyncDispose]()` > `[Symbol.dispose]()` 优先级至多执行一次。
 - `Config`/`LOGGER`/`EVENT_BUS`/`MODULES` 为内建注入 Token，模块本地 Provider 可以遮蔽它们。

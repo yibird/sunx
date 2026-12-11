@@ -36,7 +36,7 @@ try {
 - `inject` 支持可选依赖：`{ token: PORT, optional: true }` 在 Provider 缺失或未导出时解析为 `undefined`；已存在 Provider 的创建失败仍会传播。自动构造注入的可选参数需改用类 Provider 的显式 `inject`。
 - Provider 默认 `singleton` 且 `eager: true`；`eager: false` 的 Singleton 首次解析时创建。`scoped` 必须在 `app.createScope()` 上下文中解析；`transient` 每次解析新建。Singleton 不得依赖 Scoped（包括通过 Alias），编译阶段报 `ScopeViolationError`。
 - 模块按定义对象去重。`imports` 只暴露对方 `exports`；模块可以把导入的 Token 再次写进 `exports`，也可以直接写导入的模块对象来整体 re-export。同名导入冲突要求本地声明。
-- 作用域拥有其创建的 Scoped / Transient 实例，`dispose()` 逆序调用其 `dispose`；应用拥有 Singleton 和应用级 Transient。
+- 作用域拥有其创建的 Scoped / Transient 实例，`dispose()` 逆序调用其 `dispose`；应用拥有 Singleton 和应用级 Transient。Singleton 依赖的 Transient 仍由应用持有；直接从 `app.resolve()` 或模块句柄获取 Transient 会报 `ScopeViolationError`。请通过请求作用域或 `await using scope = app.createScope()` 获取，工作结束后即可释放，无需等到应用关闭。
 
 ## 延迟创建与显式注入
 

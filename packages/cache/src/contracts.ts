@@ -80,9 +80,26 @@ export interface CacheSetOptions {
 }
 
 /** 缓存值序列化器契约；支持同步或异步实现。 */
-export interface CacheSerializer {
+export type JsonValue =
+  | null
+  | boolean
+  | number
+  | string
+  | readonly JsonValue[]
+  | { readonly [key: string]: JsonValue };
+
+/** 按已知属性检查 DTO，不要求业务接口额外声明字符串索引签名。 */
+export type JsonData<T> = T extends JsonValue
+  ? T
+  : T extends (...args: never[]) => unknown
+    ? never
+    : T extends object
+      ? { [K in keyof T]: JsonData<T[K]> }
+      : never;
+
+export interface CacheSerializer<Value = unknown> {
   /** 将业务值序列化为字符串，以便写入底层 Store。 */
-  serialize(value: unknown): string | Promise<string>;
+  serialize(value: Value): string | Promise<string>;
   /** 将底层 Store 返回的字符串反序列化为业务值。 */
   deserialize<T>(value: string): T | Promise<T>;
 }

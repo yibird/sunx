@@ -230,12 +230,14 @@ test("RedisQueueDriver supports deduplication SET NX PX, removeJob, pause/resume
   await clock.advance(200);
   expect(processed).toEqual([]); // 队列暂停中
 
-  await driver.resume("q");
-  await clock.advance(200);
+  const other = new RedisQueueDriver({ client, clock, keyPrefix: "sunx:t" });
+  await other.resume("q");
+  await clock.advance(1_200);
+  await other.close();
   expect(processed).toEqual(["stuck-1"]);
 
-  // 3. 包装底层 Redis 异常为 QueueDriverError
-  client.failNextCommand = { command: "HSET", error: new Error("ECONNRESET") };
+  // 3. 包装底层 Redis 异常为 QueueDriverError（入队已合并为原子 Lua 脚本，走 EVALSHA）
+  client.failNextCommand = { command: "EVALSHA", error: new Error("ECONNRESET") };
   await expect(driver.enqueue(makeJob("q"))).rejects.toThrow(QueueDriverError);
 
   sub.pause?.();
@@ -243,6 +245,99 @@ test("RedisQueueDriver supports deduplication SET NX PX, removeJob, pause/resume
   await sub.close();
   await driver.close();
   expect(await driver.promoteDelayed("q")).toBe(0);
+});
+
+test("a delayed read reply cannot start a delivery after another consumer claims and acknowledges it", async () => {
+  const clock = new FakeQueueClock();
+  const redis = new FakeRedisQueueClient(clock);
+  const releaseRead = Promise.withResolvers<void>();
+  let held = false;
+  const opts = {
+    clock,
+    pollIntervalMs: 10,
+    claimIdleMs: 200,
+    claimIntervalMs: 100,
+    removeOnComplete: false,
+  };
+  const first = new RedisQueueDriver({
+    ...opts,
+    consumerName: "first",
+    client: {
+      async send(command, args) {
+        const result = await redis.send(command, args);
+        if (command === "XREADGROUP" && result && !held) {
+          held = true;
+          await releaseRead.promise;
+        }
+        return result;
+      },
+    },
+  });
+  const second = new RedisQueueDriver({ ...opts, consumerName: "second", client: redis });
+  const seen: string[] = [];
+  try {
+    await first.enqueue(makeJob("q", { id: "only-job" }));
+    await first.consume(
+      "q",
+      async (d) => {
+        seen.push("first");
+        await d.ack();
+      },
+      { concurrency: 1 },
+    );
+    await clock.advance(10);
+    expect(held).toBe(true);
+    await second.consume(
+      "q",
+      async (d) => {
+        seen.push("second");
+        await d.ack();
+      },
+      { concurrency: 1 },
+    );
+    await clock.advance(500);
+    expect(seen).toEqual(["second"]);
+    releaseRead.resolve();
+    await clock.advance(100);
+    expect(seen).toEqual(["second"]);
+    expect(await second.getStats("q")).toMatchObject({ active: 0, completed: 1 });
+  } finally {
+    releaseRead.resolve();
+    await first.close();
+    await second.close();
+  }
+});
+
+test("losing an ACK reply cannot settle the delivery twice", async () => {
+  const clock = new FakeQueueClock();
+  const redis = new FakeRedisQueueClient(clock);
+  let dropped = false;
+  const client = {
+    async send(command: string, args: string[]) {
+      const result = await redis.send(command, args);
+      if (!dropped && command === "EVAL" && args[0] === ACK_JOB_LUA) {
+        dropped = true;
+        throw new Error("reply lost after commit");
+      }
+      return result;
+    },
+  };
+  const driver = new RedisQueueDriver({ client, clock, pollIntervalMs: 10 });
+  try {
+    await driver.consume("q", (delivery) => delivery.ack(), { concurrency: 1 });
+    await driver.enqueue(makeJob("q"));
+    await clock.advance(100);
+    expect(dropped).toBe(true);
+    expect(await driver.getStats("q")).toMatchObject({
+      completed: 1,
+      failed: 0,
+      active: 0,
+      deadLettered: 0,
+    });
+    expect(await redis.send("HGET", ["sunx:queue:q:stats", "active"])).toBe("0");
+  } finally {
+    await driver.close();
+  }
 });
 
 test("RedisQueueDriver handles subscription pause, unhandled consumer errors, and internal Bun.RedisClient ownership", async () => {
@@ -428,7 +523,8 @@ test("RedisQueueDriver uses EVALSHA with NOSCRIPT fallback, cuts per-job RTT to 
   expect(consumeCommands).not.toContain("HINCRBY");
   expect(consumeCommands).not.toContain("XACK");
   expect(consumeCommands).not.toContain("XDEL");
-  expect(consumeCommands.filter((c) => c === "EVALSHA").length).toBeGreaterThanOrEqual(3); // promote + start + ack
+  // 延迟晋升已按 promoteIntervalMs 节流（默认 100ms），此处窗口内仅执行 start + ack 两个原子脚本
+  expect(consumeCommands.filter((c) => c === "EVALSHA").length).toBeGreaterThanOrEqual(2);
 
   // 模拟 Redis SCRIPT FLUSH：清空缓存后自动回退 EVAL 并恢复 EVALSHA
   client.clearScriptCache();

@@ -187,6 +187,21 @@ export function createPrometheusTelemetry(
     }
   }
 
+  // HTTP 桥接会复用冻结的低基数标签；可变对象仍逐次序列化，le 过滤分别缓存。
+  const frozenLabels = [
+    new WeakMap<TelemetryAttributes, string>(),
+    new WeakMap<TelemetryAttributes, string>(),
+  ] as const;
+  const labels = (attrs: TelemetryAttributes | undefined, excludeLe: boolean): string => {
+    if (!attrs || !Object.isFrozen(attrs)) return serializeLabels(defaultLabels, attrs, excludeLe);
+    const cache = frozenLabels[excludeLe ? 1 : 0];
+    let key = cache.get(attrs);
+    if (key === undefined) {
+      key = serializeLabels(defaultLabels, attrs, excludeLe);
+      cache.set(attrs, key);
+    }
+    return key;
+  };
   const metrics = new Map<string, MetricEntry>();
   let totalSeries = 0;
 
@@ -201,7 +216,7 @@ export function createPrometheusTelemetry(
     const existing = metrics.get(metricName);
     if (existing !== undefined && existing.kind !== "counter") return;
 
-    const labelKey = serializeLabels(defaultLabels, attributes, false);
+    const labelKey = labels(attributes, false);
     if (existing !== undefined) {
       const current = existing.series.get(labelKey);
       if (current !== undefined) {
@@ -229,7 +244,7 @@ export function createPrometheusTelemetry(
     const existing = metrics.get(metricName);
     if (existing !== undefined && existing.kind !== "histogram") return;
 
-    const labelKey = serializeLabels(defaultLabels, attributes, true);
+    const labelKey = labels(attributes, true);
     let metric: HistogramMetric;
     let seriesEntry: HistogramSeries | undefined;
 

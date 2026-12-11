@@ -138,6 +138,7 @@ export class IdempotencyModule {
     validateModuleOptions(options);
     return {
       module: IDEMPOTENCY_BASE_MODULE,
+      rootToken: IdempotencyService,
       providers: [
         { provide: IDEMPOTENCY_OPTIONS, useValue: options },
         serviceProvider,
@@ -177,6 +178,7 @@ export class IdempotencyModule {
 
     return {
       module: IDEMPOTENCY_BASE_MODULE,
+      rootToken: IdempotencyService,
       imports: [...(options.imports ?? [])],
       providers: [
         {

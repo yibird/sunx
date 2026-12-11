@@ -145,6 +145,10 @@ async function checkLoaderTypes() {
     const _id: string = payload.orderId;
     void _id;
   });
+  // @ts-expect-error 显式类型参数不能把 LOGGER 当成 number。
+  app.resolve<number>(LOGGER);
+  // @ts-expect-error 不能将类型化 Token 降级为普通 Symbol 来绕过校验。
+  app.get<string>(COUNT);
   const _base: Config = app.get(Config);
   const _sub: AppConfig = app.get(AppConfig);
   const _modCfg: Config = app.module(valid).get(Config);

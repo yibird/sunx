@@ -219,7 +219,7 @@ export class Injector {
     } catch (error) {
       return Promise.reject(error);
     }
-    const promise = this.load(provider, undefined) as Promise<T>;
+    const promise = this.resolveWithoutScope<T>(provider);
     const entry = this.stableEntry(provider);
     if (entry) this.rootEntries.set(token, entry);
     return promise;
@@ -362,7 +362,7 @@ export class Injector {
         } catch (error) {
           return Promise.reject(error);
         }
-        const promise = this.load(provider, undefined) as Promise<T>;
+        const promise = this.resolveWithoutScope<T>(provider);
         const entry = this.stableEntry(provider);
         if (entry?.state === READY) tokenEntries.set(token, entry);
         return promise;
@@ -516,6 +516,18 @@ export class Injector {
         ),
       ),
     });
+  }
+
+  private resolveWithoutScope<T>(provider: CompiledProvider): Promise<T> {
+    if (provider.scope === "transient") {
+      return Promise.reject(
+        new ScopeViolationError(
+          `Transient provider "${provider.name}" needs an owning ScopeContext. Use createScope().resolve() and dispose the scope.`,
+          [provider.name],
+        ),
+      );
+    }
+    return this.load(provider, undefined) as Promise<T>;
   }
 
   private assertAppSync(provider: CompiledProvider): void {

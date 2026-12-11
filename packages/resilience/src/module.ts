@@ -61,6 +61,7 @@ export class ResilienceModule {
     const validated = validateModuleOptions(options);
     return {
       module: RESILIENCE_BASE_MODULE,
+      rootToken: ResilienceRegistry,
       providers: [{ provide: RESILIENCE_OPTIONS, useValue: validated }, registryProvider],
       exports: [ResilienceRegistry],
     };
@@ -93,6 +94,7 @@ export class ResilienceModule {
 
     return {
       module: RESILIENCE_BASE_MODULE,
+      rootToken: ResilienceRegistry,
       imports: [...(options.imports ?? [])],
       providers: [
         {

@@ -87,6 +87,7 @@ export class ScheduleModule {
     const normalized = normalizeScheduleModuleOptions(options);
     return {
       module: BASE,
+      rootToken: Scheduler,
       imports: [...normalized.imports],
       providers: [{ provide: OPTIONS, useValue: normalized }, schedulerProvider],
       exports: [Scheduler],
@@ -100,6 +101,7 @@ export class ScheduleModule {
     const resolved = normalizeScheduleModuleAsyncOptions(options);
     return {
       module: BASE,
+      rootToken: Scheduler,
       imports: [...resolved.imports],
       providers: [
         {

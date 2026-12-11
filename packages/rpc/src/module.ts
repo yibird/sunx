@@ -94,6 +94,7 @@ export class RpcModule {
     let dynamicModule!: DynamicModule;
     dynamicModule = {
       module: RPC_BASE_MODULE,
+      rootToken: RpcServer,
       imports: [...(options.imports ?? [])],
       providers: [
         { provide: RPC_OPTIONS, useValue: options },
@@ -123,6 +124,7 @@ export class RpcModule {
     let dynamicModule!: DynamicModule;
     dynamicModule = {
       module: RPC_BASE_MODULE,
+      rootToken: RpcServer,
       imports: [...(options.imports ?? [])],
       providers: [
         {

@@ -99,7 +99,7 @@ test("creation failures keep the original cause and provider path", async () => 
   });
   try {
     await lazy.init();
-    await expect(lazy.resolve(TRANSIENT)).rejects.toMatchObject({
+    await expect(lazy.createScope().resolve(TRANSIENT)).rejects.toMatchObject({
       code: "SWC2011",
       providerPath: ["App.transient"],
       cause,

@@ -80,6 +80,7 @@ export class StorageModule {
     assertModuleOptions(options);
     return {
       module: STORAGE_BASE_MODULE,
+      rootToken: StorageManager,
       providers: [
         { provide: STORAGE_OPTIONS, useValue: options },
         storageManagerProvider,
@@ -115,6 +116,7 @@ export class StorageModule {
 
     return {
       module: STORAGE_BASE_MODULE,
+      rootToken: StorageManager,
       imports: [...(options.imports ?? [])],
       providers: [
         {

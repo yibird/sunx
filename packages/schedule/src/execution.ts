@@ -1,4 +1,22 @@
+import type { Clock } from "./engine.ts";
 import type { ScheduleErrorInfo, ScheduleRunResult, ScheduleStats } from "./types.ts";
+
+/** 等在途任务结束或达到关闭时限；已结束的等待不会继续持有定时器。 */
+export async function waitForRuns(
+  clock: Clock,
+  promises: readonly Promise<void>[],
+  timeout: number,
+): Promise<void> {
+  if (!promises.length) return;
+  const deadline = Promise.withResolvers<void>();
+  const timer = clock.setTimeout(deadline.resolve, timeout);
+  timer.unref?.();
+  try {
+    await Promise.race([Promise.allSettled(promises), deadline.promise]);
+  } finally {
+    clock.clearTimeout(timer);
+  }
+}
 
 /** 安全地将任意抛出值转为字符串，防止无原型对象或抛错的 `toString()` 破坏结算流程。 */
 function safeErrorMessage(error: unknown): string {

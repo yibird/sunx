@@ -170,7 +170,20 @@ test("composeTelemetry fans out metrics/spans with isolation and ObservabilityMo
     "b:end:op",
   ]);
 
+  expect(() => observability.ObservabilityModule.forRoot({})).toThrow(/at least one method/);
+  // @ts-expect-error forRoot expects the adapter itself, not an options object
+  expect(() => observability.ObservabilityModule.forRoot({ telemetry: composed })).toThrow(
+    /directly/,
+  );
   const { createApp, defineModule } = await import("@sunx/core");
+  const invalid = createApp({
+    imports: [observability.ObservabilityModule.forRootAsync({ useFactory: () => ({}) })],
+  });
+  try {
+    await expect(invalid.init()).rejects.toThrow(/Telemetry adapter/);
+  } finally {
+    await invalid.close();
+  }
   const app = createApp(
     defineModule({
       name: "ObsApp",

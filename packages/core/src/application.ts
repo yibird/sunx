@@ -177,6 +177,7 @@ export function createApp<C extends Config<any> = Config, E extends object = Eve
   const lifecycleController = new AbortController();
   const readyCallbacks: Array<{ callback: () => void; active: boolean }> = [];
   let ready = false;
+  let starting = false;
   /** 同步触发应用取消信号并丢弃所有待执行就绪回调（初始化/启动失败及停止/关闭前均调用）。 */
   const abortLifecycle = (): void => {
     ready = false;
@@ -339,13 +340,15 @@ export function createApp<C extends Config<any> = Config, E extends object = Eve
       if (state !== "initialized" || !injector)
         throw new ApplicationStateError(`Cannot start application in state "${state}".`);
       const activeInjector = injector;
+      starting = true;
       transition("starting");
       try {
         await activeInjector.bootstrap();
         await activeInjector.ready();
-        notifyReady();
         transition("running");
+        notifyReady();
       } catch (cause) {
+        active = false;
         abortLifecycle();
         // 启动回滚：存在未释放作用域时先清理作用域，再销毁容器（无作用域时不引入多余微任务）。
         if (activeInjector.hasOpenScopes) {
@@ -367,11 +370,13 @@ export function createApp<C extends Config<any> = Config, E extends object = Eve
         throw new AppError(ERROR_CODES.ApplicationStartup, "Application startup failed.", {
           cause,
         });
+      } finally {
+        starting = false;
       }
     },
 
     async stop() {
-      if (state !== "running" || !injector)
+      if (starting || state !== "running" || !injector)
         throw new ApplicationStateError(`Cannot stop application in state "${state}".`);
       const activeInjector = injector;
       abortLifecycle();
@@ -393,7 +398,7 @@ export function createApp<C extends Config<any> = Config, E extends object = Eve
     },
 
     close() {
-      if (state === "initializing" || state === "starting") {
+      if (state === "initializing" || starting) {
         return Promise.reject(
           new ApplicationStateError(`Cannot close application in state "${state}".`),
         );

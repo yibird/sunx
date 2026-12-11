@@ -1,5 +1,11 @@
 import type { AsyncModuleConfig, InjectionToken, Logger } from "@sunx/core";
-import type { CacheNotifier, CacheObserver, CacheSerializer, CacheStore } from "./contracts.ts";
+import type {
+  CacheNotifier,
+  CacheObserver,
+  CacheSerializer,
+  CacheStore,
+  JsonValue,
+} from "./contracts.ts";
 import { CacheConfigurationError } from "./errors.ts";
 import { assertNamespace } from "./key.ts";
 import { JsonCacheSerializer } from "./serializers/json.ts";
@@ -75,7 +81,7 @@ export interface CacheSingleflightOptions {
 }
 
 /** 创建 `Cache` 实例的完整配置项。 */
-export interface CacheOptions {
+export interface CacheOptions<Value = JsonValue> {
   /** 命名空间，默认 `""`。非空时不能包含 `:`、空白字符、`*` 或 `?`。 */
   readonly namespace?: string;
   /** 业务写入未显式指定 `ttl` 时使用的默认 TTL（毫秒）；默认 `0`（永不过期）。 */
@@ -83,7 +89,7 @@ export interface CacheOptions {
   /** 逻辑 Key 与 Pattern 的最大字符长度，默认 `1024`。 */
   readonly maxKeyLength?: number;
   /** 自定义序列化器；默认 `JsonCacheSerializer`。 */
-  readonly serializer?: CacheSerializer;
+  readonly serializer?: CacheSerializer<Value>;
   readonly local?: CacheLocalOptions;
   readonly remote?: CacheRemoteOptions;
   readonly consistency?: CacheConsistencyOptions;
@@ -204,7 +210,7 @@ function assertOptionalBoolean(value: unknown, name: string): boolean | undefine
 }
 
 /** 校验并规范化 `CacheOptions`；任何非法配置在创建阶段即快速失败（Fail-Closed）。 */
-export function normalizeCacheOptions(options: CacheOptions = {}): NormalizedCacheOptions {
+export function normalizeCacheOptions(options: CacheOptions<unknown> = {}): NormalizedCacheOptions {
   if (typeof options !== "object" || options === null || Array.isArray(options)) {
     throw new CacheConfigurationError("Cache options must be a plain object.");
   }

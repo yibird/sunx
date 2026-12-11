@@ -14,6 +14,7 @@ export type {
   CacheOperation,
   CacheOperationOutcome,
   CacheSerializer,
+  JsonValue,
   CacheSetOptions,
   CacheStore,
   CacheStoreSetEntry,

@@ -49,6 +49,23 @@ test("@Injectable sets static inject without Transform metadata", async () => {
   }
 });
 
+test("bare @Injectable uses own Transform metadata, including defaulted parameters", async () => {
+  @Injectable()
+  class Service {
+    constructor(readonly value = "default") {}
+  }
+  Object.defineProperty(Service, DEPENDENCIES_METADATA, {
+    value: () => ({ version: 1, dependencies: [{ kind: "token", index: 0, token: "value" }] }),
+  });
+  const app = createApp({ providers: [Service, { provide: "value", useValue: "injected" }] });
+  try {
+    await app.init();
+    expect(app.get(Service).value).toBe("injected");
+  } finally {
+    await app.close();
+  }
+});
+
 test("static inject takes precedence over Transform metadata", async () => {
   class Repository {
     static readonly inject = [] as const;

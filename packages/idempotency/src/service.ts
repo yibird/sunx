@@ -137,9 +137,13 @@ export interface IdempotencyLockHandle<T = unknown> {
   readonly fingerprint?: string;
   /** 停止后台续租定时器（幂等）。 */
   stopHeartbeat(): void;
-  /** 原子提交完成态并停止续租。 */
+  /**
+   * 原子提交完成态并停止续租。
+   * - 返回 `false`：句柄已结算、服务已关闭或锁所有权已丢失（栅栏令牌校验失败），完成态**未**写入；
+   * - 底层存储抛错时抛出 `IdempotencyStoreError`（绝不静默吞掉），调用方必须据此拒绝本次请求。
+   */
   complete(value: T | undefined, ttlMs?: number): Promise<boolean>;
-  /** 原子释放锁并停止续租。 */
+  /** 原子释放锁并停止续租；存储异常仅记录日志并返回 `false`，避免掩盖调用方原始错误。 */
   release(reason?: string): Promise<boolean>;
 }
 
@@ -370,6 +374,8 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
    * - 首次调用获取锁并执行 `fn`，成功后缓存结果（`"replay"`）或仅记录完成态（`"lock-only"`）；
    * - 重复调用命中已完成记录时直接返回缓存结果 `{ value, replayed: true }`；
    * - 执行抛出异常时自动释放锁以允许安全重试。
+   * - 完成态提交失败（存储异常或锁所有权丢失）时抛出 `IdempotencyStoreError`，
+   *   绝不静默返回未持久化的结果（否则调用方重试会重复执行 `fn`）。
    */
   async execute<T>(
     options: IdempotencyExecuteOptions,
@@ -394,17 +400,27 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
     }
 
     const { lock } = began;
+    let value: T;
     try {
-      const value = await fn();
-      const storedValue = mode === "lock-only" ? undefined : value;
-      await lock.complete(storedValue, ttlMs);
-      return { value, replayed: false, key };
+      value = await fn();
     } catch (error) {
       await lock.release("handler-error");
       throw error;
     } finally {
       lock.stopHeartbeat();
     }
+
+    // 提交完成态失败必须显式抛出：处理器已经执行过，若记录未持久化却静默返回成功，
+    // 调用方重试会再次执行 fn —— 正是幂等要防止的重复执行。
+    const persisted = await lock.complete(mode === "lock-only" ? undefined : value, ttlMs);
+    if (!persisted) {
+      throw new IdempotencyStoreError(
+        this.#store.name,
+        "complete",
+        `Idempotency record for key "${key}" was not persisted (lock ownership lost or service closed).`,
+      );
+    }
+    return { value, replayed: false, key };
   }
 
   /**
@@ -648,11 +664,9 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
     incomingFingerprint: string | undefined,
     startedAt: number,
   ): void {
-    if (
-      incomingFingerprint !== undefined &&
-      record.fingerprint !== undefined &&
-      incomingFingerprint !== record.fingerprint
-    ) {
+    // 指纹校验必须 fail-closed：只要已存记录带指纹，本次请求就必须携带完全一致的指纹；
+    // 「一方有指纹、另一方没有」同样视为不匹配，否则攻击者或缺陷客户端可用同一 Key 换 Body 重放。
+    if (incomingFingerprint !== record.fingerprint) {
       const durationMs = elapsedMs(startedAt);
       this.#logWarn("Idempotency request fingerprint mismatch", {
         event: IDEMPOTENCY_EVENTS.RecordMismatch,
@@ -906,20 +920,39 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
           }
           return ok;
         } catch (cause) {
+          const wrapped =
+            cause instanceof IdempotencyStoreError
+              ? cause
+              : new IdempotencyStoreError(
+                  this.#store.name,
+                  "complete",
+                  `Idempotency store "${this.#store.name}" failed during "complete".`,
+                  { cause },
+                );
           this.#logError("Idempotency store complete failed", cause, {
             event: IDEMPOTENCY_EVENTS.StoreFailed,
             key,
             store: this.#store.name,
             operation: "complete",
           });
+          this.#emit(IDEMPOTENCY_EVENTS.StoreFailed, {
+            key,
+            store: this.#store.name,
+            operation: "complete",
+            // 提交失败一律 fail-closed：处理器已执行，静默返回 false 会让调用方拿到「假成功」。
+            failureMode: "fail-closed",
+            reason: safeReason(cause),
+            timestamp: this.#clock.now(),
+          });
           this.#observe({
             operation: "store-error",
             store: this.#store.name,
             key,
             durationMs: elapsedMs(startedAt),
-            error: cause,
+            error: wrapped,
           });
-          return false;
+          // 向上抛出，让上层把「记录未持久化」转成明确的失败响应（HTTP 场景为 503）。
+          throw wrapped;
         }
       },
       release: async (reason = "released"): Promise<boolean> => {

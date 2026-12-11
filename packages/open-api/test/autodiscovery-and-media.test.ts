@@ -606,13 +606,7 @@ describe("Global route prefix support", () => {
     ).not.toThrow();
 
     // 当可见作用域内的 HttpServer 暴露 prefix 时自动对齐
-    const mockHttpModule = defineModule({
-      name: "MockHttp",
-      providers: [
-        { provide: HttpServer, useValue: { prefix: "/from-server" } as unknown as HttpServer },
-      ],
-      exports: [HttpServer],
-    });
+    const httpModule = HttpModule.forRoot({ prefix: "/from-server" });
     const feature = defineModule({ name: "Users", providers: [PrefixedUsersController] });
     const app = createApp(
       {
@@ -620,7 +614,7 @@ describe("Global route prefix support", () => {
         imports: [
           feature,
           OpenApiModule.forRootAsync({
-            imports: [mockHttpModule],
+            imports: [httpModule],
             useFactory: () => ({ title: "ServerPrefix", version: "1.0.0" }),
           }),
         ],

@@ -364,7 +364,7 @@ test("invalid set inputs do not bump key epochs and do not cancel in-flight L2 b
   await gate.enteredPromise;
 
   await expect(cache.set("key", undefined as never)).rejects.toThrow();
-  const circular: Record<string, unknown> = {};
+  const circular: { self?: typeof circular } = {};
   circular.self = circular;
   await expect(cache.set("key", circular)).rejects.toThrow();
 

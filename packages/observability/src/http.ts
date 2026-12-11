@@ -99,6 +99,26 @@ export function httpTelemetry(
 ): HttpMiddleware {
   const spanName = options.spanName ?? "http.server.request";
   const ignore = options.ignore;
+  // 单槽缓存适配连续命中同一路由的热路径，不随路由或状态码基数增长。
+  let lastAttributes: TelemetryAttributes | undefined;
+  const responseAttributes = (
+    method: string,
+    route: string,
+    status: number,
+  ): TelemetryAttributes => {
+    if (
+      lastAttributes?.["http.request.method"] === method &&
+      lastAttributes["http.route"] === route &&
+      lastAttributes["http.response.status_code"] === status
+    )
+      return lastAttributes;
+    return (lastAttributes = Object.freeze({
+      "http.request.method": method,
+      "http.route": route,
+      "http.response.status_code": status,
+      "http.response.outcome": outcomeOf(status),
+    }));
+  };
 
   return {
     async handle(ctx: HttpContext, next: HttpNext): Promise<Response> {
@@ -170,12 +190,7 @@ export function httpTelemetry(
       try {
         const response = await invokeNext(telemetry, span, next);
         const status = response.status;
-        const attributes: TelemetryAttributes = {
-          ...base,
-          "http.response.status_code": status,
-          "http.response.outcome": outcomeOf(status),
-        };
-        finalize(attributes, status >= 500);
+        finalize(responseAttributes(ctx.method, routeOf(ctx), status), status >= 500);
         return response;
       } catch (error) {
         if (error instanceof HttpError) {

@@ -254,6 +254,10 @@ test("ready notifications are app-local, cancellable and run together after all 
     const signalA = a.get(APPLICATION_LIFECYCLE).signal,
       signalB = b.get(APPLICATION_LIFECYCLE).signal;
     expect(signalA).not.toBe(signalB);
+    a.get(APPLICATION_LIFECYCLE).onReady(() => {
+      expect(a.state).toBe("running");
+      expect(a.get<{ log: string[] }>("observer").log).toBe(logA);
+    });
     const starting = a.start();
     expect(logA).toEqual([]);
     gate.resolve();

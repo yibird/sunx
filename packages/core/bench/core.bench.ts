@@ -128,7 +128,7 @@ await startupChain(50);
   const scope = app.createScope();
   await scope.resolve(SCOPED);
   await benchAsync("scoped hot resolve", () => scope.resolve(SCOPED), { iterations: 50_000 });
-  await benchAsync("transient create", () => app.resolve(TRANSIENT), { iterations: 20_000 });
+  await benchAsync("transient create", () => scope.resolve(TRANSIENT), { iterations: 20_000 });
   await benchAsync(
     "concurrent scoped first resolve",
     async () => {

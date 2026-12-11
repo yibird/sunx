@@ -41,6 +41,7 @@ import {
   freezeStats,
   isThenable,
   scheduleErrorInfo,
+  waitForRuns,
 } from "./execution.ts";
 import {
   assertAbortRunningOptions,
@@ -1343,7 +1344,7 @@ export class Scheduler
 
     const waits = activeRuns.map((run) => this.#physicalPromise(run));
     try {
-      await this.#waitFor(waits, timeout);
+      await waitForRuns(this.#clock, waits, timeout);
       const unfinishedSet = new Set<string>();
       for (const run of activeRuns) {
         if (!run.physicalSettled) unfinishedSet.add(run.scheduleId);
@@ -1362,26 +1363,6 @@ export class Scheduler
       for (const entry of entries) entry.task = undefined;
       this.#state = "stopped";
     }
-  }
-
-  async #waitFor(promises: readonly Promise<void>[], timeout: number): Promise<boolean> {
-    if (promises.length === 0) return true;
-    return await new Promise<boolean>((resolve) => {
-      let done = false;
-      const timer = this.#clock.setTimeout(() => {
-        if (done) return;
-        done = true;
-        resolve(false);
-      }, timeout);
-      timer.unref?.();
-      const finish = (): void => {
-        if (done) return;
-        done = true;
-        this.#clock.clearTimeout(timer);
-        resolve(true);
-      };
-      Promise.allSettled(promises).then(finish, finish);
-    });
   }
 
   #statusOf(entry: EntryRuntime): ScheduleStatus {

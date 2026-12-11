@@ -1257,7 +1257,9 @@ test("interceptors propagate trace headers & AsyncLocalStorage across workers an
     },
     async wrapExecution(job, next) {
       order.push(`inner:before:${job.name}`);
-      const res = await next();
+      const first = next();
+      expect(next()).toBe(first);
+      const res = await first;
       order.push(`inner:after:${job.name}`);
       return res;
     },

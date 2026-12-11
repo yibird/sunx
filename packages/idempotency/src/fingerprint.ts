@@ -131,7 +131,7 @@ export async function computeRequestFingerprint(
   const hasher = new Bun.CryptoHasher("sha256");
   hasher.update(ctx.method);
   hasher.update("\0");
-  hasher.update(ctx.path);
+  hasher.update(new URL(ctx.req.url).pathname);
   hasher.update("\0");
 
   // 对 query 参数排序，避免键顺序差异引起误报
