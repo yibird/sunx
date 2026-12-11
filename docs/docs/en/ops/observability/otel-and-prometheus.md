@@ -145,7 +145,7 @@ histogram_quantile(
 
 `@sunx/observability/otel` accepts your installed `@opentelemetry/api` objects through **structural duck-typed interfaces** (`Otel*Like`). The package itself has **no dependency on `@opentelemetry/api`**, works with any OpenTelemetry v1.x version, and never breaks type-checking or bundling when OTel is not installed.
 
-### What `createOtelTelemetry(options)` Handles Automatically
+### `createOtelTelemetry(options)` Automatic Handling
 
 Pass only the pieces you need (for example, omit `meter` if you prefer Prometheus for metrics):
 
@@ -157,7 +157,7 @@ Pass only the pieces you need (for example, omit `meter` if you prefer Prometheu
 | `meter` | `counter`, `histogram` | Lazily caches OTel `Counter` and `Histogram` instruments by metric name to avoid recreating instruments on the hot path |
 | `SpanStatusCode` | Error status value | Optional; defaults to the spec value `ERROR = 2` |
 
-### Zero Trace Split: Linking OpenTelemetry with `@sunx/logger`
+### Linking OpenTelemetry with `@sunx/logger`
 
 A classic debugging headache in microservices is **Trace Split**: your tracing backend shows one `traceId`, while your structured logs record a different one.
 
@@ -274,7 +274,7 @@ const obsModule = ObservabilityModule.forRoot(telemetry);
 
 Whether you are integrating DogStatsD, an internal metrics gateway, local console output, or deterministic unit-test assertions, you only need to implement the subset of `Telemetry` methods you care about.
 
-### Demo 1: Zero-Dependency StatsD / DogStatsD Adapter
+### Example 1: Zero-Dependency StatsD / DogStatsD Adapter
 
 This adapter formats `counter` and `histogram` calls into DogStatsD line protocol (`#key:value` tags). Wire the `send` callback to a Bun UDP socket, an HTTP batcher, or `console.log` during local development:
 
@@ -339,7 +339,7 @@ statsd.counter?.("http.server.requests", 1, { "http.route": "/orders/:id" });
 // Output: [statsd] orders_api.http.server.requests:1|c|#env:dev,http.route:/orders/:id
 ```
 
-### Demo 2: In-Memory Test Adapter (`createInMemoryTelemetry`)
+### Example 2: In-Memory Test Adapter (`createInMemoryTelemetry`)
 
 In unit and integration tests, you often want to assert that 4xx responses do not increment `http.server.errors`, that no user IDs leak into metric labels, and that every started span is ended cleanly — without spinning up Prometheus or an OTel Collector:
 

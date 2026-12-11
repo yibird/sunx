@@ -116,7 +116,7 @@ export class MediaStreamController {
 
 :::
 
-### 生产实战：`@sunx/http` Multipart 流式上传与下载
+### 生产示例：`@sunx/http` Multipart 流式上传与下载
 
 结合 [`@sunx/http`](/web/validation) 的 `limits`（上传文件数、单文件体积与 MIME 白名单）和 `Storage` 的 `maxObjectSize` + `scope()`，可将上传的 `File.stream()` 直接流式写入存储驱动：
 

@@ -39,7 +39,7 @@ A production-ready transport should follow four rules:
 3. **Make `flush()` drain completely**: Graceful shutdown (`onApplicationShutdown`) awaits `logger.flush()`; wait for both in-flight requests and queued entries.
 4. **Make `close()` idempotent and ignore post-close writes**: Calling `close()` twice must never throw; clear background timers (which should call `.unref()`) and silently ignore subsequent `write()` calls.
 
-### 1.2 Complete Runnable Demo: `BatchHttpLogTransport`
+### 1.2 Complete Example: `BatchHttpLogTransport`
 
 `BatchHttpLogTransport` buffers flat NDJSON lines and `POST`s them in batches to Vector, Loki, or an HTTP ingestion gateway. It supports injectable `fetch` for offline unit testing, serialized draining, backpressure tracking, and idempotent shutdown:
 
@@ -226,7 +226,7 @@ export type LogFilter = (entry: LogEntry) => LogEntry | undefined;
 - Return the original `entry` (or a shallow-copied modified `LogEntry`) to keep processing.
 - Return `undefined` to drop the record early and save CPU and disk I/O.
 
-### Complete Runnable Demo: Keep 100% of Errors & Slow Requests, Sample 10% of Fast 2xx Logs
+### Complete Example: Keep 100% of Errors & Slow Requests, Sample 10% of Fast 2xx Logs
 
 In high-QPS services, healthy `200 OK` access logs dominate storage costs. This filter keeps:
 

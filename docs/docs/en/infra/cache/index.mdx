@@ -110,7 +110,7 @@ const rate = await cache.get<number>("config:tax-rate");
 console.log(rate); // 0.13
 ```
 
-## Complete Runnable Demo: `ProductCacheService`
+## Complete Example: `ProductCacheService`
 
 This end-to-end example exercises the core `Cache` surface in a realistic service: read-through loading (`getOrSet`), single-key `get`/`set`, batch `mget`/`mset`/`mdel`, `has`/`getTtl` inspection, safe Glob `delByPattern`, and `namespace` isolation:
 
@@ -344,7 +344,7 @@ These two options apply exclusively to the auto-created internal `MemoryStore`. 
 
 :::
 
-### Inside `MemoryStore`'s O(1) Design
+### `MemoryStore` O(1) Design
 
 - **O(1) LRU via `Map` insertion order**: Hits on `get()`, `getWithTtl()`, and `mget()` delete and re-insert the entry at the tail to refresh recency; entries without a TTL perform **zero clock calls** on reads.
 - **O(1) bounded eviction via `#expirableCount`**: `MemoryStore` tracks how many stored entries carry a TTL. When a write reaches `maxEntries`:

@@ -10,11 +10,11 @@ This chapter explains all three clearly with complete, runnable code.
 
 ---
 
-## Fencing Tokens Explained Without the Jargon
+## Fencing Tokens
 
 "Distributed lock fencing token" sounds intimidating, yet a simple **hotel keycard** analogy makes it crystal clear.
 
-### How Naive `SET NX` Locks Corrupt Data
+### The Race Condition in Naive `SET NX` Locks
 
 Imagine a distributed payment service using a basic Redis `SET key value NX PX 30000` lock, followed by `SET` on success or `DEL` on failure:
 
@@ -30,7 +30,7 @@ t = 35s  Request A wakes up, unaware its lock expired!
 
 The root cause is simple: **a client can believe it still holds a lock long after Redis gave that lock to someone else**.
 
-### How `@sunx/idempotency` Eliminates This Race with Fencing Tokens
+### How Fencing Tokens Eliminate the Race
 
 Modern hotel locks solve this by issuing a **unique keycard ID per check-in** and invalidating previous cards the instant a new guest checks in.
 
@@ -186,7 +186,7 @@ export class ReceiptProcessor {
 }
 ```
 
-### Pattern B: Stripe Webhook Handler (Complete Runnable Demo)
+### Pattern B: Stripe Webhook Handler (Complete Example)
 
 For standalone scripts or non-DI handlers, construct a service with `createIdempotencyService()`. This example deduplicates Stripe events by `event.id` and shows `get()` / `delete()` for operational inspection and manual resets:
 
@@ -272,7 +272,7 @@ If your deployment runs without Redis — for example an edge service persisting
 | `delete(key)` | Explicitly delete any active record (for operator resets); returns `true` if a live record was deleted, otherwise `false` |
 | `close?()` | Idempotently release owned resources; subsequent operations must reject with `IdempotencyClosedError` (`SXI10007`) |
 
-### Complete Runnable Demo: `SqliteIdempotencyStore` on `bun:sqlite`
+### Complete Example: `SqliteIdempotencyStore` on `bun:sqlite`
 
 This zero-dependency store uses Bun's built-in `bun:sqlite` and enforces fencing-token safety directly in SQL via `WHERE key = ? AND state = 'processing' AND lock_token = ? AND expires_at > ?`:
 

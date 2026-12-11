@@ -6,7 +6,7 @@ This page skips abstract theory and walks you through all **6 core concepts** in
 
 ---
 
-## The Big Picture in One Mental Model
+## Concept Relationship Overview
 
 Think of a Sunx application like a well-run **restaurant**:
 
@@ -24,9 +24,9 @@ Let's walk through each concept with a runnable demo.
 
 ---
 
-## 1. Dependency Injection (DI) & Providers: No More Manual `new` Chains
+## 1. Dependency Injection (DI) & Providers
 
-### What problem does it solve?
+### Design Motivation
 
 Without DI, wiring a real service turns into a brittle pyramid of manual construction:
 
@@ -41,7 +41,7 @@ const orderService = new OrderService(userRepo, emailClient);
 
 In Sunx, each class declares **what it needs**, and the container constructs and wires everything in dependency order at boot. Anything managed by the container (a class, constant value, factory function, or alias) is called a **Provider**.
 
-### Minimal Runnable Demo
+### Minimal Runnable Example
 
 ```ts
 // demo-di.ts — run with: bun run demo-di.ts
@@ -87,9 +87,9 @@ Enable the optional [Auto DI (Transform)](/en/guide/core/transform) preload plug
 
 ---
 
-## 2. Tokens: Labels for Non-Classes and Multiple Instances of the Same Type
+## 2. Tokens: Type Identifiers for Non-Classes and Multiple Instances
 
-### When is a class name not enough?
+### When to Use a Token
 
 Using `TaxCalculator` directly works great when there is one class and one instance. Two everyday situations need something more:
 
@@ -98,7 +98,7 @@ Using `TaxCalculator` directly works great when there is one class and one insta
 
 Use `createToken<Type>("name")` to create a unique, type-safe key.
 
-### Demo: Injecting Two Distinct Redis Clients
+### Example: Injecting Two Distinct Redis Clients
 
 ```ts
 // demo-token.ts — run with: bun run demo-token.ts
@@ -147,7 +147,7 @@ await app.close();
 
 ## 3. Modules: Private by Default, Explicit `exports`
 
-### Why enforce module boundaries?
+### The Need for Module Boundaries
 
 Once a service reaches 50+ classes, unrestricted global visibility lets order logic reach directly into another domain's private database repository — quickly turning the codebase into a tangled ball of mud.
 
@@ -156,7 +156,7 @@ Sunx enforces two simple rules:
 - Only providers listed in `exports` can be injected by other modules that `imports` it.
 - Violating a boundary fails immediately during `app.init()` with `ProviderNotExportedError`, long before production traffic hits.
 
-### Demo: Encapsulating a Private Repository Behind a Public Service
+### Example: Encapsulating a Private Repository Behind a Public Service
 
 ```ts
 // demo-module.ts — run with: bun run demo-module.ts
@@ -226,7 +226,7 @@ Not every object should be shared globally. Sunx supports three scopes:
 | **`scoped`** | One instance per `ScopeContext` (e.g. one HTTP request or one queue job), automatically disposed when the scope ends | Per-request DB transactions, request-local caches |
 | **`transient`** | Fresh instance on every injection / resolution | Stateful builders, one-off helpers |
 
-### Tricky Case Demo: Why Can't a Singleton Inject a `scoped` Provider?
+### Edge Case: Singleton Injection of a `scoped` Provider
 
 If a globally shared `OrderService` (`singleton`) injected a per-request database transaction `RequestTx` (`scoped`), the **very first request's transaction would stick inside `OrderService` forever**, leaking across every subsequent request!
 
@@ -299,7 +299,7 @@ Sunx runs initialization **in dependency order** and teardown **in reverse order
                 ──▶ Flush buffered logger automatically
 ```
 
-### Demo: Ordered DB Connection & Graceful Teardown
+### Example: Ordered DB Connection & Graceful Teardown
 
 ```ts
 // demo-lifecycle.ts — run with: bun run demo-lifecycle.ts
@@ -357,7 +357,7 @@ await app.close();
 
 ## 6. Built-In Tokens & `forRoot` / `forRootAsync`
 
-### Four Built-In Tokens Visible Everywhere
+### Four Built-In Tokens
 
 Every module can inject these four built-in tokens without importing anything extra:
 
@@ -368,14 +368,14 @@ Every module can inject these four built-in tokens without importing anything ex
 | `EVENT_BUS` | `EventBus` | In-process domain events (e.g. `order.created`) |
 | `APPLICATION_LIFECYCLE` | `ApplicationLifecycle` | Subscribe to `onReady()` or read the shutdown `signal` |
 
-### Why Does Every Feature Module Offer `forRoot` and `forRootAsync`?
+### Purpose of `forRoot` and `forRootAsync`
 
 Across Sunx (`HttpModule`, `CacheModule`, `QueueModule`, `StorageModule`, `EmailModule`, `LoggerModule`, etc.), configuration always follows the same two-method pattern:
 
 - **`XxxModule.forRoot(options)`**: Use when options are known up front (local scripts, tests, static defaults).
 - **`XxxModule.forRootAsync({ inject: [AppConfig], useFactory })`**: Use when options come from typed `AppConfig` (or base `Config` / another DI provider; **recommended for production**).
 
-### Demo: `forRoot` vs `forRootAsync`
+### Comparison: `forRoot` vs `forRootAsync`
 
 ```ts
 import { defineModule } from "@sunx/core";
@@ -418,7 +418,7 @@ const ProdModule = defineModule({
 
 ---
 
-## Quick Cheat Sheet
+## Quick Reference
 
 | Concept | Plain-English Summary | Deep Dive |
 |---|---|---|

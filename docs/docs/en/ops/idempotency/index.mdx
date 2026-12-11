@@ -1,12 +1,12 @@
 ---
-title: Idempotency Explained & HTTP Quick Start
+title: Idempotency Model & HTTP Integration
 ---
 
 import { IdempotencyStateFlow } from '../../../../components/flows/SunxFlows';
 
-# Idempotency Explained & HTTP Quick Start
+# Idempotency Model & HTTP Integration
 
-## It Starts with One Subway Tunnel
+## Case Study: The Cost of Duplicate Requests
 
 Picture a scenario almost every backend engineer eventually debugs in production:
 
@@ -18,7 +18,7 @@ In distributed systems, one rule never bends: **a timeout does not mean failure*
 
 `@sunx/idempotency` eliminates double-charges with a few declarative lines. Built with **zero third-party runtime dependencies**, it covers both **declarative HTTP endpoints** (`@Idempotent` + `IdempotencyMiddleware`) and **programmatic background workers & webhooks** (`IdempotencyService`).
 
-### Three Core Questions, Answered in 30 Seconds
+### The Three Core Questions of Idempotency Design
 
 Before jumping into code, three simple concepts unlock the entire design:
 
@@ -54,7 +54,7 @@ bun add @sunx/core @sunx/http @sunx/idempotency
 
 ---
 
-## 1-Minute HTTP Quick Start (Complete Runnable Demo)
+## HTTP Quick Start (Complete Example)
 
 This self-contained example requires no external Redis — it uses the built-in `MemoryIdempotencyStore`, `@Idempotent`, `IdempotencyMiddleware`, and zero-port `app.inject()` to verify all three core behaviors:
 
@@ -200,7 +200,7 @@ export class OrdersController {
 
 ---
 
-## Essential HTTP Options Explained
+## Core HTTP Options
 
 ### 1. Execution Modes: `replay` vs `lock-only`
 
@@ -257,7 +257,7 @@ saveDraft() {
 }
 ```
 
-### 4. Custom Key Extractors: Per-User / Per-Tenant Scoping to Prevent Key Collisions
+### 4. Custom Key Extractors: Per-User and Per-Tenant Key Scoping
 
 By default, `scopeByRoute: true` scopes storage keys as `[keyPrefix]:METHOD:PATH:rawKey` (for example `POST:/payments:order-1`), isolating keys across endpoints.
 

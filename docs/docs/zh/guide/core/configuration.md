@@ -278,7 +278,7 @@ export const RootModule = defineModule({
 });
 ```
 
-### 完整可运行 Demo：环境变量覆盖 + 启动校验 + 强类型注入
+### 完整示例：环境变量覆盖、启动校验与强类型注入
 
 把下面代码保存为 `demo-config.ts`，直接执行 `APP_HTTP__PORT=9090 bun run demo-config.ts` 即可运行：
 

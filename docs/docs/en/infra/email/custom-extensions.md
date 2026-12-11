@@ -52,7 +52,7 @@ Writing mail adapters is usually painful because of endless edge-case checks. In
 
 ---
 
-## 2. Demo 1: Implementing a Third-Party HTTP API Transport (`PostmarkEmailTransport`)
+## 2. Example 1: Implementing a Third-Party HTTP API Transport (`PostmarkEmailTransport`)
 
 Here is a complete, zero-dependency **Postmark HTTP API** transport implementing `send()`, native chunked `sendBatch()`, `verify()`, `AbortSignal` forwarding + timeouts, zero-copy Base64 attachments, and accurate `retryable` status mapping (the exact same blueprint applies to SendGrid, Mailgun, or AWS SES HTTP APIs):
 
@@ -349,7 +349,7 @@ export const emailModule = EmailModule.forRoot({
 
 ---
 
-## 3. Demo 2: Composable Extension — Multi-Channel `FailoverEmailTransport`
+## 3. Example 2: Composable Extension — Multi-Channel `FailoverEmailTransport`
 
 Because every backend implements the same `EmailTransport` interface, you can compose transports cleanly. Below is a production-ready `FailoverEmailTransport` that wraps a primary provider (e.g., `ResendEmailTransport`) and a fallback provider (e.g., `SmtpEmailTransport` or `WebhookEmailTransport`):
 
@@ -535,7 +535,7 @@ if (import.meta.main) {
 
 ---
 
-## 4. Demo 3: Custom `onBeforeSend` Hook, `EmailObserver` & `EmailClock`
+## 4. Example 3: Custom `onBeforeSend` Hook, `EmailObserver` & `EmailClock`
 
 ### 4.1 `onBeforeSend`: Injecting Tenant, Unsubscribe & Trace Headers
 
@@ -718,7 +718,7 @@ Whenever you build a custom `EmailTransport`, run `verifyEmailTransportContract(
 | `verify` | `boolean` | `undefined` (auto-probe) | `true` requires success; `false` skips; omitted allows `EmailCapabilityError` |
 | `close` | `boolean` | `false` | When `true`, invokes `close()` twice to verify idempotency |
 
-### Complete `bun test` Contract Demo
+### Complete `bun test` Contract Example
 
 Here is a runnable `bun test` suite verifying both `PostmarkEmailTransport` (with an offline mock `fetch`) and `FailoverEmailTransport`:
 

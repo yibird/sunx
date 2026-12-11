@@ -154,7 +154,7 @@ await manager.queue<{ path: string }>("thumbnails").enqueue("resize", {
 | `shutdown` | `QueueShutdownOptions` | `{ timeout: 10_000, abortRunning: true }` | Graceful drain timeout and whether to abort in-flight `job.signal` |
 | `clock` | `QueueClock` | `systemQueueClock` | Injectable clock for 0ms deterministic unit tests |
 
-## Complete Runnable Demo: Order Notification Pipeline
+## Complete Example: Order Notification Pipeline
 
 Copy and run this zero-dependency example to see the full workflow in action:
 

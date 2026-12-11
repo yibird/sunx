@@ -1,4 +1,4 @@
-# 自定义缓存实战
+# 自定义缓存实践
 
 在实际业务中，一个中大型服务往往不会只用一套“全局默认缓存”打天下：
 
@@ -22,7 +22,7 @@
 
 因为 `Cache` 实例本身实现了 `onApplicationShutdown()`、`onModuleDestroy()` 与 `dispose()`，通过 `useFactory` 注册到 Core 容器后，**所有自定义缓存实例都会在 `app.close()` 或启动失败回滚时自动优雅关闭**，无需手动管理生命周期。
 
-### 完整 Demo：三套独立缓存并存的 `CacheInfraModule`
+### 完整示例：三套独立缓存并存的 `CacheInfraModule`
 
 ```ts
 import {
@@ -170,7 +170,7 @@ await app.close(); // 自动依次关闭 3 个自定义 Cache 实例与共享 St
 - 作为**单机持久化缓存**：直接传给 `local: { store: sqliteStore, ownsStore: true }`。
 - 作为**自定义本地 L1**：配合远端 Redis 组成 `SQLite L1 + Redis L2` 两级缓存，适合大容量冷启动代价高的数据（如 AI 推理结果、本地编译产物缓存）。
 
-### 完整 Demo：基于 `bun:sqlite` 的 `SqliteCacheStore`
+### 完整示例：基于 `bun:sqlite` 的 `SqliteCacheStore`
 
 ```ts
 import { Database } from "bun:sqlite";
@@ -339,7 +339,7 @@ console.log(await cache.get("sku:1001"));
 
 通过在 `Cache` 之上封装一个轻量的**自定义强类型领域缓存基类**，即可一次性解决上述全部痛点：
 
-### 完整 Demo：`TypedCache<T>`（带短 TTL 空值防穿透）
+### 完整示例：`TypedCache<T>`（带短 TTL 空值防穿透）
 
 ```ts
 import { Cache } from "@sunx/cache";
@@ -474,7 +474,7 @@ export const UsersCacheModule = defineModule({
 - 读取或写入时，将关联标签的当前版本号拼入物理 Key；
 - 失效某个标签只需**自增该标签版本号**（`O(1)` 复杂度，无需扫描全库 Key），所有关联旧缓存立刻逻辑失效并随 TTL 自然回收！
 
-### 完整 Demo：`TaggedCache`
+### 完整示例：`TaggedCache`
 
 ```ts
 import { Cache, createCache } from "@sunx/cache";
@@ -551,7 +551,7 @@ console.log(await loadSku()); // { id: "book-42", version: 2 }（自动回源拿
 
 ---
 
-## 方案速查：如何选择自定义缓存方式？
+## 自定义缓存方案选型
 
 | 你的需求 | 推荐方案 | 对应章节 |
 |---|---|---|

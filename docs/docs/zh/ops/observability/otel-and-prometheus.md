@@ -17,7 +17,7 @@ title: OpenTelemetry、Prometheus 与自定义适配
 
 如果你的监控栈使用 Prometheus、VictoriaMetrics 或 Grafana Agent 定时拉取指标，完全不需要安装 `prom-client`——`@sunx/observability/prometheus` 内置了一个完整的 **Prometheus text exposition 0.0.4** 内存注册表与渲染器。
 
-### 1. 配置项与方法速查
+### 1. 配置项与方法参考
 
 | 配置项 / 方法 | 类型 / 默认值 | 说明 |
 |---|---|---|
@@ -145,7 +145,7 @@ histogram_quantile(
 
 `@sunx/observability/otel` 采用**结构化鸭子类型（Duck Typing）**接收你项目中安装的 `@opentelemetry/api` 实例：包本身**不直接依赖 `@opentelemetry/api`**，兼容任意 OpenTelemetry v1.x 版本，未安装 OTel SDK 时也不会影响类型检查或打包体积。
 
-### 1. `createOtelTelemetry(options)` 自动替你处理了什么？
+### 1. `createOtelTelemetry(options)` 自动处理事项
 
 你可以按需只传入用到的部分（例如只传 `tracer` 做追踪，或只传 `meter` 做指标）：
 
@@ -157,7 +157,7 @@ histogram_quantile(
 | `meter` | `counter`、`histogram` | 按指标名在内存中缓存底层 OTel `Counter` / `Histogram` Instrument，避免热路径重复 `createCounter` / `createHistogram` |
 | `SpanStatusCode` | 错误状态码 | 可选传入，默认使用规范值 `ERROR = 2` |
 
-### 2. 一行打通 `@sunx/logger`：彻底消除「日志与追踪分裂」
+### 2. 对接 `@sunx/logger`：统一日志与追踪
 
 在很多微服务里，最头疼的排障体验是：**监控链路里能看到 `traceId`，但日志系统里查出来的却是另一套 `traceId`**（Trace Split）。
 
@@ -270,11 +270,11 @@ const obsModule = ObservabilityModule.forRoot(telemetry);
 
 ---
 
-## 四、自定义 `Telemetry` 适配器实战
+## 四、自定义 `Telemetry` 适配器实践
 
 无论是对接 DogStatsD / 自研指标网关、本地开发打印终端指标，还是在自动化测试中断言指标口径，都只需要按需实现 `Telemetry` 的几个方法。下面给出两个可直接拷贝使用的完整示例。
 
-### Demo 1：自定义 StatsD / DogStatsD 指标适配器（零依赖）
+### 示例 1：自定义 StatsD / DogStatsD 指标适配器（零依赖）
 
 下面的适配器将 `counter` 和 `histogram` 格式化为标准 DogStatsD 行协议（支持 `#key:value` 标签），你可以把 `send` 回调接到 Bun UDP Socket、HTTP 批量上报器或本地控制台：
 
@@ -339,7 +339,7 @@ statsd.counter?.("http.server.requests", 1, { "http.route": "/orders/:id" });
 // 输出：[statsd] orders_api.http.server.requests:1|c|#env:dev,http.route:/orders/:id
 ```
 
-### Demo 2：零依赖内存测试适配器（`createInMemoryTelemetry`）
+### 示例 2：零依赖内存测试适配器（`createInMemoryTelemetry`）
 
 在写单元测试或 CI 回归测试时，你可能想断言：「4xx 不会递增 `http.server.errors`」、「某个接口没有把用户 ID 写进标签」、「所有开启的 Span 都正常调用了 `end()`」。用下面这个测试适配器，无需启动 Prometheus 或 OTel Collector 就能做精确断言：
 

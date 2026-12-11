@@ -33,7 +33,7 @@ Attempting to read a scoped provider directly from `app.get()` or `app.resolve()
 
 A fresh instance is created on every resolution — never cached.
 
-- Cannot be read via synchronous `app.get()` (throws `ProviderNotReadyError` `SWC2015`); always use `await app.resolve()` or `await scope.resolve()`.
+- Cannot be read via synchronous `app.get()` (throws `ProviderNotReadyError` `SWC2015`); resolve it with `await scope.resolve()` and dispose the scope. Direct application/module resolution is rejected before the factory runs.
 - **Zero-leak ownership tracking**: the container only tracks transient instances that actually implement a disposer (`dispose()`, `[Symbol.asyncDispose]()`, or `[Symbol.dispose]()`). Stateless transients never accumulate references in memory even at extreme throughput.
 
 ### Scope Comparison Matrix
@@ -42,14 +42,14 @@ A fresh instance is created on every resolution — never cached.
 |---|---|---|---|---|
 | Cache boundary | `Application` | `Application` | `ScopeContext` | None (new every time) |
 | Synchronous `app.get()` | Allowed | Only if sync-constructible | Rejected (`SWC2012`) | Rejected (`SWC2015`) |
-| `app.resolve()` | Allowed | Allowed | Rejected (`SWC2012`) | Allowed |
+| `app.resolve()` | Allowed | Allowed | Rejected (`SWC2012`) | Rejected (`SWC2012`) |
 | `scope.resolve()` | Shared app singleton | Shared app singleton (strips scope) | Shared per scope | New instance (owned by scope) |
 | Lifecycle hooks (`onModuleInit`, etc.) | Supported | Startup hooks rejected; destroy hooks supported | Not invoked (use `Disposable`) | Not invoked (use `Disposable`) |
 | `dispose()` / `Symbol.asyncDispose` | Reverse order on `app.close()` | Reverse order on `app.close()` (if created) | Reverse order on `scope.dispose()` | Reverse order on owning scope/app |
 
 ## Captive Dependency Protection
 
-### Why a Singleton Must Never Depend on a Scoped Provider
+### Singleton Must Not Depend on a Scoped Provider
 
 Imagine a classic production incident: a singleton `OrderService` injects a request-scoped `TenantContext` (`scope: "scoped"`).
 

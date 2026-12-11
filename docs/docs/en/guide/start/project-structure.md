@@ -4,7 +4,7 @@ Almost any directory layout works for a 3-endpoint prototype. Once a backend gro
 
 Sunx recommends a **feature-first modular layout** rather than a flat layer-first layout — and backs that layout with `@sunx/core`'s compile-time visibility checks so team conventions become enforceable guarantees.
 
-## Why Feature-First Over Layer-First?
+## Rationale for Feature-First Layout
 
 When a codebase is grouped purely by technical role (`src/controllers/`, `src/services/`, `src/repositories/`):
 
@@ -56,7 +56,7 @@ Keep boundaries sharp by following four simple rules:
 | Component | Location | Listed in `exports`? | Rationale |
 |---|---|---|---|
 | **Repository / DAO** | Feature module internal | **No** | Prevents other domains from bypassing your invariants and querying your tables directly |
-| **Controller / Gateway** | Feature module internal | **No** | `@sunx/http` discovers them through the internal module registry without exporting them |
+| **Controller / WebSocket endpoint** | Feature module internal | **No** | `@sunx/http` discovers them through the internal module registry without exporting them |
 | **Domain Service / Port** | Feature module public API | **Yes** | The sole entry point other feature modules use to collaborate with your domain |
 | **Shared Infra Module** | `src/infra/` | **Yes** | Centralizes external client lifecycle and `forRootAsync` configuration |
 

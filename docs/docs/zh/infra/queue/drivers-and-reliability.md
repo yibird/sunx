@@ -2,7 +2,7 @@
 
 把任务队列推向生产，最核心的挑战在于三件事：**选对底层驱动而不踩“虚假兼容”的坑**、**合理设计重试退避与不可恢复失败的分流**，以及**在超时、故障和发布停机时保住每一条关键任务**。本章将逐一拆解。
 
-## 诚实能力矩阵与四驱动对比
+## 能力矩阵与四驱动对比
 
 不同消息中间件的底层数据模型差异极大——例如 Redis Stream 是严格按 ID 追加的日志，不支持按优先级插队；AMQP 0-9-1 协议天然不支持按 `jobId` 随机查状态或撤回消息。
 
@@ -329,7 +329,7 @@ await billing.resume();                // 恢复消费
 await queueManager.stop({ timeout: 30_000, abortRunning: false });
 ```
 
-## 错误码速查表（`QUEUE_ERROR_CODES`）
+## 错误码参考（`QUEUE_ERROR_CODES`）
 
 `@sunx/queue` 分配了稳定的 `SXQ8000`–`SXQ8999` 错误码段。调用方应优先按 `error.code` 或 `instanceof` 分支，不要匹配错误消息文本：
 

@@ -13,7 +13,7 @@ Sunx 将这一整套生产韧性与可观测能力拆分为 **4 个零第三方�
 | **接口与任务幂等** | [`@sunx/idempotency`](/ops/idempotency) | 支付/下单/Webhook 重复提交防重、并发冲突控制、响应重放 | `@Idempotent`、`IdempotencyMiddleware`、Redis Lua 栅栏令牌、`IdempotencyService` |
 | **弹性保护策略** | [`@sunx/resilience`](/ops/resilience) | 限流、熔断、舱壁隔离、退避重试、超时、降级与对冲 | 7 大核心策略、`compose()` / `pipeline()`、`ResilienceRegistry`、`@sunx/resilience/http`、`RedisRateLimitStore` |
 
-## 四大能力如何协同工作
+## 四大能力的协同关系
 
 在一个生产级 Sunx 服务中，日志、指标、追踪、幂等与弹性保护并不是彼此孤立的工具，而是围绕两条主轴紧密咬合：
 

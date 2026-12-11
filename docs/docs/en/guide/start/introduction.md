@@ -4,7 +4,7 @@ Sunx is a modular backend infrastructure framework built specifically for **Bun 
 
 Core packages ship with **zero third-party runtime dependencies**, giving large engineering teams crisp architectural boundaries without surrendering Bun's raw throughput or code transparency.
 
-## Why Sunx Exists
+## Design Goals & Background
 
 Backend teams adopting Bun and modern TypeScript typically hit an awkward trade-off:
 
@@ -13,7 +13,7 @@ Backend teams adopting Bun and modern TypeScript typically hit an awkward trade-
 
 Sunx bridges that gap: **strict, compile-time-verified modular architecture at Bun-native speed — with zero hidden magic.**
 
-## Three "Zero" Principles
+## Three Zero-Overhead Principles
 
 ### 1. Zero `reflect-metadata`
 
@@ -91,7 +91,7 @@ Across all 13 packages, Sunx enforces four cross-cutting contracts (documented i
 3. **Explicit resource ownership**: instances created by the container are disposed in reverse creation order on `app.close()` with `Symbol.asyncDispose` support; externally supplied clients (such as an external logger or shared Redis connection) are never closed behind your back.
 4. **Isolated side-channel failures**: exceptions thrown by loggers, diagnostics sinks, metrics observers, or event subscribers are isolated so side-channels never corrupt business logic.
 
-## When to Choose Sunx
+## When to Use Sunx
 
 :::info Sunx is a strong fit when
 

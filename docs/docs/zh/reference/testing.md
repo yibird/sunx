@@ -214,7 +214,7 @@ test("captures structured HTTP logs and verifies trace correlation", async () =>
 
 `MemoryTransport` 还暴露只读属性 `records`（`{ entry, formatted }`）、`entries`、`lines`、`size` 以及 `maxEntries` 环形容量限制，适合单测断言和调试期内存日志缓冲。
 
-## 4. 全栈内置内存替身一览
+## 4. 全栈内置内存替身参考
 
 Sunx 每个基础设施包都内置了零外部依赖、支持**可注入虚拟时钟**或**确定性检查 API** 的内存实现，在测试环境中无需启动 Redis、S3、SMTP 或 RabbitMQ 即可覆盖绝大多数业务链路：
 
@@ -309,7 +309,7 @@ verifyLogTransportContract("MyCustomTransport", async () => {
 });
 ```
 
-## 6. Bun 覆盖率与 `@sunx/transform/preload` 避坑指南
+## 6. Bun 覆盖率与 `@sunx/transform/preload` 注意事项
 
 如果你同时启用了 `@sunx/transform/preload` 与 `bun test --coverage`，需要注意一个容易导致**函数覆盖率莫名偏低**的细节：
 

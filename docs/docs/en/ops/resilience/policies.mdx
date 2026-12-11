@@ -1,10 +1,10 @@
 ---
-title: The 7 Policies Explained
+title: The 7 Resilience Policies
 ---
 
 import { CircuitBreakerFlow } from '../../../../components/flows/SunxFlows';
 
-# The 7 Policies Explained
+# The 7 Resilience Policies
 
 This chapter walks through all 7 built-in policies in `@sunx/resilience` one by one — explaining what each policy solves, how its key parameters work, and giving you a concise, runnable demo. Every policy works standalone or composed inside `pipeline()` and `ResilienceRegistry`.
 
@@ -32,7 +32,7 @@ Before configuring a limiter, understand how the three classic algorithms compar
 - **Pluggable store with leak protection**: Defaults to an in-process `MemoryRateLimitStore` with bounded LRU eviction (`maxKeys: 10_000` by default) to prevent high-cardinality IP attacks from exhausting RAM. For multi-pod deployments, swap in [`RedisRateLimitStore`](./http-and-custom).
 - **Store failure handling (`failureMode`)**: Defaults to `"fail-open"` (logs a warning and admits traffic if Redis blips so core APIs stay up). Use `"fail-closed"` for strict billing/abuse gates to throw `ResilienceStoreError`.
 
-### Runnable Demo
+### Runnable Example
 
 ```ts
 // rate-limiter-demo.ts — run with: bun run rate-limiter-demo.ts
@@ -101,7 +101,7 @@ Beyond the automatic 3-state loop (`closed` → `open` → `half-open` → `clos
   - `breaker.reset()`: Manually restores `"closed"` and clears all rolling buckets.
   - `breaker.state` / `breaker.metrics()`: Live state, consecutive failures, window call totals, failure rate, and slow-call rate.
 
-### Runnable Demo
+### Runnable Example
 
 ```ts
 // circuit-breaker-demo.ts — run with: bun run circuit-breaker-demo.ts
@@ -162,7 +162,7 @@ Without concurrency isolation, a single sluggish "export PDF report" endpoint ca
 - **`queueTimeoutMs`**: Optional max time a request may wait in the queue before rejecting with `BulkheadRejectedError` (`reason: "queue-timeout"`).
 - **Fairness & leak safety**: Released slots hand off directly to the head of the queue (no race steals); aborting the caller's `AbortSignal` removes a waiter immediately; `dispose()` rejects all queued waiters cleanly (`reason: "disposed"`).
 
-### Runnable Demo
+### Runnable Example
 
 ```ts
 // bulkhead-demo.ts — run with: bun run bulkhead-demo.ts
@@ -217,7 +217,7 @@ reportBulkhead.dispose();
 - `shouldRetry`: Automatically skips `CircuitOpenError`, `BulkheadRejectedError`, `RateLimitExceededError`, `ResilienceConfigurationError`, `ResilienceClosedError`, `ResiliencePolicyNotFoundError`, and `AbortError` by default so retries never hammer an already-tripped circuit or exhausted quota.
 - `shouldRetryResult` & `retryAfter`: Retry on returned values (such as HTTP `429` / `503` `Response` objects) without throwing, and honor server-provided `Retry-After` hints.
 
-### Runnable Demo
+### Runnable Example
 
 ```ts
 // retry-demo.ts — run with: bun run retry-demo.ts
@@ -286,7 +286,7 @@ When defaults suffice, pass a plain millisecond number: `timeout(3_000)` is equi
 
 :::
 
-### Runnable Demo: Cooperative `signal` Forwarding
+### Runnable Example: Cooperative `signal` Forwarding
 
 ```ts
 // timeout-demo.ts — run with: bun run timeout-demo.ts
@@ -341,7 +341,7 @@ try {
 - **Honors caller cancellation (`fallbackOnAbort: false` by default)**: If the client disconnected or aborted `signal`, `fallback` rethrows immediately instead of doing wasted work.
 - **Function shorthand & strong typing**: Pass a handler directly via `fallback((err, ctx) => defaultValue)` or a typed options object `fallback<Quote>({ handler, shouldFallback, onFallback })`.
 
-### Runnable Demo
+### Runnable Example
 
 ```ts
 // fallback-demo.ts — run with: bun run fallback-demo.ts
@@ -401,7 +401,7 @@ Inspired by Google's *The Tail at Scale*:
 
 :::
 
-### Runnable Demo
+### Runnable Example
 
 ```ts
 // hedge-demo.ts — run with: bun run hedge-demo.ts

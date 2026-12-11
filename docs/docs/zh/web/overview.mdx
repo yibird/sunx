@@ -6,7 +6,7 @@ import { HttpRequestFlow, HttpShutdownFlow } from '../../../components/flows/Sun
 
 ## 设计核心：直接编译至 `Bun.serve` 原生路由表
 
-与传统 Node/Bun Web 框架在 JavaScript 层维护 Radix Tree 或正则路由器不同，`@sunx/http` 在启动期完成全部 `@Controller`、`@Gateway`、中间件与响应头的静态分析与折叠，并直接输出标准路由表交给 `Bun.serve({ routes, fetch, websocket })`：
+与传统 Node/Bun Web 框架在 JavaScript 层维护 Radix Tree 或正则路由器不同，`@sunx/http` 在启动期完成全部 `@Controller`、`@WebSocket`、中间件与响应头的静态分析与折叠，并直接输出标准路由表交给 `Bun.serve({ routes, fetch, websocket })`：
 
 - **零 JS 路由器开销**：静态路径与 `:param` 动态路径由 Bun 底层 C++/Zig 原生路由表直接分发。
 - **同步快路径（Fast Path）**：当一条路由未挂载中间件、未声明输入 Schema 且非 SSE 时，直接调用处理器并跳过异步管线闭包与请求追踪器开销，同步返回值零额外 `Promise` 分配。
@@ -162,9 +162,9 @@ app.listen(port)  >  HttpFactory.create(root, { port })  >  HttpModule.forRoot({
 | 选项 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
 | `prefix` | `string` | `undefined` | 全局路由前缀（如 `"/api/v1"`），自动归一化并拼接到所有 HTTP 路由之前 |
-| `modules` | `readonly ModuleInput[]` | `undefined` | 范围限制模式：仅扫描指定模块中的 `@Controller` / `@Gateway` |
+| `modules` | `readonly ModuleInput[]` | `undefined` | 范围限制模式：仅扫描指定模块中的 `@Controller` / `@WebSocket` |
 | `controllers` | `readonly ControllerInput[]` | `undefined` | 精确模式：显式注册 Controller（声明后关闭自动发现） |
-| `gateways` | `readonly GatewayInput[]` | `undefined` | 精确模式：显式注册 WebSocket Gateway（声明后关闭自动发现） |
+| `gateways` | `readonly GatewayInput[]` | `undefined` | 精确模式：显式注册 WebSocket 端点（声明后关闭自动发现） |
 | `middleware` | `readonly MiddlewareInput[]` | `undefined` | 全局中间件列表，按声明顺序执行 |
 | `imports` | `readonly ModuleInput[]` | `undefined` | 仅服务 HTTP、根模块未直接导入的业务模块 |
 | `server` | `HttpServerSettings` | `{ port: 3000 }` | 透传给 `Bun.serve` 的监听配置（`port`、`hostname`、`tls`、`idleTimeout`、`maxRequestBodySize`、`development`、`trustedProxies`） |
@@ -313,5 +313,6 @@ await app.listen(3000);
 - [类型安全输入校验](/web/validation)：接入 Zod / Valibot / ArkType / TypeBox 与文件上传限制。
 - [Cookie 管理与签名](/web/cookies)：掌握 `CookieJar`、安全前缀强校验、HMAC-SHA256 签名与零停机密钥轮换。
 - [中间件、状态与错误处理](/web/middleware-and-errors)：掌握 4 种中间件形式、7 个内置生产中间件与自定义 `ErrorFilter`。
-- [SSE 与 WebSocket](/web/realtime)：构建长连接实时推送与双向网关。
+- [Server-Sent Events](/web/sse)：构建服务端单向事件流、断线续传与心跳。
+- [WebSocket 端点](/web/websocket)：构建双向连接、握手鉴权与主题广播。
 - [OpenAPI 文档](/openapi)：从路由 Schema 自动生成 OpenAPI 3.1/3.2 文档与交互式页面。

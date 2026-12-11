@@ -14,7 +14,7 @@ title: 核心概念与 6 大子系统桥接
 
 ---
 
-## 一、给新手的可观测性基础概念
+## 一、可观测性基础概念
 
 如果你刚开始接触后端监控与分布式追踪，只需要先掌握下面 **4 个核心概念** 和 **1 条避坑铁律**，就能看懂生产环境 90% 的监控面板与告警。
 
@@ -39,7 +39,7 @@ title: 核心概念与 6 大子系统桥接
 
 :::
 
-### 2. 避坑铁律：为什么必须坚持「低基数标签」（Low Cardinality）？
+### 2. 低基数标签的必要性
 
 指标通常带有**标签（Attributes / Labels）**用来按维度筛选和分组，例如按 HTTP 方法和路由分组统计请求量。
 
@@ -323,7 +323,7 @@ const emailModule = EmailModule.forRoot({
 
 ---
 
-## 五、完整可运行 Demo：一站式接通全部 6 大子系统
+## 五、完整示例：接入全部 6 大子系统
 
 `@sunx/observability` 刻意不强制提供专用的 DI 模块类，而是让你用最直接的方式把同一个 `Telemetry` 实例传入 6 大子系统。如果你还希望在业务 Controller / Service 中注入 `Telemetry` 来记录自定义业务指标或调用 `injectContext()`，只需用 `@sunx/core` 的 `createToken<Telemetry>()` 包装一个几行代码的 `TelemetryModule` 即可。
 

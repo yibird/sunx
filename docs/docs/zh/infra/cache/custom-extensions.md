@@ -53,7 +53,7 @@
 
 :::
 
-### 完整可运行示例：基于原生 `Bun.RedisClient` 的 `RedisCacheStore`
+### 完整示例：基于原生 `Bun.RedisClient` 的 `RedisCacheStore`
 
 下面的生产级实现基于 Bun 原生 `RedisClient`，同时实现了全部必选方法、所有可选快路径（`getWithTtl`、`mget`、`mset`、`mdel`、`keys`），以及 `ownsClient` 所有权保护：
 
@@ -232,7 +232,7 @@ export interface CacheInvalidationMessage {
 - **逻辑键传递**：`keys` 与 `pattern` 均传递不含前缀的业务逻辑值，接收方按自身 `namespace` 拼接物理前缀执行 L1 失效。
 - **重连自动兜底（`onReconnect`）**：Pub/Sub 链路在网络抖动断线期间可能丢失广播消息。当适配器实现可选的 `onReconnect(handler)` 并在底层连接重新建立后触发回调时，`Cache` 会立即清空当前 `namespace` 的全部 L1，彻底消除“断线失联期脏读”。
 
-### 完整可运行示例：`RedisPubSubCacheNotifier`
+### 完整示例：`RedisPubSubCacheNotifier`
 
 Redis Pub/Sub 要求订阅端使用**独立连接**（进入订阅态后不能执行常规 KV 命令），因此生产实践应为 `pub` 与 `sub` 分别传入两个 `RedisClient`：
 
@@ -387,7 +387,7 @@ export const cacheModule = CacheModule.forRoot({
 
 `CacheSerializer` 同时支持**同步**与**异步**实现；当 `deserialize()` 为同步函数时，`Cache` 热路径会直接同步解包，避免额外 Promise 分配与微任务切换。
 
-### 完整可运行示例：`CompressedJsonSerializer`（原生 `Bun.gzipSync` 阈值压缩）
+### 完整示例：`CompressedJsonSerializer`（原生 `Bun.gzipSync` 阈值压缩）
 
 ```ts
 import { createCache, type CacheSerializer } from "@sunx/cache";

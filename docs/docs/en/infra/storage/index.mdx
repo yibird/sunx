@@ -12,7 +12,7 @@ Object and file storage shows up in almost every backend service: user avatars, 
 
 ---
 
-## Three-Layer Architecture at a Glance
+## Three-Layer Architecture Overview
 
 `@sunx/storage` separates cross-cutting storage governance from backend I/O across three clean layers:
 
@@ -181,7 +181,7 @@ console.log("Registered disks:", manager.names(), "Default:", manager.defaultNam
 
 ---
 
-## Complete Runnable Demo: `AvatarStorageService`
+## Complete Example: `AvatarStorageService`
 
 This self-contained demo exercises multi-disk switching (`public` vs `private`), `scope(prefix)` per-user isolation, and every everyday method — `put`, `get`, `getBytes`, `getText`, `getJson`, `stat`, `exists`, `copy`, `move`, `delete`, `deleteMany`, `list`, and `listAll`:
 

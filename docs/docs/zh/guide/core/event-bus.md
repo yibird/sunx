@@ -98,7 +98,7 @@ app.events.on(QUEUE_EVENTS.JobDeadLettered, (payload) => {
 });
 ```
 
-## `EventBus` vs `@sunx/queue`：如何选型？
+## `EventBus` 与 `@sunx/queue` 的选型
 
 这是后端设计中最容易混用的两个工具。**核心分水岭在于：如果进程此刻突然被 `SIGKILL` 杀掉，丢掉这条消息会不会造成业务错误？**
 

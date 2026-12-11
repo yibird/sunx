@@ -2,7 +2,7 @@
 
 For **polyglot microservices** (Go, Java, Rust, Swift, and browsers speaking `.proto` contracts), `@sunx/rpc/connect` aligns cleanly with `dunx`'s `@dunx/http/connect` model: serving **Connect** and **gRPC-Web** directly inside `@sunx/http`'s `Bun.serve` middleware chain on the same port as REST and WebSockets.
 
-## Why Connect & gRPC-Web (Instead of Native gRPC)?
+## Rationale for Connect & gRPC-Web
 
 | Protocol | Content-Type | `Bun.serve` Support | Browser Native | Notes |
 |---|---|---|---|---|

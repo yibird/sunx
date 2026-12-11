@@ -1,670 +1,359 @@
-import { useState, type CSSProperties } from "react";
+import { useState } from "react";
+import snapshot from "./http-benchmark.json";
+import "./benchmark-chart.css";
 
-type Concurrency = 10 | 50;
-type Metric = "ratio" | "rps" | "p99";
-
-interface FrameworkResult {
-  readonly key: "native" | "sunx" | "dunx" | "elysia" | "hono";
-  readonly name: string;
-  readonly version: string;
-  readonly rps: number;
-  readonly ratio: number;
-  readonly p50: number;
-  readonly p95: number;
-  readonly p99: number;
-}
-
-interface WorkloadData {
-  readonly id: string;
-  readonly labelZh: string;
-  readonly labelEn: string;
-  readonly c10: readonly FrameworkResult[];
-  readonly c50: readonly FrameworkResult[];
-}
-
-// Data sourced verbatim from packages/http/bench/RESULTS.md (Bun 1.4.4, oha 1.15.0, 5 samples x 1.5s, 0.000% errors)
-const WORKLOADS: readonly WorkloadData[] = [
-  {
-    id: "json",
-    labelZh: "GET JSON（静态路由）",
-    labelEn: "GET JSON (Static Route)",
-    c10: [
-      {
-        key: "native",
-        name: "Bun.serve",
-        version: "Bun 1.4.4",
-        rps: 25771,
-        ratio: 100,
-        p50: 0.366,
-        p95: 0.505,
-        p99: 0.716,
-      },
-      {
-        key: "sunx",
-        name: "@sunx/http",
-        version: "workspace",
-        rps: 25530,
-        ratio: 99,
-        p50: 0.367,
-        p95: 0.508,
-        p99: 0.793,
-      },
-      {
-        key: "dunx",
-        name: "@dunx/http",
-        version: "3.10.6",
-        rps: 25971,
-        ratio: 101,
-        p50: 0.36,
-        p95: 0.504,
-        p99: 0.709,
-      },
-      {
-        key: "elysia",
-        name: "ElysiaJS",
-        version: "2.0.0-beta.32",
-        rps: 25421,
-        ratio: 99,
-        p50: 0.371,
-        p95: 0.508,
-        p99: 0.708,
-      },
-      {
-        key: "hono",
-        name: "Hono",
-        version: "4.13.22",
-        rps: 25185,
-        ratio: 98,
-        p50: 0.374,
-        p95: 0.512,
-        p99: 0.698,
-      },
-    ],
-    c50: [
-      {
-        key: "native",
-        name: "Bun.serve",
-        version: "Bun 1.4.4",
-        rps: 14974,
-        ratio: 100,
-        p50: 3.092,
-        p95: 4.871,
-        p99: 6.466,
-      },
-      {
-        key: "sunx",
-        name: "@sunx/http",
-        version: "workspace",
-        rps: 15164,
-        ratio: 101,
-        p50: 3.058,
-        p95: 4.949,
-        p99: 6.256,
-      },
-      {
-        key: "dunx",
-        name: "@dunx/http",
-        version: "3.10.6",
-        rps: 14895,
-        ratio: 99,
-        p50: 3.04,
-        p95: 5.1,
-        p99: 8.211,
-      },
-      {
-        key: "elysia",
-        name: "ElysiaJS",
-        version: "2.0.0-beta.32",
-        rps: 13192,
-        ratio: 88,
-        p50: 3.396,
-        p95: 5.833,
-        p99: 7.646,
-      },
-      {
-        key: "hono",
-        name: "Hono",
-        version: "4.13.22",
-        rps: 14169,
-        ratio: 95,
-        p50: 3.253,
-        p95: 5.351,
-        p99: 6.994,
-      },
-    ],
-  },
-  {
-    id: "params",
-    labelZh: "GET 路由参数（/users/:id）",
-    labelEn: "GET Route Params (/users/:id)",
-    c10: [
-      {
-        key: "native",
-        name: "Bun.serve",
-        version: "Bun 1.4.4",
-        rps: 25519,
-        ratio: 100,
-        p50: 0.371,
-        p95: 0.506,
-        p99: 0.673,
-      },
-      {
-        key: "sunx",
-        name: "@sunx/http",
-        version: "workspace",
-        rps: 25607,
-        ratio: 100,
-        p50: 0.37,
-        p95: 0.505,
-        p99: 0.683,
-      },
-      {
-        key: "dunx",
-        name: "@dunx/http",
-        version: "3.10.6",
-        rps: 28805,
-        ratio: 113,
-        p50: 0.328,
-        p95: 0.453,
-        p99: 0.649,
-      },
-      {
-        key: "elysia",
-        name: "ElysiaJS",
-        version: "2.0.0-beta.32",
-        rps: 25213,
-        ratio: 99,
-        p50: 0.375,
-        p95: 0.508,
-        p99: 0.716,
-      },
-      {
-        key: "hono",
-        name: "Hono",
-        version: "4.13.22",
-        rps: 24909,
-        ratio: 98,
-        p50: 0.379,
-        p95: 0.524,
-        p99: 0.724,
-      },
-    ],
-    c50: [
-      {
-        key: "native",
-        name: "Bun.serve",
-        version: "Bun 1.4.4",
-        rps: 25308,
-        ratio: 100,
-        p50: 1.899,
-        p95: 2.369,
-        p99: 2.722,
-      },
-      {
-        key: "sunx",
-        name: "@sunx/http",
-        version: "workspace",
-        rps: 25161,
-        ratio: 99,
-        p50: 1.896,
-        p95: 2.433,
-        p99: 2.825,
-      },
-      {
-        key: "dunx",
-        name: "@dunx/http",
-        version: "3.10.6",
-        rps: 25536,
-        ratio: 101,
-        p50: 1.88,
-        p95: 2.366,
-        p99: 2.777,
-      },
-      {
-        key: "elysia",
-        name: "ElysiaJS",
-        version: "2.0.0-beta.32",
-        rps: 24874,
-        ratio: 98,
-        p50: 1.932,
-        p95: 2.441,
-        p99: 2.84,
-      },
-      {
-        key: "hono",
-        name: "Hono",
-        version: "4.13.22",
-        rps: 24447,
-        ratio: 97,
-        p50: 1.959,
-        p95: 2.47,
-        p99: 2.856,
-      },
-    ],
-  },
-  {
-    id: "post",
-    labelZh: "POST JSON（请求体解析）",
-    labelEn: "POST JSON (Body Parsing)",
-    c10: [
-      {
-        key: "native",
-        name: "Bun.serve",
-        version: "Bun 1.4.4",
-        rps: 24166,
-        ratio: 100,
-        p50: 0.387,
-        p95: 0.544,
-        p99: 0.761,
-      },
-      {
-        key: "sunx",
-        name: "@sunx/http",
-        version: "workspace",
-        rps: 24212,
-        ratio: 100,
-        p50: 0.386,
-        p95: 0.545,
-        p99: 0.768,
-      },
-      {
-        key: "dunx",
-        name: "@dunx/http",
-        version: "3.10.6",
-        rps: 24638,
-        ratio: 102,
-        p50: 0.381,
-        p95: 0.537,
-        p99: 0.763,
-      },
-      {
-        key: "elysia",
-        name: "ElysiaJS",
-        version: "2.0.0-beta.32",
-        rps: 23842,
-        ratio: 99,
-        p50: 0.393,
-        p95: 0.549,
-        p99: 0.783,
-      },
-      {
-        key: "hono",
-        name: "Hono",
-        version: "4.13.22",
-        rps: 23747,
-        ratio: 98,
-        p50: 0.396,
-        p95: 0.554,
-        p99: 0.771,
-      },
-    ],
-    c50: [
-      {
-        key: "native",
-        name: "Bun.serve",
-        version: "Bun 1.4.4",
-        rps: 23552,
-        ratio: 100,
-        p50: 2.034,
-        p95: 2.635,
-        p99: 3.047,
-      },
-      {
-        key: "sunx",
-        name: "@sunx/http",
-        version: "workspace",
-        rps: 23351,
-        ratio: 99,
-        p50: 2.042,
-        p95: 2.708,
-        p99: 3.109,
-      },
-      {
-        key: "dunx",
-        name: "@dunx/http",
-        version: "3.10.6",
-        rps: 23846,
-        ratio: 101,
-        p50: 1.997,
-        p95: 2.595,
-        p99: 2.926,
-      },
-      {
-        key: "elysia",
-        name: "ElysiaJS",
-        version: "2.0.0-beta.32",
-        rps: 23007,
-        ratio: 98,
-        p50: 2.067,
-        p95: 2.731,
-        p99: 3.196,
-      },
-      {
-        key: "hono",
-        name: "Hono",
-        version: "4.13.22",
-        rps: 13250,
-        ratio: 56,
-        p50: 3.617,
-        p95: 5.762,
-        p99: 8.975,
-      },
-    ],
-  },
-  {
-    id: "middleware",
-    labelZh: "GET + 3 层中间件链",
-    labelEn: "GET + 3 Middleware Layers",
-    c10: [
-      {
-        key: "native",
-        name: "Bun.serve",
-        version: "Bun 1.4.4",
-        rps: 13965,
-        ratio: 100,
-        p50: 0.638,
-        p95: 1.226,
-        p99: 1.904,
-      },
-      {
-        key: "sunx",
-        name: "@sunx/http",
-        version: "workspace",
-        rps: 12897,
-        ratio: 92,
-        p50: 0.664,
-        p95: 1.405,
-        p99: 2.236,
-      },
-      {
-        key: "dunx",
-        name: "@dunx/http",
-        version: "3.10.6",
-        rps: 13646,
-        ratio: 98,
-        p50: 0.64,
-        p95: 1.199,
-        p99: 1.946,
-      },
-      {
-        key: "elysia",
-        name: "ElysiaJS",
-        version: "2.0.0-beta.32",
-        rps: 12788,
-        ratio: 92,
-        p50: 0.684,
-        p95: 1.412,
-        p99: 2.069,
-      },
-      {
-        key: "hono",
-        name: "Hono",
-        version: "4.13.22",
-        rps: 11742,
-        ratio: 84,
-        p50: 0.723,
-        p95: 1.573,
-        p99: 2.457,
-      },
-    ],
-    c50: [
-      {
-        key: "native",
-        name: "Bun.serve",
-        version: "Bun 1.4.4",
-        rps: 12932,
-        ratio: 100,
-        p50: 3.472,
-        p95: 6.135,
-        p99: 7.854,
-      },
-      {
-        key: "sunx",
-        name: "@sunx/http",
-        version: "workspace",
-        rps: 12578,
-        ratio: 97,
-        p50: 3.662,
-        p95: 6.269,
-        p99: 8.597,
-      },
-      {
-        key: "dunx",
-        name: "@dunx/http",
-        version: "3.10.6",
-        rps: 13031,
-        ratio: 101,
-        p50: 3.531,
-        p95: 5.646,
-        p99: 7.415,
-      },
-      {
-        key: "elysia",
-        name: "ElysiaJS",
-        version: "2.0.0-beta.32",
-        rps: 12077,
-        ratio: 93,
-        p50: 3.817,
-        p95: 6.242,
-        p99: 8.872,
-      },
-      {
-        key: "hono",
-        name: "Hono",
-        version: "4.13.22",
-        rps: 12130,
-        ratio: 94,
-        p50: 3.962,
-        p95: 6.787,
-        p99: 8.497,
-      },
-    ],
-  },
-];
-
-const BAR_COLORS: Record<FrameworkResult["key"], string> = {
-  sunx: "linear-gradient(90deg, #ff7a00 0%, #e52e71 100%)",
+const workloads = [
+  ["json", "GET /json"],
+  ["params", "GET /users/:id"],
+  ["post", "POST /echo"],
+  ["middleware", "GET /mw"],
+] as const;
+const colors: Record<string, string> = {
   native: "#64748b",
+  sunx: "#ff7a00",
   dunx: "#3b82f6",
   elysia: "#8b5cf6",
   hono: "#10b981",
+  nest: "#e0234e",
 };
+const formats = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+type Row = Omit<(typeof snapshot.summary)[number], "p50" | "p95" | "p99"> & {
+  readonly p50: number | null;
+  readonly p95: number | null;
+  readonly p99: number | null;
+};
+type Metric = "rps" | "ratio" | "p99";
+const fixed = (value: number | null | undefined, digits = 3) =>
+  value == null ? "n/a" : value.toFixed(digits);
+
+function metricValue(row: Row, metric: Metric) {
+  if (metric === "ratio") return row.relativeToNative * 100;
+  if (metric === "p99") return row.p99 ?? 0;
+  return row.rps;
+}
+function metricText(row: Row, metric: Metric) {
+  if (metric === "ratio") return `${(row.relativeToNative * 100).toFixed(1)}%`;
+  if (metric === "rps") return formats.format(row.rps);
+  return `${fixed(row.p99)} ms`;
+}
+const names = new Map(
+  snapshot.frameworks.map(({ key, label, version }) => [key, `${label} ${version}`]),
+);
+type MemoryRow = {
+  readonly framework: string;
+  readonly readyMiB: number;
+  readonly peakMiB: number;
+  readonly samples: number;
+};
+const memoryRows = ((snapshot as { memory?: readonly MemoryRow[] }).memory ?? []).slice();
 
 export function BenchmarkChart({ lang = "zh" }: { lang?: "zh" | "en" }) {
-  const [concurrency, setConcurrency] = useState<Concurrency>(50);
+  const zh = lang === "zh";
+  const levels = snapshot.config.concurrency;
+  const [concurrency, setConcurrency] = useState<number>(
+    levels.includes(50) ? 50 : (levels[0] ?? 10),
+  );
   const [metric, setMetric] = useState<Metric>("ratio");
-  const isZh = lang === "zh";
-
-  const buttonStyle = (active: boolean): CSSProperties => ({
-    padding: "6px 12px",
-    borderRadius: "6px",
-    border: active ? "1px solid #ff6b00" : "1px solid var(--rp-c-divider-light, #e2e8f0)",
-    background: active ? "rgba(255, 107, 0, 0.12)" : "transparent",
-    color: active ? "#ff6b00" : "var(--rp-c-text-2, #64748b)",
-    fontWeight: active ? 600 : 500,
-    fontSize: "13px",
-    cursor: "pointer",
-    transition: "all 0.15s ease",
-  });
+  const metrics: Record<Metric, string> = {
+    ratio: zh ? "相对原生 (%)" : "vs native (%)",
+    rps: "req/s",
+    p99: "p99 (ms)",
+  };
+  const tabId = (c: number) => `bench-tab-${c}`;
+  const panelId = (c: number) => `bench-panel-${c}`;
+  const heavySamples = (snapshot.config as { heavySamples?: number }).heavySamples;
+  const samplesFor = (c: number) =>
+    c >= 1000 ? (heavySamples ?? snapshot.config.samples) : snapshot.config.samples;
+  const selectTab = (index: number) => {
+    const next = levels[(index + levels.length) % levels.length]!;
+    setConcurrency(next);
+    document.getElementById(tabId(next))?.focus();
+  };
 
   return (
-    <div
-      style={{
-        margin: "20px 0 28px",
-        padding: "20px",
-        borderRadius: "12px",
-        border: "1px solid var(--rp-c-divider-light, #e2e8f0)",
-        background: "var(--rp-c-bg-soft, #f8fafc)",
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          gap: "12px",
-          justifyContent: "space-between",
-          alignItems: "center",
-          marginBottom: "18px",
-          paddingBottom: "14px",
-          borderBottom: "1px solid var(--rp-c-divider-light, #e2e8f0)",
-        }}
-      >
-        <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
-          <span style={{ fontSize: "13px", fontWeight: 600, color: "var(--rp-c-text-1)" }}>
-            {isZh ? "并发数：" : "Concurrency:"}
+    <>
+      <div className="bench-controls">
+        <p className="bench-controls__meta">
+          {snapshot.date.slice(0, 10)} UTC · Bun {snapshot.bun} · {snapshot.oha} ·{" "}
+          {snapshot.platform} {snapshot.release} {snapshot.arch} · {snapshot.cpu} ·{" "}
+          {(snapshot.totalMemoryBytes / 1024 ** 3).toFixed(1)} GiB
+        </p>
+        <p className="bench-controls__meta">
+          {zh ? "每轮每个场景预热" : "Warmup per workload per round"}:{" "}
+          {snapshot.config.warmupSeconds}s · {snapshot.config.samples} ×{" "}
+          {snapshot.config.durationSeconds}s
+          {heavySamples === undefined
+            ? ""
+            : zh
+              ? `（并发 ≥1000 取 ${heavySamples} 次）`
+              : ` (c ≥ 1000: ${heavySamples} samples)`}{" "}
+          · {snapshot.config.httpVersion}
+        </p>
+        <div className="bench-controls__row">
+          <span className="bench-controls__label" id="bench-concurrency-label">
+            {zh ? "并发数" : "Concurrency"}
           </span>
-          <button
-            type="button"
-            style={buttonStyle(concurrency === 50)}
-            onClick={() => setConcurrency(50)}
-          >
-            c = 50
-          </button>
-          <button
-            type="button"
-            style={buttonStyle(concurrency === 10)}
-            onClick={() => setConcurrency(10)}
-          >
-            c = 10
-          </button>
-        </div>
-
-        <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
-          <span style={{ fontSize: "13px", fontWeight: 600, color: "var(--rp-c-text-1)" }}>
-            {isZh ? "指标：" : "Metric:"}
-          </span>
-          <button
-            type="button"
-            style={buttonStyle(metric === "ratio")}
-            onClick={() => setMetric("ratio")}
-          >
-            {isZh ? "相对原生 (%)" : "vs Native (%)"}
-          </button>
-          <button
-            type="button"
-            style={buttonStyle(metric === "rps")}
-            onClick={() => setMetric("rps")}
-          >
-            {isZh ? "吞吐 (req/s)" : "Throughput (req/s)"}
-          </button>
-          <button
-            type="button"
-            style={buttonStyle(metric === "p99")}
-            onClick={() => setMetric("p99")}
-          >
-            {isZh ? "p99 延迟 (ms ↓)" : "p99 Latency (ms ↓)"}
-          </button>
-        </div>
-      </div>
-
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))",
-          gap: "18px",
-        }}
-      >
-        {WORKLOADS.map((workload) => {
-          const rows = concurrency === 50 ? workload.c50 : workload.c10;
-          const maxVal =
-            metric === "ratio"
-              ? Math.max(105, ...rows.map((r) => r.ratio))
-              : metric === "rps"
-                ? Math.max(...rows.map((r) => r.rps))
-                : Math.max(...rows.map((r) => r.p99));
-
-          return (
-            <div
-              key={workload.id}
-              style={{
-                padding: "14px 16px",
-                borderRadius: "10px",
-                background: "var(--rp-c-bg, #ffffff)",
-                border: "1px solid var(--rp-c-divider-light, #e2e8f0)",
-              }}
-            >
-              <div
-                style={{
-                  fontSize: "14px",
-                  fontWeight: 600,
-                  marginBottom: "12px",
-                  color: "var(--rp-c-text-1)",
+          <div role="tablist" className="bench-segmented" aria-labelledby="bench-concurrency-label">
+            {levels.map((c) => (
+              <button
+                type="button"
+                role="tab"
+                key={c}
+                id={tabId(c)}
+                className="bench-segmented__item"
+                aria-selected={concurrency === c}
+                aria-controls={panelId(c)}
+                tabIndex={concurrency === c ? 0 : -1}
+                onClick={() => setConcurrency(c)}
+                onKeyDown={(event) => {
+                  const index = levels.indexOf(c);
+                  if (event.key === "ArrowRight") selectTab(index + 1);
+                  else if (event.key === "ArrowLeft") selectTab(index - 1);
+                  else if (event.key === "Home") selectTab(0);
+                  else if (event.key === "End") selectTab(levels.length - 1);
                 }}
               >
-                {isZh ? workload.labelZh : workload.labelEn}
-              </div>
-
-              <div style={{ display: "flex", flexDirection: "column", gap: "9px" }}>
-                {rows.map((row) => {
-                  const val = metric === "ratio" ? row.ratio : metric === "rps" ? row.rps : row.p99;
-                  const pct = Math.max(6, Math.min(100, (val / maxVal) * 100));
-                  const display =
-                    metric === "ratio"
-                      ? `${row.ratio}%`
-                      : metric === "rps"
-                        ? row.rps.toLocaleString("en-US")
-                        : `${row.p99.toFixed(3)} ms`;
-                  const isSunx = row.key === "sunx";
-
+                {zh ? `并发 ${c}` : `c = ${c}`}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="bench-controls__row">
+          <span className="bench-controls__label" id="bench-metric-label">
+            {zh ? "图表指标" : "Chart metric"}
+          </span>
+          <div role="group" className="bench-segmented" aria-labelledby="bench-metric-label">
+            {(Object.keys(metrics) as Metric[]).map((m) => (
+              <button
+                type="button"
+                key={m}
+                className="bench-segmented__item"
+                aria-pressed={metric === m}
+                onClick={() => setMetric(m)}
+              >
+                {metrics[m]}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+      {levels.map((c) => (
+        <div
+          key={c}
+          role="tabpanel"
+          id={panelId(c)}
+          aria-labelledby={tabId(c)}
+          hidden={concurrency !== c}
+        >
+          {workloads.map(([key, label]) => {
+            const rows = (
+              snapshot.summary.filter((r) => r.workload === key && r.concurrency === c) as Row[]
+            ).sort((a, b) => b.rps - a.rps);
+            const max = Math.max(...rows.map((r) => metricValue(r, metric)), 1);
+            const title = `${label}${key === "middleware" ? (zh ? "（三层中间件）" : " (3 middleware)") : ""} · c = ${c}`;
+            return (
+              <section key={key}>
+                <h3>{title}</h3>
+                <figure>
+                  <figcaption>
+                    {zh
+                      ? `条形长度按「${metrics[metric]}」等比缩放${metric === "ratio" ? "，100% 为原生 Bun.serve" : ""}`
+                      : `Bars scale by "${metrics[metric]}"${metric === "ratio" ? "; 100% is native Bun.serve" : ""}`}
+                  </figcaption>
+                  <ol style={{ listStyle: "none", padding: 0, margin: "1rem 0" }}>
+                    {rows.map((r) => {
+                      const width = Math.max(1.5, (metricValue(r, metric) / max) * 100);
+                      return (
+                        <li key={r.framework} style={{ marginBlockEnd: 10 }}>
+                          <div
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              gap: 12,
+                              fontSize: "0.9em",
+                            }}
+                          >
+                            <span>{names.get(r.framework)}</span>
+                            <span>
+                              {metricText(r, metric)}
+                              {metric !== "ratio"
+                                ? ` · ${(r.relativeToNative * 100).toFixed(1)}% ${zh ? "相对原生" : "vs native"}`
+                                : ""}
+                            </span>
+                          </div>
+                          <div
+                            aria-hidden="true"
+                            style={{
+                              height: 10,
+                              marginBlockStart: 3,
+                              borderRadius: 5,
+                              background: "rgba(127, 127, 127, 0.18)",
+                            }}
+                          >
+                            <div
+                              style={{
+                                width: `${width}%`,
+                                height: "100%",
+                                borderRadius: 5,
+                                background: colors[r.framework],
+                              }}
+                            />
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                </figure>
+                <div
+                  style={{ overflowX: "auto" }}
+                  tabIndex={0}
+                  role="region"
+                  aria-labelledby={`${key}-${c}-caption`}
+                >
+                  <table className="bench-table">
+                    <caption id={`${key}-${c}-caption`}>
+                      {zh ? "各框架中位数" : "Medians by framework"} · {samplesFor(c)} ×{" "}
+                      {snapshot.config.durationSeconds}s · {title}
+                    </caption>
+                    <colgroup>
+                      <col style={{ width: "27%" }} />
+                      <col style={{ width: "9%" }} />
+                      <col style={{ width: "12%" }} />
+                      <col style={{ width: "11%" }} />
+                      <col style={{ width: "11%" }} />
+                      <col style={{ width: "11%" }} />
+                      <col style={{ width: "10%" }} />
+                    </colgroup>
+                    <thead>
+                      <tr>
+                        {[
+                          zh ? "框架 / 版本" : "Framework / version",
+                          "req/s",
+                          metrics.ratio,
+                          "p50 ms",
+                          "p95 ms",
+                          "p99 ms",
+                          zh ? "错误率" : "Errors",
+                        ].map((heading, i) => (
+                          <th key={i} scope="col">
+                            {heading}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((r) => (
+                        <tr key={r.framework}>
+                          <th scope="row">{names.get(r.framework)}</th>
+                          <td>{formats.format(r.rps)}</td>
+                          <td>{(r.relativeToNative * 100).toFixed(1)}%</td>
+                          <td>{fixed(r.p50)}</td>
+                          <td>{fixed(r.p95)}</td>
+                          <td>{fixed(r.p99)}</td>
+                          <td>{(r.errorRate * 100).toFixed(3)}%</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      ))}
+      {memoryRows.length > 0 && (
+        <section>
+          <h3>{zh ? "内存占用（RSS）" : "Memory (RSS)"}</h3>
+          <figure>
+            <figcaption>
+              {zh
+                ? `峰值常驻集；括号内为启动并校验完成后的 Ready 值。Ready 取 ${memoryRows[0]!.samples} 次独立进程的中位数，峰值取所有采样最大值。`
+                : `Peak resident set; the parenthesized value is Ready after startup and validation. Ready is the median of ${memoryRows[0]!.samples} independent processes; peak is the maximum across samples.`}
+            </figcaption>
+            <ol style={{ listStyle: "none", padding: 0, margin: "1rem 0" }}>
+              {[...memoryRows]
+                .sort((a, b) => b.peakMiB - a.peakMiB)
+                .map((row) => {
+                  const max = Math.max(...memoryRows.map((item) => item.peakMiB), 1);
+                  const width = Math.max(1.5, (row.peakMiB / max) * 100);
                   return (
-                    <div key={row.key}>
+                    <li key={row.framework} style={{ marginBlockEnd: 10 }}>
                       <div
                         style={{
                           display: "flex",
                           justifyContent: "space-between",
-                          fontSize: "12.5px",
-                          marginBottom: "3px",
-                          fontWeight: isSunx ? 700 : 500,
-                          color: isSunx ? "#ff6b00" : "var(--rp-c-text-1)",
+                          gap: 12,
+                          fontSize: "0.9em",
                         }}
                       >
+                        <span>{names.get(row.framework)}</span>
                         <span>
-                          {row.name}
-                          <span
-                            style={{
-                              fontSize: "11px",
-                              opacity: 0.65,
-                              marginLeft: "6px",
-                              fontWeight: 400,
-                            }}
-                          >
-                            {row.version}
+                          {row.peakMiB.toFixed(1)} MiB{" "}
+                          <span style={{ opacity: 0.7 }}>
+                            ({row.readyMiB.toFixed(1)} {zh ? "MiB 启动后" : "MiB ready"})
                           </span>
                         </span>
-                        <span style={{ fontVariantNumeric: "tabular-nums" }}>{display}</span>
                       </div>
                       <div
+                        aria-hidden="true"
                         style={{
-                          height: "8px",
-                          borderRadius: "999px",
-                          background: "var(--rp-c-bg-mute, rgba(148,163,184,0.18))",
-                          overflow: "hidden",
+                          height: 10,
+                          marginBlockStart: 3,
+                          borderRadius: 5,
+                          background: "rgba(127, 127, 127, 0.18)",
                         }}
                       >
                         <div
                           style={{
-                            width: `${pct}%`,
+                            width: `${width}%`,
                             height: "100%",
-                            borderRadius: "999px",
-                            background: BAR_COLORS[row.key],
-                            transition: "width 0.25s ease",
+                            borderRadius: 5,
+                            background: colors[row.framework],
                           }}
                         />
                       </div>
-                    </div>
+                    </li>
                   );
                 })}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      <div style={{ marginTop: "14px", fontSize: "12px", color: "var(--rp-c-text-2, #64748b)" }}>
-        {isZh
-          ? "说明：数据来自仓库实测脚本 packages/http/bench/http-framework.bench.ts（Bun 1.4.4 / Windows x64 i5-13400 / oha 1.15.0 / 5 次采样 × 1.5s / 错误率 0.000%）。吞吐与相对原生越高越好，p99 延迟越低越好。"
-          : "Source: packages/http/bench/http-framework.bench.ts (Bun 1.4.4 / Windows x64 i5-13400 / oha 1.15.0 / 5 samples × 1.5s / 0.000% error rate). Higher is better for ratio & req/s; lower is better for p99 latency."}
-      </div>
-    </div>
+            </ol>
+          </figure>
+          <div
+            style={{ overflowX: "auto" }}
+            tabIndex={0}
+            role="region"
+            aria-labelledby="bench-memory-caption"
+          >
+            <table className="bench-table">
+              <caption id="bench-memory-caption">
+                {zh ? "各框架常驻内存中位数" : "Median resident memory by framework"}
+              </caption>
+              <colgroup>
+                <col style={{ width: "52%" }} />
+                <col style={{ width: "24%" }} />
+                <col style={{ width: "24%" }} />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th scope="col">{zh ? "框架 / 版本" : "Framework / version"}</th>
+                  <th scope="col">{zh ? "启动后 RSS（MiB）" : "Ready RSS (MiB)"}</th>
+                  <th scope="col">{zh ? "峰值 RSS（MiB）" : "Peak RSS (MiB)"}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[...memoryRows]
+                  .sort((a, b) => b.peakMiB - a.peakMiB)
+                  .map((row) => (
+                    <tr key={row.framework}>
+                      <th scope="row">{names.get(row.framework)}</th>
+                      <td>{row.readyMiB.toFixed(1)}</td>
+                      <td>{row.peakMiB.toFixed(1)}</td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+    </>
   );
 }

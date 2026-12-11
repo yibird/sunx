@@ -12,7 +12,7 @@ The entire core package (including in-memory, structured-log, Resend HTTP API, a
 
 ---
 
-## How `@sunx/email` Works at a Glance
+## `@sunx/email` Pipeline Overview
 
 Application code depends only on `Mailer` — never directly on Resend, SMTP, or test stubs:
 
@@ -193,7 +193,7 @@ await mailer.send({
 
 ---
 
-## Complete Runnable Demo: Rich Mail, Attachments, Inline `cid:`, Batch & `verify()`
+## Complete Example: Rich Mail, Attachments, Inline `cid:`, Batch & `verify()`
 
 This self-contained script exercises every core capability of `Mailer` — `text` + `html` bodies, multiple `to`/`cc`/`bcc`/`replyTo` address formats, file attachments and inline `cid:` images, `tags`, `headers`, `idempotencyKey`, atomic `sendBatch()`, and `verify()`. Save as `demo-email.ts` and run `bun run demo-email.ts`:
 

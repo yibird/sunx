@@ -22,7 +22,7 @@ If you need low-level pluggable contracts (`RedisCacheStore` on `Bun.RedisClient
 
 Because `Cache` implements `onApplicationShutdown()`, `onModuleDestroy()`, and `dispose()`, every instance created via `useFactory` is **automatically closed in reverse dependency order** during `app.close()` or startup rollback.
 
-### Complete Demo: `CacheInfraModule` with 3 Specialized Caches
+### Complete Example: `CacheInfraModule` with 3 Specialized Caches
 
 ```ts
 import {
@@ -169,7 +169,7 @@ The default `MemoryStore` lives purely in RAM and resets on restart. Using Bun's
 - **Standalone persistent cache**: pass directly to `local: { store: sqliteStore, ownsStore: true }`.
 - **Custom disk-backed L1**: pair with remote Redis (`SQLite L1 + Redis L2`) for large, expensive-to-recompute payloads (e.g., AI inference results or compiled assets).
 
-### Complete Demo: `SqliteCacheStore` on `bun:sqlite`
+### Complete Example: `SqliteCacheStore` on `bun:sqlite`
 
 ```ts
 import { Database } from "bun:sqlite";
@@ -338,7 +338,7 @@ Scattering raw calls like ``cache.get<User>(`user:${id}`)`` across a codebase le
 
 Wrap `Cache` inside a reusable strongly typed base class to solve all three cleanly:
 
-### Complete Demo: `TypedCache<T>` with Short-TTL Penetration Guard
+### Complete Example: `TypedCache<T>` with Short-TTL Penetration Guard
 
 ```ts
 import { Cache } from "@sunx/cache";
@@ -470,7 +470,7 @@ When one record needs to be invalidated across **multiple business dimensions** 
 - Cache keys embed the current version numbers of all associated tags.
 - Invalidating a tag simply increments its counter in **O(1) time**—older entries immediately become unreachable and expire via TTL.
 
-### Complete Demo: `TaggedCache`
+### Complete Example: `TaggedCache`
 
 ```ts
 import { Cache, createCache } from "@sunx/cache";

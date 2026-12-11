@@ -32,7 +32,7 @@ import { CircuitBreakerFlow } from '../../../../components/flows/SunxFlows';
 - **可插拔存储与防内存泄漏**：默认自动创建进程内 `MemoryRateLimitStore`（自带 `maxKeys: 10_000` 有界 LRU 淘汰与过期清理，防止高基数攻击打爆内存）；多副本集群可无缝切换为 [`RedisRateLimitStore`](./http-and-custom)。
 - **存储故障降级（`failureMode`）**：默认 `"fail-open"`（Redis 短暂抖动时记告警并放行，保核心接口可用）；对强计费/风控场景可设为 `"fail-closed"`（存储失败抛出 `ResilienceStoreError`）。
 
-### 可运行 Demo
+### 运行示例
 
 ```ts
 // rate-limiter-demo.ts — 运行命令：bun run rate-limiter-demo.ts
@@ -101,7 +101,7 @@ await llmLimiter.dispose();
   - `breaker.reset()`：人工复位为 `closed` 并清空所有历史统计桶。
   - `breaker.state` / `breaker.metrics()`：实时读取状态、连续失败数、窗口调用数、失败率与慢调用率。
 
-### 可运行 Demo
+### 运行示例
 
 ```ts
 // circuit-breaker-demo.ts — 运行命令：bun run circuit-breaker-demo.ts
@@ -162,7 +162,7 @@ paymentBreaker.reset();   // state === "closed"
 - **`queueTimeoutMs`**：可选排队等待超时；超时立即出队并抛出 `BulkheadRejectedError`（`reason: "queue-timeout"`）。
 - **无抢占与防泄漏保障**：槽位释放时直接交接给队首等待者（避免高并发下后来的请求插队）；排队期间如果调用方 `AbortSignal` 中止会立刻从队列移除，绝不占坑；`dispose()` 会干净拒绝所有排队等待者（`reason: "disposed"`）。
 
-### 可运行 Demo
+### 运行示例
 
 ```ts
 // bulkhead-demo.ts — 运行命令：bun run bulkhead-demo.ts
@@ -199,7 +199,7 @@ reportBulkhead.dispose();
 
 **生活类比：礼貌重拨 + 防重拨风暴预算**——电话占线时，每次多等一会儿再打（指数退避），而且每个人把等待时间错开一点（随机抖动），避免所有人整点一起打把交换机打崩；如果整片基站都停电了，就停止无谓重拨（重试预算）。
 
-### 为什么必须同时理解「Full Jitter」和「RetryBudget」？
+### Full Jitter 与 RetryBudget 的协同作用
 
 1. **为什么默认用指数退避 + Full Jitter（`jitter: "full"`）？**
    假设下游抖动 1 秒，1000 个请求同时失败。如果大家都用固定延迟或无抖动的指数退避（第 100ms、200ms、400ms），这 1000 个请求会在完全相同的毫秒再次齐刷刷砸向下游，形成“惊群效应（Thundering Herd）”。`jitter: "full"` 会把等待时间均匀随机打散在 `[0, cappedDelay]` 区间内，把尖峰平滑摊开。
@@ -214,7 +214,7 @@ reportBulkhead.dispose();
 - `shouldRetry`：默认已自动排除 `CircuitOpenError`、`BulkheadRejectedError`、`RateLimitExceededError`、`ResilienceConfigurationError`、`ResilienceClosedError`、`ResiliencePolicyNotFoundError` 与 `AbortError`，绝不会对已熔断或已限流的服务空转重试。
 - `shouldRetryResult` & `retryAfter`：即使函数没抛异常（例如 `fetch` 返回了 `429` / `503` `Response`），也可按返回值触发重试，并优先尊重服务端返回的 `Retry-After` 响应头！
 
-### 可运行 Demo
+### 运行示例
 
 ```ts
 // retry-demo.ts — 运行命令：bun run retry-demo.ts
@@ -283,7 +283,7 @@ console.log("Budget stats:", paymentRetryBudget.stats());
 
 :::
 
-### 可运行 Demo：协作取消与 `signal` 透传
+### 运行示例：协作取消与 `signal` 透传
 
 ```ts
 // timeout-demo.ts — 运行命令：bun run timeout-demo.ts
@@ -338,7 +338,7 @@ try {
 - **默认尊重调用方取消（`fallbackOnAbort: false`）**：如果浏览器已经断开连接或上游主动中止了 `signal`，`fallback` 默认直接透传取消异常，绝不做无用功。
 - **函数简写与强类型**：支持直接传 `fallback((err, ctx) => defaultValue)`，也支持完整配置对象 `fallback<Quote>({ handler, shouldFallback, onFallback })`。
 
-### 可运行 Demo
+### 运行示例
 
 ```ts
 // fallback-demo.ts — 运行命令：bun run fallback-demo.ts
@@ -398,7 +398,7 @@ try {
 
 :::
 
-### 可运行 Demo
+### 运行示例
 
 ```ts
 // hedge-demo.ts — 运行命令：bun run hedge-demo.ts

@@ -4,7 +4,7 @@
 
 Sunx 推荐**按业务特性划分模块（Feature-First）**，而不是按技术角色平铺目录（Layer-First），并借助 `@sunx/core` 的编译期可见性规则，把团队口头约定变成无法绕过的编译期强约束。
 
-## 为什么选择按特性分模块？
+## 按特性划分模块的依据
 
 假设你把项目分成 `src/controllers/`、`src/services/`、`src/repositories/` 三个全局大目录：
 
@@ -58,7 +58,7 @@ my-sunx-service/
 | 组件类型 | 归属位置 | 是否放入 `exports` | 说明 |
 |---|---|---|---|
 | **Repository / DAO** | 特性模块私有 | **否** | 绝不跨模块直接访问别人的数据表或存储实现 |
-| **Controller / Gateway** | 特性模块私有 | **否** | `@sunx/http` 通过内部模块注册表自动发现，无需对外导出 |
+| **Controller / WebSocket 端点** | 特性模块私有 | **否** | `@sunx/http` 通过内部模块注册表自动发现，无需对外导出 |
 | **Domain Service / Port** | 特性模块公开契约 | **是** | 其他模块只能通过你导出的 Service 或类型化 Token 与你协作 |
 | **Shared Infra Module** | `src/infra/` | **是** | 统一管理外部连接生命周期与 `forRootAsync` 装配，按需导出抽象客户端 |
 

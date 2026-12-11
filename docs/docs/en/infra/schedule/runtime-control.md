@@ -86,7 +86,7 @@ Calling `scheduler.trigger(id)` on an unstarted `once` task **consumes its singl
 
 :::
 
-## Complete Runnable Demo: SaaS Tenant Dynamic Schedule Controller
+## Complete Example: SaaS Tenant Dynamic Schedule Controller
 
 This runnable example exposes `Scheduler` through an `@sunx/http` controller so SaaS tenants can create, list, pause, resume, manually test-run, and delete custom report schedules while inspecting frozen `ScheduleSnapshot` and `ScheduleStats` records.
 

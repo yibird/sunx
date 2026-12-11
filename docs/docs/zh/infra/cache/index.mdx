@@ -1,10 +1,10 @@
 ---
-title: 架构与快速上手
+title: 架构与快速开始
 ---
 
 import { CacheMultiTierFlow } from '../../../../components/flows/SunxFlows';
 
-# 架构与快速上手
+# 架构与快速开始
 
 `@sunx/cache` 是基于 `@sunx/core` 构建的统一多级缓存基础设施，核心包**零第三方运行时依赖**。它用一套简洁的全异步 API，同时覆盖**进程内本地缓存（L1）**、**分布式远端缓存（L2）**以及 **L1 + L2 组合多级缓存**，开箱即带 O(1) LRU 容量淘汰、单调时钟 TTL、并发回源合并（`Singleflight`）、代际防脏写回填、免疫 ReDoS 的双指针 Glob 失效与跨实例失效广播协议。
 
@@ -110,7 +110,7 @@ const rate = await cache.get<number>("config:tax-rate");
 console.log(rate); // 0.13
 ```
 
-## 完整可运行示例：`ProductCacheService`
+## 完整示例：`ProductCacheService`
 
 下面的完整示例演示了真实业务服务中 `Cache` 的全部核心能力：读穿回源（`getOrSet`）、单键读写（`get` / `set`）、批量读写删（`mget` / `mset` / `mdel`）、TTL 与存在性检查（`getTtl` / `has`）、安全 Glob 批量失效（`delByPattern`）、以及 `namespace` 隔离：
 
@@ -294,7 +294,7 @@ try {
 }
 ```
 
-## 核心 API 速查表
+## 核心 API 参考
 
 | 方法 | 返回值 | 说明 |
 |---|---|---|

@@ -2,11 +2,11 @@
 
 刚接触 Sunx 时，你可能会看到 **Module**、**Provider**、**Token**、**Scope**、**Lifecycle**、**DynamicModule** 这些名词。它们听起来很学术，但本质上都在解决同一个问题：**随着后端项目变大，如何让代码拆分清晰、依赖不乱、启动有序、停机不丢数据？**
 
-这一页不讲抽象理论，我们用最直白的话和可直接运行的 Demo，一次性带你吃透 Sunx 的 **6 个核心概念**。
+这一页不讲抽象理论，我们用最直白的话和可直接运行的 示例，一次性带你吃透 Sunx 的 **6 个核心概念**。
 
 ---
 
-## 一张图看懂全部概念的关系
+## 概念关系总览
 
 如果把一个后端应用想象成一家**餐厅**：
 
@@ -20,13 +20,13 @@ Application（整家餐厅）
 └── Lifecycle（营业流程：开店备料 init → 正式接客 start → 关门清场 close）
 ```
 
-下面逐个拆解，每个复杂点都配一段可直接运行的 Demo。
+下面逐个拆解，每个复杂点都配一段可直接运行的 示例。
 
 ---
 
-## 1. 依赖注入（DI）与 Provider：告别手写 `new` 地狱
+## 1. 依赖注入（DI）与 Provider
 
-### 痛点是什么？
+### 设计动机
 
 没有依赖注入时，你写一个业务服务往往要层层手动 `new`：
 
@@ -41,7 +41,7 @@ const orderService = new OrderService(userRepo, emailClient);
 
 而在 Sunx 中，你只需要声明**“我需要谁”**，容器在启动时会自动按依赖顺序帮你创建并组装好。每个交给容器管理的对象（类、常量、工厂函数等）都叫做一个 **Provider（提供者）**。
 
-### 最小可运行 Demo
+### 最小可运行 示例
 
 ```ts
 // demo-di.ts — 运行命令：bun run demo-di.ts
@@ -87,9 +87,9 @@ await app.close();
 
 ---
 
-## 2. Token（令牌）：给非类对象或“同类型多实例”贴标签
+## 2. Token（令牌）：非类对象与多实例的类型标识
 
-### 什么时候类本身不够用？
+### 使用 Token 的场景
 
 刚才的例子里，直接用类名 `TaxCalculator` 就能当“取件码”。但遇到下面两种真实情况，类名就不够用了：
 
@@ -98,7 +98,7 @@ await app.close();
 
 这时用 `createToken<类型>("名称")` 创建一张**带类型信息的唯一凭条**即可。
 
-### 复杂场景 Demo：同时注入两个不同用途的 Redis
+### 复杂场景 示例：同时注入两个不同用途的 Redis
 
 ```ts
 // demo-token.ts — 运行命令：bun run demo-token.ts
@@ -147,7 +147,7 @@ await app.close();
 
 ## 3. Module（模块）：默认私有，显式导出
 
-### 为什么需要模块边界？
+### 模块边界的必要性
 
 当项目长到 50 个服务类时，如果没有边界，订单代码可能会直接去调用户模块的内部数据库表（`UserRepository`），久而久之变成一团谁都不敢改的“大泥球”。
 
@@ -156,7 +156,7 @@ Sunx 的规则非常干净：
 - 只有明确写进 `exports` 的服务，其他 `imports` 了该模块的模块才能注入。
 - 如果模块 A 偷偷注入了模块 B 未导出的私有类，**应用在 `app.init()` 启动阶段就会当场报错**（`ProviderNotExportedError`），把耦合扼杀在上线前。
 
-### 完整双模块 Demo（展示私有限制与正确导出）
+### 完整双模块 示例（展示私有限制与正确导出）
 
 ```ts
 // demo-module.ts — 运行命令：bun run demo-module.ts
@@ -227,7 +227,7 @@ await app.close();
 | **`scoped`** | 每个独立作用域（如单次 HTTP 请求、单个队列任务）创建一份，作用域结束自动 `dispose()` | 当前请求的事务句柄、请求级数据缓存 |
 | **`transient`** | 每次被注入或解析都 `new` 一个全新实例 | 临时构造器、独立状态机 |
 
-### 复杂场景 Demo：为什么单例不能直接依赖 `scoped`？（防作用域泄漏）
+### 复杂场景：单例依赖 `scoped` 的作用域泄漏风险
 
 想象一下：如果全局唯一的 `OrderService`（`singleton`）在构造函数里直接注入了“当前请求的数据库事务 `RequestTx`（`scoped`）”，那么**第一个请求的事务就会被永久粘死在 `OrderService` 里，第二个请求进来会串号甚至崩溃**！
 
@@ -300,7 +300,7 @@ Sunx 把应用的一生拆成清晰的 4 个阶段，并按**依赖顺序初始�
                 ──▶ 自动 flush 日志缓冲
 ```
 
-### 完整 Demo：模拟数据库连接池的启动与优雅关闭
+### 完整 示例：模拟数据库连接池的启动与优雅关闭
 
 ```ts
 // demo-lifecycle.ts — 运行命令：bun run demo-lifecycle.ts
@@ -358,7 +358,7 @@ await app.close();
 
 ## 6. 内置 4 大全局 Token 与 `forRoot` / `forRootAsync`
 
-### 四个“开箱即用”的内置 Token
+### 四个内置 Token
 
 无需手动导入任何模块，在项目的任意模块里都可以直接注入这 4 个内置 Token：
 
@@ -369,14 +369,14 @@ await app.close();
 | `EVENT_BUS` | `EventBus` | 进程内发布/订阅领域事件（如 `order.created`） |
 | `APPLICATION_LIFECYCLE` | `ApplicationLifecycle` | 监听 `onReady()` 或获取停机取消信号 `signal` |
 
-### 为什么模块都有 `forRoot` 和 `forRootAsync`？
+### `forRoot` 与 `forRootAsync` 的设计动机
 
 你会发现 Sunx 的所有功能模块（`HttpModule`、`CacheModule`、`QueueModule`、`StorageModule`、`EmailModule`、`LoggerModule` 等）都长得一模一样：
 
 - **`XxxModule.forRoot(options)`**：配置在写代码时就已知（适合快速开发、测试或静态参数）。
 - **`XxxModule.forRootAsync({ inject: [AppConfig], useFactory })`**：配置要等到启动时从强类型 `AppConfig`（或 `Config` / 其他模块 Provider）动态算出后再构造（**生产环境首选**）。
 
-### 对比 Demo：`forRoot` vs `forRootAsync`
+### 对比：`forRoot` 与 `forRootAsync`
 
 ```ts
 import { defineModule } from "@sunx/core";
@@ -419,7 +419,7 @@ const ProdModule = defineModule({
 
 ---
 
-## 核心概念速查表
+## 核心概念参考
 
 | 概念 | 一句话记忆 | 深入阅读 |
 |---|---|---|

@@ -276,7 +276,7 @@ export const RootModule = defineModule({
 });
 ```
 
-### Complete Runnable Demo: Env Overlay + Validation + Typed Injection
+### Complete Example: Environment Overlay, Validation, and Typed Injection
 
 Save as `demo-config.ts` and run `APP_HTTP__PORT=9090 bun run demo-config.ts`:
 

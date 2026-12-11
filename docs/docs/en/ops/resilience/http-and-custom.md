@@ -62,7 +62,7 @@ Both middlewares convert resilience exceptions into `@sunx/http` `HttpError` ins
 | `ResilienceTimeoutError` | `SXR11002` | `504 Gateway Timeout` | — |
 | `ResilienceStoreError` / `ResilienceClosedError` | `SXR11008` / `SXR11007` | `503 Service Unavailable` (`expose: false`) | — |
 
-### Complete HTTP Controller & Middleware Demo
+### Complete Example: HTTP Controller and Middleware
 
 ```ts
 import { defineModule, Injectable } from "@sunx/core";

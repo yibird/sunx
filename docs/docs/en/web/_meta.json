@@ -8,5 +8,6 @@
   { "type": "file", "name": "validation", "label": "Type-Safe Validation" },
   { "type": "file", "name": "cookies", "label": "Cookies & Signed Cookies" },
   { "type": "file", "name": "middleware-and-errors", "label": "Middleware, State & Errors" },
-  { "type": "file", "name": "realtime", "label": "SSE & WebSocket" }
+  { "type": "file", "name": "sse", "label": "Server-Sent Events" },
+  { "type": "file", "name": "websocket", "label": "WebSocket" }
 ]

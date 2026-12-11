@@ -43,7 +43,7 @@ export interface EmailTransport {
 - `message.headers` 已完成默认头 → 模板头 → 消息头 → `overrideTo` 头 → `onBeforeSend` 的完整合并与 CRLF/NUL 校验；
 - `message.tags` 已去空白且安全校验完毕。
 
-### 自定义传输器必须遵守的四条铁律
+### 自定义传输器的四条核心约束
 
 1. **正确分类 `EmailTransportError` 的 `retryable`**：遇到网络错误、请求超时、HTTP `408`/`429`/`5xx` 或 SMTP `4xx` 临时错误时，抛出 `new EmailTransportError(this.name, msg, { retryable: true, statusCode, cause })`，让 `Mailer` 自动触发指数退避重试；遇到 `4xx` 鉴权/参数错误或调用方 `AbortSignal` 取消时，务必设置 `retryable: false`。
 2. **`EmailSendResult.transport` 必须等于 `this.name`**：并且 `accepted` 应包含已接收的收件人邮箱数组、`id` 为非空字符串。
@@ -52,7 +52,7 @@ export interface EmailTransport {
 
 ---
 
-## 2. Demo 1：实现第三方 HTTP API 传输器（`PostmarkEmailTransport`）
+## 2. 示例 1：实现第三方 HTTP API 传输器（`PostmarkEmailTransport`）
 
 下面以 **Postmark HTTP API** 为例，编写一个可直接用于生产、零第三方依赖、完整支持 `send()`、原生批量 `sendBatch()`、`verify()`、`AbortSignal` 透传、超时控制与精准 `retryable` 分类的传输器（对接 SendGrid、Mailgun 或 AWS SES HTTP API 的写法完全一致）：
 
@@ -349,7 +349,7 @@ export const emailModule = EmailModule.forRoot({
 
 ---
 
-## 3. Demo 2：组合扩展 — 多通道主备故障转移传输器（`FailoverEmailTransport`）
+## 3. 示例 2：组合扩展 — 多通道主备故障转移传输器（`FailoverEmailTransport`）
 
 由于所有传输器都遵循同一个 `EmailTransport` 契约，你可以像搭积木一样编写**装饰器 / 组合传输器**。下面实现一个生产常用的 `FailoverEmailTransport`：
 
@@ -535,7 +535,7 @@ if (import.meta.main) {
 
 ---
 
-## 4. Demo 3：自定义 `onBeforeSend` 钩子、`EmailObserver` 与 `EmailClock`
+## 4. 示例 3：自定义 `onBeforeSend` 钩子、`EmailObserver` 与 `EmailClock`
 
 ### 4.1 `onBeforeSend`：注入租户头、退订头与链路追踪
 
@@ -718,7 +718,7 @@ describe("确定性指数退避重试", () => {
 | `verify` | `boolean` | `undefined`（自动探测） | `true` 强制校验通过；`false` 跳过；省略时允许抛出 `EmailCapabilityError` |
 | `close` | `boolean` | `false` | 设为 `true` 时连续两次调用 `close()` 校验幂等性 |
 
-### 完整 `bun test` 契约测试 Demo
+### 完整 `bun test` 契约测试示例
 
 下面用 `bun test` 同时对前文的 `PostmarkEmailTransport`（注入离线 Mock `fetch`）和 `FailoverEmailTransport` 执行官方契约校验：
 

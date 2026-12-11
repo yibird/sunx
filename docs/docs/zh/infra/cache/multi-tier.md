@@ -2,7 +2,7 @@
 
 当服务水平扩展到多个实例时，单纯依赖进程内 `MemoryStore` 会导致各节点数据割裂，而每次都直连 Redis 又会带来额外的网络往返与序列化开销。`@sunx/cache` 的 **L1 + L2 多级模式**结合了本地内存的亚微秒延迟与远端共享缓存的全局视野，并通过代际状态机、串行写队列与跨节点广播协议守住一致性底线。
 
-## 多级生产配置全景
+## 多级生产配置概览
 
 一份典型的多级生产配置会同时声明 `local`、`remote`、`consistency`、`singleflight`、`failures` 与 `observers`：
 
@@ -83,7 +83,7 @@ export const cacheModule = CacheModule.forRoot({
 
 :::
 
-## 为什么写路径不主动回填本节点 L1？
+## 写路径不回填本节点 L1 的原因
 
 在多级模式下，`set()` 与 `mset()` 的执行顺序严格固定为：
 
@@ -215,7 +215,7 @@ const cache = await createCache({
 
 在 `@sunx/core` 应用中，无论是正常调用 `app.stop()` / `app.close()`，还是 `app.init()` / `app.start()` 中途失败触发启动回滚，托管缓存资源都会被自动释放，零定时器与订阅泄漏。
 
-## 错误码全景（`CACHE_ERROR_CODES`）
+## 错误码参考（`CACHE_ERROR_CODES`）
 
 `@sunx/cache` 独占 `SXC3xxx` 稳定错误码段。所有错误类均继承自 `CacheError` 并携带只读 `code` 与底层 `cause`（**日志与异常消息默认绝不拼接原始业务 Key**，防止敏感信息泄露）。业务分支判断请始终依据 `error.code` 或 `instanceof`，不要匹配英文消息文本：
 

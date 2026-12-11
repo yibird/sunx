@@ -157,7 +157,7 @@ test("DateAwareJsonCodec satisfies @sunx/rpc codec contract", () => {
 
 ---
 
-## 4. 错误码段与标准跨协议状态码速查
+## 4. 错误码段与标准跨协议状态码参考
 
 ### 机器可读错误码（`RPC_ERROR_CODES`，`SXP12000`–`SXP12010`）
 

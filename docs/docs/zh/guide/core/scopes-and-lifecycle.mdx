@@ -33,7 +33,7 @@ import { AppLifecycleFlow } from '../../../../components/flows/SunxFlows';
 
 每次解析都创建全新实例，从不缓存。
 
-- 不能通过同步 `app.get()` 读取（会抛出 `ProviderNotReadyError` `SWC2015`），必须使用 `await app.resolve()` 或 `await scope.resolve()`。
+- 不能通过同步 `app.get()` 读取（会抛出 `ProviderNotReadyError` `SWC2015`），请使用 `await scope.resolve()`，并在使用后释放作用域。直接从应用或模块解析会在工厂执行前报错。
 - **零内存泄漏追踪**：容器**只**记录实现了释放方法（`dispose()` / `[Symbol.asyncDispose]()` / `[Symbol.dispose]()`）的 Transient 实例；普通无状态 Transient 不会在作用域或应用桶中累积引用，高频创建也不会引发 OOM。
 
 ### 作用域对比一览
@@ -42,14 +42,14 @@ import { AppLifecycleFlow } from '../../../../components/flows/SunxFlows';
 |---|---|---|---|---|
 | 实例缓存边界 | `Application` | `Application` | `ScopeContext` | 不缓存（每次新建） |
 | `app.get()` 同步读取 | 支持 | 仅纯同步依赖支持 | 拒绝（`SWC2012`） | 拒绝（`SWC2015`） |
-| `app.resolve()` | 支持 | 支持 | 拒绝（`SWC2012`） | 支持 |
+| `app.resolve()` | 支持 | 支持 | 拒绝（`SWC2012`） | 拒绝（`SWC2012`） |
 | `scope.resolve()` | 复用应用单例 | 复用应用单例（剥离 scope） | 复用本作用域实例 | 每次新建（归本作用域释放） |
 | 生命周期钩子（`onModuleInit` 等） | 支持 | 启动钩子禁止，销毁钩子支持 | 不执行（用 `Disposable`） | 不执行（用 `Disposable`） |
 | `dispose()` / `Symbol.asyncDispose` | `app.close()` 逆序执行 | 创建后在 `app.close()` 逆序执行 | `scope.dispose()` 逆序执行 | 归所属作用域或应用逆序执行 |
 
 ## 捕获依赖防护（Captive Dependency Protection）
 
-### 为什么 Singleton 绝对不能依赖 Scoped？
+### 禁止 Singleton 依赖 Scoped 的原因
 
 设想这样一个线上事故：一个全局单例 `OrderService` 在构造函数里注入了请求级 `TenantContext`（`scope: "scoped"`）。
 
@@ -137,7 +137,7 @@ await app.close();
 
 <AppLifecycleFlow lang="zh" />
 
-### 各生命周期接口职责速查
+### 生命周期接口职责
 
 生命周期钩子**只对容器创建并持有的 Singleton 实例**生效（不含外部 `useValue`）：
 

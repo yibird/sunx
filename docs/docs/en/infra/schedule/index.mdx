@@ -206,7 +206,7 @@ await Bun.sleep(2_500);
 // Exiting scope runs [Symbol.asyncDispose]() → close(): graceful stop() followed by dispose()
 ```
 
-## Complete Runnable Demo: `BillingTasks` & Deterministic Testing
+## Complete Example: `BillingTasks` & Deterministic Testing
 
 This self-contained example wires a `BillingTasks` provider using `@Cron`, `@Interval`, and `@Once`, injects `BillingService`, inspects `ScheduleTaskContext` (`id`, `runId`, `scheduledAt`, `startedAt`, `signal`), and demonstrates **0ms deterministic testing** via `autoStart: false` + `scheduler.trigger(id)`.
 

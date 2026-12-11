@@ -32,7 +32,7 @@ export interface QueueInterceptor {
 
 :::
 
-### 完整可运行 Demo：`TenantContextInterceptor`
+### 完整示例：`TenantContextInterceptor`
 
 在多租户后端中，HTTP 请求通过 `AsyncLocalStorage` 持有当前租户信息；一旦任务异步入队到后台 Worker，`AsyncLocalStorage` 上下文就会断开。下面的拦截器自动在入队时把租户信息写入 `job.headers["x-tenant-id"]`，在消费时无感还原：
 
@@ -155,7 +155,7 @@ export const queueModule = QueueModule.forRoot({
 
 :::
 
-### 完整可运行 Demo：基于 `bun:sqlite` 的持久化 `SqliteQueueDriver`
+### 完整示例：基于 `bun:sqlite` 的持久化 `SqliteQueueDriver`
 
 下面实现了一个生产结构清晰的本地持久化 SQLite 队列驱动：开启 WAL 模式，支持 `delay`、`deduplication`、`jobLookup`、`deadLetter`、`stats` 以及事务级 `enqueueBatch()`；由于未实现优先级排序，它**诚实声明 `priority: false`** 并在收到 `priority` 参数时立即抛出 `QueueCapabilityError`——并且可直接通过后文的官方契约测试套件！
 
@@ -969,7 +969,7 @@ test("60s delayed job with exponential retry runs deterministically in 0ms", asy
 | `advanceClock` | `(ms: number) => void \| Promise<void>` | `undefined` | 虚拟时钟推进钩子，配合 `FakeQueueClock` 实现 0ms 契约测试 |
 | `close` | `boolean` | `false` | 是否在末尾调用并验证 `driver.close()` |
 
-### `bun test` 完整验证 Demo
+### `bun test` 完整验证示例
 
 ```ts
 // sqlite-queue-driver.test.ts — 运行命令：bun test sqlite-queue-driver.test.ts

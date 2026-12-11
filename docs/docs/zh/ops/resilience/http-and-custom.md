@@ -62,7 +62,7 @@ title: HTTP 入站防护、Redis 限流与自定义扩展
 | `ResilienceTimeoutError` | `SXR11002` | `504 Gateway Timeout` | — |
 | `ResilienceStoreError` / `ResilienceClosedError` | `SXR11008` / `SXR11007` | `503 Service Unavailable`（`expose: false`） | — |
 
-### 完整 HTTP Controller + 中间件 Demo
+### 完整示例：HTTP Controller 与中间件
 
 ```ts
 import { defineModule, Injectable } from "@sunx/core";

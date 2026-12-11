@@ -30,7 +30,7 @@ Before writing a driver, check what the `Storage` facade already handles for you
 
 ---
 
-## Demo 1: Implementing a Custom Driver (`SqliteStorageDriver`)
+## Example 1: Implementing a Custom Driver (`SqliteStorageDriver`)
 
 For single-node or edge apps that want small assets and config blobs stored inside the same SQLite database (single-file backups, transactional deletes), you can build a zero-dependency `SqliteStorageDriver` directly on Bun's built-in `bun:sqlite`.
 
@@ -377,7 +377,7 @@ export class SqliteStorageDriver implements StorageDriver {
 
 ---
 
-## Demo 2: Decorator Pattern — Transparent AES-GCM Encryption (`EncryptedStorageDriver`)
+## Example 2: Decorator Pattern — Transparent AES-GCM Encryption (`EncryptedStorageDriver`)
 
 Because `StorageDriver` is tiny and orthogonal, you can wrap **any** driver (`MemoryStorageDriver`, `LocalStorageDriver`, `S3StorageDriver`, or `SqliteStorageDriver`) in a decorator to layer on client-side encryption, compression, tenant quotas, or auditing without modifying the underlying driver.
 
@@ -607,7 +607,7 @@ await vault.put("contracts/c-001.pdf", pdfBytes); // Stored as AES-256-GCM ciphe
 
 ---
 
-## Demo 3: Custom `StorageObserver` & Key / MIME Utilities
+## Example 3: Custom `StorageObserver` & Key / MIME Utilities
 
 ### Custom Side-Channel Observer (`StorageObserver`)
 
@@ -691,7 +691,7 @@ console.log(inferContentType("archive/raw")); // undefined
 
 ---
 
-## Demo 4: Official Driver Contract Test Suite (`@sunx/storage/testing`)
+## Example 4: Official Driver Contract Test Suite (`@sunx/storage/testing`)
 
 `verifyStorageDriverContract()` from `@sunx/storage/testing` is test-runner agnostic and verifies **10 core contract areas** for any `StorageDriver`:
 

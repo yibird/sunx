@@ -10,7 +10,7 @@ import { LoggerPipelineFlow } from '../../../../components/flows/SunxFlows';
 
 ---
 
-## Why Structured JSON Logging Beats `console.log`
+## Structured JSON Logging vs. `console.log`
 
 Early in a project, it is tempting to log with plain strings:
 
@@ -51,7 +51,7 @@ Every `debug()`, `info()`, `warn()`, and `error()` call flows through the exact 
 
 <LoggerPipelineFlow lang="en" />
 
-### Stage-by-Stage Walkthrough (Plain English)
+### Stage-by-Stage Execution Flow
 
 1. **Stage 1: Level Gate (Zero-Allocation Fast Exit)**
    Immediately compares the log level (`debug(10) < info(20) < warn(30) < error(40) < silent(100)`) against the active root level, any per-package `packageLevels` override, and the lowest level accepted by any transport. If disabled, it returns right away — **no `AsyncLocalStorage` lookup, no `contextProviders` calls, and zero heap allocations**.
@@ -147,7 +147,7 @@ The protection rules are simple and strict:
   - `"prefix"` (default): Keeps all framework fields intact and renames colliding business keys with `collisionPrefix` (default `"ctx_"`). If the prefixed key also collides, `_1`, `_2`, ... is appended automatically (`ctx_level_1`) — **safe schema without losing business data**.
   - `"drop"`: Keeps all framework fields intact and discards colliding business keys.
 
-### Before / After Runnable Demo
+### Before and After Example
 
 ```ts
 import {
@@ -214,7 +214,7 @@ console.log(dropMem.lines[0]);
 
 ---
 
-## Quick Start (Runnable Demo)
+## Quick Start (Runnable Example)
 
 ### 1. Standalone Logger: `child()` & Dynamic Runtime Levels
 

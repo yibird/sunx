@@ -2,7 +2,7 @@
 
 如果你正在构建**跨语言微服务**（例如 Go / Java / Rust / Swift / Web 前端通过 `.proto` 契约互通），`@sunx/rpc/connect` 提供了与 `dunx`（`@dunx/http/connect`）一致的协议思路：在现有的 `@sunx/http` `Bun.serve` 同端口中间件链上，原生支持 **Connect** 与 **gRPC-Web** 协议。
 
-## 为什么是 Connect 与 gRPC-Web（而不是原生 gRPC）？
+## 选择 Connect 与 gRPC-Web 的依据
 
 | 协议 | Content-Type | `Bun.serve` 兼容 | 浏览器直连 | 说明 |
 |---|---|---|---|---|

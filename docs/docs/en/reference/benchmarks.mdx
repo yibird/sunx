@@ -2,140 +2,58 @@ import { BenchmarkChart } from '../../../components/BenchmarkChart';
 
 # Framework Benchmarks
 
-This page presents full same-machine, same-Bun-version HTTP benchmarks comparing **`@sunx/http`** against native **`Bun.serve`**, **`@dunx/http`**, **`ElysiaJS 2`**, and **`Hono 4`**, alongside **`@sunx/core`** DI microkernel benchmarks and one-command local reproduction steps.
+## HTTP framework comparison
 
-:::tip Key Takeaways
+Compare `@sunx/http`, `@dunx/http`, Elysia, Hono, and **NestJS (default Express adapter)** against native `Bun.serve`. All six run on Bun, and every figure comes from one measured run rather than earlier releases.
 
-- **Matches native `Bun.serve` on routing and JSON payloads**: Across `GET JSON`, `GET /users/:id`, and `POST JSON`, `@sunx/http` delivers **99%–101%** of native `Bun.serve` throughput.
-- **Steady under high concurrency (`c = 50`)**: `@sunx/http` maintains **99%** of native throughput on `POST JSON` (23,351 req/s) and **101%** on `GET JSON` (15,164 req/s).
-- **Lean 3-layer middleware pipeline**: `GET + 3 middleware` reaches **92%–97%** of hand-wrapped native functions, outperforming Hono (84%–94%) and ElysiaJS 2 beta (92%–93%) in the same run.
-- **Zero-reflection DI**: `@sunx/core` achieves **231M ops/s** on hot singleton gets and **127M ops/s** across 100 providers.
+Concurrency `10`, `50`, `100`, and `1000` are separate tabs. Each tab presents a bar chart ordered by the selected metric, followed by a details table with throughput and latency percentiles. `vs native` divides a framework's median throughput by the native median for the same workload and concurrency; 100% means parity with `Bun.serve`.
 
-:::
-
-## Interactive Five-Framework Comparison
-
-Toggle concurrency (`c = 50` / `c = 10`) and metric (`vs Native %`, `Throughput req/s`, `p99 Latency ms`):
+A **memory** section lists Ready RSS after startup and validation, plus peak RSS recorded by the OS (`PeakWorkingSet64` on Windows, `VmHWM` on Linux). RSS includes the Bun runtime and loaded dependencies; it is neither heap memory nor production capacity.
 
 <BenchmarkChart lang="en" />
 
----
+### Measurement methodology
 
-## Test Environment & Setup
+- The four workloads cover static JSON, a route parameter, a JSON POST echo, and three middleware layers that set distinct response headers. Before warmup and measurement, the harness checks HTTP 200, exact response bytes, JSON content type, and the middleware headers.
+- Loopback HTTP/1.1 keep-alive, no TLS, compression, database, or external calls. Only one benchmark server runs at a time; framework order rotates each round. Throughput and latency percentiles are medians across samples; error rates are aggregated by request count.
+- Each fresh process reports Ready RSS after validation and peak RSS at the end of its round. Ready uses the median; peak uses the maximum across samples. At `c=100/1000` a single `oha` process may saturate before the server, so absolute figures mostly reflect the load-generator ceiling.
+- Windows default ephemeral ports cannot sustain many consecutive `c=1000` samples, so high concurrency uses fewer independent samples with batched TIME_WAIT cooldowns; the UI labels the actual sample count.
+- Nest runs real controllers and module DI. Express parses the request body and serializes the object returned by each handler. Three Express middleware functions call `next()` on `/mw` only. These numbers include the adapter and do not describe Nest on Fastify or Node.js.
+- Elysia uses three route-local `afterHandle` hooks, while the other frameworks use `next`-style wrappers or middleware. Sunx sets `timeout: 0`, dunx disables request and boot logging, and Nest sets `logger: false`. Tiny JSON requests measure these configurations, not application capacity.
 
-All HTTP numbers are produced directly by `packages/http/bench/http-framework.bench.ts` and archived in `packages/http/bench/RESULTS.md`:
+### Local reproduction
 
-| Parameter | Value |
-|---|---|
-| **Runtime & Hardware** | Bun `1.4.4` · Windows 11 x64 (16 logical CPUs, Intel i5-13400, 63.7 GiB RAM) |
-| **Load Generator** | `oha 1.15.0` · loopback `127.0.0.1:0` · HTTP/1.1 Keep-Alive |
-| **Sampling** | `1s` warmup + `5 × 1.5s` measured samples (median reported); `0.000%` error rate across all runs |
-| **Versions** | `Bun.serve` 1.4.4 · `@sunx/http` workspace · `@dunx/http` 3.10.6 · `ElysiaJS` 2.0.0-beta.32 · `Hono` 4.13.22 |
-| **Cold Boot to READY** | `Bun.serve` **43ms** · `Hono` **50ms** · `ElysiaJS` **61ms** · `@dunx/http` **87ms** · `@sunx/http` **94ms** |
+Install Bun and put `oha` on `PATH`. Third-party dependencies are installed in a temporary directory, not in the workspace. The command prints the paths to its raw JSON and Markdown reports.
 
-### Framework Architecture Comparison
+```sh
+bun run bench:http                              # Full comparison
+BENCH_QUICK=1 bun run bench:http                # Smoke test; do not publish
+bun run --cwd packages/http bench:http --update-docs  # Measure and update the shared documentation snapshot
+```
 
-| Framework | Startup | Graceful Shutdown | DI Container | Middleware Style | Default Request Logging |
-|---|---|---|---|---|---|
-| **Bun.serve** | `Bun.serve({ routes, fetch })` | `server.stop(false)` | None | Manual 3-layer wrapper | None |
-| **`@sunx/http`** | `createApp().init()/start()` compiled route table | `app.stop()` drain + `app.close()` | `@sunx/core` explicit module DI | `HttpMiddleware` 3-layer `next` chain | `silent` default (1 startup `info`) |
-| **`@dunx/http`** | `HttpFactory.create()` compiled DI/routes | `app.shutdown()` | `@dunx/core` DI | Module-level 3-layer `next` chain | Disabled in bench |
-| **ElysiaJS 2 beta** | `new Elysia()` fluent chaining | `app.stop()` | None (plugins/decorators) | 3 route-local `afterHandle` hooks (non-`next`) | None |
-| **Hono 4** | `new Hono()` + `Bun.serve({ fetch })` | `server.stop(false)` | None | `app.use` 3-layer `next` chain | None |
+## Historical experiment: Sunx HTTP request-path optimization A/B
 
----
+This paired experiment from **2026-11-26** is separate from the six-framework run above. It measured the combined effect of synchronous route dispatch, request tracking, and lazy request-context allocation.
 
-## Complete HTTP Benchmark Tables
-
-Each row is the median of 5 samples. Focus on **`vs native`** to factor out host background noise.
-
-### 1. `GET JSON` (Static Route)
-
-| Concurrency | Framework | req/s (median) | vs native | p50 (ms) | p95 (ms) | p99 (ms) | Error Rate |
-|---:|---|---:|---:|---:|---:|---:|---:|
-| 10 | Bun.serve (Bun 1.4.4) | 25,771 | 100% | 0.366 | 0.505 | 0.716 | 0.000% |
-| 10 | **`@sunx/http` (workspace)** | **25,530** | **99%** | **0.367** | **0.508** | **0.793** | 0.000% |
-| 10 | `@dunx/http` (3.10.6) | 25,971 | 101% | 0.360 | 0.504 | 0.709 | 0.000% |
-| 10 | ElysiaJS (2.0.0-beta.32) | 25,421 | 99% | 0.371 | 0.508 | 0.708 | 0.000% |
-| 10 | Hono (4.13.22) | 25,185 | 98% | 0.374 | 0.512 | 0.698 | 0.000% |
-| 50 | Bun.serve (Bun 1.4.4) | 14,974 | 100% | 3.092 | 4.871 | 6.466 | 0.000% |
-| 50 | **`@sunx/http` (workspace)** | **15,164** | **101%** | **3.058** | **4.949** | **6.256** | 0.000% |
-| 50 | `@dunx/http` (3.10.6) | 14,895 | 99% | 3.040 | 5.100 | 8.211 | 0.000% |
-| 50 | ElysiaJS (2.0.0-beta.32) | 13,192 | 88% | 3.396 | 5.833 | 7.646 | 0.000% |
-| 50 | Hono (4.13.22) | 14,169 | 95% | 3.253 | 5.351 | 6.994 | 0.000% |
-
-### 2. `GET /users/:id` (Route Parameters)
-
-| Concurrency | Framework | req/s (median) | vs native | p50 (ms) | p95 (ms) | p99 (ms) | Error Rate |
-|---:|---|---:|---:|---:|---:|---:|---:|
-| 10 | Bun.serve (Bun 1.4.4) | 25,519 | 100% | 0.371 | 0.506 | 0.673 | 0.000% |
-| 10 | **`@sunx/http` (workspace)** | **25,607** | **100%** | **0.370** | **0.505** | **0.683** | 0.000% |
-| 10 | `@dunx/http` (3.10.6) | 28,805 | 113% | 0.328 | 0.453 | 0.649 | 0.000% |
-| 10 | ElysiaJS (2.0.0-beta.32) | 25,213 | 99% | 0.375 | 0.508 | 0.716 | 0.000% |
-| 10 | Hono (4.13.22) | 24,909 | 98% | 0.379 | 0.524 | 0.724 | 0.000% |
-| 50 | Bun.serve (Bun 1.4.4) | 25,308 | 100% | 1.899 | 2.369 | 2.722 | 0.000% |
-| 50 | **`@sunx/http` (workspace)** | **25,161** | **99%** | **1.896** | **2.433** | **2.825** | 0.000% |
-| 50 | `@dunx/http` (3.10.6) | 25,536 | 101% | 1.880 | 2.366 | 2.777 | 0.000% |
-| 50 | ElysiaJS (2.0.0-beta.32) | 24,874 | 98% | 1.932 | 2.441 | 2.840 | 0.000% |
-| 50 | Hono (4.13.22) | 24,447 | 97% | 1.959 | 2.470 | 2.856 | 0.000% |
-
-### 3. `POST JSON` (Request Body Parsing)
-
-| Concurrency | Framework | req/s (median) | vs native | p50 (ms) | p95 (ms) | p99 (ms) | Error Rate |
-|---:|---|---:|---:|---:|---:|---:|---:|
-| 10 | Bun.serve (Bun 1.4.4) | 24,166 | 100% | 0.387 | 0.544 | 0.761 | 0.000% |
-| 10 | **`@sunx/http` (workspace)** | **24,212** | **100%** | **0.386** | **0.545** | **0.768** | 0.000% |
-| 10 | `@dunx/http` (3.10.6) | 24,638 | 102% | 0.381 | 0.537 | 0.763 | 0.000% |
-| 10 | ElysiaJS (2.0.0-beta.32) | 23,842 | 99% | 0.393 | 0.549 | 0.783 | 0.000% |
-| 10 | Hono (4.13.22) | 23,747 | 98% | 0.396 | 0.554 | 0.771 | 0.000% |
-| 50 | Bun.serve (Bun 1.4.4) | 23,552 | 100% | 2.034 | 2.635 | 3.047 | 0.000% |
-| 50 | **`@sunx/http` (workspace)** | **23,351** | **99%** | **2.042** | **2.708** | **3.109** | 0.000% |
-| 50 | `@dunx/http` (3.10.6) | 23,846 | 101% | 1.997 | 2.595 | 2.926 | 0.000% |
-| 50 | ElysiaJS (2.0.0-beta.32) | 23,007 | 98% | 2.067 | 2.731 | 3.196 | 0.000% |
-| 50 | Hono (4.13.22) | 13,250 | 56% | 3.617 | 5.762 | 8.975 | 0.000% |
-
-### 4. `GET + 3 Middleware`
-
-| Concurrency | Framework | req/s (median) | vs native | p50 (ms) | p95 (ms) | p99 (ms) | Error Rate |
-|---:|---|---:|---:|---:|---:|---:|---:|
-| 10 | Bun.serve (Bun 1.4.4) | 13,965 | 100% | 0.638 | 1.226 | 1.904 | 0.000% |
-| 10 | **`@sunx/http` (workspace)** | **12,897** | **92%** | **0.664** | **1.405** | **2.236** | 0.000% |
-| 10 | `@dunx/http` (3.10.6) | 13,646 | 98% | 0.640 | 1.199 | 1.946 | 0.000% |
-| 10 | ElysiaJS (2.0.0-beta.32) | 12,788 | 92% | 0.684 | 1.412 | 2.069 | 0.000% |
-| 10 | Hono (4.13.22) | 11,742 | 84% | 0.723 | 1.573 | 2.457 | 0.000% |
-| 50 | Bun.serve (Bun 1.4.4) | 12,932 | 100% | 3.472 | 6.135 | 7.854 | 0.000% |
-| 50 | **`@sunx/http` (workspace)** | **12,578** | **97%** | **3.662** | **6.269** | **8.597** | 0.000% |
-| 50 | `@dunx/http` (3.10.6) | 13,031 | 101% | 3.531 | 5.646 | 7.415 | 0.000% |
-| 50 | ElysiaJS (2.0.0-beta.32) | 12,077 | 93% | 3.817 | 6.242 | 8.872 | 0.000% |
-| 50 | Hono (4.13.22) | 12,130 | 94% | 3.962 | 6.787 | 8.497 | 0.000% |
-
----
-
-## `@sunx/http` Internal Optimization A/B Gains
-
-Paired same-sample A/B runs after adding the sync route fast path, zero-Promise `RequestTracker`, lazy `RequestContext` fields (`query`/`cookies`/`signal`/`state`/`scope`), and constant response headers delivered **+4% to +15%** gains (+5% to +26% across verification runs):
-
-| Workload | Concurrency | After / Before | After / Native `Bun.serve` |
+| Workload | Concurrency | After / before | After / native Bun.serve |
 |---|---:|---:|---:|
-| GET JSON | 10 | **107.0%** | **101.1%** |
-| GET JSON | 50 | **114.5%** | **99.8%** |
-| GET route params | 10 | **107.2%** | **92.3%** |
-| GET route params | 50 | **115.2%** | **101.3%** |
-| POST JSON | 10 | **106.1%** | **98.1%** |
-| POST JSON | 50 | **104.0%** | **99.7%** |
-| GET + 3 middleware | 10 | **111.9%** | **94.3%** |
-| GET + 3 middleware | 50 | **106.9%** | **98.1%** |
+| GET JSON | 10 | 107.0% | 101.1% |
+| GET JSON | 50 | 114.5% | 99.8% |
+| GET route params | 10 | 107.2% | 92.3% |
+| GET route params | 50 | 115.2% | 101.3% |
+| POST JSON | 10 | 106.1% | 98.1% |
+| POST JSON | 50 | 104.0% | 99.7% |
+| GET + 3 middleware | 10 | 111.9% | 94.3% |
+| GET + 3 middleware | 50 | 106.9% | 98.1% |
 
----
+## `@sunx/core` DI microkernel benchmarks
 
-## `@sunx/core` DI Microkernel Benchmarks
+These separate historical measurements used Bun 1.4.4 and an i5-13400. Run `bun run bench` to reproduce them. They were not rerun for this HTTP comparison.
 
-Measured on the same machine (`bun run bench`, Bun 1.4.4 / i5-13400, median of 5 runs):
-
-| Benchmark | Throughput (ops/s) | Median Wall Time |
+| Benchmark | Throughput (ops/s) | Median wall time |
 |---|---:|---:|
 | `manual new` (plain object baseline) | 1,033,217,957 | 1.936 ms |
-| **`singleton hot get` (sync read)** | **231,326,193** | **8.646 ms** |
+| `singleton hot get` (sync read) | 231,326,193 | 8.646 ms |
 | `100 providers sync get` | 127,512,799 | 15.685 ms |
 | `1000 providers sync get` | 115,442,114 | 17.325 ms |
 | `10000 providers sync get` | 83,340,278 | 6.000 ms |
@@ -147,35 +65,4 @@ Measured on the same machine (`bun run bench`, Bun 1.4.4 / i5-13400, median of 5
 | `init + close` (10-node chain) | 59,711 | 6.699 ms |
 | `init + close` (1,000 modules) | 1,542 | 12.969 ms |
 
----
-
-## Fairness & Limitations
-
-:::info Reading Benchmarks Responsibly
-
-- **Measures framework overhead only**: Localhost loopback, HTTP/1.1 keep-alive, no TLS, no database I/O, minimal JSON payloads — not a proxy for full business application QPS.
-- **Comparable defaults**: `@dunx/http` ran with `requestLogging`/`bootLogging` disabled, and `@sunx/http` ran with `timeout: 0` to match frameworks without built-in request timers.
-- **Middleware differences**: `Bun.serve`, `@sunx/http`, `@dunx/http`, and `Hono` all run 3 `next()`-style wrappers; Elysia 2 uses 3 route-local `afterHandle` hooks with no `next()` chain.
-- **Prefer relative ratios**: Absolute req/s fluctuates with background OS load; compare `vs native` ratios from the same run.
-
-:::
-
-## Reproduce Locally
-
-Third-party frameworks are installed automatically into a temporary OS folder and never modify the workspace `package.json`:
-
-```sh
-# 1. Run @sunx/core DI microbenchmarks
-bun run bench
-
-# 2. Run the full 5-framework HTTP comparison (requires oha on PATH)
-bun run bench:http
-
-# 3. Quick verification run (1 sample, c=10)
-BENCH_QUICK=1 bun run --cwd packages/http bench:http
-```
-
-## Next Steps
-
-- Learn the architectural techniques behind these numbers: [Performance & Tuning](/en/reference/performance)
-- Write fast zero-port integration tests: [Testing & Contract Suites](/en/reference/testing)
+See [Performance & Tuning](/en/reference/performance) and [Testing & Contract Suites](/en/reference/testing).

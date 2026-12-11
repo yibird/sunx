@@ -6,7 +6,7 @@ import { HttpRequestFlow, HttpShutdownFlow } from '../../../components/flows/Sun
 
 ## Core Architecture: Direct Compilation onto `Bun.serve`'s Native Route Table
 
-Unlike traditional Node/Bun web frameworks that maintain a JavaScript radix tree or regex router on every request, `@sunx/http` statically analyzes and folds every `@Controller`, `@Gateway`, middleware chain, and static response header at startup, compiling them directly into the native route table passed to `Bun.serve({ routes, fetch, websocket })`:
+Unlike traditional Node/Bun web frameworks that maintain a JavaScript radix tree or regex router on every request, `@sunx/http` statically analyzes and folds every `@Controller`, `@WebSocket`, middleware chain, and static response header at startup, compiling them directly into the native route table passed to `Bun.serve({ routes, fetch, websocket })`:
 
 - **Zero JS router overhead**: Static paths and `:param` dynamic segments are dispatched natively by Bun's underlying route table.
 - **Synchronous fast path**: Routes with no middleware, no input schemas, and no SSE invoke their handler directly, skipping async middleware closures and request-tracker bookkeeping—with zero extra `Promise` allocations for synchronous return values.
@@ -161,9 +161,9 @@ Pass `port: 0` to let the OS assign an ephemeral free port (ideal for parallel i
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `prefix` | `string` | `undefined` | Global route prefix (e.g. `"/api/v1"`), normalized and prepended to all discovered HTTP routes |
-| `modules` | `readonly ModuleInput[]` | `undefined` | Scoped discovery: scans only `@Controller` / `@Gateway` providers in the listed modules |
+| `modules` | `readonly ModuleInput[]` | `undefined` | Scoped discovery: scans only `@Controller` / `@WebSocket` providers in the listed modules |
 | `controllers` | `readonly ControllerInput[]` | `undefined` | Explicit mode: registers listed controllers and disables app-wide auto-discovery |
-| `gateways` | `readonly GatewayInput[]` | `undefined` | Explicit mode: registers listed WebSocket gateways and disables app-wide auto-discovery |
+| `gateways` | `readonly GatewayInput[]` | `undefined` | Explicit mode: registers listed WebSocket endpoints and disables app-wide auto-discovery |
 | `middleware` | `readonly MiddlewareInput[]` | `undefined` | Global middleware executed in declaration order |
 | `imports` | `readonly ModuleInput[]` | `undefined` | Modules imported solely for HTTP when not already imported by the root module |
 | `server` | `HttpServerSettings` | `{ port: 3000 }` | Settings forwarded to `Bun.serve` (`port`, `hostname`, `tls`, `idleTimeout`, `maxRequestBodySize`, `development`, `trustedProxies`) |
@@ -312,5 +312,6 @@ await app.listen(3000);
 - [Type-Safe Validation](/en/web/validation): Standard Schema v1 (Zod, Valibot, ArkType), TypeBox, body decoding, and multipart upload limits.
 - [Cookies & Signed Cookies](/en/web/cookies): `CookieJar`, browser security prefix enforcement, HMAC-SHA256 signing, and zero-downtime key rotation.
 - [Middleware, State & Errors](/en/web/middleware-and-errors): All 4 middleware forms, 7 built-in middlewares, HTTP errors, and DI `ErrorFilter`.
-- [SSE & WebSocket](/en/web/realtime): Streaming SSE and bidirectional WebSocket gateways.
+- [Server-Sent Events](/en/web/sse): One-way server streams, resume-on-reconnect, and heartbeats.
+- [WebSocket Endpoints](/en/web/websocket): Bidirectional connections, handshake authentication, and topic broadcasting.
 - [OpenAPI](/en/openapi): Generating OpenAPI 3.1/3.2 specs and interactive UI from route schemas.

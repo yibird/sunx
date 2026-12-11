@@ -236,7 +236,7 @@ const memory = new MemoryTransport({ maxEntries: 500 });
 
 ## 3. Cross-Async Distributed Tracing in Practice
 
-### What Is `AsyncLocalStorage`? (Plain English)
+### The Role of `AsyncLocalStorage`
 
 Picture a single HTTP request travelling through middleware, authentication, a controller, `OrderService`, `InventoryService`, and an outbound payment client — crossing half a dozen `await` calls along the way. Without async context propagation, you would have to pass `ctx` or `traceId` as an extra parameter into every single function just to keep your logs correlated.
 
@@ -268,7 +268,7 @@ Keep in mind that `QueueManager` already logs failures, retries, dead letters, a
 
 :::
 
-### Complete Runnable Demo: One `traceId` Flowing Across HTTP & Async Services Without Passing `ctx`
+### Complete Example: One `traceId` Across HTTP and Async Services Without Passing `ctx`
 
 In the runnable example below, an incoming HTTP request carries a W3C `traceparent`. Neither `OrderService` nor `InventoryService` takes `ctx` or `traceId` as an argument — yet across `await Bun.sleep(5)`, every log record and the outbound `createTraceparentHeader()` value automatically share the exact same `traceId`, `spanId`, `requestId`, and post-auth `userId`:
 

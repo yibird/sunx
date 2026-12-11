@@ -32,7 +32,7 @@ export interface QueueInterceptor {
 
 :::
 
-### Complete Runnable Demo: `TenantContextInterceptor`
+### Complete Example: `TenantContextInterceptor`
 
 In multi-tenant backends, HTTP requests carry tenant identity in an `AsyncLocalStorage` store — which is lost once work crosses into a background worker. This interceptor captures `tenantId` / `actorId` into `job.headers` on `onEnqueue` and restores the store transparently inside `wrapExecution`:
 
@@ -155,7 +155,7 @@ Only declare `nativeRetry: true` when the underlying engine **itself increments 
 
 :::
 
-### Complete Runnable Demo: Durable `SqliteQueueDriver` (`bun:sqlite`)
+### Complete Example: Durable `SqliteQueueDriver` (`bun:sqlite`)
 
 Below is a realistic local persistent driver powered by `bun:sqlite` in WAL mode. It supports `delay`, `deduplication`, `jobLookup`, `deadLetter`, `stats`, and transactional `enqueueBatch()`, **honestly declares `priority: false`** (throwing `QueueCapabilityError` if `priority` is passed), and passes the official `@sunx/queue/testing` contract suite shown at the end of this page:
 
@@ -970,7 +970,7 @@ Passing `verifyQueueDriverContract(driver, options?)` guarantees your custom `Qu
 | `advanceClock` | `(ms: number) => void \| Promise<void>` | `undefined` | Hook to advance a fake clock for 0ms deterministic contract runs |
 | `close` | `boolean` | `false` | Whether to invoke and verify `driver.close()` at the end |
 
-### Complete `bun test` Verification Demo
+### Complete `bun test` Verification Example
 
 ```ts
 // sqlite-queue-driver.test.ts — run with: bun test sqlite-queue-driver.test.ts

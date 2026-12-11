@@ -19,7 +19,7 @@ title: 自定义扩展与契约测试
 
 ## 一、自定义 `LogTransport`（批量推送至 Loki / Vector）
 
-### 1. 接口契约与四条铁律
+### 1. 接口契约与四条核心规则
 
 ```ts
 export interface LogTransport {
@@ -39,7 +39,7 @@ export interface LogTransport {
 3. **`flush()` 保证已入队日志全部送达**：应用优雅停机（`onApplicationShutdown`）会调用 `logger.flush()`，必须等待在途请求与当前缓冲全部发完。
 4. **`close()` 必须幂等且忽略关闭后写入**：重复调用 `close()` 不抛错，清理定时器（定时器建议调用 `.unref()`），并在关闭后静默忽略新 `write()`。
 
-### 2. 完整可运行 Demo：`BatchHttpLogTransport`
+### 2. 完整示例：`BatchHttpLogTransport`
 
 下面的 `BatchHttpLogTransport` 将扁平 NDJSON 日志在内存中按批缓冲，并通过 HTTP `POST` 发送给 Vector / Loki / 自建日志网关，支持可注入 `fetch`（便于离线测试）、并发串行化刷盘与完整异常隔离：
 
@@ -226,7 +226,7 @@ export type LogFilter = (entry: LogEntry) => LogEntry | undefined;
 - 返回原 `entry`（或浅拷贝修改后的新 `LogEntry`）：放行进入后续脱敏与输出。
 - 返回 `undefined`：立刻丢弃，后续脱敏、JSON 序列化和写磁盘全部省掉。
 
-### 完整可运行 Demo：保留 100% 异常与慢请求，仅采样 10% 正常 2xx 访问日志
+### 完整示例：保留 100% 异常与慢请求，仅采样 10% 正常 2xx 访问日志
 
 线上高 QPS 服务最耗日志存储的通常是海量 `200 OK` 访问日志。下面这个过滤器精准实现：
 

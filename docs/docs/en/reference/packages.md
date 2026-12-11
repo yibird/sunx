@@ -77,7 +77,7 @@ Sunx enforces public API boundaries strictly through `package.json` `exports`. *
 
 | Import Path | Primary Exports |
 |---|---|
-| `@sunx/http` | `HttpFactory`, `HttpModule`, `HttpServer`, `serve`, route decorators (`@Controller`, `@Get`, `@Post`, etc.), `@UseMiddleware`, `@Gateway`, built-in middleware (`cors`, `securityHeaders`, `rateLimit`, `healthCheck`), `ErrorFilter`, `HttpError` hierarchy, `HTTP_ERROR_CODES` |
+| `@sunx/http` | `HttpFactory`, `HttpModule`, `HttpServer`, `serve`, route decorators (`@Controller`, `@Get`, `@Post`, etc.), `@UseMiddleware`, `@WebSocket`, built-in middleware (`cors`, `securityHeaders`, `rateLimit`, `healthCheck`), `ErrorFilter`, `HttpError` hierarchy, `HTTP_ERROR_CODES` |
 | `@sunx/http/typebox` | TypeBox schema adapter (optional peer `@sinclair/typebox`; Zod, Valibot, and ArkType work natively via Standard Schema v1 without an adapter) |
 | `@sunx/rpc` | `defineProcedure`, `defineRpcRouter`, `mergeRpcRouters`, `RpcServer`, `createRpcServer`, `RpcModule`, `RpcMiddleware`, `rpcMiddleware`, `createRpcClient`, `createRpcStateKey`, `JsonRpcCodec`, `RPC_CODES`, `RPC_ERROR_CODES`, `RPC_EVENTS`, and `RpcError` hierarchy |
 | `@sunx/rpc/connect` | `defineConnectService`, `ConnectServer`, `createConnectServer`, `ConnectModule`, `ConnectMiddleware`, `connectMiddleware`, `isNativeGrpcContentType`, `detectConnectProtocol` (built-in zero-dep Connect / gRPC-Web engine + optional `@connectrpc/connect` & `@bufbuild/protobuf` bridge) |

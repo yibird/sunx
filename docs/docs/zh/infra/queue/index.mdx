@@ -1,5 +1,5 @@
 ---
-title: 架构与快速上手
+title: 架构与快速开始
 ---
 
 import { QueueJobLifecycleFlow } from '../../../../components/flows/SunxFlows';
@@ -135,7 +135,7 @@ await manager.queue<{ path: string }>("thumbnails").enqueue("resize", {
 // 离开作用域自动触发 manager[Symbol.asyncDispose]()，优雅排空并关闭默认驱动
 ```
 
-### `QueueModuleOptions` 配置速查
+### `QueueModuleOptions` 配置参考
 
 | 选项 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
@@ -154,7 +154,7 @@ await manager.queue<{ path: string }>("thumbnails").enqueue("resize", {
 | `shutdown` | `QueueShutdownOptions` | `{ timeout: 10_000, abortRunning: true }` | 优雅停机排空超时与是否触发在途任务 `AbortSignal` |
 | `clock` | `QueueClock` | `systemQueueClock` | 可注入时钟（用于 0ms 确定性单测） |
 
-## 完整可运行 Demo：订单通知流水线
+## 完整示例：订单通知流水线
 
 下面是一段零外部依赖、可直接运行的完整示例，串联了以下核心能力：
 

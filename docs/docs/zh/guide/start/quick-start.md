@@ -1,4 +1,4 @@
-# 5 分钟快速上手
+# 快速开始
 
 本教程将带你从零搭建一个结构清晰、具备生产雏形的迷你 **Orders API**，涵盖以下核心环节：
 
@@ -65,8 +65,10 @@ export interface Order {
   readonly createdAt: string;
 }
 
+// 无构造依赖也必须显式声明 @Injectable()，表示该 Provider 不依赖其他实例
 @Injectable()
 class OrderRepository {
+  // 示例使用进程内 Map 代替数据库；生产环境替换为真实仓储实现
   private readonly store = new Map<string, Order>();
 
   save(order: Order): Order {
@@ -99,6 +101,7 @@ class OrderRepository {
 
 ```ts
 // 续 src/orders.module.ts
+// 构造参数顺序与 @Injectable(...) 的 Token 顺序一一对应
 @Injectable(OrderRepository, LOGGER)
 export class OrderService {
   private readonly logger: Logger;
@@ -107,11 +110,13 @@ export class OrderService {
     private readonly repo: OrderRepository,
     logger: Logger,
   ) {
+    // 派生子 Logger 并绑定固定字段，后续日志会自动带上 component=OrderService
     this.logger = logger.child({ component: "OrderService" });
   }
 
   create(sku: string, quantity: number): Order {
     const order: Order = {
+      // UUIDv7 按时间有序，便于数据库索引与排序
       id: Bun.randomUUIDv7(),
       sku,
       quantity,
@@ -119,6 +124,7 @@ export class OrderService {
       createdAt: new Date().toISOString(),
     };
     this.repo.save(order);
+    // event 为稳定的事件名，便于日志检索与指标聚合
     this.logger.info("Order created", {
       event: "order.created",
       orderId: order.id,
@@ -163,11 +169,13 @@ const findOrderSchema = defineRouteSchemas({
   }),
 });
 
+// 控制器同样是普通 Provider；@Controller 只附加路由元数据
 @Injectable(OrderService)
 @Controller("/orders")
 class OrdersController {
   constructor(private readonly orders: OrderService) {}
 
+  // 返回普通对象时自动序列化为 application/json，状态码 200
   @Get("/")
   list() {
     return { items: this.orders.list() };
@@ -195,7 +203,9 @@ class OrdersController {
 // 续 src/orders.module.ts
 export const OrdersModule = defineModule({
   name: "OrdersModule",
+  // 三个类都注册为 Provider；Controller 无需导出
   providers: [OrderRepository, OrderService, OrdersController],
+  // 仅导出服务，外部模块无法直接解析仓储
   exports: [OrderService],
 });
 ```
@@ -216,8 +226,9 @@ export const RootModule = defineModule({
   name: "RootModule",
   imports: [
     OrdersModule,
-    // 自动发现应用依赖图中所有带 @Controller / @Gateway 的类，并统一挂载前缀
+    // 自动发现应用依赖图中所有带 @Controller / @WebSocket 的类，并统一挂载前缀
     HttpModule.forRoot({
+      // 所有已发现路由统一挂载 /api/v1 前缀
       prefix: "/api/v1",
     }),
   ],
@@ -226,6 +237,7 @@ export const RootModule = defineModule({
 export async function createOrdersApp(logger: Logger): Promise<HttpApp> {
   const app = await HttpFactory.create(RootModule, {
     logger,
+    // 应用关闭的外层总时限：超时后强制结束剩余资源
     closeTimeout: 10_000,
   });
 
@@ -319,6 +331,7 @@ describe("Orders API", () => {
   });
 
   test("POST /api/v1/orders creates an order and GET retrieves it", async () => {
+    // inject() 在内存中执行完整路由与中间件链，不监听 TCP 端口
     const createRes = await app.inject({
       method: "POST",
       url: "/api/v1/orders",

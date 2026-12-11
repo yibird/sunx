@@ -1,12 +1,12 @@
 ---
-title: 通俗理解幂等与 HTTP 快速上手
+title: 幂等模型与 HTTP 接入
 ---
 
 import { IdempotencyStateFlow } from '../../../../components/flows/SunxFlows';
 
-# 通俗理解幂等与 HTTP 快速上手
+# 幂等模型与 HTTP 接入
 
-## 从一个地铁里的真实事故说起
+## 典型案例：重复请求的代价
 
 想象一下这个几乎每个后端工程师都遇到过的场景：
 
@@ -18,7 +18,7 @@ import { IdempotencyStateFlow } from '../../../../components/flows/SunxFlows';
 
 `@sunx/idempotency` 就是为了用几行声明式代码把这类“网络抖动 → 重复扣款”的隐患彻底扼杀在门口。它是零第三方运行时依赖的幂等基础设施，同时覆盖 **HTTP 声明式幂等**（`@Idempotent` + `IdempotencyMiddleware`）与 **后台任务 / Webhook 编程式幂等**（`IdempotencyService`）。
 
-### 三个核心问题，30 秒吃透幂等原理
+### 幂等设计的三个核心问题
 
 在看代码之前，先弄懂三个最常让人困惑的设计细节：
 
@@ -54,7 +54,7 @@ bun add @sunx/core @sunx/http @sunx/idempotency
 
 ---
 
-## HTTP 1 分钟快速上手（完整可运行示例）
+## HTTP 快速上手（完整可运行示例）
 
 下面的完整示例无需启动外部 Redis，直接用内置 `MemoryIdempotencyStore` + `@Idempotent` + `IdempotencyMiddleware` + `app.inject()`（零端口内存注入）跑通三条最关键的路径：
 
@@ -257,7 +257,7 @@ saveDraft() {
 }
 ```
 
-### 4. 自定义键解析器：按用户 / 租户隔离，彻底杜绝跨租户 Key 碰撞！
+### 4. 自定义键解析器：按用户与租户隔离幂等键
 
 默认情况下，`scopeByRoute: true` 会把存储键自动拼成 `[keyPrefix]:METHOD:PATH:rawKey`（例如 `POST:/payments:order-1`），这已经隔离了不同接口之间的同名 Key。
 

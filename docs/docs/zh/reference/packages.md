@@ -77,7 +77,7 @@ Sunx 通过严格的 `package.json` `exports` 映射控制公共 API 边界。**
 
 | 导入路径 | 主要用途 |
 |---|---|
-| `@sunx/http` | `HttpFactory`、`HttpModule`、`HttpServer`、`serve`、路由装饰器（`@Controller`/`@Get`/`@Post` 等）、`@UseMiddleware`、`@Gateway`、内置中间件（`cors`/`securityHeaders`/`rateLimit`/`healthCheck`）、`ErrorFilter`、`HttpError` 系列、`HTTP_ERROR_CODES` |
+| `@sunx/http` | `HttpFactory`、`HttpModule`、`HttpServer`、`serve`、路由装饰器（`@Controller`/`@Get`/`@Post` 等）、`@UseMiddleware`、`@WebSocket`、内置中间件（`cors`/`securityHeaders`/`rateLimit`/`healthCheck`）、`ErrorFilter`、`HttpError` 系列、`HTTP_ERROR_CODES` |
 | `@sunx/http/typebox` | TypeBox Schema 适配器（可选依赖 `@sinclair/typebox`；Zod / Valibot / ArkType 直接通过 Standard Schema v1 接入，无需子路径） |
 | `@sunx/rpc` | `defineProcedure`、`defineRpcRouter`、`mergeRpcRouters`、`RpcServer`、`createRpcServer`、`RpcModule`、`RpcMiddleware`、`rpcMiddleware`、`createRpcClient`、`createRpcStateKey`、`JsonRpcCodec`、`RPC_CODES`、`RPC_ERROR_CODES`、`RPC_EVENTS` 与 `RpcError` 系列 |
 | `@sunx/rpc/connect` | `defineConnectService`、`ConnectServer`、`createConnectServer`、`ConnectModule`、`ConnectMiddleware`、`connectMiddleware`、`isNativeGrpcContentType`、`detectConnectProtocol`（内置零依赖 Connect / gRPC-Web 引擎，支持可选 peer `@connectrpc/connect` 与 `@bufbuild/protobuf`） |

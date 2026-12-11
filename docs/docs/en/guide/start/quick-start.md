@@ -1,4 +1,4 @@
-# 5-Minute Quick Start
+# Quick Start
 
 In this tutorial, you will build a clean, production-shaped mini **Orders API** from scratch:
 
@@ -63,8 +63,10 @@ export interface Order {
   readonly createdAt: string;
 }
 
+// A zero-dependency provider still declares @Injectable() explicitly
 @Injectable()
 class OrderRepository {
+  // In-memory Map stands in for a database; swap in a real repository in production
   private readonly store = new Map<string, Order>();
 
   save(order: Order): Order {
@@ -97,6 +99,7 @@ In `@sunx/core`, **runtime DI token constants always use `UPPER_SNAKE_CASE`**, w
 
 ```ts
 // src/orders.module.ts (continued)
+// Token order in @Injectable(...) matches constructor parameter order
 @Injectable(OrderRepository, LOGGER)
 export class OrderService {
   private readonly logger: Logger;
@@ -105,11 +108,13 @@ export class OrderService {
     private readonly repo: OrderRepository,
     logger: Logger,
   ) {
+    // Derive a child logger so every record carries component=OrderService
     this.logger = logger.child({ component: "OrderService" });
   }
 
   create(sku: string, quantity: number): Order {
     const order: Order = {
+      // UUIDv7 is time-ordered, which keeps database indexes compact
       id: Bun.randomUUIDv7(),
       sku,
       quantity,
@@ -117,6 +122,7 @@ export class OrderService {
       createdAt: new Date().toISOString(),
     };
     this.repo.save(order);
+    // A stable event name enables log search and metric aggregation
     this.logger.info("Order created", {
       event: "order.created",
       orderId: order.id,
@@ -161,11 +167,13 @@ const findOrderSchema = defineRouteSchemas({
   }),
 });
 
+// Controllers are ordinary providers; @Controller only adds route metadata
 @Injectable(OrderService)
 @Controller("/orders")
 class OrdersController {
   constructor(private readonly orders: OrderService) {}
 
+  // Returning a plain object serializes to application/json with status 200
   @Get("/")
   list() {
     return { items: this.orders.list() };
@@ -193,7 +201,9 @@ Register all three classes in `OrdersModule`, but export **only `OrderService`**
 // src/orders.module.ts (continued)
 export const OrdersModule = defineModule({
   name: "OrdersModule",
+  // All three classes are providers; controllers need not be exported
   providers: [OrderRepository, OrderService, OrdersController],
+  // Exporting only the service keeps the repository module-private
   exports: [OrderService],
 });
 ```
@@ -214,7 +224,7 @@ export const RootModule = defineModule({
   name: "RootModule",
   imports: [
     OrdersModule,
-    // Auto-discovers every @Controller / @Gateway in the module graph
+    // Auto-discovers every @Controller / @WebSocket in the module graph
     HttpModule.forRoot({
       prefix: "/api/v1",
     }),
@@ -224,6 +234,7 @@ export const RootModule = defineModule({
 export async function createOrdersApp(logger: Logger): Promise<HttpApp> {
   const app = await HttpFactory.create(RootModule, {
     logger,
+    // Outer deadline for application teardown; remaining resources are force-closed on expiry
     closeTimeout: 10_000,
   });
 

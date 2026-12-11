@@ -38,7 +38,7 @@ export type EmailTemplateRenderer<T = any> = (
 
 手写模板字符串拼接 HTML 时，只要任何用户输入（用户名、评论、订单备注、链接参数）未做转义，就会引入 HTML 注入或钓鱼链接风险。`@sunx/email` 内置导出了 `escapeHtml(value)`（底层直接复用 Bun 原生 SIMD 加速的 `Bun.escapeHTML`，对 `&`、`<`、`>`、`"`、`'` 执行转义）。
 
-### 完整 Demo：可复用 HTML 布局模板 + 适配 React Email
+### 完整示例：可复用 HTML 布局模板与 React Email 适配
 
 下面的代码展示了两种常见实战方式：第一段是**零依赖可复用品牌布局模板**（可直接运行），第二段展示如何用十几行适配器无缝接入 **React Email**（同样适用于 MJML 或 Handlebars）：
 
@@ -239,7 +239,7 @@ const waitMs = jitter
   : exponential;
 ```
 
-### 什么会重试？什么绝不重试？
+### 可重试与不可重试错误分类
 
 `Mailer` **仅在同时满足以下全部条件时**才触发重试：
 
@@ -260,7 +260,7 @@ const waitMs = jitter
 
 ---
 
-## 4. 生产实战：搭配 `@sunx/queue` 实现异步削峰、重试与死信重放
+## 4. 生产集成示例：搭配 `@sunx/queue` 实现异步削峰、重试与死信重放
 
 在线 HTTP 接口不应该让用户干等第三方邮件 API 或 SMTP 握手。推荐做法是：**接口层只负责把发信任务入队（毫秒级返回），由 `@sunx/queue` 消费者调用 `Mailer` 异步发送**。
 

@@ -86,7 +86,7 @@ scheduler.add(
 
 :::
 
-## 完整可运行 Demo：SaaS 多租户动态报表调度控制器
+## 完整示例：SaaS 多租户动态报表调度控制器
 
 下面的完整示例展示如何在 `@sunx/http` 控制器中把 `Scheduler` 暴露为运维与租户配置 API：支持动态创建、暂停、恢复、手动试跑、移除租户报表计划，并直接读取冻结快照 `ScheduleSnapshot` 与运行统计 `ScheduleStats`。
 

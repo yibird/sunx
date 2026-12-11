@@ -47,7 +47,7 @@ Choose one of two safe patterns instead:
 
 :::
 
-### Demo A: Composable Wrappers (Tracing + Duration Telemetry + Redis Leader Lock)
+### Example A: Composable Wrappers (Tracing + Duration Telemetry + Redis Leader Lock)
 
 Build a reusable `composeScheduleWrappers(...wrappers)` helper to chain `scheduleTraceWrapper()` from `@sunx/logger`, a slow-run duration wrapper, and a fail-closed `Bun.RedisClient` `SET NX PX` leader-lock wrapper with atomic Lua release:
 
@@ -203,7 +203,7 @@ async function runGlobalCompaction(_signal: AbortSignal): Promise<void> {
 }
 ```
 
-### Demo B: Custom Multi-Tenant / Database Transaction Wrapper
+### Example B: Custom Multi-Tenant / Database Transaction Wrapper
 
 You can also use `wrapExecution` + `AsyncLocalStorage` to bind a scoped database transaction and tenant/actor audit context for every scheduled run — letting downstream repositories call `getScheduleDbContext()` without threading transaction parameters through every method signature:
 
@@ -310,7 +310,7 @@ Whenever any task throws or times out, the scheduler invokes `ScheduleModuleOpti
 - **Non-blocking & fault-isolated**: The scheduler does **not** await any Promise returned by `onError`; synchronous throws and async rejections are caught and logged as `schedule.onErrorThrew` / `schedule.onErrorRejected`.
 - **Structured `ScheduleFailureContext`**: Provides `{ id, runId, kind, source, startedAt, durationMs, timedOut, error }` so you can separate **timeouts** (`timedOut === true`, `error` is `ScheduleTimeoutError`) from **business exceptions** (`timedOut === false`).
 
-### Complete Runnable Demo: Deduplicated Slack / PagerDuty Alert Router
+### Complete Example: Deduplicated Slack / PagerDuty Alert Router
 
 Without deduplication, a broken 5-second `@Interval` task will flood on-call channels within minutes. This router sends **timeouts to PagerDuty** (high urgency, because timed-out tasks may still occupy concurrency slots) and **business failures to Slack**, with a per-fingerprint cooldown window and suppressed-count reporting:
 
@@ -513,7 +513,7 @@ In Kubernetes or multi-replica deployments, every pod's `@Cron` fires on schedul
 | `wrapExecution` + Redis Lock (Demo A) | Yes (leader wins mutex) | No | No (crash mid-run waits for next tick) | Best-effort cluster sweeps and index compaction |
 | **Schedule → `@sunx/queue` Deduplicated Enqueue (Recommended)** | **Yes (atomic `jobId` dedup)** | **Yes (exponential backoff + jitter + DLQ)** | **Yes (persisted in Redis / BullMQ)** | **Billing, settlements, invoicing, reconciliation, compliance jobs** |
 
-### Complete Production Demo: Daily Settlement Cron → Deduplicated Queue + End-to-End Tracing
+### Complete Production Example: Daily Settlement Cron → Deduplicated Queue + End-to-End Tracing
 
 In this architecture:
 

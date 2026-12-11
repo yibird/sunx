@@ -2,7 +2,7 @@
 
 Shipping a background queue to production comes down to three engineering fundamentals: **picking the right driver without falling for fake compatibility**, **separating transient retries from permanent business failures**, and **protecting every in-flight job across timeouts, dead letters, and rolling deploys**.
 
-## Honest Capability Matrix & 4-Driver Comparison
+## Capability Matrix & 4-Driver Comparison
 
 Message brokers have fundamentally different data models — Redis Streams are append-only logs without priority preemption, and AMQP 0-9-1 cannot look up or remove an arbitrary job by ID.
 

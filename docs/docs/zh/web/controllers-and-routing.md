@@ -16,7 +16,7 @@
 - `@Delete(path?, schemas?)`
 - `@Head(path?, schemas?)`
 - `@Options(path?, schemas?)`
-- `@Sse(path?, schemas?)`（见 [SSE 与 WebSocket](/web/realtime)）
+- `@Sse(path?, schemas?)`（见 [Server-Sent Events](/web/sse)）
 
 ```ts
 import {
@@ -218,11 +218,11 @@ HttpModule.forRoot({
 
 ## 路由发现模式
 
-`@sunx/http` 提供三种清晰的 Controller / Gateway 发现策略，均要求目标模块已进入应用依赖图（由根模块直接/间接导入，或列入 `HttpModuleOptions.imports`），但 **Controller 本身不需要被模块 `exports`**。
+`@sunx/http` 提供三种清晰的 Controller / WebSocket 端点发现策略，均要求目标模块已进入应用依赖图（由根模块直接/间接导入，或列入 `HttpModuleOptions.imports`），但 **Controller 本身不需要被模块 `exports`**。
 
 ### 1. 默认全应用自动发现（推荐）
 
-省略 `modules`、`controllers` 与 `gateways` 时，`HttpModule` 会自动扫描应用图中全部模块注册的 class Provider，凡带 `@Controller` / `defineController` 或 `@Gateway` 元数据的类都会自动挂载：
+省略 `modules`、`controllers` 与 `gateways` 时，`HttpModule` 会自动扫描应用图中全部模块注册的 class Provider，凡带 `@Controller` / `defineController` 或 `@WebSocket` 元数据的类都会自动挂载：
 
 ```ts
 const root = defineModule({

@@ -38,7 +38,7 @@ export type EmailTemplateRenderer<T = any> = (
 
 Whenever you interpolate user-controlled values (display names, comments, order notes, URL parameters) into HTML strings, unescaped content opens HTML injection and phishing vectors. `@sunx/email` exports `escapeHtml(value)` — backed directly by Bun's native SIMD-accelerated `Bun.escapeHTML` — escaping `&`, `<`, `>`, `"`, and `'`.
 
-### Complete Demo: Reusable HTML Layout Templates + Adapting React Email
+### Complete Example: Reusable HTML Layout Templates + Adapting React Email
 
 The runnable script below demonstrates a **zero-dependency branded HTML layout**, followed by a concise adapter showing how to plug in **React Email** (the exact same pattern works for MJML or Handlebars):
 
@@ -239,7 +239,7 @@ const waitMs = jitter
   : exponential;
 ```
 
-### What Retries vs. What Fails Fast
+### Retryable and Non-Retryable Errors
 
 `Mailer` retries **only when all three conditions hold**:
 
@@ -260,7 +260,7 @@ Everything else **fails immediately without retrying**:
 
 ---
 
-## 4. Production Demo: Pairing `@sunx/email` with `@sunx/queue` for Async Delivery, Retries & DLQ
+## 4. Production Example: Pairing `@sunx/email` with `@sunx/queue` for Async Delivery, Retries & DLQ
 
 Online HTTP handlers should never block waiting on upstream SMTP or third-party mail APIs. Instead, **enqueue the job in milliseconds and let `@sunx/queue` workers send through `Mailer` asynchronously**.
 

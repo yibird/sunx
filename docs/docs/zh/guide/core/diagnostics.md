@@ -25,7 +25,7 @@ export interface DependencyGraphSnapshot {
 }
 ```
 
-### 实战 1：在 CI 中做架构边界断言测试
+### 用例 1：在 CI 中断言架构边界
 
 借助 `app.graph()`，你可以把团队架构规范写成几行自动运行的 `bun:test` 测试：
 
@@ -47,7 +47,7 @@ test("BillingModule must never depend on OrdersModule internals", async () => {
 });
 ```
 
-### 实战 2：导出架构可视化文本图
+### 用例 2：导出架构可视化文本图
 
 几行代码就能把快照转成文档或 DevTools 可直接渲染的依赖拓扑文本：
 

@@ -4,11 +4,11 @@ Earlier guides declared constructor dependencies explicitly via `@Injectable(Dep
 
 `@sunx/transform` is Sunx's **optional load-time / build-time AST plugin**. Powered by the Rust-based **`oxc-parser`**, it analyzes TypeScript constructors and emits static metadata that `@sunx/core` consumes directly — with **zero `reflect-metadata`, zero `experimentalDecorators`, and zero runtime dependency on `@sunx/transform` or OXC in built production bundles**.
 
-## How It Works: Before & After
+## Transform Pipeline: Before and After
 
 When Bun loads `.ts` / `.tsx` files or runs `Bun.build`, `@sunx/transform` scans top-level named class declarations (automatically skipping `node_modules`, `.d.ts` files, and files that do not even contain the `class` keyword).
 
-### Clean TypeScript You Write
+### Source TypeScript Before Transform
 
 ```ts
 import { createToken, LOGGER, type Injected } from "@sunx/core";

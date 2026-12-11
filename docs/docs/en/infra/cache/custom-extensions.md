@@ -53,7 +53,7 @@ When implementing `delByPattern()` and optional `keys()` on Redis or Valkey, **a
 
 :::
 
-### Complete Runnable Demo: `RedisCacheStore` on Native `Bun.RedisClient`
+### Complete Example: `RedisCacheStore` on Native `Bun.RedisClient`
 
 This production-ready implementation uses Bun's native `RedisClient` and implements every required method, all optional fast paths (`getWithTtl`, `mget`, `mset`, `mdel`, `keys`), and `ownsClient` lifecycle safety:
 
@@ -232,7 +232,7 @@ Key protocol guarantees enforced automatically by `Cache`:
 - **Logical keys on the wire**: `keys` and `pattern` carry unprefixed logical values; each receiver prepends its own `namespace` locally.
 - **Automatic L1 flush on reconnect (`onReconnect`)**: Pub/Sub links can drop messages during transient disconnects. Implementing optional `onReconnect(handler)` lets `Cache` clear the current `namespace` in L1 as soon as the subscription reconnects.
 
-### Complete Runnable Demo: `RedisPubSubCacheNotifier`
+### Complete Example: `RedisPubSubCacheNotifier`
 
 Redis Pub/Sub requires a **dedicated subscriber connection** (once subscribed, a connection cannot issue regular KV commands), so pass separate `pub` and `sub` `RedisClient` instances:
 
@@ -387,7 +387,7 @@ The built-in `JsonCacheSerializer` uses native `JSON.stringify` / `JSON.parse` w
 
 `CacheSerializer` accepts both **sync** and **async** methods. Synchronous `deserialize()` implementations are unwrapped synchronously on the hot path with zero extra Promise allocation.
 
-### Complete Runnable Demo: `CompressedJsonSerializer` (`Bun.gzipSync` Threshold Compression)
+### Complete Example: `CompressedJsonSerializer` (`Bun.gzipSync` Threshold Compression)
 
 ```ts
 import { createCache, type CacheSerializer } from "@sunx/cache";

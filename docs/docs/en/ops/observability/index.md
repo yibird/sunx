@@ -14,7 +14,7 @@ Its design philosophy stays intentionally disciplined:
 
 ---
 
-## 1. Observability Basics in Plain English
+## 1. Observability Basics
 
 If you are new to backend metrics and distributed tracing, mastering just **4 building blocks** and **1 golden rule** will let you read 90% of production dashboards and alerts with confidence.
 
@@ -39,7 +39,7 @@ The 6 subsystem bridges in `@sunx/observability` (HTTP, Cache, Storage, Queue, S
 
 :::
 
-### The Golden Rule: Why Low-Cardinality Labels Matter
+### Why Low-Cardinality Labels Matter
 
 Metrics carry **labels (attributes)** so you can slice and filter dashboards — for example, grouping HTTP traffic by method and route.
 
@@ -323,7 +323,7 @@ const emailModule = EmailModule.forRoot({
 
 ---
 
-## 5. Complete Runnable Demo: Wiring All 6 Subsystems Together
+## 5. Complete Example: Wiring All 6 Subsystems Together
 
 `@sunx/observability` intentionally avoids shipping a heavyweight DI wrapper module so `@sunx/core` stays telemetry-free. Instead, pass your single `Telemetry` instance into each subsystem directly. Whenever controllers or services also want to emit custom business metrics or call `injectContext()`, expose that instance through a 5-line `@sunx/core` `createToken<Telemetry>()` module.
 

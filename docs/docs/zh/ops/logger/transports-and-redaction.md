@@ -234,9 +234,9 @@ const memory = new MemoryTransport({ maxEntries: 500 });
 
 ---
 
-## 三、跨异步全链路追踪实战
+## 三、跨异步全链路追踪实践
 
-### 什么是 `AsyncLocalStorage`？（大白话版）
+### AsyncLocalStorage 的作用
 
 想象一个请求进了你的服务器，经过中间件 → 鉴权 → Controller → OrderService → InventoryService → PaymentClient，中间穿过七八层 `await` 和 `Promise.all`。如果没有异步上下文，为了每条日志都带上 `traceId` 和 `requestId`，你就得把 `ctx` 当参数一路透传给每个函数，代码很快会变得极其啰嗦。
 
@@ -268,7 +268,7 @@ Node/Bun 内置的 **`AsyncLocalStorage` 就像一张贴在请求上的“隐形
 
 :::
 
-### 完整可运行 Demo：一条 `traceId` 无感穿透 HTTP → 鉴权 → 多层异步 Service
+### 完整示例：一条 `traceId` 穿透 HTTP、鉴权与多层异步 Service
 
 下面这段完整代码展示了：外部请求带着 W3C `traceparent` 进入 HTTP 应用后，下游单例 `OrderService` 与 `InventoryService` **完全不接收 `ctx` 参数**，甚至跨越异步等待，打出的所有日志与外发请求头依然共享完全一致的 `traceId`、`spanId`、`requestId` 和鉴权后补上的 `userId`：
 

@@ -1,10 +1,10 @@
 ---
-title: 架构与快速上手
+title: 架构与快速开始
 ---
 
 import { ScheduleOverlapFlow } from '../../../../components/flows/SunxFlows';
 
-# 架构与快速上手
+# 架构与快速开始
 
 `@sunx/schedule` 是基于 `@sunx/core` 与 Bun 1.4.4+ 原生 `Bun.cron` 打造的进程内任务调度基础设施，**零第三方运行时依赖**。它提供声明式 `@Cron` / `@Interval` / `@Once` 方法装饰器、全应用图自动发现、动态运行时注册、IANA 时区解析、重叠并发控制、基于 `AbortSignal` 的协作式超时取消、执行包装钩子（`wrapExecution`）与优雅停机排空。
 
@@ -159,7 +159,7 @@ export const scheduleModule = ScheduleModule.forRootAsync({
 });
 ```
 
-### 3. `ScheduleModuleOptions` 完整配置速查
+### 3. `ScheduleModuleOptions` 完整配置参考
 
 | 选项 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
@@ -206,7 +206,7 @@ await Bun.sleep(2_500);
 // 离开作用域自动执行 [Symbol.asyncDispose]() → close()：先 stop() 排空，再 dispose() 清理全部句柄
 ```
 
-## 完整可运行 Demo：账单定时任务与确定性测试
+## 完整示例：账单定时任务与确定性测试
 
 下面演示一个完整的账单后台模块 `BillingTasks`：同时使用 `@Cron`、`@Interval`、`@Once`，通过构造函数注入业务服务，读取 `ScheduleTaskContext` 的全部关键字段（`id`、`runId`、`scheduledAt`、`startedAt`、`signal`），并演示如何借助 `autoStart: false` + `scheduler.trigger(id)` 在测试或运维脚本里以 **0ms 确定性**方式验证定时任务。
 

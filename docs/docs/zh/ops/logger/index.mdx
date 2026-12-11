@@ -10,7 +10,7 @@ import { LoggerPipelineFlow } from '../../../../components/flows/SunxFlows';
 
 ---
 
-## 为什么结构化 JSON 日志远胜 `console.log`？
+## 结构化 JSON 日志与 `console.log` 对比
 
 刚上手后端服务时，很多人习惯直接写：
 
@@ -51,7 +51,7 @@ bun add @sunx/core @sunx/logger
 
 <LoggerPipelineFlow lang="zh" />
 
-### 逐阶段拆解（大白话版）
+### 逐阶段执行流程
 
 1. **Stage 1：级别门控（Level Gate）——零分配短路**
    一进来先比对当前级别是否达标（权重 `debug(10) < info(20) < warn(30) < error(40) < silent(100)`），同时考虑 `packageLevels` 按包覆盖以及所有传输器的最低接收级别。如果达不到阈值，直接 `return`——**不读 `AsyncLocalStorage`、不调 `contextProviders`、零对象分配**，线上放心留 `logger.debug(...)`。
@@ -214,7 +214,7 @@ console.log(dropMem.lines[0]);
 
 ---
 
-## 快速上手（可运行 Demo）
+## 快速开始（可运行示例）
 
 ### 1. 独立使用：子日志器、`child()` 与运行时动态调级
 

@@ -1,6 +1,6 @@
 [
   "index",
   { "type": "file", "name": "multi-tier", "label": "多级一致性与生产配置" },
-  { "type": "file", "name": "custom-cache", "label": "自定义缓存实战" },
+  { "type": "file", "name": "custom-cache", "label": "自定义缓存实践" },
   { "type": "file", "name": "custom-extensions", "label": "自定义驱动与契约测试" }
 ]

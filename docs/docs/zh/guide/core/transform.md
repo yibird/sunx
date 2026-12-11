@@ -8,7 +8,7 @@
 
 `@sunx/transform` 会在 Bun 加载 `.ts` / `.tsx` 源码或执行 `Bun.build` 时扫描模块顶层的具名 `class` 声明（自动跳过 `node_modules`、`.d.ts` 以及不含 `class` 关键字的文件）。
 
-### 你编写的干净 TypeScript
+### 转换前的 TypeScript 源码
 
 ```ts
 import { createToken, LOGGER, type Injected } from "@sunx/core";

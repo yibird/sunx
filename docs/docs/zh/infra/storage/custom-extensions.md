@@ -30,7 +30,7 @@ title: 自定义驱动与扩展开发
 
 ---
 
-## Demo 1：从零实现自定义驱动（`SqliteStorageDriver`）
+## 示例 1：从零实现自定义驱动（`SqliteStorageDriver`）
 
 当你的单机或边缘应用希望把小文件、配置快照和业务数据放进同一个 SQLite 文件（方便单文件备份与事务一致性），可以利用 Bun 内置的 `bun:sqlite` 实现一个零外部依赖的 `SqliteStorageDriver`。
 
@@ -377,7 +377,7 @@ export class SqliteStorageDriver implements StorageDriver {
 
 ---
 
-## Demo 2：装饰器模式扩展任意驱动（透明 AES-GCM 加密）
+## 示例 2：装饰器模式扩展任意驱动（透明 AES-GCM 加密）
 
 因为 `StorageDriver` 契约极简且高度正交，你可以用**装饰器模式**包装任意底层驱动（`MemoryStorageDriver`、`LocalStorageDriver`、`S3StorageDriver` 或自定义的 `SqliteStorageDriver`），无侵入地叠加透明加密、压缩、配额控制或审计日志。
 
@@ -607,7 +607,7 @@ await vault.put("contracts/c-001.pdf", pdfBytes); // 落到 S3 时已自动 AES-
 
 ---
 
-## Demo 3：自定义 `StorageObserver` 与键 / MIME 工具函数
+## 示例 3：自定义 `StorageObserver` 与键 / MIME 工具函数
 
 ### 自定义旁路观测器（`StorageObserver`）
 
@@ -691,7 +691,7 @@ console.log(inferContentType("archive/raw")); // undefined
 
 ---
 
-## Demo 4：官方驱动契约测试套件（`@sunx/storage/testing`）
+## 示例 4：官方驱动契约测试套件（`@sunx/storage/testing`）
 
 `@sunx/storage/testing` 导出的 `verifyStorageDriverContract()` 不绑定任何测试框架，直接验收一个 `StorageDriver` 的 **10 项核心契约**：
 

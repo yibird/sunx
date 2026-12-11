@@ -1,8 +1,8 @@
 ---
-title: 扩展集成与分布式实战
+title: 扩展集成与分布式实践
 ---
 
-# 扩展集成与分布式实战
+# 扩展集成与分布式实践
 
 在生产环境中，定时任务很少孤立运行：你需要为每次触发自动开启链路追踪、统一统计耗时、绑定数据库事务或租户上下文、将超时与业务异常路由到不同告警渠道、导出 Prometheus/OpenTelemetry 指标，并在多副本部署下确保关键任务**全集群每周期仅执行一次**。
 
@@ -47,7 +47,7 @@ export type ScheduleExecutionWrapper = <T>(
 
 :::
 
-### Demo A：可组合执行包装器（追踪 + 耗时统计 + Redis 分布式互斥锁）
+### 示例 A：可组合执行包装器（追踪 + 耗时统计 + Redis 分布式互斥锁）
 
 下面编写一个通用的 `composeScheduleWrappers(...wrappers)` 组合器，将 `@sunx/logger` 内置的 `scheduleTraceWrapper()`、自定义耗时日志包装器以及基于 Bun 原生 `Bun.RedisClient`（`SET NX PX` + 原子 Lua 释放）的 Fail-Closed 分布式互斥锁包装器串联在一起：
 
@@ -204,7 +204,7 @@ async function runGlobalCompaction(_signal: AbortSignal): Promise<void> {
 }
 ```
 
-### Demo B：自定义多租户 / 数据库事务上下文包装器
+### 示例 B：自定义多租户 / 数据库事务上下文包装器
 
 利用 `AsyncLocalStorage`，还可以为每次定时执行自动绑定系统操作人身份、多租户上下文或数据库事务句柄——下游仓储层直接调用 `getScheduleDbContext()` 即可共享同一事务，无需在每层方法签名里层层透传 `tx` 参数：
 
@@ -311,7 +311,7 @@ await scheduler.trigger("tenant:acme:ledger-rollup");
 - **非阻塞且故障隔离**：调度器**不会等待** `onError` 返回的 Promise；回调内部同步抛错或异步拒绝会被安全捕获并分别记录为 `schedule.onErrorThrew` / `schedule.onErrorRejected`，绝不干扰调度主循环。
 - **完整上下文（`ScheduleFailureContext`）**：包含 `{ id, runId, kind, source, startedAt, durationMs, timedOut, error }`，可直接区分**执行超时**（`timedOut === true`，`error` 为 `ScheduleTimeoutError`）与**普通业务失败**（`timedOut === false`）。
 
-### 完整可运行 Demo：带去重静默窗口的 Slack / PagerDuty 告警路由器
+### 完整示例：带去重静默窗口的 Slack / PagerDuty 告警路由器
 
 高频 `@Interval` 任务故障时若不做去重，几分钟内就会打爆值班通道。下面的路由器按 `timedOut` 将**超时路由至 PagerDuty 高优先级事件**、将**业务异常路由至 Slack 渠道**，并内置指纹去重窗口与抑制计数摘要：
 
@@ -514,7 +514,7 @@ await app.close();
 | `wrapExecution` + Redis 互斥锁（Demo A） | 是（主节点抢锁） | 否 | 否（主节点中途崩溃需等下次周期） | 允许偶尔漏跑一次的轻量级全集群巡检、索引压缩 |
 | **Schedule 触发 → `@sunx/queue` 幂等入队（推荐）** | **是（`jobId` 原子去重）** | **是（指数退避 + 抖动 + DLQ）** | **是（持久化至 Redis / BullMQ）** | **账单结算、发票生成、状态对账、合规通知等所有核心业务** |
 
-### 完整生产 Demo：日终结算 Cron 触发 + 去重入队 + 端到端链路追踪
+### 完整生产示例：日终结算 Cron 触发 + 去重入队 + 端到端链路追踪
 
 下面展示完整的多副本生产接线：
 

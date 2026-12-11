@@ -1,10 +1,10 @@
 ---
-title: 架构与快速上手
+title: 架构与快速开始
 ---
 
 import { EmailPipelineFlow } from '../../../../components/flows/SunxFlows';
 
-# 架构与快速上手
+# 架构与快速开始
 
 `@sunx/email` 是为 `@sunx/core` 与 Bun 打造的统一邮件发送基础设施。它的核心设计原则很直接：**把邮件发送中最容易踩坑的安全校验、环境防误发、附件规范化、模板渲染和重试策略收口在同一个 `Mailer` 门面里，而让底层传输通道保持可插拔、零绑定。**
 
@@ -12,7 +12,7 @@ import { EmailPipelineFlow } from '../../../../components/flows/SunxFlows';
 
 ---
 
-## 一张图看懂 `@sunx/email` 的工作流水线
+## `@sunx/email` 工作流水线概览
 
 业务代码永远只依赖同一个 `Mailer` 类，不关心底层究竟是测试内存箱、Resend API、企业自建 Webhook 还是 SMTP 连接池：
 
@@ -48,7 +48,7 @@ bun add nodemailer
 | `WebhookEmailTransport` | `@sunx/email/webhook` | 原生 `fetch` | 逐封回退 | 不支持（抛 `SXE9006`） | 自建邮件网关、Mailpit 或企业通知平台；支持 `POST`/`PUT`、静态 `headers`、同步/异步 `sign(body)` 签名钩子与 408/429/5xx/超时分类 |
 | `SmtpEmailTransport` | `@sunx/email/smtp` | 可选 peer `nodemailer` | 逐封回退 | 支持（透传 `transporter.verify()`） | 企业邮局、自建 Postfix / AWS SES SMTP；延迟动态 `import("nodemailer")`、支持 `pool: true` 连接池、支持注入 `transporter`/`createTransport` 离线测试 |
 
-### 生产传输器配置速览
+### 生产传输器配置示例
 
 ```ts
 // 1. Resend HTTP API（零第三方依赖）
@@ -193,7 +193,7 @@ await mailer.send({
 
 ---
 
-## 完整可运行 Demo：发信、附件、内联图片、批量与校验
+## 完整示例：发信、附件、内联图片、批量与校验
 
 下面的独立脚本覆盖了 `@sunx/email` 的全套核心发送能力——纯文本 + HTML 双格式、多种地址写法与 `to`/`cc`/`bcc`/`replyTo`、文件附件与 `cid:` 内联图片、`tags`、`headers`、`idempotencyKey`、`sendBatch()` 以及 `verify()`。保存为 `demo-email.ts` 后直接执行 `bun run demo-email.ts` 即可运行：
 

@@ -16,7 +16,7 @@ In `@sunx/http`, a Controller is a standard `@sunx/core` class Provider: it rece
 - `@Delete(path?, schemas?)`
 - `@Head(path?, schemas?)`
 - `@Options(path?, schemas?)`
-- `@Sse(path?, schemas?)` (see [SSE & WebSocket](/en/web/realtime))
+- `@Sse(path?, schemas?)` (see [Server-Sent Events](/en/web/sse))
 
 ```ts
 import {
@@ -222,7 +222,7 @@ HttpModule.forRoot({
 
 ### 1. App-Wide Auto-Discovery (Default)
 
-When `modules`, `controllers`, and `gateways` are all omitted, `HttpModule` scans every class Provider across the application graph and automatically mounts any class decorated with `@Controller`, `defineController`, or `@Gateway`:
+When `modules`, `controllers`, and `gateways` are all omitted, `HttpModule` scans every class Provider across the application graph and automatically mounts any class decorated with `@Controller`, `defineController`, or `@WebSocket`:
 
 ```ts
 const root = defineModule({

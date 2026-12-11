@@ -12,7 +12,7 @@ It provides **7 composable core policies**, outside-in pipelines (`compose()` / 
 
 All internal timers call `.unref?.()` and deterministically clean up `AbortSignal` listeners so policies never block graceful shutdown or leak memory.
 
-## Remember All 7 Policies in 30 Seconds
+## The 7 Policies at a Glance
 
 If you are new to resilience engineering, skip the jargon — match each policy to a real-world analogy and you will know immediately when to reach for it:
 
@@ -58,7 +58,7 @@ All 7 built-in policies and every composed pipeline implement the same minimal `
 - `snapshot?()`: Returns a frozen diagnostic snapshot (breaker state, bulkhead active/queued counts, retry budget stats) ready for health checks or ops dashboards.
 - `dispose?()`: Idempotently rejects queued waiters, clears timers, and closes owned stores.
 
-## Why Pipelines Must Be Ordered Outside-In
+## The Necessity of Outside-In Pipeline Ordering
 
 A single policy protects against one failure mode; real outbound calls layer several together. In `@sunx/resilience`, `compose(...policies)` and `pipeline(name).use(...).build()` wrap policies **from left to right (outermost to innermost)**:
 
@@ -165,7 +165,7 @@ Rather than scattering module-level breaker and limiter globals across files, re
 - **Graceful teardown**: `ResilienceRegistry` implements `OnApplicationShutdown`, `OnModuleDestroy`, `Disposable`, and `Symbol.asyncDispose` — automatically disposing all managed policies and owned stores on shutdown.
 - **Unified observability**: `registry.snapshots()` exports every policy's live state (open circuits, bulkhead load, retry budgets) in one call for `/readyz` or admin endpoints.
 
-### Complete Runnable Demo: `ResilienceModule.forRoot()` + `ResilienceRegistry`
+### Complete Example: `ResilienceModule.forRoot()` and `ResilienceRegistry`
 
 ```ts
 // registry-demo.ts — run with: bun run registry-demo.ts
