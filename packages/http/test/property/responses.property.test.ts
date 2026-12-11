@@ -66,7 +66,9 @@ test("strings become text/plain and objects become deterministic JSON", async ()
         const response = normalizeResult(value as never, undefined, status);
         expect(response.status).toBe(status);
         expect(response.headers.get("content-type")).toContain("application/json");
-        expect(JSON.parse(await response.text())).toEqual(value);
+        // JSON 序列化会规范化 -0 / undefined / NaN；与序列化后的期望值比对，
+        // 避免把序列化语义本身当成框架缺陷（fast-check 随机种子曾产生 -0 反例）。
+        expect(JSON.parse(await response.text())).toEqual(JSON.parse(JSON.stringify(value)));
       },
     ),
     { numRuns: NUM_RUNS },

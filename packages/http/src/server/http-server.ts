@@ -851,8 +851,10 @@ export class HttpServer {
         ? {}
         : { maxRequestBodySize: settings.maxRequestBodySize }),
       ...(settings.development === undefined ? {} : { development: settings.development }),
-      routes: table as never,
-      fetch: (request, server) => this.#dispatch(request as BunRequest, server),
+      // 无 Gateway 时不注册空的原生路由表：Bun 仍会为 `routes` 建立查表路径，
+      // 对纯 fetch 分发是每请求一次无命中的额外查找。
+      ...(this.#gatewayRuntimes.length === 0 ? {} : { routes: table as never }),
+      fetch: this.#dispatch.bind(this) as never,
       ...(this.#gatewayRuntimes.length === 0
         ? {}
         : { websocket: this.#websocketHandler() as never }),
@@ -1315,54 +1317,52 @@ export class HttpServer {
    * 3. 仅在非 `ctx.deferred` 时释放作用域并记录销毁错误。
    */
   #withTimeout(work: Promise<Response>, ctx: RequestContext, timeoutMs: number): Promise<Response> {
-    return new Promise<Response>((resolve) => {
-      let settled = false;
-      const cancelTimeout = this.#tracker.scheduleTimeout(timeoutMs, () => {
+    const { promise, resolve } = Promise.withResolvers<Response>();
+    let settled = false;
+    const cancelTimeout = this.#tracker.scheduleTimeout(timeoutMs, () => {
+      if (settled) return;
+      settled = true;
+      const error = new HttpError(504, "Request timed out");
+      ctx.abort(error);
+      void this.#mapError(error, ctx)
+        .then((response) => {
+          const applied = this.#safeApplyCookies(ctx, response);
+          this.#tracker.finish(ctx);
+          resolve(applied);
+        })
+        .finally(() => {
+          if (!ctx.deferred) {
+            const disposal = ctx.dispose();
+            if (disposal) {
+              void disposal.catch((cause) =>
+                this.#logger.error("HTTP request scope dispose failed", cause, {
+                  event: "http.scope.disposeFailed",
+                }),
+              );
+            }
+          }
+        });
+    });
+
+    work.then(
+      (response) => {
         if (settled) return;
         settled = true;
-        const error = new HttpError(504, "Request timed out");
-        ctx.abort(error);
-        void this.#mapError(error, ctx)
-          .then((response) => this.#safeApplyCookies(ctx, response))
-          .then((response) => {
-            this.#tracker.finish(ctx);
-            resolve(response);
-          })
-          .finally(() => {
-            this.#tracker.finish(ctx);
-            if (!ctx.deferred) {
-              const disposal = ctx.dispose();
-              if (disposal) {
-                void disposal.catch((cause) =>
-                  this.#logger.error("HTTP request scope dispose failed", cause, {
-                    event: "http.scope.disposeFailed",
-                  }),
-                );
-              }
-            }
-          });
-      });
-
-      work.then(
-        (response) => {
-          if (settled) return;
-          settled = true;
-          cancelTimeout();
-          resolve(response);
-        },
-        (error) => {
-          if (settled) return;
-          settled = true;
-          cancelTimeout();
-          void this.#mapError(error, ctx)
-            .then((response) => this.#safeApplyCookies(ctx, response))
-            .then((response) => {
-              this.#tracker.finish(ctx);
-              resolve(response);
-            });
-        },
-      );
-    });
+        cancelTimeout();
+        resolve(response);
+      },
+      (error) => {
+        if (settled) return;
+        settled = true;
+        cancelTimeout();
+        void this.#mapError(error, ctx).then((response) => {
+          const applied = this.#safeApplyCookies(ctx, response);
+          this.#tracker.finish(ctx);
+          resolve(applied);
+        });
+      },
+    );
+    return promise;
   }
 
   #safeApplyCookies(ctx: RequestContext, response: Response): Response {

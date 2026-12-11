@@ -46,6 +46,7 @@ type MemoryRow = {
   readonly samples: number;
 };
 const memoryRows = ((snapshot as { memory?: readonly MemoryRow[] }).memory ?? []).slice();
+const memoryByFramework = new Map(memoryRows.map((row) => [row.framework, row]));
 
 export function BenchmarkChart({ lang = "zh" }: { lang?: "zh" | "en" }) {
   const zh = lang === "zh";
@@ -214,15 +215,20 @@ export function BenchmarkChart({ lang = "zh" }: { lang?: "zh" | "en" }) {
                     <caption id={`${key}-${c}-caption`}>
                       {zh ? "各框架中位数" : "Medians by framework"} · {samplesFor(c)} ×{" "}
                       {snapshot.config.durationSeconds}s · {title}
+                      {memoryRows.length > 0 &&
+                        (zh
+                          ? " · 内存为每框架独立进程的峰值 RSS，与工作负载无关"
+                          : " · Memory is peak RSS of each framework's dedicated process, independent of workload")}
                     </caption>
                     <colgroup>
-                      <col style={{ width: "27%" }} />
+                      <col style={{ width: "24%" }} />
+                      <col style={{ width: "8%" }} />
+                      <col style={{ width: "11%" }} />
                       <col style={{ width: "9%" }} />
-                      <col style={{ width: "12%" }} />
-                      <col style={{ width: "11%" }} />
-                      <col style={{ width: "11%" }} />
-                      <col style={{ width: "11%" }} />
-                      <col style={{ width: "10%" }} />
+                      <col style={{ width: "9%" }} />
+                      <col style={{ width: "9%" }} />
+                      <col style={{ width: "13%" }} />
+                      <col style={{ width: "9%" }} />
                     </colgroup>
                     <thead>
                       <tr>
@@ -233,6 +239,7 @@ export function BenchmarkChart({ lang = "zh" }: { lang?: "zh" | "en" }) {
                           "p50 ms",
                           "p95 ms",
                           "p99 ms",
+                          zh ? "使用内存 (MiB)" : "Memory (MiB)",
                           zh ? "错误率" : "Errors",
                         ].map((heading, i) => (
                           <th key={i} scope="col">
@@ -250,6 +257,12 @@ export function BenchmarkChart({ lang = "zh" }: { lang?: "zh" | "en" }) {
                           <td>{fixed(r.p50)}</td>
                           <td>{fixed(r.p95)}</td>
                           <td>{fixed(r.p99)}</td>
+                          <td>
+                            {(() => {
+                              const m = memoryByFramework.get(r.framework);
+                              return m ? m.peakMiB.toFixed(1) : "n/a";
+                            })()}
+                          </td>
                           <td>{(r.errorRate * 100).toFixed(3)}%</td>
                         </tr>
                       ))}

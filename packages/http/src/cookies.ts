@@ -89,7 +89,10 @@ function encodeBase64Url(bytes: Uint8Array): string {
 function decodeBase64Url(input: string): Uint8Array | undefined {
   if (!/^[A-Za-z0-9_-]+$/.test(input)) return undefined;
   const decoded = Buffer.from(input, "base64url");
-  return decoded.length === 32 ? decoded : undefined;
+  // 32 字节编码为 43 个 base64url 字符，末字符的低 2 位是未使用的。
+  // 拒绝非规范编码，避免同一摘要存在多个可接受的表示（签名可塑性）。
+  if (decoded.length !== 32 || decoded.toString("base64url") !== input) return undefined;
+  return decoded;
 }
 
 /**
@@ -191,21 +194,27 @@ export class CookieJar {
     return this.#read().entries();
   }
 
-  /** 将待写 Cookie 合并到最终响应；优先原地追加，遇到不可变响应头时回退无损克隆。 */
+  /**
+   * 将待写 Cookie 合并到最终响应。
+   *
+   * 始终返回新响应：调用方可能复用同一个 `Response` 实例（例如缓存的 JSON 响应），
+   * 原地 `headers.append("set-cookie", ...)` 会让上一个请求的 Cookie 泄漏给后续请求。
+   * 新响应保留原状态、statusText、body 与全部响应头。
+   */
   apply(response: Response): Response {
     if (!this.#pending || this.#pending.size === 0) return response;
-    try {
+    // Response.error()（status 0）无法通过构造函数重建，只能原地写入；它没有可复用 body。
+    if (response.status === 0) {
       for (const cookie of this.#pending.values()) response.headers.append("set-cookie", cookie);
       return response;
-    } catch {
-      const headers = new Headers(response.headers);
-      for (const cookie of this.#pending.values()) headers.append("set-cookie", cookie);
-      return new Response(response.body, {
-        status: response.status,
-        statusText: response.statusText,
-        headers,
-      });
     }
+    const headers = new Headers(response.headers);
+    for (const cookie of this.#pending.values()) headers.append("set-cookie", cookie);
+    return new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
   }
 
   #read(): Map<string, string> {

@@ -1174,18 +1174,19 @@ test("P2.2 RequestTracker.scheduleTimeout uses precise timers <1000ms and shared
   tracker.clear();
 });
 
-test("P2.5 & P2.6 CookieJar mutates mutable responses in-place with immutable clone fallback, and response helpers handle omitted init", async () => {
+test("P2.5 & P2.6 CookieJar clones responses without mutating the source, and response helpers handle omitted init", async () => {
   const req = new Request("http://localhost/") as unknown as BunRequest;
   const jar = new CookieJar(req);
   jar.set("sid", "abc", { httpOnly: true });
 
-  // 可变 Response 原地追加 Set-Cookie，返回同一实例避免克隆。
+  // 返回新 Response，不修改调用方的实例：共享/缓存的响应不能跨请求累积 Cookie。
   const mutable = new Response("ok");
   const applied = jar.apply(mutable);
-  expect(applied).toBe(mutable);
+  expect(applied).not.toBe(mutable);
   expect(applied.headers.getSetCookie()).toContainEqual(expect.stringContaining("sid=abc"));
+  expect(mutable.headers.getSetCookie()).toHaveLength(0);
 
-  // 不可变响应头（append 抛出 TypeError 时）回退无损克隆并保留原有响应头与 Set-Cookie。
+  // 头不可变也不影响合并：总是从源响应构造新的 Headers，保留原有头与 Set-Cookie。
   const immutable = new Response("locked", {
     status: 302,
     headers: { location: "https://example.com/next" },

@@ -636,6 +636,19 @@ if (Bun.argv.includes("--update-docs")) {
     CONCURRENCY.join(",") !== "10,50,100,1000" ||
     summary.some((row) => row.errorRate !== 0)
   ) {
+    const bad = summary.filter((row) => row.errorRate !== 0);
+    if (bad.length > 0) {
+      console.error(
+        `[update-docs] rejected: ${bad.length} summary rows have non-zero error rates.`,
+      );
+      for (const row of bad) {
+        console.error(
+          `  ${row.framework} ${row.workload} c=${row.concurrency}: ${(row.errorRate * 100).toFixed(3)}% (${row.requests} requests)`,
+        );
+      }
+    }
+    // 保留被拒绝运行的完整证据，避免护栏失败时无处诊断（不改变任何测量或汇总逻辑）。
+    await Bun.write(join(workDir, "results.json"), JSON.stringify(meta, null, 2) + "\n");
     throw new Error(
       "Publish a full, error-free benchmark with c=10/50/100/1000, at least 3 samples, and at least 1 heavy-concurrency sample.",
     );

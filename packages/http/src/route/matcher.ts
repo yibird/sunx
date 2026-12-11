@@ -6,6 +6,10 @@ interface DynamicRoute<T> {
   readonly method: string;
   readonly segments: readonly string[];
   readonly specificity: readonly number[];
+  /** 编译期缓存的段数，避免运行期重复读取数组长度。 */
+  readonly length: number;
+  /** 末段是否为通配 `*`（决定可接受的实际段数范围）。 */
+  readonly tail: boolean;
 }
 
 export interface RouteMatch<T> {
@@ -29,6 +33,19 @@ function decode(value: string): string {
   } catch {
     return value;
   }
+}
+
+/**
+ * 与 `split()` 等价的段数计算，但不分配数组。
+ * `split()` 丢弃首字符后按 `/` 切分，因此段数 = 第 1 个字符之后的斜杠数 + 1。
+ */
+function segmentCount(path: string): number {
+  if (path === "/") return 0;
+  let slashes = 0;
+  for (let i = 1; i < path.length; i++) {
+    if (path.charCodeAt(i) === 47) slashes++;
+  }
+  return slashes + 1;
 }
 
 export function compileRouteMatcher<T extends Routable>(
@@ -55,6 +72,8 @@ export function compileRouteMatcher<T extends Routable>(
       method,
       segments,
       specificity: segments.map((s) => (s === "*" ? 0 : s.startsWith(":") ? 1 : 2)),
+      length: segments.length,
+      tail: segments[segments.length - 1] === "*",
     });
   }
   dynamicRoutes.sort((a, b) => {
@@ -67,7 +86,13 @@ export function compileRouteMatcher<T extends Routable>(
   return { staticRoutes, dynamicRoutes };
 }
 
-/** HTTP 注入和 TCP 共享原始路径匹配；仅在整条候选路径匹配后解码参数。 */
+/**
+ * HTTP 注入和 TCP 共享原始路径匹配；仅在整条候选路径匹配后解码参数。
+ *
+ * 热路径不构造中间段数组：先用段数快速排除不可能的候选，再沿 `path` 逐段扫描，
+ * 只为确实需要解码的参数段生成字符串。语义（静态优先、specificity 顺序、尾 `*` 收集、
+ * 非尾部 `*`、`/` 特例、解码恰好一次）与逐段数组实现一致。
+ */
 export function matchCompiledRoute<T>(
   matcher: CompiledRouteMatcher<T>,
   method: string,
@@ -75,33 +100,43 @@ export function matchCompiledRoute<T>(
 ): RouteMatch<T> | undefined {
   const exact = matcher.staticRoutes.get(path)?.get(method);
   if (exact !== undefined) return exact;
-  if (matcher.dynamicRoutes.length === 0) return;
-  const actual = split(path);
-  candidates: for (const candidate of matcher.dynamicRoutes) {
+  const routes = matcher.dynamicRoutes;
+  if (routes.length === 0) return;
+
+  const count = segmentCount(path);
+  candidates: for (const candidate of routes) {
     if (candidate.method !== method) continue;
     const pattern = candidate.segments;
-    const tail = pattern[pattern.length - 1] === "*";
-    if (
-      tail
-        ? actual.length < pattern.length && !(path === "/" && pattern.length === 1)
-        : actual.length !== pattern.length
-    )
-      continue;
-    for (let i = 0; i < pattern.length; i++) {
-      const segment = pattern[i]!;
-      if (segment === "*") continue;
-      if (segment.startsWith(":") ? !actual[i] : segment !== actual[i]) continue candidates;
-    }
+    const length = candidate.length;
+    const tail = candidate.tail;
+    if (tail ? count < length && !(path === "/" && length === 1) : count !== length) continue;
+
     const params: Record<string, string> = Object.create(null);
-    for (let i = 0; i < pattern.length; i++) {
-      const segment = pattern[i]!;
-      if (segment === "*")
-        params["*"] =
-          tail && i === pattern.length - 1
-            ? actual.slice(i).map(decode).join("/")
-            : decode(actual[i]!);
-      else if (segment.startsWith(":")) params[segment.slice(1)] = decode(actual[i]!);
+    // 尾部 `*` 收集从第 i 段起的所有剩余段（各自解码后用 `/` 连接）。
+    let tailValue: string | undefined;
+    let start = 1;
+    for (let i = 0; i < count; i++) {
+      let end = path.indexOf("/", start);
+      if (end === -1) end = path.length;
+      const segment = i < length ? pattern[i] : tail ? "*" : undefined;
+      if (segment === "*") {
+        const value = path.slice(start, end);
+        if (tail && i >= length - 1) {
+          // 尾部 `*` 覆盖从通配段起的全部剩余段；超出 pattern 长度的段仍属于同一个参数。
+          tailValue = tailValue === undefined ? decode(value) : `${tailValue}/${decode(value)}`;
+        } else {
+          params["*"] = decode(value);
+        }
+      } else if (segment !== undefined && segment.startsWith(":")) {
+        const value = path.slice(start, end);
+        if (!value) continue candidates;
+        params[segment.slice(1)] = decode(value);
+      } else if (path.slice(start, end) !== segment) {
+        continue candidates;
+      }
+      start = end + 1;
     }
+    if (tailValue !== undefined) params["*"] = tailValue;
     return { route: candidate.route, params };
   }
 }

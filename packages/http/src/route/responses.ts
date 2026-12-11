@@ -137,7 +137,18 @@ export function normalizeResult(
     });
   }
 
+  // 默认分支（无自定义响应头）：先以最少参数构造 Response，再补 content-type。
+  // Bun 的 `new Response(body, { headers })` 会解析并复制一份 Headers；
+  // 无 init 的 Response 头集合是惰性的，直接 set 更省一次头解析，且头结果逐位等价。
+  const noCustomHeaders = !prepared && rawHeaders === undefined;
+  const init = status === 200 ? undefined : { status };
+
   if (typeof result === "string") {
+    if (noCustomHeaders) {
+      const response = init === undefined ? new Response(result) : new Response(result, init);
+      response.headers.set("content-type", "text/plain; charset=utf-8");
+      return response;
+    }
     const headers = prepared
       ? prepared.text
       : withContentType(rawHeaders, "text/plain; charset=utf-8");
@@ -152,6 +163,11 @@ export function normalizeResult(
     throw new HttpError(500, "Route handler returned a non-JSON-serializable value.", {
       expose: false,
     });
+  }
+  if (noCustomHeaders) {
+    const response = init === undefined ? new Response(serialized) : new Response(serialized, init);
+    response.headers.set("content-type", "application/json; charset=utf-8");
+    return response;
   }
   const headers = prepared
     ? prepared.json

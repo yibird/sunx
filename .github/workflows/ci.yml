@@ -23,8 +23,8 @@ jobs:
         with:
           bun-version: "1.4.4"
 
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
+      - name: Install root & docs dependencies
+        run: bun install --frozen-lockfile && bun install --cwd docs --frozen-lockfile
 
       - name: Run Vite+ check (Oxfmt + Oxlint)
         run: bun run vp:check

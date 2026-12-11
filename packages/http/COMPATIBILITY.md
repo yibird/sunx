@@ -57,6 +57,7 @@
 - `RouteSchemas.timeoutMs`：按路由覆盖全局值；`0` 表示该路由不超时。
 - 超时返回 `504 { statusCode: 504, message: "Request timed out" }`，同时中止 `input.signal` / `ctx.signal`。SSE 路由与 WebSocket 连接不受请求超时影响。
 - 负数或非有限值在装饰器执行时抛 `HttpDefinitionError`。超时后处理器可能继续运行，但其响应会被丢弃；需要协作取消的处理器应监听 `input.signal`。
+- 实现上 `<1000ms` 使用精确 `setTimeout`，`>= 1000ms` 复用 250ms 共享超时轮（按 tick 分桶，deadline 不会被提前触发）；两条路径的 504 行为与取消语义一致，超时轮为空闲时会释放其定时器。
 
 ## 优雅关闭
 
@@ -77,8 +78,8 @@
 
 ## Cookie
 
-- `ctx.cookies` 懒解析请求 `Cookie`（提供 `get`、`getAll`、`has`、`entries`），`set`/`setSigned`/`delete` 延迟到最终响应合并为多条 `Set-Cookie`（优先原地写入，不可变头自动回退克隆）。
-- `setSigned(name, value, secret, options?)` / `getSigned(name, secret)` 使用 HMAC-SHA256 对 `${name}=${value}` 签名并用 `timingSafeEqual` 恒定时间验签；`secret` 支持密钥数组（第 1 个签名、全部参与验签）以支持零停机密钥轮换。
+- `ctx.cookies` 懒解析请求 `Cookie`（提供 `get`、`getAll`、`has`、`entries`），`set`/`setSigned`/`delete` 延迟到最终响应合并为多条 `Set-Cookie`。`CookieJar.apply()` 返回保留原状态/statusText/body/响应头的新 `Response`，**不修改传入的响应**；无待写 Cookie 时原样返回。`Response.error()`（status 0）无法重建，是原地写入的唯一例外。
+- `setSigned(name, value, secret, options?)` / `getSigned(name, secret)` 使用 HMAC-SHA256 对 `${name}=${value}` 签名并用 `timingSafeEqual` 恒定时间验签；base64url 摘要只接受规范编码（末字符未使用位必须为 0），拒绝同一摘要的非规范变体；`secret` 支持密钥数组（第 1 个签名、全部参与验签）以支持零停机密钥轮换。
 - 会拒绝浏览器必然丢弃或危险的属性组合：`__Secure-` 必须 `secure`；`__Host-` 必须 `secure`、`path: "/"` 且无 `domain`；`sameSite: "none"` 必须 `secure`。违规写入抛 `HttpDefinitionError`。
 
 ## SSE

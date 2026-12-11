@@ -53,6 +53,21 @@ test("an arbitrary single printable-character tamper is rejected", () => {
   );
 });
 
+test("non-canonical base64url MAC encodings are rejected (signature malleability)", () => {
+  // 32 字节的 base64url 末字符只有 4 个有效位；A(0) 与 B(1) 解码为相同字节。
+  const secret = "canonical-secret-1234";
+  const canonical = sign("sid", "value", secret);
+  const last = canonical.at(-1)!;
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  for (const replacement of alphabet) {
+    if (replacement === last) continue;
+    const variant = canonical.slice(0, -1) + replacement;
+    const decoded = Buffer.from(variant.slice(variant.indexOf(".") + 1), "base64url");
+    if (decoded.toString("base64url") === variant.slice(variant.indexOf(".") + 1)) continue;
+    expect(jar(variant).getSigned("sid", secret)).toBeUndefined();
+  }
+});
+
 test("unsafe browser prefix and SameSite combinations are rejected", () => {
   const cases: Array<[string, Bun.CookieInit, boolean]> = [
     ["__Secure-a", { secure: false }, false],
@@ -85,4 +100,36 @@ test("same name with distinct paths coexists and later identical scope overwrite
   expect(cookies).toHaveLength(2);
   expect(cookies.some((cookie) => /^sid=latest; path=\//i.test(cookie.trim()))).toBe(true);
   expect(cookies.some((cookie) => /^sid=new; path=\/admin/i.test(cookie.trim()))).toBe(true);
+});
+
+test("applying cookies never mutates a caller-owned response (no cross-request cookie leak)", () => {
+  fc.assert(
+    fc.property(
+      fc.array(VALUE, { minLength: 1, maxLength: 8 }),
+      fc.stringMatching(/^[A-Za-z][A-Za-z0-9_-]{0,14}$/),
+      fc.integer({ min: 200, max: 599 }),
+      (values, name, status) => {
+        // 模拟控制器返回的共享/缓存响应：同一实例被多个请求复用。
+        const shared = new Response("cached", {
+          status: status === 204 || status === 304 ? 200 : status,
+          headers: { "x-shared": "1" },
+        });
+        const immutableHeaderSnapshot = new Headers(shared.headers);
+        for (const value of values) {
+          const j = jar().set(name, value);
+          const applied = j.apply(shared);
+          expect(applied).not.toBe(shared);
+          expect(applied.status).toBe(shared.status);
+          expect(applied.headers.get("x-shared")).toBe("1");
+          const cookies = applied.headers.getSetCookie();
+          expect(cookies).toHaveLength(1);
+          expect(cookies[0]!.startsWith(`${name}=${encodeURIComponent(value)};`)).toBe(true);
+        }
+        // 原响应在任意次合并后都保持不变；后续不写 Cookie 的请求不会拿到别人的值。
+        expect(shared.headers.getSetCookie()).toHaveLength(0);
+        expect([...shared.headers.entries()]).toEqual([...immutableHeaderSnapshot.entries()]);
+      },
+    ),
+    { numRuns: NUM_RUNS },
+  );
 });
