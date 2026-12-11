@@ -16,6 +16,18 @@ const UNSET = Symbol("sunx.http.unset");
 /** 不可变空函数，供无需清理的 `onAbort()` 返回值复用。 */
 const NOOP = (): void => {};
 
+/** 逐字符解析十进制长度；非法字符或空串返回 undefined，避免正则分配。 */
+function parseContentLength(value: string): number | undefined {
+  if (value.length === 0) return undefined;
+  let length = 0;
+  for (let index = 0; index < value.length; index++) {
+    const code = value.charCodeAt(index);
+    if (code < 48 || code > 57) return undefined;
+    length = length * 10 + (code - 48);
+  }
+  return length;
+}
+
 /** 创建类型安全的请求/连接状态键，配合 `ctx.get(key)` / `ctx.set(key, value)` 读写。 */
 export function createStateKey<T = unknown>(description = "sunx.http.state"): StateKey<T> {
   return Symbol(description) as StateKey<T>;
@@ -114,6 +126,11 @@ export function resolveClientIp(
 
 /** 构造 `RequestContext` 时的可选内部扩展参数。 */
 export interface RequestContextOptions {
+  /**
+   * 中间件链可能读取 `transportBodyLength` 时在构造期捕获传输层事实，
+   * 避免下游修改请求头改变 bodyLimit 的安全判定。快路径无需读取。
+   */
+  readonly captureTransportBodyLength?: boolean;
   readonly method?: HttpMethod;
   readonly path?: string;
   readonly server?: { requestIP(request: Request): { readonly address: string } | null };
@@ -144,6 +161,8 @@ export class RequestContext<P = Readonly<Record<string, string>>> implements Htt
   readonly route: RouteInfo;
   readonly method: HttpMethod;
   readonly path: string;
+  #transportBodyLength: number | undefined;
+  #transportBodyLengthResolved = false;
   readonly #moduleRef: ModuleRef | undefined;
   readonly #server:
     | { requestIP(request: Request): { readonly address: string } | null }
@@ -175,11 +194,35 @@ export class RequestContext<P = Readonly<Record<string, string>>> implements Htt
     this.req = request;
     this.route = route;
     this.#moduleRef = moduleRef;
-    this.method = options?.method ?? route.method;
+    this.method = options?.method ?? (request.method as HttpMethod);
     this.path = options?.path ?? route.path;
     this.#server = options?.server;
     this.#remoteAddress = options?.remoteAddress;
     this.#trustedProxies = options?.trustedProxies;
+    if (options?.captureTransportBodyLength) this.#captureTransportBodyLength();
+  }
+
+  #captureTransportBodyLength(): void {
+    if (this.#transportBodyLengthResolved) return;
+    this.#transportBodyLengthResolved = true;
+    const request = this.request;
+    if (!this.#server || request.method === "GET" || request.method === "HEAD") return;
+    const headers = request.headers;
+    const rawLength = headers.get("content-length");
+    if (rawLength === null) return;
+    const length = parseContentLength(rawLength);
+    if (length === undefined) return;
+    if (headers.has("transfer-encoding") || headers.has("content-encoding")) return;
+    this.#transportBodyLength = length;
+  }
+
+  /**
+   * Bun 已按此长度分帧。内存注入没有传输层保证，不能信任调用方声明的长度。
+   * 仅在实际读取时解析，未启用 `bodyLimit` 的请求不再承担 header 读取与校验开销。
+   */
+  get transportBodyLength(): number | undefined {
+    if (!this.#transportBodyLengthResolved) this.#captureTransportBodyLength();
+    return this.#transportBodyLength;
   }
 
   get params(): P {

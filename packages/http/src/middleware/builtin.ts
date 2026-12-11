@@ -1,4 +1,5 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
+import { RequestContext } from "../context/context.ts";
 import type { CookieOptions } from "../cookies.ts";
 import {
   ForbiddenError,
@@ -6,6 +7,7 @@ import {
   HttpError,
   TooManyRequestsError,
 } from "../error/errors.ts";
+import { assertOptionKeys } from "../module/options.ts";
 import { normalizePrefix } from "../route/metadata.ts";
 import type { HttpContext, HttpMiddleware, HttpNext } from "../types.ts";
 
@@ -15,6 +17,20 @@ export const HEALTH_LIVENESS_PATH = Symbol("sunx.http.healthLivenessPath");
 /** 内部接口：携带 liveness 路径元数据的健康检查中间件。 */
 export interface HealthCheckMiddleware extends HttpMiddleware {
   readonly [HEALTH_LIVENESS_PATH]?: string;
+}
+
+const probePaths = new WeakMap<HttpMiddleware["handle"], readonly string[]>();
+
+/** 只裁剪确定不可能命中探针的路由；未匹配请求始终经过完整全局管线。 */
+export function appliesToRoute(middleware: HttpMiddleware, method: string, path: string): boolean {
+  const probes = probePaths.get(middleware.handle);
+  if (!probes) return true;
+  if (method !== "GET" && method !== "HEAD") return false;
+  const dynamic = path.search(/[:*]/);
+  if (dynamic === -1) return probes.includes(path);
+  // 第一个动态段前的固定前缀不同，不可能命中同一个探针。
+  const prefix = path.slice(0, dynamic);
+  return probes.some((probe) => probe.startsWith(prefix));
 }
 
 /** 从完整或相对 URL 中无分配提取 pathname（不包含 query 与 hash）。 */
@@ -170,6 +186,17 @@ async function resolveCorsOrigin(
  * 零依赖 CORS 中间件：支持动态/白名单/正则/回调 origin、credentials、exposedHeaders 与 `OPTIONS` 预检短路。
  */
 export function cors(options: CorsOptions = {}): HttpMiddleware {
+  assertOptionKeys("cors", options, [
+    "origin",
+    "methods",
+    "allowedHeaders",
+    "exposedHeaders",
+    "credentials",
+    "allowPrivateNetwork",
+    "maxAge",
+    "optionsSuccessStatus",
+    "preflightContinue",
+  ]);
   const originOption: CorsOriginOption = options.origin ?? "*";
   const credentials = options.credentials === true;
   const allowPrivateNetwork = options.allowPrivateNetwork === true;
@@ -311,6 +338,16 @@ function formatHsts(hsts: SecurityHeadersOptions["hsts"]): string | undefined {
  * 生产级安全响应头中间件：预计算静态头表，仅在响应尚未设置同名头时补充默认安全策略。
  */
 export function securityHeaders(options: SecurityHeadersOptions = {}): HttpMiddleware {
+  assertOptionKeys("securityHeaders", options, [
+    "contentTypeOptions",
+    "frameOptions",
+    "referrerPolicy",
+    "crossOriginOpenerPolicy",
+    "crossOriginResourcePolicy",
+    "hsts",
+    "csp",
+    "permissionsPolicy",
+  ]);
   const entries: Array<readonly [string, string]> = [];
   const push = (name: string, value: string | false | undefined): void => {
     if (typeof value === "string" && value.length > 0) entries.push([name, value]);
@@ -377,7 +414,7 @@ export interface RateLimitOptions {
   readonly skip?: (ctx: HttpContext) => boolean | Promise<boolean>;
   /** 自定义存储后端；省略时使用有界内存固定窗口存储。 */
   readonly store?: RateLimitStore;
-  /** 默认内存存储允许保存的最大键数；默认 `10_000`。 */
+  /** 内存存储最多保留的有效窗口数，默认 `10_000`；满容量时新键返回 429，直到有窗口到期。 */
   readonly maxEntries?: number;
   /** 是否回写 `RateLimit-Limit` / `RateLimit-Remaining` / `RateLimit-Reset` 响应头；默认 `true`。 */
   readonly headers?: boolean;
@@ -390,7 +427,7 @@ interface MemoryBucket {
   resetAt: number;
 }
 
-/** 有界内存固定窗口限流存储：自动 `.unref()` 惰性清理过期桶并在达到容量上限时淘汰最早条目。 */
+/** 固定窗口按到期顺序释放；没有空槽时拒绝新键，保留现有配额。 */
 class MemoryRateLimitStore implements RateLimitStore {
   readonly #buckets = new Map<string, MemoryBucket>();
   readonly #maxEntries: number;
@@ -412,11 +449,10 @@ class MemoryRateLimitStore implements RateLimitStore {
     if (existing) this.#buckets.delete(key);
 
     if (this.#buckets.size >= this.#maxEntries) {
-      this.#sweep(now);
-      if (this.#buckets.size >= this.#maxEntries) {
-        const oldest = this.#buckets.keys().next().value;
-        if (oldest !== undefined) this.#buckets.delete(oldest);
-      }
+      // 固定窗口长度相同，最早插入的桶最先过期；不能为了接纳新键而重置有效配额。
+      const [oldestKey, oldest] = this.#buckets.entries().next().value!;
+      if (oldest.resetAt > now) return { count: Infinity, resetAt: oldest.resetAt };
+      this.#buckets.delete(oldestKey);
     }
 
     const bucket: MemoryBucket = { count: 1, resetAt: now + windowMs };
@@ -452,9 +488,16 @@ class MemoryRateLimitStore implements RateLimitStore {
  * 自动输出标准 `RateLimit-*` / `Retry-After` 头并在超限时抛出 `TooManyRequestsError` (429)。
  */
 export function rateLimit(options: RateLimitOptions): HttpMiddleware {
-  if (!options || typeof options !== "object") {
-    throw new HttpDefinitionError("rateLimit() requires an options object.");
-  }
+  assertOptionKeys("rateLimit", options, [
+    "limit",
+    "windowMs",
+    "keyGenerator",
+    "skip",
+    "store",
+    "maxEntries",
+    "headers",
+    "message",
+  ]);
   const { limit } = options;
   if (!Number.isInteger(limit) || limit <= 0) {
     throw new HttpDefinitionError("rateLimit limit must be a positive integer.");
@@ -569,6 +612,12 @@ async function runHealthCheck(fn: HealthCheckFn, timeoutMs: number): Promise<Che
  * - `readinessPath`（默认 `"/readyz"`）并行运行 `checks` 并受 `timeoutMs` 约束，全绿返回 200、任一失败返回 503。
  */
 export function healthCheck(options: HealthCheckOptions = {}): HttpMiddleware {
+  assertOptionKeys("healthCheck", options, [
+    "livenessPath",
+    "readinessPath",
+    "checks",
+    "timeoutMs",
+  ]);
   const timeoutMs = options.timeoutMs ?? 5_000;
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
     throw new HttpDefinitionError("healthCheck timeoutMs must be a positive finite number.");
@@ -616,6 +665,10 @@ export function healthCheck(options: HealthCheckOptions = {}): HttpMiddleware {
     },
   };
 
+  probePaths.set(
+    middleware.handle,
+    [livenessPath, readinessPath].filter((p): p is string => p !== false),
+  );
   return middleware;
 }
 
@@ -688,9 +741,15 @@ function constantTimeEquals(a: string, b: string): boolean {
  * - 校验失败抛出 `ForbiddenError` (403)。
  */
 export function csrf(options: CsrfOptions = {}): HttpMiddleware {
-  if (options === null || typeof options !== "object" || Array.isArray(options)) {
-    throw new HttpDefinitionError("csrf() options must be an object.");
-  }
+  assertOptionKeys("csrf", options, [
+    "safeMethods",
+    "trustedOrigins",
+    "allowSameSite",
+    "requireOrigin",
+    "doubleSubmit",
+    "skip",
+    "message",
+  ]);
   const safeMethods = new Set(
     (options.safeMethods ?? DEFAULT_SAFE_METHODS).map((m) => m.toUpperCase()),
   );
@@ -795,9 +854,7 @@ export interface BodyLimitOptions {
  * - 超限时抛出 `HttpError(413)`。
  */
 export function bodyLimit(options: BodyLimitOptions): HttpMiddleware {
-  if (!options || typeof options !== "object") {
-    throw new HttpDefinitionError("bodyLimit() requires an options object.");
-  }
+  assertOptionKeys("bodyLimit", options, ["maxBytes", "message"]);
   const { maxBytes } = options;
   if (!Number.isInteger(maxBytes) || maxBytes <= 0) {
     throw new HttpDefinitionError("bodyLimit maxBytes must be a positive integer.");
@@ -808,22 +865,20 @@ export function bodyLimit(options: BodyLimitOptions): HttpMiddleware {
     async handle(ctx: HttpContext, next: HttpNext): Promise<Response> {
       const contentLengthHeader = ctx.headers.get("content-length");
       const transferEncoding = ctx.headers.get("transfer-encoding");
-      let declaredLength: number | undefined;
-
-      if (contentLengthHeader !== null && !transferEncoding) {
-        const parsed = Number(contentLengthHeader.trim());
-        if (Number.isFinite(parsed) && parsed >= 0) {
-          if (parsed > maxBytes) throw new HttpError(413, message);
-          declaredLength = parsed;
-        }
+      if (ctx instanceof RequestContext && ctx.transportBodyLength !== undefined) {
+        if (ctx.transportBodyLength > maxBytes) throw new HttpError(413, message);
+        return next();
+      }
+      if (
+        contentLengthHeader !== null &&
+        !transferEncoding &&
+        Number(contentLengthHeader) > maxBytes
+      ) {
+        throw new HttpError(413, message);
       }
 
       const request = ctx.request;
-      if (
-        request.body !== null &&
-        !request.bodyUsed &&
-        (declaredLength === undefined || declaredLength > 0)
-      ) {
+      if (request.body !== null && !request.bodyUsed) {
         const clone = request.clone();
         const reader = clone.body?.getReader();
         if (reader) {
@@ -911,9 +966,7 @@ function buildNotModifiedResponse(source: Response, etagValue: string): Response
  * - 命中请求 `If-None-Match` 时返回 `304 Not Modified` 并按规范剥离响应体、保留缓存相关响应头。
  */
 export function etag(options: EtagOptions = {}): HttpMiddleware {
-  if (options === null || typeof options !== "object" || Array.isArray(options)) {
-    throw new HttpDefinitionError("etag() options must be an object.");
-  }
+  assertOptionKeys("etag", options, ["weak", "maxBytes"]);
   const weak = options.weak !== false;
   const maxBytes = options.maxBytes ?? DEFAULT_ETAG_MAX_BYTES;
   if (!Number.isInteger(maxBytes) || maxBytes <= 0) {

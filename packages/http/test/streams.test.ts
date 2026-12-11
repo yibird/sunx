@@ -8,7 +8,7 @@ import {
 } from "@sunx/core";
 import {
   Controller,
-  Gateway,
+  WebSocket as WebSocketEndpoint,
   HttpModule,
   HttpServer,
   OnClose,
@@ -60,7 +60,7 @@ class StreamController {
 }
 localMetadata(StreamController);
 
-@Gateway("/chat")
+@WebSocketEndpoint("/chat")
 class ChatGateway {
   opened = 0;
 
@@ -91,7 +91,7 @@ let openedSockets = 0;
 let socketIds = 0;
 let closedSocket: { code: number; reason: string } | undefined;
 
-@Gateway("/scoped")
+@WebSocketEndpoint("/scoped")
 class ScopedGateway {
   @OnOpen()
   open(ctx: SocketContext): void {
@@ -391,7 +391,7 @@ test("async @OnClose keeps ctx.scope and ctx.signal alive until handler complete
   let disposedDuringClose: boolean | undefined;
   const closeFinished = Promise.withResolvers<void>();
 
-  @Gateway("/async-close")
+  @WebSocketEndpoint("/async-close")
   class AsyncCloseGateway {
     @OnClose()
     async onClose(ctx: SocketContext): Promise<void> {
@@ -436,7 +436,7 @@ test("gateway handles non-WS HTTP 400, binary frames, sync handler errors, drain
   let drainCloseFinished = false;
   let drainStarted = false;
 
-  @Gateway("/ws-edge")
+  @WebSocketEndpoint("/ws-edge")
   class EdgeGateway {
     @OnMessage()
     onMessage(ctx: SocketContext, payload: string | Uint8Array): void {
@@ -500,7 +500,7 @@ test("gateway handles non-WS HTTP 400, binary frames, sync handler errors, drain
   // WS 连接作用域 dispose() 失败时记录日志但不崩溃
   const BAD_WS_SCOPED = createToken<object>("bad-ws-scoped");
   const wsClosed = Promise.withResolvers<void>();
-  @Gateway("/ws-bad-dispose")
+  @WebSocketEndpoint("/ws-bad-dispose")
   class BadDisposeGateway {
     @OnOpen()
     async onOpen(ctx: SocketContext): Promise<void> {

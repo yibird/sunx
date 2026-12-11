@@ -18,7 +18,7 @@ import {
   defineController,
   describeController,
   ErrorFilter,
-  Gateway,
+  WebSocket,
   Get,
   HttpDefinitionError,
   HttpError,
@@ -276,6 +276,8 @@ test("composeMiddleware catches synchronous throws and rejects duplicate next() 
     fakeRoute(),
     fakeModuleRef(),
   );
+  const shortCircuit = new Response("cached");
+  expect(composeMiddleware([{ handle: () => shortCircuit }], terminal)(ctx)).toBe(shortCircuit);
   const recovered = await composeMiddleware([catcher, syncThrower], terminal)(ctx);
   expect(recovered.status).toBe(418);
   expect(await recovered.text()).toBe("recovered");
@@ -660,7 +662,7 @@ test("describeController, defineController, and discoverGateway never invoke pro
     })(GetterAsHandler),
   ).toThrow(HttpDefinitionError);
 
-  @Gateway("/ws-safe")
+  @WebSocket("/ws-safe")
   class GetterGateway {
     get explosive(): string {
       throw new Error("gateway getter must not be called");

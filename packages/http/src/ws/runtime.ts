@@ -121,7 +121,7 @@ export function discoverGateway(
   const meta = getGatewayMetadata(type);
   if (!meta)
     throw new HttpDefinitionError(
-      `"${name}" is registered as a gateway but is not decorated with @Gateway.`,
+      `"${name}" is registered as a WebSocket endpoint but is not decorated with @WebSocket.`,
     );
   const prototype = type.prototype as object;
   const handlers = new Map<

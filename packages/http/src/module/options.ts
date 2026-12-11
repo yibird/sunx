@@ -4,9 +4,25 @@ import type {
   ModuleInput,
   ProviderDependency,
 } from "@sunx/core";
+import { HttpDefinitionError } from "../error/errors.ts";
 import type { ErrorFilterClass } from "../error/filter.ts";
 import type { HttpMiddleware, HttpMiddlewareFn } from "../types.ts";
 import type { HttpServerSettings } from "../server/settings.ts";
+
+export function assertOptionKeys<T extends object>(
+  name: string,
+  options: T,
+  allowed: readonly (keyof NoInfer<T> & string)[],
+): void {
+  if (!options || typeof options !== "object" || Array.isArray(options))
+    throw new HttpDefinitionError(`${name} options must be an object.`);
+  for (const key of Object.keys(options)) {
+    if (!(allowed as readonly string[]).includes(key))
+      throw new HttpDefinitionError(
+        `${name}: unknown option "${key}". Expected one of: ${allowed.join(", ")}.`,
+      );
+  }
+}
 
 /** 中间件注册条目。 */
 export interface MiddlewareEntry {

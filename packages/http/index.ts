@@ -149,7 +149,7 @@ export type {
 export { SseStream } from "./src/sse/stream.ts";
 export type { SseEvent, SseOptions } from "./src/sse/types.ts";
 
-// WebSocket Gateway 装饰器与连接上下文
+// WebSocket 端点装饰器与连接上下文
 export {
   Gateway,
   OnClose,
@@ -158,6 +158,7 @@ export {
   OnPing,
   OnPong,
   OnUpgrade,
+  WebSocket,
 } from "./src/ws/decorators.ts";
 export type { SocketContext } from "./src/ws/context.ts";
 

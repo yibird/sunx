@@ -1,6 +1,6 @@
 import { defineModule } from "@sunx/core";
 import {
-  Gateway,
+  WebSocket,
   OnClose,
   OnMessage,
   OnOpen,
@@ -10,7 +10,7 @@ import {
 } from "@sunx/http";
 import { serveExample } from "./_shared.ts";
 
-@Gateway("/chat")
+@WebSocket("/chat")
 class ChatGateway {
   @OnUpgrade()
   upgrade(ctx: UpgradeContext): boolean | Response {

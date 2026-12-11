@@ -3,7 +3,7 @@ import { createLogger, defineModule, type ModuleRegistry } from "@sunx/core";
 import {
   Controller,
   ErrorFilter,
-  Gateway,
+  WebSocket,
   Get,
   HttpDefinitionError,
   HttpError,
@@ -159,10 +159,10 @@ test("rejects invalid gateways and gateway path conflicts", async () => {
       feature: undecoratedFeature,
       gateways: [{ gateway: UndecoratedGateway, module: undecoratedFeature }],
     },
-    /is registered as a gateway but is not decorated/,
+    /is registered as a WebSocket endpoint but is not decorated with @WebSocket/,
   );
 
-  @Gateway("/empty")
+  @WebSocket("/empty")
   class NoHandlersGateway {
     unrelated() {}
   }
@@ -176,7 +176,7 @@ test("rejects invalid gateways and gateway path conflicts", async () => {
     /declares no handlers/,
   );
 
-  @Gateway("/duplicated")
+  @WebSocket("/duplicated")
   class DuplicateHandlerGateway {
     @OnMessage()
     first() {}
@@ -197,12 +197,12 @@ test("rejects invalid gateways and gateway path conflicts", async () => {
     /more than one message handler/,
   );
 
-  @Gateway("/same-socket")
+  @WebSocket("/same-socket")
   class FirstGateway {
     @OnOpen()
     open() {}
   }
-  @Gateway("/same-socket")
+  @WebSocket("/same-socket")
   class SecondGateway {
     @OnOpen()
     open() {}
@@ -233,7 +233,7 @@ test("rejects a gateway path that conflicts with an HTTP route", async () => {
       return "route";
     }
   }
-  @Gateway("/conflict")
+  @WebSocket("/conflict")
   class ConflictGateway {
     @OnOpen()
     open() {}

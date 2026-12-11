@@ -37,7 +37,7 @@ bun --preload @sunx/transform/preload packages/http/examples/<file>.ts
 | `timeout.ts` | 全局超时、路由 `timeoutMs: 0`、abort signal | `bun --preload @sunx/transform/preload packages/http/examples/timeout.ts` | `curl -i localhost:3000/timeout/slow` |
 | `define-controller.ts` | 不使用方法装饰器的 `defineController` 写法 | `bun --preload @sunx/transform/preload packages/http/examples/define-controller.ts` | `curl localhost:3000/items/1` |
 | `metadata.ts` | `createMetadataKey` / `SetMetadata` 与 `ctx.route.metadata` | `bun --preload @sunx/transform/preload packages/http/examples/metadata.ts` | `curl localhost:3000/metadata` |
-| `modules.ts` | 以业务模块为单位注册 @Controller/@Gateway | `bun --preload @sunx/transform/preload packages/http/examples/modules.ts` | `curl localhost:3000/discovered` |
+| `modules.ts` | 以业务模块为单位注册 @Controller/@WebSocket | `bun --preload @sunx/transform/preload packages/http/examples/modules.ts` | `curl localhost:3000/discovered` |
 | `describe.ts` | 不启动服务器，读取路由描述 | `bun packages/http/examples/describe.ts` | 直接查看终端输出 |
 
 > `basic.ts` 是唯一完整展开 `createApp` + `HttpModule` 接线的示例；其余示例通过 `_shared.ts` 复用启动/关闭流程。
@@ -45,7 +45,7 @@ bun --preload @sunx/transform/preload packages/http/examples/<file>.ts
 ## 补充
 
 - 示例中的 `controllers`/`gateways`/`middleware` 使用 bare token；`module` 由唯一的 class Provider 声明自动推断。需要 Controller 级中间件时使用 `{ controller, middleware }` 条目。若使用 `useValue`、工厂、alias，或同一 token 在多个模块都有 class 声明，仍需显式写 `module`。
-- `modules.ts` 展示 `modules: [feature]`：模块会被导入，其中带 `@Controller`/`@Gateway` 的 class Provider 会自动注册；不会隐式扫描任意模块。
+- `modules.ts` 展示 `modules: [feature]`：模块会被导入，其中带 `@Controller`/`@WebSocket` 的 class Provider 会自动注册；不会隐式扫描任意模块。
 - `defineModule` 的 `name` 是可选项，只用于日志、`RouteInfo.module` 和诊断；`basic.ts` 特意省略了它。
 - `basic.ts` 同时包含 `SIGINT`/`SIGTERM` 优雅关闭；其余服务器示例通过 `_shared.ts` 复用同一流程。
 - `validation.ts` 使用 Zod；Valibot、ArkType、TypeBox 和自定义 Adapter 的用法见 `@sunx/http` README。

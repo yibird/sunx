@@ -1,5 +1,5 @@
 import { defineModule } from "@sunx/core";
-import { Controller, Gateway, Get, OnOpen, type SocketContext } from "@sunx/http";
+import { Controller, WebSocket, Get, OnOpen, type SocketContext } from "@sunx/http";
 import { serveExample } from "./_shared.ts";
 
 @Controller("/discovered")
@@ -10,7 +10,7 @@ class DiscoveredController {
   }
 }
 
-@Gateway("/discovered-ws")
+@WebSocket("/discovered-ws")
 class DiscoveredGateway {
   @OnOpen()
   open(ctx: SocketContext): void {

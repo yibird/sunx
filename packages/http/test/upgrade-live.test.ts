@@ -3,7 +3,7 @@ import { defineModule } from "@sunx/core";
 import {
   Controller,
   cors,
-  Gateway,
+  WebSocket as WebSocketEndpoint,
   Get,
   healthCheck,
   HttpFactory,
@@ -144,7 +144,7 @@ test("live WebSocket @OnUpgrade passes custom data to SocketContext.data and ser
   const closedData: Array<Readonly<Record<string, unknown>>> = [];
   const openedPromise = Promise.withResolvers<void>();
 
-  @Gateway("/ws-data")
+  @WebSocketEndpoint("/ws-data")
   class DataGateway {
     @OnUpgrade()
     upgrade(ctx: UpgradeContext): UpgradeResult {

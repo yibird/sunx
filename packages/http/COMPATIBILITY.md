@@ -2,6 +2,8 @@
 
 **状态：pre-1.0。当前不承诺 semver。** 本文定义 HTTP 集成包的公共契约、运行语义与明确不包含的能力。
 
+隐式不变量、有限域穷举、属性测试与反例处理协议见 [INVARIANTS.md](./INVARIANTS.md)。
+
 ## 公共入口
 
 只有包根入口 `packages/http/index.ts` 是公共 API。`src/` 下的 `RequestContext`、`RequestTracker`、`discoverController`、`discoverGateway`、`composeMiddleware`、`normalizeResult` 等均属于内部实现，深路径导入不受兼容性保护。
@@ -11,7 +13,7 @@
 ## 启动应用
 
 - 主入口：`await HttpFactory.create(root, options)` 完成 Core `init()` 但不监听，返回 `HttpApp`。
-- `HttpApp.listen(port?)` 启动并返回 `ListeningHttpServer`（`HttpServer` + `app` + 幂等 `close()`）；重复调用返回同一实例。端口优先级：`listen(port)` > `HttpFactory` 的 `port` > `HttpModule` 的 `server.port`。
+- `HttpApp.listen(port?)` 启动并返回 `ListeningHttpServer`（`HttpServer` + `app` + 幂等 `close()`）；重复调用时不传端口或传实际监听端口会返回同一实例。仅当首次启动请求端口为 `0` 时，重复传 `0` 才复用系统分配的端口；指定不同端口会抛出 `HttpDefinitionError`，不会重新绑定。端口优先级：`listen(port)` > `HttpFactory` 的 `port` > `HttpModule` 的 `server.port`。
 - `HttpApp` 本身是 Core `Application`，额外提供 `server`、`use(...)`、`inject(...)`、`publish(...)`、`enableShutdownHooks()`、`drain()`、`[Symbol.asyncDispose]()` 与幂等的 `close()`（先 stop 再 close）。
 - `shutdownHooks: true` 在 create 时立即安装 SIGINT/SIGTERM；`enableShutdownHooks({ signals, onAfterClose })` 或直接传入 `signals` 数组可自定义信号与关闭后收尾钩子。`close()` 会移除监听器并执行一次 `onAfterClose`。
 - `app.inject(input)` / `server.fetch(input)` 支持零端口内存请求分发，未监听时懒编译路由并复用完整路由匹配、中间件、校验与 `ErrorFilter` 管线。
@@ -22,18 +24,18 @@
 ## 模块接入
 
 - HTTP 以普通 Core Module 接入：`HttpModule.forRoot()` / `forRootAsync()` 返回 `DynamicModule`，Provider 是 `HttpServer`，在 `onApplicationReady` 开始监听、`onApplicationShutdown` 停止。`forRootAsync()` 在调用期即校验 `options`、`useFactory`、`imports` 与 `inject`。
-- **默认自动发现**：未声明 `controllers`、`gateways` 或 `modules` 时，扫描应用图中所有带 `@Controller` / `@Gateway` 的 class Provider 并自动注册。
+- **默认自动发现**：未声明 `controllers`、`gateways` 或 `modules` 时，扫描应用图中所有带 `@Controller` / `@WebSocket` 的 class Provider 并自动注册。
 - `prefix` 为所有已发现的 HTTP 路由自动拼接归一化全局前缀（如 `"/api/v1"`）。
 - `modules: [module]` 把扫描范围限制在列出的模块；声明 `controllers` 或 `gateways` 后进入精确模式，不再自动扫描。
 - `controllers`、`gateways` 可以直接传 token 或完整条目；`middleware` 支持 DI token、完整条目、直接的 `HttpMiddleware` 实例对象及纯函数 `(ctx, next) => Response`；条目 `module` 可省略，由唯一 class Provider 声明推断。工厂/`useValue`/alias 或多模块 class 声明冲突时必须显式提供 `module`。
 - `@UseMiddleware(...)` 可同时装饰 `@Controller` 类与路由方法，不关闭自动发现，按「全局 → Controller → 方法」顺序执行；`app.use(...)` / `server.use(...)` 在路由编译前追加全局中间件。
 - 目标模块必须出现在应用依赖图中（根模块直接/间接导入，或写进 `HttpModuleOptions.imports`）。
 - Controller/Gateway 实例通过 `MODULES.module(definition).resolve(...)` 解析，因此必须由该模块提供，**不要求**导出给其他模块；业务代码不应把 `MODULES` 当 Service Locator 使用。
-- Controller 必须使用 `@Controller` 或 `defineController` 并至少声明一条路由；Gateway 必须使用 `@Gateway` 并至少声明一个事件处理器。缺失、重复或路径冲突属于启动期 `HttpDefinitionError`。
+- Controller 必须使用 `@Controller` 或 `defineController` 并至少声明一条路由；Gateway 必须使用 `@WebSocket` 并至少声明一个事件处理器。缺失、重复或路径冲突属于启动期 `HttpDefinitionError`。
 
 ## 路由与请求
 
-- `@Controller(prefix)` 会补前导 `/`、去掉尾部 `/`；方法路径与前缀合并后折叠重复 `/`、去掉尾部 `/`（根路径保持 `/`）。路由按 `METHOD + path` 精确匹配。
+- `@Controller(prefix)` 会补前导 `/`、去掉尾部 `/`；方法路径与前缀合并后折叠重复 `/`、去掉尾部 `/`（根路径保持 `/`）。请求路径不折叠斜杠，也不剥离尾部斜杠。`inject()` 和 TCP 共用 HTTP 匹配器，优先显式方法，`HEAD` 未命中时回退 `GET` 并省略响应体。WebSocket 升级仍由 Bun 处理。
 - 路由元数据由 `createMetadataKey` / `SetMetadata` 写入；方法级键覆盖类级键，可通过 `ctx.route.metadata` 读取。`ctx.route` 在启动期冻结。
 - 默认成功状态：POST 201，其它 200；`RouteSchemas.status` 可覆盖。`null`/`undefined` 为 204（显式 `status` 时使用该值）。`responseHeaders` 只作用于非 `Response` 结果。
 - 返回值：`Response` 原样；`SseStream` 转为 SSE 响应；字符串为 `text/plain`；对象为 JSON。
@@ -85,9 +87,9 @@
 - `heartbeatMs` 默认 `15000`，`0` 关闭；`close()` 幂等并中止 `signal`；`onClose` 在关闭时同步回调，已关闭时通过微任务回调。
 - `SseStream.from(iterable)` 使用单槽位取消机制避免长连接 `Promise.race` 泄漏，在迭代结束、关闭或抛错时可靠清理；`@Sse` 处理器可返回 `SseStream`、`AsyncIterable` 或 `Response`。SSE 请求作用域延迟到流关闭时释放。
 
-## WebSocket Gateway
+## WebSocket 端点
 
-- `@Gateway(path)` + `@OnUpgrade` / `@OnOpen` / `@OnMessage` / `@OnClose` / `@OnPing` / `@OnPong`；同一种事件只能声明一次。
+- `@WebSocket(path)` + `@OnUpgrade` / `@OnOpen` / `@OnMessage` / `@OnClose` / `@OnPing` / `@OnPong`；同一种事件只能声明一次。`Gateway` 保留为 `@WebSocket` 的弃用别名。
 - `OnUpgrade` 返回 `true`/`undefined` 继续升级，返回 `{ allow: true, data }` 将只读数据透传至 `SocketContext.data`，返回 `Response` 直接响应，返回 `false`/`{ allow: false }` 得到 403；抛错得到 500。
 - `HttpServer.publish()` / `HttpApp.publish()` 透传底层 Bun topic 广播。
 - 每个连接拥有独立的 `data`、`state`、`signal` 与模块可见的 `scope`；连接关闭时作用域释放。Gateway 路径不得与已有 HTTP 路由冲突。

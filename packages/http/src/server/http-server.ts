@@ -22,11 +22,13 @@ import { HttpDefinitionError, HttpError, HttpShutdownTimeoutError } from "../err
 import { ErrorFilter, isErrorFilterClass } from "../error/filter.ts";
 import { defaultStatusFor } from "../error/status.ts";
 import {
+  appliesToRoute,
   extractPathname,
   HEALTH_LIVENESS_PATH,
   type HealthCheckMiddleware,
 } from "../middleware/builtin.ts";
 import { composeMiddleware, type MiddlewareHandler } from "../middleware/compose.ts";
+import { assertOptionKeys } from "../module/options.ts";
 import type {
   ControllerEntry,
   ControllerInput,
@@ -37,7 +39,17 @@ import type {
   MiddlewareInput,
 } from "../module/options.ts";
 import { discoverController, type DiscoveredRoute } from "../route/discovery.ts";
-import { getControllerMetadata, getGatewayMetadata, normalizePrefix } from "../route/metadata.ts";
+import {
+  compileRouteMatcher,
+  matchCompiledRoute,
+  type CompiledRouteMatcher,
+} from "../route/matcher.ts";
+import {
+  getControllerMetadata,
+  getGatewayMetadata,
+  normalizePrefix,
+  validateRouteMiddleware,
+} from "../route/metadata.ts";
 import {
   normalizeResult,
   prepareResponseHeaders,
@@ -111,20 +123,6 @@ interface RouteRuntime {
   readonly fast: boolean;
 }
 
-/** 内存路由表中的动态段匹配器（支持 `:param` 与 `*` 通配符）。 */
-interface DynamicRouteMatcher {
-  readonly route: RouteRuntime;
-  readonly method: string;
-  readonly segments: readonly string[];
-  readonly hasWildcard: boolean;
-  readonly staticCount: number;
-}
-
-interface CompiledRouteMatcher {
-  readonly staticRoutes: ReadonlyMap<string, ReadonlyMap<string, RouteRuntime>>;
-  readonly dynamicRoutes: readonly DynamicRouteMatcher[];
-}
-
 type BunRouteHandler = (
   request: BunRequest,
   server: Server<GatewaySocketData>,
@@ -135,6 +133,12 @@ type SocketEventKind = "open" | "message" | "close" | "ping" | "pong";
 const EMPTY_METADATA: ReadonlyMetadataMap = new Map() as ReadonlyMetadataMap;
 const CLASS_KEYWORD_RE = /^class[\s{]/;
 const UNMATCHED_ROUTE_CACHE = new Map<string, RouteInfo>();
+// 动态参数写入复用同一描述符；defineProperty 会同步复制字段，不跨请求共享 value。
+const PARAMS_DESCRIPTOR: PropertyDescriptor = {
+  value: undefined,
+  enumerable: true,
+  configurable: true,
+};
 
 /** 为未匹配请求返回按方法缓存的冻结 `RouteInfo`（`path: ""` 以保证日志/指标归类为 `<unmatched>`）。 */
 function unmatchedRouteInfo(method: HttpMethod): RouteInfo {
@@ -239,137 +243,6 @@ function fallbackServerError(): Response {
   return Response.json({ statusCode: 500, message: "Internal Server Error" }, { status: 500 });
 }
 
-function safeDecodeParam(value: string): string {
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return value;
-  }
-}
-
-function splitPathSegments(path: string): string[] {
-  if (path === "/" || path === "") return [];
-  const trimmed = path.startsWith("/") ? path.slice(1) : path;
-  return trimmed.length === 0 ? [] : trimmed.split("/");
-}
-
-/** 为内存 `fetch()` / `inject()` 编译静态 + 动态路由匹配器，按「静态 > 参数 > 通配符」优先级排序。 */
-function compileRouteMatcher(runtimes: readonly RouteRuntime[]): CompiledRouteMatcher {
-  const staticRoutes = new Map<string, Map<string, RouteRuntime>>();
-  const dynamicRoutes: DynamicRouteMatcher[] = [];
-
-  for (const route of runtimes) {
-    const path = route.info.path;
-    if (!path.includes(":") && !path.includes("*")) {
-      let byMethod = staticRoutes.get(path);
-      if (!byMethod) {
-        byMethod = new Map();
-        staticRoutes.set(path, byMethod);
-      }
-      byMethod.set(route.info.method, route);
-      continue;
-    }
-
-    const segments = splitPathSegments(path);
-    const hasWildcard = segments.includes("*");
-    let staticCount = 0;
-    for (const seg of segments) {
-      if (!seg.startsWith(":") && seg !== "*") staticCount++;
-    }
-    dynamicRoutes.push({
-      route,
-      method: route.info.method,
-      segments,
-      hasWildcard,
-      staticCount,
-    });
-  }
-
-  // 非通配符优先于通配符，静态段数越多优先级越高。
-  dynamicRoutes.sort((a, b) => {
-    if (a.hasWildcard !== b.hasWildcard) return a.hasWildcard ? 1 : -1;
-    if (a.staticCount !== b.staticCount) return b.staticCount - a.staticCount;
-    return b.segments.length - a.segments.length;
-  });
-
-  return { staticRoutes, dynamicRoutes };
-}
-
-function matchCompiledRoute(
-  matcher: CompiledRouteMatcher,
-  method: string,
-  rawPathname: string,
-): { readonly route: RouteRuntime; readonly params?: Record<string, string> } | undefined {
-  const collapsed = rawPathname.replace(/\/{2,}/g, "/");
-  const normalized = collapsed.length > 1 ? collapsed.replace(/\/+$/, "") || "/" : "/";
-
-  const staticHit = matcher.staticRoutes.get(normalized)?.get(method);
-  if (staticHit) return { route: staticHit };
-
-  if (matcher.dynamicRoutes.length === 0) return undefined;
-
-  const segments = splitPathSegments(normalized);
-  const rawSegments = collapsed === "/" ? [] : splitPathSegments(collapsed);
-
-  for (const candidate of matcher.dynamicRoutes) {
-    if (candidate.method !== method) continue;
-    const pattern = candidate.segments;
-    if (!candidate.hasWildcard) {
-      if (pattern.length !== segments.length) continue;
-      const params: Record<string, string> = {};
-      let matched = true;
-      for (let i = 0; i < pattern.length; i++) {
-        const expected = pattern[i]!;
-        const actual = segments[i]!;
-        if (expected.startsWith(":")) {
-          params[expected.slice(1)] = safeDecodeParam(actual);
-        } else if (expected !== actual) {
-          matched = false;
-          break;
-        }
-      }
-      if (matched) return { route: candidate.route, params };
-      continue;
-    }
-
-    // 支持尾部通配符（如 `/files/*` 或 `/*`）以及中间单段 `*`。
-    const params: Record<string, string> = {};
-    let matched = true;
-    const targetSegments = collapsed.endsWith("/") && collapsed.length > 1 ? rawSegments : segments;
-    for (let i = 0; i < pattern.length; i++) {
-      const expected = pattern[i]!;
-      if (expected === "*") {
-        if (i === pattern.length - 1) {
-          params["*"] = targetSegments.slice(i).map(safeDecodeParam).join("/");
-          return { route: candidate.route, params };
-        }
-        if (i >= targetSegments.length) {
-          matched = false;
-          break;
-        }
-        params["*"] = safeDecodeParam(targetSegments[i]!);
-        continue;
-      }
-      if (i >= targetSegments.length) {
-        matched = false;
-        break;
-      }
-      const actual = targetSegments[i]!;
-      if (expected.startsWith(":")) {
-        params[expected.slice(1)] = safeDecodeParam(actual);
-      } else if (expected !== actual) {
-        matched = false;
-        break;
-      }
-    }
-    if (matched && targetSegments.length === pattern.length) {
-      return { route: candidate.route, params };
-    }
-  }
-
-  return undefined;
-}
-
 function isBodyInitLike(value: unknown): value is Bun.BodyInit {
   return (
     typeof value === "string" ||
@@ -469,16 +342,20 @@ export class HttpServer {
   #compiling: Promise<void> | undefined;
   #compiled = false;
   #drainRequested = false;
-  #routeRuntimes: readonly RouteRuntime[] = [];
   #routes: readonly RouteInfo[] = [];
   #gatewayRuntimes: readonly GatewayRuntime[] = [];
-  #routeMatcher: CompiledRouteMatcher = { staticRoutes: new Map(), dynamicRoutes: [] };
+  #routeMatcher: CompiledRouteMatcher<RouteRuntime> = compileRouteMatcher<RouteRuntime>([]);
   #unmatchedChain: MiddlewareHandler | undefined;
   #fallbackModuleRef: ModuleRef | undefined;
   #shutdown: Promise<void> | undefined;
   #url: string | undefined;
   #port: number | undefined;
-  #portOverride: number | undefined;
+  #requestedPort: number;
+
+  /** @internal 启动请求的端口；与操作系统实际分配的 port 不同。 */
+  get requestedPort(): number {
+    return this.#requestedPort;
+  }
 
   constructor(
     options: HttpModuleOptions,
@@ -486,6 +363,34 @@ export class HttpServer {
     logger: Logger,
     ownerModule?: ModuleInput,
   ) {
+    assertOptionKeys("HttpModule", options, [
+      "imports",
+      "prefix",
+      "controllers",
+      "gateways",
+      "middleware",
+      "modules",
+      "server",
+      "shutdown",
+      "onError",
+      "timeout",
+    ]);
+    if (options.server !== undefined)
+      assertOptionKeys("HttpModule.server", options.server, [
+        "port",
+        "hostname",
+        "tls",
+        "idleTimeout",
+        "maxRequestBodySize",
+        "development",
+        "trustedProxies",
+      ]);
+    if (options.shutdown !== undefined)
+      assertOptionKeys("HttpModule.shutdown", options.shutdown, [
+        "drainDelay",
+        "timeout",
+        "allowDuringDrain",
+      ]);
     const timeout = options.timeout ?? 30_000;
     if (!Number.isFinite(timeout) || timeout < 0)
       throw new HttpDefinitionError("timeout must be a non-negative number.");
@@ -502,6 +407,7 @@ export class HttpServer {
       throw new HttpDefinitionError("shutdown.allowDuringDrain must be a function.");
     }
     const configuredPort = options.server?.port;
+    this.#requestedPort = configuredPort ?? 3000;
     if (
       configuredPort !== undefined &&
       (!Number.isInteger(configuredPort) || configuredPort < 0 || configuredPort > 65_535)
@@ -540,6 +446,9 @@ export class HttpServer {
   get port(): number | undefined {
     return this.#port;
   }
+  get prefix(): string | undefined {
+    return this.#prefix;
+  }
   get routes(): readonly RouteInfo[] {
     return this.#routes;
   }
@@ -577,20 +486,37 @@ export class HttpServer {
     }
     await this.#ensureCompiled();
     const { request, remoteAddress } = toInjectRequest(input);
-    const method = request.method.toUpperCase();
-    const pathname = extractPathname(request.url);
-    const matched = matchCompiledRoute(this.#routeMatcher, method, pathname);
-    if (matched) {
-      if (matched.params !== undefined && !("params" in request)) {
-        Object.defineProperty(request, "params", {
-          value: matched.params,
-          enumerable: true,
-          configurable: true,
-        });
+    const response = await this.#dispatch(request as BunRequest, undefined, remoteAddress);
+    if (request.method !== "HEAD" || !response.body) return response;
+    void response.body.cancel().catch(() => undefined);
+    return new Response(null, response);
+  }
+
+  #dispatch(
+    request: BunRequest,
+    server?: Server<GatewaySocketData>,
+    remoteAddress?: string,
+  ): Response | Promise<Response> {
+    const path = extractPathname(request.url);
+    // Bun 与小写方法注入都先按原始值匹配；仅未命中时才归一化，避免每请求分配。
+    let method = request.method;
+    let matched = matchCompiledRoute(this.#routeMatcher, method, path);
+    if (matched === undefined) {
+      const normalized = method.toUpperCase();
+      if (normalized !== method) {
+        method = normalized;
+        matched = matchCompiledRoute(this.#routeMatcher, method, path);
       }
-      return this.#handleRoute(matched.route, request as BunRequest, undefined, remoteAddress);
     }
-    return this.#handleUnmatched(request as BunRequest, undefined, remoteAddress);
+    if (matched === undefined && method === "HEAD") {
+      matched = matchCompiledRoute(this.#routeMatcher, "GET", path);
+    }
+    if (!matched) return this.#handleUnmatched(request, server, remoteAddress);
+    if (matched.params !== undefined) {
+      PARAMS_DESCRIPTOR.value = matched.params;
+      Object.defineProperty(request, "params", PARAMS_DESCRIPTOR);
+    }
+    return this.#handleRoute(matched.route, request, server, remoteAddress);
   }
 
   /** @internal `HttpFactory.listen(port)` 在启动前覆盖 `server.port`。 */
@@ -601,7 +527,7 @@ export class HttpServer {
     if (!Number.isInteger(port) || port < 0 || port > 65_535) {
       throw new HttpDefinitionError("HTTP port must be an integer between 0 and 65535.");
     }
-    this.#portOverride = port;
+    this.#requestedPort = port;
   }
 
   /** 所有 bootstrap 钩子成功后开始监听，避免在应用尚未就绪时接流量。 */
@@ -853,7 +779,11 @@ export class HttpServer {
           route.methodMiddleware.length > 0
             ? [...baseMiddleware, ...(await middlewareFor(route.methodMiddleware))]
             : baseMiddleware;
-        runtimes.push(this.#routeRuntime(ref, route, routeMiddleware, route.timeoutMs));
+        validateRouteMiddleware(route.info, routeMiddleware);
+        const applicable = routeMiddleware.filter((mw) =>
+          appliesToRoute(mw, route.info.method, route.info.path),
+        );
+        runtimes.push(this.#routeRuntime(ref, route, applicable, route.timeoutMs));
       }
     }
 
@@ -896,7 +826,6 @@ export class HttpServer {
       this.#unmatchedChain = composeMiddleware(globalMiddleware, unmatchedTerminal);
     }
 
-    this.#routeRuntimes = runtimes;
     this.#routes = Object.freeze(runtimes.map((route) => route.info));
     this.#gatewayRuntimes = Object.freeze(gateways);
     this.#routeMatcher = compileRouteMatcher(runtimes);
@@ -907,10 +836,6 @@ export class HttpServer {
     await this.#ensureCompiled();
 
     const table: Record<string, Record<string, BunRouteHandler>> = {};
-    for (const route of this.#routeRuntimes) {
-      const byMethod = table[route.info.path] ?? (table[route.info.path] = {});
-      byMethod[route.info.method] = (request, server) => this.#handleRoute(route, request, server);
-    }
     for (const gateway of this.#gatewayRuntimes) {
       const byMethod = table[gateway.path] ?? (table[gateway.path] = {});
       byMethod.GET = (request, server) => this.#upgrade(gateway, request, server);
@@ -918,7 +843,7 @@ export class HttpServer {
 
     const settings: HttpServerSettings = this.#options.server ?? {};
     this.#server = Bun.serve<GatewaySocketData>({
-      port: this.#portOverride ?? settings.port ?? 3000,
+      port: this.#requestedPort,
       ...(settings.hostname === undefined ? {} : { hostname: settings.hostname }),
       ...(settings.tls === undefined ? {} : { tls: settings.tls }),
       ...(settings.idleTimeout === undefined ? {} : { idleTimeout: settings.idleTimeout }),
@@ -927,7 +852,7 @@ export class HttpServer {
         : { maxRequestBodySize: settings.maxRequestBodySize }),
       ...(settings.development === undefined ? {} : { development: settings.development }),
       routes: table as never,
-      fetch: (request, server) => this.#handleUnmatched(request as BunRequest, server),
+      fetch: (request, server) => this.#dispatch(request as BunRequest, server),
       ...(this.#gatewayRuntimes.length === 0
         ? {}
         : { websocket: this.#websocketHandler() as never }),
@@ -1012,18 +937,26 @@ export class HttpServer {
 
     let chain: MiddlewareHandler | undefined;
     if (!fast) {
-      const handler: MiddlewareHandler = async (ctx) => {
+      const respond = (ctx: HttpContext, result: unknown): Response => {
+        if (route.sse)
+          result = this.#prepareSse(result, ctx as RequestContext, preparedHeaders?.raw);
+        else if (result instanceof SseStream)
+          result = this.#trackSse(result, ctx as RequestContext, preparedHeaders?.raw);
+        return normalizeResult(result as never, preparedHeaders, status, defaultStatus);
+      };
+      const handler: MiddlewareHandler = (ctx) => {
         try {
-          const input =
-            schemas === undefined || !hasInputSchema
-              ? ctx
-              : createHandlerInput(ctx as RequestContext, await validateRouteInput(schemas, ctx));
-          let result = await route.handler(input);
-          if (route.sse)
-            result = this.#prepareSse(result, ctx as RequestContext, preparedHeaders?.raw);
-          else if (result instanceof SseStream)
-            result = this.#trackSse(result, ctx as RequestContext, preparedHeaders?.raw);
-          return normalizeResult(result as never, preparedHeaders, status, defaultStatus);
+          const result =
+            hasInputSchema && schemas
+              ? validateRouteInput(schemas, ctx).then((input) =>
+                  route.handler(createHandlerInput(ctx as RequestContext, input)),
+                )
+              : route.handler(ctx);
+          return isThenable(result)
+            ? Promise.resolve(result)
+                .then((value) => respond(ctx, value))
+                .catch((error) => this.#mapError(error, ctx))
+            : respond(ctx, result);
         } catch (error) {
           return this.#mapError(error, ctx);
         }
@@ -1168,17 +1101,10 @@ export class HttpServer {
       server,
       remoteAddress,
       trustedProxies: this.#trustedProxies,
+      // 未匹配请求会经过完整全局中间件链，bodyLimit 可能读取传输层长度。
+      captureTransportBodyLength: true,
     });
-    if (!this.#tracker.begin(ctx, allowDuringDrain)) return unavailable();
-
-    let pending: Promise<Response>;
-    try {
-      pending = this.#unmatchedChain(ctx);
-    } catch (error) {
-      return this.#handleFailureWithTimeout(this.#timeout, ctx, error);
-    }
-    const work = this.#executeChain(ctx, pending);
-    return this.#timeout > 0 ? this.#withTimeout(work, ctx, this.#timeout) : work;
+    return this.#runChain(this.#unmatchedChain, ctx, this.#timeout, allowDuringDrain);
   }
 
   /** 单条路由请求入口：同步快路径零 Set 增删、零额外 Promise；异步与失败路径纳入 RequestTracker。 */
@@ -1196,6 +1122,8 @@ export class HttpServer {
       server,
       remoteAddress,
       trustedProxies: this.#trustedProxies,
+      // 快路径没有中间件链，不可能运行 bodyLimit；其余路由保留构造期传输层快照。
+      captureTransportBodyLength: !route.fast,
     });
 
     if (route.fast) {
@@ -1259,15 +1187,30 @@ export class HttpServer {
       }
     }
 
+    return this.#runChain(route.chain!, ctx, route.timeoutMs, allowDuringDrain);
+  }
+
+  #runChain(
+    chain: MiddlewareHandler,
+    ctx: RequestContext,
+    timeout: number,
+    allowDuringDrain: boolean,
+  ): Response | Promise<Response> {
     if (!this.#tracker.begin(ctx, allowDuringDrain)) return unavailable();
-    let pending: Promise<Response>;
     try {
-      pending = route.chain!(ctx);
+      const result = chain(ctx);
+      if (result instanceof Response) {
+        const response = ctx.applyCookies(result);
+        const cleanup = this.#completeAsync(ctx);
+        if (!cleanup) return response;
+        const work = cleanup.then(() => response);
+        return timeout > 0 ? this.#withTimeout(work, ctx, timeout) : work;
+      }
+      const work = this.#executeChain(ctx, result);
+      return timeout > 0 ? this.#withTimeout(work, ctx, timeout) : work;
     } catch (error) {
-      return this.#handleFailureWithTimeout(route.timeoutMs, ctx, error);
+      return this.#handleFailureWithTimeout(timeout, ctx, error);
     }
-    const work = this.#executeChain(ctx, pending);
-    return route.timeoutMs > 0 ? this.#withTimeout(work, ctx, route.timeoutMs) : work;
   }
 
   #disposeDetached(ctx: RequestContext): void {

@@ -60,6 +60,103 @@ test("HttpFactory.create initializes without listening; listen returns the serve
   expect(server.state).toBe("stopped");
 });
 
+test("listen checks explicit ports after direct start and during concurrent startup", async () => {
+  for (const directStart of [true, false]) {
+    const app = await HttpFactory.create(root());
+    apps.push(app);
+    if (directStart) await app.start();
+    if (directStart) {
+      const server = app.server;
+      expect(await app.listen(server.port)).toBe(server);
+      expect(await app.listen(0)).toBe(server);
+      const other = server.port === 32001 ? 32002 : 32001;
+      await expect(app.listen(other)).rejects.toBeInstanceOf(HttpDefinitionError);
+      continue;
+    }
+    const first = app.listen(0);
+    const invalid = expect(app.listen(70_000)).rejects.toBeInstanceOf(HttpDefinitionError);
+    const server = await first;
+    await invalid;
+    expect(await app.listen(server.port)).toBe(server);
+    expect(await app.listen(0)).toBe(server);
+    const other = server.port === 32001 ? 32002 : 32001;
+    await expect(app.listen(other)).rejects.toBeInstanceOf(HttpDefinitionError);
+    expect(await (await fetch(new URL("/factory", server.url))).text()).toBe("factory");
+  }
+});
+
+test("listen(0) cannot silently reuse a fixed module or factory port", async () => {
+  const dynamic = await HttpFactory.create(root());
+  apps.push(dynamic);
+  const port = (await dynamic.listen(0)).port!;
+  await dynamic.close();
+  for (const factoryPort of [false, true]) {
+    const app = await HttpFactory.create(
+      { imports: [HttpModule.forRoot({ server: { port: factoryPort ? 0 : port } })] },
+      factoryPort ? { port } : {},
+    );
+    apps.push(app);
+    if (factoryPort) await app.start();
+    else await app.listen();
+    await expect(app.listen(0)).rejects.toBeInstanceOf(HttpDefinitionError);
+    expect(await app.listen(port)).toBe(app.server);
+    await app.close();
+  }
+});
+
+test("inject and TCP agree on methods, trailing and repeated slashes", async () => {
+  const app = await HttpFactory.create(root());
+  apps.push(app);
+  const server = await app.listen(0);
+  for (const method of ["GET", "HEAD", "POST"]) {
+    for (const path of ["/factory", "/factory/", "/factory//", "/missing"]) {
+      const live = await fetch(new URL(path, server.url), { method });
+      const injected = await app.inject({ method, path });
+      expect([injected.status, await injected.text()]).toEqual([live.status, await live.text()]);
+    }
+  }
+});
+
+test("TCP and inject prefer the first literal segment and match Unicode route declarations", async () => {
+  @Controller("/")
+  class Overlap {
+    @Get("/:group/view") broad() {
+      return "group";
+    }
+    @Get("/docs/:name") docs() {
+      return "docs";
+    }
+    @Get("/café") cafe() {
+      return "cafe";
+    }
+    @Get("/菜单/:id") menu() {
+      return "menu";
+    }
+  }
+  localMetadata(Overlap);
+  const app = await HttpFactory.create({ imports: [HttpModule.forRoot()], providers: [Overlap] });
+  apps.push(app);
+  const server = await app.listen(0);
+  for (const [path, expected] of [
+    ["/docs/view", "docs"],
+    ["/other/view", "group"],
+    ["/café", "cafe"],
+    ["/菜单/1", "menu"],
+  ] as const) {
+    expect(await (await app.inject(path)).text()).toBe(expected);
+    expect(await (await fetch(new URL(path, server.url))).text()).toBe(expected);
+  }
+});
+
+test("invalid HTTP settings fail before any listener is started", async () => {
+  await expect(HttpFactory.create(root(), { prot: 4000 } as never)).rejects.toThrow(
+    /unknown option "prot"/i,
+  );
+  await expect(
+    HttpFactory.create({ imports: [HttpModule.forRoot({ server: { prot: 4000 } as never })] }),
+  ).rejects.toThrow(/unknown option "prot"/i);
+});
+
 test("HttpFactory.create rejects a root without HttpModule", async () => {
   await expect(HttpFactory.create(defineModule({ name: "Empty" }))).rejects.toBeInstanceOf(
     HttpDefinitionError,

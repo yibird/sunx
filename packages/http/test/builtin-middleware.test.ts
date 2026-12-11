@@ -24,6 +24,12 @@ import { localMetadata } from "./support.ts";
 
 const apps: HttpApp[] = [];
 
+test("built-in middleware rejects unknown options at configuration time", () => {
+  for (const factory of [cors, csrf, etag, securityHeaders, healthCheck, bodyLimit, rateLimit]) {
+    expect(() => factory({ typo: true } as never)).toThrow(/unknown option "typo"/i);
+  }
+});
+
 afterEach(async () => {
   for (const app of apps.splice(0)) {
     try {
@@ -351,9 +357,9 @@ test("rateLimit enforces window limits with standard headers, TooManyRequestsErr
   expect(r3.headers.get("ratelimit-remaining")).toBe("0");
   expect(Number(r3.headers.get("retry-after"))).toBeGreaterThanOrEqual(1);
 
-  // maxEntries = 2 时插入更多不同 IP 触发有界淘汰，不无限增长。
+  // 满容量时不为新键驱逐仍有效的窗口。
   expect((await app.inject({ path: "/api/hello", remoteAddress: "2.2.2.2" })).status).toBe(200);
-  expect((await app.inject({ path: "/api/hello", remoteAddress: "3.3.3.3" })).status).toBe(200);
+  expect((await app.inject({ path: "/api/hello", remoteAddress: "3.3.3.3" })).status).toBe(429);
 
   // 窗口过期后恢复放行。
   await Bun.sleep(75);
@@ -471,7 +477,10 @@ test("healthCheck serves liveness/readiness probes with async checks, timeouts, 
   expect((await appDisabled.inject("/livez")).status).toBe(404);
   expect((await appDisabled.inject("/readyz")).status).toBe(404);
 
+  const overlap = await makeApp([healthCheck({ livenessPath: "/api/hello" })]);
+  expect(await (await overlap.inject("/api/hello")).json()).toEqual({ status: "ok" });
   expect(() => healthCheck({ timeoutMs: 0 })).toThrow(HttpDefinitionError);
+  expect(() => healthCheck({ path: "/health" } as never)).toThrow(/unknown option "path"/i);
 });
 
 // ---------------------------------------------------------------------------
@@ -673,6 +682,11 @@ test("bodyLimit rejects oversized Content-Length and chunked streams with 413 wh
     new Request("http://localhost/api/items", { method: "POST", body: stream }),
   );
   expect(streamTooBig.status).toBe(413);
+
+  const server = await app.listen(0);
+  const live = await fetch(new URL("/api/items", server.url), { method: "POST", body: "valid" });
+  expect(live.status).toBe(201);
+  expect(await live.json()).toEqual({ created: true, size: 5 });
 
   expect(() => bodyLimit(null as never)).toThrow(HttpDefinitionError);
   expect(() => bodyLimit({ maxBytes: 0 })).toThrow(HttpDefinitionError);

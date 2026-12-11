@@ -42,6 +42,7 @@ const RUNTIME_EXPORTS = [
   "UnauthorizedError",
   "UnprocessableEntityError",
   "UseMiddleware",
+  "WebSocket",
   "bodyLimit",
   "controllersFromModules",
   "cors",
@@ -68,6 +69,10 @@ const RUNTIME_EXPORTS = [
 test("the runtime public API is a reviewed, fixed surface", () => {
   expect(Object.keys(http).sort()).toEqual(RUNTIME_EXPORTS);
   expect((http as Record<string, unknown>).default).toBeUndefined();
+});
+
+test("@Gateway stays available as a deprecated alias of @WebSocket", () => {
+  expect(http.Gateway).toBe(http.WebSocket);
 });
 
 test("internal router, server and context classes stay private", () => {

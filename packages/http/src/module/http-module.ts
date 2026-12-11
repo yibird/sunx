@@ -35,6 +35,7 @@ export class HttpModule {
     let dynamicModule!: DynamicModule;
     dynamicModule = {
       module: HTTP_BASE_MODULE,
+      rootToken: HttpServer,
       imports: [...(options.imports ?? [])],
       providers: [
         { provide: HTTP_OPTIONS, useValue: options },
@@ -64,6 +65,7 @@ export class HttpModule {
     let dynamicModule!: DynamicModule;
     dynamicModule = {
       module: HTTP_BASE_MODULE,
+      rootToken: HttpServer,
       imports: [...(options.imports ?? [])],
       providers: [
         {

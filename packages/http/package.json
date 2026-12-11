@@ -14,6 +14,7 @@
     "@sunx/transform": "workspace:*",
     "@types/bun": "latest",
     "arktype": "2.2.10",
+    "fast-check": "^4.11.0",
     "valibot": "1.5.0",
     "zod": "4.6.7"
   },

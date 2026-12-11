@@ -8,7 +8,7 @@ import {
   type ModuleInput,
 } from "@sunx/core";
 import { HttpDefinitionError } from "./error/errors.ts";
-import type { MiddlewareInput } from "./module/options.ts";
+import { assertOptionKeys, type MiddlewareInput } from "./module/options.ts";
 import { HttpServer, type InjectRequestOptions } from "./server/http-server.ts";
 
 export interface ShutdownHooksOptions {
@@ -83,6 +83,16 @@ export class HttpFactory {
     root: ModuleInput,
     options: HttpFactoryOptions<C, E> = {},
   ): Promise<HttpApp<C, E>> {
+    assertOptionKeys("HttpFactory.create", options, [
+      "port",
+      "shutdownHooks",
+      "logger",
+      "diagnostics",
+      "config",
+      "events",
+      "closeTimeout",
+      "overrides",
+    ]);
     const { port, shutdownHooks, ...applicationOptions } = options;
     const app = createApp<C, E>(root, applicationOptions);
 
@@ -100,12 +110,14 @@ export class HttpFactory {
     let server: HttpServer;
     try {
       server = app.get(HttpServer);
+      if (port !== undefined) server.setPort(port);
     } catch (cause) {
       try {
         await app.close();
       } catch {
         /* 保留原始查找失败原因 */
       }
+      if (cause instanceof HttpDefinitionError) throw cause;
       throw new HttpDefinitionError(
         "HttpFactory.create() requires the root module to import HttpModule.forRoot()/forRootAsync().",
         { cause },
@@ -179,8 +191,21 @@ export class HttpFactory {
     });
 
     const listen = (listenPort?: number): Promise<ListeningHttpServer<C, E>> => {
-      if (listening) return listening;
-      if (app.state === "running" && server.url) return Promise.resolve(attachedServer);
+      if (app.state === "starting" || app.state === "running") {
+        const existing = listening ?? (server.url ? Promise.resolve(attachedServer) : undefined);
+        if (existing) {
+          if (listenPort === undefined || (listenPort === 0 && server.requestedPort === 0))
+            return existing;
+          return existing.then((bound) => {
+            if (bound.port !== listenPort) {
+              throw new HttpDefinitionError(
+                `HTTP server is listening on port ${bound.port}; cannot listen on ${listenPort}.`,
+              );
+            }
+            return bound;
+          });
+        }
+      }
       if (app.state !== "initialized") {
         return Promise.reject(
           new ApplicationStateError(`Cannot listen in application state "${app.state}".`),

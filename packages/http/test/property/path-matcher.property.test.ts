@@ -1,0 +1,97 @@
+import { expect, test } from "bun:test";
+import fc from "fast-check";
+import { joinRoutePath, normalizePrefix } from "../../src/route/metadata.ts";
+import { compileRouteMatcher, matchCompiledRoute } from "../../src/route/matcher.ts";
+
+const NUM_RUNS = 40;
+
+function assertNormalized(path: string): void {
+  expect(path.startsWith("/")).toBe(true);
+  expect(path.includes("//")).toBe(false);
+  if (path !== "/") expect(path.endsWith("/")).toBe(false);
+}
+
+test("normalizePrefix is total, canonical, and idempotent over a finite exhaustive domain", () => {
+  const segments = ["a", "b", ":id", "*", "%2F", ""];
+  const variants = new Set<string>(["", "/", "//", "///"]);
+  for (const first of segments) {
+    for (const second of ["", ...segments]) {
+      for (const third of ["", ...segments]) {
+        const joined = [first, second, third].filter((part) => part !== "").join("/");
+        variants.add(joined);
+        variants.add(`/${joined}`);
+        variants.add(`${joined}/`);
+        variants.add(`/${joined}//`);
+        variants.add(`${joined}//`);
+      }
+    }
+  }
+  for (const raw of variants) {
+    const normalized = normalizePrefix(raw);
+    assertNormalized(normalized);
+    expect(normalizePrefix(normalized)).toBe(normalized);
+    expect(joinRoutePath(raw, "/")).toBe(normalized);
+    expect(joinRoutePath(normalized, "")).toBe(normalized);
+  }
+});
+
+test("normalizePrefix and joinRoutePath stay canonical for arbitrary strings", () => {
+  fc.assert(
+    fc.property(fc.string({ maxLength: 30 }), (raw) => {
+      const normalized = normalizePrefix(raw);
+      assertNormalized(normalized);
+      expect(normalizePrefix(normalized)).toBe(normalized);
+    }),
+    { numRuns: NUM_RUNS },
+  );
+  fc.assert(
+    fc.property(fc.string({ maxLength: 20 }), fc.string({ maxLength: 20 }), (prefix, path) => {
+      const joined = joinRoutePath(prefix, path);
+      assertNormalized(joined);
+      expect(joinRoutePath(joined, "/")).toBe(joined);
+    }),
+    { numRuns: NUM_RUNS },
+  );
+});
+
+test("matcher precedence is static > param > wildcard regardless of registration order", () => {
+  const routes = [
+    { info: { method: "GET" as const, path: "/a/b" }, tag: "static" },
+    { info: { method: "GET" as const, path: "/a/:id" }, tag: "param" },
+    { info: { method: "GET" as const, path: "/a/*" }, tag: "wildcard" },
+  ];
+  const permutations = [
+    [0, 1, 2],
+    [0, 2, 1],
+    [1, 0, 2],
+    [1, 2, 0],
+    [2, 0, 1],
+    [2, 1, 0],
+  ];
+  for (const order of permutations) {
+    const matcher = compileRouteMatcher(order.map((index) => routes[index]!));
+    expect(matchCompiledRoute(matcher, "GET", "/a/b")?.route.tag).toBe("static");
+    expect(matchCompiledRoute(matcher, "GET", "/a/x")?.route.tag).toBe("param");
+    expect(matchCompiledRoute(matcher, "GET", "/a/x/y")?.route.tag).toBe("wildcard");
+    expect(matchCompiledRoute(matcher, "POST", "/a/b")).toBeUndefined();
+    expect(matchCompiledRoute(matcher, "GET", "/b")).toBeUndefined();
+  }
+});
+
+test("matched segments decode exactly once, and malformed escapes stay raw", () => {
+  const matcher = compileRouteMatcher([
+    { info: { method: "GET", path: "/plain/:id" }, tag: "plain" },
+  ]);
+  fc.assert(
+    // `:param` 不匹配空段（/plain/ 不是 /plain/:id），因此生成器至少一个字符。
+    fc.property(fc.stringMatching(/^[A-Za-z0-9 ._~-]{1,12}$/), (value) => {
+      const encoded = encodeURIComponent(value);
+      const matched = matchCompiledRoute(matcher, "GET", `/plain/${encoded}`);
+      expect(matched?.params?.id).toBe(value);
+    }),
+    { numRuns: NUM_RUNS },
+  );
+  const malformed = matchCompiledRoute(matcher, "GET", "/plain/%ZZ");
+  expect(malformed?.params?.id).toBe("%ZZ");
+  expect(matchCompiledRoute(matcher, "GET", "/plain/a%2Fb")?.params?.id).toBe("a/b");
+});

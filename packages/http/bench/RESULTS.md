@@ -2,6 +2,40 @@
 
 **范围：**本文件只呈现 HTTP 框架对比与 HTTP 请求路径优化，与 `packages/core/bench/core.bench.ts` 的 Core 基准分开。
 
+## 优化记录（2026-12-10）：请求分发与上下文微优化
+
+本轮只改内部实现，不改变公开 API、路由语义或基准口径：
+
+- **静态路由零分配命中**：`compileRouteMatcher` 在编译期为每个静态路由创建一次匹配结果；动态参数解码增加无 `%` 快速路径。
+- **方法归一化延后**：先按原始 `request.method` 匹配，仅未命中时才 `toUpperCase()` 重试；HEAD → GET 回退语义不变。
+- **参数描述符复用**：动态参数写入沿用同一 `PropertyDescriptor`，仅更新 `value`。
+- **`transportBodyLength` 按路由计算**：含中间件链的路由仍在构造期捕获 Content-Length（保持传输层事实不受后续 header 修改影响）；无中间件的快路径跳过读取，仅直接读取 getter 时才解析。
+
+### 组件级测量（同机、before = 本轮改动前快照）
+
+| 微基准 | before | after | 提升 |
+|---|---:|---:|---:|
+| 动态匹配 `GET /users/123` | 217.8 ns/op | 154.1 ns/op | 1.41× |
+| 静态匹配 `GET /json` | 19.3 ns/op | 14.5 ns/op | 1.33× |
+| `RequestContext` POST 构造 | 157.1 ns/op | 34.6 ns/op | 4.54× |
+| `transportBodyLength` 首次读取 | 5.2 ns | 7.0 ns | 0.75×（仅 bodyLimit 路径） |
+
+进程内完整分发（`server.fetch()`，20,000 次 × 12 个交替块，两轮）：
+
+- `GET /users/:id`：+3.9% 与 +6.1%（两轮一致改善）。
+- `GET /json`：+0.8% 与 +1.4%；`GET /mw`：+1.0%（单轮）。
+- `POST /echo`：+2.2% 与 −1.2%（落在噪声内）。
+
+### 端到端 oha A/B
+
+before/after 各自独立进程，响应字节校验通过，单服务器轮换顺序、5 样本 × 1.5s、c=10/50；同时用 `Get-Process.TotalProcessorTime` 记录服务端 CPU/请求。
+
+- 吞吐配对中位数：POST c=10 **+4.7%**（3/5 胜）、c=50 **+2.0%**（4/5 胜）；GET JSON、动态参数与中间件场景在 ±5% 噪声内。
+- CPU/请求配对中位数：POST c=50 **−1.6%**，其余场景 −2%～+1%，与“每请求少一次 header 解析与若干小对象分配”的预期一致。
+- 本机 A/A 噪声下限约 ±5–10%，因此**不宣称整体 ≥5% 的端到端提升**；可靠证据是组件级分配/耗时下降与动态参数路径的稳定改善。
+
+未采用的候选：改写异步 `#executeResult` 的 Promise 链（收益低于噪声、清理顺序风险高）、将静态路由直接注册进 Bun 原生 `routes`（会破坏 inject/TCP 等价与尾斜杠语义）。两者均未进入实现。
+
 ## 优化记录（2026-11-26）
 
 起点是上一轮完整对比中的约 87% native（GET JSON c=50）。本轮只改 `@sunx/http` 内部实现，不改变公开 API：
@@ -31,7 +65,21 @@
 
 同配置共完成两轮最终 A/B：另一轮为 after/before 105–126%、after/native 95–108%。两轮都显示请求路径提升约 4–26%，GET 路由与 POST 基本追平 native，3 中间件仍低约 0–8%；表中个别单元（如 params c=10 的 92.3%）受同机后台负载影响，应结合两轮区间看。收益主要来自去掉多余 Promise/URL-Cookie-Abort 分配。
 
-## 完整五方对比（优化后）
+## 当前六方对比
+
+最新实测见[中文文档](../../../docs/docs/zh/reference/benchmarks.mdx)及[共用数据快照](../../../docs/components/http-benchmark.json)。对比包括 Elysia `2.0.0-rc.7`、Hono `5.0.1`、NestJS `12.6.3`（Express），以及 Bun.serve、Sunx、dunx；并发覆盖 `10/50/100/1000`。
+
+基准同时记录每个独立进程的 Ready RSS 与峰值 RSS（Windows `PeakWorkingSet64` / Linux `VmHWM`）。`c=1000` 每次采样创建 1000 个客户端连接，Windows 默认临时端口不足以连续运行，因此使用较少的高并发独立采样，并按批等待 TIME_WAIT 过期；快照中的 `config.heavySamples` / `heavyBatch` / `heavyCooldownMs` 记录实际口径。运行 `bun run --cwd packages/http bench:http --update-docs` 可重新生成图表和表格使用的数据。
+
+### 2026-12-11 运行要点
+
+3 样本 × 1.5s（c≥1000 为 1 样本），全部 96 个单元错误率 0%。
+
+- **内存（RSS，Ready / Peak）**：Bun.serve 45.7 / 59.3 MiB；@sunx/http 57.0 / 72.9 MiB；dunx 53.2 / 66.8 MiB；Elysia 51.3 / 70.8 MiB；Hono 48.3 / 65.8 MiB；NestJS (Express) 74.5 / 135.4 MiB。RSS 包含 Bun 运行时与依赖，不等同于堆内存。
+- **c=100**：@sunx/http 为 native 的 106.0%（JSON）、91.7%（参数）、93.6%（POST）、91.5%（中间件）。
+- **c=1000**：@sunx/http 为 native 的 95.7%（JSON）、89.8%（参数）、107.1%（POST）、80.0%（中间件）；单个 oha 进程与服务器同机竞争 CPU，且高并发只有 1 个采样，这组绝对值噪声明显，不应据此做稳定排名。
+
+## 历史五方对比（2026-11-26，非当前版本）
 
 以下环境、启动表、完整结果与限制由 `packages/http/bench/http-framework.bench.ts` 直接生成。绝对值仍受同机后台负载影响；优先看 `vs native` 列。本表来自优化后的运行。
 

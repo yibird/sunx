@@ -61,7 +61,7 @@ const feature = defineModule({
 const http = HttpModule.forRoot({
   timeout: 30_000,
 });
-// 默认扫描应用图中的全部 @Controller / @Gateway，无需再列 controller 或 module。
+// 默认扫描应用图中的全部 @Controller / @WebSocket，无需再列 controller 或 module。
 
 const root = defineModule({ name: "Root", imports: [feature, http] });
 
@@ -80,7 +80,7 @@ console.log(server.url);          // http://localhost:3000/
 
 ## 注册、module 推断与发现
 
-- **默认自动发现**：`HttpModule.forRoot()` 扫描应用依赖图中的所有 class Provider，带 `@Controller` / `@Gateway` 的类自动注册。声明模块必须已进入依赖图（根模块导入，或写进 `HttpModuleOptions.imports`），但不需要导出。
+- **默认自动发现**：`HttpModule.forRoot()` 扫描应用依赖图中的所有 class Provider，带 `@Controller` / `@WebSocket` 的类自动注册。声明模块必须已进入依赖图（根模块导入，或写进 `HttpModuleOptions.imports`），但不需要导出。
 - `modules: [roleModule, userModule]` 是**范围限制**：只扫描列出的模块；适合大型应用按业务域分批或排除某些 Controller。列表可包含 `defineModule` 对象与 `@Module` 类。`controllers` / `gateways` 是精确模式：任一声明后不再自动扫描。
 - `controllers`、`gateways` 可以直接传 token 或完整条目；`middleware` 同时支持 DI token、完整条目、直接的 `HttpMiddleware` 实例对象（如 `cors()`、`httpLogging(logger)`）以及纯函数 `(ctx, next) => Response`。
 - 显式条目省略 `module` 时，HttpModule 通过 `MODULES.classProviders()` 查找唯一声明该 token 的 class Provider；以下情况必须显式提供：
@@ -174,7 +174,6 @@ const http = HttpModule.forRoot({
     securityHeaders({ hsts: true }),
     bodyLimit({ maxBytes: 1024 * 1024 }),
     rateLimit({ limit: 100, windowMs: 60_000 }),
-    etag(),
     healthCheck({ checks: { db: async () => true } }),
     requestTimer,                             // 支持实例对象、纯函数、DI Token
   ],
@@ -186,6 +185,8 @@ app.use(requestTimer);
 
 - 中间件按「全局 → Controller → 方法」顺序在启动期折叠为单条链；`ErrorFilter` 位于最内层终端内执行，因此错误日志留在外层 `AsyncLocalStorage` / Span 内，错误响应也会获得外层中间件附加的 `x-request-id`、CORS 与安全头。
 - 未匹配路由（404 与 `OPTIONS` 预检请求）在存在全局中间件或自定义 `ErrorFilter` 时同样走完整全局中间件管线（无中间件且无自定义 `onError` 时保持极速 404 直出）。
+
+只对需要条件请求的路由添加 `@UseMiddleware(etag())`，避免为其他 GET 响应缓冲正文并计算哈希。全局注册仍然支持。
 
 ### 内置生产中间件一览
 
@@ -353,12 +354,12 @@ async *generated(): AsyncIterable<SseEvent> {
 - `close()` 幂等；客户端取消、服务器 drain 或超时都会关闭流并释放请求作用域。
 - `SseStream.from(iterable)` 可桥接任意异步迭代器。
 
-## WebSocket Gateway
+## WebSocket 端点
 
 ```ts
 const JOINED_AT = createStateKey<number>("joinedAt");
 
-@Gateway("/chat")
+@WebSocket("/chat")
 class ChatGateway {
   @OnUpgrade()
   upgrade(ctx: UpgradeContext): UpgradeResult {
@@ -420,7 +421,7 @@ bun run bench:http          # 仓库根目录；在系统临时目录安装第�
 BENCH_QUICK=1 bun run bench:http
 ```
 
-脚本位于 `packages/http/bench/http-framework.bench.ts`，第三方框架不会加入本仓库依赖。结果与公平性限制见 `packages/http/bench/RESULTS.md`，与 Core 基准分开呈现。
+脚本位于 `packages/http/bench/http-framework.bench.ts`，第三方框架不会加入本仓库依赖。交互式六框架结果与公平性说明见文档[基准测试页](/reference/benchmarks)；历史运行记录见 `packages/http/bench/RESULTS.md`，并与 Core 基准分开呈现。
 
 ## 扩展边界
 
@@ -465,3 +466,4 @@ const routes = describeController(UsersController, { moduleName: "Users" });
 - POST 未声明 `status` 时默认 201；需要旧行为时显式写 `{ status: 200 }`。
 - `HttpModuleOptions.errorMapper` 与对象映射器已移除；改为注册继承 `ErrorFilter` 的 class Provider，并把类传给 `onError`。
 - 不再需要把 Controller 列进 `HttpModuleOptions.modules`：默认自动发现；`modules` 仅用于限制扫描范围。
+- WebSocket 端点装饰器由 `@Gateway(path)` 更名为 `@WebSocket(path)`；旧名 `Gateway` 仍作为弃用别名导出，行为不变。`gateways` / `GatewayInput` 配置项名称保持不变。

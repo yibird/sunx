@@ -61,7 +61,7 @@ const users = defineModule({
   providers: [UserRepository, UserService, UsersController],
 });
 
-const http = HttpModule.forRoot();       // 自动发现所有 @Controller / @Gateway
+const http = HttpModule.forRoot();       // 自动发现所有 @Controller / @WebSocket
 
 const root = defineModule({
   name: "Root",
@@ -103,7 +103,7 @@ Transform 不分析接口、泛型或子类继承；无法推断时不会阻断�
 - 模块可以写成 `defineModule({...})` 普通定义，或 `@Module({ imports?, providers?, exports? }) class FeatureModule {}`；类名即模块名，可混用、互相导入和整体 re-export。
 - 基础设施包统一提供 `forRoot()` / `forRootAsync()`；过渡别名 `CacheModule.register()` 已移除，请改用 `forRoot()`。
 - `forRootAsync({ imports, inject, useFactory })` 从容器异步读取选项，工厂返回值在 `init()` 阶段校验。
-- HTTP 默认自动发现应用图中所有 `@Controller` / `@Gateway`；`modules: [roleModule, userModule]` 可把扫描限制在指定模块，显式 `controllers` / `gateways` 进入精确模式。Middleware 可以直传 token，module 可从唯一 class Provider 推断。
+- HTTP 默认自动发现应用图中所有 `@Controller` / `@WebSocket`；`modules: [roleModule, userModule]` 可把扫描限制在指定模块，显式 `controllers` / `gateways` 进入精确模式。Middleware 可以直传 token，module 可从唯一 class Provider 推断。
 - `ScheduleModule` 支持 bare provider token、省略 module 推断，以及 `modules: [jobsModule]` 扫描带调度装饰器的 class Provider。
 - `defineModule` 的 `name` 可选，仅用于日志、路由描述和诊断；模块身份由定义对象或 `@Module` 类引用决定。
 

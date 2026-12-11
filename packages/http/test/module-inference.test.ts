@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { defineModule } from "@sunx/core";
 import {
   Controller,
-  Gateway,
+  WebSocket,
   Get,
   HttpDefinitionError,
   OnOpen,
@@ -34,7 +34,7 @@ class InferredController {
 }
 localMetadata(InferredController);
 
-@Gateway("/inferred-ws")
+@WebSocket("/inferred-ws")
 class InferredGateway {
   @OnOpen()
   open(ctx: SocketContext): void {
@@ -167,7 +167,7 @@ test("modules registers decorated class providers from explicitly listed modules
   }
   localMetadata(DiscoveredController);
 
-  @Gateway("/discovered-ws")
+  @WebSocket("/discovered-ws")
   class DiscoveredGateway {
     @OnOpen()
     open(ctx: SocketContext): void {

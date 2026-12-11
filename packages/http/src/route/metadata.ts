@@ -1,6 +1,6 @@
 import { HttpDefinitionError } from "../error/errors.ts";
 import type { MiddlewareInput } from "../module/options.ts";
-import type { HttpMethod, MetadataKey } from "../types.ts";
+import type { HttpMethod, HttpMiddleware, MetadataKey, RouteInfo } from "../types.ts";
 import type { RouteSchemas } from "../validation/schema.ts";
 
 /** 编译后的单条 Controller 端点排除规则。 */
@@ -28,7 +28,7 @@ export interface RouteMetadata {
 /** 支持的 WebSocket Gateway 生命周期事件种类。 */
 export type GatewayHandlerKind = "open" | "message" | "close" | "ping" | "pong" | "upgrade";
 
-/** `@Gateway` 写入的挂载路径元数据。 */
+/** `@WebSocket` 写入的挂载路径元数据。 */
 export interface GatewayMetadata {
   readonly path: string;
 }
@@ -44,9 +44,24 @@ const classMiddleware = new WeakMap<Function, MiddlewareInput[]>();
 const methodMiddleware = new WeakMap<Function, MiddlewareInput[]>();
 const EMPTY_MIDDLEWARE: readonly MiddlewareInput[] = Object.freeze([]);
 
-/** 创建一个外部扩展与业务代码都可安全使用的元数据键。 */
-export function createMetadataKey<T = unknown>(description = "sunx.http.metadata"): MetadataKey<T> {
-  return Symbol(description) as MetadataKey<T>;
+type RouteValidator = (route: RouteInfo, middleware: readonly HttpMiddleware[]) => void;
+const routeValidators = new WeakMap<MetadataKey, RouteValidator>();
+
+/** 扩展可选配路由编译期检查；只检查带有该键的路由。 */
+export function createMetadataKey<T = unknown>(
+  description = "sunx.http.metadata",
+  validate?: RouteValidator,
+): MetadataKey<T> {
+  const key = Symbol(description) as MetadataKey<T>;
+  if (validate) routeValidators.set(key, validate);
+  return key;
+}
+
+export function validateRouteMiddleware(
+  route: RouteInfo,
+  middleware: readonly HttpMiddleware[],
+): void {
+  for (const key of route.metadata.keys()) routeValidators.get(key)?.(route, middleware);
 }
 
 const EMPTY_EXCLUDES: readonly CompiledExcludeRule[] = Object.freeze([]);

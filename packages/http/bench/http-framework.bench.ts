@@ -18,24 +18,40 @@ const PINNED = {
   "@dunx/core": "3.10.6",
   "@dunx/http": "3.10.6",
   "@dunx/transform": "3.10.6",
-  elysia: "2.0.0-beta.32",
-  hono: "4.13.22",
+  elysia: "2.0.0-rc.7",
+  hono: "5.0.1",
+  "@nestjs/core": "12.6.3",
+  "@nestjs/common": "12.6.3",
+  "@nestjs/platform-express": "12.6.3",
+  "reflect-metadata": "0.2.2",
+  rxjs: "7.8.2",
 } as const;
 
 const QUICK = Bun.env.BENCH_QUICK === "1";
 const SAMPLES = Number(Bun.env.BENCH_SAMPLES ?? (QUICK ? 1 : 5));
 const DURATION_SECONDS = Number(Bun.env.BENCH_DURATION ?? (QUICK ? 1 : 1.5));
 const WARMUP_SECONDS = Number(Bun.env.BENCH_WARMUP ?? (QUICK ? 0.5 : 1));
-const CONCURRENCY = (Bun.env.BENCH_CONCURRENCY ?? (QUICK ? "10" : "10,50"))
+const CONCURRENCY = (Bun.env.BENCH_CONCURRENCY ?? (QUICK ? "10" : "10,50,100,1000"))
   .split(",")
   .map((value) => Number(value.trim()))
   .filter((value) => Number.isInteger(value) && value > 0);
+// c=1000 每次 oha 占用 1000 个客户端临时端口；Windows 默认范围仅 16384。
+// 通过减少高并发采样数并按批等待 TIME_WAIT 过期，避免 socket 缓冲区耗尽（10055）。
+const HEAVY_CONCURRENCY_FLOOR = 1000;
+const HEAVY_SAMPLES = Number(Bun.env.BENCH_HEAVY_SAMPLES ?? (QUICK ? 0 : 2));
+const HEAVY_BATCH = Number(Bun.env.BENCH_HEAVY_BATCH ?? 12);
+const HEAVY_COOLDOWN_MS = Number(Bun.env.BENCH_HEAVY_COOLDOWN_MS ?? 250_000);
 
 if (!Number.isInteger(SAMPLES) || SAMPLES < 1)
   throw new Error("BENCH_SAMPLES must be a positive integer.");
 if (!(DURATION_SECONDS > 0)) throw new Error("BENCH_DURATION must be a positive number.");
 if (!(WARMUP_SECONDS >= 0)) throw new Error("BENCH_WARMUP must be a non-negative number.");
 if (CONCURRENCY.length === 0) throw new Error("BENCH_CONCURRENCY must contain positive integers.");
+if (!Number.isInteger(HEAVY_SAMPLES) || HEAVY_SAMPLES < 0 || HEAVY_SAMPLES > SAMPLES)
+  throw new Error("BENCH_HEAVY_SAMPLES must be an integer between 0 and BENCH_SAMPLES.");
+if (!Number.isInteger(HEAVY_BATCH) || HEAVY_BATCH < 1)
+  throw new Error("BENCH_HEAVY_BATCH must be a positive integer.");
+if (!(HEAVY_COOLDOWN_MS >= 0)) throw new Error("BENCH_HEAVY_COOLDOWN_MS must be non-negative.");
 
 const oha = Bun.which("oha");
 if (!oha)
@@ -82,6 +98,13 @@ const frameworks: Framework[] = [
   { key: "dunx", label: "@dunx/http", file: "dunx.ts", args: [], version: PINNED["@dunx/http"] },
   { key: "elysia", label: "ElysiaJS", file: "elysia.ts", args: [], version: PINNED.elysia },
   { key: "hono", label: "Hono", file: "hono.ts", args: [], version: PINNED.hono },
+  {
+    key: "nest",
+    label: "NestJS (Express)",
+    file: "nest.ts",
+    args: ["--tsconfig-override", join(workDir, "nest.tsconfig.json")],
+    version: PINNED["@nestjs/core"],
+  },
 ];
 
 const jsonFixture = JSON.stringify(
@@ -121,6 +144,7 @@ for (const framework of frameworks) {
   if (framework.key === "dunx") framework.version = await installedVersion("@dunx/http");
   if (framework.key === "elysia") framework.version = await installedVersion("elysia");
   if (framework.key === "hono") framework.version = await installedVersion("hono");
+  if (framework.key === "nest") framework.version = await installedVersion("@nestjs/core");
 }
 
 const coreUrl = pathToFileURL(join(repoRoot, "packages/core/index.ts")).href;
@@ -132,15 +156,23 @@ await Bun.write(join(serversDir, "sunx.ts"), sunxServer(coreUrl, httpUrl));
 await Bun.write(join(serversDir, "dunx.ts"), dunxServer());
 await Bun.write(join(serversDir, "elysia.ts"), elysiaServer());
 await Bun.write(join(serversDir, "hono.ts"), honoServer());
+await Bun.write(join(serversDir, "nest.ts"), nestServer());
+await Bun.write(
+  join(workDir, "nest.tsconfig.json"),
+  JSON.stringify({
+    compilerOptions: { experimentalDecorators: true, emitDecoratorMetadata: true },
+  }),
+);
 
 frameworks[1]!.args = ["--preload", sunxPreload];
 frameworks[2]!.args = ["--preload", "@dunx/transform/preload"];
 
 interface OhaSample {
   readonly rps: number;
-  readonly p50: number;
-  readonly p95: number;
-  readonly p99: number;
+  /** 高并发下 oha 可能没有可用延迟样本，此时为 null。 */
+  readonly p50: number | null;
+  readonly p95: number | null;
+  readonly p99: number | null;
   readonly requests: number;
   readonly errors: number;
   readonly errorRate: number;
@@ -153,6 +185,60 @@ interface RunningServer {
   readonly url: string;
   readonly readyMs: number;
   readonly stderr: () => string;
+}
+
+interface ProcessMemory {
+  /** 当前常驻集（Working Set / VmRSS）。 */
+  readonly rssBytes: number;
+  /** 进程启动以来的峰值常驻集（PeakWorkingSet / VmHWM）。 */
+  readonly peakBytes: number;
+}
+
+/** 读取被测进程的 RSS 与峰值 RSS；无法读取时返回 undefined，不中断基准。 */
+async function readProcessMemory(pid: number): Promise<ProcessMemory | undefined> {
+  try {
+    if (process.platform === "win32") {
+      const child = Bun.spawn({
+        cmd: [
+          "powershell",
+          "-NoProfile",
+          "-Command",
+          `$p = Get-Process -Id ${pid} -ErrorAction Stop; "$($p.WorkingSet64) $($p.PeakWorkingSet64)"`,
+        ],
+        stdout: "pipe",
+        stderr: "ignore",
+      });
+      const [stdout, code] = await Promise.all([
+        new Response(child.stdout as ReadableStream<Uint8Array>).text(),
+        child.exited,
+      ]);
+      if (code !== 0) return undefined;
+      const [rss, peak] = stdout.trim().split(/\s+/).map(Number);
+      if (!Number.isFinite(rss) || !Number.isFinite(peak)) return undefined;
+      return { rssBytes: rss!, peakBytes: peak! };
+    }
+    if (process.platform === "linux") {
+      const status = await Bun.file(`/proc/${pid}/status`).text();
+      const rss = Number(/VmRSS:\s+(\d+) kB/.exec(status)?.[1]);
+      const peak = Number(/VmHWM:\s+(\d+) kB/.exec(status)?.[1]);
+      if (!Number.isFinite(rss) || !Number.isFinite(peak)) return undefined;
+      return { rssBytes: rss * 1024, peakBytes: peak * 1024 };
+    }
+    const child = Bun.spawn({
+      cmd: ["ps", "-o", "rss=", "-p", String(pid)],
+      stdout: "pipe",
+      stderr: "ignore",
+    });
+    const [stdout, code] = await Promise.all([
+      new Response(child.stdout as ReadableStream<Uint8Array>).text(),
+      child.exited,
+    ]);
+    const rss = Number(stdout.trim()) * 1024;
+    if (code !== 0 || !Number.isFinite(rss)) return undefined;
+    return { rssBytes: rss, peakBytes: rss };
+  } catch {
+    return undefined;
+  }
 }
 
 async function startServer(framework: Framework): Promise<RunningServer> {
@@ -206,7 +292,7 @@ async function startServer(framework: Framework): Promise<RunningServer> {
   }
 
   const readyMs = performance.now() - started;
-  framework.readyMs = readyMs;
+  framework.readyMs ??= readyMs;
   return { framework, child, url, readyMs, stderr: () => stderr };
 }
 
@@ -271,7 +357,11 @@ interface OhaReport {
   readonly summary: { readonly successRate: number };
   readonly metrics: {
     readonly requests_per_sec: number;
-    readonly latency_ms: { readonly p50: number; readonly p95: number; readonly p99: number };
+    readonly latency_ms: {
+      readonly p50: number | null;
+      readonly p95: number | null;
+      readonly p99: number | null;
+    };
   };
   readonly statusCodeDistribution?: Readonly<Record<string, number>>;
   readonly errorDistribution?: Readonly<Record<string, number>>;
@@ -329,13 +419,19 @@ async function runOha(
     requests += count;
     errors += count;
   }
-  requests = Math.max(requests, 1);
+  if (
+    !requests ||
+    !Number.isFinite(report.metrics.requests_per_sec) ||
+    report.metrics.requests_per_sec <= 0
+  ) {
+    throw new Error(`No usable measurements for ${server.framework.label} ${workload.name}.`);
+  }
 
   return {
     rps: report.metrics.requests_per_sec,
-    p50: report.metrics.latency_ms.p50,
-    p95: report.metrics.latency_ms.p95,
-    p99: report.metrics.latency_ms.p99,
+    p50: report.metrics.latency_ms.p50 ?? null,
+    p95: report.metrics.latency_ms.p95 ?? null,
+    p99: report.metrics.latency_ms.p99 ?? null,
     requests,
     errors,
     errorRate: errors / requests,
@@ -349,6 +445,13 @@ function median(values: readonly number[]): number {
   return sorted.length % 2 === 1 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
 }
 
+function medianOrNull(values: readonly (number | null | undefined)[]): number | null {
+  const finite = values.filter(
+    (value): value is number => typeof value === "number" && Number.isFinite(value),
+  );
+  return finite.length === 0 ? null : median(finite);
+}
+
 function rotate<T>(values: readonly T[], offset: number): T[] {
   const index = ((offset % values.length) + values.length) % values.length;
   return [...values.slice(index), ...values.slice(0, index)];
@@ -359,9 +462,9 @@ interface SummaryRow {
   readonly workload: string;
   readonly concurrency: number;
   readonly rps: number;
-  readonly p50: number;
-  readonly p95: number;
-  readonly p99: number;
+  readonly p50: number | null;
+  readonly p95: number | null;
+  readonly p99: number | null;
   readonly errorRate: number;
   readonly requests: number;
   relativeToNative?: number;
@@ -374,48 +477,46 @@ interface SampleRow extends OhaSample {
   readonly sample: number;
 }
 
+interface MemorySampleRow {
+  readonly framework: string;
+  readonly sample: number;
+  readonly readyBytes: number;
+  readonly peakBytes: number;
+}
+
 const samples: SampleRow[] = [];
-const running: RunningServer[] = [];
+const memorySamples: MemorySampleRow[] = [];
+let heavyRuns = 0;
 
-try {
-  console.log(`Starting ${frameworks.length} servers...`);
-  for (const framework of frameworks) {
-    const server = await startServer(framework);
-    await validate(server);
-    running.push(server);
+async function beforeHeavyMeasurement(concurrency: number): Promise<void> {
+  if (concurrency < HEAVY_CONCURRENCY_FLOOR) return;
+  if (heavyRuns % HEAVY_BATCH === 0) {
     console.log(
-      `  ${framework.label} ${framework.version} ready in ${server.readyMs.toFixed(0)} ms: ${server.url}`,
+      `[cooldown] waiting ${Math.round(HEAVY_COOLDOWN_MS / 1000)}s for TIME_WAIT ports before c=${concurrency} batch...`,
     );
+    await Bun.sleep(HEAVY_COOLDOWN_MS);
   }
+  heavyRuns += 1;
+}
+const ohaVersion = await capture([oha!, "--version"]);
 
-  const ohaVersion = await capture([oha!, "--version"]);
-  const totalCombos = WORKLOADS.length * CONCURRENCY.length;
-
-  // 每个路由先跑一轮，避免第一个工作负载承担进程/路由 JIT 与系统缓存冷启动成本。
-  console.log(`\nGlobal warmup: ${WARMUP_SECONDS}s per route x ${running.length} servers`);
-  for (const server of running) {
-    for (const workload of WORKLOADS) {
-      await runOha(server, workload, Math.min(...CONCURRENCY), WARMUP_SECONDS);
-    }
-  }
-
-  let completed = 0;
-  for (const [workloadIndex, workload] of WORKLOADS.entries()) {
-    for (const [concurrencyIndex, concurrency] of CONCURRENCY.entries()) {
-      const comboLabel = `${workload.name} c=${concurrency}`;
-      process.stdout.write(`\n[${comboLabel}] warmup ${WARMUP_SECONDS}s x ${frameworks.length}`);
-      for (const framework of frameworks)
-        await runOha(frameworkServers(framework.key), workload, concurrency, WARMUP_SECONDS);
-
-      for (let sample = 0; sample < SAMPLES; sample++) {
-        const order = rotate(frameworks, sample + concurrencyIndex + workloadIndex);
-        for (const framework of order) {
-          const result = await runOha(
-            frameworkServers(framework.key),
-            workload,
-            concurrency,
-            DURATION_SECONDS,
-          );
+// 每轮轮换框架顺序；同机只保留一个服务进程，避免闲置实例干扰测量。
+for (let sample = 0; sample < SAMPLES; sample++) {
+  for (const framework of rotate(frameworks, sample)) {
+    const server = await startServer(framework);
+    try {
+      await validate(server);
+      console.log(
+        `[${sample + 1}/${SAMPLES}] ${framework.label} ${framework.version}: ${server.url}`,
+      );
+      const readyMemory = await readProcessMemory(server.child.pid);
+      for (const workload of WORKLOADS) {
+        if (WARMUP_SECONDS > 0)
+          await runOha(server, workload, Math.min(...CONCURRENCY), WARMUP_SECONDS);
+        for (const concurrency of CONCURRENCY) {
+          if (concurrency >= HEAVY_CONCURRENCY_FLOOR && sample >= HEAVY_SAMPLES) continue;
+          await beforeHeavyMeasurement(concurrency);
+          const result = await runOha(server, workload, concurrency, DURATION_SECONDS);
           samples.push({
             ...result,
             framework: framework.key,
@@ -423,106 +524,138 @@ try {
             concurrency,
             sample,
           });
-          process.stdout.write(
-            `\n  ${framework.key}: ${Math.round(result.rps).toLocaleString("en-US")} req/s p95=${result.p95.toFixed(3)}ms`,
-          );
         }
       }
-      completed++;
-      process.stdout.write(`\n[${completed}/${totalCombos}] ${comboLabel} done\n`);
-    }
-  }
-
-  const summary: SummaryRow[] = [];
-  for (const workload of WORKLOADS) {
-    for (const concurrency of CONCURRENCY) {
-      for (const framework of frameworks) {
-        const rows = samples.filter(
-          (sample) =>
-            sample.framework === framework.key &&
-            sample.workload === workload.key &&
-            sample.concurrency === concurrency,
-        );
-        if (rows.length === 0) continue;
-        const requests = rows.reduce((total, row) => total + row.requests, 0);
-        const errors = rows.reduce((total, row) => total + row.errors, 0);
-        summary.push({
+      const finalMemory = await readProcessMemory(server.child.pid);
+      if (readyMemory && finalMemory) {
+        memorySamples.push({
           framework: framework.key,
-          workload: workload.key,
-          concurrency,
-          rps: median(rows.map((row) => row.rps)),
-          p50: median(rows.map((row) => row.p50)),
-          p95: median(rows.map((row) => row.p95)),
-          p99: median(rows.map((row) => row.p99)),
-          errorRate: requests === 0 ? 0 : errors / requests,
-          requests,
+          sample,
+          readyBytes: readyMemory.rssBytes,
+          peakBytes: Math.max(readyMemory.peakBytes, finalMemory.peakBytes, finalMemory.rssBytes),
         });
       }
+    } finally {
+      await stopServer(server);
     }
   }
+}
 
-  // 同机负载生成器会受后台负载影响；相对 native 的配对比值比绝对 req/s 更稳定。
-  for (const row of summary) {
-    const native = summary.find(
-      (candidate) =>
-        candidate.workload === row.workload &&
-        candidate.concurrency === row.concurrency &&
-        candidate.framework === "native",
-    );
-    if (native && native.rps > 0) row.relativeToNative = row.rps / native.rps;
+const summary: SummaryRow[] = [];
+for (const workload of WORKLOADS) {
+  for (const concurrency of CONCURRENCY) {
+    for (const framework of frameworks) {
+      const rows = samples.filter(
+        (sample) =>
+          sample.framework === framework.key &&
+          sample.workload === workload.key &&
+          sample.concurrency === concurrency,
+      );
+      if (rows.length === 0) continue;
+      const requests = rows.reduce((total, row) => total + row.requests, 0);
+      const errors = rows.reduce((total, row) => total + row.errors, 0);
+      summary.push({
+        framework: framework.key,
+        workload: workload.key,
+        concurrency,
+        rps: median(rows.map((row) => row.rps)),
+        p50: medianOrNull(rows.map((row) => row.p50)),
+        p95: medianOrNull(rows.map((row) => row.p95)),
+        p99: medianOrNull(rows.map((row) => row.p99)),
+        errorRate: requests === 0 ? 0 : errors / requests,
+        requests,
+      });
+    }
   }
+}
 
-  const meta = {
-    date: new Date().toISOString(),
+// 同机负载生成器会受后台负载影响；相对 native 的配对比值比绝对 req/s 更稳定。
+for (const row of summary) {
+  const native = summary.find(
+    (candidate) =>
+      candidate.workload === row.workload &&
+      candidate.concurrency === row.concurrency &&
+      candidate.framework === "native",
+  );
+  if (native && native.rps > 0) row.relativeToNative = row.rps / native.rps;
+}
+
+const meta = {
+  date: new Date().toISOString(),
+  bun: Bun.version,
+  oha: ohaVersion.trim(),
+  platform: platform(),
+  release: release(),
+  arch: arch(),
+  cpu: cpus()[0]?.model ?? "unknown",
+  logicalCpus: cpus().length,
+  totalMemoryBytes: totalmem(),
+  config: {
+    samples: SAMPLES,
+    durationSeconds: DURATION_SECONDS,
+    warmupSeconds: WARMUP_SECONDS,
+    concurrency: CONCURRENCY,
+    heavySamples: HEAVY_SAMPLES,
+    heavyBatch: HEAVY_BATCH,
+    heavyCooldownMs: HEAVY_COOLDOWN_MS,
+    host: "127.0.0.1:0",
+    httpVersion: "HTTP/1.1 keep-alive",
+  },
+  versions: {
+    "@sunx/http": "workspace (pre-1.0)",
+    "@sunx/core": "workspace (pre-1.0)",
+    ...PINNED,
     bun: Bun.version,
     oha: ohaVersion.trim(),
-    platform: platform(),
-    release: release(),
-    arch: arch(),
-    cpu: cpus()[0]?.model ?? "unknown",
-    logicalCpus: cpus().length,
-    totalMemoryBytes: totalmem(),
-    config: {
-      samples: SAMPLES,
-      durationSeconds: DURATION_SECONDS,
-      warmupSeconds: WARMUP_SECONDS,
-      concurrency: CONCURRENCY,
-      host: "127.0.0.1:0",
-      httpVersion: "HTTP/1.1 keep-alive",
-    },
-    versions: {
-      "@sunx/http": "workspace (pre-1.0)",
-      "@sunx/core": "workspace (pre-1.0)",
-      "@dunx/core": PINNED["@dunx/core"],
-      "@dunx/http": PINNED["@dunx/http"],
-      "@dunx/transform": PINNED["@dunx/transform"],
-      elysia: PINNED.elysia,
-      hono: PINNED.hono,
-      bun: Bun.version,
-      oha: ohaVersion.trim(),
-    },
-    startupMs: Object.fromEntries(
-      frameworks.map((framework) => [framework.key, framework.readyMs ?? null]),
-    ),
-    summary,
-    samples,
+  },
+  startupMs: Object.fromEntries(
+    frameworks.map((framework) => [framework.key, framework.readyMs ?? null]),
+  ),
+  memory: frameworks.flatMap((framework) => {
+    const rows = memorySamples.filter((row) => row.framework === framework.key);
+    if (rows.length === 0) return [];
+    return [
+      {
+        framework: framework.key,
+        readyMiB: median(rows.map((row) => row.readyBytes)) / 1024 ** 2,
+        // 峰值取所有采样中的最大值，避免未运行 c=1000 的采样稀释。
+        peakMiB: Math.max(...rows.map((row) => row.peakBytes)) / 1024 ** 2,
+        samples: rows.length,
+      },
+    ];
+  }),
+  summary,
+  samples,
+};
+
+if (Bun.argv.includes("--update-docs")) {
+  if (
+    QUICK ||
+    SAMPLES < 3 ||
+    HEAVY_SAMPLES < 1 ||
+    CONCURRENCY.join(",") !== "10,50,100,1000" ||
+    summary.some((row) => row.errorRate !== 0)
+  ) {
+    throw new Error(
+      "Publish a full, error-free benchmark with c=10/50/100/1000, at least 3 samples, and at least 1 heavy-concurrency sample.",
+    );
+  }
+  const snapshot = {
+    ...meta,
+    samples: undefined,
+    frameworks: frameworks.map(({ key, label, version }) => ({ key, label, version })),
   };
-
-  const markdown = renderMarkdown(meta);
-  await Bun.write(join(workDir, "results.json"), JSON.stringify(meta, null, 2) + "\n");
-  await Bun.write(join(workDir, "results.md"), markdown + "\n");
-  console.log(`\n${markdown}`);
-  console.log(`\nArtifacts: ${join(workDir, "results.json")}`);
-  console.log(`           ${join(workDir, "results.md")}`);
-} finally {
-  await Promise.all(running.map((server) => stopServer(server)));
+  await Bun.write(
+    join(repoRoot, "docs/components/http-benchmark.json"),
+    JSON.stringify(snapshot, null, 2) + "\n",
+  );
 }
-
-function frameworkServers(key: string): RunningServer {
-  const server = running.find((candidate) => candidate.framework.key === key);
-  if (!server) throw new Error(`Server "${key}" is not running.`);
-  return server;
-}
+const markdown = renderMarkdown(meta);
+await Bun.write(join(workDir, "results.json"), JSON.stringify(meta, null, 2) + "\n");
+await Bun.write(join(workDir, "results.md"), markdown + "\n");
+console.log(`\n${markdown}`);
+console.log(`\nArtifacts: ${join(workDir, "results.json")}`);
+console.log(`           ${join(workDir, "results.md")}`);
 
 async function capture(cmd: readonly string[]): Promise<string> {
   const child = Bun.spawn({
@@ -555,15 +688,23 @@ function renderMarkdown(meta: {
     readonly durationSeconds: number;
     readonly warmupSeconds: number;
     readonly concurrency: readonly number[];
+    readonly heavySamples?: number;
     readonly host: string;
     readonly httpVersion: string;
   };
   readonly versions: Readonly<Record<string, string>>;
   readonly startupMs: Readonly<Record<string, number | null>>;
+  readonly memory: readonly {
+    readonly framework: string;
+    readonly readyMiB: number;
+    readonly peakMiB: number;
+    readonly samples: number;
+  }[];
   readonly summary: readonly SummaryRow[];
 }): string {
   const number = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
-  const decimals = (value: number, digits = 3) => value.toFixed(digits);
+  const decimals = (value: number | null, digits = 3) =>
+    value === null ? "n/a" : value.toFixed(digits);
   const frameworkLabel = (key: string) => {
     const framework = frameworks.find((candidate) => candidate.key === key);
     return framework ? `${framework.label} ${framework.version}` : key;
@@ -582,7 +723,7 @@ function renderMarkdown(meta: {
     `- 版本: ${Object.entries(meta.versions)
       .map(([name, version]) => `${name}=${version}`)
       .join(", ")}`,
-    `- 配置: ${meta.config.samples} samples × ${meta.config.durationSeconds}s, warmup ${meta.config.warmupSeconds}s, concurrency ${meta.config.concurrency.join("/")}, ${meta.config.host}, ${meta.config.httpVersion}`,
+    `- 配置: ${meta.config.samples} samples × ${meta.config.durationSeconds}s, warmup ${meta.config.warmupSeconds}s, concurrency ${meta.config.concurrency.join("/")}${meta.config.heavySamples === undefined ? "" : `（c≥1000 使用 ${meta.config.heavySamples} 个采样）`}, ${meta.config.host}, ${meta.config.httpVersion}`,
     `- 启动到 READY（单次观测，不参与吞吐统计）: ${Object.entries(meta.startupMs)
       .map(([key, value]) => `${key}=${value === null ? "n/a" : `${value.toFixed(0)}ms`}`)
       .join(", ")}`,
@@ -594,12 +735,13 @@ function renderMarkdown(meta: {
     "| Bun.serve | `Bun.serve({ routes, fetch })` | `server.stop(false)` on SIGTERM | 无 | 手工组合 3 层包装 | 无 |",
     "| @sunx/http | `createApp().init()/start()`，`HttpModule` bootstrap 构建路由表 | `app.stop()` drain + `app.close()` | Core 模块/构造注入 | `HttpMiddleware`，Controller 级 3 层 | 应用 Logger 默认 silent；启动一条 info |",
     "| @dunx/http | `HttpFactory.create()` 编译 DI/路由，`listen(0)` | `app.shutdown()` | @dunx/core DI | `Middleware`，模块级 3 层 | 评测关闭 requestLogging/bootLogging |",
-    "| ElysiaJS 2 beta | `new Elysia()` 链式注册，`listen({ port, hostname })` | `app.stop()` | 无容器（插件/装饰器） | 路由级 `afterHandle` ×3，非 next 风格 | 无 |",
+    "| NestJS (Express) | `NestFactory.create()` + `app.listen(0)` | `app.close()` | Nest 模块/Controller DI | `MiddlewareConsumer.apply`，仅 /mw 三层 | `logger: false` |",
+    "| ElysiaJS 2 RC | `new Elysia()` 链式注册，`listen({ port, hostname })` | `app.stop()` | 无容器（插件/装饰器） | 路由级 `afterHandle` ×3，非 next 风格 | 无 |",
     "| Hono | `new Hono()`，`Bun.serve({ fetch: app.fetch })` | `server.stop(false)` | 无 | `app.use` 3 层 next 中间件 | 无 |",
     "",
     "## Results",
     "",
-    `每个单元是 ${meta.config.samples} 次采样的中位数；错误率按全部测量请求汇总。`,
+    `每个单元是 ${meta.config.samples} 次采样的中位数（c≥1000 为 ${meta.config.heavySamples ?? meta.config.samples} 次）；错误率按全部测量请求汇总。`,
     "",
     "| Workload | Concurrency | Framework | req/s (median) | vs native | p50 ms | p95 ms | p99 ms | error rate |",
     "|---|---:|---|---:|---:|---:|---:|---:|---:|",
@@ -624,13 +766,30 @@ function renderMarkdown(meta: {
 
   lines.push(
     "",
+    "## Memory (RSS)",
+    "",
+    `数值来自 ${meta.config.samples} 次独立服务进程；Ready 取中位数，Peak 取所有采样中的最大值（含 c≥1000）。`,
+    "",
+    "| Framework | Ready MiB | Peak MiB |",
+    "|---|---:|---:|",
+  );
+  for (const row of meta.memory) {
+    lines.push(
+      `| ${frameworkLabel(row.framework)} | ${row.readyMiB.toFixed(1)} | ${row.peakMiB.toFixed(1)} |`,
+    );
+  }
+
+  lines.push(
+    "",
     "## Fairness / limitations",
     "",
     "- 本机 loopback、HTTP/1.1 keep-alive、无 TLS、无压缩；请求/响应都是极小 JSON，不包含数据库或外部 I/O。结果只测量框架在该配置下的运行时开销，不能外推为整体框架性能。",
-    "- 所有框架使用同一个 oha 进程模型和同一台 16 逻辑 CPU 机器；没有 CPU pinning，oha 与服务器同机竞争 CPU，最快框架可能受负载生成器上限影响。",
-    "- 响应均由各处理器手工构造相同的 JSON 字节和 `application/json`，因此比较的是路由、参数、请求体解析和中间件链路，而不是 JSON 序列化实现。",
+    "- 同机仅启动一个被测服务，每轮轮换框架顺序。没有 CPU pinning，oha 与服务器同机竞争 CPU，微小差异不代表稳定排名。c=100/1000 时单个 oha 进程可能先于服务端饱和，吞吐绝对值主要反映负载生成器上限。",
+    "- 内存为操作系统 RSS，包含 Bun 运行时、框架与已加载依赖的常驻集；Ready 在启动与响应校验后读取，Peak 使用 OS 峰值计数器（Windows PeakWorkingSet64 / Linux VmHWM，macOS 取观测最大值）。GC 时机与分配器策略会影响结果，不能外推为堆内存或生产容量。",
+    "- 校验所有响应的状态码、JSON 字节、Content-Type 及 /mw 的三个响应头。Nest 使用默认 Express 适配器解析请求体并序列化 Controller 返回的对象；其他处理器手工构造 JSON Response。结果包含相应适配器成本，不是单测路由器。",
+    "- Nest 使用 Bun 运行（非 Node.js），仅 /mw 通过三个设置响应头后调用 next() 的 Express 中间件，关闭 Nest 日志。",
     "- 中间件请求：native/sunx/dunx/Hono 都是 next 风格的三层包装；Elysia 2 的路由钩子不是 next 风格，等价实现是 3 个 route-local `afterHandle`（`beforeHandle` 留空），因此中间件成本的含义不同。",
-    "- dunx 关闭了默认的 `requestLogging` 和 `bootLogging`（否则会包含日志/trace 开销），sunx 关闭请求超时计时器（`timeout: 0`）以匹配其他没有超时器的框架。Elysia 2 仍是 beta，不能代表 1.4 稳定版。",
+    "- dunx 关闭了默认的 `requestLogging` 和 `bootLogging`（否则会包含日志/trace 开销），sunx 关闭请求超时计时器（`timeout: 0`）以匹配其他没有超时器的框架。Elysia 使用固定的 RC 版本，不代表稳定版。",
     "- Sunx、dunx 启动时包含 DI/模块初始化；Elysia 也有插件注册；Hono 和原生 Bun.serve 没有 DI。请求阶段不解析 Scoped 服务，因此 DI 只影响启动，不影响这些请求吞吐。",
     "- 请求日志默认值不同：dunx 默认开启 request logging（本评测关闭），sunx 的应用 Logger 默认 silent 且只记录一条启动日志，Hono/Elysia/原生没有默认请求日志。",
     "- 中间件函数形态不同：Elysia 用 3 个路由级 `afterHandle` 表达同样的三个响应头，但不存在 next() 链；其成本含义不能与其他框架的 3 层包装逐指令比较。",
@@ -883,6 +1042,37 @@ app.listen({ port: 0, hostname: "127.0.0.1" });
 console.log("READY " + app.server!.url.href);
 
 process.on("SIGTERM", () => { app.stop(); process.exit(0); });
+`;
+}
+
+function nestServer(): string {
+  return `import "reflect-metadata";
+import { Body, Controller, Get, HttpCode, Module, Param, Post, RequestMethod } from "@nestjs/common";
+import { NestFactory } from "@nestjs/core";
+
+@Controller()
+class BenchController {
+  @Get("json") json() { return { ok: true }; }
+  @Get("users/:id") user(@Param("id") id: string) { return { id }; }
+  @Post("echo") @HttpCode(200) echo(@Body() body: { name: string }) { return { name: body.name }; }
+  @Get("mw") mw() { return { ok: true, mw: 3 }; }
+}
+
+@Module({ controllers: [BenchController] })
+class AppModule {
+  configure(consumer) {
+    const layers = [1, 2, 3].map(i => (_req, res, next) => {
+      res.setHeader("x-mw-" + i, "1");
+      next();
+    });
+    consumer.apply(...layers).forRoutes({ path: "mw", method: RequestMethod.GET });
+  }
+}
+
+const app = await NestFactory.create(AppModule, { logger: false });
+await app.listen(0, "127.0.0.1");
+console.log("READY " + await app.getUrl());
+process.on("SIGTERM", async () => { await app.close(); process.exit(0); });
 `;
 }
 

@@ -4,10 +4,10 @@ import type { UpgradeContext, UpgradeResult } from "../types.ts";
 import type { SocketContext } from "./context.ts";
 
 /**
- * 标记 WebSocket Gateway 类及其挂载路径（如 `@Gateway("/chat")`）；
- * 路径会与 HTTP 路由做冲突校验。
+ * 标记一个 class Provider 为 WebSocket 端点及其挂载路径（如 `@WebSocket("/chat")`）；
+ * 路径会与 HTTP 路由及已注册端点做冲突校验。
  */
-export function Gateway(path = "") {
+export function WebSocket(path = "") {
   return <T extends abstract new (...args: never[]) => object>(
     target: T,
     _context?: ClassDecoratorContext,
@@ -16,6 +16,12 @@ export function Gateway(path = "") {
     return target;
   };
 }
+
+/**
+ * `@WebSocket` 的旧名称，等价于 `@WebSocket`。
+ * @deprecated 请改用 `@WebSocket`；该别名将在下一个主版本移除。
+ */
+export const Gateway = WebSocket;
 
 /** 创建 WebSocket 事件处理器方法装饰器；每个 Gateway 每种事件最多声明一次。 */
 function bindGatewayHandler<H extends Function>(
