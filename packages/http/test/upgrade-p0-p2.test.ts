@@ -16,7 +16,6 @@ import {
   Get,
   healthCheck,
   html,
-  HTTP_ERROR_CODES,
   HttpDefinitionError,
   HttpError,
   HttpFactory,
@@ -35,7 +34,7 @@ import {
   TooManyRequestsError,
   UnauthorizedError,
   UnprocessableEntityError,
-  UseMiddleware,
+  Middleware,
   type HttpApp,
   type HttpContext,
   type HttpMiddleware,
@@ -45,9 +44,9 @@ import {
   type SseEvent,
   type TrustedProxiesOption,
 } from "../index.ts";
-import { RequestContext } from "../src/context/context.ts";
-import { RequestTracker } from "../src/server/request-tracker.ts";
-import { createSocketRuntime, type GatewaySocketData } from "../src/ws/runtime.ts";
+import { RequestContext } from "../src/context.ts";
+import { RequestTracker } from "../src/server.ts";
+import { createSocketRuntime, type GatewaySocketData } from "../src/realtime.ts";
 import { localMetadata } from "./support.ts";
 
 const apps: HttpApp[] = [];
@@ -471,10 +470,10 @@ test("P0.5 ctx.ip respects all trustedProxies configurations and HttpServer.publ
 });
 
 // ---------------------------------------------------------------------------
-// P1.1 & P1.2: 混合中间件输入、app.use()、@UseMiddleware、全局 prefix
+// P1.1 & P1.2: 混合中间件输入、app.use()、@Middleware、全局 prefix
 // ---------------------------------------------------------------------------
 
-test("P1.1 & P1.2 supports direct instances, functions, DI tokens, app.use(), @UseMiddleware without breaking auto-discovery, and global prefix", async () => {
+test("P1.1 & P1.2 supports direct instances, functions, DI tokens, app.use(), @Middleware without breaking auto-discovery, and global prefix", async () => {
   const order: string[] = [];
 
   class DiMiddleware implements HttpMiddleware {
@@ -516,12 +515,12 @@ test("P1.1 & P1.2 supports direct instances, functions, DI tokens, app.use(), @U
   };
 
   @Controller("/items")
-  @UseMiddleware(classMw1)
-  @UseMiddleware(classMw2)
+  @Middleware(classMw1)
+  @Middleware(classMw2)
   class ItemsController {
     @Get("/:id")
-    @UseMiddleware(methodMw1)
-    @UseMiddleware(methodMw2)
+    @Middleware(methodMw1)
+    @Middleware(methodMw2)
     getItem(input: Input<{}, "/:id">) {
       order.push(`handler:${input.params.id}`);
       return { id: input.params.id, path: input.path };
@@ -623,8 +622,8 @@ test("P1.1 & P1.2 supports direct instances, functions, DI tokens, app.use(), @U
     "explicit-handler",
   ]);
 
-  // @UseMiddleware 装饰非 class/method 目标报错；非法 middleware 条目报错。
-  expect(() => UseMiddleware(directInstance)({} as never, { kind: "field" } as never)).toThrow(
+  // @Middleware 装饰非 class/method 目标报错；非法 middleware 条目报错。
+  expect(() => Middleware(directInstance)({} as never, { kind: "field" } as never)).toThrow(
     HttpDefinitionError,
   );
   const badMwApp = await HttpFactory.create(
@@ -694,7 +693,7 @@ test("P1.3 shorthand HTTP error classes and ErrorFilter includeCode option work 
   expect(hiddenRes.status).toBe(500);
   expect(await hiddenRes.json()).toEqual({ statusCode: 500, message: "Internal Server Error" });
 
-  // includeCode: true 输出 code（支持 options 对象与 (logger, options) 两种构造方式）。
+  // includeCode: true 仅在 HttpError 显式传入业务 code 时输出 code（支持 options 对象与 (logger, options) 两种构造方式）。
   const codeFilter = new ErrorFilter({ includeCode: true });
   const resWithCode = await codeFilter.handleError(
     new NotFoundError("gone", { code: "E_GONE", details: { id: 1 } }),
@@ -707,13 +706,19 @@ test("P1.3 shorthand HTTP error classes and ErrorFilter includeCode option work 
     details: { id: 1 },
   });
 
+  // 未传业务 code 的 HttpError 不输出 code 字段。
+  const resWithoutCode = await codeFilter.handleError(new NotFoundError("gone"), ctx);
+  expect(await resWithoutCode.json()).toEqual({
+    statusCode: 404,
+    message: "gone",
+  });
+
   const logger = createLogger({ level: "silent" });
   const loggerCodeFilter = new ErrorFilter(logger, { includeCode: true });
   const unhandledWithCode = await loggerCodeFilter.handleError(new Error("crash"), ctx);
   expect(await unhandledWithCode.json()).toEqual({
     statusCode: 500,
     message: "Internal Server Error",
-    code: HTTP_ERROR_CODES.Http,
   });
 });
 

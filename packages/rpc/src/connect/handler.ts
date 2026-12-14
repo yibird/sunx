@@ -594,7 +594,6 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
         protocol,
         outcome: "error",
         durationMs,
-        errorCode: normalized.code,
         rpcCode: normalized.rpcCode,
         error: normalized,
       });
@@ -861,7 +860,6 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
         kind: "mutation",
         protocol: detected.family,
         durationMs,
-        code: normalized.code,
         rpcCode: normalized.rpcCode,
         timestamp: Date.now(),
       });
@@ -871,7 +869,6 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
         protocol: detected.family,
         outcome: "error",
         durationMs,
-        errorCode: normalized.code,
         rpcCode: normalized.rpcCode,
         error: normalized,
       });
@@ -881,7 +878,6 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
             event: RPC_EVENTS.CallFailed,
             procedure: compiled.procedure,
             protocol: detected.family,
-            code: normalized.code,
             rpcCode: normalized.rpcCode,
             durationMs,
           });
@@ -954,7 +950,6 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
             event: RPC_EVENTS.StreamFailed,
             procedure: compiled.procedure,
             protocol: detected.family,
-            code: normalized.code,
             rpcCode: normalized.rpcCode,
             durationMs: Math.max(0, performance.now() - startedAt),
           });
@@ -986,7 +981,6 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
           protocol: detected.family,
           chunks,
           durationMs,
-          code: error.code,
           rpcCode: error.rpcCode,
           timestamp: Date.now(),
         });
@@ -997,7 +991,6 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
           outcome: "error",
           durationMs,
           chunks,
-          errorCode: error.code,
           rpcCode: error.rpcCode,
           error,
         });

@@ -26,7 +26,7 @@ import { IdempotencyStateFlow } from '../../../../components/flows/SunxFlows';
    可以把它想象成一次下单意图对应的**“唯一取餐号”**。客户端在用户打开结算页或点击按钮时生成一个唯一字符串（如 UUIDv7，例如 `pay-order-1001`），无论这笔请求因为弱网超时重试多少次，都携带**同一个** `Idempotency-Key` 请求头。服务端看到相同的 Key，就知道：“哦，这是同一笔结账的重试，不是新订单！”
 2. **为什么还要校验 SHA-256 请求指纹（`422`）？**
    假设客户端代码有 Bug，第一次用 `Idempotency-Key: pay-order-1001` 发起 `¥99` 扣款成功后，下一次**误复用了同一个 Key** 却把金额改成了 `¥999`！如果服务端只看 Key 不看内容，就会静默把上次 `¥99` 的旧回执返回给前端，造成极其隐蔽的账务错误。
-   因此，`@sunx/idempotency` 默认对 `METHOD + PATH + 字典序排序后的 Query + Content-Type + 克隆请求体` 计算 **SHA-256 指纹**：一旦发现同 Key 但参数变了，立刻返回 **`422 Unprocessable Entity`（`SXI10005`）** 告警拦截！而且底层只读取 `ctx.req.clone()`，**绝不消耗原始请求流**，与 `@sunx/http` 的 Zod / Standard Schema 输入校验 100% 兼容。
+   因此，`@sunx/idempotency` 默认对 `METHOD + PATH + 字典序排序后的 Query + Content-Type + 克隆请求体` 计算 **SHA-256 指纹**：一旦发现同 Key 但参数变了，立刻抛出 `IdempotencyPayloadMismatchError` 并返回 **`422 Unprocessable Entity`** 告警拦截！而且底层只读取 `ctx.req.clone()`，**绝不消耗原始请求流**，与 `@sunx/http` 的 Zod / Standard Schema 输入校验 100% 兼容。
 3. **为什么并发到达要返回 `409 Conflict`，而重试已完成请求直接返回 `Idempotency-Replayed: true`？**
    - **还在扣款中（`processing`）**：用户 50ms 内手抖连点两次，第一次请求还在等银行接口返回，此时根本还没有最终结果可以重放，也不能放行第二次去重复扣款！所以默认立即返回 **`409 Conflict`**（附带 `Retry-After` 头提示稍后重试；短耗时接口也可切到 `onConflict: "wait"` 自动等第一次完成再一起拿结果）。
    - **已经扣款成功（`completed`）**：服务器已经把第一次成功的 `201` 响应快照存好了，重试到达时**直接跳过 Controller 业务逻辑**，把原封不动的响应返回给客户端，并贴上 **`Idempotency-Replayed: true`** 响应头，告诉调用方“这是安全重放的历史结果，没有二次扣款”。
@@ -48,7 +48,7 @@ bun add @sunx/core @sunx/http @sunx/idempotency
 
 | 入口路径 | 核心导出 | 用途 |
 |---|---|---|
-| `@sunx/idempotency` | `@Idempotent`、`@SkipIdempotency`、`IdempotencyMiddleware`、`IdempotencyService`、`createIdempotencyService`、`IdempotencyModule`、`MemoryIdempotencyStore`、`RedisIdempotencyStore`、`getIdempotencyContext`、指纹工具、错误码与事件常量 | HTTP 声明式幂等、编程式服务与模块接线 |
+| `@sunx/idempotency` | `@Idempotent`、`@SkipIdempotency`、`IdempotencyMiddleware`、`IdempotencyService`、`createIdempotencyService`、`IdempotencyModule`、`MemoryIdempotencyStore`、`RedisIdempotencyStore`、`getIdempotencyContext`、指纹工具、错误类与事件常量 | HTTP 声明式幂等、编程式服务与模块接线 |
 | `@sunx/idempotency/redis` | `RedisIdempotencyStore` 与 4 段原子 Lua 脚本常量（`ACQUIRE_LUA`、`COMPLETE_LUA`、`RELEASE_LUA`、`EXTEND_LUA`） | 多实例分布式 Redis 幂等存储（原生支持 `Bun.RedisClient` 与 `ioredis`） |
 | `@sunx/idempotency/testing` | `verifyIdempotencyStoreContract()`、`createFakeRedisClient()` | 自定义 `IdempotencyStore` 契约测试与无 Redis 单元测试 |
 
@@ -60,7 +60,7 @@ bun add @sunx/core @sunx/http @sunx/idempotency
 
 1. **第 1 次请求**：真实扣款 1 次，返回 `201 Created`。
 2. **第 2 次重试**（同 Key + 同 Body）：直接重放缓存的 `201`，附带 `Idempotency-Replayed: true`，扣款计数仍为 `1`。
-3. **第 3 次改金额**（同 Key + 金额从 `9900` 改成 `99900`）：触发 SHA-256 指纹校验失败，返回 `422 Unprocessable Entity`（`SXI10005`），扣款计数仍为 `1`。
+3. **第 3 次改金额**（同 Key + 金额从 `9900` 改成 `99900`）：触发 SHA-256 指纹校验失败，返回 `422 Unprocessable Entity`（`IdempotencyPayloadMismatchError`），扣款计数仍为 `1`。
 
 ```ts
 import { defineModule, Injectable } from "@sunx/core";
@@ -144,7 +144,7 @@ const replay = await app.inject({
 console.log("2nd:", replay.status, replay.headers.get("idempotency-replayed"), await replay.json());
 // -> 201, "true", { paymentId: "pay_1", ... }
 
-// 场景 3：复用同 Key 但修改了金额 -> SHA-256 指纹不一致，返回 422 (SXI10005)
+// 场景 3：复用同 Key 但修改了金额 -> SHA-256 指纹不一致，返回 422 (IdempotencyPayloadMismatchError)
 const tampered = await app.inject({
   method: "POST",
   path: "/payments",
@@ -222,7 +222,7 @@ export class OrdersController {
 - **`maxResponseBytes`**：允许缓存的最大响应体字节数，默认 **`1_048_576`（1 MiB）**。
 - **`onResponseTooLarge`**：当响应体超过 `maxResponseBytes` 时的策略：
   - `"skip"`（默认）：记录一条 `warn` 告警、释放锁，并**把完整实时响应正常返回给客户端**（不中断业务）。
-  - `"error"`：释放锁并抛出 `IdempotencyResponseTooLargeError`，映射为 HTTP **`500`**（错误码 `SXI10008`，且 `expose: false` 不向外部泄漏内部字节数细节）。
+  - `"error"`：释放锁并抛出 `IdempotencyResponseTooLargeError`，映射为 HTTP **`500`**（且 `expose: false` 不向外部泄漏内部字节数细节）。
 - **`maxBodyBytes`**：计算请求 SHA-256 指纹时最多读取的克隆请求体字节数，默认 **`1_048_576`（1 MiB）**。
 - **`shouldCacheStatus`**：控制哪些 HTTP 状态码应写入完成态缓存，默认仅缓存 `200 <= status < 300`。当处理器抛错或返回不在缓存范围内的状态码（如 `400`、`422`、`500`）时，会自动释放锁以便客户端安全重试。
 
@@ -242,9 +242,9 @@ createExport() {
 
 ### 3. 必填 vs 可选幂等键（`required`）与键清洗保护
 
-- **`required: true`（默认）**：客户端未提供 `Idempotency-Key`（或自定义 `key` 解析器返回 `null` / `undefined` / 空白字符串）时，直接拒绝并返回 **`400 Bad Request`（`SXI10002`）**。资金与交易类接口强烈建议保持 `true`。
+- **`required: true`（默认）**：客户端未提供 `Idempotency-Key`（或自定义 `key` 解析器返回 `null` / `undefined` / 空白字符串）时，直接抛出 `IdempotencyKeyMissingError` 并返回 **`400 Bad Request`**。资金与交易类接口强烈建议保持 `true`。
 - **`required: false`**：未提供键时**直接放行**执行业务逻辑；一旦客户端提供了键，则正常启用完整的防重与重放保护。非常适合在老接口渐进式灰度接入幂等期间兼容尚未升级的旧版 App。
-- **键清洗与防注入保护**：无论必填还是可选，只要传入了键，中间件都会校验它不能为空白、长度不超过 `maxKeyLength`（默认 `256`），且不能包含 ASCII 控制字符（如 `\r`、`\n`、`\0`）；违规立即返回 **`400 Bad Request`（`SXI10003`）**。
+- **键清洗与防注入保护**：无论必填还是可选，只要传入了键，中间件都会校验它不能为空白、长度不超过 `maxKeyLength`（默认 `256`），且不能包含 ASCII 控制字符（如 `\r`、`\n`、`\0`）；违规立即抛出 `IdempotencyKeyError` 并返回 **`400 Bad Request`**。
 
 ```ts
 @Post("/drafts")
@@ -306,17 +306,14 @@ onPartnerWebhook(ctx: HttpContext) {
 |---|---|---|
 | **并发冲突（`onConflict`）** | `"reject"`（默认） | 首个请求仍在处理时，并发重复请求立刻收到 **`409 Conflict`** + `Retry-After` 头（默认 `1` 秒，`retryAfterSeconds: 0` 可关闭）。适合高吞吐 API 与自带退避重试的 Webhook 投递方 |
 | **并发冲突（`onConflict`）** | `"wait"` | 按 `pollIntervalMs`（默认 `50`ms）轮询等待，最多等 `waitTimeoutMs`（默认 `5_000`ms）并响应 `ctx.signal` 中止；前序成功即**直接重放结果**，前序失败释放锁则尝试接管重跑；超时返 `409`。适合前端双击防抖 |
-| **存储故障（`failureMode`）** | `"fail-closed"`（默认） | 当 Redis 宕机或超时时，宁可返回 **`503 Service Unavailable`（`SXI10006`）** 也不放行，死守不重复扣款的底线（资金/交易类必选） |
+| **存储故障（`failureMode`）** | `"fail-closed"`（默认） | 当 Redis 宕机或超时时，宁可抛出 `IdempotencyStoreError` 并返回 **`503 Service Unavailable`** 也不放行，死守不重复扣款的底线（资金/交易类必选） |
 | **存储故障（`failureMode`）** | `"fail-open"` | 记录 `warn` 日志并触发 `idempotency.store.failed` 事件后放行执行，可用性优先于严格防重（适合非核心写接口） |
 
 ---
 
-## 下一章
+## 下一步
 
-在单机跑通 HTTP 幂等后，生产集群还面临三个进阶挑战：
+- [分布式 Redis 存储与栅栏令牌](./redis-store) —— 理解 4 段原子 Lua 脚本、栅栏令牌防覆盖、后台心跳续租与共享 `Bun.RedisClient` 接线。
+- [编程式幂等与后台任务](./programmatic-and-workers) —— 在 `@sunx/queue` 消费者、Stripe Webhook 与自定义协议中复用 `IdempotencyService.execute()` / `begin()`。
+- [事件、错误、自定义存储与契约测试](./events-errors-and-testing) —— 实现自定义 `IdempotencyStore`（含 `bun:sqlite` 完整示例），运行官方契约测试并查阅完整错误与事件表。
 
-- 为什么简单的 Redis `SET NX` 会在 GC 卡顿后导致“旧请求覆写新结果”？**栅栏令牌（Fencing Token）** 如何彻底消灭这个分布式难题？
-- 如何在 `@sunx/queue` 后台消费者与 Stripe Webhook 中复用 **`IdempotencyService.execute()`**？
-- 如何编写一个通过官方契约测试（`verifyIdempotencyStoreContract()`）的自定义存储（例如基于 `bun:sqlite`）？
-
-继续阅读下一章：[栅栏令牌、后台任务与自定义存储 →](./redis-workers-and-custom)

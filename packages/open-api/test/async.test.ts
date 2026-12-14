@@ -81,14 +81,14 @@ const configModule = defineModule({
 });
 
 const start = async (
-  setup: ReturnType<typeof OpenApiModule.forRoot | typeof OpenApiModule.forRootAsync>,
+  openApi: ReturnType<typeof OpenApiModule.forRoot | typeof OpenApiModule.forRootAsync>,
 ) => {
   const http = HttpModule.forRoot({
-    controllers: [...controllers, ...setup.controllers],
+    modules: [feature, openApi],
     server: { port: 0 },
   });
   const app = createApp(
-    { name: "Root", imports: [feature, http, setup.module] },
+    { name: "Root", imports: [feature, http, openApi] },
     { logger: createLogger({ level: "silent" }) },
   );
   apps.push(app);
@@ -229,10 +229,10 @@ test("forRootAsync rejects invalid info from the factory at init", async () => {
     useFactory: () => ({ title: "", version: "1" }),
   });
   const http = HttpModule.forRoot({
-    controllers: [...controllers, ...openApi.controllers],
+    modules: [feature, openApi],
     server: { port: 0 },
   });
-  const app = createApp({ name: "Root", imports: [feature, http, openApi.module] });
+  const app = createApp({ name: "Root", imports: [feature, http, openApi] });
   apps.push(app);
   await expect(app.init()).rejects.toThrow(/title must be a non-empty string/);
 });

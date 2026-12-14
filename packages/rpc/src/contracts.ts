@@ -1,5 +1,5 @@
 import type { ScopeContext } from "@sunx/core";
-import type { RpcErrorCode, RpcStatusCode } from "./errors.ts";
+import type { RpcStatusCode } from "./errors.ts";
 import type { RpcProtocolKind } from "./events.ts";
 
 /** TypeScript RPC 过程类型：只读查询、写变更或服务端流式推送。 */
@@ -63,7 +63,6 @@ export interface RpcObservation {
   readonly outcome: RpcObservationOutcome;
   readonly durationMs: number;
   readonly chunks?: number;
-  readonly errorCode?: RpcErrorCode;
   readonly rpcCode?: RpcStatusCode;
   readonly error?: unknown;
 }

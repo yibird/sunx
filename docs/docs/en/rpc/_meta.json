@@ -1,9 +1,12 @@
 [
   "index",
+  { "type": "file", "name": "procedures-and-routers", "label": "Procedures & Routers" },
+  { "type": "file", "name": "server-and-client", "label": "Server Mounting & Typed Client" },
+  { "type": "file", "name": "interceptors-and-errors", "label": "Interceptors, Context & Errors" },
   { "type": "file", "name": "connect-and-grpc-web", "label": "Connect & gRPC-Web (Protobuf)" },
   {
     "type": "file",
-    "name": "interceptors-and-extensions",
-    "label": "Interceptors, Telemetry & Extensions"
+    "name": "observability-codec-and-testing",
+    "label": "Telemetry, Custom Codecs & Testing"
   }
 ]

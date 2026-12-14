@@ -50,7 +50,7 @@ test("lazy classes can skip startup hooks; implementing them is rejected", async
   metadata(Hooked);
   const rejected = createApp({ providers: [{ provide: Hooked, useClass: Hooked, eager: false }] });
   await expect(rejected.init()).rejects.toMatchObject({
-    code: "SWC2002",
+    name: "ProviderRegistrationError",
     message: expect.stringMatching(/lazy.*onModuleInit/i),
   });
   await rejected.close();

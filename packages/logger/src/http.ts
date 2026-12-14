@@ -414,7 +414,7 @@ export function httpLogging(logger: Logger, options: HttpLoggingOptions = {}): H
               errorFields.event = "http.request.failed";
               errorFields.status = status;
               errorFields.durationMs = durationMs;
-              if (error instanceof HttpError && level !== "error") {
+              if (error instanceof HttpError && level !== "error" && error.code !== undefined) {
                 errorFields.errorCode = error.code;
               }
               writeAtLevel(

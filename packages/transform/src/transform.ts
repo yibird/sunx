@@ -1,14 +1,20 @@
-import {
-  parseSync,
-  type BindingPattern,
-  type BindingRestElement,
-  type Class,
-  type ParamPattern,
-  type TSType,
-  type TSTypeName,
-  type TSTypeQuery,
+import type {
+  BindingPattern,
+  BindingRestElement,
+  Class,
+  ParamPattern,
+  parseSync as OxcParseSync,
+  TSType,
+  TSTypeName,
+  TSTypeQuery,
 } from "oxc-parser";
 import { DEPENDENCIES_METADATA_KEY } from "./metadata-contract.ts";
+
+let cachedParseSync: typeof OxcParseSync | undefined;
+function parseTypeScript(...args: Parameters<typeof OxcParseSync>) {
+  cachedParseSync ??= (require("oxc-parser") as typeof import("oxc-parser")).parseSync;
+  return cachedParseSync(...args);
+}
 
 /** 预序列化的元数据符号键字面量，避免在每个类声明转换时重复调用 `JSON.stringify`。 */
 const METADATA_KEY_LITERAL = JSON.stringify(DEPENDENCIES_METADATA_KEY);
@@ -24,6 +30,12 @@ const SKIPPED_PATH = /(^|[\\/])node_modules[\\/]|\.d\.[cm]?ts$/i;
 
 /** 快速预检源码是否包含 `class` 关键字，无类文件可直接跳过 AST 解析与反序列化。 */
 const CLASS_KEYWORD = /\bclass\b/;
+
+/**
+ * 文件首行为该指令时跳过转换。供不依赖构造参数推断的库源码使用：发布后它们位于 `node_modules`
+ * 本就不会被转换；在 monorepo/源码模式下显式跳过可避免无谓的 AST 解析与常驻内存。
+ */
+export const TRANSFORM_IGNORE_DIRECTIVE = "// @sunx/transform-ignore";
 
 /** 正则匹配 Bun 传入的完整文件路径；同一路径同时命中时以 `exclude` 为准。 */
 export interface TransformOptions {
@@ -171,7 +183,7 @@ function parameterDescriptor(
  * @throws {SyntaxError} 源码存在语法错误。
  */
 export function transformSource(source: string, path = "source.ts"): string {
-  const parsed = parseSync(path, source, {
+  const parsed = parseTypeScript(path, source, {
     lang: TSX_EXT.test(path) ? "tsx" : "ts",
     sourceType: "module",
   });
@@ -255,6 +267,195 @@ export function transformSource(source: string, path = "source.ts"): string {
   return pieces.join("") + source.slice(cursor);
 }
 
+const REQUIRES_AST = /\b(?:constructor|extends|declare)\b/;
+const isIdentStart = (c: number) =>
+  (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95 || c === 36;
+const isIdentPart = (c: number) => isIdentStart(c) || (c >= 48 && c <= 57);
+
+/**
+ * 仅在完全无歧义的纯零参顶层类文件中跳过加载 `oxc-parser`（节省原生 `.node` 模块常驻内存与启动时间）。
+ * 遇到任何 `constructor` / `extends` / `declare` / `.tsx` / 正则斜杠 / 模板插值 / 嵌套类 / 匿名类
+ * 即刻返回 `undefined` 并无缝回落到完整 `oxc-parser` AST 转换。
+ */
+export function tryFastZeroDepTransform(source: string, path: string): string | undefined {
+  if (TSX_EXT.test(path) || REQUIRES_AST.test(source)) return undefined;
+  const len = source.length;
+  let i = 0;
+  let brace = 0;
+  let paren = 0;
+  let bracket = 0;
+  let prevChar = "";
+  const classes: Array<{ name: string; end: number }> = [];
+
+  const skipWsAndComments = (): boolean => {
+    while (i < len) {
+      const c = source.charCodeAt(i);
+      if (c === 32 || c === 9 || c === 10 || c === 13 || c === 12 || c === 11) {
+        i++;
+        continue;
+      }
+      if (c === 47 && i + 1 < len) {
+        const n = source.charCodeAt(i + 1);
+        if (n === 47) {
+          i += 2;
+          while (i < len && source.charCodeAt(i) !== 10) i++;
+          continue;
+        }
+        if (n === 42) {
+          i += 2;
+          let closed = false;
+          while (i + 1 < len) {
+            if (source.charCodeAt(i) === 42 && source.charCodeAt(i + 1) === 47) {
+              i += 2;
+              closed = true;
+              break;
+            }
+            i++;
+          }
+          if (!closed) return false;
+          continue;
+        }
+      }
+      break;
+    }
+    return true;
+  };
+
+  const skipString = (quote: number): boolean => {
+    i++;
+    while (i < len) {
+      const c = source.charCodeAt(i);
+      if (c === 92) {
+        i += 2;
+        continue;
+      }
+      if (quote === 96 && c === 36 && i + 1 < len && source.charCodeAt(i + 1) === 123) return false;
+      if (quote !== 96 && (c === 10 || c === 13)) return false;
+      i++;
+      if (c === quote) return true;
+    }
+    return false;
+  };
+
+  while (i < len) {
+    if (!skipWsAndComments()) return undefined;
+    if (i >= len) break;
+    const c = source.charCodeAt(i);
+    if (c === 34 || c === 39 || c === 96) {
+      if (!skipString(c)) return undefined;
+      prevChar = '"';
+      continue;
+    }
+    if (c === 47) return undefined; // bare `/` may start a regex literal; defer to oxc-parser
+    if (isIdentStart(c)) {
+      const start = i;
+      i++;
+      while (i < len && isIdentPart(source.charCodeAt(i))) i++;
+      const word = source.slice(start, i);
+      if (word === "class") {
+        if (
+          brace !== 0 ||
+          paren !== 0 ||
+          bracket !== 0 ||
+          prevChar === "." ||
+          prevChar === "=" ||
+          prevChar === "(" ||
+          prevChar === "," ||
+          prevChar === ":" ||
+          prevChar === "?" ||
+          prevChar === "["
+        ) {
+          return undefined;
+        }
+        if (!skipWsAndComments() || i >= len || !isIdentStart(source.charCodeAt(i)))
+          return undefined;
+        const nameStart = i;
+        i++;
+        while (i < len && isIdentPart(source.charCodeAt(i))) i++;
+        const name = source.slice(nameStart, i);
+        // Scan class header until opening `{` at depth 0
+        let angle = 0;
+        while (i < len) {
+          if (!skipWsAndComments()) return undefined;
+          if (i >= len) return undefined;
+          const hc = source.charCodeAt(i);
+          if (hc === 34 || hc === 39 || hc === 96) {
+            if (!skipString(hc)) return undefined;
+            continue;
+          }
+          if (hc === 47) return undefined;
+          if (hc === 60) {
+            angle++;
+            i++;
+            continue;
+          }
+          if (hc === 62) {
+            if (angle > 0) angle--;
+            i++;
+            continue;
+          }
+          if ((hc === 59 || hc === 61) && angle === 0) return undefined;
+          if (hc === 123 && angle === 0) break;
+          i++;
+        }
+        if (i >= len || source.charCodeAt(i) !== 123) return undefined;
+        // Scan class body `{ ... }`
+        let bodyDepth = 0;
+        while (i < len) {
+          if (!skipWsAndComments()) return undefined;
+          if (i >= len) return undefined;
+          const bc = source.charCodeAt(i);
+          if (bc === 34 || bc === 39 || bc === 96) {
+            if (!skipString(bc)) return undefined;
+            continue;
+          }
+          if (bc === 47) return undefined;
+          if (bc === 123) bodyDepth++;
+          else if (bc === 125) {
+            bodyDepth--;
+            if (bodyDepth === 0) {
+              i++;
+              classes.push({ name, end: i });
+              break;
+            }
+          }
+          i++;
+        }
+        if (bodyDepth !== 0) return undefined;
+        prevChar = "}";
+        continue;
+      }
+      prevChar = "w";
+      continue;
+    }
+    if (c === 123) brace++;
+    else if (c === 125) {
+      if (--brace < 0) return undefined;
+    } else if (c === 40) paren++;
+    else if (c === 41) {
+      if (--paren < 0) return undefined;
+    } else if (c === 91) bracket++;
+    else if (c === 93) {
+      if (--bracket < 0) return undefined;
+    }
+    prevChar = source[i]!;
+    i++;
+  }
+
+  if (brace !== 0 || paren !== 0 || bracket !== 0) return undefined;
+  if (classes.length === 0) return source;
+  const pieces: string[] = [];
+  let cursor = 0;
+  for (const cls of classes) {
+    pieces.push(
+      source.slice(cursor, cls.end),
+      `;if(globalThis.Object.isExtensible(${cls.name}))globalThis.Object.defineProperty(${cls.name}, globalThis.Symbol.for(${METADATA_KEY_LITERAL}), { configurable: true, value: () => ({ version: 1, dependencies: [] }) });`,
+    );
+    cursor = cls.end;
+  }
+  return pieces.join("") + source.slice(cursor);
+}
+
 /**
  * 创建供 `Bun.plugin` 和 `Bun.build` 共用的加载插件，调用此函数不会自动注册插件。
  * `include` / `exclude` 匹配完整文件路径；排除规则优先，第三方依赖和声明文件始终交回 Bun 处理。
@@ -273,9 +474,11 @@ export function createTransformPlugin(options: TransformOptions = {}): Bun.BunPl
           return;
         const source = await Bun.file(path).text();
         const loader = TSX_EXT.test(path) ? "tsx" : "ts";
-        // 无 `class` 关键字的文件直接跳过 AST 解析，显著降低大型项目的启动与构建开销。
-        if (!CLASS_KEYWORD.test(source)) return { contents: source, loader };
-        return { contents: transformSource(source, path), loader };
+        // 无 `class` 关键字或显式声明忽略的文件直接跳过 AST 解析，显著降低启动开销与常驻内存。
+        if (source.startsWith(TRANSFORM_IGNORE_DIRECTIVE) || !CLASS_KEYWORD.test(source))
+          return { contents: source, loader };
+        const fast = tryFastZeroDepTransform(source, path);
+        return { contents: fast ?? transformSource(source, path), loader };
       });
     },
   };

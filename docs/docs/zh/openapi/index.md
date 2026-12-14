@@ -1,104 +1,167 @@
-# OpenAPI 文档生成
+# 快速开始与模块接入（@sunx/openapi）
 
-`@sunx/openapi` 直接读取 `@sunx/http` 路由中已声明的运行时校验 Schema 生成确定性的 **OpenAPI 3.1.0 / 3.2.0** 文档，并提供可插拔的交互式文档 UI（内置 **Scalar** 与 **Swagger UI**，亦支持自定义 Renderer）、`ETag` 缓存、`authorize` 统一鉴权以及零容器 CLI 导出。
+`@sunx/openapi` 直接从 `@sunx/http` 路由已声明的校验 Schema（Zod / Valibot / ArkType / TypeBox / 自定义 `SchemaAdapter`）生成 **OpenAPI 3.1 / 3.2** 规范文档，并提供可插拔的 Scalar / Swagger UI 页面渲染器与离线 CLI 工具。
 
-- **单一真相来源**：请求参数与请求体完全复用路由已有的 Standard Schema（Zod / ArkType）或 `SchemaAdapter`（TypeBox / 自定义 Adapter）的 JSON Schema；响应侧通过 `@ApiResponse` 声明且仅用于文档，不引入运行时响应校验开销。
-- **不依赖 `@sunx/transform` preload**：纯无容器生成与 CLI 仅静态读取类元数据，无需启动 DI 容器或 HTTP 服务器。
+- **单一真相来源**：请求侧直接复用 `@sunx/http` 路由校验 Schema，零重复定义；响应侧只文档化默认状态码、自动 400 `ValidationError` 与显式 `@ApiResponse`，不额外侵入运行时响应序列化。
+- **标准 `DynamicModule` 接入**：`OpenApiModule.forRoot()` 与 `OpenApiModule.forRootAsync()` 直接返回 `@sunx/core` `DynamicModule`，直接放进根模块 `imports` 即可。
 
-## 模块接入：`forRoot` 与 `forRootAsync`
+---
 
-### 直接作为 `DynamicModule` 导入（默认全图自动发现）
+## 安装
 
-`OpenApiModule.forRoot()` 返回的 `OpenApiSetup` 本身实现了 `@sunx/core` `DynamicModule`，可直接放入根模块的 `imports` 数组中。当省略 `controllers` 与 `modules` 且未设置 `autoDiscover: false` 时，它在 `app.init()` 阶段通过 `MODULES.classProviders()` **自动发现全应用图中的全部 `@Controller`**（自动排除文档 Controller 自身），与 `HttpModule.forRoot()` 完全对齐：
+```bash
+bun add @sunx/core @sunx/http @sunx/openapi
+
+# 按需安装自托管 UI 渲染器资源包（使用 assets: "cdn" 时无需安装）
+bun add @scalar/api-reference   # Scalar UI
+bun add swagger-ui-dist         # Swagger UI
+```
+
+---
+
+## 1. 零样板接入（`OpenApiModule.forRoot` 全图自动发现）
+
+当省略 `controllers` 与 `modules` 且未设置 `autoDiscover: false` 时，`OpenApiModule` 会在 `app.init()` 阶段通过 `MODULES.classProviders()` **自动发现全应用图中的全部 `@Controller`**（自动排除文档 Controller 自身），与 `HttpModule.forRoot()` 行为完全一致：
 
 ```ts
-import { defineModule } from "@sunx/core";
-import { HttpFactory, HttpModule } from "@sunx/http";
-import { OpenApiModule } from "@sunx/openapi";
+import { createApp, defineModule } from "@sunx/core";
+import { HttpModule } from "@sunx/http";
+import { OpenApiExplorer, OpenApiModule } from "@sunx/openapi";
 import { ScalarRenderer } from "@sunx/openapi/scalar";
+import { UsersModule } from "./modules/users/module.ts";
+import { OrdersModule } from "./modules/orders/module.ts";
 
-const API_PREFIX = "/api/v1";
+const app = createApp(
+  defineModule({
+    name: "RootModule",
+    imports: [
+      UsersModule,
+      OrdersModule,
+
+      // ① HTTP 服务：全局前缀 /api/v1，默认自动发现全部 @Controller（含 OpenAPI 文档路由）
+      HttpModule.forRoot({
+        prefix: "/api/v1",
+        server: { port: 3000 },
+      }),
+
+      // ② OpenAPI 动态模块：直接放入 imports，无需手动拼接 controllers
+      OpenApiModule.forRoot({
+        title: "Commerce API",
+        version: "1.4.0",
+        description: "由 @sunx/http 路由自动生成的 OpenAPI 3.1 文档",
+        prefix: "/api/v1",                      // 与 HttpModule.prefix 对齐，自动拼接到所有路径
+        path: "/docs",                          // 文档 UI 页面挂载路径（默认 "/docs"）
+        jsonPath: "/openapi.json",              // JSON 规范挂载路径（默认 "/openapi.json"）
+        renderer: new ScalarRenderer({ assets: "cdn" }), // 不传 renderer 时仅暴露 JSON 端点
+      }),
+    ],
+  }),
+);
+
+await app.init();
+await app.start();
+
+// 读取运行时 OpenApiExplorer（可检查生成警告或以编程方式获取文档对象）
+const explorer = app.get(OpenApiExplorer);
+if (explorer.warnings.length > 0) {
+  console.warn("OpenAPI warnings:", explorer.warnings);
+}
+// 访问：
+//   GET http://localhost:3000/api/v1/openapi.json
+//   GET http://localhost:3000/api/v1/docs
+```
+
+### 与 `HttpModule` 显式 `modules` 范围配合
+
+如果你的 `HttpModule` 使用了显式 `modules` 范围限定（关闭全图自动扫描），只需把 `openApi` 模块实例一并加入 `HttpModule.forRoot({ modules: [...] })` 即可挂载文档路由：
+
+```ts
+const openApi = OpenApiModule.forRoot({
+  title: "Commerce API",
+  version: "1.4.0",
+  modules: [UsersModule, OrdersModule], // 仅文档化这两个业务模块（默认递归遍历其嵌套 imports）
+});
 
 const rootModule = defineModule({
-  name: "Root",
+  name: "RootModule",
   imports: [
-    usersModule,
-    ordersModule,
+    UsersModule,
+    OrdersModule,
+    openApi,
     HttpModule.forRoot({
-      prefix: API_PREFIX,
+      modules: [UsersModule, OrdersModule, openApi], // 显式包含 openApi 以挂载 /openapi.json 与 /docs
       server: { port: 3000 },
-    }),
-    OpenApiModule.forRoot({
-      title: "Payments API",
-      version: "1.4.0",
-      description: "Core billing and user management service",
-      prefix: API_PREFIX, // 与 HttpModuleOptions.prefix 对齐
-      specVersion: "3.1.0", // 可选 "3.2.0"
-      path: "/docs",
-      jsonPath: "/openapi.json",
-      renderer: new ScalarRenderer({ assets: "cdn", theme: "purple" }),
     }),
   ],
 });
-
-const app = await HttpFactory.create(rootModule);
-const server = await app.listen();
-// 文档 JSON：GET http://localhost:3000/api/v1/openapi.json
-// 交互页面： GET http://localhost:3000/api/v1/docs
 ```
 
-### 递归 `modules` 范围扫描与 `prefix` 对齐
+---
 
-| 选项 | 类型 | 默认值 | 说明 |
-| --- | --- | --- | --- |
-| `title` / `version` | `string`（必填） | — | OpenAPI `info.title` 与 `info.version` |
-| `description` / `servers` | `string` / `ServerObject[]` | `undefined` | 文档描述与服务器地址列表 |
-| `specVersion` | `"3.1.0" \| "3.2.0"` | `"3.1.0"` | OpenAPI 规范版本；`3.2.0` 原生支持 `TagObject.parent` 分组 |
-| `prefix` | `string` | `undefined` | 全局路由前缀（如 `"/api/v1"`），自动归一化拼接到生成路径与文档挂载冲突校验中 |
-| `modules` | `readonly ModuleInput[]` | `undefined` | 仅文档化指定模块及其子图（支持 `defineModule`、`@Module` 类与 `DynamicModule`） |
-| `recursive` | `boolean` | `true` | 扫描 `modules` 时是否递归遍历嵌套 `imports`（内置去重与循环依赖保护） |
-| `controllers` | `readonly OpenApiControllerInput[]` | `undefined` | 显式 Controller 类或 `{ controller, module? }` 列表，可与 `modules` 组合并自动去重 |
-| `autoDiscover` | `boolean` | 省略 `controllers` 和 `modules` 时为 `true` | 是否自动扫描全应用图中的所有 `@Controller` |
-| `path` / `jsonPath` | `string` | `"/docs"` / `"/openapi.json"` | 交互文档页与 JSON 端点的挂载路径 |
-| `renderer` | `DocsRenderer` | `undefined` | 文档 UI 渲染器；省略时仅提供 JSON 端点 |
-| `authorize` | `DocsAuthorize` | `undefined` | JSON、页面与静态资产的统一访问控制钩子 |
-| `security` / `securitySchemes` | `SecurityRequirement[]` / `Record<string, SecuritySchemeObject>` | `undefined` | 文档默认安全要求与安全方案定义 |
-| `tagGroups` | `readonly TagGroup[]` | `[]` | 标签分组（3.1 输出 `x-tagGroups`，3.2 输出 `TagObject.parent`） |
-| `contribute` | `readonly DocumentContributor[]` | `[]` | 外部文档片段、同步/异步函数或 `DocumentSource` 贡献者 |
+## 2. 异步配置（`OpenApiModule.forRootAsync`）
 
-:::info 兼容旧接线方式
-
-`OpenApiSetup` 仍保留 `.module` 与 `.controllers` 属性。如果你的项目在 `HttpModule` 中启用了显式 `controllers` 精确模式，可将 `...openApi.controllers` 一并加入 `HttpModule.forRoot({ controllers: [..., ...openApi.controllers] })`。
-
-:::
-
-### 异步配置：`OpenApiModule.forRootAsync`
-
-当文档标题、版本、API 前缀、鉴权密钥或外部文档贡献者来自配置服务或 DI 容器时，使用 `OpenApiModule.forRootAsync`（复用 Core `AsyncModuleConfig`）：
+当标题、版本、`prefix`、`authorize` 令牌或外部文档贡献者需要从 `@sunx/core` DI 容器（如 `Config`）读取时，使用 `OpenApiModule.forRootAsync`：
 
 ```ts
+import { Config, createApp, defineModule } from "@sunx/core";
+import { HttpModule } from "@sunx/http";
 import { OpenApiModule } from "@sunx/openapi";
 import { ScalarRenderer } from "@sunx/openapi/scalar";
-import { AppConfig } from "./config.ts";
 
-OpenApiModule.forRootAsync({
-  inject: [AppConfig],
-  path: "/docs",
-  jsonPath: "/openapi.json",
-  renderer: new ScalarRenderer({ assets: "cdn" }),
-  useFactory: (config: AppConfig) => ({
-    title: config.values.service.name,
-    version: config.values.service.version,
-    prefix: config.values.http.prefix,
-    authorize: (req) => req.headers.get("x-docs-token") === config.values.docs.token,
-    contribute: [new ExternalAuthDocs(config)],
+const app = createApp(
+  defineModule({
+    name: "RootModule",
+    imports: [
+      UsersModule,
+      HttpModule.forRoot({ prefix: "/api/v1", server: { port: 3000 } }),
+      OpenApiModule.forRootAsync({
+        // 挂载路径与渲染器在接线期静态确定
+        path: "/docs",
+        jsonPath: "/openapi.json",
+        renderer: new ScalarRenderer(),
+        // 从容器注入 Config（或自定义业务模块导出的 Token）
+        inject: [Config],
+        useFactory: async (config: Config<AppConfig>) => ({
+          title: config.get("app.name"),
+          version: config.get("app.version"),
+          prefix: config.get("http.prefix"), // 可覆盖静态 prefix；未提供时自动对齐可见 HttpServer.prefix
+          authorize: (req) => req.headers.get("x-docs-token") === config.get("docs.token"),
+        }),
+      }),
+    ],
   }),
-});
+);
 ```
 
-文档在 `app.init()` 阶段生成；生成过程中的非致命警告（如验证器未提供 JSON Schema、未分组 tag）可通过 `app.get(OpenApiExplorer).warnings` 读取，并在 `onApplicationBootstrap` 阶段自动通过 Core Logger 以 `package: "openapi"`、`event: "openapi.warning"` 输出。
+---
 
-## 下一步
+## 3. `OpenApiOptions` 完整配置参考
 
-- 为路由声明摘要、响应模型、安全要求与自动内容类型推导：[装饰器与内容类型推导](/openapi/decorators-and-schemas)
-- 接入 Scalar / Swagger UI、访问控制、`contribute` 扩展与无容器 CLI：[UI 渲染器、鉴权与 CLI 导出](/openapi/renderers-and-cli)
+| 选项 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
+| `title` | `string` | **必填** | `info.title`，非空字符串 |
+| `version` | `string` | **必填** | `info.version`，非空字符串 |
+| `description` | `string` | — | `info.description`（支持 Markdown） |
+| `specVersion` | `"3.1.0" \| "3.2.0"` | `"3.1.0"` | OpenAPI 规范版本（影响 `tagGroups` 输出格式） |
+| `prefix` | `string` | 对齐 `HttpServer.prefix` 或无前缀 | 全局路由前缀（自动规范化多余斜杠） |
+| `path` | `string` | `"/docs"` | 文档 UI 页面与静态资源根路径（仅配置 `renderer` 时挂载） |
+| `jsonPath` | `string` | `"/openapi.json"` | OpenAPI JSON 规范端点路径（不可位于 `path` 子路径下） |
+| `controllers` | `readonly OpenApiControllerInput[]` | `[]` | 显式指定要文档化的 Controller 类列表 |
+| `modules` | `readonly ModuleInput[]` | `[]` | 显式限定文档化的模块子图（支持 `defineModule`、`@Module` 类、`DynamicModule`） |
+| `recursive` | `boolean` | `true` | 传入 `modules` 时是否递归扫描嵌套 `imports`（内置去重与防循环依赖） |
+| `autoDiscover` | `boolean` | 未传 `controllers`/`modules` 时为 `true` | 是否在 `app.init()` 阶段扫描全应用全部 `@Controller` |
+| `renderer` | `DocsRenderer` | `undefined`（仅 JSON） | UI 渲染器（`ScalarRenderer` / `SwaggerRenderer` / 自定义） |
+| `authorize` | `DocsAuthorize` | `undefined`（公开） | 对 JSON、UI 页面与静态资产统一生效的访问控制函数 |
+| `servers` | `readonly ServerObject[]` | — | 顶层 `servers` 列表 |
+| `tags` / `tagGroups` | `readonly TagObject[]` / `readonly TagGroup[]` | — | 顶层标签说明与分组结构 |
+| `securitySchemes` / `security` | `Record<string, SecuritySchemeObject>` / `SecurityRequirement[]` | — | 安全方案定义与文档默认安全要求 |
+| `contribute` | `readonly DocumentContributor[]` | `[]` | 合并外部非 Controller 端点的同步/异步贡献者 |
+
+---
+
+## 章节导航
+
+- [装饰器与内容类型推导](./decorators-and-schemas) — `@ApiDoc`、`@ApiResponse`、`@ApiHidden` 与 4 级 `bodyContentType` 自动推导。
+- [安全方案、Tag 分组与文档扩展](./security-tags-and-contributors) — `@ApiSecurity`、`tagGroups`（3.1 vs 3.2）、`authorize` 与 `contribute`。
+- [交互式文档 UI 渲染器](./renderers) — `ScalarRenderer`、`SwaggerRenderer`、`ETag` 缓存与自定义 `DocsRenderer`。
+- [无服务器生成、YAML 与 CLI](./standalone-and-cli) — `generateDocument`、`toYaml`、`sunx-openapi` CLI 与错误类说明。

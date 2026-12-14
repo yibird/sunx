@@ -115,7 +115,7 @@ const cache = CacheModule.forRoot({
 ```
 
 - **指标**：`cache.operations`、`cache.errors`、`cache.operation.duration`（毫秒）。
-- **属性**：`cache.operation`、`cache.outcome`（`hit` / `miss` / `success` / `error`），按需附加 `cache.namespace`、静态 `attributes` 与失败时的 `error.code`（如 `SXC3003`）。
+- **属性**：`cache.operation`、`cache.outcome`（`hit` / `miss` / `success` / `error`），按需附加 `cache.namespace`、静态 `attributes` 与失败时的 `error.type`（如 `CacheStoreError`）。
 - 绝不记录业务 Key。
 
 ## Schedule
@@ -152,7 +152,7 @@ const storage = StorageModule.forRoot({
 ```
 
 - **指标**：`storage.operations`、`storage.errors`、`storage.operation.duration`（毫秒）、`storage.operation.bytes`（字节）。
-- **属性**：`storage.operation`、`storage.driver`、`storage.outcome`（`success` / `miss` / `error`），按需附加 `storage.disk`、静态 `attributes` 与失败时的 `error.code`（如 `SXT7003`）。
+- **属性**：`storage.operation`、`storage.driver`、`storage.outcome`（`success` / `miss` / `error`），按需附加 `storage.disk`、静态 `attributes` 与失败时的 `error.type`（如 `StorageNotFoundError`）。
 - 绝不记录原始对象 Key。
 
 ## Queue
@@ -161,7 +161,7 @@ const storage = StorageModule.forRoot({
 import { MemoryQueueDriver, QueueModule } from "@sunx/queue";
 import { queueEventsTelemetry, queueTelemetry } from "@sunx/observability/queue";
 
-// 方式一（推荐）：通过 QueueObserver 接入，自动捕获 error.code（如 SXQ8xxx）
+// 方式一（推荐）：通过 QueueObserver 接入，自动捕获 error.type（如 QueueTimeoutError）
 const queue = QueueModule.forRoot({
   driver: new MemoryQueueDriver(),
   observers: [
@@ -179,7 +179,7 @@ const uninstall = queueEventsTelemetry(app.events, telemetry, {
 ```
 
 - **指标**：`queue.jobs`、`queue.errors`、`queue.job.duration`（毫秒）、`queue.job.delay`（毫秒）、`queue.worker.lifecycle`。
-- **低基数保证**：仅记录 `queue.name`、`queue.job`、`queue.outcome`（及可选 `queue.driver`、`error.code`），绝不记录 `jobId` 或任务负载。
+- **低基数保证**：仅记录 `queue.name`、`queue.job`、`queue.outcome`（及可选 `queue.driver`、`error.type`），绝不记录 `jobId` 或任务负载。
 
 ## Email
 
@@ -203,7 +203,7 @@ const mailer = createMailer({
   - `email.errors`（Counter）：操作失败时递增；
   - `email.duration`（Histogram，毫秒）：记录非负有限耗时；
   - `email.recipients`（Counter）：按 `recipientCount` 累计收件人总数（仅正有限数）。
-- **属性**：`email.operation`、`email.outcome`，按需附加 `email.transport`、`email.template`、`error.code`（如 `SXE9003`）及低基数自定义 `attributes`。
+- **属性**：`email.operation`、`email.outcome`，按需附加 `email.transport`、`email.template`、`error.type`（如 `EmailTransportError`）及低基数自定义 `attributes`。
 - **隐私保护**：绝不将收件人/发件人邮箱地址、主题或邮件正文写入任何指标标签。
 
 ## OpenTelemetry 适配器（`@sunx/observability/otel`）

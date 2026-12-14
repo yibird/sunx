@@ -78,7 +78,7 @@ export const OrderEventsModule = defineModule({
 :::info Copy-on-Write Snapshots & Naming Convention
 
 - Internally, `EventBus` uses Copy-on-Write listener arrays with active tombstones: `emit()` / `emitAsync()` allocate zero arrays on the hot path, and calling `unsubscribe()` or `clear()` mid-emission never corrupts iteration.
-- Cross-package event names follow `` `<domain>.<subject>.<action>` `` in lowerCamelCase past tense (e.g. `schedule.run.timedOut`, `queue.job.completed`, `idempotency.record.replayed`). See [Error Codes, Events & Logs](/en/reference/conventions).
+- Cross-package event names follow `` `<domain>.<subject>.<action>` `` in lowerCamelCase past tense (e.g. `schedule.run.timedOut`, `queue.job.completed`, `idempotency.record.replayed`). See [Errors, Events & Logs](/en/reference/conventions).
 
 :::
 
@@ -117,5 +117,5 @@ Use **`EventBus`** for ephemeral in-process notifications you can afford to lose
 
 ## Next Steps
 
-- Inspect compiled dependency graphs, hook diagnostics, and typed error codes: [Diagnostics & Errors](/en/guide/core/diagnostics)
+- Inspect compiled dependency graphs, hook diagnostics, and typed errors: [Diagnostics & Errors](/en/guide/core/diagnostics)
 - Eliminate manual `@Injectable(...)` lists with OXC AST analysis: [Auto DI (Transform)](/en/guide/core/transform)

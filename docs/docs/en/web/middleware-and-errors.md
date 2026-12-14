@@ -4,7 +4,7 @@
 
 ## All 4 `MiddlewareInput` Forms
 
-Every middleware registration point (`HttpModule.forRoot({ middleware })`, `app.use(...)`, `@UseMiddleware(...)`, and `ControllerEntry.middleware`) accepts all four forms interchangeably:
+Every middleware registration point (`HttpModule.forRoot({ middleware })`, `app.use(...)`, `@Middleware(...)`, and `ControllerEntry.middleware`) accepts all four forms interchangeably:
 
 | Form | Type | Typical Use Case |
 | --- | --- | --- |
@@ -92,8 +92,8 @@ Middleware chains are compiled once at startup in deterministic **Global → Con
 HttpModuleOptions.middleware
   ──▶ app.use(...)
     ──▶ ControllerEntry.middleware (explicit mode)
-      ──▶ Class-level @UseMiddleware(...)
-        ──▶ Method-level @UseMiddleware(...)
+      ──▶ Class-level @Middleware(...)
+        ──▶ Method-level @Middleware(...)
           ──▶ Input Validation -> Route Handler (with inner ErrorFilter)
 ```
 
@@ -107,14 +107,14 @@ app.use(timingMiddleware, cors({ origin: "https://app.example.com" }));
 await app.listen(3000);
 ```
 
-### Class and Method `@UseMiddleware(...)`
+### Class and Method `@Middleware(...)`
 
-`@UseMiddleware` decorates `@Controller` classes or individual route methods **without disabling app-wide auto-discovery**. Multiple stacked `@UseMiddleware` decorators always run in top-to-bottom source order:
+`@Middleware` decorates `@Controller` classes or individual route methods **without disabling app-wide auto-discovery**. Multiple stacked `@Middleware` decorators always run in top-to-bottom source order:
 
 ```ts
-import { Controller, Get, Post, UseMiddleware, rateLimit, type Input } from "@sunx/http";
+import { Controller, Get, Post, Middleware, rateLimit, type Input } from "@sunx/http";
 
-@UseMiddleware(requireAuth)
+@Middleware(requireAuth)
 @Controller("/billing")
 export class BillingController {
   @Get("/invoices")
@@ -123,7 +123,7 @@ export class BillingController {
     return [];
   }
 
-  @UseMiddleware(requireAdmin, rateLimit({ limit: 10, windowMs: 60_000 }))
+  @Middleware(requireAdmin, rateLimit({ limit: 10, windowMs: 60_000 }))
   @Post("/refund")
   refund(input: Input) {
     // Runs: global middleware -> requireAuth -> requireAdmin -> rateLimit -> refund
@@ -143,7 +143,7 @@ import {
   Controller,
   Get,
   UnauthorizedError,
-  UseMiddleware,
+  Middleware,
   createStateKey,
   type HttpContext,
   type HttpNext,
@@ -164,7 +164,7 @@ export const requireAuth = async (ctx: HttpContext, next: HttpNext) => {
   return next();
 };
 
-@UseMiddleware(requireAuth)
+@Middleware(requireAuth)
 @Controller("/me")
 export class ProfileController {
   @Get("/")
@@ -419,15 +419,15 @@ throw new HttpError(HttpStatus.PAYMENT_REQUIRED, "Subscription expired", {
 | `InternalServerError` | `500` | `false` | Server-side failure (hides details from clients, logs originals server-side) |
 | `ServiceUnavailableError` | `503` | `true` | Upstream outage, circuit open, or maintenance mode |
 
-:::info Framework Error Codes (`HTTP_ERROR_CODES`)
+:::info `@sunx/http` Error Hierarchy
 
-`@sunx/http` reserves stable codes `SXH5xxx`:
-- `HTTP_ERROR_CODES.Http`: `SXH5000` (default `HttpError` code)
-- `HTTP_ERROR_CODES.Validation`: `SXH5001` (`HttpValidationError`)
-- `HTTP_ERROR_CODES.Definition`: `SXH5002` (`HttpDefinitionError`, startup/definition errors)
-- `HTTP_ERROR_CODES.ShutdownTimeout`: `SXH5003` (`HttpShutdownTimeoutError`)
+`@sunx/http` separates runtime HTTP errors from startup definition errors via typed exception classes:
+- `HttpError` (plus 9 status subclasses): exposes `status`, `expose`, `details`, `headers`, and optional application-defined `code?: string`
+- `HttpValidationError`: extends `HttpError` (`status: 400`) with normalized `issues`
+- `HttpDefinitionError`: startup/definition errors (route collisions, invalid cookie prefixes, bad wiring)
+- `HttpShutdownTimeoutError`: HTTP drain timeout error (`phase`, `timeoutMs`)
 
-See [Error Codes, Events & Logging Conventions](/en/reference/conventions) for the full cross-package map.
+See [Errors, Events & Logs](/en/reference/conventions) for the full cross-package map.
 
 :::
 
@@ -440,7 +440,7 @@ The built-in `ErrorFilter` handles errors as follows:
 2. If `error instanceof HttpError` (including all 9 shorthand classes and `HttpValidationError`):
    - When `error.expose === false`, logs the underlying error via the injected `Logger` (`event: "http.error.hidden"`) and returns only the standard status text to clients.
    - Emits `{ statusCode, message, details? }` JSON and merges `error.headers`.
-   - When constructed with `{ includeCode: true }` (e.g. `super(logger, { includeCode: true })`), also includes `"code"` in the JSON payload.
+   - When constructed with `{ includeCode: true }` (e.g. `super(logger, { includeCode: true })`), also includes `"code"` in the JSON payload whenever `error.code` is defined.
 3. For any other unknown error, logs `event: "http.error.unhandled"` and returns generic `500 Internal Server Error`.
 
 ### Mapping Domain Errors Inside the Middleware Chain
@@ -470,7 +470,7 @@ export class DomainError extends Error {
 @Injectable(LOGGER)
 export class AppErrorFilter extends ErrorFilter {
   constructor(private readonly logger: Logger) {
-    // Include `code` on all HttpError and HttpValidationError responses
+    // Include custom `code` in JSON responses whenever an HttpError sets one
     super(logger, { includeCode: true });
   }
 
@@ -490,7 +490,7 @@ export class AppErrorFilter extends ErrorFilter {
       return ctx.json(
         {
           statusCode: 400,
-          code: error.code,
+          code: "VALIDATION_FAILED",
           message: error.message,
           issues: error.issues,
         },

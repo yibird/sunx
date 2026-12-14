@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import {
   createStorage,
   MemoryStorageDriver,
-  STORAGE_ERROR_CODES,
   StorageDriverError,
   StorageNotFoundError,
   type StorageObservation,
@@ -39,7 +38,7 @@ const observation = (value: Partial<StorageObservation>): StorageObservation => 
   ...value,
 });
 
-test("storageTelemetry forwards operations, durations, bytes, driver fallback and error.code", () => {
+test("storageTelemetry forwards operations, durations, bytes, driver fallback and error.type", () => {
   const { telemetry, counters, histograms } = records();
   const observer = storageTelemetry(telemetry);
 
@@ -56,7 +55,7 @@ test("storageTelemetry forwards operations, durations, bytes, driver fallback an
     observation({ operation: "stat", driver: "", outcome: "miss", durationMs: 1 }),
   );
 
-  // 普通 Error、StorageError、空 code 与非对象错误
+  // 普通 Error、StorageError、空 name 与非对象错误
   observer.onOperation!(
     observation({ operation: "get", outcome: "error", error: new Error("boom") }),
   );
@@ -75,7 +74,7 @@ test("storageTelemetry forwards operations, durations, bytes, driver fallback an
     }),
   );
   observer.onOperation!(
-    observation({ operation: "delete", outcome: "error", error: { code: "" } }),
+    observation({ operation: "delete", outcome: "error", error: { name: "" } }),
   );
   observer.onOperation!(observation({ operation: "delete", outcome: "error", error: "raw-error" }));
   observer.onOperation!(observation({ operation: "delete", outcome: "error", error: null }));
@@ -135,6 +134,7 @@ test("storageTelemetry forwards operations, durations, bytes, driver fallback an
       "storage.operation": "get",
       "storage.driver": "memory",
       "storage.outcome": "error",
+      "error.type": "Error",
     },
   });
   expect(counters).toContainEqual({
@@ -144,7 +144,7 @@ test("storageTelemetry forwards operations, durations, bytes, driver fallback an
       "storage.operation": "get",
       "storage.driver": "memory",
       "storage.outcome": "error",
-      "error.code": STORAGE_ERROR_CODES.NotFound,
+      "error.type": "StorageNotFoundError",
     },
   });
   expect(counters).toContainEqual({
@@ -154,7 +154,7 @@ test("storageTelemetry forwards operations, durations, bytes, driver fallback an
       "storage.operation": "put",
       "storage.driver": "memory",
       "storage.outcome": "error",
-      "error.code": STORAGE_ERROR_CODES.Driver,
+      "error.type": "StorageDriverError",
     },
   });
   expect(
@@ -246,7 +246,7 @@ test("storageTelemetry supports StorageTelemetryOptions disk and custom attribut
     "storage.operation": "should-not-overwrite",
     "storage.driver": "should-not-overwrite",
     "storage.outcome": "should-not-overwrite",
-    "error.code": "should-not-overwrite",
+    "error.type": "should-not-overwrite",
   };
   const observer = storageTelemetry(telemetry, {
     disk: "avatars",
@@ -277,7 +277,7 @@ test("storageTelemetry supports StorageTelemetryOptions disk and custom attribut
       "storage.operation": "put",
       "storage.driver": "s3",
       "storage.outcome": "success",
-      "error.code": "should-not-overwrite",
+      "error.type": "should-not-overwrite",
     },
   });
   expect(histograms).toContainEqual({
@@ -289,7 +289,7 @@ test("storageTelemetry supports StorageTelemetryOptions disk and custom attribut
       "storage.operation": "put",
       "storage.driver": "s3",
       "storage.outcome": "success",
-      "error.code": "should-not-overwrite",
+      "error.type": "should-not-overwrite",
     },
   });
   expect(counters).toContainEqual({
@@ -301,7 +301,7 @@ test("storageTelemetry supports StorageTelemetryOptions disk and custom attribut
       "storage.operation": "get",
       "storage.driver": "s3",
       "storage.outcome": "error",
-      "error.code": STORAGE_ERROR_CODES.NotFound,
+      "error.type": "StorageNotFoundError",
     },
   });
 
@@ -442,7 +442,7 @@ test("storageTelemetry integrates with real @sunx/storage createStorage() and Me
       },
     });
 
-    // getOrThrow 抛出真实 StorageNotFoundError（SXT7003）
+    // getOrThrow 抛出真实 StorageNotFoundError
     await expect(storage.getOrThrow("users/missing-file.png")).rejects.toBeInstanceOf(
       StorageNotFoundError,
     );
@@ -464,7 +464,7 @@ test("storageTelemetry integrates with real @sunx/storage createStorage() and Me
         "storage.operation": "get",
         "storage.driver": "memory",
         "storage.outcome": "error",
-        "error.code": STORAGE_ERROR_CODES.NotFound,
+        "error.type": "StorageNotFoundError",
       },
     });
 

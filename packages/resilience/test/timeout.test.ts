@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createEventBus, createLogger } from "@sunx/core";
 import {
-  RESILIENCE_ERROR_CODES,
   RESILIENCE_EVENTS,
   ResilienceConfigurationError,
   ResilienceTimeoutError,
@@ -78,7 +77,6 @@ describe("TimeoutPolicy", () => {
       ),
     ).rejects.toMatchObject({
       name: "ResilienceTimeoutError",
-      code: RESILIENCE_ERROR_CODES.Timeout,
       timeoutMs: 15,
       policyName: "upstream-call",
     });

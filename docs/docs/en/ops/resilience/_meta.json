@@ -1,5 +1,11 @@
 [
   "index",
   { "type": "file", "name": "policies", "label": "The 7 Policies Explained" },
-  { "type": "file", "name": "http-and-custom", "label": "HTTP Guards, Redis & Custom Extensions" }
+  { "type": "file", "name": "http-protection", "label": "HTTP Guards & Route Decorators" },
+  { "type": "file", "name": "redis-rate-limit", "label": "Distributed Redis Rate Limiting" },
+  {
+    "type": "file",
+    "name": "events-errors-and-testing",
+    "label": "Custom Extensions, Events, Errors & Testing"
+  }
 ]

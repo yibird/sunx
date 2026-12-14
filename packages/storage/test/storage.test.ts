@@ -4,7 +4,6 @@ import {
   createStorage,
   createStorageManager,
   MemoryStorageDriver,
-  STORAGE_ERROR_CODES,
   Storage,
   StorageCapabilityError,
   StorageClosedError,
@@ -425,7 +424,7 @@ describe("Storage facade", () => {
       throw new Error("Expected StorageDriverError");
     } catch (error) {
       expect(error).toBeInstanceOf(StorageDriverError);
-      expect((error as StorageDriverError).code).toBe(STORAGE_ERROR_CODES.Driver);
+      expect((error as StorageDriverError).name).toBe("StorageDriverError");
       expect((error as StorageDriverError).operation).toBe("put");
       expect((error as StorageDriverError).driver).toBe("broken");
       expect(((error as StorageDriverError).cause as Error).message).toBe("disk-full");
@@ -979,9 +978,7 @@ describe("StorageModule", () => {
         const rootCause =
           error instanceof StorageConfigurationError ? error : (error as { cause?: unknown }).cause;
         expect(rootCause).toBeInstanceOf(StorageConfigurationError);
-        expect((rootCause as StorageConfigurationError).code).toBe(
-          STORAGE_ERROR_CODES.Configuration,
-        );
+        expect((rootCause as StorageConfigurationError).name).toBe("StorageConfigurationError");
       }
     }
   });

@@ -10,7 +10,6 @@ export {
   BulkheadRejectedError,
   CircuitOpenError,
   RateLimitExceededError,
-  RESILIENCE_ERROR_CODES,
   ResilienceClosedError,
   ResilienceConfigurationError,
   ResilienceError,
@@ -18,7 +17,7 @@ export {
   ResilienceStoreError,
   ResilienceTimeoutError,
 } from "./src/errors.ts";
-export type { CircuitState, ResilienceErrorCode } from "./src/errors.ts";
+export type { CircuitState } from "./src/errors.ts";
 
 export { RESILIENCE_EVENTS } from "./src/events.ts";
 export type {

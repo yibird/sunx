@@ -4,7 +4,7 @@ import { OpsGoldenChainFlow, TracePropagationFlow } from '../../../components/fl
 
 把一个后端服务跑通很容易，让它在流量尖峰、下游超时、网络抖动、客户端重试和 Pod 滚动发布时依然**可观测、不重复扣款、不级联雪崩**，才是生产环境的真正门槛。
 
-Sunx 将这一整套生产韧性与可观测能力拆分为 **4 个零第三方运行时依赖、正交组合的独立包**，共享统一的 `forRoot` / `forRootAsync` 模块范式、外部连接所有权边界（`owns*`）、机器可读错误码段与标准优雅停机契约：
+Sunx 将这一整套生产韧性与可观测能力拆分为 **4 个零第三方运行时依赖、正交组合的独立包**，共享统一的 `forRoot` / `forRootAsync` 模块范式、外部连接所有权边界（`owns*`）、强类型领域异常体系与标准优雅停机契约：
 
 | 支柱 | 包 | 解决的核心问题 | 典型出口 / 能力 |
 |---|---|---|---|
@@ -89,16 +89,16 @@ EmailModule.forRoot({
 
 在应用停机阶段，各模块只清理自身定时器和内部状态，**绝不会越权关闭共享的 `sharedRedis`**；由入口处 `app.enableShutdownHooks({ onAfterClose })` 在所有业务请求与 Worker 彻底排空后再统一关闭 `logger` 与 `sharedRedis`。
 
-## 统一错误码与优雅停机约定
+## 统一错误体系与优雅停机约定
 
-4 个包严格遵循 [错误码、事件与日志契约](/reference/conventions)：
+4 个包严格遵循 [错误、事件与日志契约](/reference/conventions)：
 
-| 包 | 稳定错误码段 | 错误码常量 | 事件常量 |
-|---|---|---|---|
-| `@sunx/logger` | `SXL1000`–`SXL1999` | `LOGGER_ERROR_CODES` | —（日志系统自身） |
-| `@sunx/observability` | 旁路隔离，不向业务抛错 | —（通过 `safeTelemetry()` 隔离） | —（消费各包事件） |
-| `@sunx/idempotency` | `SXI10000`–`SXI10999` | `IDEMPOTENCY_ERROR_CODES` | `IDEMPOTENCY_EVENTS` |
-| `@sunx/resilience` | `SXR11000`–`SXR11999` | `RESILIENCE_ERROR_CODES` | `RESILIENCE_EVENTS` |
+| 包 | 错误基类 | 事件常量 |
+|---|---|---|
+| `@sunx/logger` | `LoggerError` | —（日志系统自身） |
+| `@sunx/observability` | 旁路隔离，不向业务抛错（通过 `safeTelemetry()` 隔离） | —（消费各包事件） |
+| `@sunx/idempotency` | `IdempotencyError` | `IDEMPOTENCY_EVENTS` |
+| `@sunx/resilience` | `ResilienceError` | `RESILIENCE_EVENTS` |
 
 ## 阅读路线
 

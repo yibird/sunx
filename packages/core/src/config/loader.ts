@@ -1,6 +1,4 @@
-import { stat } from "node:fs/promises";
-import { join, resolve as resolvePath } from "node:path";
-import { pathToFileURL } from "node:url";
+// @sunx/transform-ignore
 import { ConfigError } from "../error.ts";
 import { Config, type ConfigConstructor } from "./config.ts";
 
@@ -227,7 +225,7 @@ async function parseModule(
 ): Promise<Record<string, unknown>> {
   let namespace: Record<string, unknown>;
   try {
-    namespace = (await import(pathToFileURL(file).href)) as Record<string, unknown>;
+    namespace = (await import(Bun.pathToFileURL(file).href)) as Record<string, unknown>;
   } catch (cause) {
     throw new ConfigError(`Failed to load configuration module "${file}".`, { cause });
   }
@@ -409,6 +407,10 @@ export async function loadConfig<
   ) {
     throw new ConfigError('Configuration "as" option must be Config or a subclass of Config.');
   }
+  const [{ stat }, { join, resolve: resolvePath }] = await Promise.all([
+    import("node:fs/promises"),
+    import("node:path"),
+  ]);
   const directory = resolvePath(options.directory ?? process.cwd());
   const environment = normalizeEnvironments(options.environment);
   const extensions = normalizeExtensions(options.extensions);

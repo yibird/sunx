@@ -76,7 +76,7 @@ export class Config<T extends object = Record<string, unknown>> {
 
 - **`config.values`**：完整的已校验配置对象，最适合直接属性访问（如 `config.values.http.timeoutMs`）、对象解构或访问超过 3 层的深层嵌套字段。
 - **`config.get(path)`**：支持顶层键与 2~3 段点分路径（如 `"http.port"`、`"database.pool.max"`）。路径和返回类型都在**编译期按 `T` 校验**——写错字段名（如 `config.get("http.timoutMs")`）会直接触发 TypeScript 编译错误；若顶层存在字面量含点键（如 `"a.b"`），优先读取该顶层键。内部严格使用 `Object.hasOwn()`，绝不沿原型链查找。
-- **`config.getOrThrow(path)`**：用于校验声明为可选或可空的字段在运行时确实有值（将返回类型收窄为 `NonNullable<...>`）；仅当值为 `undefined` 或 `null` 时抛出 `ConfigError`（`SWC2017`），`false`、`0`、`""` 会原样保留。
+- **`config.getOrThrow(path)`**：用于校验声明为可选或可空的字段在运行时确实有值（将返回类型收窄为 `NonNullable<...>`）；仅当值为 `undefined` 或 `null` 时抛出 `ConfigError`，`false`、`0`、`""` 会原样保留。
 
 ```ts
 import { AppConfig } from "./config.ts";
@@ -91,7 +91,7 @@ export class MailClient {
     // 2. 编译期校验的点分路径读取（返回 number）
     const maxPool = this.config.get("database.pool.max");
 
-    // 3. 收窄可选字段为非空 string，未设置时抛出 ConfigError (SWC2017)
+    // 3. 收窄可选字段为非空 string，未设置时抛出 ConfigError
     const redisUrl = this.config.getOrThrow("redis.url");
 
     return { hostname, port, timeoutMs, maxPool, redisUrl };
@@ -177,7 +177,7 @@ console.log(loaded.config.get("http.port"));  // AppConfig 实例
 
 在 Docker / Kubernetes 等容器环境中，通常不打包本地配置文件，而是全部通过环境变量注入配置。
 
-- **默认严格模式**：如果配置目录不存在，或者目录中未找到任何匹配文件，`loadConfig()` 会抛出 `ConfigError`（`SWC2017`）。
+- **默认严格模式**：如果配置目录不存在，或者目录中未找到任何匹配文件，`loadConfig()` 会抛出 `ConfigError`。
 - **`optional: true`**：允许配置目录缺失或目录内零文件，此时以 `{}` 起步。
 - **`env: true | ConfigEnvOptions`**：自动调用 `loadEnvConfig()`，将环境变量叠加在配置文件之上；**启用 `env` 时自动允许零配置文件**（若指定的 `directory` 目录本身不存在，仍需同时设置 `optional: true`）。
 
@@ -214,7 +214,7 @@ const envValues = loadEnvConfig({
 
 :::info 内置原型污染防护
 
-无论是 JSON/YAML/JS 配置文件、环境变量键路径，还是 `schema` 校验返回的新对象，只要任意层级出现 `"__proto__"`、`"prototype"` 或 `"constructor"` 键名，`@sunx/core` 都会立即拒绝并抛出 `ConfigError`（`SWC2017`）。
+无论是 JSON/YAML/JS 配置文件、环境变量键路径，还是 `schema` 校验返回的新对象，只要任意层级出现 `"__proto__"`、`"prototype"` 或 `"constructor"` 键名，`@sunx/core` 都会立即拒绝并抛出 `ConfigError`。
 
 :::
 
@@ -227,7 +227,7 @@ const envValues = loadEnvConfig({
 
 如果校验器返回了一个**普通对象**（例如 Zod 补全了 `.default(...)` 并完成了 `z.coerce.number()` 类型转换），该对象会直接成为 `loaded.values` 与 `loaded.config.values` 的最终类型与值！
 
-校验失败时，`loadConfig()` 会把所有问题按字段路径汇总后抛出 `ConfigError`（`SWC2017`）：
+校验失败时，`loadConfig()` 会把所有问题按字段路径汇总后抛出 `ConfigError`：
 
 ```text
 ConfigError: Configuration validation failed: database.url: database.url must be a valid connection URL; http.port: Too big: expected number to be <=65535

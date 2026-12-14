@@ -79,12 +79,10 @@ Level Gate ─▶ Context Assembly ─▶ Serializers ─▶ Filters ─▶ Mask
 
 ---
 
-## 6. 错误码段
+## 6. 异常类
 
-错误码段 `SXL1000`–`SXL1999` 归属 `@sunx/logger`（`LOGGER_ERROR_CODES`）：
-
-| 错误码 | 错误类 | 语义 |
-|---|---|---|
-| `SXL1000` | `LoggerConfigurationError` | 日志选项、轮转配置、路径或级别非法 |
-| `SXL1001` | `LoggerTransportError` | 传输器写入、刷盘、轮转或关闭失败 |
-| `SXL1002` | `LoggerClosedError` | 对已关闭的传输器执行显式受限操作 |
+| 异常类 | 语义 |
+|---|---|
+| `LoggerConfigurationError` | 日志选项、轮转配置、路径或级别非法 |
+| `LoggerTransportError` | 传输器写入、刷盘、轮转或关闭失败 |
+| `LoggerClosedError` | 对已关闭的传输器执行显式受限操作 |

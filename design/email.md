@@ -4,7 +4,6 @@
 > 状态：已定稿并实施
 > 包名：`@sunx/email`
 > 运行时基线：Bun 1.4.4+
-> 错误码段：`SXE9000`–`SXE9999`（`EMAIL_ERROR_CODES`）
 
 ---
 
@@ -47,7 +46,7 @@ packages/email/
 ├── README.md
 ├── examples/basic.ts
 └── src/
-    ├── errors.ts                # EMAIL_ERROR_CODES (SXE9000–SXE9999) 与错误类
+    ├── errors.ts                # EmailError 及领域异常类
     ├── contracts.ts             # EmailMessage、EmailTransport、EmailObserver、EmailTemplate 等契约
     ├── normalize.ts             # 地址/头部/附件校验与 CRLF 注入防护
     ├── template.ts              # 模板注册表与 escapeHtml 辅助
@@ -65,17 +64,17 @@ packages/email/
 
 ---
 
-## 3. 错误码约定（`EMAIL_ERROR_CODES`）
+## 3. 异常类约定
 
-| 错误码 | 错误类 | 场景 |
-|---|---|---|
-| `SXE9000` | `EmailError` | 邮件模块错误基类 |
-| `SXE9001` | `EmailConfigurationError` | 选项、默认发件人、重试参数或传输配置非法 |
-| `SXE9002` | `EmailValidationError` | 地址非法、CRLF 头注入、缺少正文/收件人或附件超限 |
-| `SXE9003` | `EmailTransportError` | 底层传输失败（含 `transport`、`retryable`、`statusCode` 与 `cause`） |
-| `SXE9004` | `EmailTemplateError` | 模板未注册或模板渲染失败 |
-| `SXE9005` | `EmailClosedError` | 在已关闭的 `Mailer` 上尝试发送或校验 |
-| `SXE9006` | `EmailCapabilityError` | 传输层不支持所请求的能力（如 `verify()`） |
+| 异常类 | 场景 |
+|---|---|
+| `EmailError` | 邮件模块错误基类 |
+| `EmailConfigurationError` | 选项、默认发件人、重试参数或传输配置非法 |
+| `EmailValidationError` | 地址非法、CRLF 头注入、缺少正文/收件人或附件超限 |
+| `EmailTransportError` | 底层传输失败（含 `transport`、`retryable`、`statusCode` 与 `cause`） |
+| `EmailTemplateError` | 模板未注册或模板渲染失败 |
+| `EmailClosedError` | 在已关闭的 `Mailer` 上尝试发送或校验 |
+| `EmailCapabilityError` | 传输层不支持所请求的能力（如 `verify()`） |
 
 ---
 

@@ -1,26 +1,7 @@
 /**
- * `@sunx/rpc` 稳定错误码段（`SXP12000`–`SXP12999`）；发布后不重命名、不复用。
- * 调用方应基于 `code`、`rpcCode` 或 `instanceof` 分支判断，不要解析人类可读消息。
- */
-export const RPC_ERROR_CODES = Object.freeze({
-  Rpc: "SXP12000",
-  Configuration: "SXP12001",
-  ProcedureNotFound: "SXP12002",
-  MethodNotAllowed: "SXP12003",
-  Validation: "SXP12004",
-  Codec: "SXP12005",
-  PayloadTooLarge: "SXP12006",
-  Timeout: "SXP12007",
-  UnsupportedProtocol: "SXP12008",
-  Closed: "SXP12009",
-  ClientTransport: "SXP12010",
-} as const);
-
-export type RpcErrorCode = (typeof RPC_ERROR_CODES)[keyof typeof RPC_ERROR_CODES];
-
-/**
  * 标准跨协议 RPC 状态码，与 Connect / gRPC 规范保持 1:1 对齐。
  * 无论使用 TypeScript RPC 还是 `@sunx/rpc/connect`，错误语义完全一致。
+ * 调用方应基于 `rpcCode` 或 `instanceof` 分支判断，不要解析人类可读消息。
  */
 export const RPC_CODES = Object.freeze({
   Canceled: "canceled",
@@ -167,18 +148,15 @@ export interface RpcValidationIssue {
 }
 
 export interface RpcErrorOptions extends ErrorOptions {
-  readonly code?: RpcErrorCode;
   readonly httpStatus?: number;
   readonly details?: unknown;
   readonly issues?: readonly RpcValidationIssue[];
 }
 
 /**
- * 所有 `@sunx/rpc` 错误的基类；同时携带机器可读 `code`（`SXP12xxx`）、
- * 标准跨协议 `rpcCode` 与对应 `httpStatus`。
+ * 所有 `@sunx/rpc` 错误的基类；携带标准跨协议 `rpcCode` 与对应 `httpStatus`。
  */
 export class RpcError extends Error {
-  readonly code: RpcErrorCode;
   readonly rpcCode: RpcStatusCode;
   readonly httpStatus: number;
   readonly details?: unknown;
@@ -188,39 +166,36 @@ export class RpcError extends Error {
     super(message, options.cause !== undefined ? { cause: options.cause } : undefined);
     this.name = new.target.name;
     this.rpcCode = rpcCode;
-    this.code = options.code ?? RPC_ERROR_CODES.Rpc;
     this.httpStatus = options.httpStatus ?? rpcCodeToHttpStatus(rpcCode);
     if (options.details !== undefined) this.details = options.details;
     if (options.issues !== undefined) this.issues = Object.freeze([...options.issues]);
   }
 }
 
-/** 路由定义、服务端或客户端配置非法时抛出（`SXP12001`）。 */
+/** 路由定义、服务端或客户端配置非法时抛出。 */
 export class RpcConfigurationError extends RpcError {
   constructor(message: string, options: ErrorOptions = {}) {
     super(RPC_CODES.InvalidArgument, message, {
       ...options,
-      code: RPC_ERROR_CODES.Configuration,
       httpStatus: 500,
     });
   }
 }
 
-/** 请求的过程名不存在时抛出（`SXP12002`）。 */
+/** 请求的过程名不存在时抛出。 */
 export class RpcProcedureNotFoundError extends RpcError {
   readonly procedure: string;
 
   constructor(procedure: string, options: ErrorOptions = {}) {
     super(RPC_CODES.Unimplemented, `RPC procedure "${procedure}" not found.`, {
       ...options,
-      code: RPC_ERROR_CODES.ProcedureNotFound,
       httpStatus: 404,
     });
     this.procedure = procedure;
   }
 }
 
-/** HTTP 方法与过程类型不匹配时抛出（如对 mutation 发起 GET，`SXP12003`）。 */
+/** HTTP 方法与过程类型不匹配时抛出（如对 mutation 发起 GET）。 */
 export class RpcMethodNotAllowedError extends RpcError {
   readonly method: string;
   readonly allowed: readonly string[];
@@ -231,7 +206,6 @@ export class RpcMethodNotAllowedError extends RpcError {
       `HTTP method "${method}" is not allowed; expected ${allowed.join(" or ")}.`,
       {
         ...options,
-        code: RPC_ERROR_CODES.MethodNotAllowed,
         httpStatus: 405,
       },
     );
@@ -240,7 +214,7 @@ export class RpcMethodNotAllowedError extends RpcError {
   }
 }
 
-/** 输入或输出 Schema 校验失败时抛出（`SXP12004`）。 */
+/** 输入或输出 Schema 校验失败时抛出。 */
 export class RpcValidationError extends RpcError {
   readonly direction: "input" | "output";
 
@@ -256,7 +230,6 @@ export class RpcValidationError extends RpcError {
         (direction === "input" ? "RPC input validation failed." : "RPC output validation failed."),
       {
         ...options,
-        code: RPC_ERROR_CODES.Validation,
         httpStatus: direction === "input" ? 400 : 500,
         issues,
       },
@@ -265,7 +238,7 @@ export class RpcValidationError extends RpcError {
   }
 }
 
-/** Codec 编解码失败时抛出（`SXP12005`）。 */
+/** Codec 编解码失败时抛出。 */
 export class RpcCodecError extends RpcError {
   constructor(message: string, options: RpcErrorOptions = {}) {
     super(
@@ -275,14 +248,13 @@ export class RpcCodecError extends RpcError {
       message,
       {
         ...options,
-        code: RPC_ERROR_CODES.Codec,
         httpStatus: options.httpStatus ?? 400,
       },
     );
   }
 }
 
-/** 请求体超过 `maxBodyBytes` 上限时抛出（`SXP12006`）。 */
+/** 请求体超过 `maxBodyBytes` 上限时抛出。 */
 export class RpcPayloadTooLargeError extends RpcError {
   readonly maxBytes: number;
   readonly actualBytes: number;
@@ -292,7 +264,6 @@ export class RpcPayloadTooLargeError extends RpcError {
       RPC_CODES.ResourceExhausted,
       `RPC payload exceeds maximum allowed size (${actualBytes} > ${maxBytes} bytes).`,
       {
-        code: RPC_ERROR_CODES.PayloadTooLarge,
         httpStatus: 413,
       },
     );
@@ -301,38 +272,35 @@ export class RpcPayloadTooLargeError extends RpcError {
   }
 }
 
-/** 服务端或客户端调用超时时抛出（`SXP12007`）。 */
+/** 服务端或客户端调用超时时抛出。 */
 export class RpcTimeoutError extends RpcError {
   readonly timeoutMs: number;
 
   constructor(timeoutMs: number, message?: string, options: ErrorOptions = {}) {
     super(RPC_CODES.DeadlineExceeded, message ?? `RPC call timed out after ${timeoutMs}ms.`, {
       ...options,
-      code: RPC_ERROR_CODES.Timeout,
       httpStatus: 504,
     });
     this.timeoutMs = timeoutMs;
   }
 }
 
-/** 收到不支持的协议请求（例如原生 HTTP/2 trailers `application/grpc`）时抛出（`SXP12008`）。 */
+/** 收到不支持的协议请求（例如原生 HTTP/2 trailers `application/grpc`）时抛出。 */
 export class RpcUnsupportedProtocolError extends RpcError {
   readonly contentType: string;
 
   constructor(contentType: string, message?: string) {
     super(RPC_CODES.Unimplemented, message ?? `Unsupported RPC Content-Type "${contentType}".`, {
-      code: RPC_ERROR_CODES.UnsupportedProtocol,
       httpStatus: 415,
     });
     this.contentType = contentType;
   }
 }
 
-/** 服务端已关闭或正在排空停机时抛出（`SXP12009`）。 */
+/** 服务端已关闭或正在排空停机时抛出。 */
 export class RpcClosedError extends RpcError {
   constructor(message = "RPC server is closed or draining.") {
     super(RPC_CODES.Unavailable, message, {
-      code: RPC_ERROR_CODES.Closed,
       httpStatus: 503,
     });
   }
@@ -348,10 +316,7 @@ export class RpcClientError extends RpcError {
     message: string,
     options: RpcErrorOptions = {},
   ) {
-    super(rpcCode, message, {
-      ...options,
-      code: options.code ?? RPC_ERROR_CODES.ClientTransport,
-    });
+    super(rpcCode, message, options);
     this.procedure = procedure;
   }
 }
@@ -387,7 +352,6 @@ export function normalizeRpcError(
       isTimeout ? RPC_CODES.DeadlineExceeded : RPC_CODES.Canceled,
       isTimeout ? "RPC call timed out." : "RPC call was canceled.",
       {
-        code: isTimeout ? RPC_ERROR_CODES.Timeout : RPC_ERROR_CODES.Rpc,
         httpStatus: isTimeout ? 504 : 408,
         cause: error,
       },
@@ -399,7 +363,6 @@ export function normalizeRpcError(
       ? error.message
       : "Internal RPC error.";
   return new RpcError(RPC_CODES.Internal, message, {
-    code: RPC_ERROR_CODES.Rpc,
     httpStatus: 500,
     cause: error,
   });
@@ -408,7 +371,6 @@ export function normalizeRpcError(
 /** 序列化给客户端的标准 JSON 错误信封。 */
 export interface RpcErrorEnvelope {
   readonly error: {
-    readonly code: RpcErrorCode;
     readonly rpcCode: RpcStatusCode;
     readonly message: string;
     readonly issues?: readonly RpcValidationIssue[];
@@ -419,7 +381,6 @@ export interface RpcErrorEnvelope {
 export function serializeRpcErrorEnvelope(error: RpcError): RpcErrorEnvelope {
   return {
     error: {
-      code: error.code,
       rpcCode: error.rpcCode,
       message: error.message,
       ...(error.issues !== undefined ? { issues: error.issues } : {}),

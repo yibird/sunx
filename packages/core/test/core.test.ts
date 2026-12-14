@@ -28,7 +28,7 @@ describe("@sunx/core", () => {
   test("exposes AppError as the base class for provider errors", () => {
     const error = new ProviderNotFoundError("Service", "Root");
     expect(error).toBeInstanceOf(AppError);
-    expect(error.code).toBe("SWC2001");
+    expect(error).toBeInstanceOf(ProviderNotFoundError);
     expect(error.name).toBe("ProviderNotFoundError");
   });
 

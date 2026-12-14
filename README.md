@@ -8,7 +8,7 @@
 |---|---|
 | `@sunx/core` | Module/DI、12-Factor 配置（env/optional/schema）、`Injected<typeof TOKEN>`、事件、生命周期、作用域 |
 | `@sunx/transform` | 可选构建插件：从构造函数与 `Injected<typeof TOKEN>` 自动生成依赖元数据 |
-| `@sunx/http` | Controller、路由、全局前缀、`@UseMiddleware`、`app.use`/`app.inject`、CORS/安全头/限流/健康检查、校验、SSE、WebSocket |
+| `@sunx/http` | Controller、路由、全局前缀、`@Middleware`、`app.use`/`app.inject`、CORS/安全头/限流/健康检查、校验、SSE、WebSocket |
 | `@sunx/cache` | Memory/远程 Store、O(1) 满容淘汰、L1 快读、多级缓存、失效通知、Singleflight、批量操作 |
 | `@sunx/schedule` | Cron/Interval/Once、全应用自动发现、动态调度、超时与协作取消、`wrapExecution` 钩子 |
 | `@sunx/openapi` | 直接 `imports: [OpenApiModule.forRoot(...)]`、全应用自动发现、多 Content-Type OpenAPI 3.1/3.2 文档 |
@@ -117,7 +117,7 @@ await app.stop();     // onApplicationShutdown（逆序）
 await app.close();    // scope dispose、onModuleDestroy、dispose、清理事件订阅
 ```
 
-`APPLICATION_LIFECYCLE` 提供应用级 `signal` 与 `onReady()`；`app.events` 是应用级事件总线；`app.config` 是只读配置读取器。错误码、事件名与日志字段的跨包约定见 [design/conventions.md](design/conventions.md)。
+`APPLICATION_LIFECYCLE` 提供应用级 `signal` 与 `onReady()`；`app.events` 是应用级事件总线；`app.config` 是只读配置读取器。异常类、事件名与日志字段的跨包约定见 [design/conventions.md](design/conventions.md)。
 
 ## 示例
 

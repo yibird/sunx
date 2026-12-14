@@ -137,7 +137,7 @@ export class LoggerModule {
 
   /**
    * 从 Core 容器依赖异步构造 `StructuredLogger` 并注册到应用图：
-   * - 调用期立即校验外层异步配置（非法 `options` / `useFactory` / `imports` / `inject` 立即抛出 `SXL1000`）；
+   * - 调用期立即校验外层异步配置（非法 `options` / `useFactory` / `imports` / `inject` 立即抛出 `LoggerConfigurationError`）；
    * - 工厂可返回 `StructuredLoggerOptions`（含可选 `closeOnDestroy`）或已有 `StructuredLogger` 实例。
    */
   static forRootAsync<const D extends readonly ProviderDependency[] = readonly []>(

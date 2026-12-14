@@ -215,7 +215,7 @@ During compilation, each module builds three lookup tables: `local`, `visible`, 
 2. **Explicit imports and exports**: only tokens listed in an imported module's `exports` become visible to the importing module.
 3. **Whole-module re-exporting**: if module A imports module B, A may place `B` directly in `exports: [B]` to forward every binding exported by B (ideal for a shared `InfraModule`).
 4. **Local shadowing**: local providers take precedence over imported tokens and can even shadow built-in tokens (`LOGGER`, `Config`, `EVENT_BUS`, `MODULES`, `APPLICATION_LIFECYCLE`) inside that module.
-5. **Ambiguity rejection**: importing two modules that export the same token pointing to **different** providers throws `ModuleDefinitionError` (`SWC2003`) immediately unless you disambiguate with a local provider or explicit token export.
+5. **Ambiguity rejection**: importing two modules that export the same token pointing to **different** providers throws `ModuleDefinitionError` immediately unless you disambiguate with a local provider or explicit token export.
 
 ## Declaring Dependencies & Precedence
 
@@ -271,7 +271,7 @@ class LegacyAdapter {
 }
 ```
 
-Use it sparingly: `inject()` is an **explicit escape hatch, not automatic property injection**. Dependencies resolved through `inject()` do **not** enter the compile-time dependency graph (so missing tokens or scope errors surface during construction rather than compilation), and calling it outside container-managed class construction throws `InjectionContextError` (`SWC2016`). Prefer constructor parameters or explicit `inject` arrays.
+Use it sparingly: `inject()` is an **explicit escape hatch, not automatic property injection**. Dependencies resolved through `inject()` do **not** enter the compile-time dependency graph (so missing tokens or scope errors surface during construction rather than compilation), and calling it outside container-managed class construction throws `InjectionContextError`. Prefer constructor parameters or explicit `inject` arrays.
 
 :::
 
@@ -319,7 +319,7 @@ await app.init();
 
 :::info Guard against stale mocks
 
-If `overrides` specifies a token that is **not registered anywhere in the application** (or specifies the same token twice), `app.init()` fails fast with `ProviderRegistrationError` (`SWC2002`). Refactors that remove an old token can never leave dead mocks silently ignored.
+If `overrides` specifies a token that is **not registered anywhere in the application** (or specifies the same token twice), `app.init()` fails fast with `ProviderRegistrationError`. Refactors that remove an old token can never leave dead mocks silently ignored.
 
 :::
 
@@ -337,24 +337,24 @@ const reqScope = ordersRef.createScope("request");
 
 Framework integrations (`@sunx/http`, `@sunx/schedule`) use the built-in `MODULES` (`ModuleRegistry`) token internally to discover and resolve private controllers and scheduled handlers. **Application business code should never use `MODULES` as a global Service Locator.**
 
-## Compile-Time Diagnostics (`SWC2001`–`SWC2012`)
+## Compile-Time Diagnostics
 
 Before `app.init()` completes, `ModuleCompiler` links the full dependency DAG and checks visibility, cycles, metadata, and scopes. Failures include exact resolution paths (such as `RootModule.OrderService -> OrdersModule.OrderRepository`):
 
-| Code | Error Class | Cause & Fix |
-|---|---|---|
-| `SWC2001` | `ProviderNotFoundError` | Token is not visible in the requesting module (not registered or owning module not imported) |
-| `SWC2002` | `ProviderRegistrationError` | Invalid provider shape, duplicate token in a module, unknown override token, or lazy singleton with startup hooks |
-| `SWC2003` | `ModuleDefinitionError` | Malformed module definition, exporting an invisible token, re-exporting a non-imported module, or ambiguous imports |
-| `SWC2004` | `ModuleCircularDependencyError` | Circular module `imports` (e.g. `OrdersModule -> BillingModule -> OrdersModule`) |
-| `SWC2005` | `CircularDependencyError` | Circular provider dependencies (including synchronous cycles via `inject()`) |
-| `SWC2006` | `DependencyMetadataError` | Missing class metadata (no transform & no `@Injectable`/`static inject`) or `unresolved` constructor parameter |
-| `SWC2007` | `ProviderNotExportedError` | Target token exists inside an imported module, but that module did not include it in `exports` |
-| `SWC2008` | `ApplicationStateError` | API called in an invalid lifecycle state (e.g. `get()` before `init()` or after `close()`) |
-| `SWC2009` | `LifecycleError` | A lifecycle hook (`onModuleInit`, `onApplicationBootstrap`, `onReady`, etc.) threw an error |
-| `SWC2010` | `AppError` (`ApplicationStartup`) | Wrapper for uncategorized `init()` / `start()` failures (original error kept on `cause`) |
-| `SWC2011` | `ProviderCreationError` | Class constructor or `useFactory` threw during instantiation (includes full `providerPath`) |
-| `SWC2012` | `ScopeViolationError` | Singleton depends directly or via Transient on a Scoped provider, or Scoped resolved without a `ScopeContext` |
+| Error Class | Cause & Fix |
+|---|---|
+| `ProviderNotFoundError` | Token is not visible in the requesting module (not registered or owning module not imported) |
+| `ProviderRegistrationError` | Invalid provider shape, duplicate token in a module, unknown override token, or lazy singleton with startup hooks |
+| `ModuleDefinitionError` | Malformed module definition, exporting an invisible token, re-exporting a non-imported module, or ambiguous imports |
+| `ModuleCircularDependencyError` | Circular module `imports` (e.g. `OrdersModule -> BillingModule -> OrdersModule`) |
+| `CircularDependencyError` | Circular provider dependencies (including synchronous cycles via `inject()`) |
+| `DependencyMetadataError` | Missing class metadata (no transform & no `@Injectable`/`static inject`) or `unresolved` constructor parameter |
+| `ProviderNotExportedError` | Target token exists inside an imported module, but that module did not include it in `exports` |
+| `ApplicationStateError` | API called in an invalid lifecycle state (e.g. `get()` before `init()` or after `close()`) |
+| `LifecycleError` | A lifecycle hook (`onModuleInit`, `onApplicationBootstrap`, `onReady`, etc.) threw an error |
+| `AppError` | Wrapper for uncategorized `init()` / `start()` failures (original error kept on `cause`) |
+| `ProviderCreationError` | Class constructor or `useFactory` threw during instantiation (includes full `providerPath`) |
+| `ScopeViolationError` | Singleton depends directly or via Transient on a Scoped provider, or Scoped resolved without a `ScopeContext` |
 
 ## Next Steps
 

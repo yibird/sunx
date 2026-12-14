@@ -596,7 +596,7 @@ export function createMetricsObserver() {
   const stats = {
     sentMessages: 0,
     sentRecipients: 0,
-    errorsByCode: new Map<string, number>(),
+    errorsByType: new Map<string, number>(),
     latenciesMs: [] as number[],
   };
 
@@ -610,8 +610,8 @@ export function createMetricsObserver() {
         return;
       }
 
-      const code = obs.error instanceof EmailError ? obs.error.code : "UNKNOWN";
-      stats.errorsByCode.set(code, (stats.errorsByCode.get(code) ?? 0) + 1);
+      const errorType = obs.error instanceof EmailError ? obs.error.name : "UnknownError";
+      stats.errorsByType.set(errorType, (stats.errorsByType.get(errorType) ?? 0) + 1);
     },
   };
 

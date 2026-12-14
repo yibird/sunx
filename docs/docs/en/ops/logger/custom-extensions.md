@@ -517,19 +517,19 @@ verifyLogTransportContract("BatchHttpLogTransport", () => {
 
 ---
 
-## 5. Error Codes (`LOGGER_ERROR_CODES`)
+## 5. Error Hierarchy (`LoggerError`)
 
-Error codes `SXL1000`–`SXL1999` belong exclusively to `@sunx/logger`. All error classes inherit from `LoggerError`, exposing a stable readonly `code` and underlying `cause`:
+All `@sunx/logger` errors inherit from `LoggerError` and preserve the underlying `cause`:
 
-| Constant Key | Code | Error Class | Extra Properties | When Thrown |
-|---|---|---|---|---|
-| `LOGGER_ERROR_CODES.Configuration` | `SXL1000` | `LoggerConfigurationError` | `code`, `cause` | Invalid log level, empty file path, invalid `highWaterMark` / `maxBufferBytes` / `flushIntervalMs` / `rotate.*` / `maxEntries`, invalid `collisionStrategy` / `collisionPrefix` / `mask` / `sanitize`, or invalid `LoggerModule.forRoot()` / `forRootAsync()` options |
-| `LOGGER_ERROR_CODES.Transport` | `SXL1001` | `LoggerTransportError` | `code`, `cause`, `transport?: string` | Transport I/O write, rotation, explicit `flush()` / `close()` failure, or `FileTransport` `maxBufferBytes` backpressure drop |
-| `LOGGER_ERROR_CODES.Closed` | `SXL1002` | `LoggerClosedError` | `code`, `cause` | Restricted explicit operation attempted on a closed transport |
+| Error Class | Extra Properties | When Thrown |
+|---|---|---|
+| `LoggerConfigurationError` | `cause?` | Invalid log level, empty file path, invalid `highWaterMark` / `maxBufferBytes` / `flushIntervalMs` / `rotate.*` / `maxEntries`, invalid `collisionStrategy` / `collisionPrefix` / `mask` / `sanitize`, or invalid `LoggerModule.forRoot()` / `forRootAsync()` options |
+| `LoggerTransportError` | `cause?`, `transport?: string` | Transport I/O write, rotation, explicit `flush()` / `close()` failure, or `FileTransport` `maxBufferBytes` backpressure drop |
+| `LoggerClosedError` | `cause?` | Restricted explicit operation attempted on a closed transport |
 
 :::tip When Errors Throw vs When They Are Isolated
 
 - **Never throw**: Regular `debug()`, `info()`, `warn()`, and `error()` calls strictly isolate all internal failures and never throw into business code.
-- **Fail fast**: Invalid construction options throw `LoggerConfigurationError` (`SXL1000`) immediately at startup; explicit `await logger.flush()` / `await logger.close()` surface underlying I/O errors as `LoggerTransportError` (`SXL1001`) or an `AggregateError` across multiple failing transports.
+- **Fail fast**: Invalid construction options throw `LoggerConfigurationError` immediately at startup; explicit `await logger.flush()` / `await logger.close()` surface underlying I/O errors as `LoggerTransportError` or an `AggregateError` across multiple failing transports.
 
 :::

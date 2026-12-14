@@ -33,7 +33,6 @@ export type {
 } from "./src/options.ts";
 
 export {
-  CACHE_ERROR_CODES,
   CacheConfigurationError,
   CacheError,
   CacheKeyError,
@@ -41,4 +40,3 @@ export {
   CacheSerializationError,
   CacheStoreError,
 } from "./src/errors.ts";
-export type { CacheErrorCode } from "./src/errors.ts";

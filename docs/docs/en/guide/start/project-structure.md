@@ -12,7 +12,7 @@ When a codebase is grouped purely by technical role (`src/controllers/`, `src/se
 - Any service can silently `import` another domain's repository, turning the dependency graph into an entangled mesh.
 - Extracting or deleting a retired business domain requires hunting down hidden cross-imports across the entire repo.
 
-In a **feature-first layout**, each domain owns a cohesive folder and publishes only its explicit contract via `exports`. If another module tries to inject a private repository, `@sunx/core` fails immediately during `app.init()` with `ProviderNotExportedError` (`SWC2007`).
+In a **feature-first layout**, each domain owns a cohesive folder and publishes only its explicit contract via `exports`. If another module tries to inject a private repository, `@sunx/core` fails immediately during `app.init()` with `ProviderNotExportedError`.
 
 ## Recommended Directory Layout
 

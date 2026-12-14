@@ -302,7 +302,7 @@ await app.listen(3000);
 
 :::warning Relationship Between `shutdown.timeout` and Core `closeTimeout`
 
-`shutdown.timeout` bounds how long the HTTP layer waits for in-flight requests and connections before throwing `HttpShutdownTimeoutError` (`SXH5003`) and force-closing stragglers. Core's `ApplicationOptions.closeTimeout` is the outer deadline for the entire application teardown. In production, configure: `shutdown.drainDelay < shutdown.timeout < closeTimeout < K8s terminationGracePeriodSeconds`.
+`shutdown.timeout` bounds how long the HTTP layer waits for in-flight requests and connections before throwing `HttpShutdownTimeoutError` and force-closing stragglers. Core's `ApplicationOptions.closeTimeout` is the outer deadline for the entire application teardown. In production, configure: `shutdown.drainDelay < shutdown.timeout < closeTimeout < K8s terminationGracePeriodSeconds`.
 
 :::
 

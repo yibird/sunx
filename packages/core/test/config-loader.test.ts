@@ -132,14 +132,14 @@ test("configuration errors include clear causes", async () => {
 
   await withConfigDir({ "config.yaml": "just-a-scalar\n" }, async (directory) => {
     await expect(loadConfig({ directory })).rejects.toMatchObject({
-      code: "SWC2017",
+      name: "ConfigError",
       message: expect.stringContaining("plain object"),
     });
   });
 
   await withConfigDir({ "config.yaml": "app: [unclosed\n" }, async (directory) => {
     await expect(loadConfig({ directory })).rejects.toMatchObject({
-      code: "SWC2017",
+      name: "ConfigError",
       cause: expect.any(Error),
     });
   });
@@ -152,7 +152,7 @@ test("configuration errors include clear causes", async () => {
     { "config.mjs": "export default () => { throw new Error('boom'); };\n" },
     async (directory) => {
       await expect(loadConfig({ directory })).rejects.toMatchObject({
-        code: "SWC2017",
+        name: "ConfigError",
         cause: expect.any(Error),
       });
     },
@@ -160,14 +160,14 @@ test("configuration errors include clear causes", async () => {
 
   await withConfigDir({ "config.mjs": "export default {\n" }, async (directory) => {
     await expect(loadConfig({ directory })).rejects.toMatchObject({
-      code: "SWC2017",
+      name: "ConfigError",
       message: expect.stringContaining("Failed to load"),
     });
   });
 
   await withConfigDir({ "config.json": '{"__proto__": {"polluted": true}}' }, async (directory) => {
     await expect(loadConfig({ directory })).rejects.toMatchObject({
-      code: "SWC2017",
+      name: "ConfigError",
       message: expect.stringContaining("Forbidden"),
     });
   });
@@ -176,35 +176,35 @@ test("configuration errors include clear causes", async () => {
 test("directory, environment, extension and empty-file validation fails fast", async () => {
   await withConfigDir({}, async (directory) => {
     await expect(loadConfig({ directory })).rejects.toMatchObject({
-      code: "SWC2017",
+      name: "ConfigError",
       message: expect.stringContaining("No configuration files"),
     });
   });
 
   await withConfigDir({}, async (directory) => {
     await expect(loadConfig({ directory: join(directory, "missing") })).rejects.toMatchObject({
-      code: "SWC2017",
+      name: "ConfigError",
       message: expect.stringContaining("does not exist"),
     });
     const file = join(directory, "not-a-directory");
     await writeFile(file, "x");
     await expect(loadConfig({ directory: file })).rejects.toMatchObject({
-      code: "SWC2017",
+      name: "ConfigError",
       message: expect.stringContaining("not a directory"),
     });
   });
 
   await withConfigDir({ "config.json": "{}" }, async (directory) => {
     await expect(loadConfig({ directory, environment: "../prod" })).rejects.toMatchObject({
-      code: "SWC2017",
+      name: "ConfigError",
       message: expect.stringContaining("Invalid configuration environment"),
     });
     await expect(loadConfig({ directory, extensions: [] })).rejects.toMatchObject({
-      code: "SWC2017",
+      name: "ConfigError",
       message: expect.stringContaining("At least one"),
     });
     await expect(loadConfig({ directory, extensions: [".toml" as never] })).rejects.toMatchObject({
-      code: "SWC2017",
+      name: "ConfigError",
       message: expect.stringContaining("Unsupported"),
     });
   });
@@ -307,7 +307,7 @@ test("loadConfig validates the as option and returns an instance of the subclass
 
     class NotConfig {}
     await expect(loadConfig({ directory, as: NotConfig as never })).rejects.toMatchObject({
-      code: "SWC2017",
+      name: "ConfigError",
       message: expect.stringContaining('"as" option'),
     });
   });
@@ -420,13 +420,13 @@ test("loadConfig supports optional directories/files and merges env overrides on
     const filePath = join(directory, "file.txt");
     await writeFile(filePath, "x");
     await expect(loadConfig({ directory: filePath, optional: true })).rejects.toMatchObject({
-      code: "SWC2017",
+      name: "ConfigError",
       message: expect.stringContaining("not a directory"),
     });
 
     // env: false 不放宽零文件校验。
     await expect(loadConfig({ directory, env: false })).rejects.toMatchObject({
-      code: "SWC2017",
+      name: "ConfigError",
       message: expect.stringContaining("No configuration files"),
     });
 
@@ -510,7 +510,7 @@ test("loadConfig validates merged configuration via validator functions and Stan
           },
         }),
       ).rejects.toMatchObject({
-        code: "SWC2017",
+        name: "ConfigError",
         message: expect.stringContaining("missing secret"),
       });
 
@@ -522,7 +522,7 @@ test("loadConfig validates merged configuration via validator functions and Stan
           },
         }),
       ).rejects.toMatchObject({
-        code: "SWC2017",
+        name: "ConfigError",
         message: expect.stringContaining("string-failure"),
       });
 
@@ -533,14 +533,17 @@ test("loadConfig validates merged configuration via validator functions and Stan
             throw new ConfigError("direct config error");
           },
         }),
-      ).rejects.toMatchObject({ code: "SWC2017", message: "direct config error" });
+      ).rejects.toMatchObject({ name: "ConfigError", message: "direct config error" });
 
       await expect(
         loadConfig({
           directory,
           schema: () => ({ constructor: { bad: true } }),
         }),
-      ).rejects.toMatchObject({ code: "SWC2017", message: expect.stringContaining("Forbidden") });
+      ).rejects.toMatchObject({
+        name: "ConfigError",
+        message: expect.stringContaining("Forbidden"),
+      });
 
       // Standard Schema v1 同步成功 + 默认值转换。
       const standardPass: StandardSchemaV1<unknown, { port: number; validated: boolean }> = {
@@ -583,7 +586,7 @@ test("loadConfig validates merged configuration via validator functions and Stan
         },
       };
       await expect(loadConfig({ directory, schema: standardIssues })).rejects.toMatchObject({
-        code: "SWC2017",
+        name: "ConfigError",
         message: "Configuration validation failed: database.port: expected number; root invalid",
       });
 
@@ -594,7 +597,7 @@ test("loadConfig validates merged configuration via validator functions and Stan
           schema: { "~standard": { validate: () => ({ issues: [] }) } },
         }),
       ).rejects.toMatchObject({
-        code: "SWC2017",
+        name: "ConfigError",
         message: "Configuration validation failed: invalid configuration",
       });
 
@@ -610,7 +613,7 @@ test("loadConfig validates merged configuration via validator functions and Stan
           },
         }),
       ).rejects.toMatchObject({
-        code: "SWC2017",
+        name: "ConfigError",
         message: expect.stringContaining("validator exploded"),
       });
 
@@ -625,7 +628,10 @@ test("loadConfig validates merged configuration via validator functions and Stan
             },
           },
         }),
-      ).rejects.toMatchObject({ code: "SWC2017", message: expect.stringContaining("raw-error") });
+      ).rejects.toMatchObject({
+        name: "ConfigError",
+        message: expect.stringContaining("raw-error"),
+      });
 
       await expect(
         loadConfig({
@@ -638,11 +644,11 @@ test("loadConfig validates merged configuration via validator functions and Stan
             },
           },
         }),
-      ).rejects.toMatchObject({ code: "SWC2017", message: "std config error" });
+      ).rejects.toMatchObject({ name: "ConfigError", message: "std config error" });
 
       // 非法 schema 选项。
       await expect(loadConfig({ directory, schema: 123 as never })).rejects.toMatchObject({
-        code: "SWC2017",
+        name: "ConfigError",
         message: expect.stringContaining("Standard Schema v1"),
       });
     },

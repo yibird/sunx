@@ -356,7 +356,7 @@ try {
 |---|---|
 | `put(key, data, options?)` | Writes `string \| Uint8Array \| ArrayBuffer \| ArrayBufferView \| Blob \| ReadableStream<Uint8Array>`; returns frozen `StorageObjectMetadata` |
 | `get(key, options?)` | Returns `{ body, metadata }` or `undefined`; supports half-open byte `range: { start, end? }` |
-| `getOrThrow(key, options?)` | Same as `get()`, but throws `StorageNotFoundError` (`SXT7003`) if missing |
+| `getOrThrow(key, options?)` | Same as `get()`, but throws `StorageNotFoundError` if missing |
 | `getBytes` / `getText` / `getJson<T>` / `getStream` | Convenience readers returning full `Uint8Array`, UTF-8 string, parsed JSON, or raw `ReadableStream<Uint8Array>` |
 | `stat(key)` / `exists(key)` | Returns frozen metadata or existence boolean |
 | `delete(key)` / `deleteMany(keys)` | Deletes one object (`boolean`) or deduplicated batch with bounded concurrency (returns deleted count) |
@@ -364,7 +364,7 @@ try {
 | `move(src, dst, options?)` | Copies first and deletes source only after copy succeeds; moving a key onto itself never deletes it |
 | `list(options?)` | Paginated listing with `prefix`, `delimiter`, `limit` (default `1000`), and `cursor`, returning frozen `{ objects, prefixes, cursor?, truncated }` |
 | `listAll(options?)` | `AsyncIterable<StorageObjectMetadata>` that walks every page automatically |
-| `presign(key, options?)` | Generates a presigned URL (default `method: "GET"`, `expiresInSeconds: 900`); throws `StorageCapabilityError` (`SXT7005`) if unsupported |
+| `presign(key, options?)` | Generates a presigned URL (default `method: "GET"`, `expiresInSeconds: 900`); throws `StorageCapabilityError` if unsupported |
 | `scope(prefix)` | Derives a lightweight prefix-sandboxed `Storage` view sharing the underlying driver and root lifecycle |
 | `driverName` / `prefix` / `closed` | Exposes driver name, active namespace prefix, and closed state |
 | `close()` / `[Symbol.asyncDispose]()` | Idempotently closes the underlying driver if owned (`StorageManager` also exposes `default`, `defaultName`, `disk(name?)`, `has(name)`, `names()`) |

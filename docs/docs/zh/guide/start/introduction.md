@@ -24,7 +24,7 @@ Sunx 彻底告别全局反射元数据表与 `emitDecoratorMetadata`。依赖关
 
 ### 2. 零 `experimentalDecorators`
 
-`@Module`、`@Injectable`、`@Controller`、`@Get`、`@Post`、`@UseMiddleware`、`@Idempotent` 等全部基于 **TC39 Stage 3 标准装饰器** 实现。你不需要在 `tsconfig.json` 中开启历史遗留的 `experimentalDecorators` 或 `emitDecoratorMetadata`，天然兼容 Bun 与现代 TypeScript 工具链。
+`@Module`、`@Injectable`、`@Controller`、`@Get`、`@Post`、`@Middleware`、`@Idempotent` 等全部基于 **TC39 Stage 3 标准装饰器** 实现。你不需要在 `tsconfig.json` 中开启历史遗留的 `experimentalDecorators` 或 `emitDecoratorMetadata`，天然兼容 Bun 与现代 TypeScript 工具链。
 
 ### 3. 零 JS 路由器
 
@@ -38,7 +38,7 @@ Sunx 彻底告别全局反射元数据表与 `emitDecoratorMetadata`。依赖关
 
 ## 分层全景架构（13 个正交包）
 
-Sunx 将全部能力拆分为 **13 个职责单一、可按需组合的包**。底层内核不反向依赖任何上层基础设施；每个基础设施包都遵循统一的 `forRoot()` / `forRootAsync()` 接入协议、唯一错误码段与标准资源释放约定。
+Sunx 将全部能力拆分为 **13 个职责单一、可按需组合的包**。底层内核不反向依赖任何上层基础设施；每个基础设施包都遵循统一的 `forRoot()` / `forRootAsync()` 接入协议、强类型领域异常体系与标准资源释放约定。
 
 ```text
 +-----------------------------------------------------------------------------+
@@ -84,10 +84,10 @@ Sunx 将全部能力拆分为 **13 个职责单一、可按需组合的包**。�
 
 ## 生产级设计约定
 
-除了模块化与性能，Sunx 在跨包层面固化了四条生产约束（详见[错误码、事件与日志契约](/reference/conventions)）：
+除了模块化与性能，Sunx 在跨包层面固化了四条生产约束（详见[错误、事件与日志契约](/reference/conventions)）：
 
 1. **启动期快速失败**：缺失 Provider、未导出跨模块依赖、循环依赖、Singleton 捕获 Scoped 依赖、配置 Schema 校验失败，全部在 `app.init()` 阶段以精确的依赖路径报错，绝不把配置缺陷带入线上流量。
-2. **机器可读的稳定契约**：每个包拥有互不重叠的只读错误码段（`SXL1000`–`SXR11999`）与点分事件名常量；业务监控和告警代码直接匹配 `error.code`，无需脆弱地解析错误文本。
+2. **结构化稳定契约**：每个包都导出清晰的强类型领域异常类（`instanceof`）与点分事件名常量；业务监控和告警代码直接按异常类型与结构化字段分支，无需脆弱地解析错误文本。
 3. **显式资源所有权**：凡是由容器创建的资源，在 `app.close()` 时按逆创建顺序释放并支持 `Symbol.asyncDispose`；凡是外部传入的共享客户端（如外部 Logger、共享 Redis 连接），框架绝不越权关闭。
 4. **旁路能力彻底隔离**：日志、诊断回调、指标采集与事件监听器抛出的异常不会击穿业务主链路。
 

@@ -264,7 +264,7 @@ const { config, sources, environment } = await loadConfig({
 - 对象递归合并，数组和标量由后加载的文件替换；禁止 `__proto__`、`prototype`、`constructor` 键，避免配置污染原型。
 - JS/TS 文件可以导出对象、`config`、命名导出，或导出接收 `{ environment }` 的函数（可异步）；文件会被真实执行，只应加载可信配置。
 - `app.config` 在 `init()` 后可用；`Config`（以及通过 `as` 或 `new AppConfig(...)` 传入的子类 Token）对所有模块可见。若未传 `config`，加载的是空 `new Config({})`。
-- 读取错误、格式错误、无匹配文件、非法环境名都会抛 `ConfigError`（`SWC2017`）；目录默认是进程根目录，可用 `directory` 覆盖。
+- 读取错误、格式错误、无匹配文件、非法环境名都会抛 `ConfigError`；目录默认是进程根目录，可用 `directory` 覆盖。
 
 ## 目录结构
 
@@ -275,7 +275,7 @@ src/
   container/      Injector、构造期 inject()（injector.ts + inject.ts）
   contracts.ts    跨域公共类型
   diagnostics.ts  诊断事件与依赖图类型
-  error.ts        错误码与错误类型
+  error.ts        框架异常类
   event.ts        EventBus
   injectable.ts   @Injectable 装饰器（无需 Transform 的显式依赖声明）
   lifecycle.ts    生命周期接口
@@ -294,7 +294,7 @@ src/
 
 ## 兼容性
 
-当前为 pre-1.0，**暂不承诺 semver**。公共 API、错误码、内建 Token 和 Transform 元数据协议见 [COMPATIBILITY.md](./COMPATIBILITY.md)。公共运行时导出由 `test/public-api.test.ts` 快照固定，错误码由 `ERROR_CODES` 固定；新增/删除公共导出或修改错误码时必须同步更新兼容性说明和测试。
+当前为 pre-1.0，**暂不承诺 semver**。公共 API、异常类、内建 Token 和 Transform 元数据协议见 [COMPATIBILITY.md](./COMPATIBILITY.md)。公共运行时导出由 `test/public-api.test.ts` 快照固定；新增/删除公共导出或修改异常类时必须同步更新兼容性说明和测试。
 
 ## 校验
 

@@ -1,0 +1,358 @@
+import {
+  createRpcStateKey,
+  RPC_CODES,
+  RpcError,
+  type RpcCallContext,
+  type RpcInterceptor,
+  type RpcStateKey,
+} from "@sunx/rpc";
+import { runWithAuthContext } from "./context.ts";
+import type { AuthSchema, AuthSession } from "./contracts.ts";
+import type { AuthDefinition, SessionOf } from "./define-auth.ts";
+import {
+  AuthClosedError,
+  AuthConfigurationError,
+  AuthForbiddenError,
+  AuthStoreError,
+  AuthUnauthenticatedError,
+} from "./errors.ts";
+import type { AuthCheckMode, AuthPolicy } from "./rbac.ts";
+import { AuthService } from "./service.ts";
+
+/** RPC 过程 `meta` 中存放认证/鉴权规则的保留字段名。 */
+export const RPC_AUTH_META_FIELD = "auth" as const;
+
+export interface RpcProcedureAuthMeta<TSchema extends AuthSchema = AuthSchema> {
+  /** 显式标记为公开过程（可豁免 `defaultProtected: true`）。 */
+  readonly public?: boolean;
+  /** 归属账号体系 realm（多账号体系共存时避免互相拦截）。 */
+  readonly realm?: TSchema["realm"];
+  /** 要求必须登录认证（声明 roles / permissions / policy 时自动为 `true`）。 */
+  readonly required?: boolean;
+  readonly roles?: TSchema["role"] | readonly TSchema["role"][];
+  readonly roleMode?: AuthCheckMode;
+  readonly permissions?: TSchema["permission"] | readonly TSchema["permission"][];
+  readonly permissionMode?: AuthCheckMode;
+  readonly orRole?: TSchema["role"] | readonly TSchema["role"][];
+  readonly policy?:
+    | AuthPolicy<AuthSession<TSchema>, RpcCallContext>
+    | ((session: AuthSession<TSchema>, ctx: RpcCallContext) => boolean | Promise<boolean>);
+}
+
+export interface RpcAuthOptions {
+  /** 提取令牌的请求头名称，默认 `"authorization"`。 */
+  readonly header?: string;
+  /** 认证方案前缀，默认 `"Bearer"`（大小写不敏感）；设为 `null` 或 `""` 直接读取整头。 */
+  readonly scheme?: string | null;
+  /** 可选 Cookie 名称（若配置则在请求头无令牌时回退解析 `Cookie` 头）。 */
+  readonly cookieName?: string;
+  /** 是否默认保护所有未声明 `{ auth: { public: true } }` 的 RPC 过程，默认 `false`。 */
+  readonly defaultProtected?: boolean;
+  /** 在公开过程上携带合法令牌时，是否顺带解析并挂载会话，默认 `true`。 */
+  readonly resolveOptionalSession?: boolean;
+  /** 跳过指定 RPC 调用的认证拦截（如健康检查过程）。 */
+  readonly skip?: (ctx: RpcCallContext) => boolean;
+}
+
+const REALM_RPC_STATE_KEYS = new Map<string, RpcStateKey<AuthSession<any>>>();
+const LAST_RPC_SESSION_KEY = createRpcStateKey<AuthSession<any>>("sunx.auth.rpc.session");
+
+function getRealmRpcStateKey(realm: string): RpcStateKey<AuthSession<any>> {
+  let key = REALM_RPC_STATE_KEYS.get(realm);
+  if (!key) {
+    key = createRpcStateKey<AuthSession<any>>(`sunx.auth.rpc.session.${realm}`);
+    REALM_RPC_STATE_KEYS.set(realm, key);
+  }
+  return key;
+}
+
+function parseCookieHeader(header: string | null, cookieName: string): string | undefined {
+  if (!header) return undefined;
+  for (const part of header.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx === -1) continue;
+    const name = part.slice(0, idx).trim();
+    if (name !== cookieName) continue;
+    let value = part.slice(idx + 1).trim();
+    if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) {
+      value = value.slice(1, -1);
+    }
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      return value;
+    }
+  }
+  return undefined;
+}
+
+function extractRpcToken(headers: Headers, options: RpcAuthOptions): string | undefined {
+  const headerName = options.header ?? "authorization";
+  const scheme = options.scheme === undefined ? "Bearer" : options.scheme;
+  const raw = headers.get(headerName);
+  if (raw) {
+    const trimmed = raw.trim();
+    if (trimmed.length > 0) {
+      if (scheme === null || scheme === "") {
+        return trimmed;
+      }
+      const prefix = `${scheme} `;
+      if (
+        trimmed.length > prefix.length &&
+        trimmed.slice(0, prefix.length).toLowerCase() === prefix.toLowerCase()
+      ) {
+        const token = trimmed.slice(prefix.length).trim();
+        if (token.length > 0) return token;
+      }
+    }
+  }
+  if (options.cookieName) {
+    const cookieToken = parseCookieHeader(headers.get("cookie"), options.cookieName);
+    if (cookieToken && cookieToken.length > 0) return cookieToken;
+  }
+  return undefined;
+}
+
+/** 构造用于 `defineProcedure.meta(...)` 的认证元数据片段。 */
+export function rpcAuthMeta<TSchema extends AuthSchema = AuthSchema>(
+  meta: RpcProcedureAuthMeta<TSchema>,
+): { readonly [RPC_AUTH_META_FIELD]: RpcProcedureAuthMeta<TSchema> } {
+  return Object.freeze({
+    [RPC_AUTH_META_FIELD]: Object.freeze({ ...meta }),
+  });
+}
+
+/** 将 `@sunx/auth` 领域异常映射为标准跨协议 `@sunx/rpc` `RpcError`。 */
+export function authErrorToRpc(error: unknown): RpcError | undefined {
+  if (error instanceof AuthUnauthenticatedError) {
+    return new RpcError(RPC_CODES.Unauthenticated, error.message, {
+      httpStatus: 401,
+      cause: error,
+      details: {
+        realm: error.realm,
+        reason: error.reason,
+      },
+    });
+  }
+  if (error instanceof AuthForbiddenError) {
+    return new RpcError(RPC_CODES.PermissionDenied, error.message, {
+      httpStatus: 403,
+      cause: error,
+      details: {
+        realm: error.realm,
+        reason: error.reason,
+        ...(error.missingRoles === undefined ? {} : { missingRoles: error.missingRoles }),
+        ...(error.missingPermissions === undefined
+          ? {}
+          : { missingPermissions: error.missingPermissions }),
+        ...(error.policyName === undefined ? {} : { policyName: error.policyName }),
+      },
+    });
+  }
+  if (error instanceof AuthStoreError || error instanceof AuthClosedError) {
+    return new RpcError(RPC_CODES.Unavailable, "Authentication service temporarily unavailable.", {
+      httpStatus: 503,
+      cause: error,
+    });
+  }
+  return undefined;
+}
+
+/** 从 `RpcCallContext` 读取已认证会话。 */
+export function getRpcSession(ctx: RpcCallContext): AuthSession | undefined;
+export function getRpcSession<TDef extends AuthDefinition<any>>(
+  ctx: RpcCallContext,
+  auth: TDef,
+): SessionOf<TDef> | undefined;
+export function getRpcSession(ctx: RpcCallContext, realm: string): AuthSession | undefined;
+export function getRpcSession(
+  ctx: RpcCallContext,
+  authOrRealm?: AuthDefinition<any> | string,
+): AuthSession<any> | undefined {
+  const key =
+    authOrRealm === undefined
+      ? LAST_RPC_SESSION_KEY
+      : getRealmRpcStateKey(typeof authOrRealm === "string" ? authOrRealm : authOrRealm.realm);
+  return ctx.get(key);
+}
+
+/** 读取 `RpcCallContext` 已认证会话；未认证时抛出标准 `UNAUTHENTICATED` `RpcError`。 */
+export function requireRpcSession(ctx: RpcCallContext): AuthSession;
+export function requireRpcSession<TDef extends AuthDefinition<any>>(
+  ctx: RpcCallContext,
+  auth: TDef,
+): SessionOf<TDef>;
+export function requireRpcSession(ctx: RpcCallContext, realm: string): AuthSession;
+export function requireRpcSession(
+  ctx: RpcCallContext,
+  authOrRealm?: AuthDefinition<any> | string,
+): AuthSession<any> {
+  const session =
+    authOrRealm === undefined
+      ? getRpcSession(ctx)
+      : typeof authOrRealm === "string"
+        ? getRpcSession(ctx, authOrRealm)
+        : getRpcSession(ctx, authOrRealm);
+  if (session !== undefined) return session;
+  const realm =
+    authOrRealm === undefined
+      ? "default"
+      : typeof authOrRealm === "string"
+        ? authOrRealm
+        : authOrRealm.realm;
+  throw authErrorToRpc(new AuthUnauthenticatedError("not_logged_in", { realm }))!;
+}
+
+function readProcedureAuthMeta(ctx: RpcCallContext): RpcProcedureAuthMeta<any> | undefined {
+  const raw = ctx.meta?.[RPC_AUTH_META_FIELD];
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
+  return raw as RpcProcedureAuthMeta<any>;
+}
+
+/**
+ * `@sunx/rpc` 认证与鉴权洋葱拦截器：同时覆盖 Unary (`query` / `mutation`) 与 `stream` 过程，
+ * 自动写入 `RpcCallContext` 状态与 `AsyncLocalStorage` 上下文，并按 Connect / gRPC 规范映射 401/403 错误。
+ */
+export function rpcAuth<TSchema extends AuthSchema>(
+  service: AuthService<TSchema>,
+  options: RpcAuthOptions = {},
+): RpcInterceptor {
+  if (!service || !(service instanceof AuthService)) {
+    throw new AuthConfigurationError("rpcAuth() requires an AuthService instance.");
+  }
+  const defaultProtected = options.defaultProtected ?? false;
+  const resolveOptionalSession = options.resolveOptionalSession ?? true;
+  const realmStateKey = getRealmRpcStateKey(service.realm);
+
+  return async <T>(ctx: RpcCallContext, next: () => Promise<T>): Promise<T> => {
+    if (options.skip && options.skip(ctx)) {
+      return next();
+    }
+
+    const meta = readProcedureAuthMeta(ctx);
+    const belongsToOtherRealm = meta?.realm !== undefined && meta.realm !== service.realm;
+    const hasRequirements =
+      meta !== undefined &&
+      (meta.required === true ||
+        meta.roles !== undefined ||
+        meta.permissions !== undefined ||
+        meta.policy !== undefined);
+    const isRequired =
+      !belongsToOtherRealm && (meta?.public === true ? false : hasRequirements || defaultProtected);
+
+    const token = extractRpcToken(ctx.headers, options);
+
+    if (!isRequired) {
+      if (!token || !resolveOptionalSession) {
+        return next();
+      }
+      const auth = await service.authenticate(token);
+      if (!auth.ok) {
+        return next();
+      }
+      ctx.set(realmStateKey, auth.session);
+      ctx.set(LAST_RPC_SESSION_KEY, auth.session);
+      return runWithAuthContext(auth.session, () => next());
+    }
+
+    if (!token) {
+      throw authErrorToRpc(
+        new AuthUnauthenticatedError("not_logged_in", { realm: service.realm }),
+      )!;
+    }
+
+    let session: AuthSession<TSchema>;
+    try {
+      session = await service.verify(token);
+    } catch (error) {
+      const mapped = authErrorToRpc(error);
+      if (mapped) throw mapped;
+      throw error;
+    }
+
+    ctx.set(realmStateKey, session);
+    ctx.set(LAST_RPC_SESSION_KEY, session);
+
+    try {
+      if (meta?.roles !== undefined) {
+        await service.requireRoles(session, meta.roles, {
+          ...(meta.roleMode === undefined ? {} : { mode: meta.roleMode }),
+        });
+      }
+      if (meta?.permissions !== undefined) {
+        await service.requirePermissions(session, meta.permissions, {
+          ...(meta.permissionMode === undefined ? {} : { mode: meta.permissionMode }),
+          ...(meta.orRole === undefined ? {} : { orRole: meta.orRole }),
+        });
+      }
+      if (meta?.policy !== undefined) {
+        await service.authorize(session, meta.policy, ctx);
+      }
+    } catch (error) {
+      const mapped = authErrorToRpc(error);
+      if (mapped) throw mapped;
+      throw error;
+    }
+
+    return runWithAuthContext(session, () => next());
+  };
+}
+
+export interface RpcAuthToolkit<TSchema extends AuthSchema> {
+  readonly auth: AuthDefinition<TSchema>;
+  readonly realm: TSchema["realm"];
+  meta(options?: Omit<RpcProcedureAuthMeta<TSchema>, "realm" | "public">): {
+    readonly [RPC_AUTH_META_FIELD]: RpcProcedureAuthMeta<TSchema>;
+  };
+  publicMeta(): { readonly [RPC_AUTH_META_FIELD]: RpcProcedureAuthMeta<TSchema> };
+  interceptor(service: AuthService<TSchema>, options?: RpcAuthOptions): RpcInterceptor;
+  getSession(ctx: RpcCallContext): AuthSession<TSchema> | undefined;
+  requireSession(ctx: RpcCallContext): AuthSession<TSchema>;
+}
+
+/** 为指定 `AuthDefinition` 绑定强类型 `@sunx/rpc` 过程元数据与拦截器工具集。 */
+export function createRpcAuth<TSchema extends AuthSchema>(
+  auth: AuthDefinition<TSchema>,
+  defaultOptions: RpcAuthOptions = {},
+): RpcAuthToolkit<TSchema> {
+  if (!auth || typeof auth !== "object" || !auth.token) {
+    throw new AuthConfigurationError(
+      "createRpcAuth requires an AuthDefinition created by defineAuth().",
+    );
+  }
+  const frozenOptions = Object.freeze({ ...defaultOptions });
+
+  const toolkit: RpcAuthToolkit<TSchema> = {
+    auth,
+    realm: auth.realm,
+
+    meta(options = {}) {
+      return rpcAuthMeta<TSchema>({
+        required: true,
+        ...options,
+        realm: auth.realm,
+      });
+    },
+
+    publicMeta() {
+      return rpcAuthMeta<TSchema>({
+        public: true,
+        realm: auth.realm,
+      });
+    },
+
+    interceptor(service, options) {
+      return rpcAuth(service, options ? { ...frozenOptions, ...options } : frozenOptions);
+    },
+
+    getSession(ctx) {
+      return getRpcSession(ctx, auth);
+    },
+
+    requireSession(ctx) {
+      return requireRpcSession(ctx, auth);
+    },
+  };
+
+  return Object.freeze(toolkit);
+}

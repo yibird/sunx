@@ -19,6 +19,6 @@
     "typescript": ">=5.0.0"
   },
   "dependencies": {
-    "oxc-parser": "^0.160.0"
+    "oxc-parser": "^0.162.0"
   }
 }

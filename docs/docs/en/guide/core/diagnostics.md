@@ -4,9 +4,9 @@ As a modular application reaches production scale, architectural visibility and 
 
 1. **Architectural visibility**: inspect the compiled module and provider graph automatically in CI tests or DevTools.
 2. **Lifecycle tracing**: observe state transitions, instance creation/disposal, and lifecycle hook failures in real time.
-3. **Structured error contracts**: branch on stable machine-readable error codes rather than fragile human-readable messages.
+3. **Structured error contracts**: branch on typed exception classes (`instanceof`) and structured fields rather than fragile human-readable messages.
 
-`@sunx/core` provides `app.graph()`, the `diagnostics` sink, and `AppError` / `ERROR_CODES` out of the box.
+`@sunx/core` provides `app.graph()`, the `diagnostics` sink, and the `AppError` hierarchy out of the box.
 
 ## Dependency Graph Inspection (`app.graph()`)
 
@@ -107,49 +107,48 @@ Even without a custom `diagnostics` callback, setting `logger.level` to `"debug"
 
 :::
 
-## Structured Errors: `AppError` & `ERROR_CODES`
+## Structured Errors: `AppError`
 
-Every framework error thrown by `@sunx/core` extends `AppError` and exposes a frozen, readonly `code: AppErrorCode`.
+Every framework error thrown by `@sunx/core` extends `AppError` with a dedicated subclass (`name` preserves the exact class name).
 
-**Contract: always branch on `error.code` or `instanceof` — never regex-match human-readable `error.message` text.** Messages improve over time; error codes in `ERROR_CODES` are never renamed or reused.
+**Contract: always branch on `instanceof` and typed fields (`phase`, `timeout`, `providerPath`, etc.) — never regex-match human-readable `error.message` text.**
 
 ```ts
-import { AppError, ERROR_CODES, ShutdownTimeoutError } from "@sunx/core";
+import { AppError, ShutdownTimeoutError } from "@sunx/core";
 
 try {
   await app.close();
 } catch (error) {
   if (error instanceof ShutdownTimeoutError) {
-    // Equivalent to error instanceof AppError && error.code === ERROR_CODES.ShutdownTimeout
     console.error(`Shutdown timed out during "${error.phase}" after ${error.timeout}ms`);
   } else if (error instanceof AppError) {
-    console.error(`Core error [${error.code}]:`, error.message);
+    console.error(`Core error [${error.name}]:`, error.message);
   }
 }
 ```
 
-### Complete `@sunx/core` Error Code Reference
+### Complete `@sunx/core` Error Reference
 
-| Code | `ERROR_CODES` Key | Subclass | Meaning |
-|---|---|---|---|
-| `SWC2001` | `ProviderNotFound` | `ProviderNotFoundError` | Token is not visible in the requesting module |
-| `SWC2002` | `ProviderRegistration` | `ProviderRegistrationError` | Invalid provider shape, duplicate registration, unknown override, or lazy startup hook |
-| `SWC2003` | `ModuleDefinition` | `ModuleDefinitionError` | Invalid module definition, invalid export, or ambiguous import |
-| `SWC2004` | `ModuleCircularDependency` | `ModuleCircularDependencyError` | Circular module `imports` |
-| `SWC2005` | `CircularDependency` | `CircularDependencyError` | Circular provider dependency |
-| `SWC2006` | `DependencyMetadata` | `DependencyMetadataError` | Missing metadata, unsupported version, or `unresolved` constructor parameter |
-| `SWC2007` | `ProviderNotExported` | `ProviderNotExportedError` | Token exists in an imported module but is not listed in its `exports` |
-| `SWC2008` | `ApplicationState` | `ApplicationStateError` | API called in an invalid application state |
-| `SWC2009` | `Lifecycle` | `LifecycleError` | Lifecycle hook failed (`hook`, `provider`, `cause`) |
-| `SWC2010` | `ApplicationStartup` | `AppError` | Wrapper for uncategorized `init()` / `start()` errors |
-| `SWC2011` | `ProviderCreation` | `ProviderCreationError` | Class constructor or `useFactory` threw (`providerPath`, `cause`) |
-| `SWC2012` | `ScopeViolation` | `ScopeViolationError` | Missing/disposed `ScopeContext` or Singleton depending on Scoped |
-| `SWC2014` | `ShutdownTimeout` | `ShutdownTimeoutError` | `app.close()` exceeded `closeTimeout` (`phase`, `timeout`) |
-| `SWC2015` | `ProviderNotReady` | `ProviderNotReadyError` | Synchronous `get()` hit an async factory in progress or a Transient provider |
-| `SWC2016` | `InjectionContext` | `InjectionContextError` | `inject()` called outside container-managed class construction |
-| `SWC2017` | `Config` | `ConfigError` | Config loading, parsing, forbidden key, validation, or `getOrThrow()` failure |
+| Error Class | Meaning |
+|---|---|
+| `ProviderNotFoundError` | Token is not visible in the requesting module |
+| `ProviderRegistrationError` | Invalid provider shape, duplicate registration, unknown override, or lazy startup hook |
+| `ModuleDefinitionError` | Invalid module definition, invalid export, or ambiguous import |
+| `ModuleCircularDependencyError` | Circular module `imports` |
+| `CircularDependencyError` | Circular provider dependency |
+| `DependencyMetadataError` | Missing metadata, unsupported version, or `unresolved` constructor parameter |
+| `ProviderNotExportedError` | Token exists in an imported module but is not listed in its `exports` |
+| `ApplicationStateError` | API called in an invalid application state |
+| `LifecycleError` | Lifecycle hook failed (`hook`, `provider`, `cause`) |
+| `AppError` | Base error class and wrapper for uncategorized `init()` / `start()` errors |
+| `ProviderCreationError` | Class constructor or `useFactory` threw (`providerPath`, `cause`) |
+| `ScopeViolationError` | Missing/disposed `ScopeContext` or Singleton depending on Scoped |
+| `ShutdownTimeoutError` | `app.close()` exceeded `closeTimeout` (`phase`, `timeout`) |
+| `ProviderNotReadyError` | Synchronous `get()` hit an async factory in progress or a Transient provider |
+| `InjectionContextError` | `inject()` called outside container-managed class construction |
+| `ConfigError` | Config loading, parsing, forbidden key, validation, or `getOrThrow()` failure |
 
-See [Error Codes, Events & Logs](/en/reference/conventions) for all 13 packages' reserved code ranges (`SXL1000`–`SXR11999`).
+See [Errors, Events & Logs](/en/reference/conventions) for the complete cross-package error hierarchy, event catalog, and logging conventions.
 
 ## Next Steps
 

@@ -27,9 +27,9 @@ import { CircuitBreakerFlow } from '../../../../components/flows/SunxFlows';
 ### 关键配置与特性
 
 - **双超额模式（`mode`）**：
-  - `"reject"`（默认）：超额立即抛出 `RateLimitExceededError`（`SXR11005`，携带 `limit`、`remaining`、`resetAt`、`retryAfterMs`、`key`）。
+  - `"reject"`（默认）：超额立即抛出 `RateLimitExceededError`（携带 `limit`、`remaining`、`resetAt`、`retryAfterMs`、`key`）。
   - `"wait"`：在 `maxWaitMs`（默认等于 `windowMs`）内按 `retryAfterMs` 平滑等待配额恢复，并响应调用方 `AbortSignal`；超时仍不足则抛出 `RateLimitExceededError`。
-- **可插拔存储与防内存泄漏**：默认自动创建进程内 `MemoryRateLimitStore`（自带 `maxKeys: 10_000` 有界 LRU 淘汰与过期清理，防止高基数攻击打爆内存）；多副本集群可无缝切换为 [`RedisRateLimitStore`](./http-and-custom)。
+- **可插拔存储与防内存泄漏**：默认自动创建进程内 `MemoryRateLimitStore`（自带 `maxKeys: 10_000` 有界 LRU 淘汰与过期清理，防止高基数攻击打爆内存）；多副本集群可无缝切换为 [`RedisRateLimitStore`](./redis-rate-limit)。
 - **存储故障降级（`failureMode`）**：默认 `"fail-open"`（Redis 短暂抖动时记告警并放行，保核心接口可用）；对强计费/风控场景可设为 `"fail-closed"`（存储失败抛出 `ResilienceStoreError`）。
 
 ### 运行示例
@@ -55,7 +55,7 @@ try {
 } catch (err) {
   if (err instanceof RateLimitExceededError) {
     console.log("Rejected!", {
-      code: err.code,               // "SXR11005"
+      error: err.name,              // "RateLimitExceededError"
       remaining: err.remaining,     // 0
       retryAfterMs: err.retryAfterMs,
     });
@@ -274,7 +274,7 @@ console.log("Budget stats:", paymentRetryBudget.stats());
 
 | 模式 | 行为说明 | 适用场景 |
 |---|---|---|
-| `"aggressive"`（默认） | 到期瞬间**立即**抛出 `ResilienceTimeoutError`（`SXR11002`）并中止内部 `signal`，同时安全吞掉孤立 Promise 的迟到 rejection，防止未处理异常崩溃进程。 | 出站 `fetch`、第三方 HTTP API、需要第一时间返回用户的请求 |
+| `"aggressive"`（默认） | 到期瞬间**立即**抛出 `ResilienceTimeoutError` 并中止内部 `signal`，同时安全吞掉孤立 Promise 的迟到 rejection，防止未处理异常崩溃进程。 | 出站 `fetch`、第三方 HTTP API、需要第一时间返回用户的请求 |
 | `"cooperative"` | 到期中止 `signal`，但**等待回调完成清理**（如回滚数据库事务、关闭文件句柄）后再抛出 `ResilienceTimeoutError`。 | 需要确保事务回滚或资源安全释放的内部协作任务 |
 
 :::tip 简写形式
@@ -320,8 +320,8 @@ try {
   });
 } catch (err) {
   if (err instanceof ResilienceTimeoutError) {
-    console.log("Timed out cleanly:", { code: err.code, rolledBack });
-    // { code: "SXR11002", rolledBack: true }
+    console.log("Timed out cleanly:", { timeoutMs: err.timeoutMs, rolledBack });
+    // { timeoutMs: 80, rolledBack: true }
   }
 }
 ```
@@ -444,6 +444,6 @@ console.log("Winner:", item, "primaryAborted:", primaryAborted);
 
 ## 下一步
 
-掌握了 7 大核心策略之后，前往下一章学习如何通过装饰器把它们一键挂到 HTTP 控制器、如何切换到多节点 Redis 限流，以及如何编写自定义策略与存储扩展：
-
-- [HTTP 入站防护、Redis 限流与自定义扩展](./http-and-custom)
+- [HTTP 入站防护与路由装饰器](./http-protection) —— 通过装饰器和中间件将弹性策略挂到 Controller 路由。
+- [分布式 Redis 限流存储](./redis-rate-limit) —— 多 Pod 共享原子 Lua 限流配额。
+- [自定义扩展、事件、错误与契约测试](./events-errors-and-testing) —— 编写自定义策略与 `RateLimitStore`，运行契约测试并查阅错误与事件表。

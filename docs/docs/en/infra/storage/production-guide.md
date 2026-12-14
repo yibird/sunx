@@ -25,7 +25,7 @@ This chapter walks through all five.
 
 - Semantics match `Blob.slice(start, end)` and `Uint8Array.subarray(start, end)`: **`start` is inclusive (0-based), `end` is exclusive**; omitting `end` reads to EOF.
 - When `start >= object.size` or `start === end`, all built-in drivers (including `S3StorageDriver`) return a **0-byte empty stream** directly instead of triggering S3 `416 InvalidRange`. Reading a 0-byte object on S3 also skips issuing an unnecessary GET request.
-- Invalid ranges (negative `start`, `end < start`, or non-integers) fail fast with `StorageConfigurationError` (`SXT7001`) before touching any driver.
+- Invalid ranges (negative `start`, `end < start`, or non-integers) fail fast with `StorageConfigurationError` before touching any driver.
 
 ### Production Example: HTTP 206 Video / Resumable Download Controller
 
@@ -106,13 +106,13 @@ export class MediaStreamController {
 
 Relying solely on the HTTP `Content-Length` header is unsafe for untrusted uploads (`Transfer-Encoding: chunked` omits it, and clients can spoof it). Configuring `maxObjectSize` in `StorageOptions` protects every write path inside the facade:
 
-- **Known-size payloads** (`string`, `Uint8Array`, `ArrayBuffer`, `ArrayBufferView`, `Blob`): rejected immediately before the driver is called with `StorageSizeLimitError` (`SXT7006`).
+- **Known-size payloads** (`string`, `Uint8Array`, `ArrayBuffer`, `ArrayBufferView`, `Blob`): rejected immediately before the driver is called with `StorageSizeLimitError`.
 - **Streaming payloads** (`ReadableStream<Uint8Array>`): wrapped in a chunk-counting pass-through stream. The moment cumulative bytes exceed `maxObjectSize`, the facade **cancels the upstream stream immediately** and throws `StorageSizeLimitError` without buffering the file in memory.
 - **`copy()` & `move()` are guarded too**: native `copy()` pre-checks source size via `stat()`, and fallback streaming copy both pre-checks metadata and enforces the chunk-counting stream guard.
 
 :::info Memory Driver Capacity Guards
 
-When using `MemoryStorageDriver` for tests or bounded scratch storage, you can additionally cap total memory with `maxBytes` and entry count with `maxObjects`; exceeding either throws `StorageSizeLimitError` (`SXT7006`).
+When using `MemoryStorageDriver` for tests or bounded scratch storage, you can additionally cap total memory with `maxBytes` and entry count with `maxObjects`; exceeding either throws `StorageSizeLimitError`.
 
 :::
 
@@ -231,7 +231,7 @@ Filesystem storage has two notorious failure modes: **path traversal / symlink e
 1. **Key Syntax Validation + Two-Layer Containment**:
    - `normalizeStorageKey()` rejects empty strings, NUL bytes `\0`, ASCII control characters (`0x00`–`0x1F` / `0x7F`), backslashes `\`, Windows drive prefixes (`C:`), UNC paths (`//server/share`), `.` / `..` segments, empty `//` segments, and trailing `/`.
    - `LocalStorageDriver` then performs lexical containment checks and walks segments with `lstat()`, calling `realpath()` only when a symlink is encountered to confirm its target remains strictly inside `realRoot`.
-   - **Symlink escape & broken symlink protection**: any read, write, stat, delete, or copy traversing a broken symlink or a symlink pointing outside `root` is unconditionally rejected with `StorageKeyError` (`SXT7002`). Symlinks pointing *inside* `root` are safely followed, and `list()` guards against symlink directory cycles while silently skipping escaping or broken symlinks so external files are never exposed.
+   - **Symlink escape & broken symlink protection**: any read, write, stat, delete, or copy traversing a broken symlink or a symlink pointing outside `root` is unconditionally rejected with `StorageKeyError`. Symlinks pointing *inside* `root` are safely followed, and `list()` guards against symlink directory cycles while silently skipping escaping or broken symlinks so external files are never exposed.
 2. **Atomic Writes (Temp File + `rename`)**:
    - `put()` and `copy()` write to a sibling `.sunx-tmp-<uuid>` temporary file (re-validating the parent directory's `realpath` against concurrent symlink swaps), then atomically `rename()` into place. Temporary files are always cleaned up on failure and automatically ignored by `list()`.
 3. **Sorted Early-Stop `list()`**:
@@ -430,26 +430,26 @@ Both `Storage` and `StorageManager` implement `@sunx/core`'s `OnApplicationShutd
 
 :::warning Post-Close Guard
 
-Calling any method on a closed `Storage`, scoped view, or `StorageManager` (such as `manager.disk()` or `storage.get()`) immediately throws `StorageClosedError` (`SXT7007`), preventing stray writes during shutdown drain.
+Calling any method on a closed `Storage`, scoped view, or `StorageManager` (such as `manager.disk()` or `storage.get()`) immediately throws `StorageClosedError`, preventing stray writes during shutdown drain.
 
 :::
 
 ---
 
-## 6. Complete Error Code Reference (`STORAGE_ERROR_CODES`)
+## 6. Complete Error Reference (`StorageError`)
 
-All errors extend `StorageError` and expose a stable `code` (`SXT7xxx`). Branch on `error.code` or `instanceof` rather than parsing `error.message`:
+All errors extend `StorageError`. Branch on `instanceof` and typed fields rather than parsing `error.message`:
 
-| Code | Error Class | Extra Fields | Typical Cause | Recommended Handling |
-|---|---|---|---|---|
-| `SXT7000` | `StorageError` | `cause?` | Base storage error; also thrown when `getJson()` encounters invalid JSON (`cause: SyntaxError`) | Fallback 500 or alert on corrupt payload |
-| `SXT7001` | `StorageConfigurationError` | `cause?` | Invalid options, disk name, `StorageRange`, `list` params, `presign` method, or driver object | Fail fast at startup or fix caller arguments |
-| `SXT7002` | `StorageKeyError` | `cause?` | Empty key/prefix, control chars / `\` / `..` / drive prefix / UNC, overlong key, or local symlink escape | Treat as invalid user input (`400 Bad Request`) |
-| `SXT7003` | `StorageNotFoundError` | `key` | Missing object in `getOrThrow()`, `copy()`, or `move()` | Map to HTTP `404 Not Found` |
-| `SXT7004` | `StorageDriverError` | `operation`, `driver`, `cause?` | Underlying driver I/O error, disk full, S3 network timeout, or auth error | Log structured error with `cause`; retry/circuit-break or return `502`/`503` |
-| `SXT7005` | `StorageCapabilityError` | `capability`, `driver` | Unsupported driver capability (e.g., `presign()` on unconfigured local/memory/encrypted driver) | Fall back to server-proxied streaming or review disk config |
-| `SXT7006` | `StorageSizeLimitError` | `maxBytes`, `actualBytes?` | Exceeds `StorageOptions.maxObjectSize` or `MemoryStorageDriver` `maxBytes` / `maxObjects` | Map to HTTP `413 Payload Too Large` or `400` |
-| `SXT7007` | `StorageClosedError` | `cause?` | Operating on a closed `Storage`, scoped view, or `StorageManager` | Return `503 Service Unavailable` during shutdown drain |
+| Error Class | Extra Fields | Typical Cause | Recommended Handling |
+|---|---|---|---|
+| `StorageError` | `cause?` | Base storage error; also thrown when `getJson()` encounters invalid JSON (`cause: SyntaxError`) | Fallback 500 or alert on corrupt payload |
+| `StorageConfigurationError` | `cause?` | Invalid options, disk name, `StorageRange`, `list` params, `presign` method, or driver object | Fail fast at startup or fix caller arguments |
+| `StorageKeyError` | `cause?` | Empty key/prefix, control chars / `\` / `..` / drive prefix / UNC, overlong key, or local symlink escape | Treat as invalid user input (`400 Bad Request`) |
+| `StorageNotFoundError` | `key` | Missing object in `getOrThrow()`, `copy()`, or `move()` | Map to HTTP `404 Not Found` |
+| `StorageDriverError` | `operation`, `driver`, `cause?` | Underlying driver I/O error, disk full, S3 network timeout, or auth error | Log structured error with `cause`; retry/circuit-break or return `502`/`503` |
+| `StorageCapabilityError` | `capability`, `driver` | Unsupported driver capability (e.g., `presign()` on unconfigured local/memory/encrypted driver) | Fall back to server-proxied streaming or review disk config |
+| `StorageSizeLimitError` | `maxBytes`, `actualBytes?` | Exceeds `StorageOptions.maxObjectSize` or `MemoryStorageDriver` `maxBytes` / `maxObjects` | Map to HTTP `413 Payload Too Large` or `400` |
+| `StorageClosedError` | `cause?` | Operating on a closed `Storage`, scoped view, or `StorageManager` | Return `503 Service Unavailable` during shutdown drain |
 
 ---
 

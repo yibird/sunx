@@ -19,7 +19,7 @@ import { AppLifecycleFlow } from '../../../../components/flows/SunxFlows';
 
 :::warning Lazy Singleton 不能实现启动期钩子
 
-因为 Lazy Singleton 在 `app.init()` 和 `app.start()` 阶段尚未实例化，如果在 `eager: false` 的类上实现 `onModuleInit`、`onApplicationBootstrap` 或 `onApplicationReady`，编译器会在 `app.init()` 阶段直接拒绝并抛出 `ProviderRegistrationError`（`SWC2002`）。
+因为 Lazy Singleton 在 `app.init()` 和 `app.start()` 阶段尚未实例化，如果在 `eager: false` 的类上实现 `onModuleInit`、`onApplicationBootstrap` 或 `onApplicationReady`，编译器会在 `app.init()` 阶段直接拒绝并抛出 `ProviderRegistrationError`。
 
 :::
 
@@ -27,13 +27,13 @@ import { AppLifecycleFlow } from '../../../../components/flows/SunxFlows';
 
 实例绑定到某一个 `ScopeContext`（例如一次 HTTP 请求或一个后台任务）。**同一个 `ScopeContext` 内多次解析返回同一实例**，不同作用域完全隔离；当 `scope.dispose()` 被调用时，本作用域拥有的可释放实例会按逆创建顺序自动清理。
 
-在没有作用域的情况下直接调用 `app.get()` 或 `app.resolve()` 解析 Scoped Provider，会抛出 `ScopeViolationError`（`SWC2012`）。
+在没有作用域的情况下直接调用 `app.get()` 或 `app.resolve()` 解析 Scoped Provider，会抛出 `ScopeViolationError`。
 
 ### 3. `transient`（瞬态）
 
 每次解析都创建全新实例，从不缓存。
 
-- 不能通过同步 `app.get()` 读取（会抛出 `ProviderNotReadyError` `SWC2015`），请使用 `await scope.resolve()`，并在使用后释放作用域。直接从应用或模块解析会在工厂执行前报错。
+- 不能通过同步 `app.get()` 读取（会抛出 `ProviderNotReadyError`），请使用 `await scope.resolve()`，并在使用后释放作用域。直接从应用或模块解析会在工厂执行前报错。
 - **零内存泄漏追踪**：容器**只**记录实现了释放方法（`dispose()` / `[Symbol.asyncDispose]()` / `[Symbol.dispose]()`）的 Transient 实例；普通无状态 Transient 不会在作用域或应用桶中累积引用，高频创建也不会引发 OOM。
 
 ### 作用域对比一览
@@ -41,8 +41,8 @@ import { AppLifecycleFlow } from '../../../../components/flows/SunxFlows';
 | 特性 | `singleton`（`eager: true`） | `singleton`（`eager: false`） | `scoped` | `transient` |
 |---|---|---|---|---|
 | 实例缓存边界 | `Application` | `Application` | `ScopeContext` | 不缓存（每次新建） |
-| `app.get()` 同步读取 | 支持 | 仅纯同步依赖支持 | 拒绝（`SWC2012`） | 拒绝（`SWC2015`） |
-| `app.resolve()` | 支持 | 支持 | 拒绝（`SWC2012`） | 拒绝（`SWC2012`） |
+| `app.get()` 同步读取 | 支持 | 仅纯同步依赖支持 | 拒绝（`ScopeViolationError`） | 拒绝（`ProviderNotReadyError`） |
+| `app.resolve()` | 支持 | 支持 | 拒绝（`ScopeViolationError`） | 拒绝（`ScopeViolationError`） |
 | `scope.resolve()` | 复用应用单例 | 复用应用单例（剥离 scope） | 复用本作用域实例 | 每次新建（归本作用域释放） |
 | 生命周期钩子（`onModuleInit` 等） | 支持 | 启动钩子禁止，销毁钩子支持 | 不执行（用 `Disposable`） | 不执行（用 `Disposable`） |
 | `dispose()` / `Symbol.asyncDispose` | `app.close()` 逆序执行 | 创建后在 `app.close()` 逆序执行 | `scope.dispose()` 逆序执行 | 归所属作用域或应用逆序执行 |
@@ -59,11 +59,11 @@ import { AppLifecycleFlow } from '../../../../components/flows/SunxFlows';
 
 为了彻底杜绝这类“捕获依赖（Captive Dependency）”缺陷，`@sunx/core` 在两个层面设防：
 
-- **编译期静态阻断**：在 `app.init()` 编译依赖图时，不仅检查 `Singleton → Scoped` 的直接依赖，还会穿透 `Transient` 链检查 `Singleton → Transient → Scoped` 的间接依赖（同时穿透 `useAlias` 别名）。一旦发现，立即抛出 `ScopeViolationError`（`SWC2012`）并打印完整路径。
+- **编译期静态阻断**：在 `app.init()` 编译依赖图时，不仅检查 `Singleton → Scoped` 的直接依赖，还会穿透 `Transient` 链检查 `Singleton → Transient → Scoped` 的间接依赖（同时穿透 `useAlias` 别名）。一旦发现，立即抛出 `ScopeViolationError` 并打印完整路径。
 - **运行期作用域剥离**：即使一个 Lazy Singleton 是在某个请求 `ScopeContext` 内被首次触发解析，容器在构造该 Singleton 时也会自动剥离调用方的 `scope`，防止它通过构造期 `inject()` 意外捕获请求级实例。
 
 ```ts
-// ❌ 启动期直接失败（SWC2012 ScopeViolationError）
+// ❌ 启动期直接失败（ScopeViolationError）
 // Scope path: RootModule.OrderService -> RootModule.TenantContext
 defineModule({
   providers: [
@@ -200,7 +200,7 @@ export class HeartbeatWorker implements OnModuleInit {
 1. **同步中止信号**：立即中止 `APPLICATION_LIFECYCLE.signal`，并丢弃尚未执行的 `onReady` 回调。
 2. **清理残留作用域**：如果初始化或启动过程中打开了任何 `ScopeContext`，先执行 `closeScopes()`。
 3. **逆序销毁已创建单例**：对已成功创建的 Singleton 逆序执行 `onModuleDestroy()` 与 `dispose()`。
-4. **保留根因错误**：回滚期间的清理异常会被吞掉，绝不掩盖最初的启动失败原因；状态转入 `failed`；非 `AppError` 异常会被包装为 `AppError(ERROR_CODES.ApplicationStartup, ..., { cause })`。
+4. **保留根因错误**：回滚期间的清理异常会被吞掉，绝不掩盖最初的启动失败原因；状态转入 `failed`；非 `AppError` 异常会被包装为 `AppError`（通过 `{ cause }` 保留原始异常）。
 
 ## 关闭超时保护（`closeTimeout`）
 
@@ -213,7 +213,7 @@ const app = createApp(RootModule, {
 ```
 
 - `app.close()` 幂等：多次并发调用会复用同一个关闭 Promise；如果此前 `app.stop()` 仍在运行，`close()` 会先等待其落定，避免与销毁阶段并发冲突。
-- 如果在 10 秒内未能完成某个阶段，会立即抛出 `ShutdownTimeoutError`（`SWC2014`），并通过 `error.phase` 准确指出卡在哪个阶段（`"running shutdown hooks"`、`"disposing scopes"` 或 `"destroying providers"`）。
+- 如果在 10 秒内未能完成某个阶段，会立即抛出 `ShutdownTimeoutError`，并通过 `error.phase` 准确指出卡在哪个阶段（`"running shutdown hooks"`、`"disposing scopes"` 或 `"destroying providers"`）。
 - **绝不伪装成已释放**：超时后应用状态转为 `failed`（而非 `stopped`），容器被标记关闭以阻断新解析，但仍会在 `finally` 中清空事件总线并尽力刷盘 `logger.flush?.()`。
 
 :::tip 支持 `await using app = createApp(...)`
@@ -225,4 +225,4 @@ const app = createApp(RootModule, {
 ## 下一步
 
 - 在启动期统一加载多环境配置文件与环境变量，并用 Zod 提前兜底：[配置管理](/guide/core/configuration)
-- 了解依赖图快照、诊断回调与错误码体系：[依赖诊断与错误体系](/guide/core/diagnostics)
+- 了解依赖图快照、诊断回调与错误体系：[依赖诊断与错误体系](/guide/core/diagnostics)

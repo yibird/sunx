@@ -1,3 +1,4 @@
+// @sunx/transform-ignore
 import { ConfigError } from "../error.ts";
 
 /**

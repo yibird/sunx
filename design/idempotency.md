@@ -37,7 +37,7 @@
 
 ## 3. 完整幂等保障（补充能力）
 
-1. **请求指纹一致性校验（Fingerprint）**：对 HTTP 方法、路径、规范化查询串与克隆后的原始请求体（不消耗下游 `ctx.req`）计算 SHA-256 指纹；相同 Key 携带不同参数重放时返回 `422 Unprocessable Entity`（`SXI10004`），防止错误复用 Key 造成静默数据错乱。
+1. **请求指纹一致性校验（Fingerprint）**：对 HTTP 方法、路径、规范化查询串与克隆后的原始请求体（不消耗下游 `ctx.req`）计算 SHA-256 指纹；相同 Key 携带不同参数重放时返回 `422 Unprocessable Entity`（抛出 `IdempotencyFingerprintMismatchError`），防止错误复用 Key 造成静默数据错乱。
 2. **路由与自定义维度隔离**：默认按 `${method}:${path}` 隔离 Key，并支持 `keyPrefix` 与自定义 `key(ctx)` 函数（用户可按需在 `key` 中组合用户/租户等业务维度），确保不同端点使用相同客户端 Key 时绝不碰撞。
 3. **响应安全重放与大小保护**：
    - 支持 `"replay"`（缓存并重放状态码、安全响应头与文本/二进制正文）与 `"lock-only"`（仅防重，完成后重复请求返回 409）两种模式。
@@ -47,9 +47,9 @@
 5. **存储容错降级**：支持 `failureMode: "fail-closed"`（默认，Redis 故障返回 `503` 宁可拒绝也不重复扣款）与 `"fail-open"`（记录告警日志并放行执行）。
 6. **输入校验与安全防护**：拒绝空 Key、超长 Key（默认 256 字符）以及含 `\r`、`\n`、`\0` 控制字符的 Key，防止响应头注入与协议异常。
 
-## 4. 错误码与事件
+## 4. 异常类与事件
 
-- 错误码段：`SXI10000`–`SXI10999`（导出常量 `IDEMPOTENCY_ERROR_CODES`）。
+- 异常类：`IdempotencyError` 基类及其子类（`IdempotencyConfigurationError`、`IdempotencyKeyError`、`IdempotencyConflictError`、`IdempotencyFingerprintMismatchError`、`IdempotencyStoreError`、`IdempotencyClosedError`）。
 - EventBus 事件（导出常量 `IDEMPOTENCY_EVENTS`）：
   - `idempotency.record.acquired`
   - `idempotency.record.replayed`

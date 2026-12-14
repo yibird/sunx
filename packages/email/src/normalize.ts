@@ -100,7 +100,7 @@ export interface NormalizeMessageLimits {
 
 /**
  * 断言字符串不包含邮件头注入字符（`\r`、`\n`、`\0`）；
- * 一旦命中即抛出 `EmailValidationError`（`SXE9002`）。
+ * 一旦命中即抛出 `EmailValidationError`。
  */
 export function assertNoHeaderInjection(value: string, field: string): void {
   if (typeof value !== "string") {

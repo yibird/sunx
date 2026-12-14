@@ -1,104 +1,98 @@
-# OpenAPI Documentation
+# Quick Start & Module Wiring (`@sunx/openapi`)
 
-`@sunx/openapi` generates deterministic **OpenAPI 3.1.0 and 3.2.0** specifications directly from the runtime validation schemas already declared on your `@sunx/http` routes, and serves pluggable interactive API documentation (**Scalar**, **Swagger UI**, or custom renderers) with `ETag` caching, unified `authorize` protection, and a zero-container CLI.
+`@sunx/openapi` generates **OpenAPI 3.1 / 3.2** specifications directly from `@sunx/http` route validation schemas (Zod, Valibot, ArkType, TypeBox, or custom `SchemaAdapter`), paired with pluggable Scalar / Swagger UI renderers and an offline CLI.
 
-- **Single source of truth**: Request parameters and bodies are derived directly from your Standard Schema (Zod / ArkType) or `SchemaAdapter` (TypeBox / custom adapter) JSON Schema metadata. Responses are documented via explicit `@ApiResponse` decorators without adding runtime response-validation overhead.
-- **No `@sunx/transform` preload needed for generation**: Standalone programmatic generation and the CLI inspect class metadata statically without starting a DI container or HTTP server.
+- **Single Source of Truth**: Request parameters and bodies are derived straight from runtime `@sunx/http` schemas; responses document defaults, automatic `400 ValidationError`, and explicit `@ApiResponse` without adding runtime response validation overhead.
+- **Standard `DynamicModule` Wiring**: `OpenApiModule.forRoot()` and `OpenApiModule.forRootAsync()` return a standard `@sunx/core` `DynamicModule` that drops directly into `imports`.
 
-## Module Integration: `forRoot` and `forRootAsync`
+## 1. Zero-Boilerplate Setup (`OpenApiModule.forRoot`)
 
-### Direct `DynamicModule` Import (App-Wide Auto-Discovery)
-
-`OpenApiModule.forRoot()` returns an `OpenApiSetup` that directly implements `@sunx/core`'s `DynamicModule` contract, so you drop it straight into your root module's `imports`. When `controllers` and `modules` are omitted (and `autoDiscover` is not `false`), it automatically discovers **every `@Controller` in the application graph** during `app.init()` via `MODULES.classProviders()` (excluding its own docs controller), mirroring `HttpModule.forRoot()`:
+When `controllers` and `modules` are omitted (and `autoDiscover` is not `false`), `OpenApiModule` automatically discovers every `@Controller` in the application graph during `app.init()` via `MODULES.classProviders()` (excluding its own docs controller):
 
 ```ts
-import { defineModule } from "@sunx/core";
-import { HttpFactory, HttpModule } from "@sunx/http";
-import { OpenApiModule } from "@sunx/openapi";
+import { createApp, defineModule } from "@sunx/core";
+import { HttpModule } from "@sunx/http";
+import { OpenApiExplorer, OpenApiModule } from "@sunx/openapi";
 import { ScalarRenderer } from "@sunx/openapi/scalar";
+import { UsersModule } from "./modules/users/module.ts";
+import { OrdersModule } from "./modules/orders/module.ts";
 
-const API_PREFIX = "/api/v1";
+const app = createApp(
+  defineModule({
+    name: "RootModule",
+    imports: [
+      UsersModule,
+      OrdersModule,
+      HttpModule.forRoot({
+        prefix: "/api/v1",
+        server: { port: 3000 },
+      }),
+      OpenApiModule.forRoot({
+        title: "Commerce API",
+        version: "1.4.0",
+        prefix: "/api/v1",                      // Aligns with HttpModule.prefix
+        path: "/docs",                          // UI page mount path (default "/docs")
+        jsonPath: "/openapi.json",              // JSON spec path (default "/openapi.json")
+        renderer: new ScalarRenderer({ assets: "cdn" }), // Omit renderer for JSON-only mode
+      }),
+    ],
+  }),
+);
 
-const rootModule = defineModule({
-  name: "Root",
-  imports: [
-    usersModule,
-    ordersModule,
-    HttpModule.forRoot({
-      prefix: API_PREFIX,
-      server: { port: 3000 },
-    }),
-    OpenApiModule.forRoot({
-      title: "Payments API",
-      version: "1.4.0",
-      description: "Core billing and user management service",
-      prefix: API_PREFIX, // Aligned with HttpModuleOptions.prefix
-      specVersion: "3.1.0", // Or "3.2.0"
-      path: "/docs",
-      jsonPath: "/openapi.json",
-      renderer: new ScalarRenderer({ assets: "cdn", theme: "purple" }),
-    }),
-  ],
-});
-
-const app = await HttpFactory.create(rootModule);
-const server = await app.listen();
-// JSON spec:      GET http://localhost:3000/api/v1/openapi.json
-// Interactive UI: GET http://localhost:3000/api/v1/docs
+await app.init();
+await app.start();
+const explorer = app.get(OpenApiExplorer);
+// GET /api/v1/openapi.json & GET /api/v1/docs
 ```
 
-### Recursive `modules` Scanning and `prefix` Alignment
-
-| Option | Type | Default | Description |
-| --- | --- | --- | --- |
-| `title` / `version` | `string` (required) | — | OpenAPI `info.title` and `info.version` |
-| `description` / `servers` | `string` / `ServerObject[]` | `undefined` | API description and server base URLs |
-| `specVersion` | `"3.1.0" \| "3.2.0"` | `"3.1.0"` | Target OpenAPI spec version (`3.2.0` emits native `TagObject.parent` hierarchies) |
-| `prefix` | `string` | `undefined` | Global route prefix (e.g. `"/api/v1"`), normalized and prepended to generated paths and mount collision checks |
-| `modules` | `readonly ModuleInput[]` | `undefined` | Restricts scanning to these modules and their subgraphs (`defineModule`, `@Module` classes, `DynamicModule`) |
-| `recursive` | `boolean` | `true` | Recursively traverses nested `imports` when `modules` is provided (with deduplication and cycle protection) |
-| `controllers` | `readonly OpenApiControllerInput[]` | `undefined` | Explicit controller classes or `{ controller, module? }` entries; safely merged and deduplicated with `modules` |
-| `autoDiscover` | `boolean` | `true` when `controllers` and `modules` are omitted | Scans all `@Controller` class Providers across the app graph |
-| `path` / `jsonPath` | `string` | `"/docs"` / `"/openapi.json"` | Mount paths for interactive HTML docs and JSON spec |
-| `renderer` | `DocsRenderer` | `undefined` | Interactive UI renderer; omit to serve JSON only |
-| `authorize` | `DocsAuthorize` | `undefined` | Access-control hook guarding JSON, HTML page, and all static assets |
-| `security` / `securitySchemes` | `SecurityRequirement[]` / `Record<string, SecuritySchemeObject>` | `undefined` | Document-level default security and scheme definitions |
-| `tagGroups` | `readonly TagGroup[]` | `[]` | Tag groups (emits `x-tagGroups` in 3.1, `TagObject.parent` in 3.2) |
-| `contribute` | `readonly DocumentContributor[]` | `[]` | External fragments, sync/async functions, or `DocumentSource` instances |
-
-:::info Backward-Compatible Explicit Wiring
-
-`OpenApiSetup` still exposes `.module` and `.controllers`. If your `HttpModule` uses explicit `controllers` mode, append `...openApi.controllers` to `HttpModule.forRoot({ controllers: [..., ...openApi.controllers] })`.
-
-:::
-
-### Async Configuration: `OpenApiModule.forRootAsync`
-
-When title, version, API prefix, auth secrets, or document contributors come from configuration or DI services, use `OpenApiModule.forRootAsync` (built on Core's `AsyncModuleConfig`):
+If your `HttpModule` uses explicit `modules` scoping, include the `openApi` dynamic module alongside your feature modules:
 
 ```ts
-import { OpenApiModule } from "@sunx/openapi";
-import { ScalarRenderer } from "@sunx/openapi/scalar";
-import { AppConfig } from "./config.ts";
+const openApi = OpenApiModule.forRoot({
+  title: "Commerce API",
+  version: "1.4.0",
+  modules: [UsersModule, OrdersModule],
+});
 
+HttpModule.forRoot({ modules: [UsersModule, OrdersModule, openApi], server: { port: 3000 } });
+```
+
+## 2. Async Configuration (`OpenApiModule.forRootAsync`)
+
+```ts
 OpenApiModule.forRootAsync({
-  inject: [AppConfig],
   path: "/docs",
   jsonPath: "/openapi.json",
-  renderer: new ScalarRenderer({ assets: "cdn" }),
-  useFactory: (config: AppConfig) => ({
-    title: config.values.service.name,
-    version: config.values.service.version,
-    prefix: config.values.http.prefix,
-    authorize: (req) => req.headers.get("x-docs-token") === config.values.docs.token,
-    contribute: [new ExternalAuthDocs(config)],
+  renderer: new ScalarRenderer(),
+  inject: [Config],
+  useFactory: async (config: Config<AppConfig>) => ({
+    title: config.get("app.name"),
+    version: config.get("app.version"),
+    prefix: config.get("http.prefix"),
+    authorize: (req) => req.headers.get("x-docs-token") === config.get("docs.token"),
   }),
 });
 ```
 
-The document is generated during `app.init()`. Non-fatal generation warnings (such as a validator without JSON Schema export or ungrouped tags) are readable on `app.get(OpenApiExplorer).warnings` and logged once during `onApplicationBootstrap` via Core Logger (`package: "openapi"`, `event: "openapi.warning"`).
+## 3. `OpenApiOptions` Reference
 
-## Next Steps
+| Option | Type | Default | Description |
+|---|---|---|---|
+| `title` / `version` | `string` | **Required** | `info.title` & `info.version` |
+| `specVersion` | `"3.1.0" \| "3.2.0"` | `"3.1.0"` | Target OpenAPI spec version |
+| `prefix` | `string` | Matches `HttpServer.prefix` or none | Global route prefix |
+| `path` / `jsonPath` | `string` | `"/docs"` / `"/openapi.json"` | UI page mount & JSON spec paths |
+| `controllers` / `modules` | Arrays | `[]` | Explicit controller classes or module subgraphs |
+| `recursive` | `boolean` | `true` | Recursively traverse nested `imports` when `modules` is provided |
+| `autoDiscover` | `boolean` | `true` when `controllers`/`modules` omitted | Discover all `@Controller` providers in the app graph |
+| `renderer` | `DocsRenderer` | `undefined` (JSON only) | `ScalarRenderer`, `SwaggerRenderer`, or custom renderer |
+| `authorize` | `DocsAuthorize` | `undefined` (public) | Access gate for JSON, page HTML, and assets |
+| `securitySchemes` / `security` | Objects / Array | — | Security scheme definitions & document default security |
+| `contribute` | `readonly DocumentContributor[]` | `[]` | Sync/async external fragments & `DocumentSource` instances |
 
-- Document routes, responses, security, and automatic request body media types: [Decorators & Content Types](/en/openapi/decorators-and-schemas)
-- Configure Scalar / Swagger UI, auth protection, `contribute`, and CLI export: [Renderers, Auth & CLI Export](/en/openapi/renderers-and-cli)
+## Chapters
+
+- [Decorators & Media Types](./decorators-and-schemas)
+- [Security, Tag Groups & Contributors](./security-tags-and-contributors)
+- [Interactive UI Renderers](./renderers)
+- [Standalone Export, YAML & CLI](./standalone-and-cli)

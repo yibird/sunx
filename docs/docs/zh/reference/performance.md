@@ -22,28 +22,33 @@ Sunx 的高性能与低内存占用并非来自牺牲可读性的黑魔法，而
 | Singleton 异步热解析（`await app.resolve`） | **29.7M ops/s** | 贴近 Bun 原生 `await Promise.resolve()` 理论上限 |
 | `EventBus.emit()`（10 个监听器） | **27.4M ops/s** | 扁平监听器分发，异常隔离无冗余包装 |
 
-## 2. 零 JS 路由器与低分配 HTTP 管线（`@sunx/http`）
+## 2. Segment Trie 路由与低分配 HTTP 管线（`@sunx/http`）
 
-`@sunx/http` 在保留完整 DI、中间件、校验与优雅停机的前提下，将请求热路径逼近原生 `Bun.serve`：
+`@sunx/http` 在保留完整 DI、洋葱中间件、Standard Schema 校验与优雅停机的前提下，将核心源码收敛为 13 个高内聚模块，并通过一系列编译期与零分配热路径设计逼近原生 `Bun.serve`：
 
-- **原生 `Bun.serve` 静态路由编译**：启动阶段直接把全部 Controller 与全局前缀编译为 `Bun.serve({ routes })` 路由表，路径匹配与 `:param` 提取完全由 Bun 原生底层路由器执行，**零 JavaScript 路由树开销**。
-- **同步路由快路径（`route.fast`）**：当路由无中间件、无输入校验 Schema 且非 `@Sse` 时，同步处理器直接返回 `Response`，彻底绕过 `async` 包装 Promise 与请求超时计时器；无自定义 `responseHeaders` 的 JSON/文本响应直接复用常量头，不再分配临时 `Headers`。
-- **按需懒创建 `RequestContext`**：`query`（按 `?`/`#` 直接切片而不构造完整 `new URL()`）、`cookies`、`ip`、`state`、`scope` 与 `AbortController` 全部延迟到首次访问时才创建；静态路由共享冻结的 `EMPTY_PARAMS`。
-- **零 Promise `RequestTracker` 与共享 250ms 粗粒度超时轮**：在途请求仅通过单一 `Set` 增删追踪（不再为每个请求分配 Promise 与 resolve 闭包）；请求超时 `< 1000ms` 使用精确 `.unref()` `setTimeout`，而常见的 `>= 1000ms` 超时（默认 `30_000ms`）全部登记到共享超时集合，由**单一 `.unref()` 250ms `setInterval`** 批量扫描，彻底消除高并发下每请求创建/销毁定时器的开销。
+- **Bun 原生路由表 + JS Segment Trie 双层路由**：启动时把“规范 ASCII 静态路径”与“同 Method 下不与其他动态路由重叠的 `:param` 路径”直接注册进 `Bun.serve({ routes })`，由 Bun 原生（Zig）路由器完成匹配与参数提取，请求不再经过 JS 的 `request.url` 读取、路径切分与匹配；重叠参数、`*` 通配、非 ASCII 路径以及 Method 不一致的请求（如 HEAD 走 GET 处理器）自动回落 `fetch` 与 JS 匹配器。JS 侧静态路由使用每 Method 独立的 `Map`，动态路由使用按 Method 分片的 Segment Trie（共享 `Int32Array` 段偏移缓冲、单子静态节点 `onlyKey` 直比），2,500 条动态路由下比线性扫描快 **111.5×–152.4×**。两层路由由 `native-routes.property.test.ts` 保证优先级、解码、HEAD 与排空行为和 `app.inject()` / `server.fetch()` 100% 一致。
+- **三层特化原生处理器与展开中间件链**：启动期按路由特性编译 3 档专用原生处理器（Tier 1 零参快路由跳过 `RequestContext` 构造；Tier 2 快路由通过 `RouteContextTemplate.dynamicMethod` 消除原生 `GET` 的 `req.method` FFI 校验，并零拷贝直读 Bun 原生 `req.params`；Tier 3 中间件/Schema 路由采用 1/2/3 层位掩码展开），异步收尾采用 `.then()`（`#settleFast` / `#settleChain`）避免在 `c=1000` 突发并发下于堆中钉住数千个 `JSAsyncGenerator` 状态机（存活对象数减少 **48.3%**），并通过 `usesBodyLimit` `WeakSet` 确保未挂载 `bodyLimit` 的路由跳过 `Content-Length` 头读取。
+- **共享 `RouteContextTemplate` 与 `fastClose()`**：每条路由在启动期共享不可变模板对象（持有 `route`、`method`、`path`、`moduleRef`、`serverRef`、`trustedProxies`、`dynamicMethod`、`tracker`），请求期 `new RequestContext(req, tpl)` 仅分配紧凑槽位；`query`、`cookies`、`ip`、`state`、`scope` 与 `AbortController` 全部懒创建；未触碰任何惰性状态时 `fastClose()` 单分支完成关闭并跳过 Cookie/Scope/Abort 清理。
+- **三态惰性在途追踪 + 墙钟锚定 250ms 分桶超时轮**：在途异步请求通过 `RequestContext._trackIdx` 三态设计（`-2` 闲置 / `-1` 仅 O(1) 计数，**零数组写入与零 JSC 分代 GC 写屏障** / `>= 0` 仅在触碰 `scope`/`signal`/`onAbort` 时按需登记进 `#activeList`）兼顾精确 `activeRequests`/排空/中止语义与高并发零晋升开销；`< 1000ms` 超时使用精确 `.unref()` `setTimeout`，常见的 `>= 1000ms` 超时（默认 `30_000ms`）登记至以真实墙钟锚定的 250ms 分桶时间轮，取消为 O(1) 槽位池归还（带回调 token 防误杀），10,000 条在途请求下 `tick()` 维护较旧 `Set` 全扫提速 **468.5×**，多拍卡顿后单次 `tick()` 自动追赶。
+- **零常驻解析器开销与按需内置模块加载**：`@sunx/transform` 懒加载 `oxc-parser` 并为纯零参顶层类提供词法安全快路径，库源码标注 `// @sunx/transform-ignore`；`@sunx/core` 仅在调用 `loadConfig()` 时动态加载 `node:fs/promises` 与 `node:path`，大幅降低默认启动时间与 Ready/Peak RSS。
 - **被动式 `ctx.onAbort()`**：注册中止回调时**不会**主动创建 `AbortController`，仅在必要时挂载单一入站 `request.signal` 监听；最后一个回调取消且未访问 `ctx.signal` 时立即摘除监听。
 - **零克隆 `decodeBody()`**：输入校验解码请求体时默认直接消费 `request`，省去 `request.clone()` 带来的 2–3 倍内存拷贝；仅在路由显式开启 `preserveRawBody: true`（如 Webhook HMAC 验签场景）时才克隆请求体。
-- **原地 `CookieJar.apply()`**：读取请求 Cookie 时按需惰性解析；下发 `Set-Cookie` 时优先直接向返回对象的 `response.headers` 原地 `append`，仅在遇到不可变响应头时才回退克隆 `Headers`。
+- **不可变安全 `CookieJar.apply()`**：读取请求 Cookie 时按需惰性解析；无待写 Cookie 时零开销原样透传 `Response`；有待写 `Set-Cookie` 时始终基于新 `Headers` 构造新 `Response`，彻底杜绝共享/缓存 `Response` 实例跨请求泄漏 `Set-Cookie`。
 
 ### `@sunx/http` 相对原生 `Bun.serve` 基准表现
 
-测试环境：**Bun 1.4.4** · **Intel Core i5-13400** · **oha 1.15.0** · 本机 loopback HTTP/1.1 keep-alive · 5 次采样 × 1.5s（预热 1s，同机交错采样，以同一次采样内相对原生 `Bun.serve` 的配对比值衡量，完整记录见 `packages/http/bench/RESULTS.md`，可执行 `bun run bench:http` 复现）：
+测试环境：**Bun 1.4.6** · **Intel Core i5-13400** · **oha 1.15.0** · 本机 loopback HTTP/1.1 keep-alive · 3 次采样 × 1.5s（预热 1s，同机交错轮换，全部 96 单元 0.000% 错误率，完整六方图表、内存与延迟分位数见[框架基准测试对比](/reference/benchmarks)及 `packages/http/bench/RESULTS.md`）：
 
-| 工作负载 | 并发 `c = 10`（vs `Bun.serve`） | 并发 `c = 50`（vs `Bun.serve`） | 关键说明 |
-|---|---:|---:|---|
-| GET JSON | **99%** | **101%** | 同步快路径零多余 Promise，基本追平原生 |
-| GET 路由参数（`/users/:id`） | **100%** | **99%** | 参数直接由 Bun 原生路由器提取 |
-| POST JSON | **100%** | **99%** | 无克隆直接消费请求体 |
-| GET + 3 层中间件 | **92%** | **97%** | 含完整 `HttpMiddleware` `next()` 洋葱模型与响应头写入 |
+| 工作负载 | `c = 10`（vs `Bun.serve`） | `c = 50`（vs `Bun.serve`） | `c = 100`（vs `Bun.serve`） | 关键说明 |
+|---|---:|---:|---:|---|
+| GET JSON | **108%**（40,007 req/s） | **108%**（16,717 req/s） | **97%**（16,569 req/s） | Tier 1 零参原生处理器；`c=10/1000` 居全部框架第 1 |
+| GET 路由参数（`/users/:id`） | **104%**（18,458 req/s） | **99%**（18,766 req/s） | **96%**（17,820 req/s） | 原生路由表零拷贝 `req.params` + `fastClose()`；`c=10/50/100` 全部第 1 |
+| POST JSON | **102%**（17,130 req/s） | **105%**（14,901 req/s） | **98%**（14,415 req/s） | 三态惰性追踪 + `.then()` 零生成器收尾；`c=10` 居全部框架第 1 |
+| GET + 3 层中间件 | **105%**（17,090 req/s） | **130%**（17,018 req/s） | **85%**（12,620 req/s） | 3 层展开 `next()` 洋葱链；`c=50` 居全部框架第 1 |
+
+> **内存（RSS，Ready / Peak）**：`@sunx/http` 为 **40.4 / 58.0 MiB**（峰值 RSS 为全部五个框架最低；同期 `Bun.serve` `35.2 / 49.7`、Hono `38.0 / 58.1`、`@dunx/http` `45.0 / 59.6`、Elysia `42.0 / 63.1`、NestJS `70.1 / 129.0 MiB`；启动到 READY `72–91ms`）。
+>
+> **高并发 `c = 1000` 专项实测**：引入三态惰性追踪器、`.then()` 收尾与 `dynamicMethod` 零 FFI 读取后，同机零错误 `c=1000` 受控诊断（含服务端 `process.cpuUsage()` 与峰值 RSS）中：`GET /users/:id` 达 **22,290 req/s**（`103.8%` 原生，`43.5 µs CPU/req`，`46.2 MiB RSS`，全部框架第 1）；`POST /echo` 从 `12,693` 提升至 **19,006 req/s**（**+49.7%**，`99.7%` 原生，`p50 44.1ms`），服务端 CPU 从 `76.4` 降至 **49.5 µs/req**（**−35.2%**，全部框架最低）、峰值 RSS **46.8 MiB**（全部框架最低）；详细数据与多轮六方复测见 `packages/http/bench/RESULTS.md`。
 
 :::info 基准公平性说明
 

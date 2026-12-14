@@ -5,7 +5,6 @@ const RUNTIME_EXPORTS = [
   "Cron",
   "CronExpression",
   "DuplicateScheduleError",
-  "SCHEDULE_ERROR_CODES",
   "SCHEDULE_EVENTS",
   "Interval",
   "Once",
@@ -68,13 +67,7 @@ test("CronExpression values are stable", () => {
   expect(Object.isFrozen(schedule.CronExpression)).toBe(true);
 });
 
-test("error codes and event names are frozen, unique and stable", () => {
-  expect(Object.isFrozen(schedule.SCHEDULE_ERROR_CODES)).toBe(true);
-  const codes = Object.values(schedule.SCHEDULE_ERROR_CODES);
-  expect(new Set(codes).size).toBe(codes.length);
-  expect(new schedule.ScheduleTimeoutError("job", 10).code).toBe("SXS4008");
-  expect(new schedule.ScheduleStoppedError().code).toBe("SXS4007");
-
+test("event names are frozen, unique and stable", () => {
   expect(Object.isFrozen(schedule.SCHEDULE_EVENTS)).toBe(true);
   const names = Object.values(schedule.SCHEDULE_EVENTS);
   expect(new Set(names).size).toBe(names.length);

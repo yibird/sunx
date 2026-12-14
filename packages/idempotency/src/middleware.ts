@@ -8,7 +8,6 @@ import {
   type IdempotentOptions,
 } from "./decorators.ts";
 import {
-  IDEMPOTENCY_ERROR_CODES,
   IdempotencyConflictError,
   IdempotencyKeyError,
   IdempotencyKeyMissingError,
@@ -87,23 +86,20 @@ export function getIdempotencyContext(ctx: HttpContext): HttpIdempotencyContext 
   return ctx.state.get(REQUEST_IDEMPOTENCY_STATE_KEY) as HttpIdempotencyContext | undefined;
 }
 
-/** 将幂等领域错误映射为语义准确的 `@sunx/http` `HttpError`，保留稳定 `SXI10xxx` 错误码。 */
+/** 将幂等领域错误映射为语义准确的 `@sunx/http` `HttpError`。 */
 function mapIdempotencyErrorToHttp(error: unknown, retryAfterSeconds: number): never {
   if (error instanceof IdempotencyKeyMissingError) {
     throw new HttpError(400, error.message, {
-      code: error.code,
       cause: error,
     });
   }
   if (error instanceof IdempotencyKeyError) {
     throw new HttpError(400, error.message, {
-      code: error.code,
       cause: error,
     });
   }
   if (error instanceof IdempotencyPayloadMismatchError) {
     throw new HttpError(422, error.message, {
-      code: error.code,
       cause: error,
     });
   }
@@ -113,20 +109,17 @@ function mapIdempotencyErrorToHttp(error: unknown, retryAfterSeconds: number): n
         ? { "retry-after": String(retryAfterSeconds) }
         : undefined;
     throw new HttpError(409, error.message, {
-      code: error.code,
       cause: error,
       ...(headers === undefined ? {} : { headers }),
     });
   }
   if (error instanceof IdempotencyStoreError) {
     throw new HttpError(503, "Idempotency service temporarily unavailable.", {
-      code: error.code,
       cause: error,
     });
   }
   if (error instanceof IdempotencyResponseTooLargeError) {
     throw new HttpError(500, "Idempotent response exceeded maximum cacheable size.", {
-      code: error.code,
       cause: error,
       expose: false,
     });
@@ -253,9 +246,7 @@ export class IdempotencyMiddleware implements HttpMiddleware {
 
       const cached = began.record.value;
       if (cached === undefined) {
-        throw new HttpError(409, `Idempotency key "${rawKey}" has already been completed.`, {
-          code: IDEMPOTENCY_ERROR_CODES.Conflict,
-        });
+        throw new HttpError(409, `Idempotency key "${rawKey}" has already been completed.`);
       }
       const extraHeaders: Array<readonly [string, string]> = [];
       if (exposeReplayedHeader) {

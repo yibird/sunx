@@ -1,4 +1,4 @@
-import type { RpcErrorCode, RpcStatusCode } from "./errors.ts";
+import type { RpcStatusCode } from "./errors.ts";
 
 /** `@sunx/rpc` 稳定事件名常量（通过 `@sunx/core` `EventBus` 发布）。 */
 export const RPC_EVENTS = Object.freeze({
@@ -34,7 +34,6 @@ export interface RpcCallFailedEvent {
   readonly kind: "query" | "mutation";
   readonly protocol: RpcProtocolKind;
   readonly durationMs: number;
-  readonly code: RpcErrorCode;
   readonly rpcCode: RpcStatusCode;
   readonly timestamp: number;
 }
@@ -58,7 +57,6 @@ export interface RpcStreamFailedEvent {
   readonly protocol: RpcProtocolKind;
   readonly chunks: number;
   readonly durationMs: number;
-  readonly code: RpcErrorCode;
   readonly rpcCode: RpcStatusCode;
   readonly timestamp: number;
 }

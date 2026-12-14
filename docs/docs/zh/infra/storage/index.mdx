@@ -356,7 +356,7 @@ try {
 |---|---|
 | `put(key, data, options?)` | 写入 `string \| Uint8Array \| ArrayBuffer \| ArrayBufferView \| Blob \| ReadableStream<Uint8Array>`，返回冻结的 `StorageObjectMetadata` |
 | `get(key, options?)` | 读取 `{ body, metadata }`，不存在返回 `undefined`；支持半开区间 `range: { start, end? }` |
-| `getOrThrow(key, options?)` | 与 `get()` 相同，不存在时抛出 `StorageNotFoundError`（`SXT7003`） |
+| `getOrThrow(key, options?)` | 与 `get()` 相同，不存在时抛出 `StorageNotFoundError` |
 | `getBytes` / `getText` / `getJson<T>` / `getStream` | 便捷读取完整 `Uint8Array`、UTF-8 文本、JSON 或原始 `ReadableStream<Uint8Array>` |
 | `stat(key)` / `exists(key)` | 查询冻结对象元数据或判断对象是否存在 |
 | `delete(key)` / `deleteMany(keys)` | 删除单个对象（返回 `boolean`）或自动去重有界并发批量删除（返回实际删除数量） |
@@ -364,7 +364,7 @@ try {
 | `move(src, dst, options?)` | 先复制到目标 Key，确认成功后才删除源对象；同 Key 移动不会误删自身 |
 | `list(options?)` | 按 `prefix`、`delimiter`、`limit`（默认 `1000`）、`cursor` 分页列举，返回冻结的 `{ objects, prefixes, cursor?, truncated }` |
 | `listAll(options?)` | `AsyncIterable<StorageObjectMetadata>`，自动按游标连续遍历全部匹配对象 |
-| `presign(key, options?)` | 生成预签名 URL（默认 `method: "GET"`、`expiresInSeconds: 900`）；不支持时抛出 `StorageCapabilityError`（`SXT7005`） |
+| `presign(key, options?)` | 生成预签名 URL（默认 `method: "GET"`、`expiresInSeconds: 900`）；不支持时抛出 `StorageCapabilityError` |
 | `scope(prefix)` | 创建绑定子前缀的轻量隔离视图（共享底层驱动与根生命周期） |
 | `driverName` / `prefix` / `closed` | 查询当前实例的驱动名、命名空间前缀与关闭状态 |
 | `close()` / `[Symbol.asyncDispose]()` | 幂等关闭由当前根实例拥有的驱动（`StorageManager` 还提供 `default`、`defaultName`、`disk(name?)`、`has(name)`、`names()`） |

@@ -590,7 +590,7 @@ describe("OpenApiExplorer, DocsController and OpenApiModule without sockets", ()
       modules: [opaqueMod],
     });
     const syncApp = createApp(
-      { name: "Root", imports: [opaqueMod, syncSetup.module] },
+      { name: "Root", imports: [opaqueMod, syncSetup] },
       {
         logger: createLogger({
           level: "warn",
@@ -625,7 +625,7 @@ describe("OpenApiExplorer, DocsController and OpenApiModule without sockets", ()
       ],
     });
     const contribApp = createApp(
-      { name: "Root", imports: [itemsModule, contribSetup.module] },
+      { name: "Root", imports: [itemsModule, contribSetup] },
       { logger: createLogger({ level: "silent" }) },
     );
     apps.push(contribApp);
@@ -646,7 +646,7 @@ describe("OpenApiExplorer, DocsController and OpenApiModule without sockets", ()
       useFactory: async (cfg) => ({ title: cfg.title, version: cfg.version }),
     });
     const asyncApp = createApp(
-      { name: "Root", imports: [itemsModule, asyncSetup.module] },
+      { name: "Root", imports: [itemsModule, asyncSetup] },
       { logger: createLogger({ level: "silent" }) },
     );
     apps.push(asyncApp);

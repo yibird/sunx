@@ -226,7 +226,7 @@ ScheduleStoppedError
 ScheduleTimeoutError
 ```
 
-- 所有错误都带稳定 `code`（`SXS4xxx`，由 `SCHEDULE_ERROR_CODES` 导出），分支判断请使用 `code`，不要解析消息。
+- 所有错误均继承 `ScheduleError`，分支判断请使用 `instanceof`，不要解析消息。
 - Cron 表达式、时区、延迟、ID、并发配置和 Provider 无调度方法等问题在注册阶段报错；任务自身异常只记录并返回失败结果，不产生未处理的 Promise rejection。
 
 ## 事件与可观测性

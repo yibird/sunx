@@ -14,7 +14,6 @@ import {
   CircuitOpenError,
   createResilienceRegistry,
   RateLimitExceededError,
-  RESILIENCE_ERROR_CODES,
   ResilienceClosedError,
   ResilienceConfigurationError,
   ResilienceStoreError,
@@ -90,7 +89,7 @@ describe("@sunx/resilience/http", () => {
     );
     expect(rl).toBeInstanceOf(HttpError);
     expect(rl!.status).toBe(HttpStatus.TOO_MANY_REQUESTS);
-    expect(rl!.code).toBe(RESILIENCE_ERROR_CODES.RateLimitExceeded);
+    expect(rl!.cause).toBeInstanceOf(RateLimitExceededError);
     const rlHeaders = new Headers(rl!.headers);
     expect(rlHeaders.get("retry-after")).toBe("3");
     expect(rlHeaders.get("ratelimit-limit")).toBe("10");
@@ -151,7 +150,7 @@ describe("@sunx/resilience/http", () => {
     // 第 3 次超限抛出 429 HttpError
     await expect(mw.handle(ctx1, async () => Response.json({ ok: true }))).rejects.toMatchObject({
       status: 429,
-      code: RESILIENCE_ERROR_CODES.RateLimitExceeded,
+      cause: expect.any(RateLimitExceededError),
     });
 
     // skip 放行
@@ -250,7 +249,7 @@ describe("@sunx/resilience/http", () => {
       mw.handle(ctxProtected, async () => Response.json({ ok: true })),
     ).rejects.toMatchObject({
       status: 503,
-      code: RESILIENCE_ERROR_CODES.CircuitOpen,
+      cause: expect.any(CircuitOpenError),
     });
 
     // 3. @Timeout + @Bulkhead 路由
@@ -263,7 +262,7 @@ describe("@sunx/resilience/http", () => {
       }),
     ).rejects.toMatchObject({
       status: 504,
-      code: RESILIENCE_ERROR_CODES.Timeout,
+      cause: expect.any(ResilienceTimeoutError),
     });
 
     // 4. 无装饰器普通路由直接透传

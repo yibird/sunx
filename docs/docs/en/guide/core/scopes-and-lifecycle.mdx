@@ -19,7 +19,7 @@ A singleton lives for the lifetime of the `Application`, is instantiated at most
 
 :::warning Lazy singletons cannot implement startup hooks
 
-Because a lazy singleton does not exist during `app.init()` or `app.start()`, implementing `onModuleInit`, `onApplicationBootstrap`, or `onApplicationReady` on an `eager: false` class is rejected at compile time with `ProviderRegistrationError` (`SWC2002`).
+Because a lazy singleton does not exist during `app.init()` or `app.start()`, implementing `onModuleInit`, `onApplicationBootstrap`, or `onApplicationReady` on an `eager: false` class is rejected at compile time with `ProviderRegistrationError`.
 
 :::
 
@@ -27,13 +27,13 @@ Because a lazy singleton does not exist during `app.init()` or `app.start()`, im
 
 A scoped instance is cached inside a specific `ScopeContext` (such as an HTTP request or background job). **Multiple resolutions within the same `ScopeContext` return the same instance**, while different scopes are isolated. Calling `scope.dispose()` releases owned instances in reverse creation order.
 
-Attempting to read a scoped provider directly from `app.get()` or `app.resolve()` without a scope fails with `ScopeViolationError` (`SWC2012`).
+Attempting to read a scoped provider directly from `app.get()` or `app.resolve()` without a scope fails with `ScopeViolationError`.
 
 ### 3. `transient`
 
 A fresh instance is created on every resolution — never cached.
 
-- Cannot be read via synchronous `app.get()` (throws `ProviderNotReadyError` `SWC2015`); resolve it with `await scope.resolve()` and dispose the scope. Direct application/module resolution is rejected before the factory runs.
+- Cannot be read via synchronous `app.get()` (throws `ProviderNotReadyError`); resolve it with `await scope.resolve()` and dispose the scope. Direct application/module resolution is rejected before the factory runs.
 - **Zero-leak ownership tracking**: the container only tracks transient instances that actually implement a disposer (`dispose()`, `[Symbol.asyncDispose]()`, or `[Symbol.dispose]()`). Stateless transients never accumulate references in memory even at extreme throughput.
 
 ### Scope Comparison Matrix
@@ -41,8 +41,8 @@ A fresh instance is created on every resolution — never cached.
 | Behavior | `singleton` (`eager: true`) | `singleton` (`eager: false`) | `scoped` | `transient` |
 |---|---|---|---|---|
 | Cache boundary | `Application` | `Application` | `ScopeContext` | None (new every time) |
-| Synchronous `app.get()` | Allowed | Only if sync-constructible | Rejected (`SWC2012`) | Rejected (`SWC2015`) |
-| `app.resolve()` | Allowed | Allowed | Rejected (`SWC2012`) | Rejected (`SWC2012`) |
+| Synchronous `app.get()` | Allowed | Only if sync-constructible | Rejected (`ScopeViolationError`) | Rejected (`ProviderNotReadyError`) |
+| `app.resolve()` | Allowed | Allowed | Rejected (`ScopeViolationError`) | Rejected (`ScopeViolationError`) |
 | `scope.resolve()` | Shared app singleton | Shared app singleton (strips scope) | Shared per scope | New instance (owned by scope) |
 | Lifecycle hooks (`onModuleInit`, etc.) | Supported | Startup hooks rejected; destroy hooks supported | Not invoked (use `Disposable`) | Not invoked (use `Disposable`) |
 | `dispose()` / `Symbol.asyncDispose` | Reverse order on `app.close()` | Reverse order on `app.close()` (if created) | Reverse order on `scope.dispose()` | Reverse order on owning scope/app |
@@ -59,11 +59,11 @@ Imagine a classic production incident: a singleton `OrderService` injects a requ
 
 `@sunx/core` blocks captive dependencies at two layers:
 
-- **Compile-time graph validation**: during `app.init()`, the compiler traces both direct `Singleton -> Scoped` edges and indirect `Singleton -> Transient -> Scoped` chains (as well as `useAlias` targets). Any match fails immediately with `ScopeViolationError` (`SWC2012`) and prints the exact scope path.
+- **Compile-time graph validation**: during `app.init()`, the compiler traces both direct `Singleton -> Scoped` edges and indirect `Singleton -> Transient -> Scoped` chains (as well as `useAlias` targets). Any match fails immediately with `ScopeViolationError` and prints the exact scope path.
 - **Runtime scope stripping**: even when a lazy singleton is first triggered from inside an active `ScopeContext`, the injector strips the caller's scope before constructing the singleton so `inject()` cannot accidentally capture a request-scoped instance.
 
 ```ts
-// ❌ Rejected at app.init() with SWC2012 ScopeViolationError
+// ❌ Rejected at app.init() with ScopeViolationError
 // Scope path: RootModule.OrderService -> RootModule.TenantContext
 defineModule({
   providers: [
@@ -198,7 +198,7 @@ Suppose an application has 10 infrastructure singletons: the first 5 open connec
 1. **Abort signal immediately**: `APPLICATION_LIFECYCLE.signal` aborts synchronously and pending `onReady` callbacks are cleared.
 2. **Close open scopes**: if any `ScopeContext` was created during startup, `closeScopes()` cleans it up first.
 3. **Destroy created singletons**: every already-instantiated singleton runs `onModuleDestroy()` and `dispose()` in reverse creation order.
-4. **Preserve the root cause**: cleanup exceptions during rollback are swallowed so they never hide the real startup error; state becomes `"failed"`; non-`AppError` failures are wrapped in `AppError(ERROR_CODES.ApplicationStartup, ..., { cause })`.
+4. **Preserve the root cause**: cleanup exceptions during rollback are swallowed so they never hide the real startup error; state becomes `"failed"`; non-`AppError` failures are wrapped in `AppError` with `{ cause }`.
 
 ## Shutdown Deadlines (`closeTimeout`)
 
@@ -211,7 +211,7 @@ const app = createApp(RootModule, {
 ```
 
 - `app.close()` is idempotent and waits for any in-flight `app.stop()` before closing scopes or destroying providers.
-- If the deadline expires, `app.close()` rejects with `ShutdownTimeoutError` (`SWC2014`), exposing `error.phase` (`"running shutdown hooks"`, `"disposing scopes"`, or `"destroying providers"`) and `error.timeout`.
+- If the deadline expires, `app.close()` rejects with `ShutdownTimeoutError`, exposing `error.phase` (`"running shutdown hooks"`, `"disposing scopes"`, or `"destroying providers"`) and `error.timeout`.
 - **No false "clean shutdown"**: on timeout, the application transitions to `"failed"` (never `"stopped"`), marks the container closed to reject future lookups, and still clears `app.events` and calls `logger.flush?.()` in `finally`.
 
 :::tip Explicit disposal with `await using`

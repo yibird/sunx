@@ -55,7 +55,7 @@ test("close before init does not read the module definition", async () => {
 
   const broken = createApp(definition);
   try {
-    await expect(broken.init()).rejects.toMatchObject({ code: "SWC2010", cause });
+    await expect(broken.init()).rejects.toMatchObject({ name: "AppError", cause });
     expect(broken.state).toBe("failed");
     await expect(broken.resolve("port")).rejects.toBeInstanceOf(ApplicationStateError);
     await expect(broken.init()).rejects.toBeInstanceOf(ApplicationStateError);
@@ -76,7 +76,7 @@ test("creation failures keep the original cause and provider path", async () => 
   const app = createApp({ name: "App", providers: [Store, { provide: "api", useAlias: Store }] });
   try {
     await expect(app.init()).rejects.toMatchObject({
-      code: "SWC2011",
+      name: "ProviderCreationError",
       providerPath: ["App.Store"],
       cause,
     });
@@ -100,7 +100,7 @@ test("creation failures keep the original cause and provider path", async () => 
   try {
     await lazy.init();
     await expect(lazy.createScope().resolve(TRANSIENT)).rejects.toMatchObject({
-      code: "SWC2011",
+      name: "ProviderCreationError",
       providerPath: ["App.transient"],
       cause,
     });
@@ -147,7 +147,7 @@ test("overrides only affect the current application and validate their tokens", 
 
   const unknown = createApp(feature, { overrides: [{ provide: "absent", useValue: 1 }] });
   await expect(unknown.init()).rejects.toMatchObject({
-    code: "SWC2002",
+    name: "ProviderRegistrationError",
     message: expect.stringContaining("absent"),
   });
   await unknown.close();
@@ -159,13 +159,13 @@ test("overrides only affect the current application and validate their tokens", 
     ],
   });
   await expect(duplicate.init()).rejects.toMatchObject({
-    code: "SWC2002",
+    name: "ProviderRegistrationError",
     message: expect.stringContaining("Duplicate override"),
   });
   await duplicate.close();
 
   const invalid = createApp(feature, { overrides: [null as never] });
-  await expect(invalid.init()).rejects.toMatchObject({ code: "SWC2002" });
+  await expect(invalid.init()).rejects.toMatchObject({ name: "ProviderRegistrationError" });
   await invalid.close();
 });
 

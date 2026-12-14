@@ -193,23 +193,19 @@ describe("Direct DynamicModule imports and app-wide auto-discovery", () => {
     expect(await userRes.json()).toEqual({ id: "42" });
   });
 
-  test("supports direct imports: [openApi] with explicit HttpModule controllers and legacy imports: [openApi.module]", async () => {
+  test("supports direct imports: [openApi] with explicit HttpModule modules scoping", async () => {
     const feature = defineModule({ name: "Users", providers: [AutoUsersController] });
 
-    // 1. 直接 imports: [openApi] + 手动展开 openApi.controllers
-    const directSetup = OpenApiModule.forRoot({ title: "Direct", version: "1.0.0" });
+    const openApi = OpenApiModule.forRoot({ title: "Direct", version: "1.0.0" });
     const directApp = createApp(
       {
         name: "Root",
         imports: [
           feature,
           HttpModule.forRoot({
-            controllers: [
-              { controller: AutoUsersController, module: feature },
-              ...directSetup.controllers,
-            ],
+            modules: [feature, openApi],
           }),
-          directSetup,
+          openApi,
         ],
       },
       { logger: createLogger({ level: "silent" }) },
@@ -220,22 +216,6 @@ describe("Direct DynamicModule imports and app-wide auto-discovery", () => {
       await directApp.get(HttpServer).fetch("/openapi.json")
     ).json()) as OpenApiDocument;
     expect(Object.keys(directDoc.paths)).toEqual(["/users", "/users/{id}"]);
-
-    // 2. 旧写法 imports: [legacySetup.module] + 自动发现
-    const legacySetup = OpenApiModule.forRoot({ title: "Legacy", version: "1.0.0" });
-    const legacyApp = createApp(
-      {
-        name: "Root",
-        imports: [feature, HttpModule.forRoot(), legacySetup.module],
-      },
-      { logger: createLogger({ level: "silent" }) },
-    );
-    apps.push(legacyApp);
-    await legacyApp.init();
-    const legacyDoc = (await (
-      await legacyApp.get(HttpServer).fetch("/openapi.json")
-    ).json()) as OpenApiDocument;
-    expect(Object.keys(legacyDoc.paths)).toEqual(["/users", "/users/{id}"]);
   });
 
   test("autoDiscover: false disables discovery; autoDiscover: true merges explicit and discovered controllers", async () => {

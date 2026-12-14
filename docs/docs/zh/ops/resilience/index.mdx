@@ -44,7 +44,7 @@ bun add @sunx/core @sunx/resilience
 
 | 导出路径 | 主要内容 | 可选 Peer |
 |---|---|---|
-| `@sunx/resilience` | 7 大核心策略、`RetryBudget`、`compose()` / `pipeline()`、`MemoryRateLimitStore`、`ResilienceRegistry`、`ResilienceModule`、`RESILIENCE_ERROR_CODES`、`RESILIENCE_EVENTS` | 无（仅依赖 `@sunx/core`） |
+| `@sunx/resilience` | 7 大核心策略、`RetryBudget`、`compose()` / `pipeline()`、`MemoryRateLimitStore`、`ResilienceRegistry`、`ResilienceModule`、`ResilienceError` 系列、`RESILIENCE_EVENTS` | 无（仅依赖 `@sunx/core`） |
 | `@sunx/resilience/http` | `httpResilience()`、`httpRateLimit()`、`resilienceErrorToHttp()`、`defaultHttpRateLimitKey()`、`@UseResilience`、`@RateLimit`、`@CircuitBreaker`、`@Bulkhead`、`@Timeout` | `@sunx/http` |
 | `@sunx/resilience/redis` | `RedisRateLimitStore`、`SLIDING_WINDOW_LUA`、`TOKEN_BUCKET_LUA` | 无（Bun 1.4.4+ 原生 `Bun.RedisClient`） |
 | `@sunx/resilience/testing` | `verifyRateLimitStoreContract()` 官方限流存储契约测试套件 | 无 |
@@ -321,4 +321,6 @@ export const resilienceModule = ResilienceModule.forRootAsync({
 ## 下一步阅读
 
 - [7 大弹性策略逐个详解](./policies)：深入每个策略的核心原理、关键配置项与独立可运行 Demo（含熔断器交互式状态机）。
-- [HTTP 入站防护、Redis 限流与自定义扩展](./http-and-custom)：了解 `@RateLimit` 等 HTTP 路由装饰器、跨节点原子 Redis Lua 限流、自定义策略 / `RateLimitStore` + 官方契约测试，以及完整错误码与事件表。
+- [HTTP 入站防护与路由装饰器](./http-protection)：了解 `@RateLimit` / `@CircuitBreaker` / `@Bulkhead` / `@Timeout` / `@UseResilience` 装饰器、`httpRateLimit` 与标准错误映射。
+- [分布式 Redis 限流存储](./redis-rate-limit)：基于 `Bun.RedisClient` + 单次原子 Lua 脚本实现多副本一致限流。
+- [自定义扩展、事件、错误与契约测试](./events-errors-and-testing)：编写自定义策略与 `RateLimitStore`、运行契约测试并查阅完整错误与事件表。

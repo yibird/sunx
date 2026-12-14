@@ -7,7 +7,6 @@ import {
   AppError,
   ApplicationStateError,
   ConfigError,
-  ERROR_CODES,
   LifecycleError,
   ShutdownTimeoutError,
 } from "./error.ts";
@@ -200,7 +199,7 @@ export function createApp<C extends Config<any> = Config, E extends object = Eve
   const injectorDiagnostics = debugDiagnostics || errorLogging ? report : undefined;
   /**
    * 按注册顺序同步执行全部 `onReady` 回调；若回调期间重入注册新回调，仍按队列顺序执行。
-   * 任一回调抛错时立即中止生命周期信号、上报诊断并包装为 `LifecycleError`（SWC2009）。
+   * 任一回调抛错时立即中止生命周期信号、上报诊断并包装为 `LifecycleError`。
    */
   const notifyReady = (): void => {
     try {
@@ -330,7 +329,7 @@ export function createApp<C extends Config<any> = Config, E extends object = Eve
         registryInjector = undefined;
         transition("failed");
         if (cause instanceof AppError) throw cause;
-        throw new AppError(ERROR_CODES.ApplicationStartup, "Application initialization failed.", {
+        throw new AppError("Application initialization failed.", {
           cause,
         });
       }
@@ -367,7 +366,7 @@ export function createApp<C extends Config<any> = Config, E extends object = Eve
         registryInjector = undefined;
         transition("failed");
         if (cause instanceof AppError) throw cause;
-        throw new AppError(ERROR_CODES.ApplicationStartup, "Application startup failed.", {
+        throw new AppError("Application startup failed.", {
           cause,
         });
       } finally {

@@ -79,7 +79,6 @@ export {
   isRpcStatusCode,
   normalizeRpcError,
   RPC_CODES,
-  RPC_ERROR_CODES,
   rpcCodeToGrpcCode,
   rpcCodeToHttpStatus,
   RpcClientError,
@@ -96,7 +95,6 @@ export {
   serializeRpcErrorEnvelope,
 } from "./src/errors.ts";
 export type {
-  RpcErrorCode,
   RpcErrorEnvelope,
   RpcErrorOptions,
   RpcStatusCode,

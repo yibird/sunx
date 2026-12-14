@@ -1047,7 +1047,7 @@ describe("Order & Payment Platform E2E", () => {
       expect(((await replayed.json()) as { orderId: string }).orderId).toBe(created.orderId);
       expect(gatewayCalls).toBe(1);
 
-      // 3. Reusing the same Idempotency-Key with a modified payload fails with 422 (SXI10005)
+      // 3. Reusing the same Idempotency-Key with a modified payload fails with 422 (IdempotencyPayloadMismatchError)
       const tampered = await app.inject({
         method: "POST",
         url: "/api/v1/orders",

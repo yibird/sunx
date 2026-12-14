@@ -44,8 +44,8 @@ bun add nodemailer
 |---|---|---|---|---|---|
 | `MemoryEmailTransport` | `@sunx/email` | 无 | 原生支持 | 支持 | 单元测试与集成测试；默认 `maxMessages: 1000` 按 FIFO 淘汰防内存泄漏（支持 `Infinity`）；提供 `outbox`、`size`、`last()`、`findByRecipient()`、`clear()` |
 | `LogEmailTransport` | `@sunx/email` | 无 | 逐封回退 | 支持 | 本地开发调试；通过 Core `Logger` 输出结构化事件 `email.log.sent`，默认 `level: "info"`、`includeBody: false` 不打印正文防泄露 |
-| `ResendEmailTransport` | `@sunx/email/resend` | 原生 `fetch` | 原生支持（`POST /emails/batch`，自动按 100 封分片） | 不支持（抛 `SXE9006`） | 现代生产邮件 HTTP API；支持 `Idempotency-Key`、零拷贝 Base64 附件、`transportOptions`（如 `scheduled_at`）及 408/429/5xx/超时可重试分类 |
-| `WebhookEmailTransport` | `@sunx/email/webhook` | 原生 `fetch` | 逐封回退 | 不支持（抛 `SXE9006`） | 自建邮件网关、Mailpit 或企业通知平台；支持 `POST`/`PUT`、静态 `headers`、同步/异步 `sign(body)` 签名钩子与 408/429/5xx/超时分类 |
+| `ResendEmailTransport` | `@sunx/email/resend` | 原生 `fetch` | 原生支持（`POST /emails/batch`，自动按 100 封分片） | 不支持（抛 `EmailCapabilityError`） | 现代生产邮件 HTTP API；支持 `Idempotency-Key`、零拷贝 Base64 附件、`transportOptions`（如 `scheduled_at`）及 408/429/5xx/超时可重试分类 |
+| `WebhookEmailTransport` | `@sunx/email/webhook` | 原生 `fetch` | 逐封回退 | 不支持（抛 `EmailCapabilityError`） | 自建邮件网关、Mailpit 或企业通知平台；支持 `POST`/`PUT`、静态 `headers`、同步/异步 `sign(body)` 签名钩子与 408/429/5xx/超时分类 |
 | `SmtpEmailTransport` | `@sunx/email/smtp` | 可选 peer `nodemailer` | 逐封回退 | 支持（透传 `transporter.verify()`） | 企业邮局、自建 Postfix / AWS SES SMTP；延迟动态 `import("nodemailer")`、支持 `pool: true` 连接池、支持注入 `transporter`/`createTransport` 离线测试 |
 
 ### 生产传输器配置示例
@@ -90,7 +90,7 @@ const smtp = new SmtpEmailTransport({
 
 :::info `SmtpEmailTransport` 的延迟加载与连接池所有权
 
-`SmtpEmailTransport` 仅在首次调用 `send()` 或 `verify()` 时动态 `import("nodemailer")`；如果尚未安装，会抛出包含明确安装指引的 `EmailConfigurationError`（`SXE9001`）。
+`SmtpEmailTransport` 仅在首次调用 `send()` 或 `verify()` 时动态 `import("nodemailer")`；如果尚未安装，会抛出包含明确安装指引的 `EmailConfigurationError`。
 
 关于资源释放所有权：
 - 若你通过 `host` / `url` / `createTransport` 让 `SmtpEmailTransport` 内部创建连接池，其 `ownsTransporter` 默认为 `true`；若直接传入外部已创建的 `options.transporter`，`ownsTransporter` 默认为 `false`（不代为关闭）。
@@ -211,7 +211,7 @@ await using mailer = createMailer({
   headers: { "X-App-Env": "demo" },
 });
 
-// 1. 连通性校验（Memory/Log/SMTP 支持；Resend/Webhook 会抛出 EmailCapabilityError SXE9006）
+// 1. 连通性校验（Memory/Log/SMTP 支持；Resend/Webhook 会抛出 EmailCapabilityError）
 await mailer.verify();
 
 // 2. 发送完整功能邮件：多收件人 + 双格式正文 + 文件附件 + cid 内联图片 + 标签 + 幂等键
@@ -294,8 +294,8 @@ console.log("最近一封邮件主题:", transport.last()?.message.subject);
 
 :::tip 关于 `sendBatch()` 与 `verify()` 的跨传输器一致性
 
-- `sendBatch(messages)` 在触达底层传输器前，会先对**整批消息**完成地址、主题、邮件头、附件上限与 `onBeforeSend` 校验；任一条目不合法都会在发出第一封邮件前直接抛出 `EmailValidationError`（`SXE9002`）。若底层传输器原生支持批量（如 `ResendEmailTransport` 的 100 封/片接口、`MemoryEmailTransport`），直接走原生批量通道；否则透明按序逐封回退发送。
-- `verify()` 用于在启动探针或健康检查中确认传输通道凭据是否有效。对于不提供连通性探测接口的 HTTP 传输器（`ResendEmailTransport`、`WebhookEmailTransport`），调用 `mailer.verify()` 会显式抛出 `EmailCapabilityError`（`SXE9006`），而不是静默返回成功。
+- `sendBatch(messages)` 在触达底层传输器前，会先对**整批消息**完成地址、主题、邮件头、附件上限与 `onBeforeSend` 校验；任一条目不合法都会在发出第一封邮件前直接抛出 `EmailValidationError`。若底层传输器原生支持批量（如 `ResendEmailTransport` 的 100 封/片接口、`MemoryEmailTransport`），直接走原生批量通道；否则透明按序逐封回退发送。
+- `verify()` 用于在启动探针或健康检查中确认传输通道凭据是否有效。对于不提供连通性探测接口的 HTTP 传输器（`ResendEmailTransport`、`WebhookEmailTransport`），调用 `mailer.verify()` 会显式抛出 `EmailCapabilityError`，而不是静默返回成功。
 
 :::
 

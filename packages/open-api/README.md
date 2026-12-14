@@ -12,7 +12,7 @@ bun --cwd packages/open-api example
 
 ## 接入
 
-`OpenApiModule.forRoot()` 返回的 `OpenApiSetup` 本身即是 `@sunx/core` `DynamicModule`，可直接放入根模块 `imports`，并在省略 `controllers` / `modules` 时自动发现全应用图中的全部 `@Controller`（与 `HttpModule.forRoot()` 对齐）：
+`OpenApiModule.forRoot()` 直接返回 `@sunx/core` `DynamicModule`，可直接放入根模块 `imports`，并在省略 `controllers` / `modules` 时自动发现全应用图中的全部 `@Controller`（与 `HttpModule.forRoot()` 对齐）：
 
 ```ts
 import { createApp } from "@sunx/core";
@@ -37,9 +37,9 @@ const app = createApp({
 
 - **默认全图自动发现**：未提供 `controllers` 与 `modules` 且未设置 `autoDiscover: false` 时，自动扫描 `MODULES.classProviders()` 中的全部 `@Controller` class Provider，并自动排除文档 Controller 自身；设置 `autoDiscover: false` 可关闭隐式发现。
 - **递归 `modules` 范围限定**：传入 `modules: [rootFeature]` 时仅文档化该子图，默认递归遍历嵌套 `imports`（支持 `defineModule`、`@Module` 类与 `DynamicModule`，自动去重并防循环引用）；需要仅扫描顶层模块时传 `recursive: false`。
-- **兼容旧接线**：仍保留 `openApi.module` 与 `openApi.controllers` 字段，旧写法 `imports: [..., openApi.module]` 与手动传入 `HttpModule.forRoot({ controllers: [..., ...openApi.controllers] })` 保持 100% 兼容。
+- **与 `HttpModule` 显式模块范围配合**：若你的 `HttpModule` 通过 `modules: [...]` 限定了扫描范围，将 `openApi` 模块实例一并加入 `HttpModule.forRoot({ modules: [usersModule, openApi] })` 即可挂载文档路由。
 
-生成警告可通过 `app.get(OpenApiExplorer).warnings` 读取；应用启动时也会通过 Core Logger 输出一次（`package: "openapi"`、`event: "openapi.warning"`）。定义错误带稳定 `code`（`SXO6xxx`，由 `OPENAPI_ERROR_CODES` 导出）。
+生成警告可通过 `app.get(OpenApiExplorer).warnings` 读取；应用启动时也会通过 Core Logger 输出一次（`package: "openapi"`、`event: "openapi.warning"`）。配置与定义错误抛出类型化异常 `OpenApiDefinitionError`（继承自 `OpenApiError`）。
 
 ## 异步配置
 

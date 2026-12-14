@@ -13,7 +13,7 @@
 - 内建 Token / 元数据：`DEPENDENCIES_METADATA`、`MODULE_METADATA`、`LOGGER`、`EVENT_BUS`、`MODULES`、`APPLICATION_LIFECYCLE`
 - 配置：`Config`、`CONFIG_EXTENSIONS`、`loadConfig`、`loadEnvConfig`
 - 日志/事件：`createLogger`、`packageLogger`、`createEventBus`
-- 错误：`AppError` 及各子类、`ERROR_CODES`
+- 错误：`AppError` 及各子类
 
 公共运行时导出由 `test/public-api.test.ts` 固定；新增、删除或重命名导出必须同步更新该测试和本文档。
 
@@ -21,7 +21,7 @@
 
 类模块：`@Module({ imports?, providers?, exports? })` 装饰的类可作为 `ModuleInput` 用于 `createApp`、`imports`、`exports` 与各集成包的 `modules` 列表。模块名取类名；类引用是模块身份；静态 `imports/providers/exports` 是只读运行时视图，类型层请用 `readModuleDefinition()` 读取或直接依赖 `ModuleInput` 联合类型。`MODULE_METADATA`（`Symbol.for("sunx:module")`）是跨包识别协议。
 
-跨包错误码、事件名与日志字段约定见仓库根目录 `design/conventions.md`。
+跨包异常类、事件名与日志字段约定见仓库根目录 `design/conventions.md`。
 
 ## 稳定 Token
 
@@ -36,28 +36,28 @@
 
 Token 的运行时 key 改变属于破坏性变更；`@sunx/transform` 与 Core 的元数据协议通过跨包测试锁定。
 
-## 错误码
+## 异常类
 
-| 错误码 | 名称 | 场景 |
-|---|---|---|
-| `SWC2001` | ProviderNotFound | 找不到可见 Provider |
-| `SWC2002` | ProviderRegistration | Provider 定义非法或重复注册 |
-| `SWC2003` | ModuleDefinition | 模块定义/导出非法 |
-| `SWC2004` | ModuleCircularDependency | 模块导入循环 |
-| `SWC2005` | CircularDependency | Provider 依赖循环 |
-| `SWC2006` | DependencyMetadata | Transform 元数据缺失或不兼容 |
-| `SWC2007` | ProviderNotExported | Provider 存在但未导出 |
-| `SWC2008` | ApplicationState | 非法应用状态转换 |
-| `SWC2009` | Lifecycle | 生命周期钩子失败 |
-| `SWC2010` | ApplicationStartup | Application init/start 未分类失败包装 |
-| `SWC2011` | ProviderCreation | Provider 创建失败 |
-| `SWC2012` | ScopeViolation | 作用域违规 |
-| `SWC2014` | ShutdownTimeout | 关闭超时 |
-| `SWC2015` | ProviderNotReady | 同步 `get()` 遇到未就绪实例 |
-| `SWC2016` | InjectionContext | `inject()` 在构造上下文之外调用 |
-| `SWC2017` | Config | 配置目录、文件、格式或环境错误 |
+| 异常类 | 场景 |
+|---|---|
+| `AppError` | 框架错误基类（含 `init`/`start` 未分类失败包装） |
+| `ProviderNotFoundError` | 找不到可见 Provider |
+| `ProviderRegistrationError` | Provider 定义非法或重复注册 |
+| `ModuleDefinitionError` | 模块定义/导出非法 |
+| `ModuleCircularDependencyError` | 模块导入循环 |
+| `CircularDependencyError` | Provider 依赖循环 |
+| `DependencyMetadataError` | Transform 元数据缺失或不兼容 |
+| `ProviderNotExportedError` | Provider 存在但未导出 |
+| `ApplicationStateError` | 非法应用状态转换 |
+| `LifecycleError` | 生命周期钩子失败 |
+| `ProviderCreationError` | Provider 创建失败 |
+| `ScopeViolationError` | 作用域违规 |
+| `ShutdownTimeoutError` | 关闭超时 |
+| `ProviderNotReadyError` | 同步 `get()` 遇到未就绪实例 |
+| `InjectionContextError` | `inject()` 在构造上下文之外调用 |
+| `ConfigError` | 配置目录、文件、格式或环境错误 |
 
-运行时 `ERROR_CODES` 以错误名为 key、错误码为 value，并已冻结。错误码是稳定的机器可读契约；调用方不应解析错误消息文本。错误消息会继续改进，已有错误码不会重命名或复用于其他语义。
+调用方应使用 `instanceof` 区分异常类（或在序列化/监控场景读取 `error.name`），不应解析错误消息文本。错误消息会继续改进，已有异常类不会无故重命名或改变语义。
 
 ## 元数据协议
 
@@ -93,6 +93,6 @@ Token 的运行时 key 改变属于破坏性变更；`@sunx/transform` 与 Core 
 ## 版本与变更策略
 
 - 1.0 之前不承诺 semver；breaking change 会在发布说明中明确列出。
-- 公共运行时导出的增删、错误码变化、元数据协议变更和内建 Token key 变化，必须同时更新 `test/public-api.test.ts`、相关测试和本文档。
+- 公共运行时导出的增删、异常类变化、元数据协议变更和内建 Token key 变化，必须同时更新 `test/public-api.test.ts`、相关测试和本文档。
 - 内部重构、性能优化和错误消息改进不视为破坏性变更。
 - 目标运行环境为 Bun；配置 YAML 能力要求支持 `Bun.YAML` 的 Bun 版本。

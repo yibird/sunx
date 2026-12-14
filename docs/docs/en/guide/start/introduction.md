@@ -24,7 +24,7 @@ Sunx never requires a global reflection polyfill or `emitDecoratorMetadata`. Dep
 
 ### 2. Zero `experimentalDecorators`
 
-`@Module`, `@Injectable`, `@Controller`, `@Get`, `@Post`, `@UseMiddleware`, and `@Idempotent` all use **standard TC39 Stage 3 decorators**. You do not need legacy `experimentalDecorators` or `emitDecoratorMetadata` flags in `tsconfig.json`, keeping full compatibility with Bun and modern TypeScript.
+`@Module`, `@Injectable`, `@Controller`, `@Get`, `@Post`, `@Middleware`, and `@Idempotent` all use **standard TC39 Stage 3 decorators**. You do not need legacy `experimentalDecorators` or `emitDecoratorMetadata` flags in `tsconfig.json`, keeping full compatibility with Bun and modern TypeScript.
 
 ### 3. Zero JavaScript Router
 
@@ -38,7 +38,7 @@ By compiling the dependency graph ahead of time, caching monomorphic instance sl
 
 ## Layered Architecture (13 Orthogonal Packages)
 
-Sunx organizes its ecosystem into **13 focused, composable packages**. The microkernel has zero upward dependencies on infrastructure packages, and every integration follows the same `forRoot()` / `forRootAsync()` module contract, reserved error code range, and explicit disposal semantics.
+Sunx organizes its ecosystem into **13 focused, composable packages**. The microkernel has zero upward dependencies on infrastructure packages, and every integration follows the same `forRoot()` / `forRootAsync()` module contract, typed domain error hierarchy, and explicit disposal semantics.
 
 ```text
 +-----------------------------------------------------------------------------+
@@ -84,10 +84,10 @@ Sunx organizes its ecosystem into **13 focused, composable packages**. The micro
 
 ## Production-First Guarantees
 
-Across all 13 packages, Sunx enforces four cross-cutting contracts (documented in full in [Error Codes, Events & Logging Contracts](/en/reference/conventions)):
+Across all 13 packages, Sunx enforces four cross-cutting contracts (documented in full in [Errors, Events & Logs](/en/reference/conventions)):
 
 1. **Fail fast during startup**: missing providers, unexported cross-module tokens, dependency cycles, singleton-to-scoped captive dependencies, and invalid configuration schemas fail immediately in `app.init()` with exact resolution paths.
-2. **Machine-readable contracts**: every package owns a disjoint, frozen error code range (`SXL1000`–`SXR11999`) and dot-separated event constants. Alerting and error handling branch on `error.code`, never brittle message text.
+2. **Structured contracts**: every package exports typed domain error classes (`instanceof`) and dot-separated event constants. Alerting and error handling branch on exception types and structured fields, never brittle message text.
 3. **Explicit resource ownership**: instances created by the container are disposed in reverse creation order on `app.close()` with `Symbol.asyncDispose` support; externally supplied clients (such as an external logger or shared Redis connection) are never closed behind your back.
 4. **Isolated side-channel failures**: exceptions thrown by loggers, diagnostics sinks, metrics observers, or event subscribers are isolated so side-channels never corrupt business logic.
 

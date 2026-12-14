@@ -303,7 +303,7 @@ await app.listen(3000);
 
 :::warning `shutdown.timeout` 与 Core `closeTimeout` 的关系
 
-`shutdown.timeout` 是 HTTP 内层等待在途请求与长连接收敛的时限，超时后抛出 `HttpShutdownTimeoutError`（错误码 `SXH5003`）并强制断开残留连接；Core 的 `ApplicationOptions.closeTimeout` 则是整个应用关闭的外层总时限。生产环境建议保证：`shutdown.drainDelay < shutdown.timeout < closeTimeout < K8s terminationGracePeriodSeconds`。
+`shutdown.timeout` 是 HTTP 内层等待在途请求与长连接收敛的时限，超时后抛出 `HttpShutdownTimeoutError` 并强制断开残留连接；Core 的 `ApplicationOptions.closeTimeout` 则是整个应用关闭的外层总时限。生产环境建议保证：`shutdown.drainDelay < shutdown.timeout < closeTimeout < K8s terminationGracePeriodSeconds`。
 
 :::
 

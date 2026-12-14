@@ -32,7 +32,7 @@ export type EmailTemplateRenderer<T = any> = (
 - **渲染并发送**：调用 `mailer.sendTemplate(name, data, message)` 时，`message` 中的 `subject`、`text`、`html` 均可选；若显式传入则会覆盖模板输出。
 - **邮件头合并优先级**（大小写不敏感，后者覆盖前者）：
   `MailerOptions.headers` < `template.headers` < `message.headers` < `overrideTo` 审计头 < `onBeforeSend` 注入头。
-- **错误隔离**：模板未注册、渲染函数抛错、返回值不是对象或 `subject` 不是字符串时，都会统一包装为 `EmailTemplateError`（`SXE9004`，并携带 `error.template` 方便定位）。
+- **错误隔离**：模板未注册、渲染函数抛错、返回值不是对象或 `subject` 不是字符串时，都会统一包装为 `EmailTemplateError`（并携带 `error.template` 方便定位）。
 
 ### 使用 `escapeHtml()` 防范 HTML 注入 / XSS
 
@@ -160,7 +160,7 @@ export const reactWelcomeTemplate: EmailTemplateRenderer<WelcomeEmailProps> = as
 
 在任何消息触达 `EmailTransport` 之前，`Mailer` 都会统一执行不可绕过的规范化与安全检查。
 
-### 2.1 严格 CRLF / NUL 邮件头注入防护（`SXE9002`）
+### 2.1 严格 CRLF / NUL 邮件头注入防护（`EmailValidationError`）
 
 攻击者常通过表单传入包含 `\r\nBcc: victim@evil.com` 的主题、显示名或自定义头来实施 **Email Header Injection**。`@sunx/email` 对所有结构化字段强制执行注入扫描：
 
@@ -170,7 +170,7 @@ export const reactWelcomeTemplate: EmailTemplateRenderer<WelcomeEmailProps> = as
 - 附件元数据：`filename`、`contentType`、`cid`（禁止一切 ASCII 控制字符）
 - 业务标签 `tags`（`name` 禁止控制字符，`value` 禁止 `\r`/`\n`/`\0`）与幂等键 `idempotencyKey`（禁止控制字符）
 
-一旦命中非法字符，或缺少发件人、缺少至少一个 `to` 收件人、主题为空、`text` 与 `html` 均未提供，立即在发信前抛出 `EmailValidationError`（`SXE9002`）。
+一旦命中非法字符，或缺少发件人、缺少至少一个 `to` 收件人、主题为空、`text` 与 `html` 均未提供，立即在发信前抛出 `EmailValidationError`。
 
 ### 2.2 附件数量、总字节上限与零拷贝 Base64
 
@@ -248,7 +248,7 @@ const waitMs = jitter
 3. `message.signal?.aborted` 为 `false`
 
 以下情况**立刻快速失败，绝不重试**：
-- `EmailValidationError`（`SXE9002`）、`EmailTemplateError`（`SXE9004`）、`EmailClosedError`（`SXE9005`）、`EmailCapabilityError`（`SXE9006`）
+- `EmailValidationError`、`EmailTemplateError`、`EmailClosedError`、`EmailCapabilityError`
 - HTTP `4xx`（`408`/`429` 除外）、SMTP `5xx` 永久退信，或其他任何 `retryable: false` 的传输错误
 - 调用方已中止的 `AbortSignal`
 
@@ -340,7 +340,7 @@ class EmailQueueProcessor {
 
       if (isPermanent) {
         throw new UnrecoverableJobError(
-          `Permanent email failure (${error instanceof EmailError ? error.code : "unknown"}): ${error.message}`,
+          `Permanent email failure (${error instanceof EmailError ? error.name : "unknown"}): ${error.message}`,
           { cause: error },
         );
       }
@@ -426,19 +426,19 @@ try {
 
 ---
 
-## 5. 完整错误码一览（`EMAIL_ERROR_CODES`）
+## 5. 完整错误体系一览（`EmailError`）
 
-调用方应优先使用 `error instanceof ...` 或 `error.code === EMAIL_ERROR_CODES.xxx` 做分支判断，不要解析错误消息文本。`SXE9xxx` 段由 `@sunx/email` 独占且发布后保持稳定：
+调用方应使用 `error instanceof ...` 与异常上的结构化属性做分支判断，不要解析错误消息文本：
 
-| 错误码 | 错误类 | 附加属性 | 典型触发场景 | 建议处理策略 |
-|---|---|---|---|---|
-| `SXE9000` | `EmailError` | `code`、`cause?` | 邮件模块所有错误的基类 | 兜底捕获所有 `@sunx/email` 错误 |
-| `SXE9001` | `EmailConfigurationError` | `code`、`cause?` | 配置选项非法、默认 `from`/`replyTo`/`headers`/`overrideTo` 格式非法、重试参数非法、或使用 SMTP 时未安装可选 peer `nodemailer` | 启动期即修复配置或安装依赖，绝不重试 |
-| `SXE9002` | `EmailValidationError` | `code`、`cause?` | 地址非法、检测到 CRLF/NUL 头注入、缺少 `from`/`to`/`subject`/正文、Base64 附件非法，或超出 `maxAttachments`/`maxTotalAttachmentBytes` | 校验用户输入；在队列中标记为 `UnrecoverableJobError` 直送 DLQ |
-| `SXE9003` | `EmailTransportError` | `transport`、`retryable`、`statusCode?`、`cause?` | 底层 HTTP / SMTP / 自定义传输失败、超时或请求被取消 | 仅当 `error.retryable === true` 时重试；`false` 时直接告警或送入 DLQ |
-| `SXE9004` | `EmailTemplateError` | `template`、`cause?` | 模板未注册、模板渲染函数抛错、返回值非对象或缺少字符串 `subject` | 修复模板代码或入参，绝不盲目重试 |
-| `SXE9005` | `EmailClosedError` | `code`、`cause?` | 在已调用 `close()` 的 `Mailer` 或传输器上执行发送、模板注册或 `verify()` | 检查应用停机顺序，确保先停止上游流量/队列再关闭 `Mailer` |
-| `SXE9006` | `EmailCapabilityError` | `capability`、`transport`、`cause?` | 底层传输器不支持所请求能力（例如对 `ResendEmailTransport` 或 `WebhookEmailTransport` 调用 `verify()`） | 启动探针中按需跳过或捕获 `SXE9006` 视为“传输器未提供探测接口” |
+| 错误类 | 附加属性 | 典型触发场景 | 建议处理策略 |
+|---|---|---|---|
+| `EmailError` | `cause?` | 邮件模块所有错误的基类 | 兜底捕获所有 `@sunx/email` 错误 |
+| `EmailConfigurationError` | `cause?` | 配置选项非法、默认 `from`/`replyTo`/`headers`/`overrideTo` 格式非法、重试参数非法、或使用 SMTP 时未安装可选 peer `nodemailer` | 启动期即修复配置或安装依赖，绝不重试 |
+| `EmailValidationError` | `cause?` | 地址非法、检测到 CRLF/NUL 头注入、缺少 `from`/`to`/`subject`/正文、Base64 附件非法，或超出 `maxAttachments`/`maxTotalAttachmentBytes` | 校验用户输入；在队列中标记为 `UnrecoverableJobError` 直送 DLQ |
+| `EmailTransportError` | `transport`、`retryable`、`statusCode?`、`cause?` | 底层 HTTP / SMTP / 自定义传输失败、超时或请求被取消 | 仅当 `error.retryable === true` 时重试；`false` 时直接告警或送入 DLQ |
+| `EmailTemplateError` | `template`、`cause?` | 模板未注册、模板渲染函数抛错、返回值非对象或缺少字符串 `subject` | 修复模板代码或入参，绝不盲目重试 |
+| `EmailClosedError` | `cause?` | 在已调用 `close()` 的 `Mailer` 或传输器上执行发送、模板注册或 `verify()` | 检查应用停机顺序，确保先停止上游流量/队列再关闭 `Mailer` |
+| `EmailCapabilityError` | `capability`、`transport`、`cause?` | 底层传输器不支持所请求能力（例如对 `ResendEmailTransport` 或 `WebhookEmailTransport` 调用 `verify()`） | 启动探针中按需跳过或捕获 `EmailCapabilityError` 视为“传输器未提供探测接口” |
 
 ---
 

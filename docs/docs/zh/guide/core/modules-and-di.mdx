@@ -215,7 +215,7 @@ export const PaymentModule = defineModule({
 2. **显式导入与导出**：只有被导入模块显式放入 `exports` 的 Token，才会进入当前模块的 `visible`。
 3. **整体再导出**：如果模块 A 导入了模块 B，A 可以直接写 `exports: [B]`，把 B 导出的全部绑定原样转发给 A 的调用方（非常适合打造统一的 `InfraModule`）。
 4. **本地遮蔽（Shadowing）**：本模块 `providers` 中声明的 Token 优先于导入的 Token，也可以局部遮蔽内建 Token（`LOGGER`、`Config`、`EVENT_BUS`、`MODULES`、`APPLICATION_LIFECYCLE`）。
-5. **歧义报错**：如果一个模块同时导入了 B 和 C，二者都导出了同一个 Token 且指向**不同的** Provider，编译器会立即抛出 `ModuleDefinitionError`（`SWC2003`），要求你在本模块本地声明或显式指定导出以消歧。
+5. **歧义报错**：如果一个模块同时导入了 B 和 C，二者都导出了同一个 Token 且指向**不同的** Provider，编译器会立即抛出 `ModuleDefinitionError`，要求你在本模块本地声明或显式指定导出以消歧。
 
 ## 声明构造依赖与解析优先级
 
@@ -271,7 +271,7 @@ class LegacyAdapter {
 }
 ```
 
-请注意：`inject()` 是**显式逃生口，不是自动属性注入**。通过 `inject()` 读取的依赖**不进入编译期依赖图**（因此无法在启动前完成可见性、循环或作用域静态校验），且只能用于同步就绪的依赖（在构造之外调用会抛 `InjectionContextError` `SWC2016`）。业务代码请始终优先使用构造函数参数或显式 `inject` 数组。
+请注意：`inject()` 是**显式逃生口，不是自动属性注入**。通过 `inject()` 读取的依赖**不进入编译期依赖图**（因此无法在启动前完成可见性、循环或作用域静态校验），且只能用于同步就绪的依赖（在构造之外调用会抛 `InjectionContextError`）。业务代码请始终优先使用构造函数参数或显式 `inject` 数组。
 
 :::
 
@@ -319,7 +319,7 @@ await app.init();
 
 :::info 安全护栏：拒绝静默失效的覆盖
 
-如果 `overrides` 里包含了应用中**从未注册**的 Token，或者重复覆盖了同一个 Token，`app.init()` 会立即抛出 `ProviderRegistrationError`（`SWC2002`）。这能防止重构删除了某个旧 Token 后，测试里的 Mock 还在默默“空转”。
+如果 `overrides` 里包含了应用中**从未注册**的 Token，或者重复覆盖了同一个 Token，`app.init()` 会立即抛出 `ProviderRegistrationError`。这能防止重构删除了某个旧 Token 后，测试里的 Mock 还在默默“空转”。
 
 :::
 
@@ -337,24 +337,24 @@ const reqScope = ordersRef.createScope("request");
 
 框架集成包（如 `@sunx/http`、`@sunx/schedule`）内部通过内建的 `MODULES`（`ModuleRegistry`）Token 发现并解析各模块的私有 Controller 与定时任务处理器。**业务代码不应把 `MODULES` 当作全局 Service Locator 使用。**
 
-## 编译期依赖图诊断（`SWC2001`–`SWC2012`）
+## 编译期依赖图诊断
 
 在 `app.init()` 完成之前，`ModuleCompiler` 会对整棵模块树执行完整的拓扑链接、循环检测与作用域合法性检查。任何违背模块契约的错误都会附带精确的解析链（例如 `RootModule.OrderService -> OrdersModule.OrderRepository`）：
 
-| 错误码 | 错误类 | 触发场景与排查方向 |
-|---|---|---|
-| `SWC2001` | `ProviderNotFoundError` | 当前模块可见范围内找不到该 Token（未注册，或未导入提供它的模块） |
-| `SWC2002` | `ProviderRegistrationError` | Provider 结构非法、同模块重复注册、`overrides` 目标不存在，或 lazy Singleton 实现了启动钩子 |
-| `SWC2003` | `ModuleDefinitionError` | 模块定义非法、导出了不可见 Token、再导出了未导入的模块，或导入了两个同 Token 冲突模块 |
-| `SWC2004` | `ModuleCircularDependencyError` | 模块 `imports` 形成环（如 `OrdersModule -> BillingModule -> OrdersModule`） |
-| `SWC2005` | `CircularDependencyError` | Provider 依赖形成环（包括构造期 `inject()` 触发的同步循环） |
-| `SWC2006` | `DependencyMetadataError` | 类缺少依赖元数据（未启 Transform 且未写 `@Injectable`/`static inject`），或构造参数无法映射为运行时 Token |
-| `SWC2007` | `ProviderNotExportedError` | 目标 Token 确实存在于已导入的模块中，但对方没有将其加入 `exports` |
-| `SWC2008` | `ApplicationStateError` | 在不允许的应用状态下调用 API（如初始化前调用 `get()` 或关闭后调用 `resolve()`） |
-| `SWC2009` | `LifecycleError` | 某个生命周期钩子（`onModuleInit`、`onApplicationBootstrap`、`onReady` 等）执行抛错 |
-| `SWC2010` | `AppError`（`ApplicationStartup`） | `init()` / `start()` 阶段未归类的意外失败包装（原始异常保存在 `cause`） |
-| `SWC2011` | `ProviderCreationError` | 类构造函数或 `useFactory` 执行期间抛出异常（附带完整 `providerPath`） |
-| `SWC2012` | `ScopeViolationError` | Singleton 直接或经由 Transient 间接依赖 Scoped，或在无 `ScopeContext` 时解析 Scoped |
+| 错误类 | 触发场景与排查方向 |
+|---|---|
+| `ProviderNotFoundError` | 当前模块可见范围内找不到该 Token（未注册，或未导入提供它的模块） |
+| `ProviderRegistrationError` | Provider 结构非法、同模块重复注册、`overrides` 目标不存在，或 lazy Singleton 实现了启动钩子 |
+| `ModuleDefinitionError` | 模块定义非法、导出了不可见 Token、再导出了未导入的模块，或导入了两个同 Token 冲突模块 |
+| `ModuleCircularDependencyError` | 模块 `imports` 形成环（如 `OrdersModule -> BillingModule -> OrdersModule`） |
+| `CircularDependencyError` | Provider 依赖形成环（包括构造期 `inject()` 触发的同步循环） |
+| `DependencyMetadataError` | 类缺少依赖元数据（未启 Transform 且未写 `@Injectable`/`static inject`），或构造参数无法映射为运行时 Token |
+| `ProviderNotExportedError` | 目标 Token 确实存在于已导入的模块中，但对方没有将其加入 `exports` |
+| `ApplicationStateError` | 在不允许的应用状态下调用 API（如初始化前调用 `get()` 或关闭后调用 `resolve()`） |
+| `LifecycleError` | 某个生命周期钩子（`onModuleInit`、`onApplicationBootstrap`、`onReady` 等）执行抛错 |
+| `AppError` | `init()` / `start()` 阶段未归类的意外失败包装（原始异常保存在 `cause`） |
+| `ProviderCreationError` | 类构造函数或 `useFactory` 执行期间抛出异常（附带完整 `providerPath`） |
+| `ScopeViolationError` | Singleton 直接或经由 Transient 间接依赖 Scoped，或在无 `ScopeContext` 时解析 Scoped |
 
 ## 下一步
 

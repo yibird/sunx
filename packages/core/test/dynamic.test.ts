@@ -80,7 +80,7 @@ test("dynamic modules reject nested bases and duplicate provider tokens", async 
   const nested = { module: { module: defineModule({ name: "Base" }) } };
   const invalidNested = createApp({ imports: [nested as never] });
   await expect(invalidNested.init()).rejects.toMatchObject({
-    code: "SWC2003",
+    name: "ModuleDefinitionError",
     message: expect.stringContaining("module definition or an @Module class"),
   });
   await invalidNested.close();
@@ -90,7 +90,7 @@ test("dynamic modules reject nested bases and duplicate provider tokens", async 
     imports: [{ module: base, providers: [{ provide: "value", useValue: 2 }] } as DynamicModule],
   });
   await expect(duplicate.init()).rejects.toMatchObject({
-    code: "SWC2002",
+    name: "ProviderRegistrationError",
     message: expect.stringContaining("Duplicate token"),
   });
   await duplicate.close();
@@ -102,14 +102,14 @@ test("dynamic module field arrays are validated on both base and instance", asyn
     imports: [{ module: { ...base, providers: "service" } as never } as DynamicModule],
   });
   await expect(badBase.init()).rejects.toMatchObject({
-    code: "SWC2003",
+    name: "ModuleDefinitionError",
     message: expect.stringContaining("providers array"),
   });
   await badBase.close();
 
   const badDynamic = createApp({ imports: [{ module: base, imports: {} } as never] });
   await expect(badDynamic.init()).rejects.toMatchObject({
-    code: "SWC2003",
+    name: "ModuleDefinitionError",
     message: expect.stringContaining("imports array"),
   });
   await badDynamic.close();

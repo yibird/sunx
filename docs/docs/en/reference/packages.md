@@ -1,8 +1,8 @@
 # Package Matrix & Exports
 
-Sunx follows a **microkernel + orthogonal infrastructure packages** architecture across **14 standalone packages**. Aside from the optional build/preload plugin `@sunx/transform` (which depends on `oxc-parser` as a devDependency), all **13 runtime packages have zero third-party runtime dependencies**. Optional ecosystem integrations (TypeBox, ConnectRPC / Protobuf, Scalar, Swagger UI, BullMQ, RabbitMQ, Nodemailer) are isolated behind dedicated subpath exports and optional `peerDependencies`, so unused adapters never enter your dependency graph or bundle.
+Sunx follows a **microkernel + orthogonal infrastructure packages** architecture across **15 standalone packages**. Aside from the optional build/preload plugin `@sunx/transform` (which depends on `oxc-parser` as a devDependency), all **14 runtime packages have zero third-party runtime dependencies**. Optional ecosystem integrations (TypeBox, ConnectRPC / Protobuf, Scalar, Swagger UI, BullMQ, RabbitMQ, Nodemailer) are isolated behind dedicated subpath exports and optional `peerDependencies`, so unused adapters never enter your dependency graph or bundle.
 
-## 14-Package Matrix
+## 15-Package Matrix
 
 | Package | Responsibility & Guide | Subpath Exports | Runtime Dependencies | Optional Peer Dependencies / CLI |
 |---|---|---|---|---|
@@ -11,6 +11,7 @@ Sunx follows a **microkernel + orthogonal infrastructure packages** architecture
 | `@sunx/http` | Native `Bun.serve` routing, controllers, middleware, validation, SSE, WebSocket, `app.inject()` ([HTTP Overview](/en/web/overview)) | `.`, `./typebox` | `@sunx/core` | `@sinclair/typebox >= 0.34.0` (optional) |
 | `@sunx/rpc` | Dual-mode RPC: zero-dep end-to-end type-safe TS RPC (Unary + SSE streaming) & Connect / gRPC-Web ([RPC](/en/rpc)) | `.`, `./connect`, `./testing` | `@sunx/core` | `@sunx/http` (optional), `@connectrpc/connect >= 2.0.0` (optional), `@bufbuild/protobuf >= 2.0.0` (optional) |
 | `@sunx/openapi` | Full-app route auto-discovery, OpenAPI 3.1/3.2 generation, Scalar / Swagger UI renderers ([OpenAPI](/en/openapi)) | `.`, `./scalar`, `./swagger`, `./testing` | `@sunx/core`, `@sunx/http` | `@scalar/api-reference ^1.68.0` (optional), `swagger-ui-dist ^5.32.14` (optional); CLI: `sunx-openapi` |
+| `@sunx/auth` | Multi-realm isolation, Stateful/JWT/Hybrid-JWT, dual TTL + sliding renewal, multi-device concurrency/kickout, wildcard RBAC + policies, Bun-native crypto ([Auth](/en/auth)) | `.`, `./http`, `./rpc`, `./redis`, `./testing` | `@sunx/core` | `@sunx/http` (optional), `@sunx/rpc` (optional), `@sunx/cache` (optional) |
 | `@sunx/logger` | Flat JSON / Pretty structured logging, redaction, rotating file transport, `AsyncLocalStorage` & W3C trace correlation ([Structured Logging](/en/ops/logger)) | `.`, `./http`, `./queue`, `./testing` | `@sunx/core` | `@sunx/http` (optional), `@sunx/queue` (optional) |
 | `@sunx/observability` | Metrics/Tracing bridges for 7 subsystems, duck-typed OTel adapter, Prometheus 0.0.4 exporter ([Metrics & Tracing](/en/ops/observability)) | `.`, `./http`, `./rpc`, `./cache`, `./schedule`, `./storage`, `./queue`, `./email`, `./otel`, `./prometheus` | `@sunx/core`, `@sunx/http`, `@sunx/rpc`, `@sunx/cache`, `@sunx/schedule`, `@sunx/storage`, `@sunx/queue`, `@sunx/email` | Zero third-party deps (OTel adapter duck-types `@opentelemetry/api`) |
 | `@sunx/cache` | Multi-level L1/L2 caching, O(1) LRU `MemoryStore`, Singleflight, generational invalidation, batch ops ([Multi-Level Cache](/en/infra/cache)) | `.`, `./testing` | `@sunx/core` | — |
@@ -69,7 +70,7 @@ Sunx enforces public API boundaries strictly through `package.json` `exports`. *
 
 | Import Path | Primary Exports |
 |---|---|
-| `@sunx/core` | `createApp`, `defineModule`, `@Module`, `@Injectable`, `createToken`, `inject`, `Config`, `loadConfig`, `loadEnvConfig`, `createLogger`, `packageLogger`, `createEventBus`, built-in tokens (`LOGGER`, `EVENT_BUS`, `MODULES`, `APPLICATION_LIFECYCLE`), `ERROR_CODES`, and error classes |
+| `@sunx/core` | `createApp`, `defineModule`, `@Module`, `@Injectable`, `createToken`, `inject`, `Config`, `loadConfig`, `loadEnvConfig`, `createLogger`, `packageLogger`, `createEventBus`, built-in tokens (`LOGGER`, `EVENT_BUS`, `MODULES`, `APPLICATION_LIFECYCLE`), and error classes |
 | `@sunx/transform` | `createTransformPlugin()` for `Bun.build({ plugins: [...] })` and `Bun.plugin(...)` |
 | `@sunx/transform/preload` | Preload entrypoint for `bun --preload @sunx/transform/preload` and `bunfig.toml` |
 
@@ -77,15 +78,20 @@ Sunx enforces public API boundaries strictly through `package.json` `exports`. *
 
 | Import Path | Primary Exports |
 |---|---|
-| `@sunx/http` | `HttpFactory`, `HttpModule`, `HttpServer`, `serve`, route decorators (`@Controller`, `@Get`, `@Post`, etc.), `@UseMiddleware`, `@WebSocket`, built-in middleware (`cors`, `securityHeaders`, `rateLimit`, `healthCheck`), `ErrorFilter`, `HttpError` hierarchy, `HTTP_ERROR_CODES` |
+| `@sunx/http` | `HttpFactory`, `HttpModule`, `HttpServer`, `serve`, route decorators (`@Controller`, `@Get`, `@Post`, etc.), `@Middleware`, `@WebSocket`, built-in middleware (`cors`, `securityHeaders`, `rateLimit`, `healthCheck`), `ErrorFilter`, `HttpError` hierarchy |
 | `@sunx/http/typebox` | TypeBox schema adapter (optional peer `@sinclair/typebox`; Zod, Valibot, and ArkType work natively via Standard Schema v1 without an adapter) |
-| `@sunx/rpc` | `defineProcedure`, `defineRpcRouter`, `mergeRpcRouters`, `RpcServer`, `createRpcServer`, `RpcModule`, `RpcMiddleware`, `rpcMiddleware`, `createRpcClient`, `createRpcStateKey`, `JsonRpcCodec`, `RPC_CODES`, `RPC_ERROR_CODES`, `RPC_EVENTS`, and `RpcError` hierarchy |
+| `@sunx/rpc` | `defineProcedure`, `defineRpcRouter`, `mergeRpcRouters`, `RpcServer`, `createRpcServer`, `RpcModule`, `RpcMiddleware`, `rpcMiddleware`, `createRpcClient`, `createRpcStateKey`, `JsonRpcCodec`, `RPC_CODES`, `RPC_EVENTS`, and `RpcError` hierarchy |
 | `@sunx/rpc/connect` | `defineConnectService`, `ConnectServer`, `createConnectServer`, `ConnectModule`, `ConnectMiddleware`, `connectMiddleware`, `isNativeGrpcContentType`, `detectConnectProtocol` (built-in zero-dep Connect / gRPC-Web engine + optional `@connectrpc/connect` & `@bufbuild/protobuf` bridge) |
 | `@sunx/rpc/testing` | `createTestRpcClient()`, `verifyRpcCodecContract()` |
-| `@sunx/openapi` | `OpenApiModule`, document builder, OpenAPI decorators (`@ApiOperation`, `@ApiResponse`, `@ApiTags`, etc.), `OPENAPI_ERROR_CODES` |
+| `@sunx/openapi` | `OpenApiModule`, document builder, OpenAPI decorators (`@ApiOperation`, `@ApiResponse`, `@ApiTags`, etc.), `OpenApiError` hierarchy |
 | `@sunx/openapi/scalar` | Scalar interactive docs renderer (optional peer `@scalar/api-reference`) |
 | `@sunx/openapi/swagger` | Swagger UI docs renderer (optional peer `swagger-ui-dist`) |
 | `@sunx/openapi/testing` | `DOCS_CONTRACT_DOCUMENT`, `verifyDocsRendererContract()` |
+| `@sunx/auth` | `defineAuth`, `AuthModule`, `AuthService`, `createAuthService`, `definePolicy`, `matchPermission`, `MemoryAuthStore`, `CacheAuthStore`, `hashPassword`/`verifyPassword`/`needsPasswordRehash`, `signJwt`/`verifyJwt`, ALS context, `AUTH_EVENTS`, `AuthError` hierarchy |
+| `@sunx/auth/http` | `createHttpAuth`, `httpAuth`, `HttpAuthMiddleware`, `HttpAuthModule`, `@Public`/`@RequireAuth`/`@RequireRoles`/`@RequirePermissions`/`@UsePolicy`, signed cookies & WebSocket upgrade auth (optional peer `@sunx/http`) |
+| `@sunx/auth/rpc` | `createRpcAuth`, `rpcAuth`, `rpcAuthMeta`, `getRpcSession`, `requireRpcSession`, `authErrorToRpc` (optional peer `@sunx/rpc`) |
+| `@sunx/auth/redis` | `RedisAuthStore` (reusable Bun `RedisClient` + atomic Lua scripts) |
+| `@sunx/auth/testing` | `createTestAuth()`, `verifyAuthStoreContract()`, `createFakeRedisAuthClient()` |
 
 :::info CLI Tool
 
@@ -97,7 +103,7 @@ Sunx enforces public API boundaries strictly through `package.json` `exports`. *
 
 | Import Path | Primary Exports |
 |---|---|
-| `@sunx/logger` | `createStructuredLogger`, `LoggerModule`, `STRUCTURED_LOGGER`, `ConsoleTransport`, `FileTransport`, `StreamTransport`, `MemoryTransport`, `jsonFormat`, `prettyFormat`, ALS context helpers, W3C `traceparent` codec, `scheduleTraceWrapper`, `emailTraceHook`, `LOGGER_ERROR_CODES` |
+| `@sunx/logger` | `createStructuredLogger`, `LoggerModule`, `STRUCTURED_LOGGER`, `ConsoleTransport`, `FileTransport`, `StreamTransport`, `MemoryTransport`, `jsonFormat`, `prettyFormat`, ALS context helpers, W3C `traceparent` codec, `scheduleTraceWrapper`, `emailTraceHook`, `LoggerError` hierarchy |
 | `@sunx/logger/http` | `httpLogging()` HTTP structured logging & trace-propagation middleware (optional peer `@sunx/http`) |
 | `@sunx/logger/queue` | `queueTraceInterceptor()` and `queueLoggingObserver()` (optional peer `@sunx/queue`) |
 | `@sunx/logger/testing` | `createTestLogger()`, `verifyLogTransportContract()` |
@@ -116,31 +122,31 @@ Sunx enforces public API boundaries strictly through `package.json` `exports`. *
 
 | Import Path | Primary Exports |
 |---|---|
-| `@sunx/cache` | `CacheModule`, `Cache`, `MemoryStore`, `CACHE_ERROR_CODES`, multi-level & invalidation contracts |
+| `@sunx/cache` | `CacheModule`, `Cache`, `MemoryStore`, `CacheError` hierarchy, multi-level & invalidation contracts |
 | `@sunx/cache/testing` | `verifyCacheStoreContract()`, `verifyCacheNotifierContract()` |
-| `@sunx/storage` | `StorageModule`, `Storage`, `StorageManager`, `MemoryStorageDriver`, `LocalStorageDriver`, `S3StorageDriver`, `STORAGE_ERROR_CODES` |
+| `@sunx/storage` | `StorageModule`, `Storage`, `StorageManager`, `MemoryStorageDriver`, `LocalStorageDriver`, `S3StorageDriver`, `StorageError` hierarchy |
 | `@sunx/storage/testing` | `verifyStorageDriverContract()` |
-| `@sunx/queue` | `QueueModule`, `QueueManager`, `@Processor`, `MemoryQueueDriver`, `QUEUE_EVENTS`, `QUEUE_ERROR_CODES` |
+| `@sunx/queue` | `QueueModule`, `QueueManager`, `@Processor`, `MemoryQueueDriver`, `QUEUE_EVENTS`, `QueueError` hierarchy |
 | `@sunx/queue/redis` | `RedisQueueDriver` (Bun-native `Bun.RedisClient` + Streams + Lua/EVALSHA) |
 | `@sunx/queue/bullmq` | `BullMQQueueDriver` (optional peer `bullmq >= 5.0.0`) |
 | `@sunx/queue/rabbitmq` | `RabbitMQQueueDriver` (optional peer `amqplib >= 0.10.0`) |
 | `@sunx/queue/testing` | `verifyQueueDriverContract()` |
-| `@sunx/schedule` | `ScheduleModule`, `Scheduler`, `createScheduler`, `@Cron`/`@Interval`/`@Once`, `CronExpression`, `SCHEDULE_EVENTS`, `SCHEDULE_ERROR_CODES` |
-| `@sunx/email` | `EmailModule`, `Mailer`, `MemoryEmailTransport`, `LogEmailTransport`, `EMAIL_ERROR_CODES` |
+| `@sunx/schedule` | `ScheduleModule`, `Scheduler`, `createScheduler`, `@Cron`/`@Interval`/`@Once`, `CronExpression`, `SCHEDULE_EVENTS`, `ScheduleError` hierarchy |
+| `@sunx/email` | `EmailModule`, `Mailer`, `MemoryEmailTransport`, `LogEmailTransport`, `EmailError` hierarchy |
 | `@sunx/email/resend` | `ResendEmailTransport` (native `fetch`, zero third-party deps) |
 | `@sunx/email/webhook` | `WebhookEmailTransport` (native `fetch`, custom signatures & retries) |
 | `@sunx/email/smtp` | `SmtpEmailTransport` (optional peer `nodemailer >= 6.9.0`) |
 | `@sunx/email/testing` | `verifyEmailTransportContract()` |
-| `@sunx/idempotency` | `IdempotencyModule`, `IdempotencyService`, `@Idempotent`, `MemoryIdempotencyStore`, `IDEMPOTENCY_EVENTS`, `IDEMPOTENCY_ERROR_CODES` |
+| `@sunx/idempotency` | `IdempotencyModule`, `IdempotencyService`, `@Idempotent`, `MemoryIdempotencyStore`, `IDEMPOTENCY_EVENTS`, `IdempotencyError` hierarchy |
 | `@sunx/idempotency/redis` | `RedisIdempotencyStore` (reusable Bun `RedisClient` + 4 atomic Lua scripts) |
 | `@sunx/idempotency/testing` | `createFakeRedisClient()`, `verifyIdempotencyStoreContract()` |
-| `@sunx/resilience` | `ResilienceModule`, `ResilienceRegistry`, `Policy` pipeline and 7 resilience strategies, `MemoryRateLimitStore`, `RESILIENCE_EVENTS`, `RESILIENCE_ERROR_CODES` |
+| `@sunx/resilience` | `ResilienceModule`, `ResilienceRegistry`, `Policy` pipeline and 7 resilience strategies, `MemoryRateLimitStore`, `RESILIENCE_EVENTS`, `ResilienceError` hierarchy |
 | `@sunx/resilience/http` | HTTP route resilience decorators & middleware (optional peer `@sunx/http`) |
 | `@sunx/resilience/redis` | `RedisRateLimitStore` (reusable Bun `RedisClient` + atomic Lua sliding-window / token-bucket) |
 | `@sunx/resilience/testing` | `verifyRateLimitStoreContract()` |
 
 ## Next Steps
 
-- Review cross-package machine-readable error codes, event names, and log conventions: [Error Codes, Events & Logs](/en/reference/conventions)
+- Review cross-package typed errors, event names, and log conventions: [Errors, Events & Logs](/en/reference/conventions)
 - Write fast, deterministic unit and adapter contract tests: [Testing & Contract Suites](/en/reference/testing)
 - Explore hot-path optimizations, benchmarks, and production tuning: [Performance & Benchmarks](/en/reference/performance)

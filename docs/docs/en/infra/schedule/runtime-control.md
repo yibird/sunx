@@ -82,7 +82,7 @@ Long-running servers that dynamically register thousands of one-shot tasks are p
 
 :::info Calling `trigger()` on a Pending `Once` Task
 
-Calling `scheduler.trigger(id)` on an unstarted `once` task **consumes its single execution immediately and cancels its pending timer**. Any subsequent `trigger(id)` call rejects with `ScheduleFinishedError` (`SXS4006`).
+Calling `scheduler.trigger(id)` on an unstarted `once` task **consumes its single execution immediately and cancels its pending timer**. Any subsequent `trigger(id)` call rejects with `ScheduleFinishedError`.
 
 :::
 
@@ -107,10 +107,9 @@ import {
 } from "@sunx/http";
 import {
   DuplicateScheduleError,
-  SCHEDULE_ERROR_CODES,
   ScheduleDefinitionError,
-  ScheduleError,
   ScheduleModule,
+  ScheduleNotFoundError,
   Scheduler,
   type ScheduleSnapshot,
 } from "@sunx/schedule";
@@ -242,7 +241,7 @@ class TenantSchedulesController {
         snapshot: snapshot ? serializeSnapshot(snapshot) : null,
       };
     } catch (error) {
-      if (error instanceof ScheduleError && error.code === SCHEDULE_ERROR_CODES.NotFound) {
+      if (error instanceof ScheduleNotFoundError) {
         throw new NotFoundError(`Schedule "${id}" does not exist.`);
       }
       throw error;
@@ -326,7 +325,7 @@ When a new tick arrives while a previous run is still active, `@sunx/schedule` o
 
 | Policy | Configuration | Effective Concurrency Cap | Behavior at Capacity | Metrics & Event |
 |---|---|---|---|---|
-| **Skip overlap (default)** | `overlap: "skip"` | Fixed at `1` (explicit `maxConcurrent > 1` throws `SXS4002`) | Drops the incoming tick; **never queues or backfills** | `stats.skipped++`, emits `schedule.skipped` (`reason: "overlap"`) |
+| **Skip overlap (default)** | `overlap: "skip"` | Fixed at `1` (explicit `maxConcurrent > 1` throws `ScheduleDefinitionError`) | Drops the incoming tick; **never queues or backfills** | `stats.skipped++`, emits `schedule.skipped` (`reason: "overlap"`) |
 | **Bounded concurrency** | `overlap: "allow"` + `maxConcurrent: N` | Up to `N` concurrent runs (default `1`) | Drops incoming ticks once `N` runs are active | `stats.skipped++`, emits `schedule.skipped` (`reason: "max-concurrency"`) |
 
 :::warning Why `@sunx/schedule` Intentionally Has No `"queue"` Policy
@@ -343,14 +342,14 @@ JavaScript cannot forcibly terminate an async function from the outside. `@sunx/
 
 When a run exceeds its configured `timeout` (ms):
 
-1. `context.signal` aborts with `new ScheduleTimeoutError(id, timeout)` (`SXS4008`) as `signal.reason`.
+1. `context.signal` aborts with `new ScheduleTimeoutError(id, timeout)` as `signal.reason`.
 2. The scheduler **immediately** resolves the logical run outcome as `status: "timed-out"`, increments `stats.timedOut`, updates `stats.lastError`, emits `schedule.timedOut`, and invokes `onError`.
 3. If the schedule is `kind: "once"`, it transitions immediately to the `failed` terminal state.
 4. **Physical concurrency slot protection**: Until the underlying Promise physically settles, **the run remains counted in `stats.activeRuns` and continues occupying its concurrency slot**. Even if user code ignores `signal`, runaway tasks cannot stack up across ticks; once the underlying Promise finally settles, the slot is released and a `schedule.afterTimeoutSettled` debug log is written.
 
 ### Distinguishing Cancellation Reasons & Propagating `signal`
 
-- **Timeout**: `ctx.signal.reason instanceof ScheduleTimeoutError` (`code === "SXS4008"`).
+- **Timeout**: `ctx.signal.reason instanceof ScheduleTimeoutError`.
 - **Pause / Remove / Shutdown abort** (`abortRunning: true`): `ctx.signal.reason` is `DOMException("Schedule execution aborted.", "AbortError")`.
 
 ```ts
@@ -405,21 +404,21 @@ const scheduleModule = ScheduleModule.forRoot({
 await scheduler.stop({ timeout: 3_000, abortRunning: true });
 ```
 
-## Complete Error Code Reference (`SCHEDULE_ERROR_CODES`)
+## Complete Error Reference (`ScheduleError`)
 
-Every scheduler error extends `ScheduleError` and exposes a stable code in the `SXS4000`–`SXS4008` range. Branch on `error.code` or `instanceof` rather than parsing error messages.
+Every scheduler error extends `ScheduleError`. Branch on `instanceof` and typed fields rather than parsing error messages.
 
-| Code | Constant (`SCHEDULE_ERROR_CODES.*`) | Error Class | Extra Fields | Typical Cause |
-|---|---|---|---|---|
-| `SXS4000` | `Schedule` | `ScheduleError` | — | Base class for all `@sunx/schedule` errors |
-| `SXS4001` | `Configuration` | `ScheduleConfigurationError` | — | Invalid `ScheduleModule.forRoot()`, `forRootAsync()`, `createScheduler()`, `stop()`, `pause()`, or `remove()` options |
-| `SXS4002` | `Definition` | `ScheduleDefinitionError` | — | Invalid Cron expression, IANA timezone, delay/interval range, ID, `maxConcurrent > 1` on `skip`/`once`, non-Singleton or empty provider, or module outside the app graph |
-| `SXS4003` | `Duplicate` | `DuplicateScheduleError` | `id: string` | Registering a schedule whose `id` is already taken |
-| `SXS4004` | `Limit` | `ScheduleLimitError` | `limit: number` | Registry hit `maxSchedules` with no evictable completed dynamic `once` entries |
-| `SXS4005` | `NotFound` | `ScheduleNotFoundError` | `id: string` | `scheduler.trigger(id)` called with an unknown schedule ID |
-| `SXS4006` | `Finished` | `ScheduleFinishedError` | `id: string` | `scheduler.trigger(id)` called on a `once` task that already started or reached a terminal state |
-| `SXS4007` | `Stopped` | `ScheduleStoppedError` | — | Calling `add()`, `trigger()`, `start()`, etc. while the scheduler is stopping, stopped, or disposed |
-| `SXS4008` | `Timeout` | `ScheduleTimeoutError` | `id: string`, `timeout: number` | Passed as `AbortSignal.reason` and to `onError` when a run exceeds `timeout` |
+| Error Class | Extra Fields | Typical Cause |
+|---|---|---|
+| `ScheduleError` | — | Base class for all `@sunx/schedule` errors |
+| `ScheduleConfigurationError` | — | Invalid `ScheduleModule.forRoot()`, `forRootAsync()`, `createScheduler()`, `stop()`, `pause()`, or `remove()` options |
+| `ScheduleDefinitionError` | — | Invalid Cron expression, IANA timezone, delay/interval range, ID, `maxConcurrent > 1` on `skip`/`once`, non-Singleton or empty provider, or module outside the app graph |
+| `DuplicateScheduleError` | `id: string` | Registering a schedule whose `id` is already taken |
+| `ScheduleLimitError` | `limit: number` | Registry hit `maxSchedules` with no evictable completed dynamic `once` entries |
+| `ScheduleNotFoundError` | `id: string` | `scheduler.trigger(id)` called with an unknown schedule ID |
+| `ScheduleFinishedError` | `id: string` | `scheduler.trigger(id)` called on a `once` task that already started or reached a terminal state |
+| `ScheduleStoppedError` | — | Calling `add()`, `trigger()`, `start()`, etc. while the scheduler is stopping, stopped, or disposed |
+| `ScheduleTimeoutError` | `id: string`, `timeout: number` | Passed as `AbortSignal.reason` and to `onError` when a run exceeds `timeout` |
 
 ## Next Steps
 

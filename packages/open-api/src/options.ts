@@ -102,18 +102,6 @@ export interface OpenApiAsyncOptions<
   readonly renderer?: DocsRenderer;
 }
 
-/**
- * `OpenApiModule.forRoot()` / `forRootAsync()` 返回值：
- * 本身即是合法的 `@sunx/core` `DynamicModule`，可直接放入 `imports: [OpenApiModule.forRoot(...)]`；
- * 同时保留 `module` 与 `controllers` 字段以 100% 兼容旧接线写法。
- */
-export interface OpenApiSetup extends DynamicModule {
-  /** 底层自包含模块定义，兼容旧写法 `imports: [openApi.module]`。 */
-  readonly module: ModuleDefinition;
-  /** 追加到 `HttpModuleOptions.controllers` 的文档路由（手动接线时使用）。 */
-  readonly controllers: readonly ControllerEntry[];
-}
-
 export interface ResolvedDocumentInfo extends DocumentInfo {
   readonly specVersion: SpecVersion;
   readonly tagGroups: readonly TagGroup[];

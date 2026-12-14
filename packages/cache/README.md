@@ -223,7 +223,7 @@ const local = new MemoryStore({
 - `CacheNotifierError`：订阅/发布/重连失败。
 - `CacheError`：已关闭 Cache 等一般错误。
 
-所有错误都带稳定 `code`（`SXC3xxx`，由 `CACHE_ERROR_CODES` 导出）；分支判断使用 `code`。模块通过 Core Logger 输出结构化日志，带 `package: "cache"` 和稳定 `event`（如 `cache.l1BackfillFailed`、`cache.clearFailed`）。
+调用方应使用 `instanceof` 区分具体错误类型，不要依赖错误消息文本。模块通过 Core Logger 输出结构化日志，带 `package: "cache"` 和稳定 `event`（如 `cache.l1BackfillFailed`、`cache.clearFailed`）。
 
 默认 JSON 序列化；Date 变字符串，Map/Set/BigInt/循环引用等遵循 JSON 限制。可通过 `serializer` 替换为同步或异步实现。
 

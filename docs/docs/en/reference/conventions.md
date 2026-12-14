@@ -1,159 +1,81 @@
-# Error Codes, Events & Logs
+# Errors, Events & Logs
 
-All 14 Sunx packages adhere to a minimal, shared observability contract spanning error codes, domain event names, and structured log fields. This lets application code, alerting pipelines, and third-party adapters **program against stable machine-readable fields** rather than scraping English error messages — while keeping every package decoupled from `@sunx/core`.
+All 15 Sunx packages adhere to a minimal, shared observability contract spanning typed error hierarchies, domain event names, and structured log fields. This lets application code, alerting pipelines, and third-party adapters **program against typed exception classes and structured fields** rather than scraping English error messages — while keeping every package decoupled from `@sunx/core`.
 
-## 1. Error Code Contract
+## 1. Error Contract
 
 ### Core Rules
 
-1. **Readonly `code: string`**: Every framework error class exposes a readonly `code: string`. `name` preserves the exact class name; `message` is strictly for human diagnostics and may be improved over time.
-2. **Never renamed, never reused**: Once published, an error code is permanently locked. New error semantics receive a new number; retired codes are reserved forever and never reassigned.
-3. **Never match on `message`**: Application code and error filters must branch on `instanceof` or `error.code`.
+1. **Typed exception classes (`instanceof`)**: Every package exports a clear base error class and granular subclasses (`name` preserves the exact class name), without maintaining a centralized numbered error-code registry. `message` is strictly for human diagnostics and may be improved over time.
+2. **Structured domain fields**: When finer semantics are needed beyond the class hierarchy, errors expose typed domain fields (such as `AuthUnauthenticatedError.reason`, `AuthForbiddenError.reason`, `RpcError.rpcCode`, `HttpError.status`, or `StorageDriverError.operation`).
+3. **Never match on `message`**: Application code and error filters must branch on `instanceof` and typed domain fields.
 4. **Root cause & aggregation**: Underlying failures are attached via standard `{ cause }` on `error.cause`; multi-failure teardown or batch operations surface standard `AggregateError`.
-5. **Custom domain errors**: Application errors are not restricted to framework ranges (use your own namespace prefix such as `ORD_1001`). `HttpError` also lets business code override its default `SXH5000` via `options.code`.
+5. **Standard protocol codes & optional custom business codes**:
+   - `@sunx/rpc` keeps standard cross-protocol status codes (`RPC_CODES`, aligned 1:1 with Connect / gRPC such as `"invalid_argument"`, `"unauthenticated"`, `"not_found"`) via `RpcError.rpcCode`.
+   - `@sunx/http`'s `HttpError` keeps an optional `code?: string` exclusively for application-defined business codes (e.g. `"ORD_1001"`).
 
-### Error Code Range Registry
+### Error Hierarchies by Package
 
-Each of the 12 error-bearing packages owns a dedicated, non-overlapping 1,000-code block (`@sunx/transform` and `@sunx/observability` do not allocate separate error ranges):
+Each of the 13 error-bearing packages exports its own domain base error class and typed subclasses (`@sunx/transform` and `@sunx/observability` do not define separate error classes):
 
-| Package | Prefix | Reserved Range | Exported Constant | Base Error Class |
-|---|---|---|---|---|
-| `@sunx/logger` | `SXL` | `SXL1000`–`SXL1999` | `LOGGER_ERROR_CODES` | `LoggerError` |
-| `@sunx/core` | `SWC` | `SWC2001`–`SWC2999` | `ERROR_CODES` | `AppError` |
-| `@sunx/cache` | `SXC` | `SXC3000`–`SXC3999` | `CACHE_ERROR_CODES` | `CacheError` |
-| `@sunx/schedule` | `SXS` | `SXS4000`–`SXS4999` | `SCHEDULE_ERROR_CODES` | `ScheduleError` |
-| `@sunx/http` | `SXH` | `SXH5000`–`SXH5999` | `HTTP_ERROR_CODES` | `HttpError` / `HttpDefinitionError` |
-| `@sunx/openapi` | `SXO` | `SXO6000`–`SXO6999` | `OPENAPI_ERROR_CODES` | `OpenApiError` |
-| `@sunx/storage` | `SXT` | `SXT7000`–`SXT7999` | `STORAGE_ERROR_CODES` | `StorageError` |
-| `@sunx/queue` | `SXQ` | `SXQ8000`–`SXQ8999` | `QUEUE_ERROR_CODES` | `QueueError` |
-| `@sunx/email` | `SXE` | `SXE9000`–`SXE9999` | `EMAIL_ERROR_CODES` | `EmailError` |
-| `@sunx/idempotency` | `SXI` | `SXI10000`–`SXI10999` | `IDEMPOTENCY_ERROR_CODES` | `IdempotencyError` |
-| `@sunx/resilience` | `SXR` | `SXR11000`–`SXR11999` | `RESILIENCE_ERROR_CODES` | `ResilienceError` |
-| `@sunx/rpc` | `SXP` | `SXP12000`–`SXP12999` | `RPC_ERROR_CODES` | `RpcError` |
-
-### Allocated Codes by Package
-
-#### `@sunx/logger` (`LOGGER_ERROR_CODES`)
-
-| Code | Constant Key | Meaning |
+| Package | Base Error Class | Key Subclasses & Structured Fields |
 |---|---|---|
-| `SXL1000` | `Configuration` | Invalid log level, file path, rotation, or redaction option |
-| `SXL1001` | `Transport` | Transport write, flush, rotation, or close failure |
-| `SXL1002` | `Closed` | Restricted operation invoked on a closed transport |
-
-#### `@sunx/core` (`ERROR_CODES`)
-
-| Code | Constant Key | Meaning |
-|---|---|---|
-| `SWC2001` | `ProviderNotFound` | Provider not visible in the current module scope |
-| `SWC2002` | `ProviderRegistration` | Invalid or duplicate provider definition |
-| `SWC2003` | `ModuleDefinition` | Invalid module definition or export declaration |
-| `SWC2004` | `ModuleCircularDependency` | Circular dependency in module `imports` |
-| `SWC2005` | `CircularDependency` | Circular dependency in the provider graph |
-| `SWC2006` | `DependencyMetadata` | Missing, incompatible, or `unresolved` transform metadata |
-| `SWC2007` | `ProviderNotExported` | Provider exists in an imported module but is not exported |
-| `SWC2008` | `ApplicationState` | Illegal application state transition |
-| `SWC2009` | `Lifecycle` | Lifecycle hook or `onReady` callback failed |
-| `SWC2010` | `ApplicationStartup` | Unclassified wrapper failure during `init()` / `start()` |
-| `SWC2011` | `ProviderCreation` | Provider constructor or factory threw an error |
-| `SWC2012` | `ScopeViolation` | Captive scope (Singleton depending on Scoped) or missing scope |
-| `SWC2014` | `ShutdownTimeout` | `closeTimeout` exceeded; reports the unfinished teardown phase |
-| `SWC2015` | `ProviderNotReady` | Synchronous `get()` encountered an unready or async provider |
-| `SWC2016` | `InjectionContext` | `inject()` called outside synchronous class construction |
-| `SWC2017` | `Config` | Config directory, file loading, format, env, or schema error |
-
-#### `@sunx/cache` (`CACHE_ERROR_CODES`)
-
-| Code | Constant Key | Meaning |
-|---|---|---|
-| `SXC3000` | `Cache` | General cache runtime error (closed instance, Singleflight re-entrancy deadlock) |
-| `SXC3001` | `Configuration` | Invalid option, missing store capability, or writing top-level `undefined` |
-| `SXC3002` | `Key` | Invalid logical key, glob pattern, or `namespace` format/length |
-| `SXC3003` | `Store` | Underlying L1/L2 store operation failed |
-| `SXC3004` | `Serialization` | Serialization or deserialization error |
-| `SXC3005` | `Notifier` | Cross-instance `CacheNotifier` subscribe, publish, or reconnect failure |
-
-#### `@sunx/schedule` (`SCHEDULE_ERROR_CODES`)
-
-| Code | Constant Key | Meaning |
-|---|---|---|
-| `SXS4000` | `Schedule` | General scheduler error |
-| `SXS4001` | `Configuration` | Invalid scheduler module or operation option |
-| `SXS4002` | `Definition` | Invalid cron expression, timezone, or decorated handler method |
-| `SXS4003` | `Duplicate` | Duplicate schedule ID registered |
-| `SXS4004` | `Limit` | Registered schedules reached `maxSchedules` limit |
-| `SXS4005` | `NotFound` | Schedule ID not found |
-| `SXS4006` | `Finished` | Illegal operation on a completed/failed one-shot schedule |
-| `SXS4007` | `Stopped` | Restricted operation on a stopped scheduler |
-| `SXS4008` | `Timeout` | Schedule execution exceeded configured `timeout` |
-
-#### `@sunx/http` (`HTTP_ERROR_CODES`) & `@sunx/openapi` (`OPENAPI_ERROR_CODES`)
-
-| Code | Constant | Key | Meaning |
-|---|---|---|---|
-| `SXH5000` | `HTTP_ERROR_CODES` | `Http` | Expected HTTP error (`HttpError`; overridable by domain code) |
-| `SXH5001` | `HTTP_ERROR_CODES` | `Validation` | Route `params` / `query` / `headers` / `body` validation error |
-| `SXH5002` | `HTTP_ERROR_CODES` | `Definition` | Invalid controller, route, middleware, cookie prefix, or wiring |
-| `SXH5003` | `HTTP_ERROR_CODES` | `ShutdownTimeout` | HTTP drain timed out waiting for in-flight requests/connections |
-| `SXO6000` | `OPENAPI_ERROR_CODES` | `OpenApi` | General OpenAPI error |
-| `SXO6001` | `OPENAPI_ERROR_CODES` | `Definition` | Invalid OpenAPI configuration, route metadata, or schema conversion |
-
-#### `@sunx/storage` (`STORAGE_ERROR_CODES`) & `@sunx/queue` (`QUEUE_ERROR_CODES`)
-
-| Code | Constant | Keys | Meaning |
-|---|---|---|---|
-| `SXT7000`–`SXT7007` | `STORAGE_ERROR_CODES` | `Storage` (`7000`), `Configuration` (`7001`), `Key` (`7002`), `NotFound` (`7003`), `Driver` (`7004`), `Capability` (`7005`), `SizeLimit` (`7006`), `Closed` (`7007`) | General storage, configuration, invalid key/traversal, missing object, driver I/O, unsupported capability, size limit, and closed errors |
-| `SXQ8000`–`SXQ8009` | `QUEUE_ERROR_CODES` | `Queue` (`8000`), `Configuration` (`8001`), `Definition` (`8002`), `Driver` (`8003`), `Serialization` (`8004`), `Capability` (`8005`), `Timeout` (`8006`), `NotFound` (`8007`), `Stopped` (`8008`), `DuplicateProcessor` (`8009`) | General queue, configuration, definition, driver, serialization, capability, timeout, missing job, stopped, and duplicate processor errors |
-
-#### `@sunx/email` (`EMAIL_ERROR_CODES`), `@sunx/idempotency` (`IDEMPOTENCY_ERROR_CODES`), `@sunx/resilience` (`RESILIENCE_ERROR_CODES`) & `@sunx/rpc` (`RPC_ERROR_CODES`)
-
-| Code | Constant | Keys | Meaning |
-|---|---|---|---|
-| `SXE9000`–`SXE9006` | `EMAIL_ERROR_CODES` | `Email` (`9000`), `Configuration` (`9001`), `Validation` (`9002`), `Transport` (`9003`), `Template` (`9004`), `Closed` (`9005`), `Capability` (`9006`) | General email, configuration, address/CRLF validation, transport failure, template error, closed, and unsupported capability |
-| `SXI10000`–`SXI10008` | `IDEMPOTENCY_ERROR_CODES` | `Idempotency` (`10000`), `Configuration` (`10001`), `KeyMissing` (`10002`), `InvalidKey` (`10003`), `Conflict` (`10004`), `PayloadMismatch` (`10005`), `Store` (`10006`), `Closed` (`10007`), `ResponseTooLarge` (`10008`) | General idempotency, config, missing key, invalid key, in-flight/completed conflict, fingerprint mismatch, store failure, closed, and oversized response |
-| `SXR11000`–`SXR11008` | `RESILIENCE_ERROR_CODES` | `Resilience` (`11000`), `Configuration` (`11001`), `Timeout` (`11002`), `BulkheadRejected` (`11003`), `CircuitOpen` (`11004`), `RateLimitExceeded` (`11005`), `PolicyNotFound` (`11006`), `Closed` (`11007`), `Store` (`11008`) | General resilience, config, timeout, bulkhead rejection, open circuit, rate limit exceeded, missing policy, closed, and rate-limit store failure |
-| `SXP12000`–`SXP12010` | `RPC_ERROR_CODES` | `Rpc` (`12000`), `Configuration` (`12001`), `ProcedureNotFound` (`12002`), `MethodNotAllowed` (`12003`), `Validation` (`12004`), `Codec` (`12005`), `PayloadTooLarge` (`12006`), `Timeout` (`12007`), `UnsupportedProtocol` (`12008`), `Closed` (`12009`), `ClientTransport` (`12010`) | General RPC, config, procedure not found, method not allowed, schema validation, codec, oversized body, timeout, unsupported protocol (e.g. native gRPC 415), closed server, and client transport failure |
+| `@sunx/core` | `AppError` | `ProviderNotFoundError`, `ProviderCreationError` (`providerPath`), `ProviderRegistrationError`, `ModuleDefinitionError`, `ModuleCircularDependencyError`, `CircularDependencyError`, `DependencyMetadataError`, `ProviderNotExportedError`, `ApplicationStateError`, `LifecycleError` (`hook`/`provider`), `ScopeViolationError`, `ShutdownTimeoutError` (`phase`/`timeout`), `ProviderNotReadyError` (`provider`), `InjectionContextError`, `ConfigError` |
+| `@sunx/logger` | `LoggerError` | `LoggerConfigurationError`, `LoggerTransportError`, `LoggerClosedError` |
+| `@sunx/cache` | `CacheError` | `CacheConfigurationError`, `CacheKeyError`, `CacheStoreError`, `CacheSerializationError`, `CacheNotifierError` |
+| `@sunx/schedule` | `ScheduleError` | `ScheduleConfigurationError`, `ScheduleDefinitionError`, `DuplicateScheduleError`, `ScheduleLimitError`, `ScheduleNotFoundError`, `ScheduleFinishedError`, `ScheduleStoppedError`, `ScheduleTimeoutError` |
+| `@sunx/http` | `HttpError` / `HttpDefinitionError` / `HttpShutdownTimeoutError` | `HttpError` (`status`, `expose`, `details`, optional business `code?: string`), status subclasses (`BadRequestError`, etc.), `HttpValidationError` (`issues`), `HttpDefinitionError`, `HttpShutdownTimeoutError` (`phase`/`timeoutMs`) |
+| `@sunx/openapi` | `OpenApiError` | `OpenApiDefinitionError` |
+| `@sunx/storage` | `StorageError` | `StorageConfigurationError`, `StorageKeyError`, `StorageNotFoundError`, `StorageDriverError` (`operation`), `StorageCapabilityError`, `StorageSizeLimitError`, `StorageClosedError` |
+| `@sunx/queue` | `QueueError` | `QueueConfigurationError`, `QueueDefinitionError`, `QueueDriverError`, `QueueSerializationError`, `QueueCapabilityError`, `QueueTimeoutError`, `QueueNotFoundError`, `QueueStoppedError`, `DuplicateProcessorError`, `UnrecoverableJobError` |
+| `@sunx/email` | `EmailError` | `EmailConfigurationError`, `EmailValidationError`, `EmailTransportError`, `EmailTemplateError`, `EmailClosedError`, `EmailCapabilityError` |
+| `@sunx/idempotency` | `IdempotencyError` | `IdempotencyConfigurationError`, `IdempotencyKeyMissingError`, `IdempotencyKeyError`, `IdempotencyConflictError` (`key`/`reason`), `IdempotencyPayloadMismatchError`, `IdempotencyStoreError`, `IdempotencyClosedError`, `IdempotencyResponseTooLargeError` |
+| `@sunx/resilience` | `ResilienceError` | `ResilienceConfigurationError`, `ResilienceTimeoutError`, `BulkheadRejectedError`, `CircuitOpenError`, `RateLimitExceededError`, `ResiliencePolicyNotFoundError`, `ResilienceClosedError`, `ResilienceStoreError` |
+| `@sunx/rpc` | `RpcError` | `RpcError` (standard `rpcCode: RpcStatusCode` + `httpStatus`), `RpcConfigurationError`, `RpcProcedureNotFoundError`, `RpcMethodNotAllowedError`, `RpcValidationError` (`direction`/`issues`), `RpcCodecError`, `RpcPayloadTooLargeError`, `RpcTimeoutError`, `RpcUnsupportedProtocolError`, `RpcClosedError`, `RpcClientError` |
+| `@sunx/auth` | `AuthError` | `AuthConfigurationError`, `AuthUnauthenticatedError` (`reason`: `"not_logged_in" \| "invalid_token" \| "expired" \| "inactive" \| "kicked" \| "replaced"`), `AuthForbiddenError` (`reason`: `"missing_role" \| "missing_permission" \| "policy_denied"`), `AuthCryptoError`, `AuthStoreError` (`store`/`operation`), `AuthClosedError` |
 
 ### Error Handling Best Practices
 
-Always branch with `instanceof` and the exported error-code constants rather than inspecting `error.message`:
+Always branch with `instanceof` and typed domain fields rather than inspecting `error.message`:
 
 ```ts
 import {
-  IDEMPOTENCY_ERROR_CODES,
   IdempotencyConflictError,
-  IdempotencyError,
+  IdempotencyPayloadMismatchError,
 } from "@sunx/idempotency";
-import { RESILIENCE_ERROR_CODES, ResilienceError } from "@sunx/resilience";
+import {
+  BulkheadRejectedError,
+  CircuitOpenError,
+  RateLimitExceededError,
+  ResilienceTimeoutError,
+} from "@sunx/resilience";
 import { HttpError } from "@sunx/http";
 
 function mapDomainErrorToHttp(error: unknown): HttpError {
-  // Recommended: branch on instanceof + stable error code constants
+  // Recommended: branch on instanceof and domain fields; optionally attach a custom business code
   if (error instanceof IdempotencyConflictError) {
     return new HttpError(409, "Request is already being processed.", {
-      code: error.code, // "SXI10004"
+      code: "IDEMPOTENCY_CONFLICT",
       details: { key: error.key, reason: error.reason },
       cause: error,
     });
   }
 
-  if (error instanceof IdempotencyError && error.code === IDEMPOTENCY_ERROR_CODES.PayloadMismatch) {
+  if (error instanceof IdempotencyPayloadMismatchError) {
     return new HttpError(422, "Idempotency key reused with a different payload.", {
-      code: error.code, // "SXI10005"
+      code: "IDEMPOTENCY_PAYLOAD_MISMATCH",
       cause: error,
     });
   }
 
-  if (error instanceof ResilienceError) {
-    switch (error.code) {
-      case RESILIENCE_ERROR_CODES.CircuitOpen:
-      case RESILIENCE_ERROR_CODES.BulkheadRejected:
-        return new HttpError(503, "Upstream temporarily unavailable.", { code: error.code, cause: error });
-      case RESILIENCE_ERROR_CODES.RateLimitExceeded:
-        return new HttpError(429, "Too many requests.", { code: error.code, cause: error });
-      case RESILIENCE_ERROR_CODES.Timeout:
-        return new HttpError(504, "Upstream timed out.", { code: error.code, cause: error });
-    }
+  if (error instanceof CircuitOpenError || error instanceof BulkheadRejectedError) {
+    return new HttpError(503, "Upstream temporarily unavailable.", { cause: error });
+  }
+  if (error instanceof RateLimitExceededError) {
+    return new HttpError(429, "Too many requests.", { cause: error });
+  }
+  if (error instanceof ResilienceTimeoutError) {
+    return new HttpError(504, "Upstream timed out.", { cause: error });
   }
 
   // Anti-pattern (never do this): if (err.message.includes("currently in progress")) { ... }
@@ -257,10 +179,23 @@ Core diagnostic events are delivered via `createApp(root, { diagnostics })`. The
 |---|---|---|
 | `CallStarted` | `rpc.call.started` | Unary RPC call started (`procedure`, `kind`, `protocol`) |
 | `CallCompleted` | `rpc.call.completed` | Unary RPC call completed (`durationMs`) |
-| `CallFailed` | `rpc.call.failed` | Unary RPC call failed (`code`, `rpcCode`, `durationMs`) |
+| `CallFailed` | `rpc.call.failed` | Unary RPC call failed (`rpcCode`, `durationMs`) |
 | `StreamStarted` | `rpc.stream.started` | Server streaming call opened |
 | `StreamCompleted` | `rpc.stream.completed` | Server streaming call completed (`chunks`, `durationMs`) |
-| `StreamFailed` | `rpc.stream.failed` | Server streaming call failed or aborted (`chunks`, `code`, `rpcCode`) |
+| `StreamFailed` | `rpc.stream.failed` | Server streaming call failed or aborted (`chunks`, `rpcCode`) |
+
+#### `@sunx/auth` (`AUTH_EVENTS`)
+
+| Constant Key | Event Name | Meaning |
+|---|---|---|
+| `SessionLoggedIn` | `auth.session.loggedIn` | Subject logged in and created a session (`realm`, `sessionId`, `subjectId`, `replacedSessionIds`) |
+| `SessionLoggedOut` | `auth.session.loggedOut` | Session explicitly logged out |
+| `SessionKicked` | `auth.session.kicked` | Session forcefully kicked offline |
+| `SessionReplaced` | `auth.session.replaced` | Session replaced by a newer login or `maxSessions` eviction |
+| `SessionRenewed` | `auth.session.renewed` | Active session renewed via sliding `activeTimeout` |
+| `TokenRejected` | `auth.token.rejected` | Token verification failed (`reason`) |
+| `AuthzDenied` | `auth.authz.denied` | Role, permission, or resource policy denied access |
+| `StoreFailed` | `auth.store.failed` | Underlying auth store operation failed |
 
 ### Typed Subscription Example
 
@@ -320,6 +255,6 @@ When paired with `@sunx/logger`'s flat JSON formatter, reserved top-level fields
 While Sunx is **pre-1.0**, public contracts are governed through each package's `COMPATIBILITY.md` and automated public API snapshot tests:
 
 - **Declared entrypoints only**: Only root exports and subpath exports listed in `package.json` `exports` are public API. Importing internal files under `src/` is unsupported.
-- **Public API snapshot tests**: Every package pins its complete runtime export surface and error code constants in `test/public-api.test.ts`. Adding, removing, or renaming public exports requires updating both tests and documentation in the same change.
+- **Public API snapshot tests**: Every package pins its complete runtime export surface and error classes in `test/public-api.test.ts`. Adding, removing, or renaming public exports requires updating both tests and documentation in the same change.
 - **Stable built-in token keys**: Runtime keys `Symbol.for("sunx:deps")` (Transform protocol v1), `Symbol.for("sunx:module")` (`@Module` class protocol), the `Config` class token, and built-in DI tokens (`sunx:logger`, `sunx:events`, `sunx:modules`, `sunx:application-lifecycle`) are cross-package contracts; changing them is a breaking change.
 - **Schema evolution**: Adding fields to event payloads, error instances, or log contexts is backwards-compatible; renaming or removing fields requires a major bump or an explicit deprecation window.

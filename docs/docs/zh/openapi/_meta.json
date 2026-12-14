@@ -1,5 +1,11 @@
 [
-  { "type": "file", "name": "index", "label": "总览与模块接入" },
+  "index",
   { "type": "file", "name": "decorators-and-schemas", "label": "装饰器与内容类型推导" },
-  { "type": "file", "name": "renderers-and-cli", "label": "UI 渲染器、鉴权与 CLI 导出" }
+  {
+    "type": "file",
+    "name": "security-tags-and-contributors",
+    "label": "安全方案、Tag 分组与文档扩展"
+  },
+  { "type": "file", "name": "renderers", "label": "交互式文档 UI 渲染器" },
+  { "type": "file", "name": "standalone-and-cli", "label": "无服务器生成、YAML 与 CLI" }
 ]

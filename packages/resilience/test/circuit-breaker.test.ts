@@ -4,7 +4,6 @@ import {
   circuitBreaker,
   CircuitBreakerPolicy,
   CircuitOpenError,
-  RESILIENCE_ERROR_CODES,
   RESILIENCE_EVENTS,
   ResilienceConfigurationError,
   type ResilienceCircuitStateEvent,
@@ -71,7 +70,6 @@ describe("CircuitBreakerPolicy", () => {
     now += 200;
     await expect(cb.execute(() => "blocked")).rejects.toMatchObject({
       name: "CircuitOpenError",
-      code: RESILIENCE_ERROR_CODES.CircuitOpen,
       state: "open",
       retryAfterMs: 300,
     });

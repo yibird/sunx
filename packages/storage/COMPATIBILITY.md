@@ -6,7 +6,7 @@
 
 - 公共运行时入口仅为 `packages/storage/index.ts` 与测试契约入口 `packages/storage/src/testing/contracts.ts`（`@sunx/storage/testing`）。
 - `src/` 下其余深路径与 `Storage` 构造函数内部参数不属于稳定公共契约。
-- 公共运行时导出清单与错误码集合由 `test/public-api.test.ts` 固定，无默认导出（`default`）。
+- 公共运行时导出清单由 `test/public-api.test.ts` 固定，无默认导出（`default`）。
 
 ## 运行时与依赖约束
 
@@ -25,11 +25,11 @@
 
 - `StorageRange` 采用半开区间 `[start, end)`（与 `Blob.slice` / `Uint8Array.subarray` / `S3File.slice` 一致）；省略 `end` 时读至对象末尾。
 - `start >= size` 或 `start === end` 返回 0 字节空流；`metadata.size` 始终表示完整对象的字节大小。
-- `maxObjectSize` 对 `ReadableStream` 采用逐块计数透传，不将完整流先缓存在内存中；超过上限立即取消上游流并抛出 `StorageSizeLimitError`（`SXT7006`）。
+- `maxObjectSize` 对 `ReadableStream` 采用逐块计数透传，不将完整流先缓存在内存中；超过上限立即取消上游流并抛出 `StorageSizeLimitError`。
 
 ## 驱动能力与资源所有权
 
-- 驱动不支持 `presign` 时必须省略该方法或显式抛出 `StorageCapabilityError`（`SXT7005`），不得返回占位链接。
+- 驱动不支持 `presign` 时必须省略该方法或显式抛出 `StorageCapabilityError`，不得返回占位链接。
 - `LocalStorageDriver` 与 `MemoryStorageDriver` 支持通过 `options.presign` 注入自定义签名函数以适配自建下载/上传网关。
 - `LocalStorageDriver` 的 `contentType` 在 `stat`/`get`/`list` 时按文件扩展名推断，不在用户目录中写入额外隐藏 sidecar 文件；`etag` 基于 `size` 与 `mtimeMs` O(1) 生成。
 - `S3StorageDriver` 支持传入配置创建内置 `Bun.S3Client`，也支持通过 `options.client` 注入兼容 `S3ClientLike` 的外部客户端；注入的客户端不由驱动拥有或关闭。
@@ -45,6 +45,6 @@
 - 结构化日志仅单次通过 `packageLogger(logger, "storage")` 包裹，默认携带 `package: "storage"` 与稳定 `event`（如 `storage.putFailed`），不在日志上下文中默认打印原始业务 Key。
 - 支持通过 `observer` 与 `observers` 配置单个或多个 `StorageObserver`（合并按顺序执行）；其同步异常与异步 Promise 拒绝均彼此隔离，不影响主流程与其他观测器。
 
-## 错误码契约
+## 错误契约
 
-错误码段 `SXT7000`–`SXT7999` 归属 `@sunx/storage`；已发布错误码（`SXT7000`–`SXT7007`）永久保留、不重命名、不复用。
+所有存储错误均继承自 `StorageError`（包含 `StorageConfigurationError`、`StorageKeyError`、`StorageNotFoundError`、`StorageDriverError`、`StorageCapabilityError`、`StorageSizeLimitError`、`StorageClosedError`）；调用方应使用 `instanceof` 分类，不要解析错误消息文本。

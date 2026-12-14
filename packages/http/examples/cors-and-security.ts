@@ -12,7 +12,7 @@ import {
   Post,
   rateLimit,
   securityHeaders,
-  UseMiddleware,
+  Middleware,
   type HttpContext,
 } from "@sunx/http";
 
@@ -24,7 +24,7 @@ class ApiController {
   }
 
   @Post("/notes")
-  @UseMiddleware(bodyLimit({ maxBytes: 4096 }))
+  @Middleware(bodyLimit({ maxBytes: 4096 }))
   async createNote(ctx: HttpContext) {
     const body = await ctx.req.json();
     return { saved: true, body };

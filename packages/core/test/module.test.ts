@@ -56,7 +56,7 @@ test.each(invalidProviders)("init rejects %s", async (_, raw, detail) => {
   const app = createApp({ name: "Feature", providers: [raw as Provider] });
   try {
     await expect(app.init()).rejects.toMatchObject({
-      code: "SWC2002",
+      name: "ProviderRegistrationError",
       message: expect.stringContaining(detail),
     });
     expect(app.state).toBe("failed");
@@ -76,7 +76,7 @@ test.each(invalidModules)("init rejects module with %s", async (_, raw, detail) 
   const app = createApp(raw as ModuleDefinition);
   try {
     await expect(app.init()).rejects.toMatchObject({
-      code: "SWC2003",
+      name: "ModuleDefinitionError",
       message: expect.stringContaining(detail),
     });
   } finally {
@@ -98,7 +98,7 @@ test("token identity, not the description, determines duplicate registration", a
     expect(await valid.resolve(a)).toBe(0);
     expect(await valid.resolve(b)).toBe(2);
     await expect(duplicate.init()).rejects.toMatchObject({
-      code: "SWC2002",
+      name: "ProviderRegistrationError",
       message: expect.stringContaining("config"),
     });
   } finally {
@@ -159,7 +159,7 @@ test("conflicting imports require a local binding; listing the same import twice
   });
   try {
     await expect(ambiguous.init()).rejects.toMatchObject({
-      code: "SWC2003",
+      name: "ModuleDefinitionError",
       message: expect.stringMatching(/store.*Root.*First.*Second/),
     });
     await Promise.all([repeated.init(), local.init()]);
@@ -193,7 +193,7 @@ test("a module can explicitly re-export an imported token without creating a new
     exports: ["absent"],
   });
   await expect(broken.init()).rejects.toMatchObject({
-    code: "SWC2003",
+    name: "ModuleDefinitionError",
     message: expect.stringContaining("absent"),
   });
   await broken.close();
@@ -225,14 +225,14 @@ test("a module can re-export every export of an imported module", async () => {
   });
   const invalid = createApp({ name: "Broken", exports: [unimported] });
   await expect(invalid.init()).rejects.toMatchObject({
-    code: "SWC2003",
+    name: "ModuleDefinitionError",
     message: expect.stringContaining("re-export a module it imports"),
   });
   await invalid.close();
 
   const malformed = createApp({ name: "Malformed", exports: [42 as never] });
   await expect(malformed.init()).rejects.toMatchObject({
-    code: "SWC2003",
+    name: "ModuleDefinitionError",
     message: expect.stringContaining("tokens or imported modules"),
   });
   await malformed.close();
@@ -248,7 +248,7 @@ test("a missing dependency is diagnosed at init with its full alias path", async
   });
   try {
     await expect(app.init()).rejects.toMatchObject({
-      code: "SWC2001",
+      name: "ProviderNotFoundError",
       message: expect.stringMatching(/Root\.service\s+-> Root\.client\s+-> Root\.port/),
     });
   } finally {

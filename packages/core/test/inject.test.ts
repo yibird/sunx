@@ -70,7 +70,7 @@ test("inject() of a transient or async value fails with a clear cause", async ()
     providers: [{ provide: TRANSIENT, scope: "transient", useFactory: () => ({}) }, WantsTransient],
   });
   await expect(transient.init()).rejects.toMatchObject({
-    code: "SWC2011",
+    name: "ProviderCreationError",
     cause: expect.any(ProviderNotReadyError),
   });
   await transient.close();
@@ -83,7 +83,7 @@ test("inject() of a transient or async value fails with a clear cause", async ()
     ],
   });
   await expect(factory.init()).rejects.toMatchObject({
-    code: "SWC2011",
+    name: "ProviderCreationError",
     cause: expect.any(InjectionContextError),
   });
   await factory.close();
@@ -99,7 +99,7 @@ test("inject() reports missing scoped context and construction cycles", async ()
     providers: [{ provide: SCOPED, scope: "scoped", useFactory: () => ({}) }, WantsScoped],
   });
   await expect(scoped.init()).rejects.toMatchObject({
-    code: "SWC2011",
+    name: "ProviderCreationError",
     cause: expect.any(ScopeViolationError),
   });
   await scoped.close();

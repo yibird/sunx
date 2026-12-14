@@ -1,9 +1,11 @@
 [
   "index",
+  { "type": "file", "name": "transports", "label": "Transports & Log Rotation" },
   {
     "type": "file",
-    "name": "transports-and-redaction",
-    "label": "Redaction, Transports & Tracing"
+    "name": "redaction-and-serializers",
+    "label": "Redaction, Sanitization & Serializers"
   },
-  { "type": "file", "name": "custom-extensions", "label": "Custom Extensions & Contracts" }
+  { "type": "file", "name": "tracing-and-context", "label": "Distributed Tracing & ALS Context" },
+  { "type": "file", "name": "custom-extensions", "label": "Custom Extensions, Errors & Testing" }
 ]

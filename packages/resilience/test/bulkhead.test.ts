@@ -3,7 +3,6 @@ import { createEventBus } from "@sunx/core";
 import {
   bulkhead,
   BulkheadPolicy,
-  RESILIENCE_ERROR_CODES,
   RESILIENCE_EVENTS,
   ResilienceClosedError,
   ResilienceConfigurationError,
@@ -44,7 +43,6 @@ describe("BulkheadPolicy", () => {
     // 第 5 个超出 maxConcurrent + maxQueue 立即拒绝
     await expect(bh.execute(() => "5")).rejects.toMatchObject({
       name: "BulkheadRejectedError",
-      code: RESILIENCE_ERROR_CODES.BulkheadRejected,
       reason: "capacity",
     });
 

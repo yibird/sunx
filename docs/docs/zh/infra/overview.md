@@ -4,13 +4,13 @@ Sunx 将常用的后端基础设施拆分为 5 个正交、核心零第三方运
 
 ## 场景选型参考
 
-| 业务需求 | 推荐包 | 第三方运行时依赖 | 错误码段 | 内置 / 官方适配器 | 适配器契约测试 |
+| 业务需求 | 推荐包 | 第三方运行时依赖 | 错误基类 | 内置 / 官方适配器 | 适配器契约测试 |
 |---|---|---|---|---|---|
-| 热点数据缓存、防击穿回源、多节点 L1/L2 最终一致 | [`@sunx/cache`](/infra/cache) | 零依赖 | `SXC3000`–`SXC3005` | `MemoryStore`；可插拔 `CacheStore` / `CacheNotifier` | `@sunx/cache/testing` |
-| 用户头像、导出报表、私有文件流式读写与预签名直传 | [`@sunx/storage`](/infra/storage) | 零依赖（原生 `Bun.file` / `Bun.S3Client`） | `SXT7000`–`SXT7007` | `MemoryStorageDriver`、`LocalStorageDriver`、`S3StorageDriver` | `@sunx/storage/testing` |
-| 异步削峰、失败重试退避、延迟投递、死信重放 | [`@sunx/queue`](/infra/queue) | 核心零依赖；可选 peer `bullmq` / `amqplib` | `SXQ8000`–`SXQ8009` | `MemoryQueueDriver`、`/redis`（原生 `Bun.RedisClient`）、`/bullmq`、`/rabbitmq` | `@sunx/queue/testing` |
-| 进程内 Cron / 固定间隔 / 一次性延迟触发 | [`@sunx/schedule`](/infra/schedule) | 零依赖（原生 `Bun.cron`） | `SXS4000`–`SXS4008` | 进程内引擎（触发可靠性交给 `@sunx/queue`） | —（无外部驱动） |
-| 交易通知、模板邮件、附件投递与预发安全拦截 | [`@sunx/email`](/infra/email) | 核心零依赖；可选 peer `nodemailer` | `SXE9000`–`SXE9006` | `MemoryEmailTransport`、`LogEmailTransport`、`/resend`、`/webhook`、`/smtp` | `@sunx/email/testing` |
+| 热点数据缓存、防击穿回源、多节点 L1/L2 最终一致 | [`@sunx/cache`](/infra/cache) | 零依赖 | `CacheError` | `MemoryStore`；可插拔 `CacheStore` / `CacheNotifier` | `@sunx/cache/testing` |
+| 用户头像、导出报表、私有文件流式读写与预签名直传 | [`@sunx/storage`](/infra/storage) | 零依赖（原生 `Bun.file` / `Bun.S3Client`） | `StorageError` | `MemoryStorageDriver`、`LocalStorageDriver`、`S3StorageDriver` | `@sunx/storage/testing` |
+| 异步削峰、失败重试退避、延迟投递、死信重放 | [`@sunx/queue`](/infra/queue) | 核心零依赖；可选 peer `bullmq` / `amqplib` | `QueueError` | `MemoryQueueDriver`、`/redis`（原生 `Bun.RedisClient`）、`/bullmq`、`/rabbitmq` | `@sunx/queue/testing` |
+| 进程内 Cron / 固定间隔 / 一次性延迟触发 | [`@sunx/schedule`](/infra/schedule) | 零依赖（原生 `Bun.cron`） | `ScheduleError` | 进程内引擎（触发可靠性交给 `@sunx/queue`） | —（无外部驱动） |
+| 交易通知、模板邮件、附件投递与预发安全拦截 | [`@sunx/email`](/infra/email) | 核心零依赖；可选 peer `nodemailer` | `EmailError` | `MemoryEmailTransport`、`LogEmailTransport`、`/resend`、`/webhook`、`/smtp` | `@sunx/email/testing` |
 
 :::tip 职责边界一目了然
 
@@ -182,7 +182,7 @@ await using mailer = createMailer({ from: "bot@example.com" });
 | `@sunx/queue/testing` | `verifyQueueDriverContract()` | 入队/消费/ack/nack、重试、并发、暂停恢复，以及按 `capabilities` 动态验证延迟、优先级、去重、查询、死信与统计 |
 | `@sunx/email/testing` | `verifyEmailTransportContract()` | 单封/多收件人、自定义头/标签/幂等键、普通与 `cid` 内联附件、可选 `sendBatch`/`verify`/幂等 `close` |
 
-详细契约与跨包规范可参阅[错误码、事件与日志契约](/reference/conventions)和[测试与契约验证指南](/reference/testing)。
+详细契约与跨包规范可参阅[错误、事件与日志契约](/reference/conventions)和[测试与契约验证指南](/reference/testing)。
 
 ## 下一步
 

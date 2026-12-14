@@ -90,8 +90,6 @@ export type {
   ProviderNode,
 } from "./src/diagnostics.ts";
 
-export type { AppErrorCode } from "./src/error.ts";
-export { ERROR_CODES } from "./src/error.ts";
 export {
   AppError,
   ApplicationStateError,

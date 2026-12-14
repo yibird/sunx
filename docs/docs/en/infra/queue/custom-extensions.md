@@ -701,7 +701,7 @@ export class SqliteQueueDriver implements QueueDriver {
 
 ## 3. Custom Serializers (`QueueSerializer`)
 
-Drivers store payloads strictly as strings. The default `JsonQueueSerializer` rejects top-level `undefined`, functions, symbols, circular references, and `BigInt` with `QueueSerializationError` (`SXQ8004`).
+Drivers store payloads strictly as strings. The default `JsonQueueSerializer` rejects top-level `undefined`, functions, symbols, circular references, and `BigInt` with `QueueSerializationError`.
 
 Implementing `QueueSerializer` lets you add **payload size guards**, **transparent Gzip compression**, or **schema validation** without changing any producer or processor:
 

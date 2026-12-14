@@ -9,7 +9,6 @@ const RUNTIME_EXPORTS = [
   "FallbackPolicy",
   "HedgePolicy",
   "MemoryRateLimitStore",
-  "RESILIENCE_ERROR_CODES",
   "RESILIENCE_EVENTS",
   "RateLimitExceededError",
   "RateLimiterPolicy",
@@ -60,22 +59,7 @@ test("root entry does not expose or import optional subpaths (./http, ./redis, .
   expect(indexSource).not.toContain("testing/contracts");
 });
 
-test("RESILIENCE_ERROR_CODES and RESILIENCE_EVENTS are frozen and unique", () => {
-  expect(Object.isFrozen(resilience.RESILIENCE_ERROR_CODES)).toBe(true);
-  expect(resilience.RESILIENCE_ERROR_CODES).toEqual({
-    Resilience: "SXR11000",
-    Configuration: "SXR11001",
-    Timeout: "SXR11002",
-    BulkheadRejected: "SXR11003",
-    CircuitOpen: "SXR11004",
-    RateLimitExceeded: "SXR11005",
-    PolicyNotFound: "SXR11006",
-    Closed: "SXR11007",
-    Store: "SXR11008",
-  });
-  const codes = Object.values(resilience.RESILIENCE_ERROR_CODES);
-  expect(new Set(codes).size).toBe(codes.length);
-
+test("RESILIENCE_EVENTS is frozen and unique", () => {
   expect(Object.isFrozen(resilience.RESILIENCE_EVENTS)).toBe(true);
   const events = Object.values(resilience.RESILIENCE_EVENTS);
   expect(new Set(events).size).toBe(events.length);
@@ -84,10 +68,10 @@ test("RESILIENCE_ERROR_CODES and RESILIENCE_EVENTS are frozen and unique", () =>
   }
 });
 
-test("public error classes preserve names, codes, causes, and structured properties", () => {
+test("public error classes preserve names, causes, and structured properties", () => {
   const cause = new Error("root");
   const all = [
-    new resilience.ResilienceError("base", undefined, { cause }),
+    new resilience.ResilienceError("base", { cause }),
     new resilience.ResilienceConfigurationError("bad", { cause }),
     new resilience.ResilienceTimeoutError(100, "to", undefined, { cause }),
     new resilience.BulkheadRejectedError({
@@ -115,15 +99,15 @@ test("public error classes preserve names, codes, causes, and structured propert
     expect(err).toBeInstanceOf(Error);
     expect(err).toBeInstanceOf(resilience.ResilienceError);
   }
-  expect(all.map((e) => e.code)).toEqual([
-    "SXR11000",
-    "SXR11001",
-    "SXR11002",
-    "SXR11003",
-    "SXR11004",
-    "SXR11005",
-    "SXR11006",
-    "SXR11007",
-    "SXR11008",
+  expect(all.map((e) => e.name)).toEqual([
+    "ResilienceError",
+    "ResilienceConfigurationError",
+    "ResilienceTimeoutError",
+    "BulkheadRejectedError",
+    "CircuitOpenError",
+    "RateLimitExceededError",
+    "ResiliencePolicyNotFoundError",
+    "ResilienceClosedError",
+    "ResilienceStoreError",
   ]);
 });

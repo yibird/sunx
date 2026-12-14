@@ -1,7 +1,6 @@
 export {
   DuplicateProcessorError,
   isUnrecoverableError,
-  QUEUE_ERROR_CODES,
   QueueCapabilityError,
   QueueConfigurationError,
   QueueDefinitionError,
@@ -13,7 +12,7 @@ export {
   QueueTimeoutError,
   UnrecoverableJobError,
 } from "./src/errors.ts";
-export type { QueueDriverErrorOptions, QueueErrorCode } from "./src/errors.ts";
+export type { QueueDriverErrorOptions } from "./src/errors.ts";
 
 export { QUEUE_EVENTS } from "./src/events.ts";
 export type {

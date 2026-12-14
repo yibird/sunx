@@ -12,7 +12,6 @@ describe("@sunx/logger public API contract", () => {
         "ConsoleTransport",
         "DEFAULT_MASK_FIELDS",
         "FileTransport",
-        "LOGGER_ERROR_CODES",
         "LOG_LEVEL_WEIGHTS",
         "LoggerClosedError",
         "LoggerConfigurationError",
@@ -90,13 +89,7 @@ describe("@sunx/logger public API contract", () => {
     );
   });
 
-  it("fixes SXL1000-SXL1999 error codes and reserved flat JSON fields", () => {
-    expect(rootApi.LOGGER_ERROR_CODES).toEqual({
-      Configuration: "SXL1000",
-      Transport: "SXL1001",
-      Closed: "SXL1002",
-    });
-
+  it("fixes typed error hierarchy and reserved flat JSON fields", () => {
     expect(rootApi.RESERVED_LOG_FIELDS).toEqual([
       "timestamp",
       "level",
@@ -110,7 +103,6 @@ describe("@sunx/logger public API contract", () => {
     ]);
 
     const closed = new rootApi.LoggerClosedError("already closed");
-    expect(closed.code).toBe("SXL1002");
     expect(closed.name).toBe("LoggerClosedError");
     expect(closed).toBeInstanceOf(rootApi.LoggerError);
 

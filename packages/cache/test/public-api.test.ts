@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import * as cache from "../index.ts";
 
 const RUNTIME_EXPORTS = [
-  "CACHE_ERROR_CODES",
   "Cache",
   "CacheConfigurationError",
   "CacheError",
@@ -21,16 +20,23 @@ test("@sunx/cache runtime public API is fixed", () => {
   expect((cache as Record<string, unknown>).default).toBeUndefined();
 });
 
-test("public error classes preserve names and causes", () => {
+test("public error classes preserve names, inheritance, structured fields and causes", () => {
   const cause = new Error("cause");
+  const storeError = new cache.CacheStoreError("set", "remote", { cause });
+  const serializationError = new cache.CacheSerializationError("serialize", { cause });
+  const notifierError = new cache.CacheNotifierError("publish", { cause });
   const errors = [
     new cache.CacheError("base", { cause }),
     new cache.CacheConfigurationError("config", { cause }),
     new cache.CacheKeyError("key"),
-    new cache.CacheStoreError("set", "remote", { cause }),
-    new cache.CacheSerializationError("serialize", { cause }),
-    new cache.CacheNotifierError("publish", { cause }),
+    storeError,
+    serializationError,
+    notifierError,
   ];
+  for (const error of errors) {
+    expect(error).toBeInstanceOf(Error);
+    expect(error).toBeInstanceOf(cache.CacheError);
+  }
   expect(errors.map((error) => error.name)).toEqual([
     "CacheError",
     "CacheConfigurationError",
@@ -40,21 +46,11 @@ test("public error classes preserve names and causes", () => {
     "CacheNotifierError",
   ]);
   expect(errors[0]!.cause).toBe(cause);
-  expect(errors[3]!.message).toContain("remote");
-  expect(errors[4]!.message).toContain("serialize");
-  expect(errors[5]!.message).toContain("publish");
-});
-
-test("error codes are frozen, unique and stable", () => {
-  expect(Object.isFrozen(cache.CACHE_ERROR_CODES)).toBe(true);
-  expect(cache.CACHE_ERROR_CODES).toEqual({
-    Cache: "SXC3000",
-    Configuration: "SXC3001",
-    Key: "SXC3002",
-    Store: "SXC3003",
-    Serialization: "SXC3004",
-    Notifier: "SXC3005",
-  });
-  const values = Object.values(cache.CACHE_ERROR_CODES);
-  expect(new Set(values).size).toBe(values.length);
+  expect(storeError.operation).toBe("set");
+  expect(storeError.store).toBe("remote");
+  expect(storeError.message).toContain("remote");
+  expect(serializationError.operation).toBe("serialize");
+  expect(serializationError.message).toContain("serialize");
+  expect(notifierError.operation).toBe("publish");
+  expect(notifierError.message).toContain("publish");
 });

@@ -5,6 +5,7 @@ import {
   createToken,
   defineModule,
   ProviderNotExportedError,
+  ProviderNotFoundError,
   ScopeViolationError,
 } from "../index.ts";
 
@@ -180,7 +181,7 @@ test("scope resolution returns a rejected promise for missing tokens", async () 
   const app = createApp({});
   await app.init();
   const scope = app.createScope();
-  await expect(scope.resolve("missing")).rejects.toMatchObject({ code: "SWC2001" });
+  await expect(scope.resolve("missing")).rejects.toBeInstanceOf(ProviderNotFoundError);
   await scope.dispose();
   await app.close();
 });
@@ -246,7 +247,7 @@ test("module refs create scopes with module visibility and disposal ownership", 
   expect(a).toMatchObject({ config: { id: 1 } });
   await expect(app.resolve(SCOPED)).rejects.toBeInstanceOf(ProviderNotExportedError);
   await expect(first.resolve("missing")).rejects.toMatchObject({
-    code: "SWC2001",
+    name: "ProviderNotFoundError",
     message: expect.stringContaining("Feature"),
   });
 
@@ -334,7 +335,7 @@ test("singleton dependence on scoped providers is rejected at compile time throu
   });
   try {
     await expect(app.init()).rejects.toMatchObject({
-      code: "SWC2012",
+      name: "ScopeViolationError",
       message: expect.stringMatching(/Root\.singleton.*scoped.*Root\.alias/s),
     });
   } finally {

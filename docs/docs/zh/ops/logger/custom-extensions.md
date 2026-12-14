@@ -517,19 +517,19 @@ verifyLogTransportContract("BatchHttpLogTransport", () => {
 
 ---
 
-## 五、错误码体系（`LOGGER_ERROR_CODES`）
+## 五、错误体系（`LoggerError`）
 
-`@sunx/logger` 拥有专属错误码段 `SXL1000`–`SXL1999`，所有错误类均继承自 `LoggerError`（暴露稳定只读 `code` 与底层 `cause`）：
+`@sunx/logger` 的所有错误类均继承自 `LoggerError` 并保留底层 `cause`：
 
-| 常量键 | 错误码 | 错误类 | 附加属性 | 触发场景 |
-|---|---|---|---|---|
-| `LOGGER_ERROR_CODES.Configuration` | `SXL1000` | `LoggerConfigurationError` | `code`, `cause` | 非法日志级别、空文件路径、非法 `highWaterMark` / `maxBufferBytes` / `flushIntervalMs` / `rotate.*` / `maxEntries`、非法 `collisionStrategy` / `collisionPrefix` / `mask` / `sanitize`，或 `LoggerModule.forRoot()` / `forRootAsync()` 配置错误 |
-| `LOGGER_ERROR_CODES.Transport` | `SXL1001` | `LoggerTransportError` | `code`, `cause`, `transport?: string` | 传输器 I/O 写入、轮转、显式 `flush()` / `close()` 失败，或触发 `FileTransport` `maxBufferBytes` 反压丢弃 |
-| `LOGGER_ERROR_CODES.Closed` | `SXL1002` | `LoggerClosedError` | `code`, `cause` | 对已关闭传输器执行受限显式操作 |
+| 错误类 | 附加属性 | 触发场景 |
+|---|---|---|
+| `LoggerConfigurationError` | `cause?` | 非法日志级别、空文件路径、非法 `highWaterMark` / `maxBufferBytes` / `flushIntervalMs` / `rotate.*` / `maxEntries`、非法 `collisionStrategy` / `collisionPrefix` / `mask` / `sanitize`，或 `LoggerModule.forRoot()` / `forRootAsync()` 配置错误 |
+| `LoggerTransportError` | `cause?`, `transport?: string` | 传输器 I/O 写入、轮转、显式 `flush()` / `close()` 失败，或触发 `FileTransport` `maxBufferBytes` 反压丢弃 |
+| `LoggerClosedError` | `cause?` | 对已关闭传输器执行受限显式操作 |
 
 :::tip 什么时候会抛错，什么时候绝不抛错？
 
 - **绝不抛错**：所有常规日志调用（`debug()` / `info()` / `warn()` / `error()`）严格执行旁路异常隔离，永远不会向业务代码抛出异常。
-- **立即快速失败（Fail-Fast）**：构造期非法配置（`SXL1000`）会在应用启动时立即抛出，避免带病上线；显式 `await logger.flush()` / `await logger.close()` 遇到底层故障时会抛出 `LoggerTransportError`（`SXL1001`）或多端聚合的 `AggregateError`。
+- **立即快速失败（Fail-Fast）**：构造期非法配置会立即抛出 `LoggerConfigurationError`，避免带病上线；显式 `await logger.flush()` / `await logger.close()` 遇到底层故障时会抛出 `LoggerTransportError` 或多端聚合的 `AggregateError`。
 
 :::

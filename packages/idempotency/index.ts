@@ -4,7 +4,6 @@
 
 // 核心错误体系
 export {
-  IDEMPOTENCY_ERROR_CODES,
   IdempotencyClosedError,
   IdempotencyConfigurationError,
   IdempotencyConflictError,
@@ -15,7 +14,6 @@ export {
   IdempotencyResponseTooLargeError,
   IdempotencyStoreError,
 } from "./src/errors.ts";
-export type { IdempotencyErrorCode } from "./src/errors.ts";
 
 // EventBus 稳定事件常量与负载类型
 export { IDEMPOTENCY_EVENTS } from "./src/events.ts";

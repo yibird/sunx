@@ -29,7 +29,7 @@ bun add rabbitmq-client
 | `BullMQQueueDriver` | `@sunx/queue/bullmq` | 可选 `bullmq >=5` | 是 | 是 | 是 | 是 | 是（failed 重放） | 是 | 原生重试（`nativeRetry: true`） | 已有 Redis + BullMQ 生态、需要完善任务状态机与控制台 |
 | `RabbitMQQueueDriver` | `@sunx/queue/rabbitmq` | 可选 `rabbitmq-client >=4.0` | 可选（`x-delayed-message` / `ttl-dlx`） | 可选（`maxPriority > 0`） | 否（诚实声明） | 否（诚实声明） | 是（DLX + DLQ） | 是 | 托管重试 | 已有 AMQP Broker、需要自动重连、Publisher Confirms 与 Exchange/RoutingKey 逃生口 |
 
-> **诚实能力原则**：在 `capabilities.<cap> === false` 的驱动上请求对应能力（例如在默认 RabbitMQ 上设置 `delayMs > 0` 或调用 `getJob()`，或在 Redis Stream 驱动上设置 `priority`）会立即抛出 `QueueCapabilityError`（`SXQ8005`），绝不静默降级或伪造语义。
+> **诚实能力原则**：在 `capabilities.<cap> === false` 的驱动上请求对应能力（例如在默认 RabbitMQ 上设置 `delayMs > 0` 或调用 `getJob()`，或在 Redis Stream 驱动上设置 `priority`）会立即抛出 `QueueCapabilityError`，绝不静默降级或伪造语义。
 
 ## 快速上手（集成 `@sunx/core`）
 
@@ -150,8 +150,8 @@ import { verifyQueueDriverContract } from "@sunx/queue/testing";
 await verifyQueueDriverContract(myDriver, { close: true });
 ```
 
-## 错误码与事件
+## 错误与事件
 
-- 错误码常量：`QUEUE_ERROR_CODES`（`SXQ8000`–`SXQ8009`）
+- 错误体系：所有队列错误继承自 `QueueError`（含 `QueueConfigurationError`、`QueueDefinitionError`、`QueueDriverError`、`QueueSerializationError`、`QueueCapabilityError`、`QueueTimeoutError`、`QueueNotFoundError`、`QueueStoppedError`、`DuplicateProcessorError`、`UnrecoverableJobError`），分支判断请使用 `instanceof`
 - 事件常量：`QUEUE_EVENTS`（`queue.job.enqueued`、`queue.job.started`、`queue.job.completed`、`queue.job.retrying`、`queue.job.failed`、`queue.job.deadLettered`、`queue.job.timedOut`、`queue.worker.started`、`queue.worker.stopped`）
 - 详细稳定契约见 [COMPATIBILITY.md](./COMPATIBILITY.md)。

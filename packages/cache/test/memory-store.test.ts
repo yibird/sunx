@@ -1,11 +1,5 @@
 import { expect, test } from "bun:test";
-import {
-  CACHE_ERROR_CODES,
-  CacheConfigurationError,
-  CacheError,
-  CacheKeyError,
-  MemoryStore,
-} from "../index.ts";
+import { CacheConfigurationError, CacheError, CacheKeyError, MemoryStore } from "../index.ts";
 
 test("MemoryStore stores falsy values, TTLs and deletes with correct miss semantics", async () => {
   let now = 0;
@@ -100,7 +94,7 @@ test("MemoryStore sweep clears expired entries and close releases the timer", as
   const closedError = await store.get("kept").catch((error) => error);
   expect(closedError).toBeInstanceOf(CacheError);
   expect(closedError).not.toBeInstanceOf(CacheConfigurationError);
-  expect(closedError.code).toBe(CACHE_ERROR_CODES.Cache);
+  expect(closedError.name).toBe("CacheError");
 });
 
 test("MemoryStore purges expired entries before evicting live LRU entries at capacity", async () => {

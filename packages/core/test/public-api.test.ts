@@ -11,7 +11,6 @@ const RUNTIME_EXPORTS = [
   "ConfigError",
   "DEPENDENCIES_METADATA",
   "DependencyMetadataError",
-  "ERROR_CODES",
   "EVENT_BUS",
   "InjectionContextError",
   "Injectable",
@@ -49,26 +48,27 @@ test("the runtime public API is a reviewed, fixed surface", () => {
   expect((core as Record<string, unknown>).default).toBeUndefined();
 });
 
-test("error codes are frozen, unique and never renamed accidentally", () => {
-  expect(Object.isFrozen(core.ERROR_CODES)).toBe(true);
-  expect(core.ERROR_CODES).toEqual({
-    ProviderNotFound: "SWC2001",
-    ProviderRegistration: "SWC2002",
-    ModuleDefinition: "SWC2003",
-    ModuleCircularDependency: "SWC2004",
-    CircularDependency: "SWC2005",
-    DependencyMetadata: "SWC2006",
-    ProviderNotExported: "SWC2007",
-    ApplicationState: "SWC2008",
-    Lifecycle: "SWC2009",
-    ApplicationStartup: "SWC2010",
-    ProviderCreation: "SWC2011",
-    ScopeViolation: "SWC2012",
-    ShutdownTimeout: "SWC2014",
-    ProviderNotReady: "SWC2015",
-    InjectionContext: "SWC2016",
-    Config: "SWC2017",
-  });
+test("error classes inherit from AppError and expose stable class names", () => {
+  const errorClasses = [
+    core.ProviderNotFoundError,
+    core.ProviderRegistrationError,
+    core.ModuleDefinitionError,
+    core.ModuleCircularDependencyError,
+    core.CircularDependencyError,
+    core.DependencyMetadataError,
+    core.ProviderNotExportedError,
+    core.ApplicationStateError,
+    core.LifecycleError,
+    core.ProviderCreationError,
+    core.ScopeViolationError,
+    core.ShutdownTimeoutError,
+    core.ProviderNotReadyError,
+    core.InjectionContextError,
+    core.ConfigError,
+  ];
+  for (const ErrorClass of errorClasses) {
+    expect(ErrorClass.prototype).toBeInstanceOf(core.AppError);
+  }
 });
 
 test("cross-package metadata and built-in token names are fixed", () => {

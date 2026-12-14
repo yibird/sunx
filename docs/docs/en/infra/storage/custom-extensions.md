@@ -357,7 +357,7 @@ export class SqliteStorageDriver implements StorageDriver {
     });
   }
 
-  /** Honestly throws StorageCapabilityError (SXT7005) when no presign callback is configured */
+  /** Honestly throws StorageCapabilityError when no presign callback is configured */
   presign(key: string, options?: StoragePresignOptions): string | Promise<string> {
     const normalizedKey = normalizeStorageKey(key);
     if (!this.#presign) {
@@ -735,7 +735,7 @@ describe("Custom StorageDriver Contract Compliance", () => {
     const secret = crypto.getRandomValues(new Uint8Array(32));
     const driver = new EncryptedStorageDriver(new MemoryStorageDriver(), secret);
 
-    // Omitting presign auto-probes: catching StorageCapabilityError (SXT7005) passes compliance
+    // Omitting presign auto-probes: catching StorageCapabilityError passes compliance
     await verifyStorageDriverContract(driver, {
       copy: false,
       deleteMany: true,
@@ -759,4 +759,4 @@ describe("Custom StorageDriver Contract Compliance", () => {
 ## Navigation
 
 - Back to **[Architecture & Quick Start](./)** for the three-layer architecture and multi-disk wiring.
-- Back to **[Streaming, Security & Multi-Disk](./production-guide)** for HTTP 206 Range streaming, S3 presigned URLs, and the error code reference.
+- Back to **[Streaming, Security & Multi-Disk](./production-guide)** for HTTP 206 Range streaming, S3 presigned URLs, and the error reference.

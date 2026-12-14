@@ -11,7 +11,6 @@ import {
 } from "@sunx/core";
 import {
   createMailer,
-  EMAIL_ERROR_CODES,
   EmailCapabilityError,
   EmailClosedError,
   EmailConfigurationError,
@@ -115,7 +114,7 @@ describe("Mailer configuration, send, sendBatch, and templates", () => {
     await mailer.close();
     expect(mailer.closed).toBe(true);
 
-    // 校验各种非法配置均立即抛出 EmailConfigurationError (SXE9001)
+    // 校验各种非法配置均立即抛出 EmailConfigurationError
     const badOptions: unknown[] = [
       null,
       [],
@@ -160,7 +159,7 @@ describe("Mailer configuration, send, sendBatch, and templates", () => {
         caught = err;
       }
       expect(caught).toBeInstanceOf(EmailConfigurationError);
-      expect((caught as EmailConfigurationError).code).toBe(EMAIL_ERROR_CODES.Configuration);
+      expect((caught as EmailConfigurationError).name).toBe("EmailConfigurationError");
     }
   });
 
@@ -311,7 +310,7 @@ describe("Mailer configuration, send, sendBatch, and templates", () => {
     await mailer.sendTemplate("asyncTpl", { code: "9988" }, { to: "bob@example.com" });
     expect(memory.last()!.message.text).toBe("Code: 9988");
 
-    // 未注册模板 -> EmailTemplateError (SXE9004)
+    // 未注册模板 -> EmailTemplateError
     let unknownErr: unknown;
     try {
       await mailer.sendTemplate("doesNotExist", {}, { to: "a@example.com" });
@@ -319,7 +318,7 @@ describe("Mailer configuration, send, sendBatch, and templates", () => {
       unknownErr = err;
     }
     expect(unknownErr).toBeInstanceOf(EmailTemplateError);
-    expect((unknownErr as EmailTemplateError).code).toBe(EMAIL_ERROR_CODES.Template);
+    expect((unknownErr as EmailTemplateError).name).toBe("EmailTemplateError");
     expect((unknownErr as EmailTemplateError).template).toBe("doesNotExist");
 
     // 渲染抛错 -> EmailTemplateError 保留 cause
@@ -618,7 +617,7 @@ describe("Mailer retry, AbortSignal, verify, observer, and lifecycle", () => {
     });
     await expect(failingVerifyMailer.verify()).rejects.toThrow(EmailTransportError);
 
-    // 无 verify 方法抛出 EmailCapabilityError (SXE9006)
+    // 无 verify 方法抛出 EmailCapabilityError
     const noVerifyMailer = createMailer({
       transport: {
         name: "no-verify",
@@ -634,7 +633,7 @@ describe("Mailer retry, AbortSignal, verify, observer, and lifecycle", () => {
       capErr = err;
     }
     expect(capErr).toBeInstanceOf(EmailCapabilityError);
-    expect((capErr as EmailCapabilityError).code).toBe(EMAIL_ERROR_CODES.Capability);
+    expect((capErr as EmailCapabilityError).name).toBe("EmailCapabilityError");
     expect((capErr as EmailCapabilityError).capability).toBe("verify");
     expect((capErr as EmailCapabilityError).transport).toBe("no-verify");
   });
@@ -919,7 +918,7 @@ describe("Mailer retry, AbortSignal, verify, observer, and lifecycle", () => {
       "X-Request-Id": "req-webhook-9",
     });
 
-    // 6. CRLF / NUL / 非法头名注入安全校验：拒绝发送（SXE9002），批量时整批快速失败
+    // 6. CRLF / NUL / 非法头名注入安全校验：拒绝发送，批量时整批快速失败
     const crlfMemory = new MemoryEmailTransport();
     const crlfMailer = createMailer({
       transport: crlfMemory,
@@ -937,7 +936,7 @@ describe("Mailer retry, AbortSignal, verify, observer, and lifecycle", () => {
       crlfErr = err;
     }
     expect(crlfErr).toBeInstanceOf(EmailValidationError);
-    expect((crlfErr as EmailValidationError).code).toBe(EMAIL_ERROR_CODES.Validation);
+    expect((crlfErr as EmailValidationError).name).toBe("EmailValidationError");
     expect(crlfMemory.size).toBe(0);
 
     await expect(
@@ -1062,7 +1061,7 @@ describe("Mailer retry, AbortSignal, verify, observer, and lifecycle", () => {
     expect(slowCloseCalls).toBe(1);
     expect(owned.closed).toBe(true);
 
-    // 关闭后操作均抛出 EmailClosedError (SXE9005)
+    // 关闭后操作均抛出 EmailClosedError
     await expect(owned.send({ to: "a@example.com", subject: "S", text: "B" })).rejects.toThrow(
       EmailClosedError,
     );

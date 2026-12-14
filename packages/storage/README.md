@@ -128,14 +128,14 @@ try {
 |---|---|
 | `put(key, data, options?)` | 写入 `string \| Uint8Array \| ArrayBuffer \| ArrayBufferView \| Blob \| ReadableStream<Uint8Array>`，返回冻结的 `StorageObjectMetadata` |
 | `get(key, options?)` | 读取 `{ body, metadata }`，不存在返回 `undefined`；支持 `{ range: { start, end? } }`（半开区间 `[start, end)`） |
-| `getOrThrow(key, options?)` | 不存在时抛出 `StorageNotFoundError`（`SXT7003`） |
+| `getOrThrow(key, options?)` | 不存在时抛出 `StorageNotFoundError` |
 | `getBytes` / `getText` / `getJson<T>` / `getStream` | 便捷读取完整字节、UTF-8 文本、JSON 或原始 `ReadableStream` |
 | `stat(key)` / `exists(key)` | 获取冻结元数据或判断存在性 |
 | `delete(key)` / `deleteMany(keys)` | 删除单个或批量对象（返回实际删除数量） |
 | `copy(src, dst, options?)` / `move(src, dst, options?)` | 复制与移动（无原生 `copy` 时自动流式回退；`move` 在复制成功后才删除源对象） |
 | `list(options?)` | 支持 `prefix`、`delimiter`、`limit`、`cursor` 分页列举，返回 `{ objects, prefixes, cursor?, truncated }` |
 | `listAll(options?)` | `AsyncIterable<StorageObjectMetadata>`，自动按游标遍历全部对象 |
-| `presign(key, options?)` | 生成预签名下载/上传 URL（默认 `GET`、`900` 秒）；不支持的驱动显式抛出 `StorageCapabilityError`（`SXT7005`） |
+| `presign(key, options?)` | 生成预签名下载/上传 URL（默认 `GET`、`900` 秒）；不支持的驱动显式抛出 `StorageCapabilityError` |
 | `scope(prefix)` | 返回绑定子前缀的轻量 `Storage` 视图（共享驱动与根生命周期；关闭子视图不影响父级） |
 | `close()` | 幂等关闭由当前 `Storage` 拥有的驱动；同时实现 `onApplicationShutdown` / `onModuleDestroy` / `dispose` |
 
@@ -143,21 +143,23 @@ try {
 
 - **Key 规范化**：拒绝空字符串、空字节 `\0`、ASCII 控制字符、反斜杠 `\`、Windows 盘符（`C:`）、UNC 路径（`//...`）、`.` / `..` 路径段、`//` 空段、末尾 `/` 与超过 `maxKeyLength`（默认 1024 UTF-8 字节）的 Key。
 - **本地驱动防护**：`LocalStorageDriver` 执行词法 Containment 校验与逐级 `lstat`/`realpath` 校验，阻断目录穿越与软链接逃逸；写入采用同目录临时文件（`.sunx-tmp-<uuid>`）+ `rename` 原子替换，失败自动清理临时文件。
-- **流式体积上限**：`maxObjectSize` 对 `ReadableStream` 采用逐块计数透传流，超限立即中止上游并抛出 `StorageSizeLimitError`（`SXT7006`），不会无限缓存内存。
+- **流式体积上限**：`maxObjectSize` 对 `ReadableStream` 采用逐块计数透传流，超限立即中止上游并抛出 `StorageSizeLimitError`，不会无限缓存内存。
 - **旁路隔离**：`StorageObserver`（同步抛错与异步 Promise 拒绝）与 `Logger` 失败均被隔离，不影响业务结果。
 
-## 错误码（`STORAGE_ERROR_CODES`）
+## 错误类型
 
-| 错误码 | 错误类 | 场景 |
-|---|---|---|
-| `SXT7000` | `StorageError` | 存储错误基类（含 JSON 解析失败等） |
-| `SXT7001` | `StorageConfigurationError` | 配置、磁盘名、Range/List 参数或驱动实例非法 |
-| `SXT7002` | `StorageKeyError` | Key / 前缀非法、路径穿越、软链接逃逸或超长 |
-| `SXT7003` | `StorageNotFoundError` | `getOrThrow` / `copy` / `move` 目标对象不存在 |
-| `SXT7004` | `StorageDriverError` | 底层驱动 I/O 或网络操作失败（保留 `operation`、`driver`、`cause`） |
-| `SXT7005` | `StorageCapabilityError` | 驱动不支持所请求能力（如未配置 `presign`） |
-| `SXT7006` | `StorageSizeLimitError` | 超过 `maxObjectSize` 或内存驱动 `maxBytes` / `maxObjects` |
-| `SXT7007` | `StorageClosedError` | 在已关闭的 `Storage` 或 `StorageManager` 上执行操作 |
+所有错误均继承 `StorageError`，调用方应使用 `instanceof` 区分具体错误类型：
+
+| 错误类 | 场景 |
+|---|---|
+| `StorageError` | 存储错误基类（含 JSON 解析失败等） |
+| `StorageConfigurationError` | 配置、磁盘名、Range/List 参数或驱动实例非法 |
+| `StorageKeyError` | Key / 前缀非法、路径穿越、软链接逃逸或超长 |
+| `StorageNotFoundError` | `getOrThrow` / `copy` / `move` 目标对象不存在 |
+| `StorageDriverError` | 底层驱动 I/O 或网络操作失败（保留 `operation`、`driver`、`cause`） |
+| `StorageCapabilityError` | 驱动不支持所请求能力（如未配置 `presign`） |
+| `StorageSizeLimitError` | 超过 `maxObjectSize` 或内存驱动 `maxBytes` / `maxObjects` |
+| `StorageClosedError` | 在已关闭的 `Storage` 或 `StorageManager` 上执行操作 |
 
 ## 自定义驱动与契约测试
 

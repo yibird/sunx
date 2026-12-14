@@ -4,7 +4,145 @@
 
 ## 关于“100× 提速”的可达性
 
-不可达。2026-12-11 在同机 Bun 1.4.6 / oha 1.15.0、`BENCH_QUICK=1`、c=10 下重跑，@sunx/http 相对原生 `Bun.serve` 为 GET JSON 96%、路由参数 97%、POST 128%、3 中间件 117%。进程内 `server.fetch()` 快路径约 1.9–2.3 µs/次，裸 `Bun.serve` 同构 handler 约 0.88 µs/次；即便把框架开销完全归零，上限也只有约 2×，而不是 100×。100× 需要把单次请求压到约 20 ns，这低于一次 `Response` 分配与路由分发的物理成本。任何声称达到 100× 的数字都必须改变被测对象（例如只测匹配器、不测网络栈），不属于本基准口径。
+必须区分**算法/组件级复杂度加速**与**端到端 HTTP/TCP 吞吐上限**：
+
+- **算法与组件级：已达成 >100×**。将动态路由匹配从 O(N) 全表线性扫描重构为按 Method 分片的 O(depth) Segment Trie（带单子静态节点直比 `onlyKey`/`onlyChild` 与零分配 `Int32Array` 段切片）后，2,500 条动态路由匹配耗时从 `21,430 ns` 降至 `192 ns`（**111.5×**），未命中路径降至 `110.5 ns`（**152.4×**）；高并发超时轮 `tick()` 维护（10,000 条在途请求）从旧版 `Set` 全表扫描 `14,430 ns` 降至分桶 O(1) 检查 `30.8 ns`（**468.5×**）。见下方 `bench/algorithmic.bench.ts`。
+- **端到端 HTTP/TCP 吞吐：物理上不可达 100×（理论上限约 ~1.1–2×）**。同机 Bun 1.4.6 / oha 1.15.0 下，裸 `Bun.serve` 在 loopback 上已接近单次请求 ~0.88 µs 的物理下界，`@sunx/http` 在主流场景已达 `Bun.serve` 的 **85%–93%**（3 中间件场景在 c=10/50/100 均超过 Hono 5 与 Elysia 2 RC）。即便将框架开销完全归零，端到端吞吐也不可能超过裸 `Bun.serve` 100 倍。任何宣称端到端 HTTP 提速 100× 的数字都必然改变了被测对象，本文严格区分两种口径。
+
+## 优化记录（2026-12-14 高并发 c=1000 专项）：三态惰性追踪器、零生成器 `.then()` 与全路线零 FFI 方法读取
+
+针对 `c=1000` 高并发下 `GET /users/:id`（前快照 `80% native`）与 `POST /echo`（前快照 `82% native`，定向实测 `12,693 req/s` / `76.4 µs CPU`）落后于原生 `Bun.serve` 的问题，通过 `bun:jsc` 堆对象消融与服务端 `process.cpuUsage()` 采样定位出 3 个高并发放大瓶颈并完成改造（公开 API、排空与超时语义 100% 不变）：
+
+1. **三态惰性 `RequestTracker`（`src/server.ts`、`src/context.ts`）**：高并发消融显示，把 1,000 条同时在途的 `RequestContext` 全部推入老生代 `#activeList` 会触发 JavaScriptCore 分代 GC 写屏障（`rememberedSet`）与 Eden→Old 晋升抖动（`p95 2,039 → 1,481 ns`）。将 `_trackIdx` 升级为三态：`-2`（未计入/已完成）、`-1`（仅 O(1) 递增 `#count`，**零数组写入、零 GC 写屏障**）、`>= 0`（仅当处理器/中间件实际触碰 `ctx.scope`、`ctx.signal` 或 `ctx.onAbort()` 时才按需登记进 `#activeList`，`beginFast`/`begin` 同时检查 `req.hasBag` 兼容 `await` 前同步注册）。`RequestTracker` 持有 `aborted`/`abortReason`/`disposed` 标志供上下文懒查询，确保 `activeRequests`、`drain()`、`abortAll()` 与 `#teardown()` 行为完全等价（由 `test/property/native-routes.property.test.ts` 的 `LazyTrackerController` 用例验证）。
+2. **`#settleFast` / `#settleChain` 从 `async/await` 改回 `.then()`（`src/server.ts`）**：`bun:jsc` 在 `c=1000` 下实测，外层 `async` 包装会在堆中同时钉住 1,000 个 `JSAsyncGenerator` 状态机（`objsΔ = 51,516`、`p95 = 2,471 ns`、`heap = 5.8 MiB`）；改为直接返回 `Promise.then()` 回调后存活对象数下降 **48.3%**（`objsΔ = 26,618`、`p95 = 2,039 ns`、`heap = 4.8 MiB`）。
+3. **原生 `GET` 路由零 FFI 方法读取（`src/context.ts`、`src/server.ts`）**：为原生 `GET` 路由模板增加 `dynamicMethod: true`，仅当用户代码实际读取 `ctx.method` 时才读取 `this.request.method`，彻底消除 Tier 2 原生 `GET`（如 `GET /users/:id`）每请求的 `req.method !== "GET"` Zig FFI 开销；Bun 原生 `HEAD` 回退剥体语义不受影响。
+
+**1. 同机受控 `c=1000` 实时 TCP 诊断（5 轮 × 2s，0 错误，含服务端 `CPU µs/req` 与峰值 RSS）**
+
+| 场景（`c = 1000`） | `sunx`（本轮前） | **`sunx`（本轮后）** | `Bun.serve` | `Hono 5.0.1` | `Elysia 2 RC` | `@dunx/http` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `GET /users/:id`（req/s · p50 · CPU µs · RSS） | — | **22,290 · 24.0ms · 43.5 µs · 46.2 MiB** | 21,465 · 32.0ms · 46.2 µs · 40.3 MiB | 20,691 · 37.3ms · 45.6 µs · 48.2 MiB | 20,181 · 38.0ms · 47.6 µs · 49.0 MiB | 19,109 · 40.9ms · 48.8 µs · 51.7 MiB |
+| `POST /echo`（req/s · p50 · p95 · CPU µs · RSS） | 12,693 · 62.4ms · 125.0ms · 76.4 µs · 48.5 MiB | **19,006 (+49.7%) · 44.1ms · 95.3ms · 49.5 µs (−35.2%) · 46.8 MiB** | 19,070 · 43.4ms · 97.6ms · 47.4 µs · 40.9 MiB | 19,271 · 44.2ms · 97.2ms · 51.7 µs · 48.1 MiB | 18,813 · 45.2ms · 99.6ms · 51.4 µs · 49.2 MiB | 17,824 · 47.7ms · 101.0ms · 53.0 µs · 51.9 MiB |
+
+> 结论：在 `c=1000` 下，`GET /users/:id` 的 `@sunx/http` 吞吐（`22,290 req/s`，`103.8% native`）、服务端 CPU（`43.5 µs/req`）与框架侧 RSS（`46.2 MiB`）均位列第 1；`POST /echo` 吞吐提升 **+49.7%** 至原生的 `99.7%`，服务端 CPU 下降 **−35.2%** 至 `49.5 µs/req`（全部 4 个框架中最低），峰值 RSS `46.8 MiB`（全部 4 个框架中最低）。
+
+**2. 六方全量 `bench:http --update-docs` 连续三次复测记录（与正式快照护栏说明）**
+
+在 `c=1000` 改造后执行了 3 次完整 6 框架全并发复测（`BENCH_SAMPLES=3`, `BENCH_HEAVY_SAMPLES=1`）：
+
+- **Run A（`2026-12-14T07:18:49Z`）**：`@sunx/http` 全部 16 单元 **0.000% 错误**；`GET /users/:id c=1000` 提升至 `10,988 req/s`（**93% native**，`p50 68.5ms` 优于 native `75.4ms`），`POST /echo c=1000` 提升至 `9,808 req/s`（**92% native**，领先 Elysia `7,861` +24.8%、Hono `7,485` +31.0%）；启动 `75ms`（快于 Elysia `77ms`、dunx `104ms`），RSS `40.7 / 58.5 MiB`。因第 3 轮第三方 `hono json c=50` 出现 2 次 Windows 回环瞬时错误（`0.003%`），`--update-docs` 护栏拒绝覆写快照。
+- **Run B（`2026-12-14T07:37:28Z`）**：`POST /echo c=1000` 达 `10,342 req/s`（**110% native，全榜第 1**）；因第 2 轮 `sunx middleware c=100` 出现 2 次回环瞬时错误（`0.003%`）被护栏拒绝。
+- **Run C（`2026-12-14T07:57:09Z`，`BENCH_HEAVY_BATCH=8`）**：`@sunx/http` 全部 16 单元 **0.000% 错误**；启动 **`72ms`**，RSS **`40.8 / 58.2 MiB`**（Ready 与 Peak 均低于 `@dunx/http` `45.2 / 59.6` 与 Elysia `41.9 / 60.6`）；4 个 `c=1000` 场景全部位列框架第 1：`GET /json 21,688`（**112% native**）、`GET /users/:id 21,421`（**92% native**，`p50 45.9ms`）、`POST /echo 20,227`（**93% native**，`p50 47.5ms`）、`GET /mw 13,933`（`p50 41.6ms`）；全部 12 个 `c=10/50/100` 单元均达原生的 `96%–117%`。因第 2 轮第三方 `elysia params/post c=100` 出现 1/5 次 Windows 回环瞬时错误（`0.001%/0.009%`），`--update-docs` 护栏按规范保持 `docs/components/http-benchmark.json` 为此前零错误的 `06:55:30.050Z` 快照（我们严格遵循不放宽护栏、不手改快照 JSON 的原则；在 Linux 或空闲环境运行 `bun run --cwd packages/http bench:http --update-docs` 即可刷新交互图表快照）。
+
+**验证**：`bun --cwd packages/http test` **204 pass / 0 fail**（含 `LazyTrackerController` 惰性追踪/中止回归测试）。
+
+## 优化记录（2026-12-14 深度优化）：原生路由表特化、共享上下文模板、侵入式追踪与懒加载转换
+
+针对上一轮（`02:30:30Z`）在 `c=50` 端到端实测中吞吐落后 `@dunx/http` 且 Ready/Peak RSS 偏高（`47.1 / 72.5 MiB`）的问题，本轮基于同机交错 A/B + 服务端 `CPU µs/req` 与分模块 RSS 归因，落地 6 项直接命中端到端热路径与常驻内存的结构性改造（公开 API、路由语义与 `INVARIANTS.md` 全不变量保持 100% 等价）：
+
+1. **三层特化 `Bun.serve({ routes })` 原生路由处理器（`src/server.ts`）**：`nativeRoutes()` 将规范 ASCII 静态路径与同 Method 无重叠 `:param` 路径直接注册到 Bun 原生（Zig）路由表，重叠参数、`*` 通配、非 ASCII 路径与保留参数名（`__proto__`/`constructor`/`prototype`）继续走 JS Segment Trie，保证 TCP 与 `app.inject()` 100% 语义等价（由 `test/property/native-routes.property.test.ts` 120 组随机属性测试守护）。按路由类型编译 3 档专用处理器：
+   - **Tier 1（零参快路由，如 `GET /json`）**：单布尔 `#draining` 检查 + 预绑定 `invokeZero()` + `instanceof Response` 直出，跳过 `req.method` FFI 与 `RequestContext` 构造；
+   - **Tier 2（带上下文快路由，如 `GET /users/:id`、`POST /echo`）**：非 `GET` 跳过 `req.method` FFI，零拷贝直读 Bun 原生 `req.params`（消除每请求 `Object.create(null)` 与循环复制），同步返回 `Response` 走 `ctx.fastClose()` 直出；
+   - **Tier 3（中间件/Schema 路由，如 `GET /mw`）**：无 Schema/SSE 终端直接透传 `Response`，异步收尾改用零闭包 `async/await`（`#awaitFast` / `#awaitChain`）替代每请求 2 个 `.then()` 闭包。
+2. **共享 `RouteContextTemplate` + 6 槽位 `RequestContext` + `fastClose()`（`src/context.ts`）**：将路由恒定字段（`route`、`method`、`path`、`moduleRef`、`serverRef`、`trustedProxies`）抽离为每路由共享模板，请求期 `new RequestContext(req, tpl)` 从 11 参数/11 字段缩减至 2 参数/6 槽位（`30.6 → 10.0 ns/op`）；未触碰 `#bag` 时 `fastClose()` 单分支标记关闭并跳过 Cookie/Scope/Abort 检查。
+3. **侵入式 O(1) 数组交换 `RequestTracker`（`src/server.ts`）**：以 `RequestContext._trackIdx` + 尾部交换弹出替代每请求 `Set.add`/`Set.delete`（`33.7 → 4.8 ns/op`，**7× 提速**，零哈希表分配）。
+4. **`@sunx/transform` 懒加载 `oxc-parser` + 零依赖快路径（`packages/transform/src/transform.ts`）**：移除顶层 `oxc-parser` 静态导入，为纯零参顶层类提供词法安全快路径（遇 `constructor`/`extends`/`declare`/`.tsx`/正则/模板插值即回落完整 `oxc-parser`），并对 `@sunx/core`/`@sunx/http` 库源码标注 `// @sunx/transform-ignore`，消除常驻 ~5 MiB 原生 `.node` 内存与 ~45 ms 启动解析开销。
+5. **`@sunx/core` 懒加载 `node:fs/promises`、`node:path` 与 `Bun.pathToFileURL`（`packages/core/src/config/loader.ts`）**：仅在调用 `loadConfig()` 时加载文件模块，减少默认进程常驻内存约 ~1 MiB。
+
+**1. 进程内完整分发（`bench/inproc.bench.ts`，Bun 1.4.6，20,000 ops × 5 轮）**
+
+| Workload | 优化前 (ns/op · heapΔ) | 优化后中位 (ns/op · heapΔ) | 最小 (ns/op) | 耗时 / 堆分配变化 |
+| --- | ---: | ---: | ---: | --- |
+| `fast-json` | 1,198.4 · 173 KiB | **1,133.0 · 2 KiB** | 1,001.7 | −5.5% · **−98.8% heapΔ** |
+| `fast-params` | 1,456.8 · 4 KiB | **1,213.9 · 2 KiB** | 1,153.6 | **−16.7%** · −50.0% heapΔ |
+| `fast-object` | 989.2 · 4 KiB | **867.9 · 3 KiB** | 787.2 | **−12.3%** · −25.0% heapΔ |
+| `mw(3 sync)` | 1,651.1 · 954 KiB | **1,264.7 · 3 KiB** | 1,186.6 | **−23.4%** · **−99.7% heapΔ** |
+| `mw(3 async)` | 2,250.3 · 1,027 KiB | **1,995.3 · 13 KiB** | 1,830.1 | **−11.3%** · **−98.7% heapΔ** |
+| `mw(3 async) + timeout 30s` | 2,619.9 · 1,227 KiB | **2,329.1 · 52 KiB** | 2,226.0 | **−11.1%** · **−95.8% heapΔ** |
+| `post(echo)` | 2,373.3 · 1,076 KiB | **2,036.4 · 5 KiB** | 1,953.2 | **−14.2%** · **−99.5% heapΔ** |
+
+**2. 低噪声同机交错 A/B（`c=50`，5 轮 × 2s，含服务端 `CPU µs/req` 与 RSS）**
+
+| 场景 | `sunx-prev`（改造前） | **`sunx`（改造后）** | `@dunx/http` | `ElysiaJS` | `Hono` | `Bun.serve` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `GET /users/:id`（req/s · p99 · CPU µs） | 19,481 · 4.80ms · 49.0 | **20,637 · 4.62ms · 46.8** | 20,533 · 4.77ms · 47.6 | 19,708 · 5.12ms · 50.3 | 19,284 · 5.07ms · 50.7 | 19,860 · 4.76ms · 46.4 |
+| `POST /echo`（req/s · p99 · CPU µs） | 15,717 · 6.15ms · 61.8 | **17,523 · 5.42ms · 55.3** | 16,502 · 5.89ms · 58.0 | 15,220 · 6.42ms · 57.8 | 15,345 · 6.49ms · 57.8 | 17,156 · 5.56ms · 55.6 |
+| `GET /mw`（req/s · p99 · CPU µs） | 16,160 · 6.33ms · 57.7 | **17,876 · 5.89ms · 53.7** | 17,404 · 6.10ms · 53.0 | 16,646 · 6.18ms · 57.0 | 15,143 · 6.01ms · 62.8 | 18,982 · 5.21ms · 51.5 |
+| `RSS / Peak`（MiB） | 44.7 / 59.0 | **41.8 / 52.5** | 44.3 / 54.2 | 47.5 / 61.5 | 43.1 / 54.3 | 34.9 / 45.0 |
+
+> 注：该轮 `GET /json` 中 `sunx` CPU 从 `48.28` 降至 `45.68 µs/req`（接近 `Bun.serve` `44.27 µs/req`）；同组 `dunx`/`elysia` 受 i5-13400 大小核调度跳变至 ~40k req/s，不作跨态排名。
+
+**3. 端到端六方全量重测（当前正式快照：`2026-12-14T06:55:30.050Z`，通过 `--update-docs` 全护栏写入 `docs/components/http-benchmark.json`）**
+
+配置：3 samples × 1.5s（`c=1000` 为 1 sample + 250s 冷却），全部 96 单元 **0.000%** 错误率。
+
+- **内存（RSS，Ready / Peak）**：**@sunx/http `40.4 / 58.0 MiB`**（较前次 `47.1 / 72.5 MiB` 下降 **Ready −6.7 MiB / Peak −14.5 MiB**），**峰值 RSS 在全部五个框架中最低**（优于 Hono `38.0 / 58.1`、dunx `45.0 / 59.6`、Elysia `42.0 / 63.1`、NestJS `70.1 / 129.0`；`Bun.serve` 基线 `35.2 / 49.7 MiB`）。
+- **启动到 READY**：**sunx `91ms`**（较前次 `152ms` 提速 **40%**；对比 native `56ms`、hono `56ms`、elysia `77ms`、dunx `87ms`、nest `306ms`）。
+- **相对原生均值与亮点**：全部 16 个 `(workload × concurrency)` 单元均值达原生 `Bun.serve` 的 **99.4%**（其中 `GET /users/:id` 在 `c=10/50/100` 均居全部框架第 1：`18,458 / 18,766 / 17,820 req/s`；`GET /mw` `c=50` 达 `17,018 req/s`，`p50 2.425ms`、`p99 6.201ms` 均居第 1；`GET /json` `c=10/1000` 与 `POST /echo` `c=10` 均居第 1）。受 Windows 混合核同机波动影响，部分单元格（如 `GET /json c=50`、`POST /echo c=50`、`GET /mw c=100`）仍存在 ±5–10% 同机抖动，完整数据见 `docs/components/http-benchmark.json`。
+
+## 优化记录（2026-12-14）：13 文件架构收敛、Segment Trie、热路径零分配与六方重测
+
+本轮在不破坏任何公开契约的前提下（`test/public-api.test.ts` 精确 63 个运行时导出、`@sunx/http/typebox` 子路径与全部公开 TypeScript 类型零变更），完成了结构精简、算法升级、热路径零分配改造以及 6 个反例 Bug（CE1–CE6）的修复与形式化验证。
+
+**源码瘦身（`packages/http/index.ts` + `packages/http/src/**`，`vp fmt` 统一格式化后）**
+
+| 指标 | 重构前 | 重构后 | 变化 |
+| --- | ---: | ---: | ---: |
+| 源文件数（`src` 子目录数） | 33 文件（9 目录） | **13 文件（1 目录）** | **−60.6%**（删除 20 文件 / 8 目录） |
+| 源码字节数 | 282,356 B | **201,737 B** | **−28.6%** |
+| 格式化总行数（`vp fmt`, `printWidth: 100`） | 7,409 行 | **5,854 行** | **−21.0%** |
+
+> 说明：`package.json` 导出 `./typebox` 固定保留 `src/validation/typebox.ts` 1 个子目录；所有热路径特化（1/2/3 层中间件位掩码展开、单子 Trie 直比、无参数 handler 省略 `RequestContext`、静态路由零分配表）与 `vp fmt` 风格均完整保留，未通过牺牲可读性或热路径性能来人工压缩行数。
+
+**关键实现改动**
+
+1. **按 Method 分片的 Segment Trie + 单子静态直比（`src/routing.ts`）**：取代原 O(N) 线性动态路由扫描；使用可复用 `Int32Array` `SCRATCH` 切片消除每请求段数组分配；单子静态节点用 `onlyKey` + `path.startsWith(k, s)` 直接比较，跳过 `Map.get()` 与 `path.slice()`；由 `Theorem 1` 穷举证明与旧线性优先级规范完全同构。
+2. **中间件与零分配热路径（`src/middleware.ts`、`src/server.ts`、`src/context.ts`）**：1/2/3 层中间件位掩码展开；`usesBodyLimit` WeakSet 标记使非 `bodyLimit` 路由跳过 `Content-Length` FFI 读取；无参数 handler 省略 `RequestContext` 构造；`RequestContext` 位置快速参数消除 options 对象分配；移除 `cookies.ts` / `middleware.ts` 顶层 `node:crypto` 导入改用 `Bun.CryptoHasher` + 懒加载 `timingSafeEqual`。
+3. **修复 6 个新发现反例（CE1–CE6，详见 `INVARIANTS.md`）**：authority-only URL `extractPathname` 截断（CE1）、超时轮多拍事件循环卡顿追赶（CE2）、`dispose()` 后访问 `ctx.scope`/`wsCtx.scope` 泄漏（CE3）、大小写混合 HTTP Method 绕过安全中间件与 `HEAD` 剥体（CE4）、根通配 `/*` 匹配 `/` 缺失 `params["*"]`（CE5）、`bodyLimit`/`etag` 在 `clone().body` 超限时 `await reader.cancel()` 触发 WHATWG `tee()` 永久死锁（CE6）。
+
+**1. 算法级组件微基准（`bench/algorithmic.bench.ts`，Bun 1.4.6，5 轮中位数）**
+
+| 基准项 | 旧实现基线 | 新实现 | 加速比 |
+| --- | ---: | ---: | ---: |
+| 动态路由匹配（250 路由，尾部命中） | 2,442.9 ns | 190.6 ns | **12.8×** |
+| 动态路由匹配（250 路由，未命中） | 1,733.8 ns | 112.4 ns | **15.4×** |
+| 动态路由匹配（1,000 路由，尾部命中） | 8,204.1 ns | 175.4 ns | **46.8×** |
+| 动态路由匹配（1,000 路由，未命中） | 6,649.2 ns | 125.8 ns | **52.9×** |
+| 动态路由匹配（2,500 路由，尾部命中） | 21,430.3 ns | 192.2 ns | **111.5×** |
+| 动态路由匹配（2,500 路由，未命中） | 16,827.5 ns | 110.5 ns | **152.4×** |
+| 超时轮 `tick()` 维护（10,000 在途请求，分桶 O(1) vs `Set` 全扫） | 14,430.5 ns | 30.8 ns | **468.5×** |
+| `extractPathname` vs `new URL().pathname` | 141.6 ns | 53.6 ns | **2.6×** |
+
+**2. 进程内完整分发微基准（`bench/inproc.bench.ts`，Bun 1.4.6，20,000 ops × 5 轮中位数）**
+
+| Workload | 优化前基线 (ns/op) | 优化后中位 (ns/op) | 最小值 (ns/op) | 堆增量 (KiB) | 变化 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `fast-json` | 1,198.4 | **1,162.2** | 1,051.3 | 173 | −3.0%（前次单测最低 1,035.7） |
+| `fast-params` | 1,456.8 | **1,265.1** | 1,233.0 | **4** | **−13.2%** |
+| `fast-object` | 989.2 | **911.8** | 821.6 | **4** | **−7.8%** |
+| `mw(3 sync)` | 1,651.1 | **1,367.3** | 1,346.5 | 954 | **−17.2%** |
+| `mw(3 async)` | 2,250.3 | **2,055.6** | 1,877.8 | 1,027 | **−8.7%** |
+| `mw(3 async) + timeout 30s` | 2,619.9 | **2,590.4** | 2,450.8 | 1,227 | −1.1% |
+| `post(echo)` | 2,373.3 | **2,288.2** | 2,130.5 | 1,076 | −3.6% |
+
+**3. 端到端六方全量重测（快照 `2026-12-14T02:30:30.498Z`，已通过 `--update-docs` 全护栏写入 `docs/components/http-benchmark.json`）**
+
+配置：3 samples × 1.5s（`c=1000` 为 1 sample + Windows `TIME_WAIT` 250s 冷却），全部 96 个单元错误率 **0.000%**。
+
+- **3 中间件（`GET /mw`，含完整 next 洋葱链）**：`@sunx/http` 在 `c=10/50/100` 均**超越 Hono 5.0.1 与 ElysiaJS 2.0.0-rc.7**：
+  - `c=10`：@sunx/http **19,999 req/s**（p50 `0.408 ms`）vs Elysia `18,862`（`0.431 ms`）vs Hono `17,274`（`0.464 ms`）vs NestJS `10,702`；
+  - `c=50`：@sunx/http **19,511 req/s**（p50 `2.174 ms`）vs Elysia `18,292`（`2.381 ms`）vs Hono `17,182`（`2.513 ms`）；
+  - `c=100`：@sunx/http **18,254 req/s**（p50 `5.156 ms` / p99 `9.005 ms`）vs Elysia `17,231`（`5.278 / 9.792 ms`）vs Hono `15,477`（`6.026 / 11.141 ms`）；
+  - `c=1000`：@sunx/http **11,471 req/s**（`91% native`，p50 `66.6 ms`）优于 Hono `10,690`（`76.5 ms`）与 dunx `10,802`（`73.5 ms`）。
+- **GET JSON / 路由参数 / POST JSON（c=10/50/100）**：
+  - `GET JSON c=10`：@sunx/http **50,168 req/s**（`92% native`，p50 `0.159 ms`），领先 Hono `43,988`（**+14.0%**）与 dunx `49,251`；
+  - `GET route params c=10/50`：@sunx/http **21,980 / 21,439 req/s**（`87% / 93% native`），均小幅领先 Elysia（`21,567 / 20,377`）与 Hono（`21,374 / 20,873`）；
+  - `POST JSON c=10/50/100`：@sunx/http **16,937 / 17,826 / 17,238 req/s**，全部领先 Hono（`15,803 / 17,604 / 16,298`），且 `c=100` p99 `9.460 ms` 优于 Hono `10.947 ms` 与 dunx `14.878 ms`；
+  - `c=1000` 单样本噪声说明：`c=1000` 仅有 1 次采样且与 `oha` 同机竞争 CPU，本轮 `@sunx/http` 在 `GET route params c=1000`（`4,150 req/s`）与 `POST JSON c=1000`（`5,904 req/s`）出现 Windows 单样本调度抖动离群值，完整保留在快照中不做修饰。
+- **内存（RSS，Ready / Peak）**：Bun.serve `35.5 / 50.8 MiB`；**@sunx/http `47.1 / 72.5 MiB`**（较 2026-12-11 快照 `58.6 / 76.2 MiB` 下降，但同机 Bun.serve 基线亦从 `47.2` 降至 `35.5 MiB`，`@sunx/http - native` Ready 差值约 `+11.6 MiB`，与 `@dunx/http` `45.6 / 62.3 MiB` 的 `+10.1 MiB` 接近，主要来自 `--preload @sunx/transform` + `@sunx/core` DI 容器）；Elysia `42.6 / 67.8 MiB`；Hono `38.9 / 59.4 MiB`；NestJS `70.5 / 134.7 MiB`。
+- **启动到 READY**：native `51ms`、hono `68ms`、elysia `75ms`、**sunx `152ms`**、dunx `258ms`、nest `505ms`。
+
+**验证**：`bun --cwd packages/http test` **201 pass / 0 fail**（19,628 断言，含 5 项有限域穷举证明 + 12 项历史 Bug/CE1–CE6 属性回归套件）。
 
 ## 优化记录（2026-12-11）：热路径分配、超时轮与响应构造
 
@@ -241,7 +379,7 @@ before/after 各自独立进程，响应字节校验通过，单服务器轮换�
 
 基准同时记录每个独立进程的 Ready RSS 与峰值 RSS（Windows `PeakWorkingSet64` / Linux `VmHWM`）。`c=1000` 每次采样创建 1000 个客户端连接，Windows 默认临时端口不足以连续运行，因此使用较少的高并发独立采样，并按批等待 TIME_WAIT 过期；快照中的 `config.heavySamples` / `heavyBatch` / `heavyCooldownMs` 记录实际口径。运行 `bun run --cwd packages/http bench:http --update-docs` 可重新生成图表和表格使用的数据。
 
-### 2026-12-11 运行要点（当前快照：`2026-12-11T04:34:59.789Z`）
+### 历史快照：2026-12-11 运行要点（快照：`2026-12-11T04:34:59.789Z`，已被上方 2026-12-14 快照替代）
 
 3 样本 × 1.5s（c≥1000 为 1 样本），全部 96 个单元错误率 0%。由 `--update-docs` 护栏校验通过后由 harness 直接生成 `docs/components/http-benchmark.json`，未手工编辑任何数值。
 

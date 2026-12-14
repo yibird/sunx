@@ -8,7 +8,7 @@
   - `@sunx/idempotency`（`packages/idempotency/index.ts`）：核心服务、错误体系、事件常量、装饰器（`@Idempotent` / `@SkipIdempotency`）、HTTP 中间件、内存与 Redis 存储及 DI 模块。
   - `@sunx/idempotency/redis`（`packages/idempotency/src/stores/redis.ts`）：`RedisIdempotencyStore` 与原子 Lua 脚本常量。
   - `@sunx/idempotency/testing`（`packages/idempotency/src/testing/contracts.ts`）：`verifyIdempotencyStoreContract()` 与 `createFakeRedisClient()`。
-- 公共运行时导出清单与错误码集合由 `test/public-api.test.ts` 固定，无默认导出（`default`）。
+- 公共运行时导出清单由 `test/public-api.test.ts` 固定，无默认导出（`default`）。
 
 ## 运行时与依赖约束
 
@@ -20,7 +20,7 @@
 - 外部通过 `options.client` 或 `IdempotencyModule.forRoot({ redis: client })` 传入的 Redis 客户端默认 `ownsClient = false`，`store.close()` 与应用关闭时不会关闭共享连接；仅当显式 `ownsClient: true` 或由 store 内部通过 `url` 创建时才在 `close()` 中关闭。
 - `acquire`、`complete`、`release`、`extend` 全部通过 Redis Lua 脚本原子校验 `state === "processing"` 与 `lockToken` 栅栏令牌。
 
-## 错误码与事件契约
+## 错误类型与事件契约
 
-- 错误码段 `SXI10000`–`SXI10999` 归属 `@sunx/idempotency`；已发布错误码（`SXI10000`–`SXI10008`）永久保留、不重命名、不复用。
+- 调用方应通过 `instanceof` 区分 `@sunx/idempotency` 导出的 9 个类型化异常类及其结构化字段（如 `header`、`key`、`reason`、`store`、`operation`、`size`、`maxBytes`）。
 - `EventBus` 事件名常量 `IDEMPOTENCY_EVENTS` 与 `IdempotencyObserver` 均为旁路能力，异常与异步拒绝自动隔离。

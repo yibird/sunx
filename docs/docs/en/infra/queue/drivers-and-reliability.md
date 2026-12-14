@@ -6,7 +6,7 @@ Shipping a background queue to production comes down to three engineering fundam
 
 Message brokers have fundamentally different data models — Redis Streams are append-only logs without priority preemption, and AMQP 0-9-1 cannot look up or remove an arbitrary job by ID.
 
-`@sunx/queue` enforces **Honest Capabilities**: every `QueueDriver` exposes a frozen `capabilities: QueueDriverCapabilities` object. Requesting any feature where `capabilities.<cap> === false` (such as passing `priority` on `RedisQueueDriver`, or calling `getJob()` / passing `jobId` on `RabbitMQQueueDriver`) **immediately throws `QueueCapabilityError` (`SXQ8005`)** instead of silently ignoring or faking behavior.
+`@sunx/queue` enforces **Honest Capabilities**: every `QueueDriver` exposes a frozen `capabilities: QueueDriverCapabilities` object. Requesting any feature where `capabilities.<cap> === false` (such as passing `priority` on `RedisQueueDriver`, or calling `getJob()` / passing `jobId` on `RabbitMQQueueDriver`) **immediately throws `QueueCapabilityError`** instead of silently ignoring or faking behavior.
 
 | Driver | Import Subpath | Third-Party Deps | `delay` | `priority` | `deduplication` | `jobLookup` | `deadLetter` | `stats` | `nativeRetry` | Best For |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -234,7 +234,7 @@ console.log(isUnrecoverableError(new CardRevokedError("revoked"))); // true
 
 When `timeout` (in milliseconds) is configured, `QueueManager` races the handler against a timer:
 
-1. On expiry, it creates `QueueTimeoutError` (`SXQ8006`) and aborts `job.signal` with that error as `reason`.
+1. On expiry, it creates `QueueTimeoutError` and aborts `job.signal` with that error as `reason`.
 2. It emits `QUEUE_EVENTS.JobTimedOut` and notifies every `QueueObserver`.
 3. The timeout enters the normal retry pipeline (retries if attempts remain, otherwise moves to DLQ).
 4. Any lazily created `job.scope` is still safely disposed in `finally` once physical execution finishes.
@@ -313,7 +313,7 @@ await billing.resume();                 // Resumes consumption
 1. `onApplicationBootstrap`: Discovers and validates all `@Processor` / `@Process` routes (fails fast on duplicate routes before consuming anything).
 2. `onApplicationReady`: Starts all worker subscriptions when `autoStart !== false` and `mode === "all"` (rolls back started subscriptions if any queue fails to start).
 3. `onApplicationShutdown` → `stop()`:
-   - Transitions state to `"stopping"` (new `enqueue()`, `registerWorker()`, or `start()` calls immediately throw `QueueStoppedError` `SXQ8008`).
+   - Transitions state to `"stopping"` (new `enqueue()`, `registerWorker()`, or `start()` calls immediately throw `QueueStoppedError`).
    - If `shutdown.abortRunning === true` (default), aborts every in-flight `job.signal` with `QueueStoppedError`.
    - Closes all driver subscriptions so no new jobs are pulled.
    - Waits up to `shutdown.timeout` (default `10_000`ms) for subscriptions and in-flight jobs to settle.
@@ -328,22 +328,22 @@ You can override drain behavior on a specific manual stop call:
 await queueManager.stop({ timeout: 30_000, abortRunning: false });
 ```
 
-## Error Codes (`QUEUE_ERROR_CODES`)
+## Error Hierarchy (`QueueError`)
 
-`@sunx/queue` owns the stable `SXQ8000`–`SXQ8999` error code range. Always branch on `error.code` or `instanceof` rather than matching message text:
+All `@sunx/queue` errors extend `QueueError`. Always branch on `instanceof` and typed fields rather than matching message text:
 
-| Code | Constant | Error Class | Extra Properties | Typical Cause |
-|---|---|---|---|---|
-| `SXQ8000` | `QUEUE_ERROR_CODES.Queue` | `QueueError` / `UnrecoverableJobError` | `UnrecoverableJobError.unrecoverable === true` | Base queue error; throwing `UnrecoverableJobError` skips retries and routes straight to DLQ |
-| `SXQ8001` | `QUEUE_ERROR_CODES.Configuration` | `QueueConfigurationError` | — | Invalid module/driver/backoff options or missing optional peer dependency (`bullmq` / `amqplib`) |
-| `SXQ8002` | `QUEUE_ERROR_CODES.Definition` | `QueueDefinitionError` | — | Invalid `@Processor`/`@Process` usage, queue/job name, `jobId`, headers, or processor without `@Process` methods |
-| `SXQ8003` | `QUEUE_ERROR_CODES.Driver` | `QueueDriverError` | `driver`, `operation`, `queue`, `cause` | Underlying driver failure during enqueue, consume, ack/nack, lookup, or connection management |
-| `SXQ8004` | `QUEUE_ERROR_CODES.Serialization` | `QueueSerializationError` | `operation: "serialize" \| "deserialize"`, `cause` | Payload serialize/deserialize failure (`undefined`, circular ref, `BigInt`, invalid JSON) |
-| `SXQ8005` | `QUEUE_ERROR_CODES.Capability` | `QueueCapabilityError` | `driver`, `capability`, `queue` | Requesting `delay`, `priority`, `deduplication`, `jobLookup`, `deadLetter`, or `stats` when the driver declares `false` |
-| `SXQ8006` | `QUEUE_ERROR_CODES.Timeout` | `QueueTimeoutError` | `queue`, `jobId`, `timeout` | Execution exceeded `timeout` (also passed as `job.signal.reason`) |
-| `SXQ8007` | `QUEUE_ERROR_CODES.NotFound` | `QueueNotFoundError` | `queue`, `jobId` | Requested queue or job does not exist |
-| `SXQ8008` | `QUEUE_ERROR_CODES.Stopped` | `QueueStoppedError` | — | Enqueueing, registering, replaying DLQ, or starting while `"stopping"` / `"stopped"`; also `job.signal.reason` on shutdown abort |
-| `SXQ8009` | `QUEUE_ERROR_CODES.DuplicateProcessor` | `DuplicateProcessorError` | `queue`, `jobName` | Duplicate handler registered for the same `(queue, jobName)` pair (including `"*"`) |
+| Error Class | Extra Properties | Typical Cause |
+|---|---|---|
+| `QueueError` / `UnrecoverableJobError` | `UnrecoverableJobError.unrecoverable === true` | Base queue error; throwing `UnrecoverableJobError` skips retries and routes straight to DLQ |
+| `QueueConfigurationError` | — | Invalid module/driver/backoff options or missing optional peer dependency (`bullmq` / `amqplib`) |
+| `QueueDefinitionError` | — | Invalid `@Processor`/`@Process` usage, queue/job name, `jobId`, headers, or processor without `@Process` methods |
+| `QueueDriverError` | `driver`, `operation`, `queue`, `cause` | Underlying driver failure during enqueue, consume, ack/nack, lookup, or connection management |
+| `QueueSerializationError` | `operation: "serialize" \| "deserialize"`, `cause` | Payload serialize/deserialize failure (`undefined`, circular ref, `BigInt`, invalid JSON) |
+| `QueueCapabilityError` | `driver`, `capability`, `queue` | Requesting `delay`, `priority`, `deduplication`, `jobLookup`, `deadLetter`, or `stats` when the driver declares `false` |
+| `QueueTimeoutError` | `queue`, `jobId`, `timeout` | Execution exceeded `timeout` (also passed as `job.signal.reason`) |
+| `QueueNotFoundError` | `queue`, `jobId` | Requested queue or job does not exist |
+| `QueueStoppedError` | — | Enqueueing, registering, replaying DLQ, or starting while `"stopping"` / `"stopped"`; also `job.signal.reason` on shutdown abort |
+| `DuplicateProcessorError` | `queue`, `jobName` | Duplicate handler registered for the same `(queue, jobName)` pair (including `"*"`) |
 
 ## Next Steps
 

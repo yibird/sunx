@@ -1,5 +1,11 @@
 [
-  { "type": "file", "name": "index", "label": "Overview & Module Setup" },
-  { "type": "file", "name": "decorators-and-schemas", "label": "Decorators & Content Types" },
-  { "type": "file", "name": "renderers-and-cli", "label": "Renderers, Auth & CLI Export" }
+  "index",
+  { "type": "file", "name": "decorators-and-schemas", "label": "Decorators & Media Types" },
+  {
+    "type": "file",
+    "name": "security-tags-and-contributors",
+    "label": "Security, Tag Groups & Contributors"
+  },
+  { "type": "file", "name": "renderers", "label": "Interactive UI Renderers" },
+  { "type": "file", "name": "standalone-and-cli", "label": "Standalone Export, YAML & CLI" }
 ]

@@ -155,7 +155,7 @@ const mailer = createMailer({
 
 ## 默认安全防线
 
-1. **Email Header Injection 防护**：在进入传输层之前严格拒绝地址、显示名、主题、自定义邮件头、附件名、`contentType`、`cid`、标签与 `idempotencyKey` 中的 `\r`、`\n`、`\0`（以及结构化字段中的控制字符），命中立即抛出 `EmailValidationError`（`SXE9002`）。
+1. **Email Header Injection 防护**：在进入传输层之前严格拒绝地址、显示名、主题、自定义邮件头、附件名、`contentType`、`cid`、标签与 `idempotencyKey` 中的 `\r`、`\n`、`\0`（以及结构化字段中的控制字符），命中立即抛出 `EmailValidationError`。
 2. **收件人与正文强校验**：必须具备发件人、至少一个合法 `to` 收件人、非空 `subject`，以及 `text` 或 `html` 至少其一。
 3. **附件安全上限**：默认最多 `20` 个附件（`maxAttachments`）、单封总大小不超过 `25 MiB`（`maxTotalAttachmentBytes`）；省略 `contentType` 时根据文件扩展名自动推断。
 4. **预发/测试环境收件人重定向（`overrideTo`）**：配置 `overrideTo: "qa-inbox@example.com"` 后，所有外发邮件强制替换 `to` 并清空 `cc`/`bcc`，原始收件人记录在 `X-Sunx-Original-To` / `X-Sunx-Original-Cc` / `X-Sunx-Original-Bcc` 头中，杜绝误发真实用户。
@@ -204,16 +204,16 @@ class AsyncEmailService {
 }
 ```
 
-## 错误码（`EMAIL_ERROR_CODES`）
+## 错误类型
 
-错误码段 `SXE9000`–`SXE9999` 归属 `@sunx/email`，调用方应按 `code` 或 `instanceof` 分支处理：
+所有邮件错误均继承自 `EmailError`，调用方应使用 `instanceof` 分支处理：
 
-| 错误码 | 错误类 | 说明 |
-|---|---|---|
-| `SXE9000` | `EmailError` | 邮件模块错误基类 |
-| `SXE9001` | `EmailConfigurationError` | 选项、默认地址、重试参数、传输配置或缺失可选 peer 依赖 |
-| `SXE9002` | `EmailValidationError` | 地址非法、CRLF/NUL 头注入、缺少正文/收件人或附件超限 |
-| `SXE9003` | `EmailTransportError` | 底层传输失败（暴露 `transport`、`retryable`、`statusCode` 与 `cause`） |
-| `SXE9004` | `EmailTemplateError` | 模板未注册、渲染抛错或返回值非法（暴露 `template`） |
-| `SXE9005` | `EmailClosedError` | 在已关闭的 `Mailer` 或传输器上执行操作 |
-| `SXE9006` | `EmailCapabilityError` | 传输层不支持所请求的能力（例如未实现 `verify()`） |
+| 错误类 | 说明 |
+|---|---|
+| `EmailError` | 邮件模块错误基类 |
+| `EmailConfigurationError` | 选项、默认地址、重试参数、传输配置或缺失可选 peer 依赖 |
+| `EmailValidationError` | 地址非法、CRLF/NUL 头注入、缺少正文/收件人或附件超限 |
+| `EmailTransportError` | 底层传输失败（暴露 `transport`、`retryable`、`statusCode` 与 `cause`） |
+| `EmailTemplateError` | 模板未注册、渲染抛错或返回值非法（暴露 `template`） |
+| `EmailClosedError` | 在已关闭的 `Mailer` 或传输器上执行操作 |
+| `EmailCapabilityError` | 传输层不支持所请求的能力（例如未实现 `verify()`） |

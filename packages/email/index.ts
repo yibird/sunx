@@ -41,7 +41,6 @@ export type {
 } from "./src/contracts.ts";
 
 export {
-  EMAIL_ERROR_CODES,
   EmailCapabilityError,
   EmailClosedError,
   EmailConfigurationError,
@@ -50,4 +49,4 @@ export {
   EmailTransportError,
   EmailValidationError,
 } from "./src/errors.ts";
-export type { EmailErrorCode, EmailTransportErrorOptions } from "./src/errors.ts";
+export type { EmailTransportErrorOptions } from "./src/errors.ts";

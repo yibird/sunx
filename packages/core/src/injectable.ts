@@ -1,3 +1,4 @@
+// @sunx/transform-ignore
 import type { InjectionToken } from "./contracts.ts";
 import { ProviderRegistrationError } from "./error.ts";
 import { isConstructor, isToken } from "./token.ts";

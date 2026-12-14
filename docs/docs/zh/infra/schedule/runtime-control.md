@@ -82,7 +82,7 @@ scheduler.add(
 
 :::info 对未执行的 `Once` 调用 `trigger()`
 
-如果对一个尚未到达延迟时间的 `once` 任务手动调用 `scheduler.trigger(id)`，调度器会**立即消费这次一次性执行并取消其底层定时器**；之后再次调用 `trigger(id)` 会抛出 `ScheduleFinishedError`（`SXS4006`）。
+如果对一个尚未到达延迟时间的 `once` 任务手动调用 `scheduler.trigger(id)`，调度器会**立即消费这次一次性执行并取消其底层定时器**；之后再次调用 `trigger(id)` 会抛出 `ScheduleFinishedError`。
 
 :::
 
@@ -107,10 +107,9 @@ import {
 } from "@sunx/http";
 import {
   DuplicateScheduleError,
-  SCHEDULE_ERROR_CODES,
   ScheduleDefinitionError,
-  ScheduleError,
   ScheduleModule,
+  ScheduleNotFoundError,
   Scheduler,
   type ScheduleSnapshot,
 } from "@sunx/schedule";
@@ -241,7 +240,7 @@ class TenantSchedulesController {
         snapshot: this.scheduler.get(id) ? serializeSnapshot(this.scheduler.get(id)!) : null,
       };
     } catch (error) {
-      if (error instanceof ScheduleError && error.code === SCHEDULE_ERROR_CODES.NotFound) {
+      if (error instanceof ScheduleNotFoundError) {
         throw new NotFoundError(`Schedule "${id}" does not exist.`);
       }
       throw error;
@@ -325,7 +324,7 @@ try {
 
 | 策略 | 配置方式 | 并发上限 | 超限时的行为 | 统计与事件 |
 |---|---|---|---|---|
-| **跳过重叠（默认）** | `overlap: "skip"` | 固定为 `1`（显式传 `maxConcurrent > 1` 会抛出 `SXS4002`） | 直接跳过本次触发，**不排队、不补发** | `stats.skipped++`，发布 `schedule.skipped`（`reason: "overlap"`） |
+| **跳过重叠（默认）** | `overlap: "skip"` | 固定为 `1`（显式传 `maxConcurrent > 1` 会抛出 `ScheduleDefinitionError`） | 直接跳过本次触发，**不排队、不补发** | `stats.skipped++`，发布 `schedule.skipped`（`reason: "overlap"`） |
 | **有界并发** | `overlap: "allow"` + `maxConcurrent: N` | 最多允许 `N` 个实例同时运行（默认 `1`） | 达到 `N` 个活动执行后跳过新触发 | `stats.skipped++`，发布 `schedule.skipped`（`reason: "max-concurrency"`） |
 
 :::warning 为什么 `@sunx/schedule` 刻意不提供 `"queue"` 排队策略？
@@ -342,14 +341,14 @@ JavaScript / TypeScript 无法从外部强行终止正在运行的异步函数�
 
 当单次执行耗时达到 `timeout`（毫秒）时：
 
-1. 调度器立即以 `new ScheduleTimeoutError(id, timeout)`（错误码 `SXS4008`）作为 `signal.reason` 中止 `context.signal`。
+1. 调度器立即以 `new ScheduleTimeoutError(id, timeout)` 作为 `signal.reason` 中止 `context.signal`。
 2. 调度器**立即**产出逻辑结果 `status: "timed-out"`，递增 `stats.timedOut`，更新 `stats.lastError`，发布 `schedule.timedOut` 事件，并异步旁路调用 `onError`。
 3. 若该任务为 `once`，立即转入 `failed` 终态。
 4. **物理并发槽位保护**：在底层任务 Promise 真正落定之前，**该执行会继续占用 `stats.activeRuns` 与并发配额**。这样即使任务代码忘记检查 `signal`，失控的慢任务也不会在每次 tick 时无限叠加拖垮进程；当底层 Promise 最终落定时，调度器会释放槽位并记录一条 `schedule.afterTimeoutSettled` 调试日志。
 
 ### 区分取消原因与正确传递 `signal`
 
-- **超时取消**：`ctx.signal.reason instanceof ScheduleTimeoutError`（`code === "SXS4008"`）。
+- **超时取消**：`ctx.signal.reason instanceof ScheduleTimeoutError`。
 - **暂停 / 移除 / 停机中止**（`abortRunning: true`）：`ctx.signal.reason` 为标准 `DOMException("Schedule execution aborted.", "AbortError")`。
 
 ```ts
@@ -404,21 +403,21 @@ const scheduleModule = ScheduleModule.forRoot({
 await scheduler.stop({ timeout: 3_000, abortRunning: true });
 ```
 
-## 完整错误码（`SCHEDULE_ERROR_CODES`）
+## 完整错误体系（`ScheduleError`）
 
-所有错误均继承自 `ScheduleError` 并携带稳定错误码 `SXS4000`–`SXS4008`。业务代码应基于 `error.code` 或 `instanceof` 分支判断，不要解析错误消息文本。
+所有错误均继承自 `ScheduleError`。业务代码应基于 `instanceof` 与附加结构化属性分支判断，不要解析错误消息文本。
 
-| 错误码 | 常量名 (`SCHEDULE_ERROR_CODES.*`) | 错误类 | 附加属性 | 典型触发场景 |
-|---|---|---|---|---|
-| `SXS4000` | `Schedule` | `ScheduleError` | — | 所有调度错误的公共基类 |
-| `SXS4001` | `Configuration` | `ScheduleConfigurationError` | — | `ScheduleModule.forRoot()` / `forRootAsync()` / `createScheduler()`、`stop()`、`pause()` 或 `remove()` 选项非法 |
-| `SXS4002` | `Definition` | `ScheduleDefinitionError` | — | Cron 表达式或 IANA 时区非法、间隔/延迟越界、ID 非法、`skip`/`once` 配置 `maxConcurrent > 1`、Provider 非 Singleton 或无调度方法、模块不在应用图内 |
-| `SXS4003` | `Duplicate` | `DuplicateScheduleError` | `id: string` | 两个调度条目使用相同 `id` 注册 |
-| `SXS4004` | `Limit` | `ScheduleLimitError` | `limit: number` | 已注册条目数达到 `maxSchedules` 上限，且无已完成动态 `once` 条目可淘汰 |
-| `SXS4005` | `NotFound` | `ScheduleNotFoundError` | `id: string` | `scheduler.trigger(id)` 指定的调度 ID 不存在 |
-| `SXS4006` | `Finished` | `ScheduleFinishedError` | `id: string` | 对已经开始执行或进入终态的 `once` 任务再次调用 `scheduler.trigger(id)` |
-| `SXS4007` | `Stopped` | `ScheduleStoppedError` | — | 调度器处于 `stopping`、`stopped` 或已释放状态时调用 `add()`、`trigger()`、`start()` 等受限操作 |
-| `SXS4008` | `Timeout` | `ScheduleTimeoutError` | `id: string`, `timeout: number` | 单次执行超过配置的 `timeout` 时作为 `AbortSignal.reason` 传递并传给 `onError` |
+| 错误类 | 附加属性 | 典型触发场景 |
+|---|---|---|
+| `ScheduleError` | — | 所有调度错误的公共基类 |
+| `ScheduleConfigurationError` | — | `ScheduleModule.forRoot()` / `forRootAsync()` / `createScheduler()`、`stop()`、`pause()` 或 `remove()` 选项非法 |
+| `ScheduleDefinitionError` | — | Cron 表达式或 IANA 时区非法、间隔/延迟越界、ID 非法、`skip`/`once` 配置 `maxConcurrent > 1`、Provider 非 Singleton 或无调度方法、模块不在应用图内 |
+| `DuplicateScheduleError` | `id: string` | 两个调度条目使用相同 `id` 注册 |
+| `ScheduleLimitError` | `limit: number` | 已注册条目数达到 `maxSchedules` 上限，且无已完成动态 `once` 条目可淘汰 |
+| `ScheduleNotFoundError` | `id: string` | `scheduler.trigger(id)` 指定的调度 ID 不存在 |
+| `ScheduleFinishedError` | `id: string` | 对已经开始执行或进入终态的 `once` 任务再次调用 `scheduler.trigger(id)` |
+| `ScheduleStoppedError` | — | 调度器处于 `stopping`、`stopped` 或已释放状态时调用 `add()`、`trigger()`、`start()` 等受限操作 |
+| `ScheduleTimeoutError` | `id: string`, `timeout: number` | 单次执行超过配置的 `timeout` 时作为 `AbortSignal.reason` 传递并传给 `onError` |
 
 ## 下一步
 

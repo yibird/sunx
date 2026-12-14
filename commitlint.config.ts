@@ -77,6 +77,7 @@ export default defineConfig({
       "http",
       "rpc",
       "openapi",
+      "auth",
       "cache",
       "storage",
       "queue",

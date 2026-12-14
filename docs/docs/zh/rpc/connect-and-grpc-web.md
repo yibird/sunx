@@ -13,7 +13,7 @@
 
 :::warning 诚实的 415 能力边界（绝不静默挂死）
 
-当客户端发送 `content-type: application/grpc` 或 `application/grpc+proto` 时，`ConnectServer` / `ConnectMiddleware` 会立即返回 **`HTTP 415 Unsupported Media Type`**（错误码 `SXP12008`），在响应体中明确告知调用方改用 Connect 或 gRPC-Web。
+当客户端发送 `content-type: application/grpc` 或 `application/grpc+proto` 时，`ConnectServer` / `ConnectMiddleware` 会立即抛出 `RpcUnsupportedProtocolError` 并返回 **`HTTP 415 Unsupported Media Type`**，在响应体中明确告知调用方改用 Connect 或 gRPC-Web。
 
 :::
 
@@ -160,5 +160,6 @@ const connectModule = ConnectModule.forRootAsync({
 
 ## 下一步
 
-- [拦截器、可观测性与自定义扩展](./interceptors-and-extensions) — 为 TypeScript RPC 与 Connect 统一挂载鉴权拦截器、`rpcTelemetry()` 与自定义编解码器。
-- [返回架构与 TypeScript 端到端 RPC](./)
+- [拦截器、上下文与错误处理](./interceptors-and-errors) — 为 TypeScript RPC 与 Connect 统一挂载鉴权拦截器并了解 `RPC_CODES` 与 `RpcError` 异常体系。
+- [可观测性、自定义 Codec 与测试](./observability-codec-and-testing) — 接入 `rpcTelemetry()`、`RPC_EVENTS` 与零端口测试。
+- [返回架构与快速开始](./)

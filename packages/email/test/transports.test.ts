@@ -830,7 +830,7 @@ describe("SmtpEmailTransport", () => {
     expect((receivedConfig as Record<string, unknown>).host).toBe("smtp.example.test");
     expect((receivedConfig as Record<string, unknown>).pool).toBe(true);
 
-    // 无 verify() 的 transporter 抛出 EmailCapabilityError (SXE9006)
+    // 无 verify() 的 transporter 抛出 EmailCapabilityError
     await expect(transport.verify()).rejects.toThrow(EmailCapabilityError);
 
     await transport.close();

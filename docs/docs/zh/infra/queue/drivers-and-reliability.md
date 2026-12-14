@@ -6,7 +6,7 @@
 
 不同消息中间件的底层数据模型差异极大——例如 Redis Stream 是严格按 ID 追加的日志，不支持按优先级插队；AMQP 0-9-1 协议天然不支持按 `jobId` 随机查状态或撤回消息。
 
-`@sunx/queue` 坚持**诚实能力声明（Honest Capabilities）**原则：每个 `QueueDriver` 都必须暴露冻结的 `capabilities: QueueDriverCapabilities` 对象。一旦调用方在 `capabilities.<cap> === false` 的驱动上请求对应能力（例如在 `RedisQueueDriver` 上传入 `priority`，或在 `RabbitMQQueueDriver` 上调用 `getJob()` / 传 `jobId` 去重），运行时会**在入队或调用阶段立即抛出 `QueueCapabilityError`（`SXQ8005`）**，绝不静默忽略或伪造语义。
+`@sunx/queue` 坚持**诚实能力声明（Honest Capabilities）**原则：每个 `QueueDriver` 都必须暴露冻结的 `capabilities: QueueDriverCapabilities` 对象。一旦调用方在 `capabilities.<cap> === false` 的驱动上请求对应能力（例如在 `RedisQueueDriver` 上传入 `priority`，或在 `RabbitMQQueueDriver` 上调用 `getJob()` / 传 `jobId` 去重），运行时会**在入队或调用阶段立即抛出 `QueueCapabilityError`**，绝不静默忽略或伪造语义。
 
 | 驱动 | 导入子路径 | 第三方依赖 | `delay` | `priority` | `deduplication` | `jobLookup` | `deadLetter` | `stats` | `nativeRetry` | 典型适用场景 |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -234,7 +234,7 @@ console.log(isUnrecoverableError(new CardRevokedError("revoked"))); // true
 
 当配置了 `timeout`（单位毫秒）时，`QueueManager` 会把任务执行与超时定时器竞态执行：
 
-1. 一旦超过 `timeout`，管理器构造 `QueueTimeoutError`（`SXQ8006`），并将其作为 `reason` 触发 `job.signal`（`AbortSignal`）；
+1. 一旦超过 `timeout`，管理器构造 `QueueTimeoutError`，并将其作为 `reason` 触发 `job.signal`（`AbortSignal`）；
 2. 发布 `QUEUE_EVENTS.JobTimedOut` 事件并通知 `QueueObserver`；
 3. 超时错误按普通异常进入重试判定流程（未达 `maxAttempts` 则退避重试，否则进入死信）；
 4. 即使发生超时，已惰性创建的 `job.scope` 仍会在物理执行结束后的 `finally` 中安全 `dispose()`。
@@ -314,7 +314,7 @@ await billing.resume();                // 恢复消费
 1. `onApplicationBootstrap`：扫描并校验全部 `@Processor` / `@Process` 元数据（如有重复路由立刻暴露，暂不拉取消息）。
 2. `onApplicationReady`：若 `autoStart !== false` 且 `mode === "all"`，启动全部 Worker 订阅；若任一队列启动失败，自动回滚已启动订阅。
 3. `onApplicationShutdown` → `stop()`：
-   - 状态切为 `"stopping"`，新的 `enqueue()` / `registerWorker()` / `start()` 调用立即抛 `QueueStoppedError`（`SXQ8008`）；
+   - 状态切为 `"stopping"`，新的 `enqueue()` / `registerWorker()` / `start()` 调用立即抛 `QueueStoppedError`；
    - 若 `shutdown.abortRunning === true`（默认），向全部在途任务的 `job.signal` 发送 `QueueStoppedError` 协作取消信号；
    - 关闭所有驱动订阅，停止拉取新任务；
    - 在 `shutdown.timeout`（默认 `10_000`ms）内等待所有订阅关闭及在途任务完成；
@@ -329,22 +329,22 @@ await billing.resume();                // 恢复消费
 await queueManager.stop({ timeout: 30_000, abortRunning: false });
 ```
 
-## 错误码参考（`QUEUE_ERROR_CODES`）
+## 错误体系参考（`QueueError`）
 
-`@sunx/queue` 分配了稳定的 `SXQ8000`–`SXQ8999` 错误码段。调用方应优先按 `error.code` 或 `instanceof` 分支，不要匹配错误消息文本：
+`@sunx/queue` 的所有异常均继承自 `QueueError`。调用方应使用 `instanceof` 与附加结构化属性分支判断，不要匹配错误消息文本：
 
-| 错误码 | 常量名 | 错误类 | 关键扩展属性 | 典型触发场景 |
-|---|---|---|---|---|
-| `SXQ8000` | `QUEUE_ERROR_CODES.Queue` | `QueueError` / `UnrecoverableJobError` | `UnrecoverableJobError.unrecoverable === true` | 队列错误基类；抛出 `UnrecoverableJobError` 跳过剩余重试直达死信 |
-| `SXQ8001` | `QUEUE_ERROR_CODES.Configuration` | `QueueConfigurationError` | — | 模块选项、退避配置、驱动实现非法，或缺失可选 peer 依赖（`bullmq` / `amqplib`） |
-| `SXQ8002` | `QUEUE_ERROR_CODES.Definition` | `QueueDefinitionError` | — | `@Processor`/`@Process` 修饰目标非法、队列名/任务名/`jobId`/headers 校验失败、处理器未声明 `@Process` |
-| `SXQ8003` | `QUEUE_ERROR_CODES.Driver` | `QueueDriverError` | `driver`, `operation`, `queue`, `cause` | 底层驱动在入队、消费、确认、查询或连接管理时失败 |
-| `SXQ8004` | `QUEUE_ERROR_CODES.Serialization` | `QueueSerializationError` | `operation: "serialize" \| "deserialize"`, `cause` | 负载序列化或反序列化失败（如 `undefined`、循环引用、`BigInt`、非法 JSON） |
-| `SXQ8005` | `QUEUE_ERROR_CODES.Capability` | `QueueCapabilityError` | `driver`, `capability`, `queue` | 在未声明对应能力的驱动上请求 `delay`、`priority`、`deduplication`、`jobLookup`、`deadLetter` 或 `stats` |
-| `SXQ8006` | `QUEUE_ERROR_CODES.Timeout` | `QueueTimeoutError` | `queue`, `jobId`, `timeout` | 单次执行超过 `timeout`（同时作为 `job.signal.reason` 传递） |
-| `SXQ8007` | `QUEUE_ERROR_CODES.NotFound` | `QueueNotFoundError` | `queue`, `jobId` | 指定的队列或任务不存在 |
-| `SXQ8008` | `QUEUE_ERROR_CODES.Stopped` | `QueueStoppedError` | — | 管理器处于 `"stopping"` / `"stopped"` 时尝试入队、注册、重放死信或启动；停机取消时作为 `job.signal.reason` |
-| `SXQ8009` | `QUEUE_ERROR_CODES.DuplicateProcessor` | `DuplicateProcessorError` | `queue`, `jobName` | 同一队列的同一任务名（含 `"*"`）重复注册处理器 |
+| 错误类 | 关键扩展属性 | 典型触发场景 |
+|---|---|---|
+| `QueueError` / `UnrecoverableJobError` | `UnrecoverableJobError.unrecoverable === true` | 队列错误基类；抛出 `UnrecoverableJobError` 跳过剩余重试直达死信 |
+| `QueueConfigurationError` | — | 模块选项、退避配置、驱动实现非法，或缺失可选 peer 依赖（`bullmq` / `amqplib`） |
+| `QueueDefinitionError` | — | `@Processor`/`@Process` 修饰目标非法、队列名/任务名/`jobId`/headers 校验失败、处理器未声明 `@Process` |
+| `QueueDriverError` | `driver`, `operation`, `queue`, `cause` | 底层驱动在入队、消费、确认、查询或连接管理时失败 |
+| `QueueSerializationError` | `operation: "serialize" \| "deserialize"`, `cause` | 负载序列化或反序列化失败（如 `undefined`、循环引用、`BigInt`、非法 JSON） |
+| `QueueCapabilityError` | `driver`, `capability`, `queue` | 在未声明对应能力的驱动上请求 `delay`、`priority`、`deduplication`、`jobLookup`、`deadLetter` 或 `stats` |
+| `QueueTimeoutError` | `queue`, `jobId`, `timeout` | 单次执行超过 `timeout`（同时作为 `job.signal.reason` 传递） |
+| `QueueNotFoundError` | `queue`, `jobId` | 指定的队列或任务不存在 |
+| `QueueStoppedError` | — | 管理器处于 `"stopping"` / `"stopped"` 时尝试入队、注册、重放死信或启动；停机取消时作为 `job.signal.reason` |
+| `DuplicateProcessorError` | `queue`, `jobName` | 同一队列的同一任务名（含 `"*"`）重复注册处理器 |
 
 ## 下一步
 

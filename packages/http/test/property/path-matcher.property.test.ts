@@ -1,7 +1,11 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
-import { joinRoutePath, normalizePrefix } from "../../src/route/metadata.ts";
-import { compileRouteMatcher, matchCompiledRoute } from "../../src/route/matcher.ts";
+import {
+  compileRouteMatcher,
+  joinRoutePath,
+  matchCompiledRoute,
+  normalizePrefix,
+} from "../../src/routing.ts";
 
 const NUM_RUNS = 40;
 

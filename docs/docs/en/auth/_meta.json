@@ -1,0 +1,8 @@
+[
+  "index",
+  { "type": "file", "name": "realms-and-sessions", "label": "Multi-Realm & Session Lifecycle" },
+  { "type": "file", "name": "rbac-and-policies", "label": "RBAC & Resource Policies" },
+  { "type": "file", "name": "http-and-websocket", "label": "HTTP, Cookies & WebSocket" },
+  { "type": "file", "name": "rpc-and-stores", "label": "RPC, Distributed Stores & Crypto" },
+  { "type": "file", "name": "events-errors-and-testing", "label": "Events, Errors & Testing" }
+]

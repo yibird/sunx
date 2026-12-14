@@ -1,6 +1,6 @@
 import type { StorageDriver } from "../contracts.ts";
 import { bytesToStream, streamToBytes, streamToJson, streamToText } from "../data.ts";
-import { STORAGE_ERROR_CODES, StorageCapabilityError } from "../errors.ts";
+import { StorageCapabilityError } from "../errors.ts";
 
 /**
  * 第三方或内置 `StorageDriver` 的契约测试选项。
@@ -271,12 +271,7 @@ export async function verifyStorageDriverContract(
           "expected non-empty presign URL",
         );
       } catch (error) {
-        const isCapability =
-          error instanceof StorageCapabilityError ||
-          (typeof error === "object" &&
-            error !== null &&
-            (error as { code?: unknown }).code === STORAGE_ERROR_CODES.Capability);
-        if (!isCapability) {
+        if (!(error instanceof StorageCapabilityError)) {
           throw error;
         }
       }

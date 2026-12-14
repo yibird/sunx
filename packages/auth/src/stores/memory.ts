@@ -1,0 +1,261 @@
+import type { Disposable } from "@sunx/core";
+import {
+  systemAuthClock,
+  type AuthClock,
+  type AuthSessionRecord,
+  type AuthStore,
+} from "../contracts.ts";
+import { AuthClosedError, AuthConfigurationError } from "../errors.ts";
+
+export interface MemoryAuthStoreOptions {
+  readonly clock?: AuthClock;
+  /** 内存会话条目容量上限（含未过期墓碑），默认 `100_000`。 */
+  readonly maxEntries?: number;
+  /** 后台定时清理间隔（毫秒）；默认 `0`（采用惰性过期 + 写入期轻量抽样清理，避免测试挂起定时器）。 */
+  readonly sweepIntervalMs?: number;
+}
+
+interface StoredEntry {
+  readonly record: AuthSessionRecord;
+  readonly storeExpiresAt: number;
+}
+
+const DEFAULT_MAX_ENTRIES = 100_000;
+
+function sessionCompositeKey(realm: string, sessionId: string): string {
+  return `${realm}\0${sessionId}`;
+}
+
+function subjectCompositeKey(realm: string, subjectId: string): string {
+  return `${realm}\0${subjectId}`;
+}
+
+function cloneFrozenRecord(record: AuthSessionRecord): AuthSessionRecord {
+  return Object.freeze({
+    ...record,
+    data: Object.freeze({ ...record.data }),
+  });
+}
+
+/**
+ * 进程内内存会话存储（零外部依赖，适合开发、单机部署与确定性单测）。
+ */
+export class MemoryAuthStore implements AuthStore, Disposable, AsyncDisposable {
+  readonly name = "memory";
+
+  readonly #clock: AuthClock;
+  readonly #maxEntries: number;
+  readonly #sessions = new Map<string, StoredEntry>();
+  readonly #subjectIndex = new Map<string, Set<string>>();
+  #sweepTimer: ReturnType<typeof setInterval> | undefined;
+  #writesSinceSweep = 0;
+  #closed = false;
+
+  constructor(options: MemoryAuthStoreOptions = {}) {
+    if (options === null || typeof options !== "object" || Array.isArray(options)) {
+      throw new AuthConfigurationError("MemoryAuthStore options must be an object.");
+    }
+    const maxEntries = options.maxEntries ?? DEFAULT_MAX_ENTRIES;
+    if (!Number.isInteger(maxEntries) || maxEntries < 1) {
+      throw new AuthConfigurationError("MemoryAuthStore maxEntries must be a positive integer.");
+    }
+    const sweepIntervalMs = options.sweepIntervalMs ?? 0;
+    if (!Number.isInteger(sweepIntervalMs) || sweepIntervalMs < 0) {
+      throw new AuthConfigurationError(
+        "MemoryAuthStore sweepIntervalMs must be a non-negative integer.",
+      );
+    }
+
+    this.#clock = options.clock ?? systemAuthClock;
+    this.#maxEntries = maxEntries;
+
+    if (sweepIntervalMs > 0) {
+      this.#sweepTimer = setInterval(() => {
+        if (!this.#closed) this.sweep();
+      }, sweepIntervalMs);
+      this.#sweepTimer.unref?.();
+    }
+  }
+
+  get closed(): boolean {
+    return this.#closed;
+  }
+
+  get size(): number {
+    this.sweep();
+    return this.#sessions.size;
+  }
+
+  async getSession(realm: string, sessionId: string): Promise<AuthSessionRecord | undefined> {
+    this.#assertOpen();
+    const key = sessionCompositeKey(realm, sessionId);
+    const entry = this.#sessions.get(key);
+    if (!entry) return undefined;
+    if (this.#clock.now() >= entry.storeExpiresAt) {
+      this.#removeEntry(key, entry.record);
+      return undefined;
+    }
+    return entry.record;
+  }
+
+  async setSession(record: AuthSessionRecord, ttlMs: number): Promise<void> {
+    this.#assertOpen();
+    if (!Number.isFinite(ttlMs) || ttlMs <= 0) {
+      await this.deleteSession(record.realm, record.sessionId, record.subjectId);
+      return;
+    }
+
+    const now = this.#clock.now();
+    this.#writesSinceSweep++;
+    if (this.#writesSinceSweep >= 256 || this.#sessions.size >= this.#maxEntries) {
+      this.sweep();
+      this.#writesSinceSweep = 0;
+    }
+
+    const key = sessionCompositeKey(record.realm, record.sessionId);
+    if (!this.#sessions.has(key) && this.#sessions.size >= this.#maxEntries) {
+      const oldestKey = this.#sessions.keys().next().value;
+      if (oldestKey !== undefined) {
+        const oldest = this.#sessions.get(oldestKey);
+        if (oldest) this.#removeEntry(oldestKey, oldest.record);
+      }
+    }
+
+    const frozen = cloneFrozenRecord(record);
+    this.#sessions.set(key, {
+      record: frozen,
+      storeExpiresAt: now + ttlMs,
+    });
+
+    const subjKey = subjectCompositeKey(frozen.realm, frozen.subjectId);
+    if (frozen.status === "active") {
+      let ids = this.#subjectIndex.get(subjKey);
+      if (!ids) {
+        ids = new Set<string>();
+        this.#subjectIndex.set(subjKey, ids);
+      }
+      ids.add(frozen.sessionId);
+    } else {
+      const ids = this.#subjectIndex.get(subjKey);
+      if (ids) {
+        ids.delete(frozen.sessionId);
+        if (ids.size === 0) this.#subjectIndex.delete(subjKey);
+      }
+    }
+  }
+
+  async deleteSession(realm: string, sessionId: string, subjectId?: string): Promise<boolean> {
+    this.#assertOpen();
+    const key = sessionCompositeKey(realm, sessionId);
+    const existing = this.#sessions.get(key);
+    if (existing) {
+      const expired = this.#clock.now() >= existing.storeExpiresAt;
+      this.#removeEntry(key, existing.record);
+      return !expired;
+    }
+    if (subjectId !== undefined) {
+      const subjKey = subjectCompositeKey(realm, subjectId);
+      const ids = this.#subjectIndex.get(subjKey);
+      if (ids) {
+        ids.delete(sessionId);
+        if (ids.size === 0) this.#subjectIndex.delete(subjKey);
+      }
+    }
+    return false;
+  }
+
+  async listSubjectSessions(
+    realm: string,
+    subjectId: string,
+  ): Promise<readonly AuthSessionRecord[]> {
+    this.#assertOpen();
+    const subjKey = subjectCompositeKey(realm, subjectId);
+    const ids = this.#subjectIndex.get(subjKey);
+    if (!ids || ids.size === 0) return Object.freeze([]);
+
+    const now = this.#clock.now();
+    const active: AuthSessionRecord[] = [];
+    const stale: string[] = [];
+
+    for (const sessionId of ids) {
+      const key = sessionCompositeKey(realm, sessionId);
+      const entry = this.#sessions.get(key);
+      if (!entry || now >= entry.storeExpiresAt) {
+        if (entry) this.#sessions.delete(key);
+        stale.push(sessionId);
+        continue;
+      }
+      const rec = entry.record;
+      if (rec.status !== "active") {
+        stale.push(sessionId);
+        continue;
+      }
+      if (
+        now >= rec.expiresAt ||
+        (rec.activeExpiresAt !== undefined && now >= rec.activeExpiresAt)
+      ) {
+        stale.push(sessionId);
+        continue;
+      }
+      active.push(rec);
+    }
+
+    for (const sessionId of stale) {
+      ids.delete(sessionId);
+    }
+    if (ids.size === 0) {
+      this.#subjectIndex.delete(subjKey);
+    }
+
+    active.sort((a, b) => a.createdAt - b.createdAt || a.sessionId.localeCompare(b.sessionId));
+    return Object.freeze(active);
+  }
+
+  /** 手动清理所有已过物理 TTL 的会话条目与空索引。 */
+  sweep(): number {
+    const now = this.#clock.now();
+    let removed = 0;
+    for (const [key, entry] of this.#sessions) {
+      if (now >= entry.storeExpiresAt) {
+        this.#removeEntry(key, entry.record);
+        removed++;
+      }
+    }
+    return removed;
+  }
+
+  async close(): Promise<void> {
+    if (this.#closed) return;
+    this.#closed = true;
+    if (this.#sweepTimer !== undefined) {
+      clearInterval(this.#sweepTimer);
+      this.#sweepTimer = undefined;
+    }
+    this.#sessions.clear();
+    this.#subjectIndex.clear();
+  }
+
+  dispose(): Promise<void> {
+    return this.close();
+  }
+
+  [Symbol.asyncDispose](): Promise<void> {
+    return this.close();
+  }
+
+  #removeEntry(key: string, record: AuthSessionRecord): void {
+    this.#sessions.delete(key);
+    const subjKey = subjectCompositeKey(record.realm, record.subjectId);
+    const ids = this.#subjectIndex.get(subjKey);
+    if (ids) {
+      ids.delete(record.sessionId);
+      if (ids.size === 0) this.#subjectIndex.delete(subjKey);
+    }
+  }
+
+  #assertOpen(): void {
+    if (this.#closed) {
+      throw new AuthClosedError("MemoryAuthStore is closed.");
+    }
+  }
+}

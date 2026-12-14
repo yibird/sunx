@@ -4,7 +4,7 @@ import { OpsGoldenChainFlow, TracePropagationFlow } from '../../../components/fl
 
 Getting a backend service to respond on localhost is the easy part. Keeping it **observable, duplicate-safe, and resilient against cascading failures** during traffic spikes, upstream timeouts, client retries, and rolling Kubernetes deployments is what separates prototypes from production systems.
 
-Sunx packages its entire production reliability and observability stack into **4 orthogonal, zero-third-party-runtime-dependency packages** that share the same `forRoot` / `forRootAsync` module conventions, strict resource ownership (`owns*`), machine-readable error code ranges, and graceful shutdown lifecycle:
+Sunx packages its entire production reliability and observability stack into **4 orthogonal, zero-third-party-runtime-dependency packages** that share the same `forRoot` / `forRootAsync` module conventions, strict resource ownership (`owns*`), typed domain error hierarchies, and graceful shutdown lifecycle:
 
 | Pillar | Package | Core Problem Solved | Key Capabilities |
 |---|---|---|---|
@@ -89,16 +89,16 @@ Production services frequently combine distributed queues, idempotency locks, an
 
 During application shutdown, each module cleans up its own timers and subscriptions without ever closing the shared `sharedRedis` connection. Your entry point closes `logger` and `sharedRedis` last inside `app.enableShutdownHooks({ onAfterClose })` after all in-flight HTTP requests and queue workers have drained.
 
-## Error Codes & Shutdown Conventions
+## Error Hierarchy & Shutdown Conventions
 
-All four packages adhere to [Error Codes, Events & Logging Conventions](/en/reference/conventions):
+All four packages adhere to [Errors, Events & Logs](/en/reference/conventions):
 
-| Package | Stable Error Code Range | Error Code Constant | Event Constant |
-|---|---|---|---|
-| `@sunx/logger` | `SXL1000`–`SXL1999` | `LOGGER_ERROR_CODES` | — (logging core) |
-| `@sunx/observability` | Side-channel isolated (never throws into app) | — (`safeTelemetry()` isolation) | — (consumes subsystem events) |
-| `@sunx/idempotency` | `SXI10000`–`SXI10999` | `IDEMPOTENCY_ERROR_CODES` | `IDEMPOTENCY_EVENTS` |
-| `@sunx/resilience` | `SXR11000`–`SXR11999` | `RESILIENCE_ERROR_CODES` | `RESILIENCE_EVENTS` |
+| Package | Base Error Class | Event Constant |
+|---|---|---|
+| `@sunx/logger` | `LoggerError` | — (logging core) |
+| `@sunx/observability` | Side-channel isolated (`safeTelemetry()`, never throws into app) | — (consumes subsystem events) |
+| `@sunx/idempotency` | `IdempotencyError` | `IDEMPOTENCY_EVENTS` |
+| `@sunx/resilience` | `ResilienceError` | `RESILIENCE_EVENTS` |
 
 ## Where to Go Next
 

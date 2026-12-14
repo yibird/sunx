@@ -81,7 +81,7 @@ export class UsersController {
 | --- | --- | --- | --- |
 | `prefix` | `string` | `"/"` | Controller 路由前缀（如 `"/users"`，自动归一化；不可与 `path` 同时指定） |
 | `path` | `string` | `undefined` | `prefix` 的等价别名，便于与 `defineController({ path })` 保持一致（不可与 `prefix` 同时指定） |
-| `middleware` | `readonly MiddlewareInput[]` | `undefined` | 仅作用于当前 Controller 全部路由的局部中间件，与类级 `@UseMiddleware(...)` 等价，支持纯函数、实例对象与 DI Token |
+| `middleware` | `readonly MiddlewareInput[]` | `undefined` | 仅作用于当前 Controller 全部路由的局部中间件，与类级 `@Middleware(...)` 等价，支持纯函数、实例对象与 DI Token |
 | `excludes` | `readonly ControllerExcludeRule[]` | `[]` | 需要排除的端点列表；匹配的端点**不会注册为 HTTP 路由**，也不会出现在 `describeController()` 与 `@sunx/openapi` 文档中 |
 
 #### `excludes` 端点匹配规则（`ControllerExcludeRule`）
@@ -95,7 +95,7 @@ export class UsersController {
 
 :::tip 适用场景：继承通用基类 Controller 与按环境关闭端点
 
-`@sunx/http` 在路由发现阶段会自动沿原型链扫描基类的路由方法、类级 `@SetMetadata` 与 `@UseMiddleware`（子类声明优先覆盖基类）。结合 `excludes`，你可以复用通用 CRUD 基类并按业务需要屏蔽危险端点，或按特性开关禁用整个调试 Controller（即使所有端点均被排除也不会报错）：
+`@sunx/http` 在路由发现阶段会自动沿原型链扫描基类的路由方法、类级 `@SetMetadata` 与 `@Middleware`（子类声明优先覆盖基类）。结合 `excludes`，你可以复用通用 CRUD 基类并按业务需要屏蔽危险端点，或按特性开关禁用整个调试 Controller（即使所有端点均被排除也不会报错）：
 
 :::
 
@@ -159,7 +159,7 @@ export class InternalController {
 路径拼接遵循以下确定性规则：
 
 - 前缀与子路径自动补齐前导 `/`，折叠连续 `//`，并去除非根路径的尾部 `/`（因此 `@Controller("users/")` 与 `@Controller("/users")` 完全等价）。
-- 启动期同时检测**精确冲突**（相同的 `METHOD + path`）与**结构冲突**（如 `GET /users/:id` 与 `GET /users/:userId` 参数名不同但结构等价），冲突时立即抛出 `HttpDefinitionError`（`SXH5002`），杜绝静默覆盖。
+- 启动期同时检测**精确冲突**（相同的 `METHOD + path`）与**结构冲突**（如 `GET /users/:id` 与 `GET /users/:userId` 参数名不同但结构等价），冲突时立即抛出 `HttpDefinitionError`，杜绝静默覆盖。
 - 支持 `:param` 动态参数与 `*` 通配符（如 `/files/*`）。
 
 ### 无装饰器写法：`defineController`

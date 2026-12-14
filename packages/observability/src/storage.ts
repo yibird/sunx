@@ -1,5 +1,10 @@
 import type { StorageObserver } from "@sunx/storage";
-import { safeTelemetry, type Telemetry, type TelemetryAttributes } from "./telemetry.ts";
+import {
+  errorTypeOf,
+  safeTelemetry,
+  type Telemetry,
+  type TelemetryAttributes,
+} from "./telemetry.ts";
 
 /** `storageTelemetry()` 的可选配置项。 */
 export interface StorageTelemetryOptions {
@@ -10,16 +15,9 @@ export interface StorageTelemetryOptions {
   readonly disk?: string;
   /**
    * 附加到所有存储指标的低基数静态属性。
-   * 内置 `storage.*` 与 `error.code` 属性优先级更高，不会被此字段覆盖。
+   * 内置 `storage.*` 与 `error.type` 属性优先级更高，不会被此字段覆盖。
    */
   readonly attributes?: TelemetryAttributes;
-}
-
-/** 提取 `StorageError` 或任意携带非空字符串 `code` 的错误对象的机器可读错误码。 */
-function errorCodeOf(error: unknown): string | undefined {
-  if (typeof error !== "object" || error === null) return undefined;
-  const code = (error as { code?: unknown }).code;
-  return typeof code === "string" && code.length > 0 ? code : undefined;
 }
 
 /** 判断数值是否为有效的非负有限数（过滤负数、`NaN` 与 `Infinity`）。 */
@@ -34,7 +32,7 @@ function isNonNegativeFinite(value: unknown): value is number {
  * - 指标：`storage.operations`、`storage.errors`、`storage.operation.duration`（毫秒）、
  *   `storage.operation.bytes`（字节，仅在观测包含非负有限 `bytes` 时记录）。
  * - 属性：`storage.operation`、`storage.driver`（缺失或空字符串降级为 `"<unknown>"`）、`storage.outcome`，
- *   按需附加 `storage.disk`、自定义静态属性，以及 `storage.errors` 上的 `error.code`。
+ *   按需附加 `storage.disk`、自定义静态属性，以及 `storage.errors` 上的 `error.type`。
  */
 export function storageTelemetry(
   telemetry: Telemetry,
@@ -86,9 +84,9 @@ export function storageTelemetry(
       }
 
       if (observation.outcome === "error") {
-        const errorCode = errorCodeOf(observation.error);
+        const errorType = errorTypeOf(observation.error);
         const errorAttributes: TelemetryAttributes =
-          errorCode === undefined ? attributes : { ...attributes, "error.code": errorCode };
+          errorType === undefined ? attributes : { ...attributes, "error.type": errorType };
         safeTelemetry(() => telemetry.counter?.("storage.errors", 1, errorAttributes));
       }
     },

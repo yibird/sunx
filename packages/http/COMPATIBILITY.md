@@ -28,7 +28,7 @@
 - `prefix` 为所有已发现的 HTTP 路由自动拼接归一化全局前缀（如 `"/api/v1"`）。
 - `modules: [module]` 把扫描范围限制在列出的模块；声明 `controllers` 或 `gateways` 后进入精确模式，不再自动扫描。
 - `controllers`、`gateways` 可以直接传 token 或完整条目；`middleware` 支持 DI token、完整条目、直接的 `HttpMiddleware` 实例对象及纯函数 `(ctx, next) => Response`；条目 `module` 可省略，由唯一 class Provider 声明推断。工厂/`useValue`/alias 或多模块 class 声明冲突时必须显式提供 `module`。
-- `@UseMiddleware(...)` 可同时装饰 `@Controller` 类与路由方法，不关闭自动发现，按「全局 → Controller → 方法」顺序执行；`app.use(...)` / `server.use(...)` 在路由编译前追加全局中间件。
+- `@Middleware(...)` 可同时装饰 `@Controller` 类与路由方法，不关闭自动发现，按「全局 → Controller → 方法」顺序执行；`app.use(...)` / `server.use(...)` 在路由编译前追加全局中间件。
 - 目标模块必须出现在应用依赖图中（根模块直接/间接导入，或写进 `HttpModuleOptions.imports`）。
 - Controller/Gateway 实例通过 `MODULES.module(definition).resolve(...)` 解析，因此必须由该模块提供，**不要求**导出给其他模块；业务代码不应把 `MODULES` 当 Service Locator 使用。
 - Controller 必须使用 `@Controller` 或 `defineController` 并至少声明一条路由；Gateway 必须使用 `@WebSocket` 并至少声明一个事件处理器。缺失、重复或路径冲突属于启动期 `HttpDefinitionError`。
@@ -70,7 +70,7 @@
 
 - `HttpStatus` 导出 IANA HTTP 状态码注册表中的标准代码（名称大写，如 `HttpStatus.NOT_FOUND`），类型为只读对象；413/422 保留 `PAYLOAD_TOO_LARGE` / `UNPROCESSABLE_ENTITY` 别名。`HttpStatusText` 提供标准 reason phrase；`HttpError` 省略 message 时使用该表，未注册状态仍回退到通用文本。
 - `HttpError(status, message?, options?)` 只接受 400–599 的整数状态；`details` 合并进响应，`headers` 合并进响应头，`expose: false` 时响应只返回标准状态文本。另提供 `BadRequestError`、`UnauthorizedError`、`ForbiddenError`、`NotFoundError`、`ConflictError`、`UnprocessableEntityError`、`TooManyRequestsError`、`InternalServerError`（默认 `expose: false`）、`ServiceUnavailableError` 快捷子类。
-- `ErrorFilter` 是唯一的错误扩展点：继承它并重写 `handleError(error, ctx)`；默认实现输出 `{ statusCode, message, details? }`（传 `{ includeCode: true }` 时附加 `code`），抛出 `Response` 直接透传，未知错误记录日志后返回通用 500，可通过 `super.handleError(error, ctx)` 复用。
+- `ErrorFilter` 是唯一的错误扩展点：继承它并重写 `handleError(error, ctx)`；默认实现输出 `{ statusCode, message, details? }`（传 `{ includeCode: true }` 且 `HttpError` 显式设置了 `code` 时附加 `code`），抛出 `Response` 直接透传，未知错误记录日志后返回通用 500，可通过 `super.handleError(error, ctx)` 复用。
 - `ErrorFilter` 在中间件链最内层终端内执行，保证错误日志携带外层追踪上下文且错误响应保留外层中间件响应头；外层仍保留安全兜底捕获中间件自身抛错。未匹配请求（404 / `OPTIONS` 预检）在存在全局中间件或自定义 `onError` 时走同一全局中间件与 `ErrorFilter` 管线。
 - `HttpModuleOptions.onError` 只接受继承 `ErrorFilter` 的类，不提供对象 mapper。类必须注册为唯一 class Provider，HttpServer 在启动期从容器解析，因此支持注入 Logger/Config 等依赖；未注册或多模块声明会导致启动失败。
 - 过滤器自身抛错时回退到通用 500，不会影响连接。

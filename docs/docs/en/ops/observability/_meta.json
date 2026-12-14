@@ -1,8 +1,6 @@
 [
   "index",
-  {
-    "type": "file",
-    "name": "otel-and-prometheus",
-    "label": "OpenTelemetry, Prometheus & Custom Adapters"
-  }
+  { "type": "file", "name": "subsystem-bridges", "label": "7 Subsystem Bridges" },
+  { "type": "file", "name": "prometheus", "label": "Prometheus & /metrics Endpoint" },
+  { "type": "file", "name": "opentelemetry-and-custom", "label": "OpenTelemetry & Custom Backends" }
 ]

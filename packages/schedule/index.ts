@@ -17,7 +17,6 @@ export type {
   SchedulerStoppedEvent,
 } from "./src/events.ts";
 export {
-  SCHEDULE_ERROR_CODES,
   DuplicateScheduleError,
   ScheduleConfigurationError,
   ScheduleDefinitionError,
@@ -28,7 +27,6 @@ export {
   ScheduleStoppedError,
   ScheduleTimeoutError,
 } from "./src/errors.ts";
-export type { ScheduleErrorCode } from "./src/errors.ts";
 
 export type {
   PauseScheduleOptions,

@@ -1,0 +1,47 @@
+{
+  "name": "@sunx/auth",
+  "module": "./index.ts",
+  "type": "module",
+  "description": "Zero-dependency authentication and authorization for @sunx/core: typed multi-realm sessions, stateful/JWT/hybrid-JWT modes, multi-device concurrency and kickout, wildcard RBAC and policies, Bun-native crypto primitives, and optional @sunx/http, @sunx/rpc, and Redis adapters",
+  "engines": {
+    "bun": ">=1.4.4"
+  },
+  "exports": {
+    ".": "./index.ts",
+    "./http": "./src/http.ts",
+    "./rpc": "./src/rpc.ts",
+    "./redis": "./src/stores/redis.ts",
+    "./testing": "./src/testing/contracts.ts"
+  },
+  "scripts": {
+    "typecheck": "bun check",
+    "test": "bun test ./test",
+    "test:coverage": "bun test --coverage ./test"
+  },
+  "dependencies": {
+    "@sunx/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@sunx/cache": "workspace:*",
+    "@sunx/http": "workspace:*",
+    "@sunx/rpc": "workspace:*",
+    "@types/bun": "latest"
+  },
+  "peerDependencies": {
+    "@sunx/cache": "workspace:*",
+    "@sunx/http": "workspace:*",
+    "@sunx/rpc": "workspace:*",
+    "typescript": "^7"
+  },
+  "peerDependenciesMeta": {
+    "@sunx/cache": {
+      "optional": true
+    },
+    "@sunx/http": {
+      "optional": true
+    },
+    "@sunx/rpc": {
+      "optional": true
+    }
+  }
+}

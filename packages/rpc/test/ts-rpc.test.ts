@@ -10,7 +10,6 @@ import {
   httpStatusToRpcCode,
   mergeRpcRouters,
   RPC_CODES,
-  RPC_ERROR_CODES,
   RPC_EVENTS,
   RpcClientError,
   RpcConfigurationError,
@@ -216,7 +215,7 @@ describe("@sunx/rpc TypeScript end-to-end RPC", () => {
     const server = createRpcServer({ router });
     const client = createTestRpcClient<typeof router>(server, { maxGetUrlLength: 80 });
 
-    // Input validation failure -> 400 SXP12004 with structured issues
+    // Input validation failure -> 400 invalid_argument with structured issues
     let inputErr: unknown;
     try {
       await client.echo.query({ text: 123 as unknown as string });
@@ -224,11 +223,11 @@ describe("@sunx/rpc TypeScript end-to-end RPC", () => {
       inputErr = e;
     }
     expect(inputErr).toBeInstanceOf(RpcClientError);
-    expect((inputErr as RpcClientError).code).toBe(RPC_ERROR_CODES.Validation);
+    expect((inputErr as RpcClientError).rpcCode).toBe(RPC_CODES.InvalidArgument);
     expect((inputErr as RpcClientError).httpStatus).toBe(400);
     expect((inputErr as RpcClientError).issues?.length).toBeGreaterThan(0);
 
-    // Output validation failure -> 500 SXP12004
+    // Output validation failure -> 500 internal
     let outErr: unknown;
     try {
       await client.badOutput.query();
@@ -236,7 +235,7 @@ describe("@sunx/rpc TypeScript end-to-end RPC", () => {
       outErr = e;
     }
     expect(outErr).toBeInstanceOf(RpcClientError);
-    expect((outErr as RpcClientError).code).toBe(RPC_ERROR_CODES.Validation);
+    expect((outErr as RpcClientError).rpcCode).toBe(RPC_CODES.Internal);
     expect((outErr as RpcClientError).httpStatus).toBe(500);
 
     // Long query input auto-upgrades GET -> POST cleanly
@@ -345,7 +344,7 @@ describe("@sunx/rpc TypeScript end-to-end RPC", () => {
       timeoutMs: 40,
     });
 
-    // Oversized body -> 413 Payload Too Large (SXP12006)
+    // Oversized body -> 413 Payload Too Large (resource_exhausted)
     const bigRes = await server.fetch(
       new Request("http://sunx.test/rpc/upload", {
         method: "POST",
@@ -354,17 +353,17 @@ describe("@sunx/rpc TypeScript end-to-end RPC", () => {
       }),
     );
     expect(bigRes.status).toBe(413);
-    const bigJson = (await bigRes.json()) as { error: { code: string } };
-    expect(bigJson.error.code).toBe(RPC_ERROR_CODES.PayloadTooLarge);
+    const bigJson = (await bigRes.json()) as { error: { rpcCode: string } };
+    expect(bigJson.error.rpcCode).toBe(RPC_CODES.ResourceExhausted);
 
-    // Timeout -> 504 SXP12007
+    // Timeout -> 504 deadline_exceeded
     const client = createTestRpcClient<typeof router>(server);
     await expect(client.slow.query()).rejects.toMatchObject({
       rpcCode: RPC_CODES.DeadlineExceeded,
       httpStatus: 504,
     });
 
-    // After close() -> 503 SXP12009
+    // After close() -> 503 unavailable
     await server.close();
     expect(server.state).toBe("closed");
     const closedRes = await server.fetch(new Request("http://sunx.test/rpc/slow"));

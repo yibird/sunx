@@ -148,7 +148,6 @@ export function resilienceErrorToHttp(
   if (error instanceof RateLimitExceededError) {
     const pairs = buildRateLimitHeaders(error, headerStyle, true);
     return new HttpError(HttpStatus.TOO_MANY_REQUESTS, "Too Many Requests", {
-      code: error.code,
       cause: error,
       headers: Object.fromEntries(pairs),
       details: {
@@ -163,7 +162,6 @@ export function resilienceErrorToHttp(
   if (error instanceof CircuitOpenError) {
     const retryAfterSec = Math.max(1, Math.ceil(error.retryAfterMs / 1000));
     return new HttpError(HttpStatus.SERVICE_UNAVAILABLE, "Service Unavailable", {
-      code: error.code,
       cause: error,
       headers: { "retry-after": String(retryAfterSec) },
       details: {
@@ -176,7 +174,6 @@ export function resilienceErrorToHttp(
 
   if (error instanceof BulkheadRejectedError) {
     return new HttpError(HttpStatus.SERVICE_UNAVAILABLE, "Service Unavailable", {
-      code: error.code,
       cause: error,
       headers: { "retry-after": "1" },
       details: {
@@ -188,7 +185,6 @@ export function resilienceErrorToHttp(
 
   if (error instanceof ResilienceTimeoutError) {
     return new HttpError(HttpStatus.GATEWAY_TIMEOUT, "Gateway Timeout", {
-      code: error.code,
       cause: error,
       details: {
         policy: error.policyName,
@@ -199,7 +195,6 @@ export function resilienceErrorToHttp(
 
   if (error instanceof ResilienceStoreError || error instanceof ResilienceClosedError) {
     return new HttpError(HttpStatus.SERVICE_UNAVAILABLE, "Service Unavailable", {
-      code: error.code,
       cause: error,
       expose: false,
     });

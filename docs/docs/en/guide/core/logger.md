@@ -127,7 +127,7 @@ export function createPaymentClient(logger: Logger) {
 
 :::info Structured `event` Field Convention
 
-Across all Sunx packages, every structured log record includes a stable dot-separated `event` identifier (such as `"http.server.listening"` or `"queue.job.failed"`). Human-readable messages may evolve, while alerting and queries should always key on `event` and `package`. See [Error Codes, Events & Logs](/en/reference/conventions).
+Across all Sunx packages, every structured log record includes a stable dot-separated `event` identifier (such as `"http.server.listening"` or `"queue.job.failed"`). Human-readable messages may evolve, while alerting and queries should always key on `event` and `package`. See [Errors, Events & Logs](/en/reference/conventions).
 
 :::
 

@@ -4,7 +4,6 @@
 > 状态：已定稿并实施
 > 包名：`@sunx/resilience`
 > 运行时基线：Bun 1.4.4+
-> 错误码段：`SXR11000`–`SXR11999`（`RESILIENCE_ERROR_CODES`）
 
 ---
 
@@ -49,28 +48,28 @@
 
 ### 2.3 按需子路径导出
 
-- `@sunx/resilience`：核心策略、管线、`MemoryRateLimitStore`、`ResilienceRegistry`、`ResilienceModule`、错误码与事件常量（零第三方依赖）。
+- `@sunx/resilience`：核心策略、管线、`MemoryRateLimitStore`、`ResilienceRegistry`、`ResilienceModule`、异常类与事件常量（零第三方依赖）。
 - `@sunx/resilience/redis`：`RedisRateLimitStore`（零第三方依赖，基于 Bun 原生 `Bun.RedisClient` 或兼容 `send`/`call` 客户端；遵循 `ownsClient` 所有权边界；滑动窗口与令牌桶均使用原子 Lua 脚本）。
 - `@sunx/resilience/http`：`httpRateLimit`、`httpResilience`、`resilienceErrorToHttp` 与声明式装饰器 `@UseResilience`、`@RateLimit`、`@CircuitBreaker`、`@Bulkhead`、`@Timeout`（可选 peer `@sunx/http`）。
 - `@sunx/resilience/testing`：`verifyRateLimitStoreContract()` 限流存储契约测试套件。
 
 ---
 
-## 3. 错误码与事件契约
+## 3. 异常类与事件契约
 
-### 错误码（`RESILIENCE_ERROR_CODES`，`SXR11000`–`SXR11999`）
+### 异常类
 
-| 错误码 | 错误类 | 场景 | 默认 HTTP 映射 |
-|---|---|---|---|
-| `SXR11000` | `ResilienceError` | 弹性保护错误基类 | 500 |
-| `SXR11001` | `ResilienceConfigurationError` | 策略参数或模块配置非法 | 500 |
-| `SXR11002` | `ResilienceTimeoutError` | 执行超过 `timeoutMs` | 504 Gateway Timeout |
-| `SXR11003` | `BulkheadRejectedError` | 并发槽位与等待队列已满或排队超时 | 503 Service Unavailable |
-| `SXR11004` | `CircuitOpenError` | 熔断器处于 `open`/`isolated` 或 `half-open` 探测满额 | 503 Service Unavailable |
-| `SXR11005` | `RateLimitExceededError` | 超过限流配额（含 `limit`/`remaining`/`resetAt`/`retryAfterMs`） | 429 Too Many Requests |
-| `SXR11006` | `ResiliencePolicyNotFoundError` | 注册中心未找到指定名称策略 | 500 |
-| `SXR11007` | `ResilienceClosedError` | 注册中心、策略或存储已关闭 | 503 |
-| `SXR11008` | `ResilienceStoreError` | 底层限流存储故障 | 503 |
+| 异常类 | 场景 | 默认 HTTP 映射 |
+|---|---|---|
+| `ResilienceError` | 弹性保护错误基类 | 500 |
+| `ResilienceConfigurationError` | 策略参数或模块配置非法 | 500 |
+| `ResilienceTimeoutError` | 执行超过 `timeoutMs` | 504 Gateway Timeout |
+| `BulkheadRejectedError` | 并发槽位与等待队列已满或排队超时 | 503 Service Unavailable |
+| `CircuitOpenError` | 熔断器处于 `open`/`isolated` 或 `half-open` 探测满额 | 503 Service Unavailable |
+| `RateLimitExceededError` | 超过限流配额（含 `limit`/`remaining`/`resetAt`/`retryAfterMs`） | 429 Too Many Requests |
+| `ResiliencePolicyNotFoundError` | 注册中心未找到指定名称策略 | 500 |
+| `ResilienceClosedError` | 注册中心、策略或存储已关闭 | 503 |
+| `ResilienceStoreError` | 底层限流存储故障 | 503 |
 
 ### EventBus 事件（`RESILIENCE_EVENTS`）
 

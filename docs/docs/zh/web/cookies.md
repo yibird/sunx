@@ -61,7 +61,7 @@ export class PreferencesController {
 
 ### 浏览器安全前缀与属性强校验
 
-浏览器会静默丢弃不符合安全前缀或 `SameSite=None` 规则的 `Set-Cookie`，极易造成线上难以排查的“登录失效”问题。`CookieJar` 在调用 `set()`、`setSigned()` 与 `delete()` 时会**立即校验**并在违规时抛出 `HttpDefinitionError`（错误码 `SXH5002`）：
+浏览器会静默丢弃不符合安全前缀或 `SameSite=None` 规则的 `Set-Cookie`，极易造成线上难以排查的“登录失效”问题。`CookieJar` 在调用 `set()`、`setSigned()` 与 `delete()` 时会**立即校验**并在违规时抛出 `HttpDefinitionError`：
 
 - `__Secure-` 前缀：必须设置 `secure: true`。
 - `__Host-` 前缀：必须设置 `secure: true`、不能设置 `domain`，且 `path` 必须省略或为 `"/"`。

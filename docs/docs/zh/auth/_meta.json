@@ -1,0 +1,8 @@
+[
+  "index",
+  { "type": "file", "name": "realms-and-sessions", "label": "多账号体系与会话生命周期" },
+  { "type": "file", "name": "rbac-and-policies", "label": "角色权限（RBAC）与资源策略" },
+  { "type": "file", "name": "http-and-websocket", "label": "HTTP、Cookie 与 WebSocket 集成" },
+  { "type": "file", "name": "rpc-and-stores", "label": "RPC 集成、分布式存储与密码学" },
+  { "type": "file", "name": "events-errors-and-testing", "label": "审计事件、错误与测试工装" }
+]

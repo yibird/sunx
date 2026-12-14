@@ -64,7 +64,7 @@ bun add @sunx/core @sunx/schedule
 | `CronExpression.HOURLY` | `"@hourly"` | 每小时整点 |
 
 - **亚分钟级周期请用 `@Interval`**：标准 `Bun.cron` 采用 5 字段格式（精确到分钟），不支持秒字段。
-- **严格校验 IANA 时区名**：默认时区为 `"UTC"`；在 `ScheduleModule.forRoot({ timezone })` 中可设置全局默认时区，在单条 `@Cron` 中按需覆盖（如 `"Asia/Shanghai"`、`"America/New_York"`）。拒绝 `"+08:00"` 等纯数字偏移写法，确保夏令时与历史时区规则正确；非法表达式或时区会在启动/注册期立刻抛出 `ScheduleDefinitionError`（`SXS4002`）。
+- **严格校验 IANA 时区名**：默认时区为 `"UTC"`；在 `ScheduleModule.forRoot({ timezone })` 中可设置全局默认时区，在单条 `@Cron` 中按需覆盖（如 `"Asia/Shanghai"`、`"America/New_York"`）。拒绝 `"+08:00"` 等纯数字偏移写法，确保夏令时与历史时区规则正确；非法表达式或时区会在启动/注册期立刻抛出 `ScheduleDefinitionError`。
 - **`@Once(0)` 不会同步执行**：即使 `delay: 0`，也始终在调度器启动后通过异步定时器触发，绝不在注册阶段同步阻塞。
 
 ### 装饰器公共选项（`CommonScheduleOptions`）与发现规则

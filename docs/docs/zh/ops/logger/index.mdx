@@ -347,7 +347,42 @@ const AsyncLogModule = LoggerModule.forRootAsync({
 
 ---
 
+## `StructuredLoggerOptions` 完整配置参考
+
+| 选项 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
+| `level` | `"debug" \| "info" \| "warn" \| "error" \| "silent"` | `"info"` | 全局最低日志级别；支持运行时通过 `logger.setLevel()` 动态修改 |
+| `packageLevels` | `Record<string, LogLevel>` | `{}` | 按 `package` 字段覆盖级别（如 `{ queue: "warn", http: "debug" }`），支持 `logger.setPackageLevel()` 动态启停 |
+| `base` | `Record<string, unknown>` | `{}` | 固定附加到每条日志的基础元数据（如 `{ service: "order-api", env: "prod" }`） |
+| `transports` | `readonly LogTransport[]` | `[new ConsoleTransport()]` | 输出目标数组，每个传输器可单独覆盖 `level` 与 `format` |
+| `format` | `LogFormat` | `jsonFormat()` | 默认格式化器；当某传输器未显式指定 `format` 时生效 |
+| `mask` | `LogMaskOptions \| false` | 启用内置 23 项 | 敏感字段脱敏配置；显式传 `false` 可完全关闭脱敏 |
+| `sanitize` | `LogSanitizeOptions` | `{ maxDepth: 8, maxStringLength: 16384, maxArrayLength: 100, maxKeys: 100 }` | 防爆清洗上限（循环引用、深度、字符串、数组、对象键数） |
+| `serializers` | `Record<string, LogSerializer>` | `{ error: serializeError }` | 按顶层字段名注册的投影序列化器（如 `req` / `res` / `order`） |
+| `filters` | `readonly LogFilter[]` | `[]` | Stage 4 过滤与采样链；返回 `undefined` 立即丢弃并跳过后续脱敏与 I/O |
+| `useAsyncContext` | `boolean` | `true` | 是否自动读取 `AsyncLocalStorage` 中的 `traceId` / `spanId` / `requestId` 与业务字段 |
+| `contextProviders` | `readonly LogContextProvider[]` | `[]` | 动态上下文提供器（如 `createOtelLogContextProvider(trace)`），其追踪字段具有最高权威优先级 |
+| `timestamp` | `() => string` | `() => new Date().toISOString()` | 自定义时间戳生成函数（便于测试固定时间或对接特定格式） |
+| `onError` | `(error: unknown, source: string) => void` | 输出到 `stderr` | 旁路异常回调；任一阶段抛错都会路由至此，绝不中断主业务 |
+
+### `StructuredLogger` 实例方法一览
+
+| 方法 / 属性 | 签名 | 说明 |
+|---|---|---|
+| `debug` / `info` / `warn` | `(message: string, context?: LogContext) => void` | 输出对应级别结构化日志 |
+| `error` | `(message: string, error?: unknown, context?: LogContext) => void` | 输出错误日志，第 2 参数经 `serializeError` 自动展开 `cause` 链与堆栈 |
+| `child` | `(bindings: LogContext) => StructuredLogger` | 派生子日志器（共享根实例的动态级别与传输器，不可变叠加 `bindings`） |
+| `setLevel` / `getLevel` | `(level: LogLevel) => void` / `() => LogLevel` | 运行时动态调整或读取全局级别，所有 `child()` 立即生效 |
+| `setPackageLevel` | `(pkg: string, level: LogLevel \| undefined) => void` | 按 `package` 动态开启/关闭 `debug`；传 `undefined` 清除覆盖 |
+| `isLevelEnabled` | `(level: ActiveLogLevel, pkg?: string) => boolean` | 判断级别是否达标，避免拼接高开销调试快照 |
+| `flush` | `() => Promise<void>` | 等待所有传输器把内存缓冲排空落盘 |
+| `close` / `[Symbol.asyncDispose]` | `() => Promise<void>` | 刷盘并释放文件句柄 / 定时器；支持 `await using` 语法 |
+
+---
+
 ## 下一步
 
-- [脱敏清洗、传输器与全链路追踪](./transports-and-redaction) —— 掌握单趟敏感脱敏、生产轮转文件传输器，以及基于 `AsyncLocalStorage` 的跨 HTTP / Queue / Schedule / Email 全链路追踪。
-- [自定义扩展与契约测试](./custom-extensions) —— 动手编写自定义 `LogTransport`、`LogFilter`、`LogFormat`、`LogSerializer`，并用官方契约测试验证你的实现。
+- [传输器与日志轮转](./transports) —— 掌握 `ConsoleTransport`、`FileTransport` 大小/按日轮转与反压、`StreamTransport` 和 `MemoryTransport`。
+- [脱敏清洗与序列化器](./redaction-and-serializers) —— 配置 23 项内置敏感键、路径通配符、自定义 `censor`、防爆截断与 `serializeRequest`/`serializeResponse`。
+- [全链路追踪与 ALS 上下文](./tracing-and-context) —— 用 `AsyncLocalStorage` 与一行透传器打通 HTTP、Queue、Schedule、Email 与 OpenTelemetry。
+- [自定义扩展、错误体系与契约测试](./custom-extensions) —— 编写自定义 `LogTransport` / `LogFilter` / `LogFormat` / `LogSerializer`，并用官方契约测试验证合规性。

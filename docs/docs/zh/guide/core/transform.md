@@ -74,7 +74,7 @@ preload = ["@sunx/transform/preload"]
 
 :::warning 不要漏掉 `[test]` 段的 `preload`！
 
-Bun 在执行 `bun test` 时**不会**自动继承顶层的 `preload`。如果忘记在 `[test]` 下配置 `preload = ["@sunx/transform/preload"]`，测试运行到未手写 `@Injectable` 的类时就会抛出 `DependencyMetadataError`（`SWC2006`）。
+Bun 在执行 `bun test` 时**不会**自动继承顶层的 `preload`。如果忘记在 `[test]` 下配置 `preload = ["@sunx/transform/preload"]`，测试运行到未手写 `@Injectable` 的类时就会抛出 `DependencyMetadataError`。
 
 :::
 
@@ -168,7 +168,7 @@ export class CheckoutService {
 
 ## 明确的边界限制与逃生口
 
-`@sunx/transform` 坚持**宁可显式报错，绝不静默猜错**的原则。对于无法静态映射到唯一运行时 Token 的构造参数，插件不会阻断模块加载（因此普通工具类、错误类不受任何影响），而是记录为 `unresolved`；**只有当该类真正被注册为 Class Provider 时**，`@sunx/core` 才会在 `app.init()` 抛出 `DependencyMetadataError`（`SWC2006`）并指明具体参数位置与原因。
+`@sunx/transform` 坚持**宁可显式报错，绝不静默猜错**的原则。对于无法静态映射到唯一运行时 Token 的构造参数，插件不会阻断模块加载（因此普通工具类、错误类不受任何影响），而是记录为 `unresolved`；**只有当该类真正被注册为 Class Provider 时**，`@sunx/core` 才会在 `app.init()` 抛出 `DependencyMetadataError` 并指明具体参数位置与原因。
 
 | 不支持自动推断的语法 | 为什么不猜测？ | 推荐逃生口 |
 |---|---|---|

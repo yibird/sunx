@@ -127,7 +127,7 @@ export function createPaymentClient(logger: Logger) {
 
 :::info 结构化 `event` 字段约定
 
-Sunx 跨包约定要求每条结构化日志都附带稳定的点分 `event` 字段（如 `"http.server.listening"`、`"queue.job.failed"`）。日志文案可以随时优化，但监控告警与日志检索应始终匹配稳定的 `event` 与 `package` 字段，详见 [错误码、事件与日志契约](/reference/conventions)。
+Sunx 跨包约定要求每条结构化日志都附带稳定的点分 `event` 字段（如 `"http.server.listening"`、`"queue.job.failed"`）。日志文案可以随时优化，但监控告警与日志检索应始终匹配稳定的 `event` 与 `package` 字段，详见 [错误、事件与日志契约](/reference/conventions)。
 
 :::
 

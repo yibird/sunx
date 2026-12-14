@@ -1,27 +1,8 @@
 /**
- * `@sunx/queue` 稳定错误码段（`SXQ8000`–`SXQ8999`）。
- * 发布后不重命名、不复用；调用方应优先按 `code` 或 `instanceof` 分支，而非匹配消息文本。
+ * 队列错误基类。
+ * 调用方应优先按 `instanceof` 分支判断，而非匹配消息文本。
  */
-export const QUEUE_ERROR_CODES = Object.freeze({
-  Queue: "SXQ8000",
-  Configuration: "SXQ8001",
-  Definition: "SXQ8002",
-  Driver: "SXQ8003",
-  Serialization: "SXQ8004",
-  Capability: "SXQ8005",
-  Timeout: "SXQ8006",
-  NotFound: "SXQ8007",
-  Stopped: "SXQ8008",
-  DuplicateProcessor: "SXQ8009",
-} as const);
-
-/** `@sunx/queue` 稳定错误码联合类型。 */
-export type QueueErrorCode = (typeof QUEUE_ERROR_CODES)[keyof typeof QUEUE_ERROR_CODES];
-
-/** 队列错误基类。 */
 export class QueueError extends Error {
-  readonly code: QueueErrorCode = QUEUE_ERROR_CODES.Queue;
-
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
     this.name = new.target.name;
@@ -30,8 +11,6 @@ export class QueueError extends Error {
 
 /** 模块或驱动配置非法时抛出。 */
 export class QueueConfigurationError extends QueueError {
-  override readonly code: QueueErrorCode = QUEUE_ERROR_CODES.Configuration;
-
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
   }
@@ -39,8 +18,6 @@ export class QueueConfigurationError extends QueueError {
 
 /** 装饰器、队列名、任务名或处理器定义非法时抛出。 */
 export class QueueDefinitionError extends QueueError {
-  override readonly code: QueueErrorCode = QUEUE_ERROR_CODES.Definition;
-
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
   }
@@ -55,7 +32,6 @@ export interface QueueDriverErrorOptions extends ErrorOptions {
 
 /** 底层队列驱动在入队、消费、确认或连接管理时失败。 */
 export class QueueDriverError extends QueueError {
-  override readonly code: QueueErrorCode = QUEUE_ERROR_CODES.Driver;
   readonly driver?: string;
   readonly operation?: string;
   readonly queue?: string;
@@ -70,8 +46,6 @@ export class QueueDriverError extends QueueError {
 
 /** 任务负载序列化或反序列化失败时抛出。 */
 export class QueueSerializationError extends QueueError {
-  override readonly code: QueueErrorCode = QUEUE_ERROR_CODES.Serialization;
-
   constructor(
     readonly operation: "serialize" | "deserialize",
     message?: string,
@@ -83,8 +57,6 @@ export class QueueSerializationError extends QueueError {
 
 /** 当前驱动不支持所请求的能力（如 `delay`、`priority`、`jobLookup`、`deduplication` 等）时立即抛出。 */
 export class QueueCapabilityError extends QueueError {
-  override readonly code: QueueErrorCode = QUEUE_ERROR_CODES.Capability;
-
   constructor(
     readonly driver: string,
     readonly capability: string,
@@ -97,8 +69,6 @@ export class QueueCapabilityError extends QueueError {
 
 /** 任务执行超过超时阈值时构造，并同时作为 `job.signal.reason` 传递给协作处理器。 */
 export class QueueTimeoutError extends QueueError {
-  override readonly code: QueueErrorCode = QUEUE_ERROR_CODES.Timeout;
-
   constructor(
     readonly queue: string,
     readonly jobId: string,
@@ -110,8 +80,6 @@ export class QueueTimeoutError extends QueueError {
 
 /** 指定的队列或任务不存在时抛出。 */
 export class QueueNotFoundError extends QueueError {
-  override readonly code: QueueErrorCode = QUEUE_ERROR_CODES.NotFound;
-
   constructor(
     readonly queue: string,
     readonly jobId?: string,
@@ -126,8 +94,6 @@ export class QueueNotFoundError extends QueueError {
 
 /** 管理器或驱动处于停止中/已停止状态时尝试入队或启动消费。 */
 export class QueueStoppedError extends QueueError {
-  override readonly code: QueueErrorCode = QUEUE_ERROR_CODES.Stopped;
-
   constructor(message = "The queue manager is stopping or stopped.") {
     super(message);
   }
@@ -135,8 +101,6 @@ export class QueueStoppedError extends QueueError {
 
 /** 同一队列的同一任务名重复注册处理器时抛出。 */
 export class DuplicateProcessorError extends QueueError {
-  override readonly code: QueueErrorCode = QUEUE_ERROR_CODES.DuplicateProcessor;
-
   constructor(
     readonly queue: string,
     readonly jobName: string,

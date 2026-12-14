@@ -111,13 +111,13 @@ const start = async (
     ...options,
   });
   const http = HttpModule.forRoot({
-    controllers: [...controllers, ...openApi.controllers],
+    modules: [feature, openApi],
     middleware: [{ middleware: DocsAwareMiddleware, module: feature }],
     server: { port: 0 },
   });
   const app = createApp({
     name: "Root",
-    imports: [feature, http, openApi.module],
+    imports: [feature, http, openApi],
   });
   apps.push(app);
   await app.init();
@@ -281,13 +281,13 @@ test("reports generation warnings through the Core logger at bootstrap", async (
     controllers: opaqueControllers,
   });
   const http = HttpModule.forRoot({
-    controllers: [...opaqueControllers, ...openApi.controllers],
+    modules: [opaqueFeature, openApi],
     server: { port: 0 },
   });
   const warnings: unknown[][] = [];
   const noop = (): void => {};
   const app = createApp(
-    { name: "Root", imports: [opaqueFeature, http, openApi.module] },
+    { name: "Root", imports: [opaqueFeature, http, openApi] },
     {
       logger: createLogger({
         level: "warn",

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { createApp, createToken, ProviderCreationError } from "../index.ts";
+import { createApp, createToken, ProviderCreationError, ProviderNotFoundError } from "../index.ts";
 
 test("eager async factories are awaited during init and reused", async () => {
   let calls = 0;
@@ -156,6 +156,6 @@ test("missing tokens are returned as rejections, not synchronous throws", async 
   expect(() => {
     promise = app.resolve("missing");
   }).not.toThrow();
-  await expect(promise!).rejects.toMatchObject({ code: "SWC2001" });
+  await expect(promise!).rejects.toBeInstanceOf(ProviderNotFoundError);
   await app.close();
 });

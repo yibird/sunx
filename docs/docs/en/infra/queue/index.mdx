@@ -48,7 +48,7 @@ bun add amqplib
 
 | Subpath | Key Exports | Third-Party Deps | Purpose |
 |---|---|---|---|
-| `@sunx/queue` | `QueueModule`, `QueueManager`, `Queue`, `createQueueManager`, `Processor`, `Process`, `MemoryQueueDriver`, `JsonQueueSerializer`, `SystemQueueClock`, `systemQueueClock`, `calculateBackoffDelay`, `QUEUE_EVENTS`, `QUEUE_ERROR_CODES`, error classes & contracts | None | Core runtime, decorators, memory driver, backoff utilities & extension interfaces |
+| `@sunx/queue` | `QueueModule`, `QueueManager`, `Queue`, `createQueueManager`, `Processor`, `Process`, `MemoryQueueDriver`, `JsonQueueSerializer`, `SystemQueueClock`, `systemQueueClock`, `calculateBackoffDelay`, `QUEUE_EVENTS`, error classes & contracts | None | Core runtime, decorators, memory driver, backoff utilities & extension interfaces |
 | `@sunx/queue/redis` | `RedisQueueDriver`, `RedisQueueDriverOptions`, `RedisQueueClient`, `PROMOTE_DELAYED_LUA`, `START_JOB_LUA`, `ACK_JOB_LUA` | None (Bun 1.4+ native `Bun.RedisClient`) | Zero-dependency distributed queue on Redis / Valkey Streams |
 | `@sunx/queue/bullmq` | `BullMQQueueDriver`, `BullMQQueueDriverOptions`, `BullMQModuleLike`, etc. | Optional `bullmq >=5.0.0` | Existing BullMQ ecosystem with priority queues and native Lua retries |
 | `@sunx/queue/rabbitmq` | `RabbitMQQueueDriver`, `RabbitMQQueueDriverOptions`, `RabbitMQEnqueueDriverOptions`, `RabbitMQDelayStrategy`, etc. | Optional `amqplib >=0.10.0` | Standard AMQP 0-9-1 broker adapter with DLX & routing escape hatches |
@@ -385,7 +385,7 @@ queues.registerWorker<{ url: string; event: string }>(
 
 - `@Processor(queueName, options?)` can only decorate a class once; class metadata is never implicitly inherited by subclasses.
 - `@Process(jobName?)` can only decorate a public, string-named instance method (`static`, private `#method`, Symbol methods, and duplicate decorators throw `QueueDefinitionError`).
-- Registering duplicate handlers for the same `(queue, jobName)` pair immediately throws `DuplicateProcessorError` (`SXQ8009`).
+- Registering duplicate handlers for the same `(queue, jobName)` pair immediately throws `DuplicateProcessorError`.
 
 :::
 
@@ -436,5 +436,5 @@ If you need to finish warmup checks after `app.start()` before pulling jobs, set
 
 ## Next Steps
 
-- [Drivers, Retries & DLQ](./drivers-and-reliability): Compare all 4 drivers via the honest capability matrix, configure Redis Streams / BullMQ / RabbitMQ in production, tune backoff & `UnrecoverableJobError`, operate dead-letter queues, and inspect all `QUEUE_EVENTS` and `QUEUE_ERROR_CODES`.
+- [Drivers, Retries & DLQ](./drivers-and-reliability): Compare all 4 drivers via the honest capability matrix, configure Redis Streams / BullMQ / RabbitMQ in production, tune backoff & `UnrecoverableJobError`, operate dead-letter queues, and inspect all `QUEUE_EVENTS` and `QueueError` subclasses.
 - [Custom Drivers, Interceptors & Contracts](./custom-extensions): Master all 5 extension points — build a `TenantContextInterceptor`, write a durable `SqliteQueueDriver`, customize serializers and observers, test delayed retries in 0ms with `FakeQueueClock`, and verify custom drivers with `@sunx/queue/testing`.

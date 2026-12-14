@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { createTransformPlugin } from "@sunx/transform";
+import { transformSource, tryFastZeroDepTransform } from "../src/transform.ts";
 
 const key = Symbol.for("sunx:deps");
 
@@ -136,5 +137,61 @@ test("plugin fast-paths files without classes and ignores virtual module namespa
     expect(mod.total).toBe(50);
   } finally {
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("files starting with the ignore directive are passed through untouched", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "sunx-plugin-ignore-"));
+  const ignored = join(dir, "ignored.ts");
+  const transformed = join(dir, "transformed.ts");
+  try {
+    const body = `export class Dep {}\nexport class Service { constructor(readonly dep: Dep) {} }\n`;
+    await Bun.write(ignored, `// @sunx/transform-ignore\n${body}`);
+    await Bun.write(transformed, body);
+    const build = (entry: string) =>
+      Bun.build({ target: "bun", entrypoints: [entry], plugins: [createTransformPlugin()] });
+    const [a, b] = await Promise.all([build(ignored), build(transformed)]);
+    expect(a.success && b.success).toBe(true);
+    const metadataKey = "sunx:deps";
+    expect(await a.outputs[0]!.text()).not.toContain(metadataKey);
+    expect(await b.outputs[0]!.text()).toContain(metadataKey);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("zero-dep fast path matches oxc-parser byte-for-byte and falls back safely on complex syntax", () => {
+  const simple = `
+    @Controller("/mw")
+    export class BenchController<T = unknown> implements Marker {
+      @Get("/users/:id")
+      user(ctx: { params: { id: string } }) {
+        // comment with class Fake {}
+        const s = "class NotAClass { }";
+        return { id: ctx.params.id, s };
+      }
+    }
+    class Mw1 implements HttpMiddleware {
+      async handle(_ctx: unknown, next: () => Promise<Response>) {
+        return next();
+      }
+    }
+  `;
+  const fast = tryFastZeroDepTransform(simple, "bench.ts");
+  expect(fast).toBeDefined();
+  expect(fast).toBe(transformSource(simple, "bench.ts"));
+
+  // Must bail out to oxc-parser on constructor, extends, declare, template expressions, regex, nested classes, or TSX
+  for (const [src, file] of [
+    ["export class A { constructor(a: B) {} }", "a.ts"],
+    ["export class B extends A {}", "b.ts"],
+    ["export declare class C {}", "c.ts"],
+    ["export class D { f() { return `${1}`; } }", "d.ts"],
+    ["export class E { f() { return /}/; } }", "e.ts"],
+    ["export function f() { class Inner {} return Inner; }", "f.ts"],
+    ["export const C = class Named {};", "g.ts"],
+    ["export class View {}", "view.tsx"],
+  ] as const) {
+    expect(tryFastZeroDepTransform(src, file)).toBeUndefined();
   }
 });

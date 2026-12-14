@@ -4,7 +4,6 @@ import {
   joinStorageKey,
   normalizeStorageKey,
   normalizeStoragePrefix,
-  STORAGE_ERROR_CODES,
   StorageConfigurationError,
   StorageKeyError,
   stripStoragePrefix,
@@ -66,7 +65,7 @@ describe("normalizeStorageKey", () => {
         throw new Error(`Expected "${bad}" to be rejected`);
       } catch (error) {
         expect(error).toBeInstanceOf(StorageKeyError);
-        expect((error as StorageKeyError).code).toBe(STORAGE_ERROR_CODES.Key);
+        expect((error as StorageKeyError).name).toBe("StorageKeyError");
       }
     }
   });

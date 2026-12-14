@@ -1,6 +1,7 @@
 import {
   createToken,
   LOGGER,
+  type DynamicModule,
   MODULES,
   packageLogger,
   type InjectionToken,
@@ -29,7 +30,6 @@ import {
   type OpenApiAsyncOptions,
   type OpenApiControllerEntry,
   type OpenApiOptions,
-  type OpenApiSetup,
   type ResolvedOpenApiOptions,
 } from "./options.ts";
 import {
@@ -134,15 +134,15 @@ const warningReporter = {
 };
 
 /**
- * 组装自包含的 OpenAPI 模块定义并返回 `OpenApiSetup`：
- * - 返回对象本身符合 `@sunx/core` `DynamicModule` 契约，可直接写入 `imports: [OpenApiModule.forRoot(...)]`；
- * - 同时保留 `setup.module` 与 `setup.controllers` 以 100% 兼容旧接线写法。
+ * 组装自包含的 OpenAPI 动态模块：直接写入 `imports: [OpenApiModule.forRoot(...)]`。
+ * 文档 Controller 以 class Provider 注册在模块内，由 `HttpModule` 自动发现；
+ * 若 `HttpModule` 使用显式 `controllers`，将该模块加入 `HttpModule.forRoot({ modules: [openApi] })`。
  */
 const setup = (
   DocsController: DocsControllerClass,
   explorerProvider: Provider<OpenApiExplorer>,
   imports: readonly ModuleInput[] = [],
-): OpenApiSetup => {
+): DynamicModule => {
   const module: ModuleDefinition = Object.freeze({
     name: "OpenApiModule",
     imports: Object.freeze([...imports]),
@@ -159,16 +159,12 @@ const setup = (
     exports: Object.freeze([OpenApiExplorer]),
   });
 
-  return Object.freeze({
-    module,
-    controllers: Object.freeze([Object.freeze({ controller: DocsController })]),
-  });
+  return Object.freeze({ module });
 };
 
 export class OpenApiModule {
   /**
-   * 创建 OpenAPI 动态模块：可直接放入 `imports: [OpenApiModule.forRoot(...)]`，
-   * 也保留 `.module` / `.controllers` 兼容旧接线方式。
+   * 创建 OpenAPI 动态模块，直接放入 `imports: [OpenApiModule.forRoot(...)]`。
    *
    * - 未传入 `controllers` 与 `modules` 且未关闭 `autoDiscover` 时，在 `app.init()` 阶段通过
    *   `MODULES` 自动发现全应用图中的全部 `@Controller`（自动排除文档 Controller）；
@@ -186,7 +182,7 @@ export class OpenApiModule {
    * });
    * ```
    */
-  static forRoot(options: OpenApiOptions): OpenApiSetup {
+  static forRoot(options: OpenApiOptions): DynamicModule {
     const config = resolveOpenApiOptions(options);
     const DocsController = buildDocsController(config);
 
@@ -245,7 +241,7 @@ export class OpenApiModule {
    */
   static forRootAsync<const D extends readonly InjectionToken[] = readonly []>(
     options: OpenApiAsyncOptions<D>,
-  ): OpenApiSetup {
+  ): DynamicModule {
     const resolved = resolveOpenApiAsyncOptions(options);
     const DocsController = buildDocsController({
       path: resolved.path,

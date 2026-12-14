@@ -1,6 +1,11 @@
 import type { EventBus } from "@sunx/core";
 import { QUEUE_EVENTS, type QueueObservationKind, type QueueObserver } from "@sunx/queue";
-import { safeTelemetry, type Telemetry, type TelemetryAttributes } from "./telemetry.ts";
+import {
+  errorTypeOf,
+  safeTelemetry,
+  type Telemetry,
+  type TelemetryAttributes,
+} from "./telemetry.ts";
 
 /** `queueTelemetry()` 与 `queueEventsTelemetry()` 的可选配置项。 */
 export interface QueueTelemetryOptions {
@@ -11,7 +16,7 @@ export interface QueueTelemetryOptions {
   readonly driver?: string;
   /**
    * 附加到所有队列指标的低基数静态属性。
-   * 内置 `queue.*` 与 `error.code` 属性优先级更高，不会被此字段覆盖。
+   * 内置 `queue.*` 与 `error.type` 属性优先级更高，不会被此字段覆盖。
    */
   readonly attributes?: TelemetryAttributes;
 }
@@ -34,13 +39,6 @@ function payloadOf(value: unknown): Record<string, unknown> {
 /** 判断数值是否为有效的非负有限数（过滤负数、`NaN` 与 `Infinity`）。 */
 function isNonNegativeFinite(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0;
-}
-
-/** 提取 `QueueError` 或任意携带非空字符串 `code` 的错误对象的机器可读错误码。 */
-function errorCodeOf(error: unknown): string | undefined {
-  if (typeof error !== "object" || error === null) return undefined;
-  const code = (error as { code?: unknown }).code;
-  return nonEmptyString(code);
 }
 
 /** 判断队列观测分类是否属于失败/异常终态（应计入 `queue.errors`）。 */
@@ -116,9 +114,9 @@ function recordJobMetrics(
   }
 
   if (isErrorOutcome(input.kind)) {
-    const errorCode = errorCodeOf(input.error);
+    const errorType = errorTypeOf(input.error);
     const errorAttributes: TelemetryAttributes =
-      errorCode === undefined ? attributes : { ...attributes, "error.code": errorCode };
+      errorType === undefined ? attributes : { ...attributes, "error.type": errorType };
     safeTelemetry(() => telemetry.counter?.("queue.errors", 1, errorAttributes));
   }
 }
@@ -130,7 +128,7 @@ function recordJobMetrics(
  * - 指标：`queue.jobs`、`queue.errors`、`queue.job.duration`（毫秒）、`queue.job.delay`（毫秒）。
  * - 属性：`queue.name`、`queue.job`（缺失或空字符串降级为 `"<unknown>"`）、
  *   `queue.outcome`（`enqueued` / `started` / `completed` / `retrying` / `failed` / `deadLettered` / `timedOut`），
- *   按需附加 `queue.driver`、自定义静态属性，以及 `queue.errors` 上的 `error.code`。
+ *   按需附加 `queue.driver`、自定义静态属性，以及 `queue.errors` 上的 `error.type`。
  */
 export function queueTelemetry(
   telemetry: Telemetry,

@@ -3,10 +3,8 @@ import {
   httpStatusToRpcCode,
   isRpcStatusCode,
   RPC_CODES,
-  RPC_ERROR_CODES,
   RpcClientError,
   RpcConfigurationError,
-  type RpcErrorCode,
   type RpcErrorEnvelope,
   type RpcValidationIssue,
 } from "./errors.ts";
@@ -116,12 +114,7 @@ function parseErrorEnvelope(procedure: string, status: number, rawText: string):
     const err = parsed?.error;
     if (err && typeof err === "object" && typeof err.message === "string") {
       const rpcCode = isRpcStatusCode(err.rpcCode) ? err.rpcCode : httpStatusToRpcCode(status);
-      const code: RpcErrorCode =
-        typeof err.code === "string" && err.code.startsWith("SXP")
-          ? (err.code as RpcErrorCode)
-          : RPC_ERROR_CODES.Rpc;
       return new RpcClientError(procedure, rpcCode, err.message, {
-        code,
         httpStatus: status,
         ...(Array.isArray(err.issues) ? { issues: err.issues as RpcValidationIssue[] } : {}),
         ...(err.details !== undefined ? { details: err.details } : {}),
@@ -135,7 +128,6 @@ function parseErrorEnvelope(procedure: string, status: number, rawText: string):
     httpStatusToRpcCode(status),
     rawText.trim() || `RPC request failed with HTTP ${status}.`,
     {
-      code: RPC_ERROR_CODES.ClientTransport,
       httpStatus: status,
     },
   );
@@ -274,7 +266,7 @@ export function createRpcClient<TRouter extends RpcRouter<any>>(
           procedure,
           RPC_CODES.DeadlineExceeded,
           `RPC call "${procedure}" timed out after ${timeoutMs}ms.`,
-          { code: RPC_ERROR_CODES.Timeout, httpStatus: 504, cause: error },
+          { httpStatus: 504, cause: error },
         );
       }
       if (controller.signal.aborted) {
@@ -283,7 +275,6 @@ export function createRpcClient<TRouter extends RpcRouter<any>>(
           RPC_CODES.Canceled,
           `RPC call "${procedure}" was canceled.`,
           {
-            code: RPC_ERROR_CODES.ClientTransport,
             httpStatus: 408,
             cause: error,
           },
@@ -293,7 +284,7 @@ export function createRpcClient<TRouter extends RpcRouter<any>>(
         procedure,
         RPC_CODES.Unavailable,
         error instanceof Error ? error.message : String(error),
-        { code: RPC_ERROR_CODES.ClientTransport, httpStatus: 503, cause: error },
+        { httpStatus: 503, cause: error },
       );
     } finally {
       for (const fn of cleanups) fn();
@@ -356,7 +347,7 @@ export function createRpcClient<TRouter extends RpcRouter<any>>(
             procedure,
             RPC_CODES.Unavailable,
             error instanceof Error ? error.message : String(error),
-            { code: RPC_ERROR_CODES.ClientTransport, cause: error },
+            { cause: error },
           );
         }
         await options.onResponse?.(res, procedure);
@@ -433,7 +424,7 @@ export function createRpcClient<TRouter extends RpcRouter<any>>(
             procedure,
             RPC_CODES.DeadlineExceeded,
             `RPC stream "${procedure}" timed out after ${timeoutMs}ms.`,
-            { code: RPC_ERROR_CODES.Timeout, httpStatus: 504, cause: error },
+            { httpStatus: 504, cause: error },
           );
         }
         if (controller.signal.aborted) {
@@ -441,7 +432,7 @@ export function createRpcClient<TRouter extends RpcRouter<any>>(
             procedure,
             RPC_CODES.Canceled,
             `RPC stream "${procedure}" was canceled.`,
-            { code: RPC_ERROR_CODES.ClientTransport, httpStatus: 408, cause: error },
+            { httpStatus: 408, cause: error },
           );
         }
         throw error;

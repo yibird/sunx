@@ -1,159 +1,81 @@
-# 错误码、事件与日志契约
+# 错误、事件与日志契约
 
-Sunx 在全部 14 个包之间共享一套最小、稳定的跨包可观测性契约，目标是让业务代码、监控告警与第三方适配器**按机器可读字段编程**，而不是解析易变的英文错误消息；同时保持每个包高度独立，绝不把具体集成逻辑塞进 `@sunx/core`。
+Sunx 在全部 15 个包之间共享一套最小、稳定的跨包可观测性契约，目标是让业务代码、监控告警与第三方适配器**按强类型异常与结构化字段编程**，而不是解析易变的英文错误消息；同时保持每个包高度独立，绝不把具体集成逻辑塞进 `@sunx/core`。
 
-## 1. 错误码契约
+## 1. 错误契约
 
 ### 核心规则
 
-1. **稳定只读 `code`**：所有框架错误类都暴露只读 `code: string` 字段；`name` 保持精确类名，而 `message` 仅用于人类排障诊断，可能随版本改进而调整文案。
-2. **永不重命名、永不复用**：错误码一经发布即永久锁定。新增错误语义只能申请新编号；已删除错误的编号永久保留不再分配。
-3. **禁止匹配 `message`**：业务代码与错误处理中间件必须通过 `instanceof` 或 `error.code` 做分支判断。
+1. **强类型异常类（`instanceof`）**：每个包都导出清晰的领域异常基类与细粒度子类（`name` 保持精确类名），不维护跨包编号错误码登记表。`message` 仅用于人类排障诊断，可能随版本改进而调整文案。
+2. **领域结构化字段**：需要比类名更细分语义的异常，直接通过类型安全的领域字段表达（例如 `AuthUnauthenticatedError.reason`、`AuthForbiddenError.reason`、`RpcError.rpcCode`、`HttpError.status`、`StorageDriverError.operation` 等）。
+3. **禁止匹配 `message`**：业务代码与错误处理中间件必须通过 `instanceof` 和领域结构化字段做分支判断。
 4. **保留根因与聚合**：底层异常必须通过标准 `{ cause }` 挂接在 `error.cause`；多阶段并发/清理失败统一抛出标准 `AggregateError`。
-5. **业务自定义错误自由扩展**：业务自身错误不受框架编号段限制，建议使用团队专属前缀（如 `ORD_1001`）；`HttpError` 允许通过 `options.code` 覆盖默认的 `SXH5000`。
+5. **标准协议码与业务自定义码独立保留**：
+   - `@sunx/rpc` 保留与 Connect / gRPC 规范 1:1 对齐的标准协议状态码常量 `RPC_CODES`（如 `"invalid_argument"`、`"unauthenticated"`、`"not_found"`），通过 `RpcError.rpcCode` 暴露。
+   - `@sunx/http` 的 `HttpError` 保留可选的 `code?: string`，专供业务代码按需附加自定义错误码（例如 `"ORD_1001"`）。
 
-### 全仓库错误码段登记表
+### 各包异常体系一览
 
-以下 12 个包含运行时错误的包各自拥有互不重叠的千位编号段（`@sunx/transform` 与 `@sunx/observability` 不定义独立错误码段）：
+以下 13 个包含运行时错误的包各自导出领域错误基类与细粒度子类（`@sunx/transform` 与 `@sunx/observability` 不定义独立错误类）：
 
-| 包 | 前缀 | 预留范围 | 导出常量 | 错误基类 |
-|---|---|---|---|---|
-| `@sunx/logger` | `SXL` | `SXL1000`–`SXL1999` | `LOGGER_ERROR_CODES` | `LoggerError` |
-| `@sunx/core` | `SWC` | `SWC2001`–`SWC2999` | `ERROR_CODES` | `AppError` |
-| `@sunx/cache` | `SXC` | `SXC3000`–`SXC3999` | `CACHE_ERROR_CODES` | `CacheError` |
-| `@sunx/schedule` | `SXS` | `SXS4000`–`SXS4999` | `SCHEDULE_ERROR_CODES` | `ScheduleError` |
-| `@sunx/http` | `SXH` | `SXH5000`–`SXH5999` | `HTTP_ERROR_CODES` | `HttpError` / `HttpDefinitionError` |
-| `@sunx/openapi` | `SXO` | `SXO6000`–`SXO6999` | `OPENAPI_ERROR_CODES` | `OpenApiError` |
-| `@sunx/storage` | `SXT` | `SXT7000`–`SXT7999` | `STORAGE_ERROR_CODES` | `StorageError` |
-| `@sunx/queue` | `SXQ` | `SXQ8000`–`SXQ8999` | `QUEUE_ERROR_CODES` | `QueueError` |
-| `@sunx/email` | `SXE` | `SXE9000`–`SXE9999` | `EMAIL_ERROR_CODES` | `EmailError` |
-| `@sunx/idempotency` | `SXI` | `SXI10000`–`SXI10999` | `IDEMPOTENCY_ERROR_CODES` | `IdempotencyError` |
-| `@sunx/resilience` | `SXR` | `SXR11000`–`SXR11999` | `RESILIENCE_ERROR_CODES` | `ResilienceError` |
-| `@sunx/rpc` | `SXP` | `SXP12000`–`SXP12999` | `RPC_ERROR_CODES` | `RpcError` |
-
-### 各包已分配错误码一览
-
-#### `@sunx/logger` (`LOGGER_ERROR_CODES`)
-
-| 错误码 | 常量键 | 含义 |
+| 包 | 错误基类 | 主要子类与关键结构化字段 |
 |---|---|---|
-| `SXL1000` | `Configuration` | 日志级别、路径、轮转或脱敏配置非法 |
-| `SXL1001` | `Transport` | 传输器写入、刷盘、轮转或关闭故障 |
-| `SXL1002` | `Closed` | 对已关闭传输器执行受限操作 |
-
-#### `@sunx/core` (`ERROR_CODES`)
-
-| 错误码 | 常量键 | 含义 |
-|---|---|---|
-| `SWC2001` | `ProviderNotFound` | 当前模块可见范围内找不到目标 Provider |
-| `SWC2002` | `ProviderRegistration` | Provider 定义非法或重复注册 |
-| `SWC2003` | `ModuleDefinition` | 模块定义或导出声明非法 |
-| `SWC2004` | `ModuleCircularDependency` | 模块 `imports` 存在循环依赖 |
-| `SWC2005` | `CircularDependency` | Provider 依赖图存在循环依赖 |
-| `SWC2006` | `DependencyMetadata` | Transform 构造元数据缺失、版本不兼容或包含 `unresolved` 参数 |
-| `SWC2007` | `ProviderNotExported` | Provider 存在但未被所属模块导出 |
-| `SWC2008` | `ApplicationState` | 非法的应用状态机转换 |
-| `SWC2009` | `Lifecycle` | 生命周期钩子或 `onReady` 回调执行失败 |
-| `SWC2010` | `ApplicationStartup` | 应用 `init` / `start` 阶段的未分类失败包装 |
-| `SWC2011` | `ProviderCreation` | Provider 构造或工厂执行失败 |
-| `SWC2012` | `ScopeViolation` | 作用域违规（如 Singleton 捕获 Scoped，或在无作用域上下文读取 Scoped） |
-| `SWC2014` | `ShutdownTimeout` | `closeTimeout` 超时，报告未完成的关闭阶段 |
-| `SWC2015` | `ProviderNotReady` | 同步 `get()` 遇到未落定或异步创建中的 Provider |
-| `SWC2016` | `InjectionContext` | 在类同步构造上下文之外调用 `inject()` |
-| `SWC2017` | `Config` | 配置目录、文件读取、格式、环境变量或 Schema 校验错误 |
-
-#### `@sunx/cache` (`CACHE_ERROR_CODES`)
-
-| 错误码 | 常量键 | 含义 |
-|---|---|---|
-| `SXC3000` | `Cache` | 通用缓存运行时错误（已关闭实例操作、Singleflight 重入死锁等） |
-| `SXC3001` | `Configuration` | 配置非法、Store 能力缺失或写入顶层 `undefined` |
-| `SXC3002` | `Key` | 逻辑 Key、Glob Pattern 或 `namespace` 格式/长度非法 |
-| `SXC3003` | `Store` | 底层 L1/L2 Store 读/写/删/枚举操作失败 |
-| `SXC3004` | `Serialization` | 序列化或反序列化失败 |
-| `SXC3005` | `Notifier` | 跨实例失效通知器订阅、发布或重连失败 |
-
-#### `@sunx/schedule` (`SCHEDULE_ERROR_CODES`)
-
-| 错误码 | 常量键 | 含义 |
-|---|---|---|
-| `SXS4000` | `Schedule` | 通用调度错误 |
-| `SXS4001` | `Configuration` | 模块配置或操作选项非法 |
-| `SXS4002` | `Definition` | Cron 表达式、时区或调度装饰器方法定义非法 |
-| `SXS4003` | `Duplicate` | 重复注册相同 ID 的调度任务 |
-| `SXS4004` | `Limit` | 已注册调度数达到 `maxSchedules` 上限 |
-| `SXS4005` | `NotFound` | 目标调度 ID 不存在 |
-| `SXS4006` | `Finished` | 对已进入终态的一次性调度执行非法操作 |
-| `SXS4007` | `Stopped` | 对已停止的调度器执行受限操作 |
-| `SXS4008` | `Timeout` | 调度执行超出配置的 `timeout` |
-
-#### `@sunx/http` (`HTTP_ERROR_CODES`) & `@sunx/openapi` (`OPENAPI_ERROR_CODES`)
-
-| 错误码 | 所属常量 | 常量键 | 含义 |
-|---|---|---|---|
-| `SXH5000` | `HTTP_ERROR_CODES` | `Http` | 面向 HTTP 响应的可预期 `HttpError`（业务可自定义覆盖） |
-| `SXH5001` | `HTTP_ERROR_CODES` | `Validation` | 路由 `params` / `query` / `headers` / `body` 输入校验失败 |
-| `SXH5002` | `HTTP_ERROR_CODES` | `Definition` | Controller、路由、中间件、Cookie 安全前缀或模块装配定义非法 |
-| `SXH5003` | `HTTP_ERROR_CODES` | `ShutdownTimeout` | HTTP 排空等待在途请求/连接超时 |
-| `SXO6000` | `OPENAPI_ERROR_CODES` | `OpenApi` | 通用 OpenAPI 错误 |
-| `SXO6001` | `OPENAPI_ERROR_CODES` | `Definition` | OpenAPI 文档配置、路由元数据或 Schema 转换定义非法 |
-
-#### `@sunx/storage` (`STORAGE_ERROR_CODES`) & `@sunx/queue` (`QUEUE_ERROR_CODES`)
-
-| 错误码 | 所属常量 | 常量键 | 含义 |
-|---|---|---|---|
-| `SXT7000`–`SXT7007` | `STORAGE_ERROR_CODES` | `Storage` (`7000`), `Configuration` (`7001`), `Key` (`7002`), `NotFound` (`7003`), `Driver` (`7004`), `Capability` (`7005`), `SizeLimit` (`7006`), `Closed` (`7007`) | 对象存储通用、配置、非法键/路径穿越、对象缺失、驱动 I/O、能力缺失、体积超限与已关闭错误 |
-| `SXQ8000`–`SXQ8009` | `QUEUE_ERROR_CODES` | `Queue` (`8000`), `Configuration` (`8001`), `Definition` (`8002`), `Driver` (`8003`), `Serialization` (`8004`), `Capability` (`8005`), `Timeout` (`8006`), `NotFound` (`8007`), `Stopped` (`8008`), `DuplicateProcessor` (`8009`) | 任务队列通用、配置、定义、驱动、序列化、能力缺失、超时、任务缺失、已停止与重复处理器错误 |
-
-#### `@sunx/email` (`EMAIL_ERROR_CODES`)、`@sunx/idempotency` (`IDEMPOTENCY_ERROR_CODES`)、`@sunx/resilience` (`RESILIENCE_ERROR_CODES`) & `@sunx/rpc` (`RPC_ERROR_CODES`)
-
-| 错误码 | 所属常量 | 常量键 | 含义 |
-|---|---|---|---|
-| `SXE9000`–`SXE9006` | `EMAIL_ERROR_CODES` | `Email` (`9000`), `Configuration` (`9001`), `Validation` (`9002`), `Transport` (`9003`), `Template` (`9004`), `Closed` (`9005`), `Capability` (`9006`) | 邮件通用、配置、地址/CRLF 校验、传输故障、模板渲染、已关闭与能力缺失错误 |
-| `SXI10000`–`SXI10008` | `IDEMPOTENCY_ERROR_CODES` | `Idempotency` (`10000`), `Configuration` (`10001`), `KeyMissing` (`10002`), `InvalidKey` (`10003`), `Conflict` (`10004`), `PayloadMismatch` (`10005`), `Store` (`10006`), `Closed` (`10007`), `ResponseTooLarge` (`10008`) | 幂等通用、配置、缺键、非法键、并发冲突、指纹不匹配、存储故障、已关闭与响应体超限错误 |
-| `SXR11000`–`SXR11008` | `RESILIENCE_ERROR_CODES` | `Resilience` (`11000`), `Configuration` (`11001`), `Timeout` (`11002`), `BulkheadRejected` (`11003`), `CircuitOpen` (`11004`), `RateLimitExceeded` (`11005`), `PolicyNotFound` (`11006`), `Closed` (`11007`), `Store` (`11008`) | 弹性通用、配置、超时、舱壁拒绝、熔断开启、限流超额、策略缺失、已关闭与限流存储故障 |
-| `SXP12000`–`SXP12010` | `RPC_ERROR_CODES` | `Rpc` (`12000`), `Configuration` (`12001`), `ProcedureNotFound` (`12002`), `MethodNotAllowed` (`12003`), `Validation` (`12004`), `Codec` (`12005`), `PayloadTooLarge` (`12006`), `Timeout` (`12007`), `UnsupportedProtocol` (`12008`), `Closed` (`12009`), `ClientTransport` (`12010`) | RPC 通用、配置、过程未找到、HTTP 方法不允许、输入/输出校验、编解码、请求体超限、超时、协议不支持（如原生 gRPC 415）、服务端已关闭与客户端传输错误 |
+| `@sunx/core` | `AppError` | `ProviderNotFoundError`、`ProviderCreationError`（`providerPath`）、`ProviderRegistrationError`、`ModuleDefinitionError`、`ModuleCircularDependencyError`、`CircularDependencyError`、`DependencyMetadataError`、`ProviderNotExportedError`、`ApplicationStateError`、`LifecycleError`（`hook`/`provider`）、`ScopeViolationError`、`ShutdownTimeoutError`（`phase`/`timeout`）、`ProviderNotReadyError`（`provider`）、`InjectionContextError`、`ConfigError` |
+| `@sunx/logger` | `LoggerError` | `LoggerConfigurationError`、`LoggerTransportError`、`LoggerClosedError` |
+| `@sunx/cache` | `CacheError` | `CacheConfigurationError`、`CacheKeyError`、`CacheStoreError`、`CacheSerializationError`、`CacheNotifierError` |
+| `@sunx/schedule` | `ScheduleError` | `ScheduleConfigurationError`、`ScheduleDefinitionError`、`DuplicateScheduleError`、`ScheduleLimitError`、`ScheduleNotFoundError`、`ScheduleFinishedError`、`ScheduleStoppedError`、`ScheduleTimeoutError` |
+| `@sunx/http` | `HttpError` / `HttpDefinitionError` / `HttpShutdownTimeoutError` | `HttpError`（`status`、`expose`、`details`、可选业务 `code?: string`）、`BadRequestError` 等状态码子类、`HttpValidationError`（`issues`）、`HttpDefinitionError`、`HttpShutdownTimeoutError`（`phase`/`timeoutMs`） |
+| `@sunx/openapi` | `OpenApiError` | `OpenApiDefinitionError` |
+| `@sunx/storage` | `StorageError` | `StorageConfigurationError`、`StorageKeyError`、`StorageNotFoundError`、`StorageDriverError`（`operation`）、`StorageCapabilityError`、`StorageSizeLimitError`、`StorageClosedError` |
+| `@sunx/queue` | `QueueError` | `QueueConfigurationError`、`QueueDefinitionError`、`QueueDriverError`、`QueueSerializationError`、`QueueCapabilityError`、`QueueTimeoutError`、`QueueNotFoundError`、`QueueStoppedError`、`DuplicateProcessorError`、`UnrecoverableJobError` |
+| `@sunx/email` | `EmailError` | `EmailConfigurationError`、`EmailValidationError`、`EmailTransportError`、`EmailTemplateError`、`EmailClosedError`、`EmailCapabilityError` |
+| `@sunx/idempotency` | `IdempotencyError` | `IdempotencyConfigurationError`、`IdempotencyKeyMissingError`、`IdempotencyKeyError`、`IdempotencyConflictError`（`key`/`reason`）、`IdempotencyPayloadMismatchError`、`IdempotencyStoreError`、`IdempotencyClosedError`、`IdempotencyResponseTooLargeError` |
+| `@sunx/resilience` | `ResilienceError` | `ResilienceConfigurationError`、`ResilienceTimeoutError`、`BulkheadRejectedError`、`CircuitOpenError`、`RateLimitExceededError`、`ResiliencePolicyNotFoundError`、`ResilienceClosedError`、`ResilienceStoreError` |
+| `@sunx/rpc` | `RpcError` | `RpcError`（标准 `rpcCode: RpcStatusCode` + `httpStatus`）、`RpcConfigurationError`、`RpcProcedureNotFoundError`、`RpcMethodNotAllowedError`、`RpcValidationError`（`direction`/`issues`）、`RpcCodecError`、`RpcPayloadTooLargeError`、`RpcTimeoutError`、`RpcUnsupportedProtocolError`、`RpcClosedError`、`RpcClientError` |
+| `@sunx/auth` | `AuthError` | `AuthConfigurationError`、`AuthUnauthenticatedError`（`reason`: `"not_logged_in" \| "invalid_token" \| "expired" \| "inactive" \| "kicked" \| "replaced"`）、`AuthForbiddenError`（`reason`: `"missing_role" \| "missing_permission" \| "policy_denied"`）、`AuthCryptoError`、`AuthStoreError`（`store`/`operation`）、`AuthClosedError` |
 
 ### 错误处理最佳实践
 
-始终使用 `instanceof` 与常量 `code` 做分支，绝不对英文 `error.message` 做字符串匹配或正则提取：
+始终使用 `instanceof` 与领域结构化字段做分支，绝不对英文 `error.message` 做字符串匹配或正则提取：
 
 ```ts
 import {
-  IDEMPOTENCY_ERROR_CODES,
   IdempotencyConflictError,
-  IdempotencyError,
+  IdempotencyPayloadMismatchError,
 } from "@sunx/idempotency";
-import { RESILIENCE_ERROR_CODES, ResilienceError } from "@sunx/resilience";
+import {
+  BulkheadRejectedError,
+  CircuitOpenError,
+  RateLimitExceededError,
+  ResilienceTimeoutError,
+} from "@sunx/resilience";
 import { HttpError } from "@sunx/http";
 
 function mapDomainErrorToHttp(error: unknown): HttpError {
-  // 推荐：使用 instanceof + 稳定错误码常量
+  // 推荐：使用 instanceof 与领域结构化字段；必要时附加业务自定义 code
   if (error instanceof IdempotencyConflictError) {
     return new HttpError(409, "Request is already being processed.", {
-      code: error.code, // "SXI10004"
+      code: "IDEMPOTENCY_CONFLICT",
       details: { key: error.key, reason: error.reason },
       cause: error,
     });
   }
 
-  if (error instanceof IdempotencyError && error.code === IDEMPOTENCY_ERROR_CODES.PayloadMismatch) {
+  if (error instanceof IdempotencyPayloadMismatchError) {
     return new HttpError(422, "Idempotency key reused with a different payload.", {
-      code: error.code, // "SXI10005"
+      code: "IDEMPOTENCY_PAYLOAD_MISMATCH",
       cause: error,
     });
   }
 
-  if (error instanceof ResilienceError) {
-    switch (error.code) {
-      case RESILIENCE_ERROR_CODES.CircuitOpen:
-      case RESILIENCE_ERROR_CODES.BulkheadRejected:
-        return new HttpError(503, "Upstream temporarily unavailable.", { code: error.code, cause: error });
-      case RESILIENCE_ERROR_CODES.RateLimitExceeded:
-        return new HttpError(429, "Too many requests.", { code: error.code, cause: error });
-      case RESILIENCE_ERROR_CODES.Timeout:
-        return new HttpError(504, "Upstream timed out.", { code: error.code, cause: error });
-    }
+  if (error instanceof CircuitOpenError || error instanceof BulkheadRejectedError) {
+    return new HttpError(503, "Upstream temporarily unavailable.", { cause: error });
+  }
+  if (error instanceof RateLimitExceededError) {
+    return new HttpError(429, "Too many requests.", { cause: error });
+  }
+  if (error instanceof ResilienceTimeoutError) {
+    return new HttpError(504, "Upstream timed out.", { cause: error });
   }
 
   // 反例（禁止）：if (err.message.includes("currently in progress")) { ... }
@@ -257,10 +179,23 @@ Core 诊断事件通过 `createApp(root, { diagnostics })` 回调发送，**不�
 |---|---|---|
 | `CallStarted` | `rpc.call.started` | Unary RPC 调用开始（含 `procedure`、`kind`、`protocol`） |
 | `CallCompleted` | `rpc.call.completed` | Unary RPC 调用成功完成（含 `durationMs`） |
-| `CallFailed` | `rpc.call.failed` | Unary RPC 调用失败（含 `code`、`rpcCode`、`durationMs`） |
+| `CallFailed` | `rpc.call.failed` | Unary RPC 调用失败（含 `rpcCode`、`durationMs`） |
 | `StreamStarted` | `rpc.stream.started` | Server Streaming 推送流建立 |
 | `StreamCompleted` | `rpc.stream.completed` | Server Streaming 正常结束（含 `chunks`、`durationMs`） |
-| `StreamFailed` | `rpc.stream.failed` | Server Streaming 异常中止（含 `chunks`、`code`、`rpcCode`） |
+| `StreamFailed` | `rpc.stream.failed` | Server Streaming 异常中止（含 `chunks`、`rpcCode`） |
+
+#### `@sunx/auth`（`AUTH_EVENTS`）
+
+| 常量键 | 事件名 | 含义 |
+|---|---|---|
+| `SessionLoggedIn` | `auth.session.loggedIn` | 主体成功登录并创建会话（含 `realm`、`sessionId`、`subjectId`、`replacedSessionIds`） |
+| `SessionLoggedOut` | `auth.session.loggedOut` | 会话被主动注销 |
+| `SessionKicked` | `auth.session.kicked` | 会话被管理员或风控强制踢出下线 |
+| `SessionReplaced` | `auth.session.replaced` | 会话因同端互斥或超出 `maxSessions` 被新登录顶出下线 |
+| `SessionRenewed` | `auth.session.renewed` | 活跃会话触发空闲超时滑动续期 |
+| `TokenRejected` | `auth.token.rejected` | 令牌校验失败被拒绝（含精确 `reason`） |
+| `AuthzDenied` | `auth.authz.denied` | 角色、权限或资源 Policy 鉴权拒绝 |
+| `StoreFailed` | `auth.store.failed` | 底层会话存储操作失败 |
 
 ### 类型安全订阅示例
 
@@ -320,6 +255,6 @@ log.error('Schedule "nightly" failed.', error, {
 当前全仓库处于 **pre-1.0** 演进阶段，公共契约通过各包根目录的 `COMPATIBILITY.md` 与自动化公共 API 测试协同守护：
 
 - **公共入口锁定**：仅各包 `package.json` `exports` 声明的根入口与子路径受兼容性保护；导入 `src/` 内部路径不受支持。
-- **运行时导出快照**：每个包都维护 `test/public-api.test.ts`，固化全部运行时导出符号与错误码常量；新增、删除或重命名公开导出必须同步更新快照测试与文档。
+- **运行时导出快照**：每个包都维护 `test/public-api.test.ts`，固化全部运行时导出符号与异常类；新增、删除或重命名公开导出必须同步更新快照测试与文档。
 - **稳定内建 Token Key**：`Symbol.for("sunx:deps")`（Transform 元数据协议 v1）、`Symbol.for("sunx:module")`（`@Module` 类模块识别协议）、类 Token `Config` 以及 `sunx:logger`、`sunx:events`、`sunx:modules`、`sunx:application-lifecycle` 的运行时 key 属于跨包强契约，变更视作破坏性变更。
 - **字段演进原则**：为事件载荷、错误对象或日志上下文新增字段属于向后兼容变更；重命名或删除已有字段需要主版本变更或明确的弃用迁移期。

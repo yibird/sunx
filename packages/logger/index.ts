@@ -1,11 +1,9 @@
 export {
-  LOGGER_ERROR_CODES,
   LoggerClosedError,
   LoggerConfigurationError,
   LoggerError,
   LoggerTransportError,
 } from "./src/errors.ts";
-export type { LoggerErrorCode } from "./src/errors.ts";
 
 export { assertLogLevel, isLevelEnabled, LOG_LEVEL_WEIGHTS } from "./src/levels.ts";
 export type { ActiveLogLevel } from "./src/levels.ts";

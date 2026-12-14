@@ -20,7 +20,7 @@ test("close timeout reports the unfinished phase and leaves the app failed", asy
   });
   const started = performance.now();
   await expect(app.close()).rejects.toMatchObject({
-    code: "SWC2014",
+    name: "ShutdownTimeoutError",
     phase: "running shutdown hooks",
   });
   expect(performance.now() - started).toBeLessThan(1000);
@@ -46,7 +46,10 @@ test("a hanging scope disposal is reported as a timeout and stops later phases",
   await app.init();
   const scope = app.createScope();
   await scope.resolve(SCOPED);
-  await expect(app.close()).rejects.toMatchObject({ code: "SWC2014", phase: "disposing scopes" });
+  await expect(app.close()).rejects.toMatchObject({
+    name: "ShutdownTimeoutError",
+    phase: "disposing scopes",
+  });
   expect(app.state).toBe("failed");
 });
 
@@ -64,7 +67,7 @@ test("a hanging provider disposal is reported as a timeout", async () => {
   );
   await app.init();
   await expect(app.close()).rejects.toMatchObject({
-    code: "SWC2014",
+    name: "ShutdownTimeoutError",
     phase: "destroying providers",
   });
   expect(app.state).toBe("failed");

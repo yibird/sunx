@@ -89,7 +89,6 @@ describe("RedisIdempotencyStore", () => {
       const storeErr = err as IdempotencyStoreError;
       expect(storeErr.store).toBe("redis");
       expect(storeErr.operation).toBe("acquire");
-      expect(storeErr.code).toBe("SXI10006");
       expect((storeErr.cause as Error).message).toBe("ECONNREFUSED");
     }
 

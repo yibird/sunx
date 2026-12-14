@@ -10,7 +10,7 @@
   - `@sunx/logger/queue`（`packages/logger/src/queue.ts`）：异步队列链路透传 `queueTraceInterceptor()`、`injectQueueTraceHeaders()`、`runJobWithLogContext()`、`withJobLogContext()`、`queueLoggingObserver()`（可选 peer `@sunx/queue`）。
   - `@sunx/logger/testing`（`packages/logger/src/testing/contracts.ts`）：`createTestLogger()` 与 `verifyLogTransportContract()` 契约测试套件。
 - 根入口不导入 `@sunx/http`、`@sunx/queue`、`@sunx/schedule`、`@sunx/email` 或 `./testing`；`src/` 下其余深路径不属于稳定公共契约。
-- 公共运行时导出清单与错误码集合由 `test/public-api.test.ts` 固定，无默认导出（`default`）。
+- 公共运行时导出清单由 `test/public-api.test.ts` 固定，无默认导出（`default`）。
 
 ## 运行时与依赖约束
 
@@ -29,6 +29,6 @@
 - `FileTransport` 以追加模式（`"a"`）打开活跃文件，重启不会截断存量日志；轮转前先释放当前文件句柄再执行 `rename`，兼容 Windows 与 POSIX；`maxFiles` 仅清理匹配本传输器归档命名规则的最旧历史文件。
 - `StructuredLogger` 提供幂等 `close()`、`dispose()`、`flush()` 与 `[Symbol.asyncDispose]()`；`LoggerModule` 为标准动态模块类（`forRoot()` / `forRootAsync()`），默认在停机与销毁钩子仅执行非破坏性 `flush()`（`closeOnDestroy` 默认 `false`），确保关闭与销毁阶段不丢日志。
 
-## 错误码契约
+## 错误类型契约
 
-错误码段 `SXL1000`–`SXL1999` 归属 `@sunx/logger`；已发布错误码（`SXL1000`–`SXL1002`）永久保留、不重命名、不复用。
+调用方应使用 `instanceof` 判断 `@sunx/logger` 导出的类型化异常（`LoggerError`、`LoggerConfigurationError`、`LoggerTransportError`、`LoggerClosedError`），不要解析人类可读消息。

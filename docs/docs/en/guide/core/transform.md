@@ -74,7 +74,7 @@ preload = ["@sunx/transform/preload"]
 
 :::warning Don't forget `[test]` preload!
 
-Bun does **not** automatically apply top-level `preload` entries to `bun test`. If you omit `[test] preload = ["@sunx/transform/preload"]`, tests touching undecorated classes will throw `DependencyMetadataError` (`SWC2006`).
+Bun does **not** automatically apply top-level `preload` entries to `bun test`. If you omit `[test] preload = ["@sunx/transform/preload"]`, tests touching undecorated classes will throw `DependencyMetadataError`.
 
 :::
 
@@ -168,7 +168,7 @@ export class CheckoutService {
 
 ## Explicit Limitations & Escape Hatches
 
-`@sunx/transform` follows a strict rule: **never guess silently**. When a constructor parameter cannot map unambiguously to a runtime token, the plugin does **not** break module loading (so plain utility classes and custom `Error` subclasses continue to work untouched). Instead, it records an `unresolved` descriptor — and `@sunx/core` throws a detailed `DependencyMetadataError` (`SWC2006`) **only if that class is actually registered as a Class Provider**.
+`@sunx/transform` follows a strict rule: **never guess silently**. When a constructor parameter cannot map unambiguously to a runtime token, the plugin does **not** break module loading (so plain utility classes and custom `Error` subclasses continue to work untouched). Instead, it records an `unresolved` descriptor — and `@sunx/core` throws a detailed `DependencyMetadataError` **only if that class is actually registered as a Class Provider**.
 
 | Unsupported Pattern | Why It Is Not Guessed | Recommended Escape Hatch |
 |---|---|---|

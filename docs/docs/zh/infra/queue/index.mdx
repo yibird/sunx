@@ -48,7 +48,7 @@ bun add amqplib
 
 | 子路径 | 主要导出 | 第三方依赖 | 用途 |
 |---|---|---|---|
-| `@sunx/queue` | `QueueModule`、`QueueManager`、`Queue`、`createQueueManager`、`Processor`、`Process`、`MemoryQueueDriver`、`JsonQueueSerializer`、`SystemQueueClock`、`systemQueueClock`、`calculateBackoffDelay`、`QUEUE_EVENTS`、`QUEUE_ERROR_CODES`、所有错误类与契约类型 | 无 | 核心运行时、装饰器、内存驱动、退避工具与扩展接口 |
+| `@sunx/queue` | `QueueModule`、`QueueManager`、`Queue`、`createQueueManager`、`Processor`、`Process`、`MemoryQueueDriver`、`JsonQueueSerializer`、`SystemQueueClock`、`systemQueueClock`、`calculateBackoffDelay`、`QUEUE_EVENTS`、所有错误类与契约类型 | 无 | 核心运行时、装饰器、内存驱动、退避工具与扩展接口 |
 | `@sunx/queue/redis` | `RedisQueueDriver`、`RedisQueueDriverOptions`、`RedisQueueClient`、`PROMOTE_DELAYED_LUA`、`START_JOB_LUA`、`ACK_JOB_LUA` | 无（Bun 1.4+ 原生 `Bun.RedisClient`） | 零依赖 Redis / Valkey Streams 分布式队列驱动 |
 | `@sunx/queue/bullmq` | `BullMQQueueDriver`、`BullMQQueueDriverOptions`、`BullMQModuleLike` 等兼容类型 | 可选 `bullmq >=5.0.0` | 接入已有 BullMQ 生态（支持原生优先级与 Lua 原子重试） |
 | `@sunx/queue/rabbitmq` | `RabbitMQQueueDriver`、`RabbitMQQueueDriverOptions`、`RabbitMQEnqueueDriverOptions`、`RabbitMQDelayStrategy` 等 | 可选 `amqplib >=0.10.0` | 接入标准 AMQP 0-9-1 Broker（支持 DLX 与路由逃生口） |
@@ -385,7 +385,7 @@ queues.registerWorker<{ url: string; event: string }>(
 
 - `@Processor(queueName, options?)` 只能修饰类，且不能在同一类上重复应用；类元数据不沿继承链隐式继承。
 - `@Process(jobName?)` 只能修饰公开、字符串命名的实例方法（拒绝 `static`、私有 `#method`、Symbol 方法以及同一方法重复修饰）。
-- 同一 `(queue, jobName)` 组合重复注册处理器会在启动/注册阶段立即抛出 `DuplicateProcessorError`（`SXQ8009`）。
+- 同一 `(queue, jobName)` 组合重复注册处理器会在启动/注册阶段立即抛出 `DuplicateProcessorError`。
 
 :::
 
@@ -436,5 +436,5 @@ const workerQueueModule = QueueModule.forRoot({
 
 ## 下一步
 
-- [驱动选型、重试与死信队列](./drivers-and-reliability)：深入了解 4 种内置驱动的诚实能力矩阵、Redis Streams / BullMQ / RabbitMQ 生产配置、退避抖动、`UnrecoverableJobError`、死信运维、领域事件与错误码表。
+- [驱动选型、重试与死信队列](./drivers-and-reliability)：深入了解 4 种内置驱动的诚实能力矩阵、Redis Streams / BullMQ / RabbitMQ 生产配置、退避抖动、`UnrecoverableJobError`、死信运维、领域事件与错误体系。
 - [自定义驱动、拦截器与契约测试](./custom-extensions)：学习 5 大扩展契约——编写 `TenantContextInterceptor`、基于 `bun:sqlite` 实现持久化自定义驱动、定制序列化器与观测器、用 `FakeQueueClock` 实现 0ms 确定性单测并通过 `@sunx/queue/testing` 一键验证驱动契约。

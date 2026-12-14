@@ -4,9 +4,9 @@
 
 1. **架构可见性**：在 CI 或 DevTools 中自动导出整棵模块与 Provider 依赖图，校验是否出现违规跨层依赖。
 2. **启动与运行期追踪**：实时观察应用状态变迁、哪些实例被创建/销毁，以及生命周期钩子失败现场。
-3. **稳定错误契约**：按机器可读的稳定错误码做结构化异常处理与监控告警，而不是匹配易变的错误文案。
+3. **稳定错误契约**：按强类型异常类（`instanceof`）与结构化字段做异常处理与监控告警，而不是匹配易变的错误文案。
 
-`@sunx/core` 原生内置了 `app.graph()`、`diagnostics` 回调与 `AppError` / `ERROR_CODES` 来满足这些需求。
+`@sunx/core` 原生内置了 `app.graph()`、`diagnostics` 回调与 `AppError` 异常体系来满足这些需求。
 
 ## 依赖图快照检视：`app.graph()`
 
@@ -107,49 +107,48 @@ const app = createApp(RootModule, {
 
 :::
 
-## 结构化错误体系：`AppError` 与 `ERROR_CODES`
+## 结构化错误体系：`AppError`
 
-`@sunx/core` 的所有框架异常都继承自 `AppError`，并携带不可变的只读属性 `code: AppErrorCode`。
+`@sunx/core` 的所有框架异常都继承自 `AppError`，每个错误类别对应独立的异常子类（`name` 保持精确类名）。
 
-**核心约定：业务代码、监控告警与测试断言应当判断 `error.code` 或 `instanceof`，永远不要用正则去解析人类可读的 `error.message`。** 错误消息措辞会持续改进，但 `ERROR_CODES` 中的错误码发布后永不重命名、永不复用。
+**核心约定：业务代码、监控告警与测试断言应当使用 `instanceof` 与异常上的结构化字段（如 `phase`、`timeout`、`providerPath`），永远不要用正则去解析人类可读的 `error.message`。**
 
 ```ts
-import { AppError, ERROR_CODES, ShutdownTimeoutError } from "@sunx/core";
+import { AppError, ShutdownTimeoutError } from "@sunx/core";
 
 try {
   await app.close();
 } catch (error) {
   if (error instanceof ShutdownTimeoutError) {
-    // 等价于 error instanceof AppError && error.code === ERROR_CODES.ShutdownTimeout
     console.error(`Shutdown timed out during "${error.phase}" after ${error.timeout}ms`);
   } else if (error instanceof AppError) {
-    console.error(`Core error [${error.code}]:`, error.message);
+    console.error(`Core error [${error.name}]:`, error.message);
   }
 }
 ```
 
-### `@sunx/core` 完整错误码参考
+### `@sunx/core` 完整错误类参考
 
-| 错误码 | `ERROR_CODES` 键名 | 对应错误子类 | 说明 |
-|---|---|---|---|
-| `SWC2001` | `ProviderNotFound` | `ProviderNotFoundError` | 模块可见范围内找不到目标 Token |
-| `SWC2002` | `ProviderRegistration` | `ProviderRegistrationError` | Provider 定义非法、重复注册、无效覆盖或 lazy 启动钩子 |
-| `SWC2003` | `ModuleDefinition` | `ModuleDefinitionError` | 模块定义、导出边界或导入歧义错误 |
-| `SWC2004` | `ModuleCircularDependency` | `ModuleCircularDependencyError` | 模块循环导入 |
-| `SWC2005` | `CircularDependency` | `CircularDependencyError` | Provider 循环依赖 |
-| `SWC2006` | `DependencyMetadata` | `DependencyMetadataError` | 构造依赖元数据缺失、版本不兼容或含 `unresolved` 参数 |
-| `SWC2007` | `ProviderNotExported` | `ProviderNotExportedError` | 目标存在于已导入模块但未加入 `exports` |
-| `SWC2008` | `ApplicationState` | `ApplicationStateError` | 非法应用状态转换或关闭后继续操作 |
-| `SWC2009` | `Lifecycle` | `LifecycleError` | 生命周期钩子执行失败（保留 `hook`、`provider`、`cause`） |
-| `SWC2010` | `ApplicationStartup` | `AppError` | `init()` / `start()` 阶段未归类异常的统一包装 |
-| `SWC2011` | `ProviderCreation` | `ProviderCreationError` | 构造类或执行工厂函数失败（保留完整 `providerPath`） |
-| `SWC2012` | `ScopeViolation` | `ScopeViolationError` | 缺少作用域、作用域已释放或 Singleton 捕获 Scoped |
-| `SWC2014` | `ShutdownTimeout` | `ShutdownTimeoutError` | 关闭超过 `closeTimeout` 总时限（保留 `phase`、`timeout`） |
-| `SWC2015` | `ProviderNotReady` | `ProviderNotReadyError` | 同步 `get()` 遇到异步工厂创建中或 Transient Provider |
-| `SWC2016` | `InjectionContext` | `InjectionContextError` | 在类构造上下文之外调用了 `inject()` |
-| `SWC2017` | `Config` | `ConfigError` | 配置文件读取、解析、键名安全、校验或 `getOrThrow()` 失败 |
+| 异常类 | 说明 |
+|---|---|
+| `ProviderNotFoundError` | 模块可见范围内找不到目标 Token |
+| `ProviderRegistrationError` | Provider 定义非法、重复注册、无效覆盖或 lazy 启动钩子 |
+| `ModuleDefinitionError` | 模块定义、导出边界或导入歧义错误 |
+| `ModuleCircularDependencyError` | 模块循环导入 |
+| `CircularDependencyError` | Provider 循环依赖 |
+| `DependencyMetadataError` | 构造依赖元数据缺失、版本不兼容或含 `unresolved` 参数 |
+| `ProviderNotExportedError` | 目标存在于已导入模块但未加入 `exports` |
+| `ApplicationStateError` | 非法应用状态转换或关闭后继续操作 |
+| `LifecycleError` | 生命周期钩子执行失败（保留 `hook`、`provider`、`cause`） |
+| `AppError` | 框架错误基类，以及 `init()` / `start()` 阶段未归类异常的统一包装 |
+| `ProviderCreationError` | 构造类或执行工厂函数失败（保留完整 `providerPath`） |
+| `ScopeViolationError` | 缺少作用域、作用域已释放或 Singleton 捕获 Scoped |
+| `ShutdownTimeoutError` | 关闭超过 `closeTimeout` 总时限（保留 `phase`、`timeout`） |
+| `ProviderNotReadyError` | 同步 `get()` 遇到异步工厂创建中或 Transient Provider |
+| `InjectionContextError` | 在类构造上下文之外调用了 `inject()` |
+| `ConfigError` | 配置文件读取、解析、键名安全、校验或 `getOrThrow()` 失败 |
 
-全部 13 个包的错误码分段（`SXL1000`–`SXR11999`）请查阅 [错误码、事件与日志契约](/reference/conventions)。
+全部包的异常层次、事件与日志契约请查阅 [错误、事件与日志契约](/reference/conventions)。
 
 ## 下一步
 

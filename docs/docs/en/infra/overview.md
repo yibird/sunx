@@ -4,13 +4,13 @@ Sunx splits core backend infrastructure into five orthogonal packages with **zer
 
 ## Quick Decision Matrix
 
-| Use Case | Package | Third-Party Runtime Deps | Error Code Range | Built-in / Official Adapters | Contract Suite |
+| Use Case | Package | Third-Party Runtime Deps | Base Error Class | Built-in / Official Adapters | Contract Suite |
 |---|---|---|---|---|---|
-| Hot-key caching, thundering-herd coalescing, multi-node L1/L2 eventual consistency | [`@sunx/cache`](/en/infra/cache) | None | `SXC3000`–`SXC3005` | `MemoryStore`; pluggable `CacheStore` / `CacheNotifier` | `@sunx/cache/testing` |
-| Avatars, report exports, streaming uploads, presigned URLs | [`@sunx/storage`](/en/infra/storage) | None (native `Bun.file` / `Bun.S3Client`) | `SXT7000`–`SXT7007` | `MemoryStorageDriver`, `LocalStorageDriver`, `S3StorageDriver` | `@sunx/storage/testing` |
-| Async load leveling, retries with backoff, delayed jobs, DLQ replay | [`@sunx/queue`](/en/infra/queue) | Core none; optional peers `bullmq` / `amqplib` | `SXQ8000`–`SXQ8009` | `MemoryQueueDriver`, `/redis` (native `Bun.RedisClient`), `/bullmq`, `/rabbitmq` | `@sunx/queue/testing` |
-| In-process Cron, fixed interval, and one-shot delayed triggers | [`@sunx/schedule`](/en/infra/schedule) | None (native `Bun.cron`) | `SXS4000`–`SXS4008` | In-process engine (pair with `@sunx/queue` for durable execution) | — (no pluggable driver) |
-| Transactional emails, typed templates, attachments, staging safety redirect | [`@sunx/email`](/en/infra/email) | Core none; optional peer `nodemailer` | `SXE9000`–`SXE9006` | `MemoryEmailTransport`, `LogEmailTransport`, `/resend`, `/webhook`, `/smtp` | `@sunx/email/testing` |
+| Hot-key caching, thundering-herd coalescing, multi-node L1/L2 eventual consistency | [`@sunx/cache`](/en/infra/cache) | None | `CacheError` | `MemoryStore`; pluggable `CacheStore` / `CacheNotifier` | `@sunx/cache/testing` |
+| Avatars, report exports, streaming uploads, presigned URLs | [`@sunx/storage`](/en/infra/storage) | None (native `Bun.file` / `Bun.S3Client`) | `StorageError` | `MemoryStorageDriver`, `LocalStorageDriver`, `S3StorageDriver` | `@sunx/storage/testing` |
+| Async load leveling, retries with backoff, delayed jobs, DLQ replay | [`@sunx/queue`](/en/infra/queue) | Core none; optional peers `bullmq` / `amqplib` | `QueueError` | `MemoryQueueDriver`, `/redis` (native `Bun.RedisClient`), `/bullmq`, `/rabbitmq` | `@sunx/queue/testing` |
+| In-process Cron, fixed interval, and one-shot delayed triggers | [`@sunx/schedule`](/en/infra/schedule) | None (native `Bun.cron`) | `ScheduleError` | In-process engine (pair with `@sunx/queue` for durable execution) | — (no pluggable driver) |
+| Transactional emails, typed templates, attachments, staging safety redirect | [`@sunx/email`](/en/infra/email) | Core none; optional peer `nodemailer` | `EmailError` | `MemoryEmailTransport`, `LogEmailTransport`, `/resend`, `/webhook`, `/smtp` | `@sunx/email/testing` |
 
 :::tip Clear Responsibility Boundaries
 

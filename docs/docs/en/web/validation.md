@@ -288,7 +288,7 @@ export class ProfileController {
 
 ## Structured `HttpValidationError` Issues
 
-When any declared `params`, `query`, `headers`, or `body` schema fails, `@sunx/http` aggregates issues across all failing sources and throws `HttpValidationError` (HTTP `400`, stable error code `SXH5001`).
+When any declared `params`, `query`, `headers`, or `body` schema fails, `@sunx/http` aggregates issues across all failing sources and throws `HttpValidationError` (HTTP `400`).
 
 Every issue is strictly normalized to a JSON-safe `{ source, path?, message }` tuple. Raw validator internals (such as Valibot's `input` / `received`) are **never forwarded**, preventing credential leaks or serialization crashes on `BigInt` / cyclic values:
 
@@ -313,4 +313,4 @@ Every issue is strictly normalized to a JSON-safe `{ source, path?, message }` t
 }
 ```
 
-To expose `"code": "SXH5001"` in JSON error bodies or customize the error response envelope, see [Middleware, State & Errors](/en/web/middleware-and-errors).
+To customize the error response envelope or attach your own business error codes for `HttpValidationError`, see [Middleware, State & Errors](/en/web/middleware-and-errors).

@@ -142,10 +142,10 @@ When a hot key expires under heavy traffic, uncoordinated misses can stampede yo
 
 1. **Zero-overhead L1 hit fast-path**: When L1 is enabled and no singleflight is currently active for that physical key, `getOrSet()` reads L1 directly — bypassing `Singleflight`, `AsyncLocalStorage`, and `KeyToken` allocation altogether.
 2. **In-process miss coalescing (`Singleflight`)**: Concurrent `getOrSet()` misses for the same key within the same `Cache` instance execute `factory()` once and share the same Promise. Uncontended cold misses perform only a single underlying store read.
-3. **Re-entrancy deadlock detection**: `Singleflight` tracks active flights per async call chain via `AsyncLocalStorage`. Direct (`A → A`) or indirect (`A → B → A`) re-entrant `getOrSet()` cycles throw `CacheError` (`SXC3000`) immediately instead of hanging forever:
+3. **Re-entrancy deadlock detection**: `Singleflight` tracks active flights per async call chain via `AsyncLocalStorage`. Direct (`A → A`) or indirect (`A → B → A`) re-entrant `getOrSet()` cycles throw `CacheError` immediately instead of hanging forever:
 
 ```ts
-import { CACHE_ERROR_CODES, CacheError } from "@sunx/cache";
+import { CacheError } from "@sunx/cache";
 
 try {
   await cache.getOrSet("node:a", async () => {
@@ -155,7 +155,7 @@ try {
     });
   });
 } catch (error) {
-  if (error instanceof CacheError && error.code === CACHE_ERROR_CODES.Cache) {
+  if (error instanceof CacheError) {
     // Immediately caught: "Reentrant getOrSet detected for the same cache key."
     console.error("Detected cyclic cache loader:", error.message);
   }
@@ -181,9 +181,9 @@ Caches should accelerate requests without becoming a brittle single point of fai
 
 | Option | Allowed Values | Default | Behavior & Production Guidance |
 |---|---|---|---|
-| `failures.onReadError` | `"throw"` \| `"miss"` | `"throw"` | `"throw"` (fail-closed): throws `CacheStoreError` (`SXC3003`) on L1/L2 read failures; `"miss"` (fail-open / degrade): logs `event: "cache.readFailed"` and treats the error as a miss — L1 errors fall through to L2, L2 errors return `undefined` so `getOrSet()` transparently falls back to origin. **Recommended: `"miss"` in production** |
-| `failures.onWriteError` | `"throw"` | `"throw"` | Authoritative write/delete failures (L2 in multi-tier, L1 in local-only) **must** throw `CacheStoreError` (`SXC3003`). Silent write success is intentionally disallowed so callers never assume an update or invalidation succeeded when stale data remains |
-| `failures.onNotifyError` | `"log"` \| `"throw"` | `"log"` | `"log"` (default): logs `event: "cache.notifyPublishFailed"` without failing an already-committed L2 write, letting `local.defaultTtl` bound eventual convergence; `"throw"`: raises `CacheNotifierError` (`SXC3005`) when strict broadcast failure visibility is required |
+| `failures.onReadError` | `"throw"` \| `"miss"` | `"throw"` | `"throw"` (fail-closed): throws `CacheStoreError` on L1/L2 read failures; `"miss"` (fail-open / degrade): logs `event: "cache.readFailed"` and treats the error as a miss — L1 errors fall through to L2, L2 errors return `undefined` so `getOrSet()` transparently falls back to origin. **Recommended: `"miss"` in production** |
+| `failures.onWriteError` | `"throw"` | `"throw"` | Authoritative write/delete failures (L2 in multi-tier, L1 in local-only) **must** throw `CacheStoreError`. Silent write success is intentionally disallowed so callers never assume an update or invalidation succeeded when stale data remains |
+| `failures.onNotifyError` | `"log"` \| `"throw"` | `"log"` | `"log"` (default): logs `event: "cache.notifyPublishFailed"` without failing an already-committed L2 write, letting `local.defaultTtl` bound eventual convergence; `"throw"`: raises `CacheNotifierError` when strict broadcast failure visibility is required |
 
 :::tip Built-In Multi-Tier Safety Nets
 
@@ -201,7 +201,7 @@ Production applications frequently share a single `RedisClient` across caching, 
 
 - **Auto-created defaults are owned**: When `local.store` is omitted, the internal `MemoryStore` is always owned and closed by `Cache.close()`.
 - **External adapters default to `false`**: External `local.store`, `remote.store`, and `consistency.notifier` instances default to `local.ownsStore: false`, `remote.ownsStore: false`, and `consistency.ownsNotifier: false`. Set `true` only when the adapter is dedicated to that `Cache` instance.
-- **Invalid ownership flags fail closed**: Setting `local.ownsStore` without a custom `local.store`, `consistency.ownsNotifier` without `consistency.notifier`, or `remote.ownsStore` when `remote.enabled` is `false` throws `CacheConfigurationError` (`SXC3001`) at creation time.
+- **Invalid ownership flags fail closed**: Setting `local.ownsStore` without a custom `local.store`, `consistency.ownsNotifier` without `consistency.notifier`, or `remote.ownsStore` when `remote.enabled` is `false` throws `CacheConfigurationError` at creation time.
 
 ### Deterministic `close()` Shutdown Order
 
@@ -215,25 +215,24 @@ Production applications frequently share a single `RedisClient` across caching, 
 
 Inside `@sunx/core`, both normal shutdown (`app.stop()` / `app.close()`) and startup rollbacks on `app.init()` / `app.start()` failure automatically invoke these hooks with zero leaked timers or subscriptions.
 
-## Error Codes (`CACHE_ERROR_CODES`)
+## Error Hierarchy (`CacheError`)
 
-`@sunx/cache` owns the stable `SXC3xxx` error code range. Every error inherits from `CacheError`, exposes readonly `code` and underlying `cause`, and **never includes raw business keys in messages or logs**. Always branch on `error.code` or `instanceof`, never on message strings:
+Every error inherits from `CacheError`, preserves the underlying `cause`, and **never includes raw business keys in messages or logs**. Always branch on `instanceof` and typed fields, never on message strings:
 
-| Code | Constant (`CACHE_ERROR_CODES.*`) | Error Class | Extra Properties | Typical Cause |
-|---|---|---|---|---|
-| `SXC3000` | `CACHE_ERROR_CODES.Cache` | `CacheError` | `cause?` | Operating on a closed `Cache` / `MemoryStore`, or re-entrant `getOrSet()` cycle deadlock |
-| `SXC3001` | `CACHE_ERROR_CODES.Configuration` | `CacheConfigurationError` | `cause?` | Invalid options, writing top-level `undefined`, invalid TTL, invalid `mget`/`mset`/`mdel` arguments, or calling `getKeys()` when store lacks `keys()` |
-| `SXC3002` | `CACHE_ERROR_CODES.Key` | `CacheKeyError` | — | Empty, non-string, or over-length key/pattern, or `namespace` containing `:`, whitespace, `*`, or `?` |
-| `SXC3003` | `CACHE_ERROR_CODES.Store` | `CacheStoreError` | `operation`, `store`, `cause?` | Underlying L1 or L2 store read/write/delete/enum/clear failure (`store` is `"local"` or `"remote"`) |
-| `SXC3004` | `CACHE_ERROR_CODES.Serialization` | `CacheSerializationError` | `operation` (`"serialize" \| "deserialize"`), `cause?` | `CacheSerializer.serialize()` threw or returned a non-string, or `deserialize()` failed |
-| `SXC3005` | `CACHE_ERROR_CODES.Notifier` | `CacheNotifierError` | `operation` (`"subscribe" \| "publish" \| "unsubscribe" \| "reconnect"`), `cause?` | Notifier subscribe/reconnect registration failure, or publish failure under `failures.onNotifyError: "throw"` |
+| Error Class | Extra Properties | Typical Cause |
+|---|---|---|
+| `CacheError` | `cause?` | Operating on a closed `Cache` / `MemoryStore`, or re-entrant `getOrSet()` cycle deadlock |
+| `CacheConfigurationError` | `cause?` | Invalid options, writing top-level `undefined`, invalid TTL, invalid `mget`/`mset`/`mdel` arguments, or calling `getKeys()` when store lacks `keys()` |
+| `CacheKeyError` | — | Empty, non-string, or over-length key/pattern, or `namespace` containing `:`, whitespace, `*`, or `?` |
+| `CacheStoreError` | `operation`, `store`, `cause?` | Underlying L1 or L2 store read/write/delete/enum/clear failure (`store` is `"local"` or `"remote"`) |
+| `CacheSerializationError` | `operation` (`"serialize" \| "deserialize"`), `cause?` | `CacheSerializer.serialize()` threw or returned a non-string, or `deserialize()` failed |
+| `CacheNotifierError` | `operation` (`"subscribe" \| "publish" \| "unsubscribe" \| "reconnect"`), `cause?` | Notifier subscribe/reconnect registration failure, or publish failure under `failures.onNotifyError: "throw"` |
 
-### Branching on Stable Error Codes
+### Branching on Typed Errors
 
 ```ts
 import {
-  CACHE_ERROR_CODES,
-  CacheError,
+  CacheKeyError,
   CacheStoreError,
   CacheSerializationError,
 } from "@sunx/cache";
@@ -243,17 +242,17 @@ try {
 } catch (error) {
   if (error instanceof CacheStoreError) {
     logger.error("Cache store unavailable", error.cause, {
-      code: error.code,       // "SXC3003"
+      errorType: error.name,
       store: error.store,     // "local" | "remote"
       operation: error.operation,
     });
   } else if (error instanceof CacheSerializationError) {
     logger.error("Invalid cache payload", error.cause, {
-      code: error.code,       // "SXC3004"
+      errorType: error.name,
       phase: error.operation, // "serialize" | "deserialize"
     });
-  } else if (error instanceof CacheError && error.code === CACHE_ERROR_CODES.Key) {
-    // Caller-provided key format is invalid ("SXC3002")
+  } else if (error instanceof CacheKeyError) {
+    // Caller-provided key format is invalid
     throw new BadRequestError("Invalid cache key");
   } else {
     throw error;

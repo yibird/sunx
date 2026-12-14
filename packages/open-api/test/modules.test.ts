@@ -51,7 +51,7 @@ test("OpenAPI documents listed modules while HTTP discovers the docs controller 
   const app = createApp(
     {
       name: "Root",
-      imports: [feature, http, openApi.module],
+      imports: [feature, http, openApi],
     },
     { logger: createLogger({ level: "silent" }) },
   );
@@ -82,7 +82,7 @@ test("OpenAPI modules accept @Module classes", async () => {
   const app = createApp(
     {
       name: "Root",
-      imports: [DecoratedItemsModule, http, openApi.module],
+      imports: [DecoratedItemsModule, http, openApi],
     },
     { logger: createLogger({ level: "silent" }) },
   );

@@ -1,5 +1,10 @@
 import type { EmailObserver } from "@sunx/email";
-import { safeTelemetry, type Telemetry, type TelemetryAttributes } from "./telemetry.ts";
+import {
+  errorTypeOf,
+  safeTelemetry,
+  type Telemetry,
+  type TelemetryAttributes,
+} from "./telemetry.ts";
 
 /** `emailTelemetry()` 的可选配置项。 */
 export interface EmailTelemetryOptions {
@@ -16,7 +21,7 @@ export interface EmailTelemetryOptions {
   readonly template?: string;
   /**
    * 附加到所有邮件指标的低基数静态属性。
-   * 内置 `email.*` 与 `error.code` 属性优先级更高，不会被此字段覆盖。
+   * 内置 `email.*` 与 `error.type` 属性优先级更高，不会被此字段覆盖。
    */
   readonly attributes?: TelemetryAttributes;
 }
@@ -24,12 +29,6 @@ export interface EmailTelemetryOptions {
 /** 提取非空字符串，空字符串或非字符串返回 `undefined`。 */
 function nonEmptyString(value: unknown): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
-}
-
-/** 提取 `EmailError` 或任意携带非空字符串 `code` 的错误对象的机器可读错误码。 */
-function errorCodeOf(error: unknown): string | undefined {
-  if (typeof error !== "object" || error === null) return undefined;
-  return nonEmptyString((error as { code?: unknown }).code);
 }
 
 /** 判断数值是否为有效的非负有限数（过滤负数、`NaN` 与 `Infinity`）。 */
@@ -51,7 +50,7 @@ function isPositiveFinite(value: unknown): value is number {
  *   - `email.errors`（Counter）：仅在 `outcome === "error"` 时递增；
  *   - `email.duration`（Histogram，毫秒）：记录非负有限耗时；
  *   - `email.recipients`（Counter）：按 `recipientCount` 累计收件人总数（仅正有限数），不含任何 PII 邮箱地址。
- * - 属性：`email.operation`、`email.outcome`，按需附加 `email.transport`、`email.template`、`error.code` 及自定义静态属性。
+ * - 属性：`email.operation`、`email.outcome`，按需附加 `email.transport`、`email.template`、`error.type` 及自定义静态属性。
  */
 export function emailTelemetry(
   telemetry: Telemetry,
@@ -69,15 +68,15 @@ export function emailTelemetry(
       const template =
         nonEmptyString((observation as { readonly template?: unknown }).template) ??
         configuredTemplate;
-      const errorCode =
-        observation.outcome === "error" ? errorCodeOf(observation.error) : undefined;
+      const errorType =
+        observation.outcome === "error" ? errorTypeOf(observation.error) : undefined;
 
       const builtIn: TelemetryAttributes = {
         "email.operation": observation.operation,
         "email.outcome": observation.outcome,
         ...(transport === undefined ? {} : { "email.transport": transport }),
         ...(template === undefined ? {} : { "email.template": template }),
-        ...(errorCode === undefined ? {} : { "error.code": errorCode }),
+        ...(errorType === undefined ? {} : { "error.type": errorType }),
       };
       const attributes: TelemetryAttributes =
         base === undefined ? builtIn : { ...base, ...builtIn };

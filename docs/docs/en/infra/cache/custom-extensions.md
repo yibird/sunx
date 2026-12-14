@@ -30,7 +30,7 @@ Both L1 and L2 backends implement the same `CacheStore` interface. `Cache` handl
 | `mget?(keys)` | Optional fast-path | Batch-reads physical keys, returning an equal-length array (`undefined` for misses); falls back to concurrent `get()` calls |
 | `mset?(entries)` | Optional fast-path | Batch-writes `CacheStoreSetEntry[]`; falls back to sequential/concurrent `set()` calls |
 | `mdel?(keys)` | Optional fast-path | Batch-deletes physical keys and returns live count removed; falls back to per-key `del()` calls |
-| `keys?(pattern)` | Optional capability | Lists live physical keys matching a Glob pattern; omitting causes `Cache.getKeys()` / `getKeysByPattern()` to throw `CacheConfigurationError` (`SXC3001`) |
+| `keys?(pattern)` | Optional capability | Lists live physical keys matching a Glob pattern; omitting causes `Cache.getKeys()` / `getKeysByPattern()` to throw `CacheConfigurationError` |
 | `close?()` | Optional lifecycle | Releases timers or owned connections; invoked by `Cache.close()` only when `ownsStore: true` |
 
 ### Exact TTL Semantics
@@ -382,7 +382,7 @@ export const cacheModule = CacheModule.forRoot({
 
 The built-in `JsonCacheSerializer` uses native `JSON.stringify` / `JSON.parse` with zero overhead, ideal for plain JSON DTOs. Replace it via `CacheOptions.serializer` when you need:
 
-- **Rich JavaScript types**: Standard JSON turns `Date` into strings and rejects `BigInt`, `Map`, and `Set` (throwing `CacheSerializationError` `SXC3004`). Wrap SuperJSON or a custom tagged replacer/reviver to round-trip rich types faithfully.
+- **Rich JavaScript types**: Standard JSON turns `Date` into strings and rejects `BigInt`, `Map`, and `Set` (throwing `CacheSerializationError`). Wrap SuperJSON or a custom tagged replacer/reviver to round-trip rich types faithfully.
 - **Payload compression**: For large documents, configuration trees, or rendered snapshots, automatically Gzip values above a byte threshold to reduce Redis memory and network bandwidth.
 
 `CacheSerializer` accepts both **sync** and **async** methods. Synchronous `deserialize()` implementations are unwrapped synchronously on the hot path with zero extra Promise allocation.
@@ -453,7 +453,7 @@ const doc = await cache.get<{ title: string; body: string }>("doc:1");
 
 :::info Automatic Error Wrapping & Forward-Compatible Prefixes
 
-Any error thrown by `CacheSerializer` (or a non-string return from `serialize()`) is automatically wrapped in `CacheSerializationError` (`SXC3004`) with the original error preserved on `error.cause`. Prefixing encoded strings with explicit format tags (`raw:` / `gz:`) lets you introduce new codecs (such as `zstd`) later without invalidating existing cached entries.
+Any error thrown by `CacheSerializer` (or a non-string return from `serialize()`) is automatically wrapped in `CacheSerializationError` with the original error preserved on `error.cause`. Prefixing encoded strings with explicit format tags (`raw:` / `gz:`) lets you introduce new codecs (such as `zstd`) later without invalidating existing cached entries.
 
 :::
 
@@ -619,4 +619,4 @@ REDIS_URL=redis://127.0.0.1:6379 bun test ./redis-cache.contract.test.ts
 ## Related Pages
 
 - [Architecture & Quick Start](./) — Wiring `CacheModule`, full `ProductCacheService` demo, and `MemoryStore` tuning.
-- [Multi-Tier & Production](./multi-tier) — Epoch tokens, `Singleflight`, failure strategies, graceful shutdown, and error codes.
+- [Multi-Tier & Production](./multi-tier) — Epoch tokens, `Singleflight`, failure strategies, graceful shutdown, and error handling.

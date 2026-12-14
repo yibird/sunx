@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
-import { RequestTracker } from "../../src/server/request-tracker.ts";
+import { RequestTracker } from "../../src/server.ts";
 
 /** 生成登记/取消/重复取消交错的动作序列，制造槽位复用与陈旧取消函数调用。 */
 const ACTIONS = fc.array(

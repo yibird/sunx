@@ -1,3 +1,4 @@
+// @sunx/transform-ignore
 import type { InjectionToken, ModuleInput } from "../contracts.ts";
 import type { DependencyGraphSnapshot, DiagnosticSink, ProviderNode } from "../diagnostics.ts";
 import { reportDiagnostic } from "../diagnostics.ts";

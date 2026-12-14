@@ -64,7 +64,7 @@ Using non-`"UTC"` IANA timezones (such as `"Asia/Shanghai"` or `"America/New_Yor
 | `CronExpression.HOURLY` | `"@hourly"` | Top of every hour |
 
 - **Use `@Interval` for sub-minute cadences**: `Bun.cron` uses standard 5-field minute-resolution Cron expressions (no seconds field).
-- **Strict IANA timezone validation**: Defaults to `"UTC"`; set a module-wide default via `ScheduleModule.forRoot({ timezone })` and override per task with valid IANA names (e.g., `"Asia/Shanghai"`, `"America/New_York"`). Fixed numeric offsets like `"+08:00"` are rejected so DST and historical rules stay accurate. Invalid expressions or timezones throw `ScheduleDefinitionError` (`SXS4002`) immediately at registration/bootstrap.
+- **Strict IANA timezone validation**: Defaults to `"UTC"`; set a module-wide default via `ScheduleModule.forRoot({ timezone })` and override per task with valid IANA names (e.g., `"Asia/Shanghai"`, `"America/New_York"`). Fixed numeric offsets like `"+08:00"` are rejected so DST and historical rules stay accurate. Invalid expressions or timezones throw `ScheduleDefinitionError` immediately at registration/bootstrap.
 - **`@Once(0)` never runs synchronously**: Even with `delay: 0`, execution is deferred until the scheduler starts and always fires asynchronously via a timer.
 
 ### Common Decorator Options (`CommonScheduleOptions`) & Discovery Rules

@@ -4,7 +4,6 @@
 > 状态：已定稿并实施
 > 包名：`@sunx/storage`
 > 运行时基线：Bun 1.4.4+（原生支持 `Bun.file`、`Bun.write`、`Bun.S3Client`）
-> 错误码段：`SXT7000`–`SXT7999`（`STORAGE_ERROR_CODES`）
 
 ---
 
@@ -21,7 +20,7 @@
    - `LocalStorageDriver` 采用临时文件 + 原子重命名（atomic write），校验真实路径不逃逸根目录（防止软链接逃逸），删除后可按需清理空父目录。
    - 可选 `maxObjectSize` 写入体积上限保护，防止单次大对象上传打爆内存/磁盘。
 5. **流式优先、低内存占用**：支持 `ReadableStream<Uint8Array>`、`Blob`、`Uint8Array`、`ArrayBuffer`、`string` 写入，支持流式读取与字节范围（Range）读取，大文件不强制全量驻留内存。
-6. **诚实能力边界**：不支持 `presign` 的驱动显式抛出 `StorageCapabilityError`（`SXT7005`），不静默返回无效链接；同时允许 `LocalStorageDriver` / `MemoryStorageDriver` 注入自定义 `presign` 签名器以适配自建下载网关。
+6. **诚实能力边界**：不支持 `presign` 的驱动显式抛出 `StorageCapabilityError`，不静默返回无效链接；同时允许 `LocalStorageDriver` / `MemoryStorageDriver` 注入自定义 `presign` 签名器以适配自建下载网关。
 7. **可观测与可测试**：提供 `StorageObserver`（旁路异常隔离）与 `@sunx/storage/testing` 驱动契约测试套件 `verifyStorageDriverContract()`。
 
 ### 非目标
@@ -98,7 +97,7 @@ export interface StorageDriver {
 ### 3.3 `Storage` 公共 API
 - `put(key, data, options?)`: 写入对象（支持 `string | Uint8Array | ArrayBuffer | ArrayBufferView | Blob | ReadableStream<Uint8Array>`），返回冻结的 `StorageObjectMetadata`。
 - `get(key, options?)`: 读取流与元数据；不存在返回 `undefined`。支持 `{ range?: { start: number; end?: number } }`。
-- `getOrThrow(key, options?)`: 不存在时抛出 `StorageNotFoundError`（`SXT7003`）。
+- `getOrThrow(key, options?)`: 不存在时抛出 `StorageNotFoundError`。
 - `getBytes(key, options?)` / `getText(key, options?)` / `getJson<T>(key, options?)`: 便捷读取方法。
 - `getStream(key, options?)`: 直接返回 `ReadableStream<Uint8Array> | undefined`。
 - `stat(key)` / `exists(key)`: 获取元数据或判断存在性。
@@ -164,15 +163,15 @@ const asyncStorage = StorageModule.forRootAsync({
 
 ---
 
-## 6. 错误码表
+## 6. 异常类表
 
-| 错误码 | 错误类 | 场景 |
-|---|---|---|
-| `SXT7000` | `StorageError` | 存储错误基类 |
-| `SXT7001` | `StorageConfigurationError` | 配置、磁盘名或驱动实例非法 |
-| `SXT7002` | `StorageKeyError` | 对象 Key 非法、路径穿越或超长 |
-| `SXT7003` | `StorageNotFoundError` | `getOrThrow` / `copy` / `move` 目标对象不存在 |
-| `SXT7004` | `StorageDriverError` | 底层驱动 I/O 或网络操作失败（保留 `cause`、`driver`、`operation`） |
-| `SXT7005` | `StorageCapabilityError` | 驱动不支持所请求的能力（如未配置 `presign`） |
-| `SXT7006` | `StorageSizeLimitError` | 写入对象超过 `maxObjectSize` 或内存驱动容量上限 |
-| `SXT7007` | `StorageClosedError` | 在已关闭的 `Storage` / `StorageManager` 上执行操作 |
+| 异常类 | 场景 |
+|---|---|
+| `StorageError` | 存储错误基类 |
+| `StorageConfigurationError` | 配置、磁盘名或驱动实例非法 |
+| `StorageKeyError` | 对象 Key 非法、路径穿越或超长 |
+| `StorageNotFoundError` | `getOrThrow` / `copy` / `move` 目标对象不存在 |
+| `StorageDriverError` | 底层驱动 I/O 或网络操作失败（保留 `cause`、`driver`、`operation`） |
+| `StorageCapabilityError` | 驱动不支持所请求的能力（如未配置 `presign`） |
+| `StorageSizeLimitError` | 写入对象超过 `maxObjectSize` 或内存驱动容量上限 |
+| `StorageClosedError` | 在已关闭的 `Storage` / `StorageManager` 上执行操作 |

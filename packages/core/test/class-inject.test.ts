@@ -65,7 +65,7 @@ test("explicit inject validates missing and invalid entries", async () => {
   }
   const missing = createApp({ providers: [{ provide: Pair, useClass: Pair, inject: ["left"] }] });
   await expect(missing.init()).rejects.toMatchObject({
-    code: "SWC2002",
+    name: "ProviderRegistrationError",
     message: expect.stringContaining("missing inject tokens"),
   });
   await missing.close();
@@ -74,7 +74,7 @@ test("explicit inject validates missing and invalid entries", async () => {
     providers: [{ provide: Pair, useClass: Pair, inject: ["left", {} as never, "right"] }],
   });
   await expect(invalid.init()).rejects.toMatchObject({
-    code: "SWC2002",
+    name: "ProviderRegistrationError",
     message: expect.stringContaining("optional dependencies"),
   });
   await invalid.close();

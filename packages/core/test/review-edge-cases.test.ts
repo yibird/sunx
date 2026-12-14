@@ -14,7 +14,6 @@ import {
   createToken,
   defineModule,
   DependencyMetadataError,
-  ERROR_CODES,
   inject,
   Injectable,
   LifecycleError,
@@ -190,7 +189,7 @@ test("APPLICATION_LIFECYCLE.onReady errors throw LifecycleError with diagnostic 
   const lc = failApp.get(APPLICATION_LIFECYCLE);
   const err = await catchRejection(failApp.start());
   expect(err).toBeInstanceOf(LifecycleError);
-  expect((err as LifecycleError).code).toBe(ERROR_CODES.Lifecycle);
+  expect((err as LifecycleError).name).toBe("LifecycleError");
   expect((err as LifecycleError).hook).toBe("onReady");
   expect((err as LifecycleError).cause).toBe(boom);
   expect(events).toContainEqual({

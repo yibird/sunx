@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import {
   createMailer,
-  EMAIL_ERROR_CODES,
   EmailCapabilityError,
   EmailTransportError,
   EmailValidationError,
@@ -45,7 +44,7 @@ const observation = (
   ...value,
 });
 
-test("emailTelemetry records operations, errors, duration, recipients and optional transport/template/error.code", () => {
+test("emailTelemetry records operations, errors, duration, recipients and optional transport/template/error.type", () => {
   const { telemetry, counters, histograms } = records();
   const observer = emailTelemetry(telemetry);
 
@@ -99,7 +98,7 @@ test("emailTelemetry records operations, errors, duration, recipients and option
     }),
   );
 
-  // 3. 错误观测：含 EmailTransportError error.code、普通 Error、空 code、非对象与 null
+  // 3. 错误观测：含 EmailTransportError error.type、普通 Error、空 name、非对象与 null
   observer.onOperation!(
     observation({
       operation: "send",
@@ -127,7 +126,7 @@ test("emailTelemetry records operations, errors, duration, recipients and option
       outcome: "error",
       durationMs: 1,
       recipientCount: undefined,
-      error: { code: "" },
+      error: { name: "" },
     }),
   );
   observer.onOperation!(
@@ -204,7 +203,7 @@ test("emailTelemetry records operations, errors, duration, recipients and option
     },
   });
 
-  // 错误观测：email.operations 与 email.errors 均携带 error.code，并记录失败收件人数
+  // 错误观测：email.operations 与 email.errors 均携带 error.type，并记录失败收件人数
   expect(counters).toContainEqual({
     name: "email.operations",
     value: 1,
@@ -212,7 +211,7 @@ test("emailTelemetry records operations, errors, duration, recipients and option
       "email.operation": "send",
       "email.outcome": "error",
       "email.transport": "resend",
-      "error.code": EMAIL_ERROR_CODES.Transport,
+      "error.type": "EmailTransportError",
     },
   });
   expect(counters).toContainEqual({
@@ -222,7 +221,7 @@ test("emailTelemetry records operations, errors, duration, recipients and option
       "email.operation": "send",
       "email.outcome": "error",
       "email.transport": "resend",
-      "error.code": EMAIL_ERROR_CODES.Transport,
+      "error.type": "EmailTransportError",
     },
   });
   expect(counters).toContainEqual({
@@ -232,16 +231,17 @@ test("emailTelemetry records operations, errors, duration, recipients and option
       "email.operation": "send",
       "email.outcome": "error",
       "email.transport": "resend",
-      "error.code": EMAIL_ERROR_CODES.Transport,
+      "error.type": "EmailTransportError",
     },
   });
 
   // 全部收件人计数仅两条合法正数记录（3 与 2）
   expect(counters.filter((c) => c.name === "email.recipients")).toHaveLength(2);
-  // 全部错误计数共 5 条（其中 4 条无 error.code）
+  // 全部错误计数共 5 条（其中 3 条无 error.type，普通 Error 携带 error.type = "Error"）
   const errors = counters.filter((c) => c.name === "email.errors");
   expect(errors).toHaveLength(5);
-  expect(errors.filter((e) => e.attributes?.["error.code"] === undefined)).toHaveLength(4);
+  expect(errors.filter((e) => e.attributes?.["error.type"] === undefined)).toHaveLength(3);
+  expect(errors.filter((e) => e.attributes?.["error.type"] === "Error")).toHaveLength(1);
   // 非法耗时（-1 / NaN / Infinity）均被过滤
   expect(histograms).toHaveLength(7);
 });
@@ -254,7 +254,7 @@ test("emailTelemetry supports options transport, template, and custom attributes
     "email.outcome": "should-not-overwrite",
     "email.transport": "should-not-overwrite",
     "email.template": "should-not-overwrite",
-    "error.code": "should-not-overwrite",
+    "error.type": "should-not-overwrite",
   };
   const observer = emailTelemetry(telemetry, {
     transport: "resend-eu",
@@ -279,10 +279,10 @@ test("emailTelemetry supports options transport, template, and custom attributes
     "email.outcome": "success",
     "email.transport": "resend-eu",
     "email.template": "default-tpl",
-    "error.code": "should-not-overwrite",
+    "error.type": "should-not-overwrite",
   });
 
-  // 观测自带的 template 优先于 options.template；失败时内置 error.code 覆盖自定义属性
+  // 观测自带的 template 优先于 options.template；失败时内置 error.type 覆盖自定义属性
   observer.onOperation!(
     observation({
       operation: "send",
@@ -298,7 +298,7 @@ test("emailTelemetry supports options transport, template, and custom attributes
     "email.outcome": "error",
     "email.transport": "resend-eu",
     "email.template": "password-reset",
-    "error.code": EMAIL_ERROR_CODES.Validation,
+    "error.type": "EmailValidationError",
   });
 
   // 空字符串 options.transport / options.template 视为未配置
@@ -430,7 +430,7 @@ test("emailTelemetry integrates with real @sunx/email createMailer without leaki
       ),
     ).toHaveLength(2);
 
-    // 4. 校验失败抛出真实 EmailValidationError（SXE9002）
+    // 4. 校验失败抛出真实 EmailValidationError
     await expect(
       mailer.send({ to: "not-an-email", subject: "Bad", text: "hi" }),
     ).rejects.toBeInstanceOf(EmailValidationError);
@@ -443,7 +443,7 @@ test("emailTelemetry integrates with real @sunx/email createMailer without leaki
         "email.operation": "send",
         "email.outcome": "error",
         "email.transport": "memory",
-        "error.code": EMAIL_ERROR_CODES.Validation,
+        "error.type": "EmailValidationError",
       },
     });
 
@@ -472,7 +472,7 @@ test("emailTelemetry integrates with real @sunx/email createMailer without leaki
     await mailer.close();
   }
 
-  // 7. 不支持 verify 的自定义传输器抛出 EmailCapabilityError（SXE9006）
+  // 7. 不支持 verify 的自定义传输器抛出 EmailCapabilityError
   const minimalTransport: EmailTransport = {
     name: "custom-minimal",
     async send() {
@@ -492,7 +492,7 @@ test("emailTelemetry integrates with real @sunx/email createMailer without leaki
       "email.operation": "verify",
       "email.outcome": "error",
       "email.transport": "custom-minimal",
-      "error.code": EMAIL_ERROR_CODES.Capability,
+      "error.type": "EmailCapabilityError",
     },
   });
   await mailer2.close();

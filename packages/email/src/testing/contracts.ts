@@ -1,5 +1,5 @@
 import type { EmailAddressInput, EmailTransport } from "../contracts.ts";
-import { EMAIL_ERROR_CODES, EmailCapabilityError } from "../errors.ts";
+import { EmailCapabilityError } from "../errors.ts";
 import { normalizeAddress, normalizeMessage } from "../normalize.ts";
 
 /**
@@ -211,12 +211,7 @@ export async function verifyEmailTransportContract(
     try {
       await transport.verify();
     } catch (error) {
-      const isCapability =
-        error instanceof EmailCapabilityError ||
-        (typeof error === "object" &&
-          error !== null &&
-          (error as { code?: unknown }).code === EMAIL_ERROR_CODES.Capability);
-      if (!isCapability) {
+      if (!(error instanceof EmailCapabilityError)) {
         throw error;
       }
     }

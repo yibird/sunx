@@ -72,7 +72,7 @@ function normalizePath(
   });
 }
 
-/** 执行输入或输出校验，失败时抛出结构化 `RpcValidationError`（`SXP12004`）。 */
+/** 执行输入或输出校验，失败时抛出结构化 `RpcValidationError`。 */
 export async function validateRpcValue<T>(
   schema: RpcSchema<unknown, T>,
   value: unknown,

@@ -921,7 +921,6 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
         protocol: "sunx-rpc",
         chunks: chunks ?? 0,
         durationMs,
-        code: error.code,
         rpcCode: error.rpcCode,
         timestamp: Date.now(),
       });
@@ -931,7 +930,6 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
         kind,
         protocol: "sunx-rpc",
         durationMs,
-        code: error.code,
         rpcCode: error.rpcCode,
         timestamp: Date.now(),
       });
@@ -943,7 +941,6 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
       outcome: "error",
       durationMs,
       ...(chunks !== undefined ? { chunks } : {}),
-      errorCode: error.code,
       rpcCode: error.rpcCode,
       error,
     });
@@ -953,7 +950,6 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
           event: kind === "stream" ? "rpc.stream.failed" : "rpc.call.failed",
           procedure,
           kind,
-          code: error.code,
           rpcCode: error.rpcCode,
           durationMs,
         });
@@ -962,7 +958,6 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
           event: kind === "stream" ? "rpc.stream.failed" : "rpc.call.failed",
           procedure,
           kind,
-          code: error.code,
           rpcCode: error.rpcCode,
           durationMs,
         });

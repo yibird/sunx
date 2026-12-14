@@ -1060,7 +1060,7 @@ Core 的错误需要帮助开发者定位“哪个模块、哪个 Provider、哪
 ### 14.2 错误上下文
 
 错误至少包含：
-- `code`：稳定错误码。
+- `name`：异常类名。
 - `message`：可读信息。
 - `cause`：原始错误。
 - `moduleName`：模块名称（如有）。
@@ -1072,7 +1072,7 @@ Core 的错误需要帮助开发者定位“哪个模块、哪个 Provider、哪
 错误消息应面向开发者，而不只是运行时异常。例如：
 
 ```text
-ProviderNotFoundError [SWC2001]
+ProviderNotFoundError
 
 Cannot resolve dependency "UserRepository" at parameter 0
 of provider "UserService" in module "UserModule".

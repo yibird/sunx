@@ -41,13 +41,13 @@ const openApi = OpenApiModule.forRoot({
 });
 
 const http = HttpModule.forRoot({
-  // 默认自动发现所有 @Controller，包括 openApi.module 中的文档 Controller。
+  // 默认自动发现所有 @Controller，包括 OpenApiModule 中的文档 Controller。
   server: { port: Number(process.env.PORT ?? 3000) },
 });
 
 const root = defineModule({
   name: "Root",
-  imports: [usersModule, http, openApi.module],
+  imports: [usersModule, http, openApi],
 });
 
 const app = await HttpFactory.create(root, {

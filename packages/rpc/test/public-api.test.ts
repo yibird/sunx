@@ -15,7 +15,6 @@ test("@sunx/rpc package.json exports and root public API are fixed", () => {
     [
       "JsonRpcCodec",
       "RPC_CODES",
-      "RPC_ERROR_CODES",
       "RPC_EVENTS",
       "RpcClientError",
       "RpcClosedError",
@@ -86,9 +85,10 @@ test("@sunx/rpc/connect and @sunx/rpc/testing public APIs are fixed", () => {
   expect(Object.keys(testingApi).sort()).toEqual(["createTestRpcClient", "verifyRpcCodecContract"]);
 });
 
-test("RPC_ERROR_CODES stay strictly within SXP12000–SXP12999", () => {
-  for (const code of Object.values(rootApi.RPC_ERROR_CODES)) {
-    expect(code).toMatch(/^SXP12\d{3}$/);
-  }
+test("RPC_CODES exposes all 16 canonical Connect/gRPC status codes", () => {
   expect(Object.keys(rootApi.RPC_CODES)).toHaveLength(16);
+  const err = new rootApi.RpcTimeoutError(500);
+  expect(err).toBeInstanceOf(rootApi.RpcError);
+  expect(err.rpcCode).toBe(rootApi.RPC_CODES.DeadlineExceeded);
+  expect(err.httpStatus).toBe(504);
 });

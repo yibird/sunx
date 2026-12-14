@@ -8,7 +8,7 @@
 - **Redis 连接复用与严格所有权边界**：`RedisIdempotencyStore` 可直接复用外部已有的 `Bun.RedisClient`（或兼容 `ioredis` 客户端），默认 `ownsClient = false`，应用关闭或存储关闭时绝不会误关共享连接。
 - **原子 Lua 脚本 + 栅栏令牌（Fencing Token）**：`acquire`、`complete`、`release`、`extend` 全部通过原子 Lua 脚本校验 `lockToken`，彻底杜绝分布式锁过期后的误覆盖与误删除。
 - **长任务自动续租（Heartbeat）**：默认按 `lockTtlMs / 3` 自动续期，执行结束或异常时立即清理定时器。
-- **请求指纹一致性校验（Fingerprint）**：对方法、路径、排序后查询串与克隆请求体（不消耗下游 `ctx.req`）计算 SHA-256；相同 Key 不同参数重放返回 `422 Unprocessable Entity`（`SXI10005`）。
+- **请求指纹一致性校验（Fingerprint）**：对方法、路径、排序后查询串与克隆请求体（不消耗下游 `ctx.req`）计算 SHA-256；相同 Key 不同参数重放返回 `422 Unprocessable Entity`（`IdempotencyPayloadMismatchError`）。
 - **并发请求控制**：支持 `onConflict: "reject"`（默认，返回 `409 Conflict` + `Retry-After`）与 `onConflict: "wait"`（等待首个请求完成后直接重放结果，响应 `AbortSignal`）。
 - **两种执行模式**：`"replay"`（缓存并重放状态码、安全响应头与文本/二进制正文，自动过滤 `Set-Cookie` 等敏感/hop-by-hop 头，并附加 `Idempotency-Replayed: true`）与 `"lock-only"`（仅防重，不缓冲响应体）。
 - **失败自动释放与容错降级**：异常、`5xx` 或非缓存状态码自动释放锁允许安全重试；存储故障支持 `"fail-closed"`（默认，返回 `503`）与 `"fail-open"`。
@@ -119,16 +119,16 @@ const result = await idempotencyService.execute(
 // result: { value, replayed, key }
 ```
 
-## HTTP 状态码与错误码
+## HTTP 状态码与错误类型
 
-| 场景 | HTTP 状态码 | 稳定错误码 |
+| 场景 | HTTP 状态码 | 领域异常类型 |
 |---|---|---|
-| 缺失必填幂等键 | `400` | `SXI10002` (`IdempotencyKeyMissingError`) |
-| 幂等键为空/超长/含控制字符 | `400` | `SXI10003` (`IdempotencyKeyError`) |
-| 并发执行中冲突或 `lock-only` 重复请求 | `409`（含 `Retry-After`） | `SXI10004` (`IdempotencyConflictError`) |
-| 相同 Key 携带不同请求参数/指纹 | `422` | `SXI10005` (`IdempotencyPayloadMismatchError`) |
-| 底层存储故障（`fail-closed`） | `503` | `SXI10006` (`IdempotencyStoreError`) |
-| 响应体超过上限（`onResponseTooLarge: "error"`） | `500` | `SXI10008` (`IdempotencyResponseTooLargeError`) |
+| 缺失必填幂等键 | `400` | `IdempotencyKeyMissingError` |
+| 幂等键为空/超长/含控制字符 | `400` | `IdempotencyKeyError` |
+| 并发执行中冲突或 `lock-only` 重复请求 | `409`（含 `Retry-After`） | `IdempotencyConflictError` |
+| 相同 Key 携带不同请求参数/指纹 | `422` | `IdempotencyPayloadMismatchError` |
+| 底层存储故障（`fail-closed`） | `503` | `IdempotencyStoreError` |
+| 响应体超过上限（`onResponseTooLarge: "error"`） | `500` | `IdempotencyResponseTooLargeError` |
 
 ## 开发与测试
 

@@ -20,8 +20,8 @@ const MODULE_NODES_ZH: readonly FlowNode[] = [
     title: "编译期 exports 边界门控",
     subtitle: "检查目标 Token 是否已列入提供方模块的 exports 白名单",
     detail:
-      "app.init() 编译模块图时，逐条验证每个跨模块依赖。只要目标存在于被导入模块中但未导出，立刻抛出 ProviderNotExportedError (SWC2007)，彻底杜绝绕过 Service 直接偷用别家 Repository。",
-    apis: ["exports: [OrderService]", "ProviderNotExportedError (SWC2007)"],
+      "app.init() 编译模块图时，逐条验证每个跨模块依赖。只要目标存在于被导入模块中但未导出，立刻抛出 ProviderNotExportedError，彻底杜绝绕过 Service 直接偷用别家 Repository。",
+    apis: ["exports: [OrderService]", "ProviderNotExportedError"],
   },
   {
     id: "scope-gate",
@@ -29,8 +29,8 @@ const MODULE_NODES_ZH: readonly FlowNode[] = [
     title: "编译期作用域与循环依赖校验",
     subtitle: "阻断 Singleton → Scoped 捕获依赖与循环依赖",
     detail:
-      "静态检查整条依赖链（含穿透 Transient 与 useAlias）：如果全局单例试图注入请求级 Scoped 服务，立即抛出 ScopeViolationError (SWC2012)，防止线上跨租户数据串号。",
-    apis: ["scope: 'scoped'", "ScopeViolationError (SWC2012)", "CircularDependencyError (SWC2005)"],
+      "静态检查整条依赖链（含穿透 Transient 与 useAlias）：如果全局单例试图注入请求级 Scoped 服务，立即抛出 ScopeViolationError，防止线上跨租户数据串号。",
+    apis: ["scope: 'scoped'", "ScopeViolationError", "CircularDependencyError"],
   },
   {
     id: "override-hook",
@@ -65,10 +65,11 @@ const MODULE_SCENARIOS_ZH: readonly FlowScenario[] = [
   {
     id: "private-blocked",
     label: "越权注入私有 Repo（被拦截）",
-    summary: "PaymentsModule 企图直接注入未导出的 OrderRepository：启动期当场抛出 SWC2007！",
+    summary:
+      "PaymentsModule 企图直接注入未导出的 OrderRepository：启动期当场抛出 ProviderNotExportedError！",
     path: ["consumer", "exports-gate"],
     outcome: "error",
-    outcomeBadge: "SWC2007 拦截",
+    outcomeBadge: "未导出拦截",
     notes: {
       "exports-gate":
         "OrderRepository 是 OrdersModule 的私有实现细节，未列入 exports，编译器直接拒绝启动并给出清晰修复提示。",
@@ -80,7 +81,7 @@ const MODULE_SCENARIOS_ZH: readonly FlowScenario[] = [
     summary: "全局单例 OrderService 错误依赖了请求级 TenantContext：编译期提前阻断跨租户串号风险！",
     path: ["consumer", "exports-gate", "scope-gate"],
     outcome: "error",
-    outcomeBadge: "SWC2012 拦截",
+    outcomeBadge: "作用域违规拦截",
     notes: {
       "scope-gate":
         "若允许单例持有请求级上下文，请求 A 的租户信息会永久泄漏给请求 B；Sunx 在启动前即阻断此漏洞。",
@@ -116,8 +117,8 @@ const MODULE_NODES_EN: readonly FlowNode[] = [
     title: "Compile-Time exports Boundary Gate",
     subtitle: "Verifies the requested token is listed in provider's exports",
     detail:
-      "During app.init(), ModuleCompiler checks every cross-module reference. Requesting a private provider throws ProviderNotExportedError (SWC2007) before boot.",
-    apis: ["exports: [OrderService]", "ProviderNotExportedError (SWC2007)"],
+      "During app.init(), ModuleCompiler checks every cross-module reference. Requesting a private provider throws ProviderNotExportedError before boot.",
+    apis: ["exports: [OrderService]", "ProviderNotExportedError"],
   },
   {
     id: "scope-gate",
@@ -125,8 +126,8 @@ const MODULE_NODES_EN: readonly FlowNode[] = [
     title: "Scope & Cycle Static Check",
     subtitle: "Blocks Singleton → Scoped captive dependencies & cycles",
     detail:
-      "Walks the full graph (through Transient and useAlias) and rejects Singleton → Scoped leaks with ScopeViolationError (SWC2012) before traffic arrives.",
-    apis: ["scope: 'scoped'", "ScopeViolationError (SWC2012)", "CircularDependencyError (SWC2005)"],
+      "Walks the full graph (through Transient and useAlias) and rejects Singleton → Scoped leaks with ScopeViolationError before traffic arrives.",
+    apis: ["scope: 'scoped'", "ScopeViolationError", "CircularDependencyError"],
   },
   {
     id: "override-hook",
@@ -163,19 +164,19 @@ const MODULE_SCENARIOS_EN: readonly FlowScenario[] = [
     id: "private-blocked",
     label: "Private Repository Blocked",
     summary:
-      "Attempting to inject non-exported OrderRepository fails immediately at boot with SWC2007.",
+      "Attempting to inject non-exported OrderRepository fails immediately at boot with ProviderNotExportedError.",
     path: ["consumer", "exports-gate"],
     outcome: "error",
-    outcomeBadge: "SWC2007 Blocked",
+    outcomeBadge: "Not Exported",
   },
   {
     id: "captive-blocked",
     label: "Captive Scope Blocked",
     summary:
-      "Singleton depending on request-scoped TenantContext is blocked before boot with SWC2012.",
+      "Singleton depending on request-scoped TenantContext is blocked before boot with ScopeViolationError.",
     path: ["consumer", "exports-gate", "scope-gate"],
     outcome: "error",
-    outcomeBadge: "SWC2012 Blocked",
+    outcomeBadge: "Scope Violation",
   },
   {
     id: "test-override",
@@ -293,7 +294,7 @@ const IDEMPOTENCY_SCENARIOS_ZH: readonly FlowScenario[] = [
     outcomeBadge: "422 指纹不匹配",
     notes: {
       "fingerprint-check":
-        "比对请求体 SHA-256 指纹不一致，抛出 IdempotencyPayloadMismatchError (SXI10005)，映射为 HTTP 422。",
+        "比对请求体 SHA-256 指纹不一致，抛出 IdempotencyPayloadMismatchError，映射为 HTTP 422。",
     },
   },
   {
@@ -468,7 +469,7 @@ const BREAKER_NODES_ZH: readonly FlowNode[] = [
     subtitle: "冷却期内拒绝一切请求，微秒级直接抛出 CircuitOpenError",
     detail:
       "不再把流量打到已经过载崩溃的下游服务，既给下游喘息恢复的时间，也让本服务免于等待 30 秒超时而被拖垮；可配合最外层 fallback 返回降级兜底值。",
-    apis: ["CircuitOpenError (SXR11004)", "fallback()"],
+    apis: ["CircuitOpenError", "fallback()"],
   },
   {
     id: "half-open",
@@ -548,7 +549,7 @@ const BREAKER_NODES_EN: readonly FlowNode[] = [
     subtitle: "Rejects all calls in microseconds with CircuitOpenError",
     detail:
       "Stops hammering an unhealthy dependency and prevents thread/connection exhaustion while outer fallback returns a safe degraded response.",
-    apis: ["CircuitOpenError (SXR11004)", "fallback()"],
+    apis: ["CircuitOpenError", "fallback()"],
   },
   {
     id: "half-open",
@@ -637,7 +638,7 @@ const STORAGE_NODES_ZH: readonly FlowNode[] = [
     title: "Storage 安全与前缀门面",
     subtitle: "键规范化、防 ../ 逃逸、命名空间前缀隔离、maxObjectSize 防 OOM",
     detail:
-      "所有读写先经门面统一校验：拦截非法 Key（SXT7002）、在流式上传边读边计字节超过 maxObjectSize 立刻中断（SXT7006）、自动补全 MIME 并触发旁路 StorageObserver。",
+      "所有读写先经门面统一校验：拦截非法 Key（StorageKeyError）、在流式上传边读边计字节超过 maxObjectSize 立刻中断（StorageSizeLimitError）、自动补全 MIME 并触发旁路 StorageObserver。",
     apis: ["normalizeStorageKey()", "maxObjectSize", "StorageObserver"],
   },
   {
@@ -685,7 +686,7 @@ const STORAGE_SCENARIOS_ZH: readonly FlowScenario[] = [
       "恶意 ../../etc/passwd 或超过 maxObjectSize 的上传在门面层直接拒掉，绝不触碰底层磁盘。",
     path: ["manager", "guard"],
     outcome: "error",
-    outcomeBadge: "SXT7002 / SXT7006",
+    outcomeBadge: "StorageKeyError / StorageSizeLimitError",
   },
 ];
 
@@ -705,7 +706,7 @@ const STORAGE_NODES_EN: readonly FlowNode[] = [
     title: "Storage Security & Guard Facade",
     subtitle: "Key normalization, prefix isolation, streaming maxObjectSize guard",
     detail:
-      "Validates keys (rejecting traversal with SXT7002), enforces maxObjectSize while streaming (SXT7006), infers MIME types, and emits zero-key-leak telemetry.",
+      "Validates keys (rejecting traversal with StorageKeyError), enforces maxObjectSize while streaming (StorageSizeLimitError), infers MIME types, and emits zero-key-leak telemetry.",
     apis: ["normalizeStorageKey()", "maxObjectSize", "StorageObserver"],
   },
   {
@@ -753,7 +754,7 @@ const STORAGE_SCENARIOS_EN: readonly FlowScenario[] = [
       "Malicious ../ paths or oversized streams are stopped at the facade before touching disk.",
     path: ["manager", "guard"],
     outcome: "error",
-    outcomeBadge: "SXT7002 / SXT7006",
+    outcomeBadge: "StorageKeyError / StorageSizeLimitError",
   },
 ];
 
@@ -1013,7 +1014,7 @@ const SCHEDULE_NODES_ZH: readonly FlowNode[] = [
     title: "执行任务主体（携带 AbortSignal）",
     subtitle: "超时或应用停机时通过 context.signal 通知任务体面收尾",
     detail:
-      "单次执行超过 timeout 毫秒时，调度器同步触发 context.signal.abort() 并记录 ScheduleTimeoutError（SXS4008），让慢 SQL / fetch 及时取消而不挂死进程。",
+      "单次执行超过 timeout 毫秒时，调度器同步触发 context.signal.abort() 并记录 ScheduleTimeoutError，让慢 SQL / fetch 及时取消而不挂死进程。",
     apis: ["context.signal", "timeout", "ScheduleTimeoutError"],
   },
   {
@@ -1097,7 +1098,7 @@ const SCHEDULE_NODES_EN: readonly FlowNode[] = [
     title: "Task Execution (with AbortSignal)",
     subtitle: "Cooperatively cancels on timeout or graceful shutdown",
     detail:
-      "When timeout expires, aborts context.signal and records ScheduleTimeoutError (SXS4008) so slow I/O stops cleanly.",
+      "When timeout expires, aborts context.signal and records ScheduleTimeoutError so slow I/O stops cleanly.",
     apis: ["context.signal", "timeout", "ScheduleTimeoutError"],
   },
   {
@@ -1180,8 +1181,8 @@ const EMAIL_NODES_ZH: readonly FlowNode[] = [
     title: "规范化与 CRLF 头注入防线",
     subtitle: "拦截 \\r\\n / \\0 恶意主题与头、校验附件数量与总字节上限",
     detail:
-      "在触碰任何网络传输器之前，严格清洗邮箱格式、拒绝包含回车换行符的头注入攻击（SXE9002），并限制 maxAttachments 与 maxTotalAttachmentBytes。",
-    apis: ["EmailValidationError (SXE9002)", "maxAttachments", "maxTotalAttachmentBytes"],
+      "在触碰任何网络传输器之前，严格清洗邮箱格式、拒绝包含回车换行符的头注入攻击（EmailValidationError），并限制 maxAttachments 与 maxTotalAttachmentBytes。",
+    apis: ["EmailValidationError", "maxAttachments", "maxTotalAttachmentBytes"],
   },
   {
     id: "staging",
@@ -1236,10 +1237,11 @@ const EMAIL_SCENARIOS_ZH: readonly FlowScenario[] = [
   {
     id: "crlf-blocked",
     label: "CRLF 头注入 / 超大附件拦截",
-    summary: "恶意主题含 \\r\\nBcc: evil@x.com 在第 2 步直接抛出 SXE9002，绝不发往邮件服务商。",
+    summary:
+      "恶意主题含 \\r\\nBcc: evil@x.com 在第 2 步直接抛出 EmailValidationError，绝不发往邮件服务商。",
     path: ["template", "validate"],
     outcome: "error",
-    outcomeBadge: "SXE9002 拦截",
+    outcomeBadge: "校验拦截",
   },
 ];
 
@@ -1259,8 +1261,8 @@ const EMAIL_NODES_EN: readonly FlowNode[] = [
     title: "Normalization & CRLF Injection Guard",
     subtitle: "Blocks \\r\\n / \\0 header attacks and enforces attachment byte limits",
     detail:
-      "Validates addresses, blocks CRLF/NUL injection (SXE9002), and checks maxAttachments / maxTotalAttachmentBytes before touching any transport.",
-    apis: ["EmailValidationError (SXE9002)", "maxAttachments", "maxTotalAttachmentBytes"],
+      "Validates addresses, blocks CRLF/NUL injection (EmailValidationError), and checks maxAttachments / maxTotalAttachmentBytes before touching any transport.",
+    apis: ["EmailValidationError", "maxAttachments", "maxTotalAttachmentBytes"],
   },
   {
     id: "staging",
@@ -1313,10 +1315,11 @@ const EMAIL_SCENARIOS_EN: readonly FlowScenario[] = [
   {
     id: "crlf-blocked",
     label: "CRLF / Attachment Guard Blocked",
-    summary: "Malicious \\r\\n header injection fails immediately at Step 2 with SXE9002.",
+    summary:
+      "Malicious \\r\\n header injection fails immediately at Step 2 with EmailValidationError.",
     path: ["template", "validate"],
     outcome: "error",
-    outcomeBadge: "SXE9002 Blocked",
+    outcomeBadge: "Validation Blocked",
   },
 ];
 
@@ -1361,7 +1364,11 @@ const RPC_NODES_ZH: readonly FlowNode[] = [
     subtitle: "识别 /rpc/*、Connect、gRPC-Web；显式 415 拒绝原生 application/grpc",
     detail:
       "路径匹配 /rpc/<proc> 进入零依赖 TypeScript RPC；匹配 /<Service>/<Method> 进入 Connect / gRPC-Web 协议引擎；遇到依赖 HTTP/2 trailers 的原生 application/grpc 立即返回 415 与清晰指引。",
-    apis: ["isNativeGrpcContentType()", "detectConnectProtocol()", "SXP12008 (415)"],
+    apis: [
+      "isNativeGrpcContentType()",
+      "detectConnectProtocol()",
+      "RpcUnsupportedProtocolError (415)",
+    ],
   },
   {
     id: "decode-validate",
@@ -1369,7 +1376,7 @@ const RPC_NODES_ZH: readonly FlowNode[] = [
     title: "有界读取、解码与 Schema 校验",
     subtitle: "maxBodyBytes 防 OOM + JsonRpcCodec / Protobuf 解码 + Standard Schema 校验",
     detail:
-      "流式计字节防止超大请求打爆内存（413 SXP12006）；TypeScript RPC 使用 Standard Schema v1（Zod/Valibot/ArkType）校验入参（400 SXP12004）；Connect 支持 JSON 与 Protobuf 二进制帧。",
+      "流式计字节防止超大请求打爆内存（413 RpcPayloadTooLargeError）；TypeScript RPC 使用 Standard Schema v1（Zod/Valibot/ArkType）校验入参（400 RpcValidationError）；Connect 支持 JSON 与 Protobuf 二进制帧。",
     apis: ["maxBodyBytes", "RpcCodec", "defineProcedure.input()"],
   },
   {
@@ -1456,7 +1463,11 @@ const RPC_NODES_EN: readonly FlowNode[] = [
     subtitle: "Routes /rpc/*, Connect, and gRPC-Web; rejects native application/grpc with 415",
     detail:
       "Matches /rpc/<proc> to zero-dep TypeScript RPC and /<Service>/<Method> to Connect/gRPC-Web, immediately returning 415 for native HTTP/2-trailer application/grpc.",
-    apis: ["isNativeGrpcContentType()", "detectConnectProtocol()", "SXP12008 (415)"],
+    apis: [
+      "isNativeGrpcContentType()",
+      "detectConnectProtocol()",
+      "RpcUnsupportedProtocolError (415)",
+    ],
   },
   {
     id: "decode-validate",
@@ -1464,7 +1475,7 @@ const RPC_NODES_EN: readonly FlowNode[] = [
     title: "Bounded Read, Decode & Schema Validation",
     subtitle: "maxBodyBytes OOM guard + Codec/Protobuf decode + Standard Schema",
     detail:
-      "Streams request bodies with a hard byte limit (413 SXP12006), validates TypeScript RPC inputs via Standard Schema v1 (400 SXP12004), and decodes Connect/gRPC-Web JSON or Protobuf frames.",
+      "Streams request bodies with a hard byte limit (413 RpcPayloadTooLargeError), validates TypeScript RPC inputs via Standard Schema v1 (400 RpcValidationError), and decodes Connect/gRPC-Web JSON or Protobuf frames.",
     apis: ["maxBodyBytes", "RpcCodec", "defineProcedure.input()"],
   },
   {

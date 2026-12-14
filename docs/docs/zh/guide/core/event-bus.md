@@ -78,7 +78,7 @@ export const OrderEventsModule = defineModule({
 :::info 写时复制（Copy-on-Write）与命名约定
 
 - 内部采用 Copy-on-Write 监听器快照与墓碑标记：`emit()` / `emitAsync()` 热路径零数组分配，且在监听器内部安全调用 `unsubscribe()` 或 `clear()` 不会错乱遍历。
-- 跨包事件名遵循统一格式 `` `<domain>.<subject>.<action>` ``（lowerCamelCase、过去时，如 `schedule.run.timedOut`、`queue.job.completed`、`idempotency.record.replayed`），详见 [错误码、事件与日志契约](/reference/conventions)。
+- 跨包事件名遵循统一格式 `` `<domain>.<subject>.<action>` ``（lowerCamelCase、过去时，如 `schedule.run.timedOut`、`queue.job.completed`、`idempotency.record.replayed`），详见 [错误、事件与日志契约](/reference/conventions)。
 
 :::
 
@@ -118,5 +118,5 @@ app.events.on(QUEUE_EVENTS.JobDeadLettered, (payload) => {
 
 ## 下一步
 
-- 导出模块依赖图、接入诊断回调与错误码体系：[依赖诊断与错误体系](/guide/core/diagnostics)
+- 导出模块依赖图、接入诊断回调与错误体系：[依赖诊断与错误体系](/guide/core/diagnostics)
 - 了解如何用 OXC AST 插件省去 `@Injectable(...)` 声明：[自动依赖注入 (Transform)](/guide/core/transform)

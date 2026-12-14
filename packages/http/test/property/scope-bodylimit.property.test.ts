@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import type { BunRequest } from "bun";
 import { defineModule } from "@sunx/core";
 import fc from "fast-check";
-import { RequestContext } from "../../src/context/context.ts";
+import { RequestContext } from "../../src/context.ts";
 import { bodyLimit, Controller, Post, type HttpContext } from "../../index.ts";
 import { closeApps, localMetadata, startHttp } from "../support.ts";
 

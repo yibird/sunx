@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
   MemoryStorageDriver,
-  STORAGE_ERROR_CODES,
   StorageCapabilityError,
   StorageConfigurationError,
   StorageNotFoundError,
@@ -80,7 +79,7 @@ describe("MemoryStorageDriver", () => {
       throw new Error("Expected StorageSizeLimitError");
     } catch (error) {
       expect(error).toBeInstanceOf(StorageSizeLimitError);
-      expect((error as StorageSizeLimitError).code).toBe(STORAGE_ERROR_CODES.SizeLimit);
+      expect((error as StorageSizeLimitError).name).toBe("StorageSizeLimitError");
       expect((error as StorageSizeLimitError).maxBytes).toBe(10);
       expect((error as StorageSizeLimitError).actualBytes).toBe(11);
     }

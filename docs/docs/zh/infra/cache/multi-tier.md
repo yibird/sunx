@@ -142,10 +142,10 @@ export const cacheModule = CacheModule.forRoot({
 
 1. **L1 命中零开销快路径**：只要启用了 L1 且当前物理 Key 没有在途 Singleflight，直接读取 L1——命中即返回，完全跳过 `Singleflight`、`AsyncLocalStorage` 与 `KeyToken` 分配。
 2. **同实例并发合并（`Singleflight`）**：同一进程、同一 `Cache` 实例内对同一 Key 的并发 `getOrSet()` 未命中，只执行一次 `factory()`，所有等待者共享同一个 Promise；无竞争冷未命中也仅触发 1 次底层读取。
-3. **重入死锁自动检测**：`Singleflight` 借助 `AsyncLocalStorage` 追踪当前异步调用链中活跃的飞行任务。如果在 `factory()` 内部直接（`A → A`）或间接（`A → B → A`）再次 `getOrSet()` 同一个 Key，会立即抛出 `CacheError`（`SXC3000`），而不是让请求永久挂死：
+3. **重入死锁自动检测**：`Singleflight` 借助 `AsyncLocalStorage` 追踪当前异步调用链中活跃的飞行任务。如果在 `factory()` 内部直接（`A → A`）或间接（`A → B → A`）再次 `getOrSet()` 同一个 Key，会立即抛出 `CacheError`，而不是让请求永久挂死：
 
 ```ts
-import { CACHE_ERROR_CODES, CacheError } from "@sunx/cache";
+import { CacheError } from "@sunx/cache";
 
 try {
   await cache.getOrSet("node:a", async () => {
@@ -155,7 +155,7 @@ try {
     });
   });
 } catch (error) {
-  if (error instanceof CacheError && error.code === CACHE_ERROR_CODES.Cache) {
+  if (error instanceof CacheError) {
     // 立即拦截重入死锁："Reentrant getOrSet detected for the same cache key."
     console.error("Detected cyclic cache loader:", error.message);
   }
@@ -181,9 +181,9 @@ const cache = await createCache({
 
 | 策略项 | 可选值 | 默认值 | 行为说明与选型建议 |
 |---|---|---|---|
-| `failures.onReadError` | `"throw"` \| `"miss"` | `"throw"` | `"throw"`（Fail-Closed）：L1/L2 读取报错时抛出 `CacheStoreError`（`SXC3003`），适合对缓存异常高度敏感的调试或强告警场景；`"miss"`（Fail-Open / 降级）：记录 `event: "cache.readFailed"` 错误日志并按未命中处理——L1 失败会自动继续查 L2，L2 失败则返回 `undefined` 并让 `getOrSet()` 透明回退数据库，**生产高可用服务推荐设为 `"miss"`** |
-| `failures.onWriteError` | `"throw"` | `"throw"` | 权威写入/删除（多级模式下为 L2，单级模式下为 L1）失败**必须**抛出 `CacheStoreError`（`SXC3003`），刻意不支持静默吞错，防止调用方误以为缓存已更新或已失效而产生长期脏读 |
-| `failures.onNotifyError` | `"log"` \| `"throw"` | `"log"` | `"log"`（默认）：跨实例广播发布失败时记录 `event: "cache.notifyPublishFailed"` 日志，不阻断已完成权威写入的业务请求，由其他节点的 `local.defaultTtl` 兜底最终收敛；`"throw"`：立即抛出 `CacheNotifierError`（`SXC3005`），适合需要显式感知广播链路的强监控场景 |
+| `failures.onReadError` | `"throw"` \| `"miss"` | `"throw"` | `"throw"`（Fail-Closed）：L1/L2 读取报错时抛出 `CacheStoreError`，适合对缓存异常高度敏感的调试或强告警场景；`"miss"`（Fail-Open / 降级）：记录 `event: "cache.readFailed"` 错误日志并按未命中处理——L1 失败会自动继续查 L2，L2 失败则返回 `undefined` 并让 `getOrSet()` 透明回退数据库，**生产高可用服务推荐设为 `"miss"`** |
+| `failures.onWriteError` | `"throw"` | `"throw"` | 权威写入/删除（多级模式下为 L2，单级模式下为 L1）失败**必须**抛出 `CacheStoreError`，刻意不支持静默吞错，防止调用方误以为缓存已更新或已失效而产生长期脏读 |
+| `failures.onNotifyError` | `"log"` \| `"throw"` | `"log"` | `"log"`（默认）：跨实例广播发布失败时记录 `event: "cache.notifyPublishFailed"` 日志，不阻断已完成权威写入的业务请求，由其他节点的 `local.defaultTtl` 兜底最终收敛；`"throw"`：立即抛出 `CacheNotifierError`，适合需要显式感知广播链路的强监控场景 |
 
 :::tip 多级模式下的隐式韧性兜底
 
@@ -201,7 +201,7 @@ const cache = await createCache({
 
 - **默认托管**：未传 `local.store` 时由 `Cache` 自动创建的 `MemoryStore` **始终由 `Cache` 拥有**，会在 `close()` 时自动停止后台定时器并清空内存表。
 - **外部默认不接管**：所有由调用方传入的 `local.store`、`remote.store` 与 `consistency.notifier`，其对应 `local.ownsStore`、`remote.ownsStore`、`consistency.ownsNotifier` **默认均为 `false`**。只有当该适配器专属于此 `Cache` 实例时，才显式设为 `true`。
-- **非法所有权快速失败**：未传自定义 `local.store` 却设置 `local.ownsStore`、未传 `consistency.notifier` 却设置 `consistency.ownsNotifier`、或 `remote.enabled: false` 时设置 `remote.ownsStore`，都会在创建阶段立刻抛出 `CacheConfigurationError`（`SXC3001`）。
+- **非法所有权快速失败**：未传自定义 `local.store` 却设置 `local.ownsStore`、未传 `consistency.notifier` 却设置 `consistency.ownsNotifier`、或 `remote.enabled: false` 时设置 `remote.ownsStore`，都会在创建阶段立刻抛出 `CacheConfigurationError`。
 
 ### `close()` 的确定性停机顺序
 
@@ -215,25 +215,24 @@ const cache = await createCache({
 
 在 `@sunx/core` 应用中，无论是正常调用 `app.stop()` / `app.close()`，还是 `app.init()` / `app.start()` 中途失败触发启动回滚，托管缓存资源都会被自动释放，零定时器与订阅泄漏。
 
-## 错误码参考（`CACHE_ERROR_CODES`）
+## 错误体系参考（`CacheError`）
 
-`@sunx/cache` 独占 `SXC3xxx` 稳定错误码段。所有错误类均继承自 `CacheError` 并携带只读 `code` 与底层 `cause`（**日志与异常消息默认绝不拼接原始业务 Key**，防止敏感信息泄露）。业务分支判断请始终依据 `error.code` 或 `instanceof`，不要匹配英文消息文本：
+`@sunx/cache` 的所有错误类均继承自 `CacheError` 并保留底层 `cause`（**日志与异常消息默认绝不拼接原始业务 Key**，防止敏感信息泄露）。业务分支判断请始终使用 `instanceof` 与异常上的结构化字段，不要匹配英文消息文本：
 
-| 错误码 | 常量名（`CACHE_ERROR_CODES.*`） | 错误类 | 附加属性 | 典型触发场景 |
-|---|---|---|---|---|
-| `SXC3000` | `CACHE_ERROR_CODES.Cache` | `CacheError` | `cause?` | 在已关闭的 `Cache` / `MemoryStore` 上执行操作、或 `getOrSet()` 检测到同 Key 重入死锁 |
-| `SXC3001` | `CACHE_ERROR_CODES.Configuration` | `CacheConfigurationError` | `cause?` | 配置项非法、写入顶层 `undefined`、非法 TTL、`mget`/`mset`/`mdel` 入参结构非法、或 Store 未实现 `keys()` 却调用 `getKeys()` |
-| `SXC3002` | `CACHE_ERROR_CODES.Key` | `CacheKeyError` | — | 逻辑 Key 或 Pattern 为空/非字符串/超过 `maxKeyLength`，或 `namespace` 包含 `:`、空白、`*`、`?` |
-| `SXC3003` | `CACHE_ERROR_CODES.Store` | `CacheStoreError` | `operation`、`store`、`cause?` | L1 或 L2 Store 的读写删、枚举、清空操作失败（`store` 为 `"local"` 或 `"remote"`） |
-| `SXC3004` | `CACHE_ERROR_CODES.Serialization` | `CacheSerializationError` | `operation`（`"serialize" \| "deserialize"`）、`cause?` | `CacheSerializer.serialize()` 返回非字符串或抛错，或 `deserialize()` 解析失败 |
-| `SXC3005` | `CACHE_ERROR_CODES.Notifier` | `CacheNotifierError` | `operation`（`"subscribe" \| "publish" \| "unsubscribe" \| "reconnect"`）、`cause?` | Notifier 订阅、重连钩子注册失败，或在 `failures.onNotifyError: "throw"` 下广播发布失败 |
+| 错误类 | 附加属性 | 典型触发场景 |
+|---|---|---|
+| `CacheError` | `cause?` | 在已关闭的 `Cache` / `MemoryStore` 上执行操作、或 `getOrSet()` 检测到同 Key 重入死锁 |
+| `CacheConfigurationError` | `cause?` | 配置项非法、写入顶层 `undefined`、非法 TTL、`mget`/`mset`/`mdel` 入参结构非法、或 Store 未实现 `keys()` 却调用 `getKeys()` |
+| `CacheKeyError` | — | 逻辑 Key 或 Pattern 为空/非字符串/超过 `maxKeyLength`，或 `namespace` 包含 `:`、空白、`*`、`?` |
+| `CacheStoreError` | `operation`、`store`、`cause?` | L1 或 L2 Store 的读写删、枚举、清空操作失败（`store` 为 `"local"` 或 `"remote"`） |
+| `CacheSerializationError` | `operation`（`"serialize" \| "deserialize"`）、`cause?` | `CacheSerializer.serialize()` 返回非字符串或抛错，或 `deserialize()` 解析失败 |
+| `CacheNotifierError` | `operation`（`"subscribe" \| "publish" \| "unsubscribe" \| "reconnect"`）、`cause?` | Notifier 订阅、重连钩子注册失败，或在 `failures.onNotifyError: "throw"` 下广播发布失败 |
 
-### 按稳定错误码分类处理示例
+### 按异常类分类处理示例
 
 ```ts
 import {
-  CACHE_ERROR_CODES,
-  CacheError,
+  CacheKeyError,
   CacheStoreError,
   CacheSerializationError,
 } from "@sunx/cache";
@@ -243,17 +242,17 @@ try {
 } catch (error) {
   if (error instanceof CacheStoreError) {
     logger.error("Cache store unavailable", error.cause, {
-      code: error.code,       // "SXC3003"
+      errorType: error.name,
       store: error.store,     // "local" | "remote"
       operation: error.operation,
     });
   } else if (error instanceof CacheSerializationError) {
     logger.error("Invalid cache payload", error.cause, {
-      code: error.code,       // "SXC3004"
+      errorType: error.name,
       phase: error.operation, // "serialize" | "deserialize"
     });
-  } else if (error instanceof CacheError && error.code === CACHE_ERROR_CODES.Key) {
-    // 业务侧 Key 格式不合法（"SXC3002"）
+  } else if (error instanceof CacheKeyError) {
+    // 业务侧 Key 格式不合法
     throw new BadRequestError("Invalid cache key");
   } else {
     throw error;

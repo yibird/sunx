@@ -86,7 +86,7 @@ console.log(server.url);          // http://localhost:3000/
 - 显式条目省略 `module` 时，HttpModule 通过 `MODULES.classProviders()` 查找唯一声明该 token 的 class Provider；以下情况必须显式提供：
   - Provider 来自 `useValue`、工厂或 alias，没有可推断的 class 声明；
   - 同一个 token 在多个模块中都有 class Provider 声明（避免选错作用域）。
-- 局部中间件可直接在类或路由方法上使用 `@UseMiddleware(...)`（不关闭全应用自动发现），也可通过显式 `controllers` 条目或 `app.use(...)` 注册。
+- 局部中间件可直接在类或路由方法上使用 `@Middleware(...)`（不关闭全应用自动发现），也可通过显式 `controllers` 条目或 `app.use(...)` 注册。
 - `defineModule({ name })` 的 `name` 可选，模块身份由定义对象引用决定。`name` 只用于日志、`RouteInfo.module` 和诊断；省略后显示为 `<anonymous>`。
 - 需要从容器异步读取配置时使用 `HttpModule.forRootAsync({ imports, inject, useFactory })`；工厂返回的选项在 `init()` 阶段校验。
 
@@ -179,14 +179,14 @@ const http = HttpModule.forRoot({
   ],
 });
 
-// 也可在 listen()/inject() 前动态追加全局中间件，或用 @UseMiddleware 装饰类/方法
+// 也可在 listen()/inject() 前动态追加全局中间件，或用 @Middleware 装饰类/方法
 app.use(requestTimer);
 ```
 
 - 中间件按「全局 → Controller → 方法」顺序在启动期折叠为单条链；`ErrorFilter` 位于最内层终端内执行，因此错误日志留在外层 `AsyncLocalStorage` / Span 内，错误响应也会获得外层中间件附加的 `x-request-id`、CORS 与安全头。
 - 未匹配路由（404 与 `OPTIONS` 预检请求）在存在全局中间件或自定义 `ErrorFilter` 时同样走完整全局中间件管线（无中间件且无自定义 `onError` 时保持极速 404 直出）。
 
-只对需要条件请求的路由添加 `@UseMiddleware(etag())`，避免为其他 GET 响应缓冲正文并计算哈希。全局注册仍然支持。
+只对需要条件请求的路由添加 `@Middleware(etag())`，避免为其他 GET 响应缓冲正文并计算哈希。全局注册仍然支持。
 
 ### 内置生产中间件一览
 
@@ -310,7 +310,7 @@ return input.json({ id }, { status: HttpStatus.CREATED });
 ```
 
 - `HttpError` 状态必须是 400–599；`expose: false` 只输出标准状态文本，`headers` 合并进响应。另提供快捷子类：`BadRequestError` (400)、`UnauthorizedError` (401)、`ForbiddenError` (403)、`NotFoundError` (404)、`ConflictError` (409)、`UnprocessableEntityError` (422)、`TooManyRequestsError` (429)、`InternalServerError` (500，默认 `expose: false`)、`ServiceUnavailableError` (503)。
-- 框架错误带稳定 `code`：`HTTP_ERROR_CODES`（`SXH5xxx`）；`HttpError` 可通过 `options.code` 传入业务自定义代码。默认错误响应保持 `statusCode`/`message`/`details` 形状；传 `new ErrorFilter({ includeCode: true })` 可在 JSON 错误体中输出 `code` 字段。
+- `HttpError` 可通过 `options.code` 传入可选的业务自定义代码。默认错误响应保持 `statusCode`/`message`/`details` 形状；传 `new ErrorFilter({ includeCode: true })` 可在 `HttpError` 显式设置了 `code` 时在 JSON 错误体中输出 `code` 字段。
 - 抛出 `Response` 会直接透传；未知错误记录日志并返回通用 500。HTTP 日志统一带 `package: "http"` 和稳定 `event`（如 `http.error.unhandled`、`http.scope.disposeFailed`）。
 - 错误处理只有一个扩展点：继承 `ErrorFilter` 并重写 `handleError(error, ctx)`，可以拿到原始错误对象和请求上下文：
   - 类必须注册为 class Provider，`onError` 传类本身；HttpServer 启动期从容器解析，因此可以注入 Logger、Config 等依赖；

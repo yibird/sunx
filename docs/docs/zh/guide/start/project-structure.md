@@ -12,7 +12,7 @@ Sunx 推荐**按业务特性划分模块（Feature-First）**，而不是按技�
 - 任何 Service 都能随手 `import` 另一个域的 Repository，依赖很快演变成网状耦合。
 - 拆分微服务或删除下线业务时，根本分不清哪些文件属于这个域、哪些被别处偷偷引用。
 
-改为 **Feature-First** 后，每个业务域自成一个高内聚目录，对外只暴露清晰的模块出口（`exports`）。再配合 Sunx 容器的模块隔离机制，即使有人试图跨模块注入私有 Repository，也会在 `app.init()` 阶段直接触发 `ProviderNotExportedError`（`SWC2007`）。
+改为 **Feature-First** 后，每个业务域自成一个高内聚目录，对外只暴露清晰的模块出口（`exports`）。再配合 Sunx 容器的模块隔离机制，即使有人试图跨模块注入私有 Repository，也会在 `app.init()` 阶段直接触发 `ProviderNotExportedError`。
 
 ## 推荐目录结构
 

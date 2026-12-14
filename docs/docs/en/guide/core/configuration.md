@@ -76,7 +76,7 @@ export class Config<T extends object = Record<string, unknown>> {
 
 - **`config.values`**: The validated readonly object — ideal for direct property access (`config.values.http.timeoutMs`), destructuring, or paths deeper than 3 segments.
 - **`config.get(path)`**: Supports top-level keys and 2–3 segment dotted paths (`"http.port"`, `"database.pool.max"`). Both the path string and return type are **checked at compile time against `T`** (typos such as `config.get("http.timoutMs")` are TypeScript errors). Exact top-level keys containing dots (e.g. `"a.b"`) are matched before splitting. Lookup uses `Object.hasOwn()` strictly and never touches the prototype chain.
-- **`config.getOrThrow(path)`**: Guards declared-but-optional/nullable values at runtime, narrowing the return type to `NonNullable<...>` and throwing `ConfigError` (`SWC2017`) only when the value is `undefined` or `null` (`false`, `0`, and `""` are preserved).
+- **`config.getOrThrow(path)`**: Guards declared-but-optional/nullable values at runtime, narrowing the return type to `NonNullable<...>` and throwing `ConfigError` only when the value is `undefined` or `null` (`false`, `0`, and `""` are preserved).
 
 ```ts
 import { AppConfig } from "./config.ts";
@@ -91,7 +91,7 @@ export class MailClient {
     // 2. Compile-time checked dotted path (typed as number)
     const maxPool = this.config.get("database.pool.max");
 
-    // 3. Narrow optional field to string; throws ConfigError (SWC2017) if unset
+    // 3. Narrow optional field to string; throws ConfigError if unset
     const redisUrl = this.config.getOrThrow("redis.url");
 
     return { hostname, port, timeoutMs, maxPool, redisUrl };
@@ -177,7 +177,7 @@ console.log(loaded.config.get("http.port"));  // AppConfig instance
 
 Container deployments often supply all settings via environment variables without shipping local config files.
 
-- **Strict by default**: Missing directories or zero matching files throw `ConfigError` (`SWC2017`).
+- **Strict by default**: Missing directories or zero matching files throw `ConfigError`.
 - **`optional: true`**: Allows missing directories or zero files, starting from `{}`.
 - **`env: true | ConfigEnvOptions`**: Runs `loadEnvConfig()` and overlays it on top of files; enabling `env` automatically permits zero config files (combine with `optional: true` if `directory` itself may not exist).
 
@@ -214,7 +214,7 @@ const envValues = loadEnvConfig({
 
 :::info Prototype Pollution Protection
 
-Any occurrence of `"__proto__"`, `"prototype"`, or `"constructor"` at any depth across config files, env keys, or schema outputs is immediately rejected with `ConfigError` (`SWC2017`).
+Any occurrence of `"__proto__"`, `"prototype"`, or `"constructor"` at any depth across config files, env keys, or schema outputs is immediately rejected with `ConfigError`.
 
 :::
 
@@ -225,7 +225,7 @@ Any occurrence of `"__proto__"`, `"prototype"`, or `"constructor"` at any depth 
 1. **Standard Schema v1**: Pass **Zod**, **Valibot**, **ArkType**, or any Standard Schema v1 validator directly.
 2. **Validator function**: `(value: unknown) => Output | void | Promise<Output | void>` (sync or async).
 
-Whenever the validator returns a plain object (e.g. Zod applying `.default(...)` and `z.coerce.number()`), that object becomes the final `loaded.values` and `loaded.config.values`. Failures aggregate every issue path into a single `ConfigError` (`SWC2017`):
+Whenever the validator returns a plain object (e.g. Zod applying `.default(...)` and `z.coerce.number()`), that object becomes the final `loaded.values` and `loaded.config.values`. Failures aggregate every issue path into a single `ConfigError`:
 
 ```text
 ConfigError: Configuration validation failed: database.url: database.url must be a valid connection URL; http.port: Too big: expected number to be <=65535

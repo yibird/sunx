@@ -61,7 +61,7 @@ export class PreferencesController {
 
 ### Browser Security Prefix & Attribute Enforcement
 
-Browsers silently discard `Set-Cookie` headers that violate prefix or `SameSite=None` rules, causing hard-to-diagnose authentication bugs. `CookieJar` validates these constraints immediately on `set()`, `setSigned()`, and `delete()`, throwing `HttpDefinitionError` (`SXH5002`) when invalid:
+Browsers silently discard `Set-Cookie` headers that violate prefix or `SameSite=None` rules, causing hard-to-diagnose authentication bugs. `CookieJar` validates these constraints immediately on `set()`, `setSigned()`, and `delete()`, throwing `HttpDefinitionError` when invalid:
 
 - `__Secure-` prefix: requires `secure: true`.
 - `__Host-` prefix: requires `secure: true`, no `domain`, and `path` unset or `"/"`.

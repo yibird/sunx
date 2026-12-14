@@ -7,7 +7,6 @@ const RUNTIME_EXPORTS = [
   "MemoryQueueDriver",
   "Process",
   "Processor",
-  "QUEUE_ERROR_CODES",
   "QUEUE_EVENTS",
   "Queue",
   "QueueCapabilityError",
@@ -48,25 +47,7 @@ test("@sunx/queue/redis exposes RedisQueueDriver and atomic Lua script constants
   expect(typeof redisEntry.ACK_JOB_LUA).toBe("string");
 });
 
-test("QUEUE_ERROR_CODES covers SXQ8000–SXQ8009 and is frozen & unique", () => {
-  expect(Object.isFrozen(queue.QUEUE_ERROR_CODES)).toBe(true);
-  const codes = Object.values(queue.QUEUE_ERROR_CODES);
-  expect(new Set(codes).size).toBe(codes.length);
-  expect(codes.sort()).toEqual([
-    "SXQ8000",
-    "SXQ8001",
-    "SXQ8002",
-    "SXQ8003",
-    "SXQ8004",
-    "SXQ8005",
-    "SXQ8006",
-    "SXQ8007",
-    "SXQ8008",
-    "SXQ8009",
-  ]);
-});
-
-test("error classes preserve names, inheritance, error codes and metadata", () => {
+test("error classes preserve names, inheritance and metadata", () => {
   const cause = new Error("root-cause");
   const errors = [
     new queue.QueueError("base", { cause }),
@@ -99,19 +80,6 @@ test("error classes preserve names, inheritance, error codes and metadata", () =
     "QueueStoppedError",
     "DuplicateProcessorError",
     "UnrecoverableJobError",
-  ]);
-  expect(errors.map((e) => e.code)).toEqual([
-    "SXQ8000",
-    "SXQ8001",
-    "SXQ8002",
-    "SXQ8003",
-    "SXQ8004",
-    "SXQ8005",
-    "SXQ8006",
-    "SXQ8007",
-    "SXQ8008",
-    "SXQ8009",
-    "SXQ8000",
   ]);
   expect(errors.every((e) => e instanceof queue.QueueError)).toBe(true);
   expect(errors[3]).toMatchObject({

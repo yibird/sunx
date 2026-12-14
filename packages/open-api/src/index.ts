@@ -7,13 +7,11 @@ export type {
   OpenApiControllerEntry,
   OpenApiControllerInput,
   OpenApiOptions,
-  OpenApiSetup,
   ResolvedDeps,
 } from "./options.ts";
 
 export { OpenApiExplorer } from "./explorer.ts";
-export { OPENAPI_ERROR_CODES, OpenApiDefinitionError, OpenApiError } from "./errors.ts";
-export type { OpenApiErrorCode } from "./errors.ts";
+export { OpenApiDefinitionError, OpenApiError } from "./errors.ts";
 
 export { ApiDoc, ApiHidden, ApiResponse, ApiSecurity } from "./decorators.ts";
 export {

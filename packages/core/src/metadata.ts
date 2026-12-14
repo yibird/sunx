@@ -1,3 +1,4 @@
+// @sunx/transform-ignore
 import { DEPENDENCIES_METADATA, type InjectionToken } from "./contracts.ts";
 import { DependencyMetadataError } from "./error.ts";
 import { NO_DECORATOR_DEPENDENCIES } from "./injectable.ts";

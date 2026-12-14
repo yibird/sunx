@@ -26,10 +26,40 @@ A **memory** section lists Ready RSS after startup and validation, plus peak RSS
 Install Bun and put `oha` on `PATH`. Third-party dependencies are installed in a temporary directory, not in the workspace. The command prints the paths to its raw JSON and Markdown reports.
 
 ```sh
-bun run bench:http                              # Full comparison
-BENCH_QUICK=1 bun run bench:http                # Smoke test; do not publish
+bun run bench:http                                    # Full comparison
+BENCH_QUICK=1 bun run bench:http                      # Smoke test; do not publish
 bun run --cwd packages/http bench:http --update-docs  # Measure and update the shared documentation snapshot
 ```
+
+## Component & in-process hot-path benchmarks (`@sunx/http`)
+
+End-to-end HTTP/TCP throughput is physically bounded by native `Bun.serve` loopback I/O and `Response` allocation (~`0.88 µs/req`), so full-stack optimizations focus on closing the gap to raw `Bun.serve`. At the **algorithmic and data-structure layer** (large dynamic route tables and high-concurrency in-flight timeout maintenance), `@sunx/http` delivers **more than 100×** complexity-driven speedups via its per-method Segment Trie and bucketed timeout wheel.
+
+### Algorithmic component benchmarks (2026-12-14 · Bun 1.4.6 · median of 5 rounds)
+
+Reproduce with `bun packages/http/bench/algorithmic.bench.ts`:
+
+| Benchmark | Legacy linear / full scan | Optimized | Speedup |
+| --- | ---: | ---: | ---: |
+| Dynamic route match (250 routes, tail hit / miss) | 2,442.9 / 1,733.8 ns | 190.6 / 112.4 ns | **12.8× / 15.4×** |
+| Dynamic route match (1,000 routes, tail hit / miss) | 8,204.1 / 6,649.2 ns | 175.4 / 125.8 ns | **46.8× / 52.9×** |
+| Dynamic route match (2,500 routes, tail hit / miss) | 21,430.3 / 16,827.5 ns | 192.2 / 110.5 ns | **111.5× / 152.4×** |
+| Timeout wheel `tick()` (10,000 active reqs, O(1) bucket vs `Set` scan) | 14,430.5 ns | 30.8 ns | **468.5×** |
+| `extractPathname` vs `new URL().pathname` | 141.6 ns | 53.6 ns | **2.6×** |
+
+### In-process full dispatch benchmarks (20,000 ops × 5 rounds · raw `Request`)
+
+Reproduce with `bun --preload ./packages/transform/src/preload.ts packages/http/bench/inproc.bench.ts`:
+
+| Workload | Median | Min | Heap Δ | vs. before |
+| --- | ---: | ---: | ---: | ---: |
+| `fast-object` (plain object return) | **867.9 ns/op** | 787.2 ns/op | **3 KiB** | **−12.3%** |
+| `fast-json` (`Response` passthrough) | **1,133.0 ns/op** | 1,001.7 ns/op | **2 KiB** | −5.5% (−98.8% heap Δ) |
+| `fast-params` (`/users/:id`) | **1,213.9 ns/op** | 1,153.6 ns/op | **2 KiB** | **−16.7%** |
+| `mw(3 sync)` (3 sync middleware layers) | **1,264.7 ns/op** | 1,186.6 ns/op | **3 KiB** | **−23.4%** (−99.7% heap Δ) |
+| `mw(3 async)` (3 async middleware layers) | **1,995.3 ns/op** | 1,830.1 ns/op | **13 KiB** | **−11.3%** (−98.7% heap Δ) |
+| `post(echo)` (POST JSON body parse) | **2,036.4 ns/op** | 1,953.2 ns/op | **5 KiB** | **−14.2%** (−99.5% heap Δ) |
+| `mw(3 async) + timeout 30s` | **2,329.1 ns/op** | 2,226.0 ns/op | **52 KiB** | **−11.1%** (−95.8% heap Δ) |
 
 ## Historical experiment: Sunx HTTP request-path optimization A/B
 

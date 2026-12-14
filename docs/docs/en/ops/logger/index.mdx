@@ -347,7 +347,42 @@ Both `LoggerModule.forRoot()` and `forRootAsync()` default `closeOnDestroy` to `
 
 ---
 
+## `StructuredLoggerOptions` Reference
+
+| Option | Type | Default | Description |
+|---|---|---|---|
+| `level` | `"debug" \| "info" \| "warn" \| "error" \| "silent"` | `"info"` | Global minimum log level; adjustable at runtime via `logger.setLevel()` |
+| `packageLevels` | `Record<string, LogLevel>` | `{}` | Per-package level overrides (e.g. `{ queue: "warn", http: "debug" }`); adjustable via `setPackageLevel()` |
+| `base` | `Record<string, unknown>` | `{}` | Static base metadata attached to every log entry (e.g. `{ service: "order-api", env: "prod" }`) |
+| `transports` | `readonly LogTransport[]` | `[new ConsoleTransport()]` | Output destinations; each transport can override `level` and `format` independently |
+| `format` | `LogFormat` | `jsonFormat()` | Default formatter used when a transport does not specify its own `format` |
+| `mask` | `LogMaskOptions \| false` | Enabled (23 built-in keys) | Sensitive-field redaction configuration; pass `false` to disable redaction entirely |
+| `sanitize` | `LogSanitizeOptions` | `{ maxDepth: 8, maxStringLength: 16384, maxArrayLength: 100, maxKeys: 100 }` | Structural guard limits (cycle detection, depth, string length, array/Set items, object/Map keys) |
+| `serializers` | `Record<string, LogSerializer>` | `{ error: serializeError }` | Top-level field projectors executed in Stage 3 (e.g. `req`, `res`, `order`) |
+| `filters` | `readonly LogFilter[]` | `[]` | Stage 4 filter/sampling pipeline; returning `undefined` drops the entry before redaction and I/O |
+| `useAsyncContext` | `boolean` | `true` | Automatically merge `AsyncLocalStorage` fields (`traceId`, `spanId`, `requestId`, business bindings) |
+| `contextProviders` | `readonly LogContextProvider[]` | `[]` | Dynamic context providers (such as `createOtelLogContextProvider(trace)`) with highest trace authority |
+| `timestamp` | `() => string` | `() => new Date().toISOString()` | Custom timestamp generator (useful for deterministic snapshots in tests) |
+| `onError` | `(error: unknown, source: string) => void` | Writes to `stderr` | Out-of-band error hook; exceptions in any stage route here instead of breaking business logic |
+
+### `StructuredLogger` Methods
+
+| Method | Signature | Description |
+|---|---|---|
+| `debug` / `info` / `warn` | `(message: string, context?: LogContext) => void` | Emit a structured log entry at the corresponding level |
+| `error` | `(message: string, error?: unknown, context?: LogContext) => void` | Emit an error log; the 2nd argument is expanded via `serializeError` including full `cause` chains |
+| `child` | `(bindings: LogContext) => StructuredLogger` | Derive a child logger sharing the root dynamic levels and transports with merged `bindings` |
+| `setLevel` / `getLevel` | `(level: LogLevel) => void` / `() => LogLevel` | Dynamically adjust or read the global level; immediately affects all derived `child()` loggers |
+| `setPackageLevel` | `(pkg: string, level: LogLevel \| undefined) => void` | Override a specific `package` level at runtime; pass `undefined` to clear |
+| `isLevelEnabled` | `(level: ActiveLogLevel, pkg?: string) => boolean` | Check whether a level will be emitted before building expensive diagnostic payloads |
+| `flush` | `() => Promise<void>` | Drain buffered entries in all transports to their destinations |
+| `close` / `[Symbol.asyncDispose]` | `() => Promise<void>` | Flush and release file handles / timers; supports `await using` |
+
+---
+
 ## Next Steps
 
-- [Redaction, Transports & Tracing](./transports-and-redaction) — Deep dive into single-pass redaction, production rotating files, and zero-boilerplate cross-async tracing with `AsyncLocalStorage`.
-- [Custom Extensions & Contracts](./custom-extensions) — Build custom `LogTransport`, `LogFilter`, `LogFormat`, and `LogSerializer` plugins and verify them with the official contract test suite.
+- [Transports & Log Rotation](./transports) — Configure `ConsoleTransport`, rotating `FileTransport` with backpressure, `StreamTransport`, and `MemoryTransport`.
+- [Redaction, Sanitization & Serializers](./redaction-and-serializers) — Customize the 23 built-in secret keys, wildcard paths, custom `censor`, structural caps, and `serializeRequest` / `serializeResponse`.
+- [Distributed Tracing & ALS Context](./tracing-and-context) — Propagate `traceId`, `spanId`, and `requestId` across HTTP, Queue, Schedule, Email, and OpenTelemetry with zero boilerplate.
+- [Custom Extensions, Errors & Testing](./custom-extensions) — Build custom `LogTransport`, `LogFilter`, `LogFormat`, and `LogSerializer` plugins and verify them with the official contract suite.

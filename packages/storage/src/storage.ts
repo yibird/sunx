@@ -390,7 +390,7 @@ export class Storage
     );
   }
 
-  /** 读取对象流与元数据；对象不存在时抛出 `StorageNotFoundError`（`SXT7003`）。 */
+  /** 读取对象流与元数据；对象不存在时抛出 `StorageNotFoundError`。 */
   async getOrThrow(key: string, options?: StorageGetOptions): Promise<StorageReadResult> {
     return this.#observed(
       "get",
@@ -730,7 +730,7 @@ export class Storage
     }
   }
 
-  /** 生成预签名 URL；若底层驱动不支持则诚实抛出 `StorageCapabilityError`（`SXT7005`）。 */
+  /** 生成预签名 URL；若底层驱动不支持则诚实抛出 `StorageCapabilityError`。 */
   async presign(key: string, options?: StoragePresignOptions): Promise<string> {
     return this.#observed("presign", async () => {
       this.#assertOpen();

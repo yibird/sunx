@@ -4,7 +4,7 @@
 
 ## 4 种 `MiddlewareInput` 注册形态
 
-无论在 `HttpModule.forRoot({ middleware })`、`app.use(...)`、`@UseMiddleware(...)` 还是 `ControllerEntry.middleware` 中，均统一接受以下 4 种形态：
+无论在 `HttpModule.forRoot({ middleware })`、`app.use(...)`、`@Middleware(...)` 还是 `ControllerEntry.middleware` 中，均统一接受以下 4 种形态：
 
 | 形态 | 类型 | 典型场景 |
 | --- | --- | --- |
@@ -92,8 +92,8 @@ const http = HttpModule.forRoot({
 HttpModuleOptions.middleware
   ──▶ app.use(...)
     ──▶ ControllerEntry.middleware (精确模式)
-      ──▶ 类级 @UseMiddleware(...)
-        ──▶ 方法级 @UseMiddleware(...)
+      ──▶ 类级 @Middleware(...)
+        ──▶ 方法级 @Middleware(...)
           ──▶ 输入校验 -> 路由处理器 (内含 ErrorFilter)
 ```
 
@@ -107,14 +107,14 @@ app.use(timingMiddleware, cors({ origin: "https://app.example.com" }));
 await app.listen(3000);
 ```
 
-### 类级与方法级 `@UseMiddleware(...)`
+### 类级与方法级 `@Middleware(...)`
 
-`@UseMiddleware` 可直接装饰 `@Controller` 类或路由方法，**不会关闭全应用自动发现**。即使在同一目标上堆叠多个 `@UseMiddleware`，框架也会按照代码从上到下的视觉顺序执行：
+`@Middleware` 可直接装饰 `@Controller` 类或路由方法，**不会关闭全应用自动发现**。即使在同一目标上堆叠多个 `@Middleware`，框架也会按照代码从上到下的视觉顺序执行：
 
 ```ts
-import { Controller, Get, Post, UseMiddleware, type Input } from "@sunx/http";
+import { Controller, Get, Post, Middleware, type Input } from "@sunx/http";
 
-@UseMiddleware(requireAuth)
+@Middleware(requireAuth)
 @Controller("/billing")
 export class BillingController {
   @Get("/invoices")
@@ -123,7 +123,7 @@ export class BillingController {
     return [];
   }
 
-  @UseMiddleware(requireAdmin, rateLimit({ limit: 10, windowMs: 60_000 }))
+  @Middleware(requireAdmin, rateLimit({ limit: 10, windowMs: 60_000 }))
   @Post("/refund")
   refund(input: Input) {
     // 执行顺序：全局中间件 -> requireAuth -> requireAdmin -> rateLimit -> refund
@@ -143,7 +143,7 @@ import {
   Controller,
   Get,
   UnauthorizedError,
-  UseMiddleware,
+  Middleware,
   createStateKey,
   type HttpContext,
   type HttpNext,
@@ -164,7 +164,7 @@ export const requireAuth = async (ctx: HttpContext, next: HttpNext) => {
   return next();
 };
 
-@UseMiddleware(requireAuth)
+@Middleware(requireAuth)
 @Controller("/me")
 export class ProfileController {
   @Get("/")
@@ -213,7 +213,7 @@ export class AdminController {
 
 ## 7 个零依赖内置生产中间件
 
-`@sunx/http` 内置 7 个高频生产中间件，全部零第三方依赖，直接返回 `HttpMiddleware` 实例对象，可传入 `HttpModuleOptions.middleware`、`app.use()` 或 `@UseMiddleware()`。
+`@sunx/http` 内置 7 个高频生产中间件，全部零第三方依赖，直接返回 `HttpMiddleware` 实例对象，可传入 `HttpModuleOptions.middleware`、`app.use()` 或 `@Middleware()`。
 
 ### 1. `cors(options?)`
 
@@ -419,15 +419,15 @@ throw new HttpError(HttpStatus.PAYMENT_REQUIRED, "Subscription expired", {
 | `InternalServerError` | `500` | `false` | 服务端内部异常（向客户端隐藏原始细节，仅服务端日志保留） |
 | `ServiceUnavailableError` | `503` | `true` | 下游依赖熔断或服务维护中 |
 
-:::info 框架错误码（`HTTP_ERROR_CODES`）
+:::info `@sunx/http` 异常体系
 
-`@sunx/http` 拥有专属稳定错误码段 `SXH5xxx`：
-- `HTTP_ERROR_CODES.Http`：`SXH5000`（`HttpError` 默认码）
-- `HTTP_ERROR_CODES.Validation`：`SXH5001`（`HttpValidationError`）
-- `HTTP_ERROR_CODES.Definition`：`SXH5002`（`HttpDefinitionError`，启动期/定义期错误）
-- `HTTP_ERROR_CODES.ShutdownTimeout`：`SXH5003`（`HttpShutdownTimeoutError`）
+`@sunx/http` 通过强类型异常类区分运行时错误与启动期定义错误：
+- `HttpError`（含 9 个状态码快捷子类）：携带 `status`、`expose`、`details`、`headers` 以及可选的业务自定义 `code?: string`
+- `HttpValidationError`：继承自 `HttpError`（`status: 400`），携带裁剪后的 `issues` 列表
+- `HttpDefinitionError`：路由冲突、非法 Cookie 安全前缀或模块装配定义错误
+- `HttpShutdownTimeoutError`：HTTP 排空超时错误（携带 `phase`、`timeoutMs`）
 
-各包错误码规范见 [错误码、事件与日志契约](/reference/conventions)。
+各包异常体系规范见 [错误、事件与日志契约](/reference/conventions)。
 
 :::
 
@@ -440,7 +440,7 @@ throw new HttpError(HttpStatus.PAYMENT_REQUIRED, "Subscription expired", {
 2. 若是 `HttpError`（含 9 个快捷子类与 `HttpValidationError`）：
    - 当 `error.expose === false` 时，通过注入的 `Logger` 以 `event: "http.error.hidden"` 记录原始异常，响应中只输出标准状态文本；
    - 输出 JSON `{ statusCode, message, details? }`，并合并 `error.headers`；
-   - 若构造 `super(logger, { includeCode: true })`，则同步输出 `code` 字段；
+   - 若构造 `super(logger, { includeCode: true })` 且 `HttpError` 上设置了自定义 `code`，则同步输出 `code` 字段；
 3. 其他未知异常：以 `event: "http.error.unhandled"` 记录错误日志，返回通用 `500 Internal Server Error`。
 
 ### 在中间件链内映射领域错误
@@ -470,7 +470,7 @@ export class DomainError extends Error {
 @Injectable(LOGGER)
 export class AppErrorFilter extends ErrorFilter {
   constructor(private readonly logger: Logger) {
-    // 开启 includeCode，使 HttpError 与 HttpValidationError 自动输出 code 字段
+    // 开启 includeCode，当 HttpError 带有业务自定义 code 时自动输出 code 字段
     super(logger, { includeCode: true });
   }
 
@@ -490,7 +490,7 @@ export class AppErrorFilter extends ErrorFilter {
       return ctx.json(
         {
           statusCode: 400,
-          code: error.code,
+          code: "VALIDATION_FAILED",
           message: error.message,
           issues: error.issues,
         },

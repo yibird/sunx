@@ -18,7 +18,6 @@ const ROOT_RUNTIME_EXPORTS = [
   "ApiSecurity",
   "DOCUMENT_ELEMENT_ID",
   "DocumentSource",
-  "OPENAPI_ERROR_CODES",
   "OpenApiDefinitionError",
   "OpenApiError",
   "OpenApiExplorer",
@@ -88,18 +87,25 @@ test("internal generator, metadata and controller helpers stay private", () => {
   for (const name of internals) expect(name in openapi).toBe(false);
 });
 
-test("OpenApiSetup satisfies DynamicModule and async types align with Core AsyncModuleConfig", () => {
-  const setup = openapi.OpenApiModule.forRoot({
+test("OpenApiModule.forRoot returns DynamicModule and async types align with Core AsyncModuleConfig", () => {
+  const dynamicMod = openapi.OpenApiModule.forRoot({
     title: "Contract",
     version: "1.0.0",
     controllers: [],
   });
-  const asDynamic: DynamicModule = setup;
-  expect(asDynamic.module).toBe(setup.module);
-  expect(Array.isArray(setup.controllers)).toBe(true);
+  const asDynamic: DynamicModule = dynamicMod;
+  expect(asDynamic.module).toBeDefined();
+  expect("controllers" in dynamicMod).toBe(false);
 
   type AssertAssignable<To, _From extends To> = true;
-  type _SetupIsDynamic = AssertAssignable<DynamicModule, openapi.OpenApiSetup>;
+  type _ForRootIsDynamic = AssertAssignable<
+    DynamicModule,
+    ReturnType<typeof openapi.OpenApiModule.forRoot>
+  >;
+  type _ForRootAsyncIsDynamic = AssertAssignable<
+    DynamicModule,
+    ReturnType<typeof openapi.OpenApiModule.forRootAsync>
+  >;
   type _AsyncExtendsCore = AssertAssignable<
     AsyncModuleConfig<openapi.OpenApiAsyncResult, readonly [InjectionToken<string>]>,
     openapi.OpenApiAsyncOptions<readonly [InjectionToken<string>]>
@@ -108,6 +114,11 @@ test("OpenApiSetup satisfies DynamicModule and async types align with Core Async
     ResolvedDependencies<readonly [InjectionToken<string>]>,
     openapi.ResolvedDeps<readonly [InjectionToken<string>]>
   >;
-  const ok: [_SetupIsDynamic, _AsyncExtendsCore, _ResolvedDepsMatchesCore] = [true, true, true];
-  expect(ok).toEqual([true, true, true]);
+  const ok: [
+    _ForRootIsDynamic,
+    _ForRootAsyncIsDynamic,
+    _AsyncExtendsCore,
+    _ResolvedDepsMatchesCore,
+  ] = [true, true, true, true];
+  expect(ok).toEqual([true, true, true, true]);
 });

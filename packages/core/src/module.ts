@@ -1,3 +1,4 @@
+// @sunx/transform-ignore
 import type { Config } from "./config/config.ts";
 import type {
   CheckedModule,

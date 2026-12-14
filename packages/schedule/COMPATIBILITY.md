@@ -9,7 +9,7 @@
 - 运行时导出集合由 `test/public-api.test.ts` 固定，无默认导出（`default`）：
   - 装饰器与常量：`Cron`、`CronExpression`、`Interval`、`Once`
   - 模块与独立工厂：`ScheduleModule`、`Scheduler`、`createScheduler`
-  - 事件与错误码：`SCHEDULE_EVENTS`、`SCHEDULE_ERROR_CODES`
+  - 事件常量：`SCHEDULE_EVENTS`
   - 错误体系：`ScheduleError`、`ScheduleConfigurationError`、`ScheduleDefinitionError`、`DuplicateScheduleError`、`ScheduleLimitError`、`ScheduleNotFoundError`、`ScheduleFinishedError`、`ScheduleStoppedError`、`ScheduleTimeoutError`
 - 公共类型包含调度定义与选项（`ScheduleDefinition`、`ScheduleModuleOptions`、`ScheduleModuleAsyncOptions`、`CreateSchedulerOptions`、`ScheduleExecutionWrapContext`、`ScheduleExecutionWrapper`、`ScheduleSnapshot`、`ScheduleStats`、`ScheduleRunResult`、`ScheduleTaskContext`、`ScheduleFailureContext`、`StopOptions` 等）。
 
@@ -45,8 +45,8 @@
   - `onModuleDestroy` / `dispose`：兜底释放全部句柄、中止在途执行、清理超时定时器并清空注册表。
 - 标准关闭别名：`close(options?)` 先按配置执行 `stop(options)` 优雅排空，再执行 `dispose()` 彻底释放；`[Symbol.asyncDispose]()` 等价于 `close()`，支持 `await using scheduler = createScheduler()`。
 
-## 错误码与事件契约
+## 错误与事件契约
 
-- 错误码段 `SXS4000`–`SXS4008`（`SCHEDULE_ERROR_CODES`）发布后不重命名、不复用；分支判断应依据 `code` 或 `instanceof`。
+- 所有调度错误均继承自 `ScheduleError`，分支判断应依据 `instanceof`，不要解析错误消息文本。
 - 事件名由 `SCHEDULE_EVENTS` 导出，负载均为冻结对象；事件监听器、`onError` 回调、日志与 `wrapExecution` 异常均被隔离，不影响主调度流程。
 - 结构化日志统一通过 `packageLogger(logger, "schedule")` 输出，携带稳定 `package: "schedule"` 与 `event` 字段。

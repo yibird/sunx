@@ -701,7 +701,7 @@ export class SqliteQueueDriver implements QueueDriver {
 
 ## 3. 自定义序列化器（`QueueSerializer`）
 
-驱动层只存储字符串负载，默认使用 `JsonQueueSerializer`（显式拒绝顶层 `undefined`、函数、Symbol、循环引用与 `BigInt` 并抛出 `QueueSerializationError` `SXQ8004`）。
+驱动层只存储字符串负载，默认使用 `JsonQueueSerializer`（显式拒绝顶层 `undefined`、函数、Symbol、循环引用与 `BigInt` 并抛出 `QueueSerializationError`）。
 
 实现 `QueueSerializer` 可以在不改动任何业务代码的情况下加入**体积上限保护**、**大负载透明 Gzip 压缩**或 **Schema 校验**：
 

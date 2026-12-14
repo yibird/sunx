@@ -340,7 +340,7 @@ const cacheModule = CacheModule.forRoot({
 
 :::info `local.maxEntries` 与 `local.sweepIntervalMs` 的生效范围
 
-这两个配置项仅用于由 `Cache` 自动创建的默认 `MemoryStore`。如果你传入了自定义 `local.store`（哪怕也是自己 `new MemoryStore(...)`），请直接在该 Store 构造时配置容量与清理间隔，不要重复传递 `local.maxEntries` 或 `local.sweepIntervalMs`（否则初始化会抛出 `CacheConfigurationError` `SXC3001`）。
+这两个配置项仅用于由 `Cache` 自动创建的默认 `MemoryStore`。如果你传入了自定义 `local.store`（哪怕也是自己 `new MemoryStore(...)`），请直接在该 Store 构造时配置容量与清理间隔，不要重复传递 `local.maxEntries` 或 `local.sweepIntervalMs`（否则初始化会抛出 `CacheConfigurationError`）。
 
 :::
 

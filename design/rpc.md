@@ -18,25 +18,27 @@
 
 | 子路径 | 内容 | 运行时依赖 |
 |---|---|---|
-| `@sunx/rpc` | Procedure/Router 构建器、`RpcServer`、`RpcModule`、`RpcMiddleware`、`createRpcClient`、拦截器、观测器、Codec、错误码与事件 | 仅 `@sunx/core`（可选 peer `@sunx/http`） |
+| `@sunx/rpc` | Procedure/Router 构建器、`RpcServer`、`RpcModule`、`RpcMiddleware`、`createRpcClient`、拦截器、观测器、Codec、异常类与事件 | 仅 `@sunx/core`（可选 peer `@sunx/http`） |
 | `@sunx/rpc/connect` | Connect / gRPC-Web 协议编解码器、`defineConnectService`、`createConnectHandler`、`connectMiddleware`、`ConnectModule`、可选 `@connectrpc/connect` 桥接 | 零强制依赖（可选 peer `@connectrpc/connect`、`@bufbuild/protobuf`、`@sunx/http`） |
 | `@sunx/rpc/testing` | `createTestRpcClient()`（零端口内存直连）、`verifyRpcCodecContract()` | 仅 `@sunx/core` |
 
-## 3. 错误码段（`SXP12000`–`SXP12999`）
+## 3. 异常类与协议状态码
 
-| 常量 | 错误码 | 含义 |
-|---|---|---|
-| `RPC_ERROR_CODES.Rpc` | `SXP12000` | 通用 RPC 业务/协议错误（附标准 `rpcCode`） |
-| `RPC_ERROR_CODES.Configuration` | `SXP12001` | 路由定义、服务端或客户端配置非法 |
-| `RPC_ERROR_CODES.ProcedureNotFound` | `SXP12002` | 未找到目标过程 |
-| `RPC_ERROR_CODES.MethodNotAllowed` | `SXP12003` | HTTP 方法与过程类型不匹配（如对 mutation 发 GET） |
-| `RPC_ERROR_CODES.Validation` | `SXP12004` | 输入或输出 Schema 校验失败 |
-| `RPC_ERROR_CODES.Codec` | `SXP12005` | 请求或响应序列化/反序列化失败 |
-| `RPC_ERROR_CODES.PayloadTooLarge` | `SXP12006` | 请求体超过 `maxBodyBytes` 上限 |
-| `RPC_ERROR_CODES.Timeout` | `SXP12007` | 服务端或客户端调用超时 |
-| `RPC_ERROR_CODES.UnsupportedProtocol` | `SXP12008` | 不支持的协议（例如原生 HTTP/2 `application/grpc`） |
-| `RPC_ERROR_CODES.Closed` | `SXP12009` | 服务端已进入关闭/排空态 |
-| `RPC_ERROR_CODES.ClientTransport` | `SXP12010` | 客户端网络传输或协议解析失败 |
+`@sunx/rpc` 保留标准 Connect / gRPC 线协议状态码 `RPC_CODES`（`RpcError.rpcCode`），并用语义化异常类区分不同失败原因：
+
+| 异常类 | 含义 |
+|---|---|
+| `RpcError` | 通用 RPC 业务/协议错误（附标准 `rpcCode`） |
+| `RpcConfigurationError` | 路由定义、服务端或客户端配置非法 |
+| `RpcProcedureNotFoundError` | 未找到目标过程 |
+| `RpcMethodNotAllowedError` | HTTP 方法与过程类型不匹配（如对 mutation 发 GET） |
+| `RpcValidationError` | 输入或输出 Schema 校验失败 |
+| `RpcCodecError` | 请求或响应序列化/反序列化失败 |
+| `RpcPayloadTooLargeError` | 请求体超过 `maxBodyBytes` 上限 |
+| `RpcTimeoutError` | 服务端或客户端调用超时 |
+| `RpcUnsupportedProtocolError` | 不支持的协议（例如原生 HTTP/2 `application/grpc`） |
+| `RpcClosedError` | 服务端已进入关闭/排空态 |
+| `RpcClientTransportError` | 客户端网络传输或协议解析失败 |
 
 ## 4. 事件与日志约定
 

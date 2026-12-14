@@ -26,7 +26,7 @@ Before jumping into code, three simple concepts unlock the entire design:
    Think of it as a **unique checkout ticket number** for a single user intent. When the client opens checkout or submits an action, it generates one unique string (such as a UUIDv7, e.g. `pay-order-1001`) and sends that **same** `Idempotency-Key` header on every retry caused by timeouts or shaky networks. When your server sees the same key again, it immediately recognizes: *"This is a retry of the same checkout, not a new order."*
 2. **Why verify a SHA-256 request fingerprint (`422`)?**
    Suppose a buggy client charges `$99` with `Idempotency-Key: pay-order-1001`, then accidentally **reuses that exact key** for a different request charging `$999`. If the server only checked the key and ignored the payload, it would silently replay the old `$99` receipt — causing a subtle billing bug.
-   By default, `@sunx/idempotency` hashes `METHOD + PATH + lexicographically sorted query params + Content-Type + cloned request body` with **SHA-256**. Reusing a key with a modified payload is immediately rejected with **`422 Unprocessable Entity` (`SXI10005`)**. Because it reads only `ctx.req.clone()`, it **never consumes the original request stream** and stays 100% compatible with `@sunx/http` Zod / Standard Schema validation.
+   By default, `@sunx/idempotency` hashes `METHOD + PATH + lexicographically sorted query params + Content-Type + cloned request body` with **SHA-256**. Reusing a key with a modified payload is immediately rejected with `IdempotencyPayloadMismatchError` (**`422 Unprocessable Entity`**). Because it reads only `ctx.req.clone()`, it **never consumes the original request stream** and stays 100% compatible with `@sunx/http` Zod / Standard Schema validation.
 3. **Why return `409 Conflict` for concurrent duplicates, but `Idempotency-Replayed: true` after completion?**
    - **Still running (`processing`)**: If the user double-taps 50ms apart while the first payment is still waiting on the bank, there is no finished response to replay yet — and letting the second request execute would double-charge! By default, the middleware immediately returns **`409 Conflict`** with a `Retry-After` header (or you can opt into `onConflict: "wait"` on fast endpoints to wait for request #1 and return its response seamlessly).
    - **Already completed (`completed`)**: The server already saved a snapshot of the first `201` response. Any retry skips your controller logic entirely, replays the saved response verbatim, and attaches **`Idempotency-Replayed: true`** so callers know it is a safe replay rather than a second charge.
@@ -60,7 +60,7 @@ This self-contained example requires no external Redis — it uses the built-in 
 
 1. **1st call**: executes the handler once, charging the order and returning `201 Created`.
 2. **2nd call (retry with same key + same body)**: skips the handler, replays the cached `201` response with `Idempotency-Replayed: true`, and keeps `chargeCount === 1`.
-3. **3rd call (same key + modified amount)**: fails SHA-256 fingerprint verification and returns `422 Unprocessable Entity` (`SXI10005`), keeping `chargeCount === 1`.
+3. **3rd call (same key + modified amount)**: fails SHA-256 fingerprint verification and returns `422 Unprocessable Entity` (`IdempotencyPayloadMismatchError`), keeping `chargeCount === 1`.
 
 ```ts
 import { defineModule, Injectable } from "@sunx/core";
@@ -144,7 +144,7 @@ const replay = await app.inject({
 console.log("2nd:", replay.status, replay.headers.get("idempotency-replayed"), await replay.json());
 // -> 201, "true", { paymentId: "pay_1", ... }
 
-// Scenario 3: Same key with modified amount -> SHA-256 mismatch, rejected with 422 (SXI10005)
+// Scenario 3: Same key with modified amount -> SHA-256 mismatch, rejected with 422 (IdempotencyPayloadMismatchError)
 const tampered = await app.inject({
   method: "POST",
   path: "/payments",
@@ -222,7 +222,7 @@ To prevent unexpectedly huge payloads from exhausting Redis or heap memory, both
 - **`maxResponseBytes`**: Maximum response body size eligible for caching, defaulting to **`1_048_576` (1 MiB)**.
 - **`onResponseTooLarge`**: What happens when a response exceeds `maxResponseBytes`:
   - `"skip"` (default): logs a `warn` message, releases the lock, and **returns the live response intact** to the caller.
-  - `"error"`: releases the lock and throws `IdempotencyResponseTooLargeError`, mapped to HTTP **`500`** (`SXI10008`, `expose: false` so internal byte counts are not leaked).
+  - `"error"`: releases the lock and throws `IdempotencyResponseTooLargeError`, mapped to HTTP **`500`** (`expose: false` so internal byte counts are not leaked).
 - **`maxBodyBytes`**: Maximum cloned request body bytes read when computing the SHA-256 fingerprint, defaulting to **`1_048_576` (1 MiB)**.
 - **`shouldCacheStatus`**: Predicate deciding which HTTP status codes are committed to completed state; defaults to `200 <= status < 300`. Any thrown error or non-cacheable status (such as `400`, `422`, or `500`) automatically releases the lock so clients can retry cleanly.
 
@@ -242,9 +242,9 @@ createExport() {
 
 ### 3. Required vs Optional Keys (`required`) & Input Hardening
 
-- **`required: true` (default)**: Rejects requests missing `Idempotency-Key` (or where a custom `key` resolver returns `null`, `undefined`, or blank text) with **`400 Bad Request` (`SXI10002`)**. Keep this `true` on financial and critical write endpoints.
+- **`required: true` (default)**: Rejects requests missing `Idempotency-Key` (or where a custom `key` resolver returns `null`, `undefined`, or blank text) with `IdempotencyKeyMissingError` (**`400 Bad Request`**). Keep this `true` on financial and critical write endpoints.
 - **`required: false`**: Lets requests without a key pass through normally, while still applying full idempotency protection whenever a key is supplied — ideal for rolling out idempotency gradually without breaking older mobile app versions.
-- **Key sanitization**: Whenever a key is provided, blank values, keys exceeding `maxKeyLength` (default `256`), and keys containing ASCII control characters (`\r`, `\n`, `\0`) are immediately rejected with **`400 Bad Request` (`SXI10003`)**.
+- **Key sanitization**: Whenever a key is provided, blank values, keys exceeding `maxKeyLength` (default `256`), and keys containing ASCII control characters (`\r`, `\n`, `\0`) are immediately rejected with `IdempotencyKeyError` (**`400 Bad Request`**).
 
 ```ts
 @Post("/drafts")
@@ -306,17 +306,14 @@ onPartnerWebhook(ctx: HttpContext) {
 |---|---|---|
 | **In-flight conflict (`onConflict`)** | `"reject"` (default) | Immediately returns **`409 Conflict`** with `Retry-After` (default `1`s; set `retryAfterSeconds: 0` to omit). Best for high-throughput APIs and webhook senders with built-in backoff |
 | **In-flight conflict (`onConflict`)** | `"wait"` | Polls every `pollIntervalMs` (default `50`ms) up to `waitTimeoutMs` (default `5_000`ms), respecting `ctx.signal`. Replays the result as soon as request #1 finishes, or re-acquires the lock if request #1 fails; returns `409` on timeout. Ideal for double-click protection |
-| **Store failure (`failureMode`)** | `"fail-closed"` (default) | Returns **`503 Service Unavailable` (`SXI10006`)** whenever Redis is unreachable rather than risking duplicate charges (essential for financial mutations) |
+| **Store failure (`failureMode`)** | `"fail-closed"` (default) | Rejects with `IdempotencyStoreError` (**`503 Service Unavailable`**) whenever Redis is unreachable rather than risking duplicate charges (essential for financial mutations) |
 | **Store failure (`failureMode`)** | `"fail-open"` | Logs a `warn` message, emits `idempotency.store.failed`, and allows the request to proceed when availability outweighs strict deduplication |
 
 ---
 
-## Next Chapter
+## Next Steps
 
-Once single-node HTTP idempotency is working, multi-instance production systems raise three deeper questions:
+- [Redis Store & Fencing Tokens](./redis-store) — Learn how 4 atomic Lua scripts, fencing tokens, background heartbeats, and shared `Bun.RedisClient` eliminate distributed race conditions.
+- [Programmatic & Background Workers](./programmatic-and-workers) — Use `IdempotencyService.execute()` / `begin()` inside `@sunx/queue` workers, Stripe webhooks, and custom protocols.
+- [Events, Errors, Custom Stores & Testing](./events-errors-and-testing) — Build a custom `IdempotencyStore` (including a full `bun:sqlite` example), run the contract suite, and inspect all error classes and events.
 
-- Why can naive Redis `SET NX` locks let a stalled request overwrite a newer request's result — and how do **Fencing Tokens** eliminate that race completely?
-- How do you use **`IdempotencyService.execute()`** inside `@sunx/queue` workers and Stripe webhook handlers?
-- How do you build a custom `IdempotencyStore` (for example on `bun:sqlite`) and verify it against the official `verifyIdempotencyStoreContract()` suite?
-
-Continue to [Fencing Locks, Workers & Custom Stores →](./redis-workers-and-custom)

@@ -5,7 +5,6 @@ import {
   defineProcedure,
   defineRpcRouter,
   RPC_CODES,
-  RPC_ERROR_CODES,
   RpcClientError,
   type RpcRouter,
 } from "../index.ts";
@@ -164,7 +163,6 @@ describe("@sunx/rpc client stream timeout", () => {
     });
     await expect(client.silent.stream()[Symbol.asyncIterator]().next()).rejects.toMatchObject({
       rpcCode: RPC_CODES.DeadlineExceeded,
-      code: RPC_ERROR_CODES.Timeout,
       httpStatus: 504,
     });
   });
@@ -191,7 +189,6 @@ describe("@sunx/rpc client stream timeout", () => {
     expect(received).toEqual([{ n: 1 }]);
     expect(caught).toBeInstanceOf(RpcClientError);
     expect((caught as RpcClientError).rpcCode).toBe(RPC_CODES.DeadlineExceeded);
-    expect((caught as RpcClientError).code).toBe(RPC_ERROR_CODES.Timeout);
     expect((caught as RpcClientError).httpStatus).toBe(504);
     // 必须在超时时间附近中断，而不是等上游 5s 自然结束
     expect(performance.now() - startedAt).toBeLessThan(1_000);

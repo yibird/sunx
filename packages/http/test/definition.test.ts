@@ -443,9 +443,9 @@ test("default status texts and HttpError argument validation", async () => {
     expect(await response.json()).toEqual({ statusCode: status, message });
   }
 
-  expect(new HttpError(418).code).toBe("SXH5000");
+  expect(new HttpError(418).code).toBeUndefined();
   expect(new HttpError(418, "teapot", { code: "app.teapot" }).code).toBe("app.teapot");
-  expect(new HttpValidationError([]).code).toBe("SXH5001");
+  expect(new HttpValidationError([]).code).toBeUndefined();
 
   const withCause = new Error("root");
   const error = new HttpError(500, "wrapped", { cause: withCause });
@@ -467,12 +467,10 @@ test("shutdown errors and default filter logging expose structured details", asy
   expect(shutdown.timeoutMs).toBe(25);
   expect(shutdown.name).toBe("HttpShutdownTimeoutError");
   expect(shutdown.message).toContain("25ms");
-  expect(shutdown.code).toBe("SXH5003");
 
   const root = new Error("root");
   const definition = new HttpDefinitionError("bad definition", { cause: root });
   expect(definition.name).toBe("HttpDefinitionError");
-  expect(definition.code).toBe("SXH5002");
   expect(definition.cause).toBe(root);
 
   const logged: unknown[] = [];

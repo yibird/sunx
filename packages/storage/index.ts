@@ -51,7 +51,6 @@ export type {
 } from "./src/contracts.ts";
 
 export {
-  STORAGE_ERROR_CODES,
   StorageCapabilityError,
   StorageClosedError,
   StorageConfigurationError,
@@ -61,4 +60,3 @@ export {
   StorageNotFoundError,
   StorageSizeLimitError,
 } from "./src/errors.ts";
-export type { StorageErrorCode } from "./src/errors.ts";

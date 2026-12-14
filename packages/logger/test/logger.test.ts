@@ -15,7 +15,6 @@ import {
   getLogContext,
   isStructuredLogger,
   jsonFormat,
-  LOGGER_ERROR_CODES,
   LoggerConfigurationError,
   LoggerModule,
   LoggerTransportError,
@@ -146,7 +145,7 @@ describe("StructuredLogger core pipeline", () => {
     expect(memory.size).toBe(2);
   });
 
-  it("validates configuration strictly with SXL1000", () => {
+  it("validates configuration strictly with LoggerConfigurationError", () => {
     expect(() => createStructuredLogger({ level: "verbose" as never })).toThrow(
       LoggerConfigurationError,
     );
@@ -173,7 +172,7 @@ describe("StructuredLogger core pipeline", () => {
       expect.unreachable();
     } catch (error) {
       expect(error).toBeInstanceOf(LoggerConfigurationError);
-      expect((error as LoggerConfigurationError).code).toBe(LOGGER_ERROR_CODES.Configuration);
+      expect((error as LoggerConfigurationError).name).toBe("LoggerConfigurationError");
     }
   });
 
@@ -753,8 +752,8 @@ describe("StructuredLogger core pipeline", () => {
     expect(brokenFormatLogger.closed).toBe(true);
   });
 
-  it("supports LoggerModule.forRoot() defaults, LoggerModule.forRootAsync() with DI, eager SXL1000 validation, and dispose()", async () => {
-    // 1. forRoot() 无参调用与非法参数校验（SXL1000）。
+  it("supports LoggerModule.forRoot() defaults, LoggerModule.forRootAsync() with DI, eager configuration validation, and dispose()", async () => {
+    // 1. forRoot() 无参调用与非法参数校验。
     const defaultMod = LoggerModule.forRoot();
     expect(defaultMod.exports).toContain(STRUCTURED_LOGGER);
     expect(() => LoggerModule.forRoot("bad" as never)).toThrow(LoggerConfigurationError);

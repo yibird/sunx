@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import { createApp, createEventBus, createLogger, defineModule, type EventBus } from "@sunx/core";
 import {
   MemoryQueueDriver,
-  QUEUE_ERROR_CODES,
   QUEUE_EVENTS,
   QueueDriverError,
   QueueManager,
@@ -49,7 +48,7 @@ const observation = (value: Partial<QueueObservation>): QueueObservation => ({
   ...value,
 });
 
-test("queueTelemetry forwards all 7 observation kinds, durations, delays, and error.code without leaking jobId", () => {
+test("queueTelemetry forwards all 7 observation kinds, durations, delays, and error.type without leaking jobId", () => {
   const { telemetry, counters, histograms } = records();
   const observer = queueTelemetry(telemetry);
 
@@ -74,7 +73,7 @@ test("queueTelemetry forwards all 7 observation kinds, durations, delays, and er
   );
   observer.record(observation({ kind: "retrying", delayMs: Number.NaN, durationMs: Number.NaN }));
 
-  // failed / deadLettered / timedOut: 均计入 queue.errors 并按需附带 error.code
+  // failed / deadLettered / timedOut: 均计入 queue.errors 并按需附带 error.type
   observer.record(
     observation({
       kind: "failed",
@@ -86,7 +85,7 @@ test("queueTelemetry forwards all 7 observation kinds, durations, delays, and er
   observer.record(
     observation({ kind: "deadLettered", error: new UnrecoverableJobError("bad payload") }),
   );
-  observer.record(observation({ kind: "deadLettered", error: { code: "" } }));
+  observer.record(observation({ kind: "deadLettered", error: { name: "" } }));
   observer.record(observation({ kind: "deadLettered", error: "raw-error" }));
   observer.record(observation({ kind: "deadLettered", error: null }));
   observer.record(
@@ -152,7 +151,7 @@ test("queueTelemetry forwards all 7 observation kinds, durations, delays, and er
       "queue.name": "emails",
       "queue.job": "send-welcome",
       "queue.outcome": "failed",
-      "error.code": QUEUE_ERROR_CODES.Driver,
+      "error.type": "QueueDriverError",
     },
   });
   expect(errorCounters).toContainEqual({
@@ -162,6 +161,7 @@ test("queueTelemetry forwards all 7 observation kinds, durations, delays, and er
       "queue.name": "emails",
       "queue.job": "send-welcome",
       "queue.outcome": "failed",
+      "error.type": "Error",
     },
   });
   expect(errorCounters).toContainEqual({
@@ -171,7 +171,7 @@ test("queueTelemetry forwards all 7 observation kinds, durations, delays, and er
       "queue.name": "emails",
       "queue.job": "send-welcome",
       "queue.outcome": "deadLettered",
-      "error.code": QUEUE_ERROR_CODES.Queue,
+      "error.type": "UnrecoverableJobError",
     },
   });
   expect(errorCounters).toContainEqual({
@@ -181,7 +181,7 @@ test("queueTelemetry forwards all 7 observation kinds, durations, delays, and er
       "queue.name": "emails",
       "queue.job": "send-welcome",
       "queue.outcome": "timedOut",
-      "error.code": QUEUE_ERROR_CODES.Timeout,
+      "error.type": "QueueTimeoutError",
     },
   });
 
@@ -253,7 +253,7 @@ test("queueTelemetry supports QueueTelemetryOptions driver and custom attributes
     "queue.name": "should-not-overwrite",
     "queue.job": "should-not-overwrite",
     "queue.outcome": "should-not-overwrite",
-    "error.code": "should-not-overwrite",
+    "error.type": "should-not-overwrite",
   };
   const observer = queueTelemetry(telemetry, {
     driver: "redis",
@@ -279,7 +279,7 @@ test("queueTelemetry supports QueueTelemetryOptions driver and custom attributes
       "queue.name": "emails",
       "queue.job": "send-welcome",
       "queue.outcome": "completed",
-      "error.code": "should-not-overwrite",
+      "error.type": "should-not-overwrite",
     },
   });
   expect(histograms).toContainEqual({
@@ -291,7 +291,7 @@ test("queueTelemetry supports QueueTelemetryOptions driver and custom attributes
       "queue.name": "emails",
       "queue.job": "send-welcome",
       "queue.outcome": "completed",
-      "error.code": "should-not-overwrite",
+      "error.type": "should-not-overwrite",
     },
   });
   expect(counters).toContainEqual({
@@ -303,7 +303,7 @@ test("queueTelemetry supports QueueTelemetryOptions driver and custom attributes
       "queue.name": "emails",
       "queue.job": "send-welcome",
       "queue.outcome": "timedOut",
-      "error.code": QUEUE_ERROR_CODES.Timeout,
+      "error.type": "QueueTimeoutError",
     },
   });
 
@@ -448,7 +448,7 @@ test("queueEventsTelemetry records all 9 QUEUE_EVENTS, timeout fallback, worker 
     timeout: 75,
     timestamp: 25,
   });
-  // JobTimedOut 显式提供 durationMs 时优先使用 durationMs（同时支持可选 error.code）
+  // JobTimedOut 显式提供 durationMs 时优先使用 durationMs（同时支持可选 error.type）
   events.emit(QUEUE_EVENTS.JobTimedOut, {
     queue: "emails",
     jobId: "evt-job-5",
@@ -513,7 +513,7 @@ test("queueEventsTelemetry records all 9 QUEUE_EVENTS, timeout fallback, worker 
       "queue.name": "emails",
       "queue.job": "slow-explicit",
       "queue.outcome": "timedOut",
-      "error.code": QUEUE_ERROR_CODES.Timeout,
+      "error.type": "QueueTimeoutError",
     },
   });
 
@@ -844,7 +844,7 @@ test("queueTelemetry and queueEventsTelemetry integrate with real @sunx/core cre
         "queue.name": "notifications",
         "queue.job": "send-fatal",
         "queue.outcome": "failed",
-        "error.code": QUEUE_ERROR_CODES.Queue,
+        "error.type": "UnrecoverableJobError",
       },
     });
     expect(observerRec.counters).toContainEqual({
@@ -855,7 +855,7 @@ test("queueTelemetry and queueEventsTelemetry integrate with real @sunx/core cre
         "queue.name": "notifications",
         "queue.job": "send-fatal",
         "queue.outcome": "deadLettered",
-        "error.code": QUEUE_ERROR_CODES.Queue,
+        "error.type": "UnrecoverableJobError",
       },
     });
     expect(observerRec.counters).toContainEqual({
@@ -866,7 +866,7 @@ test("queueTelemetry and queueEventsTelemetry integrate with real @sunx/core cre
         "queue.name": "notifications",
         "queue.job": "send-timeout",
         "queue.outcome": "timedOut",
-        "error.code": QUEUE_ERROR_CODES.Timeout,
+        "error.type": "QueueTimeoutError",
       },
     });
     expect(observerRec.histograms).toContainEqual({

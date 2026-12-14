@@ -1,8 +1,6 @@
 [
   "index",
-  {
-    "type": "file",
-    "name": "otel-and-prometheus",
-    "label": "OpenTelemetry、Prometheus 与自定义适配"
-  }
+  { "type": "file", "name": "subsystem-bridges", "label": "7 大子系统桥接详解" },
+  { "type": "file", "name": "prometheus", "label": "Prometheus 导出与 /metrics 端点" },
+  { "type": "file", "name": "opentelemetry-and-custom", "label": "OpenTelemetry 适配与自定义后端" }
 ]

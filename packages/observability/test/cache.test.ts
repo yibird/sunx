@@ -1,11 +1,5 @@
 import { expect, test } from "bun:test";
-import {
-  CACHE_ERROR_CODES,
-  CacheKeyError,
-  CacheStoreError,
-  createCache,
-  type CacheObservation,
-} from "@sunx/cache";
+import { CacheKeyError, CacheStoreError, createCache, type CacheObservation } from "@sunx/cache";
 import { cacheTelemetry, type Telemetry, type TelemetryAttributes } from "../index.ts";
 
 function records() {
@@ -37,7 +31,7 @@ const observation = (value: Partial<CacheObservation>): CacheObservation => ({
   ...value,
 });
 
-test("cacheTelemetry forwards operations, durations and error.code as metrics", () => {
+test("cacheTelemetry forwards operations, durations and error.type as metrics", () => {
   const { telemetry, counters, histograms } = records();
   const observer = cacheTelemetry(telemetry);
 
@@ -50,8 +44,8 @@ test("cacheTelemetry forwards operations, durations and error.code as metrics", 
   const storeError = new CacheStoreError("get", "remote");
   observer.onOperation!(observation({ operation: "get", outcome: "error", error: storeError }));
 
-  // 空 code 与非对象错误不应产出 error.code 属性
-  observer.onOperation!(observation({ operation: "del", outcome: "error", error: { code: "" } }));
+  // 空 name 与非对象错误不应产出 error.type 属性
+  observer.onOperation!(observation({ operation: "del", outcome: "error", error: { name: "" } }));
   observer.onOperation!(observation({ operation: "del", outcome: "error", error: "raw-error" }));
 
   // 负数 / NaN / Infinity 耗时不记录到直方图
@@ -69,7 +63,11 @@ test("cacheTelemetry forwards operations, durations and error.code as metrics", 
   expect(counters).toContainEqual({
     name: "cache.errors",
     value: 1,
-    attributes: { "cache.operation": "get", "cache.outcome": "error" },
+    attributes: {
+      "cache.operation": "get",
+      "cache.outcome": "error",
+      "error.type": "Error",
+    },
   });
   expect(counters).toContainEqual({
     name: "cache.errors",
@@ -77,7 +75,7 @@ test("cacheTelemetry forwards operations, durations and error.code as metrics", 
     attributes: {
       "cache.operation": "get",
       "cache.outcome": "error",
-      "error.code": CACHE_ERROR_CODES.Store,
+      "error.type": "CacheStoreError",
     },
   });
   expect(counters).toContainEqual({
@@ -145,7 +143,7 @@ test("cacheTelemetry supports CacheTelemetryOptions namespace and custom attribu
       "cache.namespace": "users",
       "cache.operation": "set",
       "cache.outcome": "error",
-      "error.code": CACHE_ERROR_CODES.Key,
+      "error.type": "CacheKeyError",
     },
   });
 
@@ -242,7 +240,7 @@ test("cacheTelemetry integrates with real @sunx/cache createCache() and getOrSet
       },
     });
 
-    // 非法 Key 触发真实 CacheKeyError，cache.errors 自动附带 error.code
+    // 非法 Key 触发真实 CacheKeyError，cache.errors 自动附带 error.type
     await expect(cache.get("")).rejects.toBeInstanceOf(CacheKeyError);
     expect(counters).toContainEqual({
       name: "cache.errors",
@@ -251,7 +249,7 @@ test("cacheTelemetry integrates with real @sunx/cache createCache() and getOrSet
         "cache.namespace": "orders",
         "cache.operation": "get",
         "cache.outcome": "error",
-        "error.code": CACHE_ERROR_CODES.Key,
+        "error.type": "CacheKeyError",
       },
     });
 

@@ -1,5 +1,11 @@
 [
   "index",
   { "type": "file", "name": "policies", "label": "7 大弹性策略逐个详解" },
-  { "type": "file", "name": "http-and-custom", "label": "HTTP 入站防护、Redis 限流与自定义扩展" }
+  { "type": "file", "name": "http-protection", "label": "HTTP 入站防护与路由装饰器" },
+  { "type": "file", "name": "redis-rate-limit", "label": "分布式 Redis 限流存储" },
+  {
+    "type": "file",
+    "name": "events-errors-and-testing",
+    "label": "自定义扩展、事件、错误与契约测试"
+  }
 ]

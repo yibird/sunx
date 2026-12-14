@@ -9,6 +9,7 @@ import {
   MODULES,
   ModuleDefinitionError,
   ProviderNotExportedError,
+  ProviderNotFoundError,
   ProviderNotReadyError,
   ScopeViolationError,
   type ModuleRegistry,
@@ -30,7 +31,7 @@ test("module refs resolve private providers in their own visibility context", as
   expect(await ref.resolve("service")).toBe("private");
   expect(await ref.resolve(PRIVATE)).toBe("private");
   expect(await ref.resolve(PRIVATE)).toBe("private");
-  await expect(ref.resolve("missing")).rejects.toMatchObject({ code: "SWC2001" });
+  await expect(ref.resolve("missing")).rejects.toBeInstanceOf(ProviderNotFoundError);
   await expect(app.resolve(PRIVATE)).rejects.toBeInstanceOf(ProviderNotExportedError);
   await app.close();
   expect(() => app.module(feature)).toThrow(ApplicationStateError);

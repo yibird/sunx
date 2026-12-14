@@ -5,7 +5,6 @@ import {
   rateLimiter,
   RateLimiterPolicy,
   RateLimitExceededError,
-  RESILIENCE_ERROR_CODES,
   RESILIENCE_EVENTS,
   ResilienceClosedError,
   ResilienceConfigurationError,
@@ -120,7 +119,6 @@ describe("RateLimiterPolicy", () => {
     expect(await limiter.execute(() => "ok-2", { key: "ip:1" })).toBe("ok-2");
     await expect(limiter.execute(() => "blocked", { key: "ip:1" })).rejects.toMatchObject({
       name: "RateLimitExceededError",
-      code: RESILIENCE_ERROR_CODES.RateLimitExceeded,
       key: "ip:1",
       policyName: "login-limit",
     });

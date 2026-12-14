@@ -81,7 +81,7 @@ export class UsersController {
 | --- | --- | --- | --- |
 | `prefix` | `string` | `"/"` | Controller route prefix (e.g. `"/users"`, auto-normalized; cannot be combined with `path`) |
 | `path` | `string` | `undefined` | Alias for `prefix` matching `defineController({ path })` (cannot be combined with `prefix`) |
-| `middleware` | `readonly MiddlewareInput[]` | `undefined` | Controller-level middleware applied to all routes on this controller (equivalent to class-level `@UseMiddleware(...)`) |
+| `middleware` | `readonly MiddlewareInput[]` | `undefined` | Controller-level middleware applied to all routes on this controller (equivalent to class-level `@Middleware(...)`) |
 | `excludes` | `readonly ControllerExcludeRule[]` | `[]` | Endpoints to exclude — excluded routes are **neither registered as HTTP routes nor exposed** by `describeController()` / `@sunx/openapi` |
 
 #### `excludes` Matching Rules (`ControllerExcludeRule`)
@@ -95,7 +95,7 @@ export class UsersController {
 
 :::tip Base Controller Inheritance & Feature-Flagging Endpoints
 
-Route discovery walks the prototype chain, inheriting route handlers as well as class-level `@SetMetadata` and `@UseMiddleware` from base classes (with subclass declarations taking precedence). Pairing inheritance with `excludes` lets you reuse generic CRUD base controllers while disabling unwanted mutations, or turn off debug endpoints by environment (excluding all declared routes on a controller is allowed without throwing a startup error):
+Route discovery walks the prototype chain, inheriting route handlers as well as class-level `@SetMetadata` and `@Middleware` from base classes (with subclass declarations taking precedence). Pairing inheritance with `excludes` lets you reuse generic CRUD base controllers while disabling unwanted mutations, or turn off debug endpoints by environment (excluding all declared routes on a controller is allowed without throwing a startup error):
 
 :::
 
@@ -159,7 +159,7 @@ export class InternalController {
 Route path composition follows deterministic rules:
 
 - Leading slashes are added automatically, repeated slashes (`//`) are collapsed, and trailing slashes are stripped on non-root paths (so `@Controller("users/")` and `@Controller("/users")` are identical).
-- At startup, the server detects both **exact collisions** (same `METHOD + path`) and **structural collisions** (e.g., `GET /users/:id` vs `GET /users/:userId`), throwing `HttpDefinitionError` (`SXH5002`) immediately instead of silently shadowing routes.
+- At startup, the server detects both **exact collisions** (same `METHOD + path`) and **structural collisions** (e.g., `GET /users/:id` vs `GET /users/:userId`), throwing `HttpDefinitionError` immediately instead of silently shadowing routes.
 - Supports `:param` named segments and `*` wildcards (e.g. `/files/*`).
 
 ### Decorator-Free Alternative: `defineController`

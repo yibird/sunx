@@ -1,22 +1,18 @@
 ---
-title: Architecture & TypeScript End-to-End RPC
+title: Architecture & Quick Start
 ---
 
 import { RpcDualModeFlow } from '../../../components/flows/SunxFlows';
 
-# Architecture & TypeScript End-to-End RPC
+# Architecture & Quick Start
 
-REST excels for public external APIs, but inside a **TypeScript full-stack monorepo** or **internal microservice mesh**, hand-maintaining URLs, DTO duplicates, and status-code parsing adds constant friction.
+`@sunx/rpc` is a **dual-mode production RPC package** built for `@sunx/core` and `@sunx/http`, letting a single `Bun.serve` port serve both TypeScript end-to-end RPC and cross-language Connect / gRPC-Web services:
 
-`@sunx/rpc` brings **dual-mode production RPC** built directly on `@sunx/core` and `@sunx/http`, letting you run both modes on the **exact same `Bun.serve` port**:
-
-| Mode | Entry Point | Best For | Runtime Dependencies |
+| Mode | Import Path | Best For | Third-Party Runtime Deps |
 |---|---|---|---|
-| **TypeScript End-to-End RPC** | `@sunx/rpc` | Full-stack TS web apps & Bun services (zero `.proto`, zero codegen, 100% inferred client types via `import type`) | **Zero third-party deps** |
-| **Connect & gRPC-Web (Protobuf)** | `@sunx/rpc/connect` | Polyglot microservices (Go / Java / Rust / Swift / browsers), aligned with Protobuf & `dunx`'s protocol model | Zero mandatory deps (optional peer `@connectrpc/connect` / `@bufbuild/protobuf`) |
-| **Testing & Contracts** | `@sunx/rpc/testing` | Zero-port `createTestRpcClient()` & `verifyRpcCodecContract()` | **Zero third-party deps** |
-
-Explore how both modes share one `@sunx/http` middleware pipeline in the interactive diagram below:
+| **TypeScript End-to-End RPC** | `@sunx/rpc` | Full-stack TypeScript monorepos & Bun microservices (zero `.proto`, zero codegen — full autocomplete via `import type`) | **Zero deps** |
+| **Connect & gRPC-Web (Protobuf)** | `@sunx/rpc/connect` | Cross-language microservices (Go / Java / Rust / Swift / Web) aligned with Protobuf | Zero required deps (optional peer `@connectrpc/connect`, `@bufbuild/protobuf`) |
+| **Contract & In-Memory Testing** | `@sunx/rpc/testing` | Zero-port `createTestRpcClient()` & `verifyRpcCodecContract()` | **Zero deps** |
 
 <RpcDualModeFlow lang="en" />
 
@@ -25,105 +21,82 @@ Explore how both modes share one `@sunx/http` middleware pipeline in the interac
 ## Installation
 
 ```bash
-bun add @sunx/core @sunx/rpc
+bun add @sunx/core @sunx/http @sunx/rpc
+# Optional: any Standard Schema v1 library (Zod, Valibot, ArkType, etc.)
+bun add zod
 ```
 
 ---
 
-## Quick Start: Router → Server → Typed Client
+## 5-Minute End-to-End Example
 
-Every TypeScript RPC procedure has one of three explicit kinds:
-
-- **`query` (read-only)**: defaults to `GET /rpc/users.getById?input=...` (cache-friendly; client automatically upgrades oversized inputs to `POST`).
-- **`mutation` (state-changing)**: strictly `POST /rpc/users.create` (`GET` returns `405 Method Not Allowed`).
-- **`stream` (server streaming)**: streams strongly typed chunks over standard `text/event-stream` (SSE) through any proxy/browser with cooperative `AbortSignal` cancellation.
-
-### 1. Define Procedures & Nested Routers with Standard Schema
+### 1. Define Procedures & Router (`router.ts`)
 
 ```ts
 import { z } from "zod";
-import {
-  defineProcedure,
-  defineRpcRouter,
-  RPC_CODES,
-  RpcError,
-} from "@sunx/rpc";
+import { defineProcedure, defineRpcRouter, RPC_CODES, RpcError } from "@sunx/rpc";
 
-export const usersRouter = defineRpcRouter({
-  // ① Read-only query (inferred input & return types)
-  getById: defineProcedure
-    .input(z.object({ id: z.string().min(1) }))
-    .query(async ({ input, ctx }) => {
-      const repo = await ctx.scope.resolve(UserRepository);
-      const user = await repo.findById(input.id);
-      if (!user) {
-        throw new RpcError(RPC_CODES.NotFound, `User ${input.id} not found`);
-      }
-      return user;
-    }),
-
-  // ② State-changing mutation (POST only)
-  create: defineProcedure
-    .input(z.object({ name: z.string().min(2), email: z.string().email() }))
-    .output(z.object({ id: z.string(), name: z.string(), email: z.string() }))
-    .mutation(async ({ input, ctx }) => {
-      const repo = await ctx.scope.resolve(UserRepository);
-      return repo.create(input);
-    }),
-
-  // ③ Server streaming over SSE
-  watchActivity: defineProcedure
-    .input(z.object({ userId: z.string() }))
-    .stream(async function* ({ input, signal }) {
-      for (let seq = 1; seq <= 3; seq++) {
-        if (signal.aborted) return;
-        yield { userId: input.userId, seq, at: Date.now() };
-      }
-    }),
-});
+const users = new Map<string, { id: string; name: string }>([
+  ["u-1", { id: "u-1", name: "Ada" }],
+]);
 
 export const appRouter = defineRpcRouter({
-  users: usersRouter,
-  health: defineProcedure.query(() => ({ ok: true as const })),
+  // 1) Read-only query with no input -> GET /rpc/health
+  health: defineProcedure.query(() => ({ ok: true as const, at: Date.now() })),
+
+  // 2) Nested namespace flattened at startup to "users.getById" and "users.create"
+  users: defineRpcRouter({
+    getById: defineProcedure
+      // Standard Schema validates input at runtime and infers `input` at compile time
+      .input(z.object({ id: z.string().min(1) }))
+      .query(({ input }) => {
+        const user = users.get(input.id);
+        if (!user) {
+          // Maps automatically to HTTP 404 + rpcCode="not_found"
+          throw new RpcError(RPC_CODES.NotFound, `User "${input.id}" not found`);
+        }
+        return user;
+      }),
+
+    create: defineProcedure
+      .input(z.object({ name: z.string().min(2) }))
+      // Mutations accept POST only (GET returns 405 Method Not Allowed)
+      .mutation(({ input }) => {
+        const user = { id: `u-${users.size + 1}`, name: input.name };
+        users.set(user.id, user);
+        return user;
+      }),
+  }),
 });
 
-// Export ONLY the type to frontends / peer services — zero server bundle bleed!
+// Export type only for clients — zero server code leaks into client bundles
 export type AppRouter = typeof appRouter;
 ```
 
-:::info Startup Flattening & Prototype Pollution Safety
-
-`RpcServer` flattens arbitrarily nested `defineRpcRouter()` trees into an O(1) `Map<string, CompiledRpcProcedure>` at startup and rejects forbidden segments (`__proto__`, `constructor`, `prototype`, `.`, `/`) at definition time.
-
-:::
-
-### 2. Mount on `@sunx/http` via `RpcModule` (Same Port as REST)
+### 2. Mount on `@sunx/http` (`server.ts`)
 
 ```ts
 import { defineModule } from "@sunx/core";
 import { cors, HttpFactory, HttpModule } from "@sunx/http";
 import { RpcMiddleware, RpcModule } from "@sunx/rpc";
 import { appRouter } from "./router.ts";
-import { UsersModule } from "./modules/users/module.ts";
 
 const rpcModule = RpcModule.forRoot({
-  prefix: "/rpc",
-  imports: [UsersModule], // Makes UsersModule exports resolvable via ctx.scope.resolve()
-  router: appRouter,
-  maxBodyBytes: 1024 * 1024, // 1 MiB streaming byte cap
-  timeoutMs: 10_000,
+  prefix: "/rpc",             // Mount prefix (e.g. /rpc/users.getById)
+  router: appRouter,          // Root router tree
+  maxBodyBytes: 1024 * 1024,  // Streaming body limit (default 1 MiB)
+  timeoutMs: 10_000,          // Per-call Unary timeout in ms (0 = unlimited)
 });
 
 const rootModule = defineModule({
-  name: "Root",
+  name: "RootModule",
   imports: [
-    UsersModule,
     rpcModule,
     HttpModule.forRoot({
       imports: [rpcModule],
       middleware: [
-        cors({ origin: "https://app.example.com" }),
-        RpcMiddleware, // Shares port, CORS, logging, tracing & graceful shutdown with REST!
+        cors({ origin: "https://app.example.com" }), // Shared with REST routes
+        RpcMiddleware,                               // Handles matching prefix; passes others through
       ],
       server: { port: 3000 },
     }),
@@ -134,86 +107,40 @@ const app = await HttpFactory.create(rootModule);
 await app.listen();
 ```
 
-Prefer constructor-style DI over `ctx.scope.resolve()`? Inject services directly in **`RpcModule.forRootAsync()`**:
-
-```ts
-const rpcModule = RpcModule.forRootAsync({
-  imports: [UsersModule],
-  inject: [UserService],
-  useFactory: (users: UserService) => ({
-    prefix: "/rpc",
-    router: defineRpcRouter({
-      users: defineRpcRouter({
-        getById: defineProcedure
-          .input(z.object({ id: z.string() }))
-          .query(({ input }) => users.findById(input.id)),
-      }),
-    }),
-  }),
-});
-```
-
-### 3. Call from Frontend / Microservices with `createRpcClient<AppRouter>()`
+### 3. Call from Typed Client (`client.ts`)
 
 ```ts
 import { createRpcClient, RPC_CODES, RpcClientError } from "@sunx/rpc";
-import type { AppRouter } from "../server/router.ts";
-
-const rpc = createRpcClient<AppRouter>({
-  baseUrl: "http://localhost:3000/rpc",
-  headers: () => ({ authorization: `Bearer ${getAccessToken()}` }),
-  timeoutMs: 8_000,
-});
-
-const status = await rpc.health.query();
-//    ^? { ok: true }
-
-try {
-  const user = await rpc.users.getById.query({ id: "u-1" });
-  console.log(user.name);
-} catch (error) {
-  if (error instanceof RpcClientError && error.rpcCode === RPC_CODES.NotFound) {
-    console.warn("User missing:", error.message);
-  }
-}
-
-const ac = new AbortController();
-for await (const evt of rpc.users.watchActivity.stream({ userId: "u-1" }, { signal: ac.signal })) {
-  console.log(evt.seq, evt.at);
-}
-```
-
----
-
-## Zero-Port In-Memory Testing (`createTestRpcClient`)
-
-Pass either an `@sunx/http` `HttpApp` or a standalone `RpcServer` directly into `createTestRpcClient()` from `@sunx/rpc/testing` to test your full HTTP + CORS + middleware + validation + DI scope pipeline with zero open sockets:
-
-```ts
-import { expect, test } from "bun:test";
-import { createTestRpcClient } from "@sunx/rpc/testing";
 import type { AppRouter } from "./router.ts";
 
-test("end-to-end RPC over in-memory app.inject()", async () => {
-  const app = await createTestHttpApp();
-  try {
-    const client = createTestRpcClient<AppRouter>(app);
-    expect(await client.health.query()).toEqual({ ok: true });
-
-    const created = await client.users.create.mutation({
-      name: "Ada",
-      email: "ada@sunx.dev",
-    });
-    expect(created.name).toBe("Ada");
-  } finally {
-    await app.close();
-  }
+const rpc = createRpcClient<AppRouter>({
+  baseUrl: "http://localhost:3000/rpc", // Matches server prefix
+  timeoutMs: 5_000,                     // Client-side per-call timeout
+  headers: () => ({
+    // Evaluated per call to attach fresh credentials
+    authorization: `Bearer ${getAccessToken()}`,
+  }),
 });
+
+const health = await rpc.health.query();
+const created = await rpc.users.create.mutation({ name: "Grace" });
+
+try {
+  const user = await rpc.users.getById.query({ id: created.id });
+  console.log(user.name);
+} catch (err) {
+  if (err instanceof RpcClientError && err.rpcCode === RPC_CODES.NotFound) {
+    console.warn("User not found");
+  }
+}
 ```
 
 ---
 
-## Next Steps
+## Chapters
 
-- [Connect & gRPC-Web (Protobuf)](./connect-and-grpc-web) — Serve `.proto` services over Connect and gRPC-Web on `Bun.serve`.
-- [Interceptors, Telemetry & Extensions](./interceptors-and-extensions) — Build onion auth interceptors, wire `@sunx/observability/rpc`, customize `RpcCodec`, and inspect error codes.
+- [Procedures & Routers](./procedures-and-routers) — `defineProcedure`, `input`/`output`/`meta`/`use`, `query`/`mutation`/`stream`, and router composition.
+- [Server Mounting & Typed Client](./server-and-client) — `RpcModule`, `RpcServer`, `createRpcClient`, streaming consumption, and cancellation.
+- [Interceptors, Context & Errors](./interceptors-and-errors) — `RpcInterceptor`, `RpcCallContext`, `createRpcStateKey`, `RPC_CODES`, and the `RpcError` hierarchy.
+- [Connect & gRPC-Web (Protobuf)](./connect-and-grpc-web) — Zero-dep Connect/gRPC-Web engine, `@connectrpc/connect` bridge, and honest 415 boundary.
+- [Telemetry, Custom Codecs & Testing](./observability-codec-and-testing) — `rpcTelemetry`, `RPC_EVENTS`, custom `RpcCodec`, `createTestRpcClient`, and contract tests.

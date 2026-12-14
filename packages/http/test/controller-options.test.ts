@@ -14,7 +14,7 @@ import {
   Post,
   Put,
   SetMetadata,
-  UseMiddleware,
+  Middleware,
   type HttpContext,
   type HttpNext,
 } from "../index.ts";
@@ -124,7 +124,7 @@ test("@Controller supports (prefix, options), path alias, and base controller in
   };
 
   @SetMetadata(ROLE, "base-role")
-  @UseMiddleware(baseMw)
+  @Middleware(baseMw)
   abstract class BaseCrudController {
     @Get("/")
     list(ctx: HttpContext) {

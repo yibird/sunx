@@ -1,35 +1,16 @@
 # 跨包约定
 
-本文定义各包共享的最小可观测性契约：错误码、事件名与日志字段。目标是让业务与第三方适配器**按机器可读字段编程**，而不是解析英文消息；同时保持每个包独立，不把具体集成塞进 Core。
+本文定义各包共享的最小可观测性契约：异常类、事件名与日志字段。目标是让业务与第三方适配器**按类型与机器可读字段编程**，而不是解析英文消息；同时保持每个包独立，不把具体集成塞进 Core。
 
-## 1. 错误码
+## 1. 错误与异常
 
 ### 规则
 
-- 所有框架错误类都暴露只读 `code: string`；`name` 保持类名，消息只用于人类诊断。
-- `code` 发布后**不重命名、不复用**。新增错误只能申请新编号；删除的错误编号永久保留。
-- 业务代码判断错误走 `code` / `instanceof`，不要匹配 `message`。
-- 底层原因放在 `cause`；聚合错误使用 `AggregateError`。
-- 业务自定义错误不受编号段限制，但建议使用自己的命名空间前缀；`HttpError` 的 `code` 可由业务覆盖。
-
-### 编号段
-
-| 包 | 前缀 | 范围 | 导出常量 |
-|---|---|---|---|
-| `@sunx/logger` | `SXL` | `SXL1000`–`SXL1999` | `LOGGER_ERROR_CODES` |
-| `@sunx/core` | `SWC` | `SWC2001`–`SWC2999` | `ERROR_CODES` |
-| `@sunx/cache` | `SXC` | `SXC3000`–`SXC3999` | `CACHE_ERROR_CODES` |
-| `@sunx/schedule` | `SXS` | `SXS4000`–`SXS4999` | `SCHEDULE_ERROR_CODES` |
-| `@sunx/http` | `SXH` | `SXH5000`–`SXH5999` | `HTTP_ERROR_CODES` |
-| `@sunx/openapi` | `SXO` | `SXO6000`–`SXO6999` | `OPENAPI_ERROR_CODES` |
-| `@sunx/storage` | `SXT` | `SXT7000`–`SXT7999` | `STORAGE_ERROR_CODES` |
-| `@sunx/queue` | `SXQ` | `SXQ8000`–`SXQ8999` | `QUEUE_ERROR_CODES` |
-| `@sunx/email` | `SXE` | `SXE9000`–`SXE9999` | `EMAIL_ERROR_CODES` |
-| `@sunx/idempotency` | `SXI` | `SXI10000`–`SXI10999` | `IDEMPOTENCY_ERROR_CODES` |
-| `@sunx/resilience` | `SXR` | `SXR11000`–`SXR11999` | `RESILIENCE_ERROR_CODES` |
-| `@sunx/rpc` | `SXP` | `SXP12000`–`SXP12999` | `RPC_ERROR_CODES` |
-
-编号段登记在仓库内；新增包先在这里分配段，避免跨包冲突。
+- 每个包定义清晰的领域异常基类及语义化子类（如 `AppError` → `ProviderNotFoundError`、`CacheError` → `CacheStoreError`、`AuthError` → `AuthUnauthenticatedError`）；`name` 保持类名（`this.name = new.target.name`），消息只用于人类诊断。
+- **不维护全仓库集中式错误码段登记体系**：业务与框架代码统一使用 `instanceof` 判断异常类，在监控指标/日志聚合场景读取 `error.name`（对应 OpenTelemetry `error.type`）或异常自带的领域结构化字段（如 `reason`、`rpcCode`、`status`、`operation`、`phase`），不要匹配 `message`。
+- 异常类发布后**不无故重命名或改变语义**；底层原因放在 `cause`；聚合错误使用标准 `AggregateError`。
+- 协议规范级状态码（如 `@sunx/rpc` 的 Connect/gRPC `RPC_CODES` / `rpcCode`）和 HTTP 状态码属于通信协议语义，按协议规范保留。
+- 业务自定义错误若需要对外暴露业务错误码，可在 `HttpError` 构造时显式传入可选 `code?: string`（默认 `undefined`，框架不注入内置编号）。
 
 ## 2. 事件名
 
@@ -53,6 +34,7 @@
 | `@sunx/idempotency` | `IDEMPOTENCY_EVENTS` | `idempotency.record.*`、`idempotency.store.*`（见 `design/idempotency.md`） |
 | `@sunx/resilience` | `RESILIENCE_EVENTS` | `resilience.timeout.*`、`resilience.retry.*`、`resilience.circuit.*`、`resilience.bulkhead.*`、`resilience.rateLimit.*`、`resilience.fallback.*`、`resilience.hedge.*`（见 `design/resilience.md`） |
 | `@sunx/rpc` | `RPC_EVENTS` | `rpc.call.*`、`rpc.stream.*`（见 `design/rpc.md`） |
+| `@sunx/auth` | `AUTH_EVENTS` | `auth.session.*`、`auth.token.*`、`auth.authz.*`、`auth.store.*` |
 
 Core 诊断事件的 `type` 使用同一命名规则；诊断不是 EventBus 事件，但字段约定相同。
 
@@ -86,6 +68,6 @@ logger.error("Schedule \"nightly\" failed.", error, {
 
 ## 4. 兼容性
 
-- 错误码、事件名、日志 `event` 与字段名属于公共契约，按 `COMPATIBILITY.md` 的人工评审策略管理。
+- 异常类、事件名、日志 `event` 与字段名属于公共契约，按 `COMPATIBILITY.md` 的人工评审策略管理。
 - 新增字段是兼容变更；重命名或删除字段需要主版本或明确的迁移期。
 - 包的公共导出由各自的公共 API 测试固定；新增导出需同步文档与测试。

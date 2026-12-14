@@ -1,4 +1,10 @@
 [
   "index",
-  { "type": "file", "name": "redis-workers-and-custom", "label": "栅栏令牌、后台任务与自定义存储" }
+  { "type": "file", "name": "redis-store", "label": "分布式 Redis 存储与栅栏令牌" },
+  { "type": "file", "name": "programmatic-and-workers", "label": "编程式幂等与后台任务" },
+  {
+    "type": "file",
+    "name": "events-errors-and-testing",
+    "label": "事件、错误、自定义存储与契约测试"
+  }
 ]

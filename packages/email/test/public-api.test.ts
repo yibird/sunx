@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import * as email from "../index.ts";
 
 const RUNTIME_EXPORTS = [
-  "EMAIL_ERROR_CODES",
   "EmailCapabilityError",
   "EmailClosedError",
   "EmailConfigurationError",
@@ -44,23 +43,7 @@ test("root entry does not expose or import optional subpath transports or testin
   expect(indexSource).not.toContain("testing/contracts");
 });
 
-test("EMAIL_ERROR_CODES are frozen, unique, and mapped to SXE9000-SXE9006", () => {
-  expect(Object.isFrozen(email.EMAIL_ERROR_CODES)).toBe(true);
-  expect(email.EMAIL_ERROR_CODES).toEqual({
-    Email: "SXE9000",
-    Configuration: "SXE9001",
-    Validation: "SXE9002",
-    Transport: "SXE9003",
-    Template: "SXE9004",
-    Closed: "SXE9005",
-    Capability: "SXE9006",
-  });
-
-  const values = Object.values(email.EMAIL_ERROR_CODES);
-  expect(new Set(values).size).toBe(values.length);
-});
-
-test("public error classes preserve names, codes, causes, and structured fields", () => {
+test("public error classes preserve names, inheritance, causes, and structured fields", () => {
   const cause = new Error("root-cause");
   const base = new email.EmailError("base", { cause });
   const config = new email.EmailConfigurationError("bad config", { cause });
@@ -89,15 +72,6 @@ test("public error classes preserve names, codes, causes, and structured fields"
     "EmailTemplateError",
     "EmailClosedError",
     "EmailCapabilityError",
-  ]);
-  expect(all.map((e) => e.code)).toEqual([
-    "SXE9000",
-    "SXE9001",
-    "SXE9002",
-    "SXE9003",
-    "SXE9004",
-    "SXE9005",
-    "SXE9006",
   ]);
 
   expect(base.cause).toBe(cause);

@@ -340,7 +340,7 @@ const cacheModule = CacheModule.forRoot({
 
 :::info Scope of `local.maxEntries` and `local.sweepIntervalMs`
 
-These two options apply exclusively to the auto-created internal `MemoryStore`. If you supply a custom `local.store` (even your own `new MemoryStore(...)`), configure capacity and sweep intervals directly on that store instance — passing `local.maxEntries` or `local.sweepIntervalMs` alongside `local.store` throws `CacheConfigurationError` (`SXC3001`).
+These two options apply exclusively to the auto-created internal `MemoryStore`. If you supply a custom `local.store` (even your own `new MemoryStore(...)`), configure capacity and sweep intervals directly on that store instance — passing `local.maxEntries` or `local.sweepIntervalMs` alongside `local.store` throws `CacheConfigurationError`.
 
 :::
 

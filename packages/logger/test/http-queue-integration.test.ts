@@ -287,7 +287,7 @@ describe("@sunx/logger/http middleware", () => {
     expect(reqId).toBeTruthy();
     expect(reqId).not.toContain("bad");
 
-    // 3. 4xx HttpError 记录为 warn（附 errorCode，不打冗余错误堆栈）。
+    // 3. 4xx HttpError 记录为 warn（仅在显式提供业务 code 时附 errorCode，不打冗余错误堆栈）。
     const notFound = makeHttpContext({ path: "/missing" });
     await expect(
       mw.handle(notFound.ctx, async () => {
@@ -299,6 +299,17 @@ describe("@sunx/logger/http middleware", () => {
     expect(last404.event).toBe("http.request.failed");
     expect(last404.status).toBe(404);
     expect(last404.error).toBeUndefined();
+    expect(last404.errorCode).toBeUndefined();
+
+    const codedNotFound = makeHttpContext({ path: "/missing-coded" });
+    await expect(
+      mw.handle(codedNotFound.ctx, async () => {
+        throw new HttpError(404, "Missing item", { code: "ITEM_NOT_FOUND" });
+      }),
+    ).rejects.toThrow("Missing item");
+    const lastCoded404 = JSON.parse(memory.lines.at(-1)!) as Record<string, unknown>;
+    expect(lastCoded404.level).toBe("warn");
+    expect(lastCoded404.errorCode).toBe("ITEM_NOT_FOUND");
 
     // 4. 非 HttpError 异常记录为 error 并保留堆栈。
     const boom = makeHttpContext({ path: "/crash" });

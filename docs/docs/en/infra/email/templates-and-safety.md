@@ -32,7 +32,7 @@ export type EmailTemplateRenderer<T = any> = (
 - **Render & send**: `mailer.sendTemplate(name, data, message)` makes `subject`, `text`, and `html` optional on `message`; any field explicitly provided overrides the template's output.
 - **Header merge precedence** (case-insensitive, later wins):
   `MailerOptions.headers` < `template.headers` < `message.headers` < `overrideTo` audit headers < `onBeforeSend` headers.
-- **Error isolation**: missing templates, renderer exceptions, non-object return values, or non-string `subject` values are all wrapped as `EmailTemplateError` (`SXE9004`, exposing `error.template`).
+- **Error isolation**: missing templates, renderer exceptions, non-object return values, or non-string `subject` values are all wrapped as `EmailTemplateError` (exposing `error.template`).
 
 ### Preventing HTML Injection / XSS with `escapeHtml()`
 
@@ -160,7 +160,7 @@ export const reactWelcomeTemplate: EmailTemplateRenderer<WelcomeEmailProps> = as
 
 Before any message reaches an `EmailTransport`, `Mailer` enforces non-bypassable normalization and security checks.
 
-### 2.1 Strict CRLF / NUL Header-Injection Defense (`SXE9002`)
+### 2.1 Strict CRLF / NUL Header-Injection Defense (`EmailValidationError`)
 
 Attackers routinely inject `\r\nBcc: victim@evil.com` through contact forms, display names, or custom headers to execute **Email Header Injection**. `@sunx/email` scans every structured field before delivery:
 
@@ -170,7 +170,7 @@ Attackers routinely inject `\r\nBcc: victim@evil.com` through contact forms, dis
 - Attachment metadata: `filename`, `contentType`, `cid` (rejects all ASCII control characters)
 - Business `tags` (`name` rejects control chars; `value` rejects `\r`/`\n`/`\0`) and `idempotencyKey` (rejects control chars)
 
-Any violation — or a missing `from`, empty `to`, empty `subject`, or missing both `text` and `html` — fails immediately with `EmailValidationError` (`SXE9002`).
+Any violation — or a missing `from`, empty `to`, empty `subject`, or missing both `text` and `html` — fails immediately with `EmailValidationError`.
 
 ### 2.2 Attachment Limits & Zero-Copy Base64 Encoding
 
@@ -248,7 +248,7 @@ const waitMs = jitter
 3. `message.signal?.aborted` is `false`
 
 Everything else **fails immediately without retrying**:
-- `EmailValidationError` (`SXE9002`), `EmailTemplateError` (`SXE9004`), `EmailClosedError` (`SXE9005`), `EmailCapabilityError` (`SXE9006`)
+- `EmailValidationError`, `EmailTemplateError`, `EmailClosedError`, `EmailCapabilityError`
 - Non-retryable HTTP `4xx` (other than `408`/`429`), permanent SMTP `5xx` bounces, or any error with `retryable: false`
 - An already-aborted `AbortSignal`
 
@@ -340,7 +340,7 @@ class EmailQueueProcessor {
 
       if (isPermanent) {
         throw new UnrecoverableJobError(
-          `Permanent email failure (${error instanceof EmailError ? error.code : "unknown"}): ${error.message}`,
+          `Permanent email failure (${error instanceof EmailError ? error.name : "unknown"}): ${error.message}`,
           { cause: error },
         );
       }
@@ -426,19 +426,19 @@ When running `@sunx/email` inside `@sunx/queue` workers, keep `Mailer`'s own `re
 
 ---
 
-## 5. Complete Error Code Reference (`EMAIL_ERROR_CODES`)
+## 5. Complete Error Reference (`EmailError`)
 
-Branch on `error instanceof ...` or `error.code === EMAIL_ERROR_CODES.xxx` rather than matching error message strings. The `SXE9xxx` range is reserved for `@sunx/email` and remains stable across releases:
+Branch on `error instanceof ...` and structured properties rather than matching error message strings:
 
-| Code | Error Class | Extra Properties | Typical Cause | Recommended Handling |
-|---|---|---|---|---|
-| `SXE9000` | `EmailError` | `code`, `cause?` | Base class for all `@sunx/email` errors | Catch-all guard for email subsystem failures |
-| `SXE9001` | `EmailConfigurationError` | `code`, `cause?` | Invalid options, invalid default `from`/`replyTo`/`headers`/`overrideTo`, bad retry params, or missing optional peer `nodemailer` | Fix startup configuration or install peer dep; never retry |
-| `SXE9002` | `EmailValidationError` | `code`, `cause?` | Invalid address, CRLF/NUL header injection, missing `from`/`to`/`subject`/body, bad Base64 attachment, or exceeding `maxAttachments`/`maxTotalAttachmentBytes` | Reject invalid user input; wrap in `UnrecoverableJobError` inside queues |
-| `SXE9003` | `EmailTransportError` | `transport`, `retryable`, `statusCode?`, `cause?` | Underlying HTTP, SMTP, or custom transport failure, timeout, or caller abort | Retry only when `error.retryable === true`; alert or dead-letter when `false` |
-| `SXE9004` | `EmailTemplateError` | `template`, `cause?` | Unregistered template name, renderer threw, non-object return value, or missing string `subject` | Fix template code or payload; never retry blindly |
-| `SXE9005` | `EmailClosedError` | `code`, `cause?` | Calling `send()`, `sendBatch()`, `sendTemplate()`, `registerTemplate()`, or `verify()` after `close()` | Fix shutdown ordering so producers/workers stop before `Mailer` closes |
-| `SXE9006` | `EmailCapabilityError` | `capability`, `transport`, `cause?` | Transport does not implement requested capability (e.g., calling `verify()` on `ResendEmailTransport` or `WebhookEmailTransport`) | Skip or catch `SXE9006` in startup probes when transport lacks a health check |
+| Error Class | Extra Properties | Typical Cause | Recommended Handling |
+|---|---|---|---|
+| `EmailError` | `cause?` | Base class for all `@sunx/email` errors | Catch-all guard for email subsystem failures |
+| `EmailConfigurationError` | `cause?` | Invalid options, invalid default `from`/`replyTo`/`headers`/`overrideTo`, bad retry params, or missing optional peer `nodemailer` | Fix startup configuration or install peer dep; never retry |
+| `EmailValidationError` | `cause?` | Invalid address, CRLF/NUL header injection, missing `from`/`to`/`subject`/body, bad Base64 attachment, or exceeding `maxAttachments`/`maxTotalAttachmentBytes` | Reject invalid user input; wrap in `UnrecoverableJobError` inside queues |
+| `EmailTransportError` | `transport`, `retryable`, `statusCode?`, `cause?` | Underlying HTTP, SMTP, or custom transport failure, timeout, or caller abort | Retry only when `error.retryable === true`; alert or dead-letter when `false` |
+| `EmailTemplateError` | `template`, `cause?` | Unregistered template name, renderer threw, non-object return value, or missing string `subject` | Fix template code or payload; never retry blindly |
+| `EmailClosedError` | `cause?` | Calling `send()`, `sendBatch()`, `sendTemplate()`, `registerTemplate()`, or `verify()` after `close()` | Fix shutdown ordering so producers/workers stop before `Mailer` closes |
+| `EmailCapabilityError` | `capability`, `transport`, `cause?` | Transport does not implement requested capability (e.g., calling `verify()` on `ResendEmailTransport` or `WebhookEmailTransport`) | Skip or catch `EmailCapabilityError` in startup probes when transport lacks a health check |
 
 ---
 

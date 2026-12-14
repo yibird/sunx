@@ -13,7 +13,7 @@ For **polyglot microservices** (Go, Java, Rust, Swift, and browsers speaking `.p
 
 :::warning Honest 415 Boundary (Never Silently Hangs)
 
-Requests carrying `content-type: application/grpc` or `application/grpc+proto` receive an immediate **`HTTP 415 Unsupported Media Type`** (`SXP12008`) explaining that `Bun.serve` does not emit HTTP/2 trailers and advising callers to use Connect or gRPC-Web.
+Requests carrying `content-type: application/grpc` or `application/grpc+proto` fail immediately with `RpcUnsupportedProtocolError` (**`HTTP 415 Unsupported Media Type`**), explaining that `Bun.serve` does not emit HTTP/2 trailers and advising callers to use Connect or gRPC-Web.
 
 :::
 
@@ -158,5 +158,6 @@ You can also pass `fromBinary` / `toBinary` from `@bufbuild/protobuf` directly i
 
 ## Next Steps
 
-- [Interceptors, Telemetry & Extensions](./interceptors-and-extensions)
-- [Back to Architecture & TypeScript RPC](./)
+- [Interceptors, Context & Errors](./interceptors-and-errors)
+- [Telemetry, Custom Codecs & Testing](./observability-codec-and-testing)
+- [Back to Architecture & Quick Start](./)

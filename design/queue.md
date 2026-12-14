@@ -4,7 +4,6 @@
 > 状态：已评估并定稿实施
 > 包名：`@sunx/queue`
 > 运行时基线：Bun 1.4.4+（原生支持 `Bun.RedisClient` Streams / ZSET / Lua）
-> 错误码段：`SXQ8000`–`SXQ8999`（`QUEUE_ERROR_CODES`）
 
 ---
 
@@ -52,7 +51,7 @@
      readonly stats: boolean;          // 是否支持队列统计快照
    }
    ```
-   - 当调用方在 `capabilities.delay === false` 的驱动上传递 `delayMs > 0` 时，框架在入队阶段**立即抛出 `QueueCapabilityError`（`SXQ8005`）**，绝不静默立刻执行！
+   - 当调用方在 `capabilities.delay === false` 的驱动上传递 `delayMs > 0` 时，框架在入队阶段**立即抛出 `QueueCapabilityError`**，绝不静默立刻执行！
    - RabbitMQ 驱动默认 `jobLookup: false`，若未启用延迟插件则 `delay: false`（配置 `delayStrategy: "x-delayed-message" | "ttl-dlx"` 后为 `true`），完全诚实透明。
 
 3. **重试与死信由谁负责？**
@@ -236,21 +235,21 @@ export interface QueueBackoffOptions {
 
 ---
 
-## 5. 错误码与事件约定
+## 5. 异常类与事件约定
 
-### 错误码（`QUEUE_ERROR_CODES`）
-| 错误码 | 错误类 | 说明 |
-|---|---|---|
-| `SXQ8000` | `QueueError` | 队列错误基类 |
-| `SXQ8001` | `QueueConfigurationError` | 模块/驱动配置非法 |
-| `SXQ8002` | `QueueDefinitionError` | 装饰器、队列名、任务名或处理器定义非法 |
-| `SXQ8003` | `QueueDriverError` | 底层驱动入队/消费/连接失败 |
-| `SXQ8004` | `QueueSerializationError` | 任务负载序列化或反序列化失败 |
-| `SXQ8005` | `QueueCapabilityError` | 当前驱动不支持所请求的能力（如 delay / jobLookup） |
-| `SXQ8006` | `QueueTimeoutError` | 任务执行超时（写入 `job.signal.reason`） |
-| `SXQ8007` | `QueueNotFoundError` | 指定的队列或任务不存在 |
-| `SXQ8008` | `QueueStoppedError` | 管理器/队列已停止后尝试入队或启动消费 |
-| `SXQ8009` | `DuplicateProcessorError` | 同一队列+任务名重复注册处理器 |
+### 异常类
+| 异常类 | 说明 |
+|---|---|
+| `QueueError` | 队列错误基类 |
+| `QueueConfigurationError` | 模块/驱动配置非法 |
+| `QueueDefinitionError` | 装饰器、队列名、任务名或处理器定义非法 |
+| `QueueDriverError` | 底层驱动入队/消费/连接失败 |
+| `QueueSerializationError` | 任务负载序列化或反序列化失败 |
+| `QueueCapabilityError` | 当前驱动不支持所请求的能力（如 delay / jobLookup） |
+| `QueueTimeoutError` | 任务执行超时（写入 `job.signal.reason`） |
+| `QueueNotFoundError` | 指定的队列或任务不存在 |
+| `QueueStoppedError` | 管理器/队列已停止后尝试入队或启动消费 |
+| `DuplicateProcessorError` | 同一队列+任务名重复注册处理器 |
 
 ### 事件（`QUEUE_EVENTS`）
 - `queue.job.enqueued`

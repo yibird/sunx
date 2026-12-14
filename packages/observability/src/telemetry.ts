@@ -71,6 +71,23 @@ export function silenceRejection(value: unknown): void {
 }
 
 /**
+ * 提取异常类名作为 OpenTelemetry 标准的低基数 `error.type` 标签。
+ * 仅供包内桥接模块复用；对非对象或空 `name` 返回 `undefined`。
+ */
+export function errorTypeOf(error: unknown): string | undefined {
+  if (error instanceof Error) {
+    if (typeof error.name === "string" && error.name.length > 0) return error.name;
+    const ctorName = error.constructor?.name;
+    return typeof ctorName === "string" && ctorName.length > 0 ? ctorName : "Error";
+  }
+  if (typeof error === "object" && error !== null) {
+    const name = (error as { name?: unknown }).name;
+    return typeof name === "string" && name.length > 0 ? name : undefined;
+  }
+  return undefined;
+}
+
+/**
  * 安全执行遥测适配器回调，同时隔离同步抛出与异步 Promise rejection。
  *
  * - 同步抛错时返回 `undefined`；

@@ -288,7 +288,7 @@ export class ProfileController {
 
 ## `HttpValidationError` 结构化错误格式
 
-当 `params`、`query`、`headers` 或 `body` 任一输入源校验失败时，框架会收集全部失败源的问题，统一抛出 `HttpValidationError`（状态码 `400`，稳定错误码 `SXH5001`）。
+当 `params`、`query`、`headers` 或 `body` 任一输入源校验失败时，框架会收集全部失败源的问题，统一抛出 `HttpValidationError`（状态码 `400`）。
 
 框架会严格裁剪每个 issue 为 JSON 安全的 `{ source, path?, message }`，**绝不透传验证器原始对象**（如 Valibot 的 `input` / `received`），避免泄露密码、Token 等敏感输入或触发 `BigInt`/循环引用序列化崩溃：
 
@@ -313,4 +313,4 @@ export class ProfileController {
 }
 ```
 
-如需在错误体中一并输出错误码 `"code": "SXH5001"`，或将 `HttpValidationError` 映射为企业内部的统一错误信封，请参阅 [中间件、状态与错误处理](/web/middleware-and-errors)。
+如需将 `HttpValidationError` 映射为企业内部的统一错误信封（或附带自定义业务错误码），请参阅 [中间件、状态与错误处理](/web/middleware-and-errors)。

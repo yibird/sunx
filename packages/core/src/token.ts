@@ -1,3 +1,4 @@
+// @sunx/transform-ignore
 import type { Constructor, InjectionToken, TypedToken } from "./contracts.ts";
 
 /** 创建带类型信息的唯一 Symbol。描述仅用于诊断；相同描述的两次调用不是同一个 Token。 */

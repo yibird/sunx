@@ -357,7 +357,7 @@ export class SqliteStorageDriver implements StorageDriver {
     });
   }
 
-  /** 未配置自定义回调时诚实抛出 StorageCapabilityError（SXT7005） */
+  /** 未配置自定义回调时诚实抛出 StorageCapabilityError */
   presign(key: string, options?: StoragePresignOptions): string | Promise<string> {
     const normalizedKey = normalizeStorageKey(key);
     if (!this.#presign) {
@@ -735,7 +735,7 @@ describe("自定义 StorageDriver 契约验证", () => {
     const secret = crypto.getRandomValues(new Uint8Array(32));
     const driver = new EncryptedStorageDriver(new MemoryStorageDriver(), secret);
 
-    // presign 省略时自动探测：捕获 StorageCapabilityError（SXT7005）即判定合规
+    // presign 省略时自动探测：捕获 StorageCapabilityError 即判定合规
     await verifyStorageDriverContract(driver, {
       copy: false,
       deleteMany: true,
@@ -759,4 +759,4 @@ describe("自定义 StorageDriver 契约验证", () => {
 ## 返回导航
 
 - 回到 **[架构与快速上手](./)** 回顾三层设计与多磁盘接入。
-- 回到 **[流式传输、安全与多磁盘](./production-guide)** 查阅 HTTP 206 Range、S3 预签名与完整错误码表。
+- 回到 **[流式传输、安全与多磁盘](./production-guide)** 查阅 HTTP 206 Range、S3 预签名与完整错误类参考。

@@ -24,7 +24,7 @@ features:
     details: 显式模块边界与可见性隔离，启动期编译依赖图、拒绝循环依赖与作用域泄漏；单测热解析高达 2.3 亿 ops/s，配合 @sunx/transform 与 Injected<typeof TOKEN> 零样板注入。
     icon: ⚡
   - title: 原生 Bun HTTP / SSE / WebSocket
-    details: 直接编译为 Bun.serve 静态路由表，零 JS 路由器开销；内置 CORS、安全头、限流、K8s 健康检查、Standard Schema 校验、@UseMiddleware 与 app.inject() 零端口测试。
+    details: 直接编译为 Bun.serve 静态路由表，零 JS 路由器开销；内置 CORS、安全头、限流、K8s 健康检查、Standard Schema 校验、@Middleware 与 app.inject() 零端口测试。
     icon: 🌐
   - title: 13 个正交生产级包
     details: 核心包零第三方运行时依赖，涵盖 HTTP、OpenAPI、Logger、Observability、Cache、Storage、Queue、Schedule、Email、Idempotency 与 Resilience，按需组合无隐式耦合。
@@ -33,7 +33,7 @@ features:
     details: 扁平 JSON 脱敏日志 + AsyncLocalStorage 自动关联 HTTP/Queue/Schedule/Email 的 traceId；开箱即用 OpenTelemetry、Prometheus /metrics、Redis Lua 幂等锁与七大弹性策略。
     icon: 🛡️
   - title: 统一契约与严格资源所有权
-    details: 统一 forRoot / forRootAsync、跨包唯一错误码段（SXL1000–SXR11999）、稳定事件名、明确 owns* 外部连接边界与标准 Symbol.asyncDispose 优雅停机。
+    details: 统一 forRoot / forRootAsync、强类型领域异常体系、稳定事件名、明确 owns* 外部连接边界与标准 Symbol.asyncDispose 优雅停机。
     icon: 📐
   - title: 极致测试体验与高覆盖率
     details: 提供 app.inject() 内存请求测试、createTestLogger() 与各包 /testing 契约验证套件，全仓库 1,040+ 测试通过，核心覆盖率 97%–100%。

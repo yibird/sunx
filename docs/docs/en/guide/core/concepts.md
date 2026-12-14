@@ -187,7 +187,7 @@ const UsersModule = defineModule({
 
 // --- Orders Module ---
 @Injectable(UserService) // Allowed: UsersModule exported UserService
-// @Injectable(UserRepository) // Fails at init() with SWC2007: not exported!
+// @Injectable(UserRepository) // Fails at init() with ProviderNotExportedError: not exported!
 class OrderService {
   constructor(private readonly users: UserService) {}
   greetBuyer(userId: string) {

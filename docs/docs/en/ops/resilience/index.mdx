@@ -44,7 +44,7 @@ bun add @sunx/core @sunx/resilience
 
 | Subpath | Key Exports | Optional Peer |
 |---|---|---|
-| `@sunx/resilience` | All 7 core policies, `RetryBudget`, `compose()` / `pipeline()`, `MemoryRateLimitStore`, `ResilienceRegistry`, `ResilienceModule`, `RESILIENCE_ERROR_CODES`, `RESILIENCE_EVENTS` | None (`@sunx/core` only) |
+| `@sunx/resilience` | All 7 core policies, `RetryBudget`, `compose()` / `pipeline()`, `MemoryRateLimitStore`, `ResilienceRegistry`, `ResilienceModule`, `ResilienceError` hierarchy, `RESILIENCE_EVENTS` | None (`@sunx/core` only) |
 | `@sunx/resilience/http` | `httpResilience()`, `httpRateLimit()`, `resilienceErrorToHttp()`, `defaultHttpRateLimitKey()`, `@UseResilience`, `@RateLimit`, `@CircuitBreaker`, `@Bulkhead`, `@Timeout` | `@sunx/http` |
 | `@sunx/resilience/redis` | `RedisRateLimitStore`, `SLIDING_WINDOW_LUA`, `TOKEN_BUCKET_LUA` | None (Bun 1.4.4+ native `Bun.RedisClient`) |
 | `@sunx/resilience/testing` | `verifyRateLimitStoreContract()` store conformance suite | None |
@@ -319,4 +319,6 @@ export const resilienceModule = ResilienceModule.forRootAsync({
 ## Continue Reading
 
 - [The 7 Policies Explained](./policies): Deep dive into each policy's mechanics, configuration options, and runnable demos (including an interactive circuit breaker state machine).
-- [HTTP Guards, Redis & Custom Extensions](./http-and-custom): Route decorators (`@RateLimit`, `@CircuitBreaker`, `@Bulkhead`, `@Timeout`, `@UseResilience`), atomic Redis Lua rate limiting, custom policies and `RateLimitStore` + official contract testing, plus full error code and event tables.
+- [HTTP Guards & Route Decorators](./http-protection): Route decorators (`@RateLimit`, `@CircuitBreaker`, `@Bulkhead`, `@Timeout`, `@UseResilience`), `httpRateLimit`, `httpResilience`, and standard HTTP error mapping.
+- [Distributed Redis Rate Limiting](./redis-rate-limit): Multi-replica atomic Lua sliding-window and token-bucket rate limiting with `Bun.RedisClient`.
+- [Custom Extensions, Events, Errors & Testing](./events-errors-and-testing): Custom policies, `RateLimitStore` + contract testing, and complete error & event tables.

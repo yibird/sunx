@@ -1,8 +1,14 @@
 [
   "index",
+  { "type": "file", "name": "redis-store", "label": "Redis Store & Fencing Tokens" },
   {
     "type": "file",
-    "name": "redis-workers-and-custom",
-    "label": "Fencing Locks, Workers & Custom Stores"
+    "name": "programmatic-and-workers",
+    "label": "Programmatic & Background Workers"
+  },
+  {
+    "type": "file",
+    "name": "events-errors-and-testing",
+    "label": "Events, Errors, Custom Stores & Testing"
   }
 ]

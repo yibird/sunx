@@ -4,7 +4,7 @@ import { QueueSerializationError } from "./errors.ts";
 /**
  * 默认 JSON 负载序列化器。
  * 显式拒绝顶层 `undefined`、函数、Symbol、循环引用与 `BigInt` 等无法由 JSON 表达的值，
- * 并统一抛出 `QueueSerializationError`（`SXQ8004`）。
+ * 并统一抛出 `QueueSerializationError`。
  */
 export class JsonQueueSerializer implements QueueSerializer {
   serialize(value: unknown): string {

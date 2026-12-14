@@ -1,5 +1,12 @@
 [
   "index",
+  { "type": "file", "name": "procedures-and-routers", "label": "过程定义与路由组织" },
+  { "type": "file", "name": "server-and-client", "label": "服务端挂载与类型安全客户端" },
+  { "type": "file", "name": "interceptors-and-errors", "label": "拦截器、上下文与错误处理" },
   { "type": "file", "name": "connect-and-grpc-web", "label": "Connect 与 gRPC-Web (Protobuf)" },
-  { "type": "file", "name": "interceptors-and-extensions", "label": "拦截器、可观测性与自定义扩展" }
+  {
+    "type": "file",
+    "name": "observability-codec-and-testing",
+    "label": "可观测性、自定义 Codec 与测试"
+  }
 ]

@@ -1,5 +1,10 @@
 import type { CacheObserver } from "@sunx/cache";
-import { safeTelemetry, type Telemetry, type TelemetryAttributes } from "./telemetry.ts";
+import {
+  errorTypeOf,
+  safeTelemetry,
+  type Telemetry,
+  type TelemetryAttributes,
+} from "./telemetry.ts";
 
 /** `cacheTelemetry()` 的可选配置项。 */
 export interface CacheTelemetryOptions {
@@ -10,16 +15,9 @@ export interface CacheTelemetryOptions {
   readonly namespace?: string;
   /**
    * 附加到所有缓存指标的低基数静态属性。
-   * 内置 `cache.*` 与 `error.code` 属性优先级更高，不会被此字段覆盖。
+   * 内置 `cache.*` 与 `error.type` 属性优先级更高，不会被此字段覆盖。
    */
   readonly attributes?: TelemetryAttributes;
-}
-
-/** 提取 `CacheError` 或任意携带非空字符串 `code` 的错误对象的机器可读错误码。 */
-function errorCodeOf(error: unknown): string | undefined {
-  if (typeof error !== "object" || error === null) return undefined;
-  const code = (error as { code?: unknown }).code;
-  return typeof code === "string" && code.length > 0 ? code : undefined;
 }
 
 /**
@@ -27,7 +25,7 @@ function errorCodeOf(error: unknown): string | undefined {
  * 遵循低基数原则，绝不记录原始业务 Key；适配器同步抛错与异步拒绝均会被安全隔离。
  *
  * - 指标：`cache.operations`、`cache.errors`、`cache.operation.duration`（毫秒）。
- * - 属性：`cache.operation`、`cache.outcome`，按需附加 `cache.namespace`、自定义静态属性，以及 `cache.errors` 上的 `error.code`。
+ * - 属性：`cache.operation`、`cache.outcome`，按需附加 `cache.namespace`、自定义静态属性，以及 `cache.errors` 上的 `error.type`。
  */
 export function cacheTelemetry(
   telemetry: Telemetry,
@@ -71,9 +69,9 @@ export function cacheTelemetry(
         );
       }
       if (observation.outcome === "error") {
-        const errorCode = errorCodeOf(observation.error);
+        const errorType = errorTypeOf(observation.error);
         const errorAttributes: TelemetryAttributes =
-          errorCode === undefined ? attributes : { ...attributes, "error.code": errorCode };
+          errorType === undefined ? attributes : { ...attributes, "error.type": errorType };
         safeTelemetry(() => telemetry.counter?.("cache.errors", 1, errorAttributes));
       }
     },

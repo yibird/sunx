@@ -187,7 +187,7 @@ const UsersModule = defineModule({
 
 // --- 订单模块 ---
 @Injectable(UserService) // ✅ 可以注入：UsersModule 导出了 UserService
-// @Injectable(UserRepository) // ❌ 启动报错 SWC2007：UserRepository 未被导出！
+// @Injectable(UserRepository) // ❌ 启动报错 ProviderNotExportedError：UserRepository 未被导出！
 class OrderService {
   constructor(private readonly users: UserService) {}
   greetBuyer(userId: string) {

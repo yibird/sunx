@@ -25,7 +25,7 @@ title: 流式传输、安全与多磁盘
 
 - 语义与 `Blob.slice(start, end)` / `Uint8Array.subarray(start, end)` 完全一致：**`start` 包含（从 `0` 开始），`end` 不包含**；省略 `end` 表示一直读到文件末尾。
 - 当 `start >= object.size` 或 `start === end` 时，所有内置驱动（包括 `S3StorageDriver`）都会直接返回 **0 字节空流**，不会触发 S3 的 `416 InvalidRange` 错误；对于 0 字节对象也不会发起多余的 S3 GET 请求。
-- 参数非法（例如 `start < 0`、`end < start` 或非整数）会在触达驱动前抛出 `StorageConfigurationError`（`SXT7001`）。
+- 参数非法（例如 `start < 0`、`end < start` 或非整数）会在触达驱动前抛出 `StorageConfigurationError`。
 
 ### 生产示例：HTTP 206 视频 / 大文件断点续传端点
 
@@ -106,13 +106,13 @@ export class MediaStreamController {
 
 对不可信的用户上传流，仅靠 HTTP `Content-Length` 头部并不安全（分块传输 `Transfer-Encoding: chunked` 可能省略长度，或客户端可能伪造长度）。在 `StorageOptions` 中配置 `maxObjectSize` 后，门面会在每一处写入入口强制护航：
 
-- **已知大小负载**（`string`、`Uint8Array`、`ArrayBuffer`、`ArrayBufferView`、`Blob`）：在写入驱动前立即检查字节大小，超限直接抛出 `StorageSizeLimitError`（`SXT7006`）。
+- **已知大小负载**（`string`、`Uint8Array`、`ArrayBuffer`、`ArrayBufferView`、`Blob`）：在写入驱动前立即检查字节大小，超限直接抛出 `StorageSizeLimitError`。
 - **流式负载**（`ReadableStream<Uint8Array>`）：自动包裹一层逐块计数的透传流；一旦累计字节超过 `maxObjectSize`，**立即取消上游流**并抛出 `StorageSizeLimitError`，全程无需将文件缓冲进内存。
 - **`copy()` / `move()` 同样受保护**：原生 `copy()` 前会先 `stat()` 预检源对象大小；回退流式复制路径会同时预检源元数据并对复制流施加逐块计数保护。
 
 :::info 内存驱动的双重容量保护
 
-如果你在临时缓存盘或测试环境使用 `MemoryStorageDriver`，还可以额外配置驱动级的 `maxBytes`（总内存字节上限）与 `maxObjects`（最大对象数上限）；触发时同样抛出 `StorageSizeLimitError`（`SXT7006`）。
+如果你在临时缓存盘或测试环境使用 `MemoryStorageDriver`，还可以额外配置驱动级的 `maxBytes`（总内存字节上限）与 `maxObjects`（最大对象数上限）；触发时同样抛出 `StorageSizeLimitError`。
 
 :::
 
@@ -231,7 +231,7 @@ export class FileUploadController {
 1. **Key 语法校验 + 双重路径防护**：
    - 门面与驱动首先通过 `normalizeStorageKey()` 拦截空字符串、`\0` 与 ASCII 控制字符（`0x00`–`0x1F` / `0x7F`）、反斜杠 `\`、Windows 盘符（`C:`）、UNC 路径（`//server/share`）、`.` / `..` 路径段、`//` 空段与末尾 `/`。
    - `LocalStorageDriver` 随后执行词法 Containment 校验，并沿目录段逐级调用 `lstat()`；仅在遇到符号链接时调用 `realpath()` 检查真实目标是否仍在 `realRoot` 之内。
-   - **软链接逃逸与悬空软链接防护**：读写/查询/删除/复制遇到指向 `root` 外部的软链接或悬空软链接时，无条件拒绝并抛出 `StorageKeyError`（`SXT7002`）；指向 `root` 内部的合法软链接可安全跟随，且 `list()` 内置目录环检测（`ancestors` 集合），越界或悬空软链接在 `list()` 阶段会被静默忽略，绝不泄露外部目录信息。
+   - **软链接逃逸与悬空软链接防护**：读写/查询/删除/复制遇到指向 `root` 外部的软链接或悬空软链接时，无条件拒绝并抛出 `StorageKeyError`；指向 `root` 内部的合法软链接可安全跟随，且 `list()` 内置目录环检测（`ancestors` 集合），越界或悬空软链接在 `list()` 阶段会被静默忽略，绝不泄露外部目录信息。
 2. **原子写入（临时文件 + `rename`）**：
    - `put()` 与 `copy()` 先在真实父目录创建 `.sunx-tmp-<uuid>` 临时文件并写入完整内容（创建父目录后还会再次校验 `realpath` 防范并发软链替换），完成后原子 `rename()` 到目标路径；任何错误都会自动清理临时文件。
    - `list()` 自动忽略所有 `.sunx-tmp-` 前缀文件，确保在途写入不会暴露给业务。
@@ -431,26 +431,26 @@ for await (const obj of storage.listAll({ prefix: "invoices/2026/", limit: 500 }
 
 :::warning 关闭后保护
 
-对已关闭的 `Storage`、子视图或 `StorageManager`（例如调用 `manager.disk()` 或 `storage.get()`）继续发起任何操作，都会立即同步/异步抛出 `StorageClosedError`（`SXT7007`），避免停机阶段出现悬挂写入。
+对已关闭的 `Storage`、子视图或 `StorageManager`（例如调用 `manager.disk()` 或 `storage.get()`）继续发起任何操作，都会立即同步/异步抛出 `StorageClosedError`，避免停机阶段出现悬挂写入。
 
 :::
 
 ---
 
-## 6. 完整错误码参考（`STORAGE_ERROR_CODES`）
+## 6. 完整错误体系参考（`StorageError`）
 
-所有错误均继承自 `StorageError` 并携带稳定 `code`（`SXT7xxx`）。业务代码与全局 `ErrorFilter` 应按 `error.code` 或 `instanceof` 分流，不要解析 `error.message` 文本：
+所有错误均继承自 `StorageError`。业务代码与全局 `ErrorFilter` 应按 `instanceof` 与附加字段分流，不要解析 `error.message` 文本：
 
-| 错误码 | 错误类 | 附加字段 | 典型触发场景 | 建议处理方式 |
-|---|---|---|---|---|
-| `SXT7000` | `StorageError` | `cause?` | 存储错误基类；`getJson()` 解析非法 JSON 时也会抛出此错误（`cause` 为 `SyntaxError`） | 兜底按 500 或数据损坏告警处理 |
-| `SXT7001` | `StorageConfigurationError` | `cause?` | 配置项、磁盘名、`StorageRange`、`list` 参数、`presign` 方法或驱动对象不合法 | 启动期快速失败（Fail-Fast）或修正调用参数 |
-| `SXT7002` | `StorageKeyError` | `cause?` | Key / 前缀为空、含控制字符 / `\` / `..` / 盘符 / UNC、超长，或触发本地软链接逃逸 | 视为非法用户输入，映射为 HTTP `400 Bad Request` |
-| `SXT7003` | `StorageNotFoundError` | `key` | `getOrThrow()`、`copy()` 或 `move()` 找不到源对象 | 映射为 HTTP `404 Not Found` |
-| `SXT7004` | `StorageDriverError` | `operation`、`driver`、`cause?` | 底层驱动 I/O 错误、磁盘满、S3 网络超时或权限异常 | 记录结构化日志（含 `cause`），结合重试/熔断或返回 `502`/`503` |
-| `SXT7005` | `StorageCapabilityError` | `capability`、`driver` | 调用了驱动不支持的能力（例如未配置 `presign` 的本地/内存/加密驱动） | 降级为服务端流式代理下载，或检查磁盘配置 |
-| `SXT7006` | `StorageSizeLimitError` | `maxBytes`、`actualBytes?` | 超出 `StorageOptions.maxObjectSize`，或 `MemoryStorageDriver` 的 `maxBytes` / `maxObjects` | 映射为 HTTP `413 Payload Too Large` 或 `400` |
-| `SXT7007` | `StorageClosedError` | `cause?` | 在已关闭的 `Storage`、子视图或 `StorageManager` 上执行操作 | 停机排水阶段返回 `503 Service Unavailable` |
+| 错误类 | 附加字段 | 典型触发场景 | 建议处理方式 |
+|---|---|---|---|
+| `StorageError` | `cause?` | 存储错误基类；`getJson()` 解析非法 JSON 时也会抛出此错误（`cause` 为 `SyntaxError`） | 兜底按 500 或数据损坏告警处理 |
+| `StorageConfigurationError` | `cause?` | 配置项、磁盘名、`StorageRange`、`list` 参数、`presign` 方法或驱动对象不合法 | 启动期快速失败（Fail-Fast）或修正调用参数 |
+| `StorageKeyError` | `cause?` | Key / 前缀为空、含控制字符 / `\` / `..` / 盘符 / UNC、超长，或触发本地软链接逃逸 | 视为非法用户输入，映射为 HTTP `400 Bad Request` |
+| `StorageNotFoundError` | `key` | `getOrThrow()`、`copy()` 或 `move()` 找不到源对象 | 映射为 HTTP `404 Not Found` |
+| `StorageDriverError` | `operation`、`driver`、`cause?` | 底层驱动 I/O 错误、磁盘满、S3 网络超时或权限异常 | 记录结构化日志（含 `cause`），结合重试/熔断或返回 `502`/`503` |
+| `StorageCapabilityError` | `capability`、`driver` | 调用了驱动不支持的能力（例如未配置 `presign` 的本地/内存/加密驱动） | 降级为服务端流式代理下载，或检查磁盘配置 |
+| `StorageSizeLimitError` | `maxBytes`、`actualBytes?` | 超出 `StorageOptions.maxObjectSize`，或 `MemoryStorageDriver` 的 `maxBytes` / `maxObjects` | 映射为 HTTP `413 Payload Too Large` 或 `400` |
+| `StorageClosedError` | `cause?` | 在已关闭的 `Storage`、子视图或 `StorageManager` 上执行操作 | 停机排水阶段返回 `503 Service Unavailable` |
 
 ---
 

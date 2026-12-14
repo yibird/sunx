@@ -56,7 +56,7 @@ const HTTP_SHUTDOWN_NODES_ZH: readonly FlowNode[] = [
     title: "收尾落定 / 超时强杀 & onAfterClose",
     subtitle: "受 shutdown.timeout（默认 10s）保护，最后刷盘日志与关闭共享客户端",
     detail:
-      "按时收敛后进入 stopped 状态并清空 url/port；若超过 shutdown.timeout 仍未收敛，则抛出 HttpShutdownTimeoutError（SXH5003）、中止全部残留 signal 并强制清理。最后由 Core 释放全部作用域与 Provider，并执行一次 onAfterClose。",
+      "按时收敛后进入 stopped 状态并清空 url/port；若超过 shutdown.timeout 仍未收敛，则抛出 HttpShutdownTimeoutError、中止全部残留 signal 并强制清理。最后由 Core 释放全部作用域与 Provider，并执行一次 onAfterClose。",
     apis: ["shutdown.timeout", "HttpShutdownTimeoutError", "onAfterClose"],
   },
 ];
@@ -96,7 +96,7 @@ const HTTP_SHUTDOWN_SCENARIOS_ZH: readonly FlowScenario[] = [
     summary: "某个在途请求或长连接卡死超过 shutdown.timeout，框架触发超时兜底防止 Pod 拖死。",
     path: ["enter-drain", "drain-delay", "stop-intake", "finalize"],
     outcome: "error",
-    outcomeBadge: "SXH5003 强制收尾",
+    outcomeBadge: "超时强制收尾",
     notes: {
       finalize:
         "超过 shutdown.timeout 抛出 HttpShutdownTimeoutError，中止所有残留 ctx.signal，强制关闭连接并仍执行 Core 收尾。",
@@ -157,7 +157,7 @@ const HTTP_SHUTDOWN_NODES_EN: readonly FlowNode[] = [
     title: "Finalize / Timeout Guard & onAfterClose",
     subtitle: "Bounded by shutdown.timeout (default 10s), then runs Core cleanup",
     detail:
-      "Transitions cleanly to stopped if settled in time. On expiry, throws HttpShutdownTimeoutError (SXH5003), aborts remaining signals, forces closure, and still runs Core disposal + onAfterClose.",
+      "Transitions cleanly to stopped if settled in time. On expiry, throws HttpShutdownTimeoutError, aborts remaining signals, forces closure, and still runs Core disposal + onAfterClose.",
     apis: ["shutdown.timeout", "HttpShutdownTimeoutError", "onAfterClose"],
   },
 ];
@@ -199,7 +199,7 @@ const HTTP_SHUTDOWN_SCENARIOS_EN: readonly FlowScenario[] = [
       "A hung request exceeds shutdown.timeout — Sunx aborts remaining signals and forces cleanup.",
     path: ["enter-drain", "drain-delay", "stop-intake", "finalize"],
     outcome: "error",
-    outcomeBadge: "SXH5003 Forced Close",
+    outcomeBadge: "Timeout Forced Close",
     notes: {
       finalize:
         "Throws HttpShutdownTimeoutError, aborts remaining ctx.signal handles, force-stops Bun.serve, and runs Core teardown.",
@@ -746,7 +746,7 @@ const TRACE_NODES_ZH: readonly FlowNode[] = [
     title: "Email 邮件投递透传（emailTraceHook）",
     subtitle: "自动注入邮件头 traceparent 与 X-Request-Id（零 PII 指标）",
     detail:
-      "发信前由 emailTraceHook() 自动附加追踪头（不覆盖显式传入的自定义头），emailTelemetry() 以零 PII 原则记录发信耗时、收件人数与稳定错误码。",
+      "发信前由 emailTraceHook() 自动附加追踪头（不覆盖显式传入的自定义头），emailTelemetry() 以零 PII 原则记录发信耗时、收件人数与异常类型（error.type）。",
     apis: ["emailTraceHook()", "emailTelemetry()"],
   },
 ];

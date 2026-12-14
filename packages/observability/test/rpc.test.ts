@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { RPC_CODES, RpcError } from "@sunx/rpc";
 import { rpcTelemetry } from "../src/rpc.ts";
 import type { Telemetry, TelemetryAttributes } from "../src/telemetry.ts";
 
@@ -33,8 +34,8 @@ describe("rpcTelemetry", () => {
       protocol: "connect",
       outcome: "error",
       durationMs: 8.2,
-      errorCode: "SXP12000",
-      rpcCode: "not_found",
+      rpcCode: RPC_CODES.NotFound,
+      error: new RpcError(RPC_CODES.NotFound, "user missing"),
     });
 
     expect(counters).toHaveLength(4);
@@ -65,7 +66,7 @@ describe("rpcTelemetry", () => {
         "rpc.kind": "mutation",
         "rpc.outcome": "error",
         "rpc.status_code": "not_found",
-        "error.code": "SXP12000",
+        "error.type": "RpcError",
       },
     });
     expect(histograms).toHaveLength(2);

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { EmailMessage } from "../src/contracts.ts";
-import { EMAIL_ERROR_CODES, EmailValidationError } from "../src/errors.ts";
+import { EmailValidationError } from "../src/errors.ts";
 import {
   assertNoHeaderInjection,
   encodeBytesToBase64,
@@ -160,7 +160,7 @@ describe("CRLF / NUL header injection protection", () => {
         caught = err;
       }
       expect(caught).toBeInstanceOf(EmailValidationError);
-      expect((caught as EmailValidationError).code).toBe(EMAIL_ERROR_CODES.Validation);
+      expect((caught as EmailValidationError).name).toBe("EmailValidationError");
     }
   });
 });

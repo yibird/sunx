@@ -33,7 +33,7 @@ test.each(malformed)(
     const app = createApp({ name: "Feature", providers: [Service] });
     try {
       await expect(app.init()).rejects.toMatchObject({
-        code: "SWC2006",
+        name: "DependencyMetadataError",
         message: expect.stringContaining(detail),
       });
       expect(calls).toBe(0);
@@ -54,7 +54,7 @@ test("a thunk throwing during compilation preserves the cause, class and module"
   const app = createApp({ name: "Store", providers: [Client] });
   try {
     await expect(app.init()).rejects.toMatchObject({
-      code: "SWC2006",
+      name: "DependencyMetadataError",
       cause,
       message: expect.stringMatching(/Client.*Store/),
     });
@@ -75,7 +75,7 @@ test("neither an inherited thunk nor Function.length of zero stands in for own m
   try {
     expect(Child.length).toBe(0);
     await expect(app.init()).rejects.toMatchObject({
-      code: "SWC2006",
+      name: "DependencyMetadataError",
       message: expect.stringMatching(/Child.*preload/),
     });
   } finally {
@@ -91,7 +91,7 @@ test("metadata cannot omit a required constructor parameter", async () => {
   const app = createApp({ providers: [Client] });
   try {
     await expect(app.init()).rejects.toMatchObject({
-      code: "SWC2006",
+      name: "DependencyMetadataError",
       message: expect.stringContaining("missing required constructor parameters"),
     });
   } finally {

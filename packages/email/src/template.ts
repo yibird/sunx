@@ -26,7 +26,7 @@ export function validateTemplateEntry(
 
 /**
  * 轻量邮件模板注册表：按名称管理同步或异步模板渲染函数，
- * 并将缺失模板、渲染异常或非法输出统一包装为 `EmailTemplateError`（`SXE9004`）。
+ * 并将缺失模板、渲染异常或非法输出统一包装为 `EmailTemplateError`。
  */
 export class EmailTemplateRegistry {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

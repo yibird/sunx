@@ -12,7 +12,6 @@ describe("@sunx/idempotency public API contract", () => {
         "COMPLETE_LUA",
         "DEFAULT_IGNORED_RESPONSE_HEADERS",
         "EXTEND_LUA",
-        "IDEMPOTENCY_ERROR_CODES",
         "IDEMPOTENCY_EVENTS",
         "IDEMPOTENCY_HTTP_OPTIONS",
         "IDEMPOTENCY_METADATA_KEY",
@@ -57,19 +56,7 @@ describe("@sunx/idempotency public API contract", () => {
     );
   });
 
-  it("fixes SXI10000-SXI10999 error codes and stable event names", () => {
-    expect(rootApi.IDEMPOTENCY_ERROR_CODES).toEqual({
-      Idempotency: "SXI10000",
-      Configuration: "SXI10001",
-      KeyMissing: "SXI10002",
-      InvalidKey: "SXI10003",
-      Conflict: "SXI10004",
-      PayloadMismatch: "SXI10005",
-      Store: "SXI10006",
-      Closed: "SXI10007",
-      ResponseTooLarge: "SXI10008",
-    });
-
+  it("fixes typed error hierarchy and stable event names", () => {
     expect(rootApi.IDEMPOTENCY_EVENTS).toEqual({
       RecordAcquired: "idempotency.record.acquired",
       RecordReplayed: "idempotency.record.replayed",
@@ -81,8 +68,9 @@ describe("@sunx/idempotency public API contract", () => {
     });
 
     const err = new rootApi.IdempotencyConflictError("k1", "in-flight");
-    expect(err.code).toBe("SXI10004");
     expect(err.name).toBe("IdempotencyConflictError");
+    expect(err.key).toBe("k1");
+    expect(err.reason).toBe("in-flight");
     expect(err).toBeInstanceOf(rootApi.IdempotencyError);
   });
 });

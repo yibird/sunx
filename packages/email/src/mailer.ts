@@ -724,7 +724,7 @@ export class Mailer<Templates extends EmailTemplateMap = EmailTemplateMap>
     );
   }
 
-  /** 校验底层传输器连通性；若传输器未实现 `verify()` 则抛出 `EmailCapabilityError`（`SXE9006`）。 */
+  /** 校验底层传输器连通性；若传输器未实现 `verify()` 则抛出 `EmailCapabilityError`。 */
   async verify(): Promise<void> {
     return this.#observed("verify", async () => {
       this.#assertOpen();

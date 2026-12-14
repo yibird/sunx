@@ -30,7 +30,7 @@
 | `mget?(keys)` | 可选快路径 | 批量读取多个物理 Key，返回与输入等长的数组（未命中为 `undefined`）；未实现时 `Cache.mget()` 自动退化为并发调用 `get()` |
 | `mset?(entries)` | 可选快路径 | 批量写入 `CacheStoreSetEntry[]`；未实现时 `Cache.mset()` 自动退化为并发调用 `set()` |
 | `mdel?(keys)` | 可选快路径 | 批量删除多个物理 Key，返回实际删除的存活条目数；未实现时自动退化为逐条/并发调用 `del()` |
-| `keys?(pattern)` | 可选能力 | 枚举匹配物理 Pattern 的存活物理 Key；未实现时调用 `Cache.getKeys()` / `getKeysByPattern()` 会抛出 `CacheConfigurationError`（`SXC3001`） |
+| `keys?(pattern)` | 可选能力 | 枚举匹配物理 Pattern 的存活物理 Key；未实现时调用 `Cache.getKeys()` / `getKeysByPattern()` 会抛出 `CacheConfigurationError` |
 | `close?()` | 可选生命周期 | 释放后台定时器或自有连接；仅在显式配置 `ownsStore: true` 时由 `Cache.close()` 调用 |
 
 ### 精确 TTL 语义约定
@@ -382,7 +382,7 @@ export const cacheModule = CacheModule.forRoot({
 
 默认序列化器 `JsonCacheSerializer` 使用原生 `JSON.stringify` / `JSON.parse`，零额外开销，适合绝大多数纯 JSON DTO。当遇到以下两类场景时，适合替换为自定义 `CacheSerializer`：
 
-- **保留富类型**：默认 JSON 会把 `Date` 转为字符串，且不支持 `BigInt`、`Map`、`Set`（会抛出 `CacheSerializationError` `SXC3004`）。你可以封装 SuperJSON 或自定义类型标签（replacer/reviver）。
+- **保留富类型**：默认 JSON 会把 `Date` 转为字符串，且不支持 `BigInt`、`Map`、`Set`（会抛出 `CacheSerializationError`）。你可以封装 SuperJSON 或自定义类型标签（replacer/reviver）。
 - **大对象压缩**：缓存数十 KB 的文章正文、配置树或报表快照时，对超过阈值的值自动执行 Gzip 压缩，显著节省 Redis 内存占用与内网带宽。
 
 `CacheSerializer` 同时支持**同步**与**异步**实现；当 `deserialize()` 为同步函数时，`Cache` 热路径会直接同步解包，避免额外 Promise 分配与微任务切换。
@@ -453,7 +453,7 @@ const doc = await cache.get<{ title: string; body: string }>("doc:1");
 
 :::info 异常自动包装与版本演进
 
-`CacheSerializer` 抛出的任何异常（或 `serialize()` 返回非字符串）都会由 `Cache` 自动包装为 `CacheSerializationError`（`SXC3004`），并保留原始异常在 `error.cause` 中。像上例这样在编码串前加上版本/算法前缀（`raw:` / `gz:`），还能在未来平滑升级压缩算法（如切换 `zstd`）而不破坏存量缓存。
+`CacheSerializer` 抛出的任何异常（或 `serialize()` 返回非字符串）都会由 `Cache` 自动包装为 `CacheSerializationError`，并保留原始异常在 `error.cause` 中。像上例这样在编码串前加上版本/算法前缀（`raw:` / `gz:`），还能在未来平滑升级压缩算法（如切换 `zstd`）而不破坏存量缓存。
 
 :::
 
@@ -619,4 +619,4 @@ REDIS_URL=redis://127.0.0.1:6379 bun test ./redis-cache.contract.test.ts
 ## 相关阅读
 
 - [架构与快速上手](./) — 快速接入 `CacheModule`、`ProductCacheService` 完整演示与 `MemoryStore` 调优。
-- [多级一致性与生产配置](./multi-tier) — 深入代际保护、Singleflight、故障降级策略与错误码处理。
+- [多级一致性与生产配置](./multi-tier) — 深入代际保护、Singleflight、故障降级策略与错误处理。

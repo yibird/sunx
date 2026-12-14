@@ -100,7 +100,7 @@ test("required missing dependencies still fail with their path", async () => {
     providers: [{ provide: "service", inject: [MISSING], useFactory: (value: unknown) => value }],
   });
   await expect(app.init()).rejects.toMatchObject({
-    code: "SWC2001",
+    name: "ProviderNotFoundError",
     message: expect.stringContaining("Root.service"),
   });
   await app.close();

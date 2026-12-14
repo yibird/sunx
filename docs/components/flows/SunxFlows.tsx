@@ -52,10 +52,10 @@ const HTTP_NODES_ZH: readonly FlowNode[] = [
     id: "local-mw",
     step: "4",
     title: "Controller 与路由方法中间件",
-    subtitle: "类级 @UseMiddleware → 方法级 @UseMiddleware",
+    subtitle: "类级 @Middleware → 方法级 @Middleware",
     detail:
-      "仅对当前控制器或单个端点生效（例如只给 /orders 挂载鉴权或角色守卫），使用 @UseMiddleware(...) 不会关闭全应用自动发现。未匹配路由（404 / OPTIONS）自动跳过本层。",
-    apis: ["@UseMiddleware()", "ControllerEntry.middleware"],
+      "仅对当前控制器或单个端点生效（例如只给 /orders 挂载鉴权或角色守卫），使用 @Middleware(...) 不会关闭全应用自动发现。未匹配路由（404 / OPTIONS）自动跳过本层。",
+    apis: ["@Middleware()", "ControllerEntry.middleware"],
   },
   {
     id: "terminal",
@@ -196,10 +196,10 @@ const HTTP_NODES_EN: readonly FlowNode[] = [
     id: "local-mw",
     step: "4",
     title: "Controller & Method Middleware",
-    subtitle: "Class @UseMiddleware → Method @UseMiddleware",
+    subtitle: "Class @Middleware → Method @Middleware",
     detail:
       "Scoped strictly to one controller or route method (such as auth/role guards) without disabling app-wide auto-discovery. Skipped automatically for unmatched routes.",
-    apis: ["@UseMiddleware()", "ControllerEntry.middleware"],
+    apis: ["@Middleware()", "ControllerEntry.middleware"],
   },
   {
     id: "terminal",
@@ -351,7 +351,7 @@ const LIFECYCLE_NODES_ZH: readonly FlowNode[] = [
     title: "编译模块与依赖图校验",
     subtitle: "检查可见性 exports、循环依赖与作用域泄漏",
     detail:
-      "ModuleCompiler 扫描整个模块图：提前拦截 ProviderNotExportedError(SWC2007)、CircularDependencyError(SWC2005) 与 ScopeViolationError(SWC2012)，把接线错误消灭在上线前。",
+      "ModuleCompiler 扫描整个模块图：提前拦截 ProviderNotExportedError、CircularDependencyError 与 ScopeViolationError，把接线错误消灭在上线前。",
     apis: ["defineModule()", "app.graph()", "overrides"],
   },
   {
@@ -398,7 +398,7 @@ const LIFECYCLE_NODES_ZH: readonly FlowNode[] = [
     branchLabel: "回滚分支",
     detail:
       "无论在 init() 还是 start() 任意阶段抛错，Core 都会中止生命周期信号、关闭已开启作用域并逆序销毁先前已经成功创建的单例，然后把原始错误包装后抛出，应用进入 failed 状态。",
-    apis: ["LifecycleError (SWC2009)", "AppError (SWC2010)"],
+    apis: ["LifecycleError", "AppError"],
   },
 ];
 
@@ -430,7 +430,7 @@ const LIFECYCLE_SCENARIOS_ZH: readonly FlowScenario[] = [
       "某个关闭钩子卡死超过 closeTimeout 时，抛出 ShutdownTimeoutError 标明卡住的阶段并强制释放容器引用。",
     path: ["config", "compile", "init-hooks", "start-hooks", "shutdown", "destroy"],
     outcome: "warn",
-    outcomeBadge: "SWC2014 超时保护",
+    outcomeBadge: "关闭超时保护",
     notes: {
       shutdown:
         "若某服务排空卡死超过 options.closeTimeout，立即中止等待并抛出 ShutdownTimeoutError（携带 phase 与 timeout）。",
@@ -455,7 +455,7 @@ const LIFECYCLE_NODES_EN: readonly FlowNode[] = [
     title: "Compile & Validate Graph",
     subtitle: "Verify exports boundaries, cycles, and captive scopes",
     detail:
-      "ModuleCompiler validates the entire dependency graph ahead of time — catching ProviderNotExportedError (SWC2007), CircularDependencyError (SWC2005), and ScopeViolationError (SWC2012) before boot.",
+      "ModuleCompiler validates the entire dependency graph ahead of time — catching ProviderNotExportedError, CircularDependencyError, and ScopeViolationError before boot.",
     apis: ["defineModule()", "app.graph()", "overrides"],
   },
   {
@@ -502,7 +502,7 @@ const LIFECYCLE_NODES_EN: readonly FlowNode[] = [
     branchLabel: "Rollback",
     detail:
       "If any provider fails during init() or start(), Core aborts the lifecycle signal, closes open scopes, destroys earlier singletons in reverse order, and transitions to failed without leaking connections.",
-    apis: ["LifecycleError (SWC2009)", "AppError (SWC2010)"],
+    apis: ["LifecycleError", "AppError"],
   },
 ];
 
@@ -537,7 +537,7 @@ const LIFECYCLE_SCENARIOS_EN: readonly FlowScenario[] = [
       "If a hook stalls past closeTimeout, ShutdownTimeoutError reports the exact phase and cleans container refs.",
     path: ["config", "compile", "init-hooks", "start-hooks", "shutdown", "destroy"],
     outcome: "warn",
-    outcomeBadge: "SWC2014 Guard",
+    outcomeBadge: "Timeout Guard",
     notes: {
       shutdown:
         "Stalled drain exceeds options.closeTimeout → throws ShutdownTimeoutError with phase & timeout metadata.",
