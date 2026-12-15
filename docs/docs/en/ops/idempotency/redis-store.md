@@ -26,7 +26,7 @@ t = 35s  Request A wakes up unaware its lock expired:
 
 ### 4 Atomic Lua Scripts + UUIDv7 `lockToken`
 
-`@sunx/idempotency` generates a unique UUIDv7 **`lockToken` (fencing token)** on every `begin()` and runs **4 atomic Lua scripts** inside Redis so token verification and state mutation happen as one indivisible operation:
+`@sunxjs/idempotency` generates a unique UUIDv7 **`lockToken` (fencing token)** on every `begin()` and runs **4 atomic Lua scripts** inside Redis so token verification and state mutation happen as one indivisible operation:
 
 ```text
 1. ACQUIRE_LUA  ──▶ If absent, atomically writes { state: "processing", lockToken, fingerprint } + PX lockTtlMs;
@@ -53,7 +53,7 @@ When `lockTtlMs >= 3000`, `IdempotencyService` automatically starts a background
 
 ## 2. `RedisIdempotencyStoreOptions` Reference
 
-`@sunx/idempotency/redis` (also re-exported from `@sunx/idempotency`) is built natively on Bun 1.4+ `Bun.RedisClient` with zero third-party dependencies and also supports `ioredis` (`send(command, args)` / `call(command, ...args)`).
+`@sunxjs/idempotency/redis` (also re-exported from `@sunxjs/idempotency`) is built natively on Bun 1.4+ `Bun.RedisClient` with zero third-party dependencies and also supports `ioredis` (`send(command, args)` / `call(command, ...args)`).
 
 | Option | Type | Default | Description |
 |---|---|---|---|
@@ -67,14 +67,14 @@ When `lockTtlMs >= 3000`, `IdempotencyService` automatically starts a background
 ## 3. Production Wiring (Sharing One `Bun.RedisClient`)
 
 ```ts
-import { createToken, defineModule } from "@sunx/core";
-import { HttpFactory, HttpModule } from "@sunx/http";
+import { createToken, defineModule } from "@sunxjs/core";
+import { HttpFactory, HttpModule } from "@sunxjs/http";
 import {
   IdempotencyMiddleware,
   IdempotencyModule,
   type RedisIdempotencyClient,
-} from "@sunx/idempotency";
-import { RedisIdempotencyStore } from "@sunx/idempotency/redis";
+} from "@sunxjs/idempotency";
+import { RedisIdempotencyStore } from "@sunxjs/idempotency/redis";
 
 const SHARED_REDIS = createToken<RedisIdempotencyClient>("app:redis");
 const sharedRedis = new Bun.RedisClient(Bun.env.REDIS_URL ?? "redis://127.0.0.1:6379");
@@ -126,5 +126,5 @@ const app = await HttpFactory.create(
 
 ## Next Steps
 
-- [Programmatic & Background Workers](./programmatic-and-workers) — Deduplicate `@sunx/queue` jobs and Stripe webhooks with `IdempotencyService.execute()`.
+- [Programmatic & Background Workers](./programmatic-and-workers) — Deduplicate `@sunxjs/queue` jobs and Stripe webhooks with `IdempotencyService.execute()`.
 - [Events, Errors, Custom Stores & Testing](./events-errors-and-testing) — Build custom stores (including `bun:sqlite`) and run the official contract suite.

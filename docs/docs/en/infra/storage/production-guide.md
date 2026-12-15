@@ -30,9 +30,9 @@ This chapter walks through all five.
 ### Production Example: HTTP 206 Video / Resumable Download Controller
 
 ```ts
-import { Injectable } from "@sunx/core";
-import { Controller, Get, NotFoundError, type Input } from "@sunx/http";
-import { Storage } from "@sunx/storage";
+import { Injectable } from "@sunxjs/core";
+import { Controller, Get, NotFoundError, type Input } from "@sunxjs/http";
+import { Storage } from "@sunxjs/storage";
 
 @Injectable(Storage)
 @Controller("/media")
@@ -116,12 +116,12 @@ When using `MemoryStorageDriver` for tests or bounded scratch storage, you can a
 
 :::
 
-### Production Example: `@sunx/http` Multipart Upload Streaming to Storage
+### Production Example: `@sunxjs/http` Multipart Upload Streaming to Storage
 
-Combine [`@sunx/http`](/en/web/validation) `limits` (file count, max file size, MIME allowlist) with `Storage`'s streaming `maxObjectSize` and `scope()` to stream uploaded `File` payloads straight to storage:
+Combine [`@sunxjs/http`](/en/web/validation) `limits` (file count, max file size, MIME allowlist) with `Storage`'s streaming `maxObjectSize` and `scope()` to stream uploaded `File` payloads straight to storage:
 
 ```ts
-import { Injectable } from "@sunx/core";
+import { Injectable } from "@sunxjs/core";
 import {
   BadRequestError,
   Controller,
@@ -131,8 +131,8 @@ import {
   createSchemaAdapter,
   defineRouteSchemas,
   type Input,
-} from "@sunx/http";
-import { Storage, StorageManager, StorageSizeLimitError } from "@sunx/storage";
+} from "@sunxjs/http";
+import { Storage, StorageManager, StorageSizeLimitError } from "@sunxjs/storage";
 
 const uploadSchema = defineRouteSchemas({
   params: createSchemaAdapter<{ tenantId: string }>((raw) => {
@@ -248,7 +248,7 @@ Filesystem storage has two notorious failure modes: **path traversal / symlink e
 ### Provider Configurations
 
 ```ts
-import { S3StorageDriver } from "@sunx/storage";
+import { S3StorageDriver } from "@sunxjs/storage";
 
 // 1. Cloudflare R2 (production-tuned multipart & delete settings)
 export const r2Driver = new S3StorageDriver({
@@ -295,12 +295,12 @@ export const ossDriver = new S3StorageDriver({
 
 :::
 
-### Presigned URLs for Direct Browser Upload & Timed Download (`@sunx/http` Controller)
+### Presigned URLs for Direct Browser Upload & Timed Download (`@sunxjs/http` Controller)
 
 For large images, videos, or user attachments, issue short-lived presigned URLs so browsers upload directly to S3/R2 via `PUT` without consuming your API servers' bandwidth:
 
 ```ts
-import { Injectable } from "@sunx/core";
+import { Injectable } from "@sunxjs/core";
 import {
   Controller,
   Get,
@@ -309,8 +309,8 @@ import {
   createSchemaAdapter,
   defineRouteSchemas,
   type Input,
-} from "@sunx/http";
-import { Storage, StorageManager } from "@sunx/storage";
+} from "@sunxjs/http";
+import { Storage, StorageManager } from "@sunxjs/storage";
 
 const presignUploadSchema = defineRouteSchemas({
   body: createSchemaAdapter<{ filename: string; contentType: string }>((raw) => {
@@ -418,7 +418,7 @@ for await (const obj of storage.listAll({ prefix: "invoices/2026/", limit: 500 }
 
 ### Ownership & Lifecycle Rules
 
-Both `Storage` and `StorageManager` implement `@sunx/core`'s `OnApplicationShutdown`, `OnModuleDestroy`, `Disposable` (`dispose()`), and standard `AsyncDisposable` (`[Symbol.asyncDispose]()`). Every close entry point is **idempotent**:
+Both `Storage` and `StorageManager` implement `@sunxjs/core`'s `OnApplicationShutdown`, `OnModuleDestroy`, `Disposable` (`dispose()`), and standard `AsyncDisposable` (`[Symbol.asyncDispose]()`). Every close entry point is **idempotent**:
 
 | Scenario | Ownership Rule | Behavior on `close()` |
 |---|---|---|

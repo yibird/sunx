@@ -10,7 +10,7 @@ If terms like **Module**, **Provider**, **Token**, or **Scope** are still new, s
 
 Dumping every service into one global container feels convenient in a tiny script, but on a real multi-engineer backend **an unbounded container quickly decays into a typed global variable pool**. Any domain can inject another domain's private repository or internal cache, turning every refactor into a guessing game.
 
-`@sunx/core` takes a stricter, calmer approach: **modules are encapsulated by default, and the entire dependency graph is compiled and validated during `app.init()` — before a single request hits production.**
+`@sunxjs/core` takes a stricter, calmer approach: **modules are encapsulated by default, and the entire dependency graph is compiled and validated during `app.init()` — before a single request hits production.**
 
 <ModuleBoundaryFlow lang="en" />
 
@@ -23,7 +23,7 @@ Sunx supports three module shapes that interoperate freely: they can import and 
 The lightest form. At runtime `defineModule()` simply returns the definition object with zero wrapper overhead; at compile time its `CheckedModule` type verifies every typed token provider in `providers`:
 
 ```ts
-import { defineModule } from "@sunx/core";
+import { defineModule } from "@sunxjs/core";
 import { OrderRepository } from "./repository.ts";
 import { OrderService } from "./service.ts";
 import { OrdersController } from "./controller.ts";
@@ -47,7 +47,7 @@ The `name` field is purely for human diagnostics. **Module deduplication is base
 If you prefer class-based module declarations (or are migrating from NestJS), use the standard TC39 `@Module(...)` decorator:
 
 ```ts
-import { Module } from "@sunx/core";
+import { Module } from "@sunxjs/core";
 import { OrderRepository } from "./repository.ts";
 import { OrderService } from "./service.ts";
 import { OrdersController } from "./controller.ts";
@@ -74,7 +74,7 @@ import {
   type AsyncModuleConfig,
   type DynamicModule,
   type InjectionToken,
-} from "@sunx/core";
+} from "@sunxjs/core";
 
 export interface MailerOptions {
   readonly apiKey: string;
@@ -154,7 +154,7 @@ A module's `providers` array accepts bare class constructors (shorthand) plus fo
 | **Alias Provider** | `{ provide, useAlias }` | No (forwards to target) | Inherits target `scope` | Binding an abstract token to an existing class without creating a second instance |
 
 ```ts
-import { createToken, defineModule } from "@sunx/core";
+import { createToken, defineModule } from "@sunxjs/core";
 import { AppConfig } from "./config.ts";
 
 export interface PaymentGateway {
@@ -223,10 +223,10 @@ Class constructor dependencies can be supplied in three ways, evaluated in **str
 
 1. **Provider-level `inject: [...]` (highest precedence)**: set on `{ provide, useClass, inject }` — also supports optional dependencies via `{ token, optional: true }`.
 2. **Class-level `@Injectable(...)` or `static inject = [...]`**: works at runtime with zero build plugins. `@Injectable(...)` defines a non-writable `static inject` property. To avoid ESM TDZ issues with same-file forward references, you can write a lazy getter: `static get inject() { return [OrderRepository]; }`.
-3. **`@sunx/transform` compile-time metadata**: reads `Symbol.for("sunx:deps")`, inferring class parameters and `Injected<typeof TOKEN>` automatically.
+3. **`@sunxjs/transform` compile-time metadata**: reads `Symbol.for("sunx:deps")`, inferring class parameters and `Injected<typeof TOKEN>` automatically.
 
 ```ts
-import { Injectable, LOGGER, type Injected, type Logger } from "@sunx/core";
+import { Injectable, LOGGER, type Injected, type Logger } from "@sunxjs/core";
 import { AppConfig } from "./config.ts";
 
 // Option A: @Injectable(...) decorator (no transform needed; zero-arg classes still write @Injectable())
@@ -248,7 +248,7 @@ export class AuditService {
   ) {}
 }
 
-// Option C: @sunx/transform + Injected<typeof TOKEN> (zero decorator boilerplate; AppConfig injects directly as a class)
+// Option C: @sunxjs/transform + Injected<typeof TOKEN> (zero decorator boilerplate; AppConfig injects directly as a class)
 export class NotificationService {
   constructor(
     private readonly orders: OrderService,
@@ -260,10 +260,10 @@ export class NotificationService {
 
 :::warning The `inject(TOKEN)` synchronous escape hatch
 
-`@sunx/core` also exports `inject(TOKEN)` for reading a module-visible token synchronously inside a class field initializer or constructor body:
+`@sunxjs/core` also exports `inject(TOKEN)` for reading a module-visible token synchronously inside a class field initializer or constructor body:
 
 ```ts
-import { inject, LOGGER } from "@sunx/core";
+import { inject, LOGGER } from "@sunxjs/core";
 
 @Injectable()
 class LegacyAdapter {
@@ -280,7 +280,7 @@ Use it sparingly: `inject()` is an **explicit escape hatch, not automatic proper
 Whenever a dependency is an interface, config object, database pool, or primitive rather than a concrete class, create a unique typed symbol token with `createToken<T>(description)`:
 
 ```ts
-import { createToken } from "@sunx/core";
+import { createToken } from "@sunxjs/core";
 
 export interface Clock {
   now(): Date;
@@ -297,7 +297,7 @@ export const CLOCK = createToken<Clock>("app:clock");
 In integration tests, you don't need to clone an entire module tree just to stub an external payment gateway. Pass `overrides` to `createApp()` or `HttpFactory.create()` — the container replaces the provider at its original declaration site for that `Application` instance only:
 
 ```ts
-import { createApp } from "@sunx/core";
+import { createApp } from "@sunxjs/core";
 import { RootModule } from "./app.module.ts";
 import { PAYMENT_GATEWAY, type PaymentGateway } from "./modules/payment/module.ts";
 
@@ -335,7 +335,7 @@ const repo = ordersRef.get(OrderRepository);
 const reqScope = ordersRef.createScope("request");
 ```
 
-Framework integrations (`@sunx/http`, `@sunx/schedule`) use the built-in `MODULES` (`ModuleRegistry`) token internally to discover and resolve private controllers and scheduled handlers. **Application business code should never use `MODULES` as a global Service Locator.**
+Framework integrations (`@sunxjs/http`, `@sunxjs/schedule`) use the built-in `MODULES` (`ModuleRegistry`) token internally to discover and resolve private controllers and scheduled handlers. **Application business code should never use `MODULES` as a global Service Locator.**
 
 ## Compile-Time Diagnostics
 

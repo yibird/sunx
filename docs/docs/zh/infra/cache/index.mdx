@@ -6,11 +6,11 @@ import { CacheMultiTierFlow } from '../../../../components/flows/SunxFlows';
 
 # 架构与快速开始
 
-`@sunx/cache` 是基于 `@sunx/core` 构建的统一多级缓存基础设施，核心包**零第三方运行时依赖**。它用一套简洁的全异步 API，同时覆盖**进程内本地缓存（L1）**、**分布式远端缓存（L2）**以及 **L1 + L2 组合多级缓存**，开箱即带 O(1) LRU 容量淘汰、单调时钟 TTL、并发回源合并（`Singleflight`）、代际防脏写回填、免疫 ReDoS 的双指针 Glob 失效与跨实例失效广播协议。
+`@sunxjs/cache` 是基于 `@sunxjs/core` 构建的统一多级缓存基础设施，核心包**零第三方运行时依赖**。它用一套简洁的全异步 API，同时覆盖**进程内本地缓存（L1）**、**分布式远端缓存（L2）**以及 **L1 + L2 组合多级缓存**，开箱即带 O(1) LRU 容量淘汰、单调时钟 TTL、并发回源合并（`Singleflight`）、代际防脏写回填、免疫 ReDoS 的双指针 Glob 失效与跨实例失效广播协议。
 
 ## 核心架构与部署形态
 
-在多级模式下，`@sunx/cache` 将 **L2 视为跨实例共享的权威副本**，将 **L1 视为可随时丢弃的高速内存副本**，默认提供集群级的**最终一致性**：
+在多级模式下，`@sunxjs/cache` 将 **L2 视为跨实例共享的权威副本**，将 **L1 视为可随时丢弃的高速内存副本**，默认提供集群级的**最终一致性**：
 
 | 部署模式 | 启用层级 | 适用场景 | 一致性与性能特点 |
 |---|---|---|---|
@@ -25,26 +25,26 @@ import { CacheMultiTierFlow } from '../../../../components/flows/SunxFlows';
 ## 安装
 
 ```bash
-bun add @sunx/core @sunx/cache
+bun add @sunxjs/core @sunxjs/cache
 ```
 
 :::tip 零第三方运行时依赖
 
-`@sunx/cache` 不绑定任何特定 Redis 客户端。本地开发与单机部署可直接使用内置 `MemoryStore`；接入 Redis 等远端 L2 时，可直接基于 Bun 原生 `Bun.RedisClient` 实现仅需少量代码的 `CacheStore` 与 `CacheNotifier`（详见 [自定义扩展与契约测试](./custom-extensions)）。
+`@sunxjs/cache` 不绑定任何特定 Redis 客户端。本地开发与单机部署可直接使用内置 `MemoryStore`；接入 Redis 等远端 L2 时，可直接基于 Bun 原生 `Bun.RedisClient` 实现仅需少量代码的 `CacheStore` 与 `CacheNotifier`（详见 [自定义扩展与契约测试](./custom-extensions)）。
 
 :::
 
 ## 接入方式
 
-`@sunx/cache` 同时支持 `@sunx/core` 依赖注入模块与无容器独立工厂两种入口，底层运行时完全一致。
+`@sunxjs/cache` 同时支持 `@sunxjs/core` 依赖注入模块与无容器独立工厂两种入口，底层运行时完全一致。
 
 ### 1. 静态配置接入（`CacheModule.forRoot`）
 
 应用内只需调用一次 `CacheModule.forRoot()`，再将**同一个返回的 `DynamicModule` 引用**导入根模块和需要注入 `Cache` 的业务模块：
 
 ```ts
-import { createApp, defineModule } from "@sunx/core";
-import { CacheModule } from "@sunx/cache";
+import { createApp, defineModule } from "@sunxjs/core";
+import { CacheModule } from "@sunxjs/cache";
 
 export const cacheModule = CacheModule.forRoot({
   namespace: "shop",
@@ -68,8 +68,8 @@ const app = createApp(
 当配置需要来自强类型 `AppConfig`（或 `Config` / 其他异步 Provider）时，使用 `CacheModule.forRootAsync()`。外层结构（`useFactory`、`imports`、`inject`）会在调用期立即校验，工厂返回的配置在容器初始化阶段即刻完成 Fail-Closed 校验：
 
 ```ts
-import { createApp, defineModule } from "@sunx/core";
-import { CacheModule } from "@sunx/cache";
+import { createApp, defineModule } from "@sunxjs/core";
+import { CacheModule } from "@sunxjs/cache";
 import { AppConfig } from "./config.ts";
 
 export const cacheModule = CacheModule.forRootAsync({
@@ -97,7 +97,7 @@ const app = createApp(
 在 CLI 工具、一次性脚本或单元测试中，可直接调用 `createCache()`，并配合标准 TC39 `await using` 在离开作用域时自动清理定时器与订阅：
 
 ```ts
-import { createCache } from "@sunx/cache";
+import { createCache } from "@sunxjs/cache";
 
 await using cache = await createCache({
   namespace: "worker",
@@ -115,8 +115,8 @@ console.log(rate); // 0.13
 下面的完整示例演示了真实业务服务中 `Cache` 的全部核心能力：读穿回源（`getOrSet`）、单键读写（`get` / `set`）、批量读写删（`mget` / `mset` / `mdel`）、TTL 与存在性检查（`getTtl` / `has`）、安全 Glob 批量失效（`delByPattern`）、以及 `namespace` 隔离：
 
 ```ts
-import { createApp, createLogger, defineModule, Injectable } from "@sunx/core";
-import { Cache, CacheModule } from "@sunx/cache";
+import { createApp, createLogger, defineModule, Injectable } from "@sunxjs/core";
+import { Cache, CacheModule } from "@sunxjs/cache";
 
 interface Product {
   readonly id: string;
@@ -317,7 +317,7 @@ try {
 未提供自定义 `local.store` 时，`Cache` 会自动创建并托管一个内置 `MemoryStore` 作为 L1；你也可以直接实例化它用于测试或自定义组合：
 
 ```ts
-import { MemoryStore } from "@sunx/cache";
+import { MemoryStore } from "@sunxjs/cache";
 
 const localStore = new MemoryStore({
   maxEntries: 10_000, // 最大缓存条目数，默认 10,000
@@ -364,4 +364,4 @@ const cacheModule = CacheModule.forRoot({
 
 - [多级一致性与生产配置](./multi-tier) — 深入 L1 + L2 写删广播模型、代际令牌（`KeyToken`）、`Singleflight` 死锁保护、故障降级策略与优雅停机。
 - [自定义缓存实战](./custom-cache) — 学习如何在同应用中注册多套独立 Token 缓存、用 `bun:sqlite` 构建本地持久化缓存、封装强类型防穿透缓存与 O(1) 标签失效缓存。
-- [自定义驱动与契约测试](./custom-extensions) — 掌握 `CacheStore`、`CacheNotifier`、`CacheSerializer`、`CacheObserver` 四大可插拔契约、原生 `Bun.RedisClient` 完整生产实现以及 `@sunx/cache/testing` 契约验证套件。
+- [自定义驱动与契约测试](./custom-extensions) — 掌握 `CacheStore`、`CacheNotifier`、`CacheSerializer`、`CacheObserver` 四大可插拔契约、原生 `Bun.RedisClient` 完整生产实现以及 `@sunxjs/cache/testing` 契约验证套件。

@@ -1,4 +1,4 @@
-import type { InjectionToken } from "@sunx/core";
+import type { InjectionToken } from "@sunxjs/core";
 import { scheduledMethods, type ScheduledMethod } from "./decorators.ts";
 import { ScheduleDefinitionError } from "./errors.ts";
 

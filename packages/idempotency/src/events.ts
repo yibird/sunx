@@ -1,5 +1,5 @@
 /**
- * `@sunx/idempotency` 通过 `@sunx/core` `EventBus` 发布的稳定事件名。
+ * `@sunxjs/idempotency` 通过 `@sunxjs/core` `EventBus` 发布的稳定事件名。
  * 遵循跨包约定：点分隔 lowerCamelCase 段落，过去时动作；负载均为冻结普通对象，监听器异常由发布方隔离。
  */
 export const IDEMPOTENCY_EVENTS = Object.freeze({
@@ -12,7 +12,7 @@ export const IDEMPOTENCY_EVENTS = Object.freeze({
   StoreFailed: "idempotency.store.failed",
 } as const);
 
-/** `@sunx/idempotency` 事件名联合类型。 */
+/** `@sunxjs/idempotency` 事件名联合类型。 */
 export type IdempotencyEvent = (typeof IDEMPOTENCY_EVENTS)[keyof typeof IDEMPOTENCY_EVENTS];
 
 /** `idempotency.record.acquired` 事件负载。 */

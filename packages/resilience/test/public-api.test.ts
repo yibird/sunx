@@ -40,7 +40,7 @@ const RUNTIME_EXPORTS = [
   "timeout",
 ].sort();
 
-test("@sunx/resilience runtime public API is fixed with no default export", () => {
+test("@sunxjs/resilience runtime public API is fixed with no default export", () => {
   expect(Object.keys(resilience).sort()).toEqual(RUNTIME_EXPORTS);
   expect((resilience as Record<string, unknown>).default).toBeUndefined();
   expect(typeof resilience.ResilienceRegistry.prototype[Symbol.asyncDispose]).toBe("function");

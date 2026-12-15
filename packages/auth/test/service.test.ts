@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { createCache } from "@sunx/cache";
-import { createApp, createEventBus, defineModule, Injectable } from "@sunx/core";
+import { createCache } from "@sunxjs/cache";
+import { createApp, createEventBus, defineModule, Injectable } from "@sunxjs/core";
 import {
   AUTH_EVENTS,
   AuthConfigurationError,
@@ -20,7 +20,7 @@ import {
 } from "../index.ts";
 import { createTestAuth } from "../src/testing/contracts.ts";
 
-describe("@sunx/auth core AuthService, RBAC, and DI", () => {
+describe("@sunxjs/auth core AuthService, RBAC, and DI", () => {
   const userAuth = defineAuth({
     realm: "user",
     roles: ["member", "vip", "admin"] as const,
@@ -243,7 +243,7 @@ describe("@sunx/auth core AuthService, RBAC, and DI", () => {
     await hybrid.service.close();
   });
 
-  it("evaluates wildcard RBAC, orRole fallback, @sunx/cache permission caching, and resource policies", async () => {
+  it("evaluates wildcard RBAC, orRole fallback, @sunxjs/cache permission caching, and resource policies", async () => {
     // Wildcard matcher edge cases & privilege escalation protection
     expect(matchPermission("*", "order:read")).toBe(true);
     expect(matchPermission("order:*", "order:read")).toBe(true);
@@ -291,7 +291,7 @@ describe("@sunx/auth core AuthService, RBAC, and DI", () => {
     expect(await harness.service.hasPermission(memberSession, ["order:read", "order:write"])).toBe(
       true,
     );
-    expect(permFetches).toBe(1); // Second call served from @sunx/cache!
+    expect(permFetches).toBe(1); // Second call served from @sunxjs/cache!
 
     // orRole bypass: admin has no explicit billing:export perm, but orRole: "admin" grants access
     expect(

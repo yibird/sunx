@@ -1,19 +1,19 @@
 # 可观测性、自定义 Codec 与测试
 
-本章介绍如何为 `@sunx/rpc` 接入 Prometheus / OpenTelemetry 观测、订阅领域事件、定制序列化编解码器（`RpcCodec`），以及编写零端口端到端测试。
+本章介绍如何为 `@sunxjs/rpc` 接入 Prometheus / OpenTelemetry 观测、订阅领域事件、定制序列化编解码器（`RpcCodec`），以及编写零端口端到端测试。
 
 ---
 
 ## 1. 指标、追踪与 `RPC_EVENTS`
 
-### 接入 `@sunx/observability/rpc`
+### 接入 `@sunxjs/observability/rpc`
 
 一行接入 `rpcTelemetry(telemetry)`，即可把 TypeScript RPC 与 Connect / gRPC-Web 的调用次数、错误率、P99 耗时与流式数据块数量统一上报到 Prometheus 或 OpenTelemetry（严格低基数标签，绝不泄露业务参数）：
 
 ```ts
-import { createPrometheusTelemetry } from "@sunx/observability/prometheus";
-import { rpcTelemetry } from "@sunx/observability/rpc";
-import { RpcModule } from "@sunx/rpc";
+import { createPrometheusTelemetry } from "@sunxjs/observability/prometheus";
+import { rpcTelemetry } from "@sunxjs/observability/rpc";
+import { RpcModule } from "@sunxjs/rpc";
 import { appRouter } from "./router.ts";
 
 const telemetry = createPrometheusTelemetry({ prefix: "myapp" });
@@ -39,11 +39,11 @@ export const rpcModule = RpcModule.forRoot({
 
 ### 订阅 `RPC_EVENTS`（Core `EventBus`）
 
-`RpcModule` 与 `ConnectModule` 会自动向 `@sunx/core` `EVENT_BUS` 发布 6 类冻结事件：
+`RpcModule` 与 `ConnectModule` 会自动向 `@sunxjs/core` `EVENT_BUS` 发布 6 类冻结事件：
 
 ```ts
-import { EVENT_BUS, Injectable, type EventBus } from "@sunx/core";
-import { RPC_EVENTS, type RpcCallFailedEvent } from "@sunx/rpc";
+import { EVENT_BUS, Injectable, type EventBus } from "@sunxjs/core";
+import { RPC_EVENTS, type RpcCallFailedEvent } from "@sunxjs/rpc";
 
 @Injectable(EVENT_BUS)
 export class RpcAuditSubscriber {
@@ -74,7 +74,7 @@ export class RpcAuditSubscriber {
 默认的 `JsonRpcCodec` 覆盖绝大多数 JSON 场景。若需要无损传输 `Date` / `BigInt` / `Map` / `Set`，实现 4 个成员的 `RpcCodec` 即可在服务端与客户端成对启用：
 
 ```ts
-import { RpcCodecError, type RpcCodec } from "@sunx/rpc";
+import { RpcCodecError, type RpcCodec } from "@sunxjs/rpc";
 
 /** 自定义编解码器：在 JSON 之上无损保留 Date 对象 */
 export class DateAwareJsonCodec implements RpcCodec {
@@ -108,15 +108,15 @@ export class DateAwareJsonCodec implements RpcCodec {
 
 ---
 
-## 3. 零端口测试与 Codec 契约验收（`@sunx/rpc/testing`）
+## 3. 零端口测试与 Codec 契约验收（`@sunxjs/rpc/testing`）
 
 ### 示例 1：`createTestRpcClient` 零端口端到端测试
 
-把 `@sunx/http` 的 `HttpApp` 或独立 `RpcServer` 直接传给 `createTestRpcClient<AppRouter>()`，无需监听 TCP 端口，即可在毫秒级内存测试中完整覆盖 CORS、日志、拦截器、校验与请求作用域：
+把 `@sunxjs/http` 的 `HttpApp` 或独立 `RpcServer` 直接传给 `createTestRpcClient<AppRouter>()`，无需监听 TCP 端口，即可在毫秒级内存测试中完整覆盖 CORS、日志、拦截器、校验与请求作用域：
 
 ```ts
 import { expect, test } from "bun:test";
-import { createTestRpcClient } from "@sunx/rpc/testing";
+import { createTestRpcClient } from "@sunxjs/rpc/testing";
 import { createTestHttpApp } from "./test-app.ts";
 import type { AppRouter } from "./router.ts";
 
@@ -143,10 +143,10 @@ test("end-to-end RPC over in-memory HttpApp.inject()", async () => {
 
 ```ts
 import { test } from "bun:test";
-import { verifyRpcCodecContract } from "@sunx/rpc/testing";
+import { verifyRpcCodecContract } from "@sunxjs/rpc/testing";
 import { DateAwareJsonCodec } from "./date-codec.ts";
 
-test("DateAwareJsonCodec satisfies @sunx/rpc codec contract", () => {
+test("DateAwareJsonCodec satisfies @sunxjs/rpc codec contract", () => {
   // 自动验证空对象、数组、嵌套值、Uint8Array 解码与非法输入抛出 RpcCodecError
   verifyRpcCodecContract(new DateAwareJsonCodec());
 });

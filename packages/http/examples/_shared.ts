@@ -1,4 +1,4 @@
-import { createLogger, defineModule, type Application, type ModuleDefinition } from "@sunx/core";
+import { createLogger, defineModule, type Application, type ModuleDefinition } from "@sunxjs/core";
 import {
   HttpFactory,
   HttpModule,
@@ -8,7 +8,7 @@ import {
   type HttpServer,
   type HttpServerSettings,
   type MiddlewareInput,
-} from "@sunx/http";
+} from "@sunxjs/http";
 
 export interface ServeExampleOptions {
   readonly name: string;

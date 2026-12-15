@@ -4,7 +4,7 @@ import {
   type EventBus,
   type Logger,
   type ModuleRegistry,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import { normalizeScheduleModuleOptions, type ScheduleModuleOptions } from "../src/options.ts";
 import type { Clock, ClockTimer, EngineHandle, ScheduleEngine } from "../src/engine.ts";
 import { Scheduler } from "../src/scheduler.ts";

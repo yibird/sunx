@@ -6,11 +6,11 @@ import { CacheMultiTierFlow } from '../../../../components/flows/SunxFlows';
 
 # Architecture & Quick Start
 
-`@sunx/cache` is a unified, **zero-dependency** multi-level caching infrastructure built for `@sunx/core`. Through a single async API, it covers **in-process local caching (L1)**, **distributed remote caching (L2)**, and **combined L1 + L2 multi-tier caching** — shipping out of the box with O(1) LRU eviction, monotonic-clock TTLs, thundering-herd coalescing (`Singleflight`), epoch-guarded backfills, ReDoS-immune two-pointer Glob invalidation, and a cross-instance invalidation protocol.
+`@sunxjs/cache` is a unified, **zero-dependency** multi-level caching infrastructure built for `@sunxjs/core`. Through a single async API, it covers **in-process local caching (L1)**, **distributed remote caching (L2)**, and **combined L1 + L2 multi-tier caching** — shipping out of the box with O(1) LRU eviction, monotonic-clock TTLs, thundering-herd coalescing (`Singleflight`), epoch-guarded backfills, ReDoS-immune two-pointer Glob invalidation, and a cross-instance invalidation protocol.
 
 ## Core Architecture & Topologies
 
-In multi-tier mode, `@sunx/cache` treats **L2 as the shared source of truth** across replicas and **L1 as a disposable, high-speed local copy**, providing cluster-wide **eventual consistency**:
+In multi-tier mode, `@sunxjs/cache` treats **L2 as the shared source of truth** across replicas and **L1 as a disposable, high-speed local copy**, providing cluster-wide **eventual consistency**:
 
 | Topology | Active Tiers | Best Fit | Consistency & Latency Profile |
 |---|---|---|---|
@@ -25,26 +25,26 @@ Explore the interactive diagram below to step through **L1 Hit**, **L2 Hit + Bac
 ## Installation
 
 ```bash
-bun add @sunx/core @sunx/cache
+bun add @sunxjs/core @sunxjs/cache
 ```
 
 :::tip Zero Third-Party Runtime Dependencies
 
-`@sunx/cache` never locks you into a specific Redis client library. Local development and single-node deployments work immediately with the built-in `MemoryStore`. When you add Redis as L2, you can implement `CacheStore` and `CacheNotifier` directly on Bun's native `Bun.RedisClient` in a handful of lines (see [Custom Extensions & Contracts](./custom-extensions)).
+`@sunxjs/cache` never locks you into a specific Redis client library. Local development and single-node deployments work immediately with the built-in `MemoryStore`. When you add Redis as L2, you can implement `CacheStore` and `CacheNotifier` directly on Bun's native `Bun.RedisClient` in a handful of lines (see [Custom Extensions & Contracts](./custom-extensions)).
 
 :::
 
-## Wiring `@sunx/cache`
+## Wiring `@sunxjs/cache`
 
-`@sunx/cache` exposes both `@sunx/core` DI modules and a standalone factory backed by the exact same runtime.
+`@sunxjs/cache` exposes both `@sunxjs/core` DI modules and a standalone factory backed by the exact same runtime.
 
 ### 1. Static Module Registration (`CacheModule.forRoot`)
 
 Call `CacheModule.forRoot()` once and import that **exact same `DynamicModule` reference** into both your root module and any feature module that injects `Cache`:
 
 ```ts
-import { createApp, defineModule } from "@sunx/core";
-import { CacheModule } from "@sunx/cache";
+import { createApp, defineModule } from "@sunxjs/core";
+import { CacheModule } from "@sunxjs/cache";
 
 export const cacheModule = CacheModule.forRoot({
   namespace: "shop",
@@ -68,8 +68,8 @@ const app = createApp(
 Use `CacheModule.forRootAsync()` when cache options depend on typed `AppConfig` (or base `Config` / other async providers). Outer structure (`useFactory`, `imports`, `inject`) is validated immediately on call, and resolved options fail closed during application initialization:
 
 ```ts
-import { createApp, defineModule } from "@sunx/core";
-import { CacheModule } from "@sunx/cache";
+import { createApp, defineModule } from "@sunxjs/core";
+import { CacheModule } from "@sunxjs/cache";
 import { AppConfig } from "./config.ts";
 
 export const cacheModule = CacheModule.forRootAsync({
@@ -97,7 +97,7 @@ const app = createApp(
 For CLIs, scripts, or unit tests without a DI container, create a cache directly with `createCache()` and let TC39 `await using` clean up timers and subscriptions automatically:
 
 ```ts
-import { createCache } from "@sunx/cache";
+import { createCache } from "@sunxjs/cache";
 
 await using cache = await createCache({
   namespace: "worker",
@@ -115,8 +115,8 @@ console.log(rate); // 0.13
 This end-to-end example exercises the core `Cache` surface in a realistic service: read-through loading (`getOrSet`), single-key `get`/`set`, batch `mget`/`mset`/`mdel`, `has`/`getTtl` inspection, safe Glob `delByPattern`, and `namespace` isolation:
 
 ```ts
-import { createApp, createLogger, defineModule, Injectable } from "@sunx/core";
-import { Cache, CacheModule } from "@sunx/cache";
+import { createApp, createLogger, defineModule, Injectable } from "@sunxjs/core";
+import { Cache, CacheModule } from "@sunxjs/cache";
 
 interface Product {
   readonly id: string;
@@ -317,7 +317,7 @@ try {
 When `local.store` is omitted, `Cache` creates and manages an internal `MemoryStore` as L1. You can also instantiate `MemoryStore` directly for unit tests or custom compositions:
 
 ```ts
-import { MemoryStore } from "@sunx/cache";
+import { MemoryStore } from "@sunxjs/cache";
 
 const localStore = new MemoryStore({
   maxEntries: 10_000, // Max cached entries, default 10,000
@@ -364,4 +364,4 @@ These two options apply exclusively to the auto-created internal `MemoryStore`. 
 
 - [Multi-Tier & Production](./multi-tier) — Deep dive into L1 + L2 write/broadcast semantics, epoch tokens (`KeyToken`), `Singleflight` deadlock protection, failure policies, and graceful shutdown.
 - [Custom Caches in Practice](./custom-cache) — Register multiple named cache instances with custom DI tokens, build a persistent `SqliteCacheStore`, wrap strongly typed negative-caching domain caches, and implement O(1) tag-based invalidation.
-- [Custom Drivers & Contracts](./custom-extensions) — Implement `CacheStore`, `CacheNotifier`, `CacheSerializer`, and `CacheObserver` (with complete native `Bun.RedisClient` demos) and validate adapters with `@sunx/cache/testing`.
+- [Custom Drivers & Contracts](./custom-extensions) — Implement `CacheStore`, `CacheNotifier`, `CacheSerializer`, and `CacheObserver` (with complete native `Bun.RedisClient` demos) and validate adapters with `@sunxjs/cache/testing`.

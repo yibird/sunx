@@ -1,7 +1,7 @@
 import type { AuthForbiddenReason, AuthUnauthenticatedReason } from "./errors.ts";
 
 /**
- * `@sunx/auth` 发布的 `@sunx/core` `EventBus` 稳定事件名常量。
+ * `@sunxjs/auth` 发布的 `@sunxjs/core` `EventBus` 稳定事件名常量。
  * 遵循 `<domain>.<subject>.<action>` 规范；所有事件负载均冻结且不包含明文令牌。
  */
 export const AUTH_EVENTS = Object.freeze({
@@ -89,7 +89,7 @@ export interface AuthStoreFailedEvent {
   readonly timestamp: number;
 }
 
-/** 强类型事件负载映射，便于与 `@sunx/core` `EventBus<AuthEventPayloadMap>` 配合。 */
+/** 强类型事件负载映射，便于与 `@sunxjs/core` `EventBus<AuthEventPayloadMap>` 配合。 */
 export interface AuthEventPayloadMap {
   readonly [AUTH_EVENTS.SessionLoggedIn]: AuthSessionLoggedInEvent;
   readonly [AUTH_EVENTS.SessionLoggedOut]: AuthSessionLoggedOutEvent;

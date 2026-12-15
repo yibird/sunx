@@ -1,4 +1,4 @@
-import type { EmailObserver } from "@sunx/email";
+import type { EmailObserver } from "@sunxjs/email";
 import {
   errorTypeOf,
   safeTelemetry,
@@ -42,7 +42,7 @@ function isPositiveFinite(value: unknown): value is number {
 }
 
 /**
- * 将 `@sunx/email` 的 `EmailObserver` 操作观测转发到 Metrics（支持挂载在 `createMailer({ observer })` / `EmailModule`）。
+ * 将 `@sunxjs/email` 的 `EmailObserver` 操作观测转发到 Metrics（支持挂载在 `createMailer({ observer })` / `EmailModule`）。
  * 遵循低基数与隐私保护原则，绝不记录收件人邮箱地址、主题或邮件正文；适配器同步抛错与异步拒绝均由 `safeTelemetry()` 隔离。
  *
  * - 指标：

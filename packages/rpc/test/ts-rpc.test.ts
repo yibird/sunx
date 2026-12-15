@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createEventBus } from "@sunx/core";
+import { createEventBus } from "@sunxjs/core";
 import {
   createRpcServer,
   createRpcStateKey,
@@ -63,7 +63,7 @@ const createUserInput = makeStandardSchema<{ name: string; age: number }>((val) 
   return { value: { name: rec.name as string, age: rec.age as number } };
 });
 
-describe("@sunx/rpc TypeScript end-to-end RPC", () => {
+describe("@sunxjs/rpc TypeScript end-to-end RPC", () => {
   test("supports nested routers, query (GET & POST), mutation, stream, and type-safe client", async () => {
     const db = new Map<string, { id: string; name: string; age: number }>([
       ["u-1", { id: "u-1", name: "Ada", age: 36 }],

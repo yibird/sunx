@@ -1,4 +1,4 @@
-import type { LogContext, LogLevel } from "@sunx/core";
+import type { LogContext, LogLevel } from "@sunxjs/core";
 import { getLogContext } from "./context.ts";
 import { LoggerConfigurationError, LoggerTransportError } from "./errors.ts";
 import { jsonFormat } from "./formats.ts";
@@ -24,7 +24,7 @@ import type {
   StructuredLoggerOptions,
 } from "./types.ts";
 
-/** 识别由本包创建的 `StructuredLogger` 的内部符号，供 `@sunx/logger/http` 无耦合读取 `readProviderContext()`。 */
+/** 识别由本包创建的 `StructuredLogger` 的内部符号，供 `@sunxjs/logger/http` 无耦合读取 `readProviderContext()`。 */
 export const STRUCTURED_LOGGER_BRAND = Symbol.for("sunx.logger.structured");
 
 interface RootLoggerState {
@@ -146,7 +146,7 @@ export function isStructuredLogger(value: unknown): value is StructuredLogger {
 
 /**
  * 创建面向生产环境的结构化 Logger：
- * - 完全兼容 `@sunx/core` `Logger` 契约，可直接传入 `createApp(..., { logger })` / `HttpFactory.create(..., { logger })`；
+ * - 完全兼容 `@sunxjs/core` `Logger` 契约，可直接传入 `createApp(..., { logger })` / `HttpFactory.create(..., { logger })`；
  * - 支持扁平 JSON（保护保留字段防覆盖）、Pretty 彩色输出、敏感字段脱敏、自定义过滤器与序列化器；
  * - 内置 `AsyncLocalStorage` 异步上下文与动态 `contextProviders`（可 3 行对接 OpenTelemetry）。
  */

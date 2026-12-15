@@ -12,8 +12,8 @@ import {
   type OnApplicationBootstrap,
   type Provider,
   type ResolvedDependencies,
-} from "@sunx/core";
-import { controllersFromModules, HttpServer, type RouteInfo } from "@sunx/http";
+} from "@sunxjs/core";
+import { controllersFromModules, HttpServer, type RouteInfo } from "@sunxjs/http";
 import { buildDocsController, type DocsControllerClass } from "./controller.ts";
 import { OpenApiDefinitionError } from "./errors.ts";
 import { OpenApiExplorer } from "./explorer.ts";

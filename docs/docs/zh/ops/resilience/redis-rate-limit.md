@@ -4,7 +4,7 @@ title: 分布式 Redis 限流存储
 
 # 分布式 Redis 限流存储
 
-进程内的 `MemoryRateLimitStore` 仅在单个进程内生效；当服务部署为多个 Kubernetes Pod 时，把 `rateLimiter()` 的 `store` 替换为 **`RedisRateLimitStore`**（`@sunx/resilience/redis`），即可让全部副本共享同一份精准限流配额。
+进程内的 `MemoryRateLimitStore` 仅在单个进程内生效；当服务部署为多个 Kubernetes Pod 时，把 `rateLimiter()` 的 `store` 替换为 **`RedisRateLimitStore`**（`@sunxjs/resilience/redis`），即可让全部副本共享同一份精准限流配额。
 
 ---
 
@@ -33,8 +33,8 @@ title: 分布式 Redis 限流存储
 ## 三、生产级接线示例（复用共享 `Bun.RedisClient`）
 
 ```ts
-import { rateLimiter } from "@sunx/resilience";
-import { RedisRateLimitStore } from "@sunx/resilience/redis";
+import { rateLimiter } from "@sunxjs/resilience";
+import { RedisRateLimitStore } from "@sunxjs/resilience/redis";
 
 // 复用整个应用共享的 Bun.RedisClient（也可直接传 ioredis 实例）
 const sharedRedis = new Bun.RedisClient(Bun.env.REDIS_URL ?? "redis://127.0.0.1:6379");

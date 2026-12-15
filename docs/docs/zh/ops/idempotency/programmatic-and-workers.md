@@ -6,7 +6,7 @@ title: 编程式幂等与后台任务
 
 许多重复执行根本不发生在 HTTP 入口：
 
-- **后台消息队列（`@sunx/queue`）**天生是「至少一次投递（at-least-once）」。Worker 崩溃、超时重试或跨节点接管都会把同一条任务再次投递给消费者。
+- **后台消息队列（`@sunxjs/queue`）**天生是「至少一次投递（at-least-once）」。Worker 崩溃、超时重试或跨节点接管都会把同一条任务再次投递给消费者。
 - **第三方 Webhook**（Stripe、微信支付、GitHub）只要超时没收到 `200 OK`，就会在接下来数小时至 72 小时内反复重推同一个事件 ID。
 
 在这些非 HTTP 场景中，直接注入或创建 `IdempotencyService`，使用 **`idempotency.execute(options, fn)`** 或底层 **`idempotency.begin(options)`** 即可实现精确一次（effectively-once）执行。
@@ -37,14 +37,14 @@ title: 编程式幂等与后台任务
 
 ---
 
-## 二、场景 A：在 `@sunx/queue` 消费者中防止重复发信 / 重复入账
+## 二、场景 A：在 `@sunxjs/queue` 消费者中防止重复发信 / 重复入账
 
 下面的 `@Processor` 将 `IdempotencyService` 注入后台任务处理器。长任务运行期间自动按 `renewIntervalMs` 续租，同时联动 `job.signal`；若中途抛错，锁会自动释放以便队列下次重试：
 
 ```ts
-import { Injectable } from "@sunx/core";
-import { IdempotencyService } from "@sunx/idempotency";
-import { Process, Processor, type JobContext } from "@sunx/queue";
+import { Injectable } from "@sunxjs/core";
+import { IdempotencyService } from "@sunxjs/idempotency";
+import { Process, Processor, type JobContext } from "@sunxjs/queue";
 
 interface ReceiptJob {
   readonly orderId: string;
@@ -93,7 +93,7 @@ export class ReceiptProcessor {
 无需 DI 容器也可以直接调用 `createIdempotencyService()`。下面以 Stripe `event.id` 为幂等键实现去重，并演示 `get()` 与 `delete()` 运维方法：
 
 ```ts
-import { createIdempotencyService } from "@sunx/idempotency";
+import { createIdempotencyService } from "@sunxjs/idempotency";
 
 interface StripeWebhookEvent {
   readonly id: string;

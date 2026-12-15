@@ -87,9 +87,9 @@ export class OpenApiExplorer {
     const renderer = this.#renderer;
     if (renderer === undefined) {
       throw new OpenApiError(
-        "No renderer is configured, so @sunx/openapi serves the document alone. " +
-          "Pass one: `renderer: new ScalarRenderer()` from '@sunx/openapi/scalar', " +
-          "or `new SwaggerRenderer()` from '@sunx/openapi/swagger'.",
+        "No renderer is configured, so @sunxjs/openapi serves the document alone. " +
+          "Pass one: `renderer: new ScalarRenderer()` from '@sunxjs/openapi/scalar', " +
+          "or `new SwaggerRenderer()` from '@sunxjs/openapi/swagger'.",
       );
     }
     if (this.#renderedPage === undefined) {

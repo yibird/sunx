@@ -11,7 +11,7 @@ import {
   type ProviderDependency,
   type ProviderLike,
   type ResolvedDependencies,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import type { AuthSchema } from "./contracts.ts";
 import { DEFAULT_AUTH, type AuthDefinition } from "./define-auth.ts";
 import { AuthConfigurationError } from "./errors.ts";
@@ -81,7 +81,7 @@ const rootServiceProvider = {
 };
 
 /**
- * `@sunx/core` 动态认证模块：
+ * `@sunxjs/core` 动态认证模块：
  * - 单账号体系使用 `AuthModule.forRoot(...)` / `AuthModule.forRootAsync(...)`，导出 `AuthService` 与 `auth.token`；
  * - 多账号体系使用 `AuthModule.forRealm(userAuth, ...)` 与 `AuthModule.forRealm(adminAuth, ...)`，
  *   按独立 `auth.token` 与 `rootToken` 完全隔离，支持同一应用内自由共存。

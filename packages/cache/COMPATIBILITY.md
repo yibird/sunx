@@ -1,4 +1,4 @@
-# @sunx/cache 兼容性说明
+# @sunxjs/cache 兼容性说明
 
 **状态：pre-1.0。当前不承诺 semver。**
 
@@ -67,4 +67,4 @@
 
 ## 未包含能力
 
-Redis Store/Notifier、Bun Redis 适配器、分布式锁、严格一致性模式、可靠通知（Streams）和 Metrics Adapter 尚未在第一版核心包中提供。Store/Notifier 契约测试由 `@sunx/cache/testing` 提供；相关适配器应作为独立包实现，不向 `@sunx/cache` 增加第三方运行时依赖。
+Redis Store/Notifier、Bun Redis 适配器、分布式锁、严格一致性模式、可靠通知（Streams）和 Metrics Adapter 尚未在第一版核心包中提供。Store/Notifier 契约测试由 `@sunxjs/cache/testing` 提供；相关适配器应作为独立包实现，不向 `@sunxjs/cache` 增加第三方运行时依赖。

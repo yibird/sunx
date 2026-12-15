@@ -6,7 +6,7 @@ import {
   type Logger,
   type OnApplicationShutdown,
   type OnModuleDestroy,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import {
   assertDurationMs,
   assertNonNegativeDurationMs,
@@ -71,7 +71,7 @@ export interface AuthJwtModeOptions {
 }
 
 export interface AuthPermissionCacheOptions {
-  /** 兼容 `@sunx/cache` `Cache` / `ScopedCache` 的缓存实例。 */
+  /** 兼容 `@sunxjs/cache` `Cache` / `ScopedCache` 的缓存实例。 */
   readonly cache: AuthCacheLike;
   /** 权限/角色缓存 TTL（毫秒），默认 `300_000`（5 分钟）。 */
   readonly ttl?: number;
@@ -125,7 +125,7 @@ export interface AuthServiceOptions<TSchema extends AuthSchema = AuthSchema> {
   ) =>
     | readonly GrantedPermissionValue<TSchema["permission"]>[]
     | Promise<readonly GrantedPermissionValue<TSchema["permission"]>[]>;
-  /** 可选角色与权限缓存（可直接传入 `@sunx/cache` 实例）。 */
+  /** 可选角色与权限缓存（可直接传入 `@sunxjs/cache` 实例）。 */
   readonly permissionCache?: AuthPermissionCacheOptions;
   readonly clock?: AuthClock;
   readonly logger?: Logger;
@@ -359,11 +359,11 @@ export function validateAuthServiceOptions(options: unknown): void {
 }
 
 /**
- * `@sunx/auth` 核心认证与鉴权服务：
+ * `@sunxjs/auth` 核心认证与鉴权服务：
  * - 统一覆盖有状态随机令牌、纯无状态 JWT 与混合 JWT 三种模式；
  * - 内置双超时（绝对 TTL + 空闲滑动续期）、多端互斥/顶人下线、强制踢人、明确 401 下线原因；
- * - 集成通配符 RBAC、`orRole` 跨角色兜底、可选 `@sunx/cache` 权限缓存与资源级 Policy；
- * - 全链路通过 `@sunx/core` DI、EventBus 与 Logger 协作，无全局可变单例。
+ * - 集成通配符 RBAC、`orRole` 跨角色兜底、可选 `@sunxjs/cache` 权限缓存与资源级 Policy；
+ * - 全链路通过 `@sunxjs/core` DI、EventBus 与 Logger 协作，无全局可变单例。
  */
 export class AuthService<TSchema extends AuthSchema = AuthSchema>
   implements OnModuleDestroy, OnApplicationShutdown, Disposable, AsyncDisposable

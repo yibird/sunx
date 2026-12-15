@@ -1,37 +1,79 @@
 {
-  "name": "@sunx/http",
-  "module": "./index.ts",
+  "name": "@sunxjs/http",
+  "version": "0.0.1",
+  "description": "High-performance Bun-native HTTP server with controllers, Segment Trie routing, onion middleware, Standard Schema validation, SSE, and WebSockets",
+  "keywords": [
+    "sunx",
+    "bun",
+    "http",
+    "router",
+    "middleware",
+    "websocket",
+    "sse",
+    "validation"
+  ],
+  "license": "MIT",
+  "author": "zchengfeng",
+  "homepage": "https://github.com/yibird/sunx#readme",
+  "bugs": {
+    "url": "https://github.com/yibird/sunx/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yibird/sunx.git",
+    "directory": "packages/http"
+  },
   "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "bun": ">=1.4.4"
+  },
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./typebox": {
+      "types": "./dist/src/validation/typebox.d.ts",
+      "default": "./dist/src/validation/typebox.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "typecheck": "bun check",
-    "test": "bun test --preload @sunx/transform/preload ./test",
-    "test:coverage": "bun test --coverage ./test",
+    "test": "bun test --preload @sunxjs/transform/preload ./test",
+    "test:coverage": "bun test --preload @sunxjs/transform/preload --coverage ./test",
     "bench:http": "bun run ./bench/http-framework.bench.ts",
-    "example": "bun --preload @sunx/transform/preload examples/basic.ts"
+    "example": "bun --preload @sunxjs/transform/preload examples/basic.ts"
   },
-  "devDependencies": {
-    "@sinclair/typebox": "0.34.52",
-    "@sunx/transform": "workspace:*",
-    "@types/bun": "latest",
-    "arktype": "2.2.10",
-    "fast-check": "^4.11.0",
-    "valibot": "1.5.0",
-    "zod": "4.6.7"
+  "dependencies": {
+    "@sunxjs/core": "workspace:*"
   },
   "peerDependencies": {
-    "@sinclair/typebox": ">=0.34.0",
-    "typescript": "^7"
+    "@sinclair/typebox": ">=0.34.0"
   },
   "peerDependenciesMeta": {
     "@sinclair/typebox": {
       "optional": true
     }
   },
-  "exports": {
-    ".": "./index.ts",
-    "./typebox": "./src/validation/typebox.ts"
-  },
-  "dependencies": {
-    "@sunx/core": "workspace:*"
+  "devDependencies": {
+    "@sinclair/typebox": "0.34.52",
+    "@sunxjs/transform": "workspace:*",
+    "@types/bun": "latest",
+    "arktype": "2.2.10",
+    "fast-check": "^4.11.0",
+    "valibot": "1.5.0",
+    "zod": "4.6.7"
   }
 }

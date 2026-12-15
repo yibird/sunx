@@ -1,4 +1,4 @@
-import { HttpError, type HttpContext, type HttpMiddleware, type HttpNext } from "@sunx/http";
+import { HttpError, type HttpContext, type HttpMiddleware, type HttpNext } from "@sunxjs/http";
 import {
   safeTelemetry,
   silenceRejection,
@@ -34,7 +34,7 @@ function outcomeOf(status: number): "success" | "client_error" | "server_error" 
 
 /**
  * 判断取消原因是否属于请求超时：
- * - `@sunx/http` 服务器超时会以 `HttpError(504)` 中止 `ctx.signal`（同样兼容 `408`）；
+ * - `@sunxjs/http` 服务器超时会以 `HttpError(504)` 中止 `ctx.signal`（同样兼容 `408`）；
  * - Web 标准 `AbortSignal.timeout()` 会以 `TimeoutError` 中止信号。
  */
 function isTimeoutReason(reason: unknown): boolean {
@@ -91,7 +91,7 @@ function invokeNext(
  * - `HttpError` 识别：4xx 记为 `client_error`（不计入 `http.server.errors`），5xx 记为 `server_error` 并计入错误；
  *   非 `HttpError` 异常记为 `error` 并计入错误；返回 `status >= 500` 的响应同样计入 `http.server.errors`。
  * - 所有已结算请求（含抛错与取消）均递增 `http.server.requests`，确保错误率 `errors / requests` 口径一致。
- * - 优先使用 `@sunx/http` 被动式 `ctx.onAbort`（无 `onAbort` 时回退 `ctx.signal`），防止挂起处理器造成 Span 泄漏且避免快路径提前实例化 `AbortController`。
+ * - 优先使用 `@sunxjs/http` 被动式 `ctx.onAbort`（无 `onAbort` 时回退 `ctx.signal`），防止挂起处理器造成 Span 泄漏且避免快路径提前实例化 `AbortController`。
  */
 export function httpTelemetry(
   telemetry: Telemetry,

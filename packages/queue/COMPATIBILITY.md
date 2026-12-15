@@ -1,16 +1,16 @@
-# `@sunx/queue` 兼容性说明
+# `@sunxjs/queue` 兼容性说明
 
 **状态：pre-1.0。当前不承诺 semver，公开契约按人工评审演进。**
 
 ## 公共入口
 
-以下子路径构成 `@sunx/queue` 的公开 API；`src/` 内部深路径不属于稳定契约：
+以下子路径构成 `@sunxjs/queue` 的公开 API；`src/` 内部深路径不属于稳定契约：
 
-- `@sunx/queue`：核心运行时（`Queue`、`QueueManager`、`QueueModule`、`createQueueManager`、`@Processor`、`@Process`、`MemoryQueueDriver`、`JsonQueueSerializer`、`calculateBackoffDelay`、`SystemQueueClock`、`QUEUE_EVENTS` 与全部错误类，以及 `QueueInterceptor` / `QueueEnqueueInterceptorContext` 等契约类型）。零第三方依赖，且绝不从根入口导入 `redis` / `bullmq` / `rabbitmq`。
-- `@sunx/queue/redis`：`RedisQueueDriver`、`PROMOTE_DELAYED_LUA`、`START_JOB_LUA`、`ACK_JOB_LUA` 及 `RedisQueueClient` 契约（基于 Bun 1.4+ 原生 `Bun.RedisClient`，零第三方依赖；支持 `EVALSHA` 缓存与 `NOSCRIPT` 回退，及 `removeOnComplete` / `maxCompletedJobs` / `completedJobTtlMs` / `maxDeadLetters` 有界内存保护）。
-- `@sunx/queue/bullmq`：`BullMQQueueDriver`（可选 peer `bullmq >=5.0.0`，支持注入实例/构造函数）。
-- `@sunx/queue/rabbitmq`：`RabbitMQQueueDriver`（可选 peer `rabbitmq-client >=4.0.0`，内置断线重连、Publisher Confirms 与每消费者独立 Channel，支持注入共享 `Connection` / 模块）。
-- `@sunx/queue/testing`：`verifyQueueDriverContract()` 通用驱动契约测试套件。
+- `@sunxjs/queue`：核心运行时（`Queue`、`QueueManager`、`QueueModule`、`createQueueManager`、`@Processor`、`@Process`、`MemoryQueueDriver`、`JsonQueueSerializer`、`calculateBackoffDelay`、`SystemQueueClock`、`QUEUE_EVENTS` 与全部错误类，以及 `QueueInterceptor` / `QueueEnqueueInterceptorContext` 等契约类型）。零第三方依赖，且绝不从根入口导入 `redis` / `bullmq` / `rabbitmq`。
+- `@sunxjs/queue/redis`：`RedisQueueDriver`、`PROMOTE_DELAYED_LUA`、`START_JOB_LUA`、`ACK_JOB_LUA` 及 `RedisQueueClient` 契约（基于 Bun 1.4+ 原生 `Bun.RedisClient`，零第三方依赖；支持 `EVALSHA` 缓存与 `NOSCRIPT` 回退，及 `removeOnComplete` / `maxCompletedJobs` / `completedJobTtlMs` / `maxDeadLetters` 有界内存保护）。
+- `@sunxjs/queue/bullmq`：`BullMQQueueDriver`（可选 peer `bullmq >=5.0.0`，支持注入实例/构造函数）。
+- `@sunxjs/queue/rabbitmq`：`RabbitMQQueueDriver`（可选 peer `rabbitmq-client >=4.0.0`，内置断线重连、Publisher Confirms 与每消费者独立 Channel，支持注入共享 `Connection` / 模块）。
+- `@sunxjs/queue/testing`：`verifyQueueDriverContract()` 通用驱动契约测试套件。
 
 ## 能力矩阵与诚实校验
 

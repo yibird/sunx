@@ -1,4 +1,4 @@
-import type { LogLevel } from "@sunx/core";
+import type { LogLevel } from "@sunxjs/core";
 import { LoggerConfigurationError } from "../errors.ts";
 import { assertLogLevel } from "../levels.ts";
 import type { LogEntry, LogFormat, LogTransport } from "../types.ts";

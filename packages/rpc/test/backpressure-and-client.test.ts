@@ -10,7 +10,7 @@ import {
 } from "../index.ts";
 import { createTestRpcClient } from "../src/testing/contracts.ts";
 
-describe("@sunx/rpc SSE backpressure & upstream finalization", () => {
+describe("@sunxjs/rpc SSE backpressure & upstream finalization", () => {
   test("cancelling a stream calls a custom iterator's return exactly once", async () => {
     let returns = 0;
     const source: Iterable<number> = {
@@ -131,7 +131,7 @@ describe("@sunx/rpc SSE backpressure & upstream finalization", () => {
   });
 });
 
-describe("@sunx/rpc client stream timeout", () => {
+describe("@sunxjs/rpc client stream timeout", () => {
   const buildRouter = (onFinalize: () => void) =>
     defineRpcRouter({
       silent: defineProcedure.stream(async function* ({ signal }) {
@@ -236,7 +236,7 @@ describe("@sunx/rpc client stream timeout", () => {
   });
 });
 
-describe("@sunx/rpc route names that match client method names", () => {
+describe("@sunxjs/rpc route names that match client method names", () => {
   test("procedures named query / mutation / stream dispatch correctly at every depth", async () => {
     const router = defineRpcRouter({
       query: defineProcedure.query(() => ({ ok: "top-level-query" })),

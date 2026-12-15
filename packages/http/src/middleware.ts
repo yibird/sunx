@@ -1,4 +1,4 @@
-// @sunx/transform-ignore
+// @sunxjs/transform-ignore
 import { RequestContext } from "./context.ts";
 import type { CookieOptions } from "./cookies.ts";
 import { ForbiddenError, HttpDefinitionError, HttpError, TooManyRequestsError } from "./errors.ts";

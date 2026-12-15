@@ -20,7 +20,7 @@ Sunx 的目标很直接：**把清晰、可验证的模块化架构带到 Bun �
 Sunx 彻底告别全局反射元数据表与 `emitDecoratorMetadata`。依赖关系只有两条透明路径：
 
 - **显式声明**：使用标准类装饰器 `@Injectable(...)`、类静态属性 `static inject = [...]` 或 Provider 级 `inject` 数组，零构建工具也能直接运行。
-- **可选编译期分析**：启用 [`@sunx/transform`](/guide/core/transform)（基于 OXC 的 AST 插件），在加载或 `Bun.build` 阶段直接从构造函数签名与 `Injected<typeof TOKEN>` 生成静态依赖表。生产产物不依赖任何反射库或 AST 解析器。
+- **可选编译期分析**：启用 [`@sunxjs/transform`](/guide/core/transform)（基于 OXC 的 AST 插件），在加载或 `Bun.build` 阶段直接从构造函数签名与 `Injected<typeof TOKEN>` 生成静态依赖表。生产产物不依赖任何反射库或 AST 解析器。
 
 ### 2. 零 `experimentalDecorators`
 
@@ -28,11 +28,11 @@ Sunx 彻底告别全局反射元数据表与 `emitDecoratorMetadata`。依赖关
 
 ### 3. 零 JS 路由器
 
-`@sunx/http` 不在 JavaScript 层再造一套正则/前缀树路由分发器，而是将所有 `@Controller` 与路由方法在启动期**直接编译到 Bun 原生 `Bun.serve` 静态路由表**之上，同时叠加类型安全的 Standard Schema 校验、中间件链、优雅排空与零端口 `app.inject()` 测试能力。
+`@sunxjs/http` 不在 JavaScript 层再造一套正则/前缀树路由分发器，而是将所有 `@Controller` 与路由方法在启动期**直接编译到 Bun 原生 `Bun.serve` 静态路由表**之上，同时叠加类型安全的 Standard Schema 校验、中间件链、优雅排空与零端口 `app.inject()` 测试能力。
 
 :::tip 性能不是口号，而是架构副产品
 
-得益于启动期依赖图编译、单态实例槽缓存与零 JS 路由分发，`@sunx/core` 单例热读取吞吐可达数亿次/秒，HTTP 请求路径避免多余反射与对象分配。详细对比见 [框架基准测试对比](/reference/benchmarks) 与 [架构性能与调优](/reference/performance)。
+得益于启动期依赖图编译、单态实例槽缓存与零 JS 路由分发，`@sunxjs/core` 单例热读取吞吐可达数亿次/秒，HTTP 请求路径避免多余反射与对象分配。详细对比见 [框架基准测试对比](/reference/benchmarks) 与 [架构性能与调优](/reference/performance)。
 
 :::
 
@@ -48,16 +48,16 @@ Sunx 将全部能力拆分为 **13 个职责单一、可按需组合的包**。�
                                       │ 仅通过显式 exports 与 DI Token 协作
 +-----------------------------------------------------------------------------+
 |                   接入与协议层 (Transport & API Contracts)                   |
-|        @sunx/http (HTTP/SSE/WS)       |     @sunx/openapi (OpenAPI 3.1/3.2) |
+|        @sunxjs/http (HTTP/SSE/WS)       |     @sunxjs/openapi (OpenAPI 3.1/3.2) |
 +-----------------------------------------------------------------------------+
 |                    数据与异步基础设施层 (Infrastructure)                      |
-|  @sunx/cache  |  @sunx/storage  |  @sunx/queue  |  @sunx/schedule  | @sunx/email
+|  @sunxjs/cache  |  @sunxjs/storage  |  @sunxjs/queue  |  @sunxjs/schedule  | @sunxjs/email
 +-----------------------------------------------------------------------------+
 |                可观测性与高可用层 (Observability & Reliability)              |
-|  @sunx/logger | @sunx/observability | @sunx/idempotency |  @sunx/resilience |
+|  @sunxjs/logger | @sunxjs/observability | @sunxjs/idempotency |  @sunxjs/resilience |
 +-----------------------------------------------------------------------------+
 |                         微内核层 (Microkernel Core)                          |
-|   @sunx/core (Module/DI/Scope/Lifecycle/Config/EventBus) | @sunx/transform  |
+|   @sunxjs/core (Module/DI/Scope/Lifecycle/Config/EventBus) | @sunxjs/transform  |
 +-----------------------------------------------------------------------------+
 |                      运行时底座 (Bun Native Runtime)                         |
 |           Bun.serve  |  Bun.YAML  |  Bun.S3  |  Bun.redis  |  Web APIs      |
@@ -68,19 +68,19 @@ Sunx 将全部能力拆分为 **13 个职责单一、可按需组合的包**。�
 
 | 分层 | 包名 | 核心职责 | 文档入口 |
 |---|---|---|---|
-| 微内核 | `@sunx/core` | 模块边界、编译期 DI、作用域、6 阶段生命周期、多环境配置、EventBus、诊断图 | [核心概念](/guide/core/concepts) |
-| 微内核 | `@sunx/transform` | 可选 OXC AST 插件：构造函数与 `Injected<typeof TOKEN>` 无侵入依赖提取 | [编译期无侵入 DI](/guide/core/transform) |
-| 接入层 | `@sunx/http` | 原生 `Bun.serve` 路由、Standard Schema 校验、中间件、CORS/限流/健康检查、SSE/WS、`app.inject()` | [HTTP 架构总览](/web/overview) |
-| 接入层 | `@sunx/openapi` | 全应用自动发现路由与 Schema，生成 OpenAPI 3.1/3.2 文档与 Scalar/Swagger UI | [OpenAPI 文档](/openapi) |
-| 基础设施 | `@sunx/cache` | Memory / 远程 Store、O(1) 淘汰、L1+L2 多级缓存、失效通知与 Singleflight | [多级缓存](/infra/cache) |
-| 基础设施 | `@sunx/storage` | 统一对象/文件存储：Memory、原子写 LocalFs、Bun 原生 S3 与多磁盘管理 | [对象存储](/infra/storage) |
-| 基础设施 | `@sunx/queue` | 可靠后台队列：Memory、Bun 原生 Redis Streams、BullMQ/RabbitMQ、重试与 DLQ | [任务队列](/infra/queue) |
-| 基础设施 | `@sunx/schedule` | Cron/Interval/Once 自动发现、动态调度、超时与协作式取消 | [定时调度](/infra/schedule) |
-| 基础设施 | `@sunx/email` | 统一邮件发送：Memory/Log/Resend/Webhook/SMTP、模板与 CRLF 防护 | [邮件发送](/infra/email) |
-| 韧性与观测 | `@sunx/logger` | 扁平 JSON/Pretty、保留字段冲突保护、敏感脱敏、轮转文件与 ALS 全链路追踪透传 | [结构化日志](/ops/logger) |
-| 韧性与观测 | `@sunx/observability` | 零依赖 Metrics/Tracing 桥接、OpenTelemetry 适配器与 Prometheus `/metrics` | [指标与追踪](/ops/observability) |
-| 韧性与观测 | `@sunx/idempotency` | `@Idempotent` 装饰器、Redis 原子 Lua + 栅栏令牌、请求指纹校验与并发等待 | [接口与任务幂等](/ops/idempotency) |
-| 韧性与观测 | `@sunx/resilience` | Timeout、Retry、CircuitBreaker、Bulkhead、RateLimiter、Fallback、Hedge 七大策略 | [弹性保护策略](/ops/resilience) |
+| 微内核 | `@sunxjs/core` | 模块边界、编译期 DI、作用域、6 阶段生命周期、多环境配置、EventBus、诊断图 | [核心概念](/guide/core/concepts) |
+| 微内核 | `@sunxjs/transform` | 可选 OXC AST 插件：构造函数与 `Injected<typeof TOKEN>` 无侵入依赖提取 | [编译期无侵入 DI](/guide/core/transform) |
+| 接入层 | `@sunxjs/http` | 原生 `Bun.serve` 路由、Standard Schema 校验、中间件、CORS/限流/健康检查、SSE/WS、`app.inject()` | [HTTP 架构总览](/web/overview) |
+| 接入层 | `@sunxjs/openapi` | 全应用自动发现路由与 Schema，生成 OpenAPI 3.1/3.2 文档与 Scalar/Swagger UI | [OpenAPI 文档](/openapi) |
+| 基础设施 | `@sunxjs/cache` | Memory / 远程 Store、O(1) 淘汰、L1+L2 多级缓存、失效通知与 Singleflight | [多级缓存](/infra/cache) |
+| 基础设施 | `@sunxjs/storage` | 统一对象/文件存储：Memory、原子写 LocalFs、Bun 原生 S3 与多磁盘管理 | [对象存储](/infra/storage) |
+| 基础设施 | `@sunxjs/queue` | 可靠后台队列：Memory、Bun 原生 Redis Streams、BullMQ/RabbitMQ、重试与 DLQ | [任务队列](/infra/queue) |
+| 基础设施 | `@sunxjs/schedule` | Cron/Interval/Once 自动发现、动态调度、超时与协作式取消 | [定时调度](/infra/schedule) |
+| 基础设施 | `@sunxjs/email` | 统一邮件发送：Memory/Log/Resend/Webhook/SMTP、模板与 CRLF 防护 | [邮件发送](/infra/email) |
+| 韧性与观测 | `@sunxjs/logger` | 扁平 JSON/Pretty、保留字段冲突保护、敏感脱敏、轮转文件与 ALS 全链路追踪透传 | [结构化日志](/ops/logger) |
+| 韧性与观测 | `@sunxjs/observability` | 零依赖 Metrics/Tracing 桥接、OpenTelemetry 适配器与 Prometheus `/metrics` | [指标与追踪](/ops/observability) |
+| 韧性与观测 | `@sunxjs/idempotency` | `@Idempotent` 装饰器、Redis 原子 Lua + 栅栏令牌、请求指纹校验与并发等待 | [接口与任务幂等](/ops/idempotency) |
+| 韧性与观测 | `@sunxjs/resilience` | Timeout、Retry、CircuitBreaker、Bulkhead、RateLimiter、Fallback、Hedge 七大策略 | [弹性保护策略](/ops/resilience) |
 
 ## 生产级设计约定
 

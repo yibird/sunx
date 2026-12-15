@@ -1,6 +1,6 @@
 # Connect 与 gRPC-Web（Protobuf）
 
-如果你正在构建**跨语言微服务**（例如 Go / Java / Rust / Swift / Web 前端通过 `.proto` 契约互通），`@sunx/rpc/connect` 提供了与 `dunx`（`@dunx/http/connect`）一致的协议思路：在现有的 `@sunx/http` `Bun.serve` 同端口中间件链上，原生支持 **Connect** 与 **gRPC-Web** 协议。
+如果你正在构建**跨语言微服务**（例如 Go / Java / Rust / Swift / Web 前端通过 `.proto` 契约互通），`@sunxjs/rpc/connect` 提供了与 `dunx`（`@dunx/http/connect`）一致的协议思路：在现有的 `@sunxjs/http` `Bun.serve` 同端口中间件链上，原生支持 **Connect** 与 **gRPC-Web** 协议。
 
 ## 选择 Connect 与 gRPC-Web 的依据
 
@@ -21,23 +21,23 @@
 
 ## 两种使用方式
 
-`@sunx/rpc/connect` 同时提供两种接入路径，按团队工具链自由选择：
+`@sunxjs/rpc/connect` 同时提供两种接入路径，按团队工具链自由选择：
 
 ### 方式一：零第三方依赖内置引擎（`defineConnectService` + `ConnectModule`）
 
 无需安装任何额外 npm 包，即可完整提供符合 Connect 与 gRPC-Web 规范的 Unary 与 Server Streaming 服务（传入可选 `input` / `output` 的 `fromBinary`/`toBinary` 即可无缝对接 `@bufbuild/protobuf` 生成的二进制消息）：
 
 ```ts
-import { defineModule, Injectable } from "@sunx/core";
-import { cors, HttpFactory, HttpModule } from "@sunx/http";
-import { RPC_CODES, RpcError } from "@sunx/rpc";
+import { defineModule, Injectable } from "@sunxjs/core";
+import { cors, HttpFactory, HttpModule } from "@sunxjs/http";
+import { RPC_CODES, RpcError } from "@sunxjs/rpc";
 import {
   ConnectMiddleware,
   ConnectModule,
   defineConnectServerStream,
   defineConnectService,
   defineConnectUnary,
-} from "@sunx/rpc/connect";
+} from "@sunxjs/rpc/connect";
 
 @Injectable()
 class GreeterDomainService {
@@ -122,7 +122,7 @@ bun add @connectrpc/connect @bufbuild/protobuf
 ```
 
 ```ts
-import { ConnectMiddleware, ConnectModule } from "@sunx/rpc/connect";
+import { ConnectMiddleware, ConnectModule } from "@sunxjs/rpc/connect";
 import { UserService } from "./gen/acme/user/v1/user_pb.ts";
 
 const connectModule = ConnectModule.forRootAsync({
@@ -150,7 +150,7 @@ const connectModule = ConnectModule.forRootAsync({
 
 ## 协议底层帧工具（用于测试与自研客户端）
 
-`@sunx/rpc/connect` 同时导出了所有规范帧工具，方便在 `bun test` 中零外部依赖构造并断言二进制帧：
+`@sunxjs/rpc/connect` 同时导出了所有规范帧工具，方便在 `bun test` 中零外部依赖构造并断言二进制帧：
 
 - `isNativeGrpcContentType(contentType)` — 精准区分原生 `application/grpc*` 与 `application/grpc-web*`
 - `encodeEnvelopeFrame(flags, payload)` / `decodeEnvelopeFrames(bytes)` — 5 字节定长信封编解码

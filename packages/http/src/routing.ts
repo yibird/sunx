@@ -1,5 +1,5 @@
-// @sunx/transform-ignore
-import type { InjectionToken } from "@sunx/core";
+// @sunxjs/transform-ignore
+import type { InjectionToken } from "@sunxjs/core";
 import { HttpDefinitionError, HttpError } from "./errors.ts";
 import type { MiddlewareInput } from "./module.ts";
 import { SseStream, type SseEvent } from "./realtime.ts";

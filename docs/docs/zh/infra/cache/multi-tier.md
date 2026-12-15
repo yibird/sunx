@@ -1,6 +1,6 @@
 # 多级一致性与生产配置
 
-当服务水平扩展到多个实例时，单纯依赖进程内 `MemoryStore` 会导致各节点数据割裂，而每次都直连 Redis 又会带来额外的网络往返与序列化开销。`@sunx/cache` 的 **L1 + L2 多级模式**结合了本地内存的亚微秒延迟与远端共享缓存的全局视野，并通过代际状态机、串行写队列与跨节点广播协议守住一致性底线。
+当服务水平扩展到多个实例时，单纯依赖进程内 `MemoryStore` 会导致各节点数据割裂，而每次都直连 Redis 又会带来额外的网络往返与序列化开销。`@sunxjs/cache` 的 **L1 + L2 多级模式**结合了本地内存的亚微秒延迟与远端共享缓存的全局视野，并通过代际状态机、串行写队列与跨节点广播协议守住一致性底线。
 
 ## 多级生产配置概览
 
@@ -8,8 +8,8 @@
 
 ```ts
 import { RedisClient } from "bun";
-import { CacheModule } from "@sunx/cache";
-import { cacheTelemetry } from "@sunx/observability";
+import { CacheModule } from "@sunxjs/cache";
+import { cacheTelemetry } from "@sunxjs/observability";
 import { RedisCacheStore, RedisPubSubCacheNotifier } from "./redis-cache";
 
 const redis = new RedisClient(process.env.REDIS_URL!);
@@ -122,7 +122,7 @@ export const cacheModule = CacheModule.forRoot({
 2. 第 50ms 时，运营后台修改价格为 `80`，并调用 `cache.del("price:1")` 或 `cache.set("price:1", 80)`。
 3. 第 150ms 时，请求 1 的 `factory()` 返回 `100`。
 
-`@sunx/cache` 的处理严格满足线性化与防脏写语义：
+`@sunxjs/cache` 的处理严格满足线性化与防脏写语义：
 
 - 请求 1 **仍会收到 `100`**（符合其发起时刻的合法线性化结果）；
 - 但 `Cache` 检测到 `KeyToken` 已过期，**绝不会把 `100` 写回缓存**覆盖新值 `80`；
@@ -145,7 +145,7 @@ export const cacheModule = CacheModule.forRoot({
 3. **重入死锁自动检测**：`Singleflight` 借助 `AsyncLocalStorage` 追踪当前异步调用链中活跃的飞行任务。如果在 `factory()` 内部直接（`A → A`）或间接（`A → B → A`）再次 `getOrSet()` 同一个 Key，会立即抛出 `CacheError`，而不是让请求永久挂死：
 
 ```ts
-import { CacheError } from "@sunx/cache";
+import { CacheError } from "@sunxjs/cache";
 
 try {
   await cache.getOrSet("node:a", async () => {
@@ -177,7 +177,7 @@ const cache = await createCache({
 
 ## 故障处理策略（`failures`）
 
-缓存是性能加速层，而不是不可降级的单点故障。`@sunx/cache` 通过 `CacheFailureOptions`（配置键为 `failures`）对读、写、广播三类失败分别提供清晰可控的边界：
+缓存是性能加速层，而不是不可降级的单点故障。`@sunxjs/cache` 通过 `CacheFailureOptions`（配置键为 `failures`）对读、写、广播三类失败分别提供清晰可控的边界：
 
 | 策略项 | 可选值 | 默认值 | 行为说明与选型建议 |
 |---|---|---|---|
@@ -197,7 +197,7 @@ const cache = await createCache({
 
 ## 优雅停机与资源所有权（`ownsStore` / `ownsNotifier`）
 
-在生产应用中，多个业务模块往往共享同一个底层 `RedisClient` 或消息连接。为防止某个 `Cache` 实例关闭时误把共享连接池一起关掉，`@sunx/cache` 严格执行统一所有权约定：
+在生产应用中，多个业务模块往往共享同一个底层 `RedisClient` 或消息连接。为防止某个 `Cache` 实例关闭时误把共享连接池一起关掉，`@sunxjs/cache` 严格执行统一所有权约定：
 
 - **默认托管**：未传 `local.store` 时由 `Cache` 自动创建的 `MemoryStore` **始终由 `Cache` 拥有**，会在 `close()` 时自动停止后台定时器并清空内存表。
 - **外部默认不接管**：所有由调用方传入的 `local.store`、`remote.store` 与 `consistency.notifier`，其对应 `local.ownsStore`、`remote.ownsStore`、`consistency.ownsNotifier` **默认均为 `false`**。只有当该适配器专属于此 `Cache` 实例时，才显式设为 `true`。
@@ -205,7 +205,7 @@ const cache = await createCache({
 
 ### `close()` 的确定性停机顺序
 
-`Cache` 完整实现了 `@sunx/core` 与 TC39 标准释放契约（`onApplicationShutdown()`、`onModuleDestroy()`、`dispose()`、`[Symbol.asyncDispose]()`），四者全部委托至幂等的 `close()`：
+`Cache` 完整实现了 `@sunxjs/core` 与 TC39 标准释放契约（`onApplicationShutdown()`、`onModuleDestroy()`、`dispose()`、`[Symbol.asyncDispose]()`），四者全部委托至幂等的 `close()`：
 
 1. 标记实例已关闭，递增 `namespace` 代际并清空 `Singleflight`，立即阻断所有滞后的在途回填与回源写回；
 2. 取消 `onReconnect` 与 `notifier.subscribe` 订阅监听；
@@ -213,11 +213,11 @@ const cache = await createCache({
 4. 仅对拥有所有权的资源依次调用 `close()`（若 `local.store` 与 `remote.store` 为同一对象引用，自动去重只关闭一次）；
 5. 若关闭过程中任意步骤抛错，会继续完成其余资源的清理，最后统一汇总为 `AggregateError` 抛出。
 
-在 `@sunx/core` 应用中，无论是正常调用 `app.stop()` / `app.close()`，还是 `app.init()` / `app.start()` 中途失败触发启动回滚，托管缓存资源都会被自动释放，零定时器与订阅泄漏。
+在 `@sunxjs/core` 应用中，无论是正常调用 `app.stop()` / `app.close()`，还是 `app.init()` / `app.start()` 中途失败触发启动回滚，托管缓存资源都会被自动释放，零定时器与订阅泄漏。
 
 ## 错误体系参考（`CacheError`）
 
-`@sunx/cache` 的所有错误类均继承自 `CacheError` 并保留底层 `cause`（**日志与异常消息默认绝不拼接原始业务 Key**，防止敏感信息泄露）。业务分支判断请始终使用 `instanceof` 与异常上的结构化字段，不要匹配英文消息文本：
+`@sunxjs/cache` 的所有错误类均继承自 `CacheError` 并保留底层 `cause`（**日志与异常消息默认绝不拼接原始业务 Key**，防止敏感信息泄露）。业务分支判断请始终使用 `instanceof` 与异常上的结构化字段，不要匹配英文消息文本：
 
 | 错误类 | 附加属性 | 典型触发场景 |
 |---|---|---|
@@ -235,7 +235,7 @@ import {
   CacheKeyError,
   CacheStoreError,
   CacheSerializationError,
-} from "@sunx/cache";
+} from "@sunxjs/cache";
 
 try {
   await cache.set("session:42", payload, { ttl: 60_000 });
@@ -263,5 +263,5 @@ try {
 ## 下一步
 
 - [自定义缓存实战](./custom-cache) — 实战多 Token 独立缓存、SQLite 本地持久化缓存、强类型防穿透缓存与标签批量失效。
-- [自定义驱动与契约测试](./custom-extensions) — 编写生产级 Redis `CacheStore`、`CacheNotifier`、压缩 `CacheSerializer`、自定义 `CacheObserver`，并用 `@sunx/cache/testing` 一键验证契约合规性。
+- [自定义驱动与契约测试](./custom-extensions) — 编写生产级 Redis `CacheStore`、`CacheNotifier`、压缩 `CacheSerializer`、自定义 `CacheObserver`，并用 `@sunxjs/cache/testing` 一键验证契约合规性。
 - [返回架构与快速上手](./) — 回顾核心 API、单级快速接入与 `MemoryStore` 调优。

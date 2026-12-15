@@ -1,0 +1,388 @@
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { publint } from "publint";
+import { formatMessage } from "publint/utils";
+
+interface ExportEntry {
+  readonly types?: string;
+  readonly default?: string;
+}
+
+interface PackageManifest {
+  readonly name: string;
+  readonly version: string;
+  readonly license?: string;
+  readonly publishConfig?: { readonly access?: string };
+  readonly exports?: Readonly<Record<string, ExportEntry | string>>;
+  readonly bin?: Readonly<Record<string, string>>;
+  readonly dependencies?: Readonly<Record<string, string>>;
+  readonly peerDependencies?: Readonly<Record<string, string>>;
+  readonly optionalDependencies?: Readonly<Record<string, string>>;
+}
+
+const repoRoot = resolve(import.meta.dir, "..");
+const rootPkg = (await Bun.file(join(repoRoot, "package.json")).json()) as {
+  readonly workspaces: readonly string[];
+};
+
+const tempRoot = mkdtempSync(join(tmpdir(), "sunxjs-pack-verify-"));
+const tarballsDir = join(tempRoot, "tarballs");
+const unpackedDir = join(tempRoot, "unpacked");
+const consumerDir = join(tempRoot, "consumer");
+mkdirSync(tarballsDir, { recursive: true });
+mkdirSync(unpackedDir, { recursive: true });
+mkdirSync(consumerDir, { recursive: true });
+
+async function exec(
+  cmd: readonly string[],
+  cwd: string,
+): Promise<{ stdout: string; stderr: string; code: number }> {
+  const proc = Bun.spawn([...cmd], { cwd, stdout: "pipe", stderr: "pipe" });
+  const [stdout, stderr, code] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ]);
+  return { stdout, stderr, code };
+}
+
+try {
+  const packedTarballs = new Map<string, string>();
+  const failures: string[] = [];
+
+  console.log(`Packing and auditing ${rootPkg.workspaces.length} workspace packages...`);
+
+  for (const ws of rootPkg.workspaces) {
+    const pkgDir = join(repoRoot, ws);
+    const srcManifest = (await Bun.file(join(pkgDir, "package.json")).json()) as PackageManifest;
+
+    // 1. Pack tarball using bun pm pack (rewrites workspace:* just like bun publish)
+    const pack = await exec(
+      [process.execPath, "pm", "pack", "--destination", tarballsDir, "--quiet"],
+      pkgDir,
+    );
+    if (pack.code !== 0) {
+      failures.push(`[${srcManifest.name}] bun pm pack failed:\n${pack.stderr}\n${pack.stdout}`);
+      continue;
+    }
+    const tgzName = pack.stdout.trim().split(/\r?\n/).pop()!.trim();
+    const tgzPath = existsSync(tgzName) ? tgzName : join(tarballsDir, tgzName);
+    packedTarballs.set(srcManifest.name, tgzPath);
+
+    // 2. Extract tarball and inspect contents + packed package.json
+    const folder = ws.split(/[\\/]/).pop()!;
+    const pkgUnpackDir = join(unpackedDir, folder);
+    mkdirSync(pkgUnpackDir, { recursive: true });
+    const untar = await exec(["tar", "-xzf", tgzPath, "-C", pkgUnpackDir], tempRoot);
+    if (untar.code !== 0) {
+      failures.push(`[${srcManifest.name}] tar extract failed:\n${untar.stderr}`);
+      continue;
+    }
+
+    const pkgRoot = join(pkgUnpackDir, "package");
+    const packedPkg = (await Bun.file(join(pkgRoot, "package.json")).json()) as PackageManifest;
+
+    // Validate mandatory fields
+    if (!packedPkg.version) failures.push(`[${packedPkg.name}] Missing version`);
+    if (packedPkg.license !== "MIT") failures.push(`[${packedPkg.name}] Missing MIT license`);
+    if (packedPkg.publishConfig?.access !== "public") {
+      failures.push(`[${packedPkg.name}] publishConfig.access must be "public"`);
+    }
+    if (!existsSync(join(pkgRoot, "LICENSE"))) {
+      failures.push(`[${packedPkg.name}] Missing LICENSE in tarball`);
+    }
+    if (!existsSync(join(pkgRoot, "README.md"))) {
+      failures.push(`[${packedPkg.name}] Missing README.md in tarball`);
+    }
+
+    // Validate no leaked dev directories
+    for (const forbidden of ["test", "bench", "examples", "src"]) {
+      if (existsSync(join(pkgRoot, forbidden))) {
+        failures.push(
+          `[${packedPkg.name}] Unexpected "${forbidden}/" directory leaked into tarball`,
+        );
+      }
+    }
+
+    // Validate no raw workspace:* protocol remains in packed manifest
+    for (const [section, deps] of [
+      ["dependencies", packedPkg.dependencies],
+      ["peerDependencies", packedPkg.peerDependencies],
+      ["optionalDependencies", packedPkg.optionalDependencies],
+    ] as const) {
+      if (!deps) continue;
+      for (const [dep, spec] of Object.entries(deps)) {
+        if (spec.startsWith("workspace:")) {
+          failures.push(
+            `[${packedPkg.name}] Unresolved workspace protocol in ${section}.${dep}: "${spec}"`,
+          );
+        }
+      }
+    }
+
+    // Validate every export & bin target exists inside tarball
+    if (packedPkg.exports) {
+      for (const [subpath, target] of Object.entries(packedPkg.exports)) {
+        const paths =
+          typeof target === "string"
+            ? [target]
+            : Object.values(target).filter((v): v is string => typeof v === "string");
+        for (const rel of paths) {
+          if (!existsSync(join(pkgRoot, rel))) {
+            failures.push(`[${packedPkg.name}] Missing packed export "${subpath}" -> ${rel}`);
+          }
+        }
+      }
+    }
+    if (packedPkg.bin) {
+      for (const [cmd, rel] of Object.entries(packedPkg.bin)) {
+        const binPath = join(pkgRoot, rel);
+        if (!existsSync(binPath)) {
+          failures.push(`[${packedPkg.name}] Missing packed bin "${cmd}" -> ${rel}`);
+        } else {
+          const text = await Bun.file(binPath).text();
+          if (!text.startsWith("#!/usr/bin/env bun")) {
+            failures.push(`[${packedPkg.name}] Packed bin "${cmd}" is missing #!/usr/bin/env bun`);
+          }
+        }
+      }
+    }
+
+    // Validate no raw .ts relative specifiers inside packed .d.ts files
+    for await (const rel of new Bun.Glob("**/*.d.ts").scan(pkgRoot)) {
+      const text = await Bun.file(join(pkgRoot, rel)).text();
+      if (/(?:from|import)\s*\(?["']\.\.?\/[^"']+?\.ts["']/.test(text)) {
+        failures.push(`[${packedPkg.name}] Raw .ts relative import found in ${rel}`);
+      }
+    }
+
+    // 3. Run publint against the unpacked tarball
+    const { messages } = await publint({ pkgDir: pkgRoot, strict: true });
+    for (const msg of messages) {
+      if (msg.type === "error" || msg.type === "warning") {
+        failures.push(
+          `[${packedPkg.name}] publint (${msg.type}): ${formatMessage(msg, packedPkg as never)}`,
+        );
+      }
+    }
+
+    console.log(`  ✓ ${packedPkg.name}@${packedPkg.version} packed + publint clean`);
+  }
+
+  if (failures.length > 0) {
+    console.error("\nPack verification failed:\n" + failures.map((f) => `  - ${f}`).join("\n"));
+    process.exit(1);
+  }
+
+  // 4. External consumer smoke test (fresh project outside workspace, standard TS config without allowImportingTsExtensions)
+  console.log("\nRunning external consumer install, runtime, CLI, and TypeScript smoke test...");
+
+  const consumerDeps: Record<string, string> = {};
+  for (const [name, tgzPath] of packedTarballs) {
+    consumerDeps[name] = `file:${tgzPath}`;
+  }
+  await Bun.write(
+    join(consumerDir, "package.json"),
+    JSON.stringify(
+      {
+        name: "sunxjs-consumer-smoke",
+        private: true,
+        type: "module",
+        dependencies: consumerDeps,
+        overrides: consumerDeps,
+      },
+      null,
+      2,
+    ) + "\n",
+  );
+
+  // Copy @types/bun reference and standard strict tsconfig (NO allowImportingTsExtensions!)
+  await Bun.write(
+    join(consumerDir, "tsconfig.json"),
+    JSON.stringify(
+      {
+        compilerOptions: {
+          target: "ESNext",
+          module: "ESNext",
+          moduleResolution: "bundler",
+          strict: true,
+          noEmit: true,
+          skipLibCheck: true,
+          typeRoots: [join(repoRoot, "node_modules", "@types")],
+        },
+        include: ["smoke.ts"],
+      },
+      null,
+      2,
+    ) + "\n",
+  );
+
+  await Bun.write(
+    join(consumerDir, "smoke.ts"),
+    `import { defineModule, Injectable } from "@sunxjs/core";
+import { Controller, Get, HttpFactory, HttpModule, Post, type HttpContext } from "@sunxjs/http";
+import { AuthModule, AuthError, defineAuth, getCurrentSession, type AuthServiceOf } from "@sunxjs/auth";
+import { createHttpAuth, HttpAuthModule } from "@sunxjs/auth/http";
+import { CacheModule } from "@sunxjs/cache";
+import { LoggerModule } from "@sunxjs/logger";
+import { createPrometheusTelemetry, ObservabilityModule } from "@sunxjs/observability";
+import { httpTelemetry } from "@sunxjs/observability/http";
+import { OpenApiModule } from "@sunxjs/openapi";
+import { defineProcedure, defineRpcRouter } from "@sunxjs/rpc";
+import { createTransformPlugin } from "@sunxjs/transform";
+
+// Verify subpath singleton identity (--splitting): @sunxjs/auth and @sunxjs/auth/http must share ALS & AuthError
+const smokeAuth = defineAuth({ realm: "smoke" });
+const smokeHttp = createHttpAuth(smokeAuth);
+
+@Injectable()
+class GreeterService {
+  greet(name: string): string {
+    return \`hello \${name}\`;
+  }
+}
+
+@Controller("/api")
+class SmokeController {
+  constructor(
+    private readonly greeter: GreeterService,
+    private readonly auth: AuthServiceOf<typeof smokeAuth>,
+  ) {}
+
+  @Get("/hi/:name")
+  hi(ctx: HttpContext<{ readonly name: string }>) {
+    return { message: this.greeter.greet(ctx.params.name) };
+  }
+
+  @Post("/login")
+  async login() {
+    const res = await this.auth.login("u-1");
+    return { token: res.token };
+  }
+
+  @Get("/secret")
+  @smokeHttp.RequireAuth()
+  secret(ctx: HttpContext) {
+    const session = smokeHttp.requireSession(ctx);
+    const alsSession = getCurrentSession(smokeAuth);
+    return { subjectId: session.subjectId, alsMatch: alsSession?.sessionId === session.sessionId };
+  }
+}
+
+// Explicit inject for auth token alongside transform-inferred GreeterService
+(SmokeController as unknown as { inject?: readonly unknown[] }).inject = [
+  GreeterService,
+  smokeAuth.token,
+];
+
+const authMod = AuthModule.forRealm(smokeAuth, {});
+const httpAuthMod = HttpAuthModule.forRealm(smokeAuth, {
+  imports: [authMod],
+  ...smokeHttp.options,
+});
+const feature = defineModule({
+  name: "SmokeFeature",
+  imports: [authMod],
+  providers: [GreeterService, SmokeController],
+});
+
+const telemetry = createPrometheusTelemetry();
+const http = HttpModule.forRoot({
+  controllers: [{ controller: SmokeController, module: feature }],
+  middleware: [httpTelemetry(telemetry), { middleware: smokeHttp.middlewareToken, module: httpAuthMod }],
+});
+
+const app = await HttpFactory.create({
+  name: "ConsumerSmoke",
+  imports: [
+    authMod,
+    httpAuthMod,
+    feature,
+    CacheModule.forRoot(),
+    LoggerModule.forRoot({ level: "silent" }),
+    ObservabilityModule.forRoot(telemetry),
+    OpenApiModule.forRoot({ title: "Smoke", version: "0.0.1", modules: [feature] }),
+    http,
+  ],
+});
+
+const ok = await app.inject({ method: "GET", path: "/api/hi/sunxjs" });
+if (ok.status !== 200) throw new Error(\`Expected 200, got \${ok.status}\`);
+const body = (await ok.json()) as { message: string };
+if (body.message !== "hello sunxjs") throw new Error(\`Unexpected body: \${JSON.stringify(body)}\`);
+
+const unauth = await app.inject({ method: "GET", path: "/api/secret" });
+if (unauth.status !== 401) throw new Error(\`Expected 401, got \${unauth.status}\`);
+
+const login = await app.inject({ method: "POST", path: "/api/login" });
+if (login.status !== 201) throw new Error(\`Expected 201, got \${login.status}\`);
+const { token } = (await login.json()) as { token: string };
+
+const authed = await app.inject({
+  method: "GET",
+  path: "/api/secret",
+  headers: { authorization: \`Bearer \${token}\` },
+});
+if (authed.status !== 200) throw new Error(\`Expected 200 for authed secret, got \${authed.status}\`);
+const secretBody = (await authed.json()) as { subjectId: string; alsMatch: boolean };
+if (secretBody.subjectId !== "u-1" || !secretBody.alsMatch) {
+  throw new Error(\`ALS/Auth subpath singleton mismatch: \${JSON.stringify(secretBody)}\`);
+}
+
+const router = defineRpcRouter({
+  ping: defineProcedure.query(() => ({ pong: true })),
+});
+if (!router || typeof createTransformPlugin !== "function" || !AuthError) {
+  throw new Error("Missing expected runtime exports");
+}
+
+await app.close();
+console.log("Consumer runtime smoke passed: HTTP + Transform preload + Auth(ALS) + Cache + Logger + Observability + OpenAPI + RPC");
+`,
+  );
+
+  const install = await exec([process.execPath, "install", "--no-cache"], consumerDir);
+  if (install.code !== 0) {
+    throw new Error(`Consumer bun install failed:\n${install.stdout}\n${install.stderr}`);
+  }
+
+  // Run TypeScript compiler from repo's node_modules against the consumer project (standard bundler resolution, NO allowImportingTsExtensions!)
+  const tscBin = join(
+    repoRoot,
+    "node_modules",
+    ".bin",
+    process.platform === "win32" ? "tsc.exe" : "tsc",
+  );
+  const typecheck = await exec([tscBin, "-p", join(consumerDir, "tsconfig.json")], consumerDir);
+  if (typecheck.code !== 0) {
+    throw new Error(
+      `Consumer TypeScript declaration check failed:\n${typecheck.stdout}\n${typecheck.stderr}`,
+    );
+  }
+  console.log("  ✓ Consumer TypeScript check (allowImportingTsExtensions: false) passed");
+
+  // Run consumer script with @sunxjs/transform/preload
+  const runSmoke = await exec(
+    [process.execPath, "--preload", "@sunxjs/transform/preload", "smoke.ts"],
+    consumerDir,
+  );
+  if (runSmoke.code !== 0) {
+    throw new Error(`Consumer runtime smoke failed:\n${runSmoke.stdout}\n${runSmoke.stderr}`);
+  }
+  console.log(`  ✓ ${runSmoke.stdout.trim()}`);
+
+  // Run packed CLI binary (sunx-openapi --help)
+  const cliPath = join(consumerDir, "node_modules", "@sunxjs", "openapi", "dist", "src", "cli.js");
+  const cli = await exec([process.execPath, cliPath, "--help"], consumerDir);
+  if (cli.code !== 0) {
+    throw new Error(`Consumer sunx-openapi CLI failed:\n${cli.stdout}\n${cli.stderr}`);
+  }
+  console.log("  ✓ Packed sunx-openapi CLI --help passed");
+
+  console.log(
+    "\nAll 15 packages passed tarball audit, publint, and external consumer verification!",
+  );
+} finally {
+  rmSync(tempRoot, { recursive: true, force: true });
+}

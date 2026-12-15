@@ -1,4 +1,4 @@
-# @sunx/core
+# @sunxjs/core
 
 Bun / TypeScript 应用内核，零第三方运行时依赖。实现设计文档的 Core 运行时：模块化 DI、eager/lazy Provider、同步 `get`/异步 `resolve`、显式/可选/构造期注入、作用域、生命周期、应用状态机、动态模块、ModuleRef、Override、模块级 Re-export、Event Bus、强类型 `Config<T>`、多环境配置文件、日志、关闭超时和结构化诊断；应用级 Extension 暂缓。不包含 HTTP、数据库、缓存等基础设施。
 
@@ -6,13 +6,13 @@ Bun / TypeScript 应用内核，零第三方运行时依赖。实现设计文档
 
 ```sh
 bun install --frozen-lockfile
-bun --preload @sunx/transform/preload ./packages/core/examples/main.ts
+bun --preload @sunxjs/transform/preload ./packages/core/examples/main.ts
 ```
 
 示例位于 `examples/`：`UserModule` 注册私有 `UserRepository`，只导出 `UserService`。根模块不必也不能直接解析这个 Repository，Core 会在声明 `UserService` 的模块内为它注入依赖。
 
 ```ts
-import { createApp, defineModule } from "@sunx/core";
+import { createApp, defineModule } from "@sunxjs/core";
 import { UserModule, UserService } from "./feature.ts";
 
 const app = createApp(defineModule({ imports: [UserModule] }));
@@ -31,7 +31,7 @@ try {
 ## 注入与所有权
 
 - Token 可以是类、Symbol 或字符串。`createToken<T>(name)` 每次创建不同的 Symbol；同名不表示相等。
-- 裸类是 `{ provide: Foo, useClass: Foo }` 的简写。类 Provider 的构造依赖可以来自三种等价声明：`@sunx/transform` 生成的元数据、类上的 `static inject = [...]`（或 `@Injectable(...)`），或 Provider 的显式 `inject`；Provider 的 `inject` 和 `static inject` 都**覆盖**元数据。静态声明不需要 Transform preload。Core 不按构造函数的 `length` 猜测参数是否完整，无参类也必须显式声明空依赖（`static inject = []`、`@Injectable()` 或 Provider `inject: []`）。
+- 裸类是 `{ provide: Foo, useClass: Foo }` 的简写。类 Provider 的构造依赖可以来自三种等价声明：`@sunxjs/transform` 生成的元数据、类上的 `static inject = [...]`（或 `@Injectable(...)`），或 Provider 的显式 `inject`；Provider 的 `inject` 和 `static inject` 都**覆盖**元数据。静态声明不需要 Transform preload。Core 不按构造函数的 `length` 猜测参数是否完整，无参类也必须显式声明空依赖（`static inject = []`、`@Injectable()` 或 Provider `inject: []`）。
 - `useValue` 返回传入值，`useAlias` 转发到目标，`useFactory` 按 `inject` 顺序接收依赖并可返回 Promise。
 - `inject` 支持可选依赖：`{ token: PORT, optional: true }` 在 Provider 缺失或未导出时解析为 `undefined`；已存在 Provider 的创建失败仍会传播。自动构造注入的可选参数需改用类 Provider 的显式 `inject`。
 - Provider 默认 `singleton` 且 `eager: true`；`eager: false` 的 Singleton 首次解析时创建。`scoped` 必须在 `app.createScope()` 上下文中解析；`transient` 每次解析新建。Singleton 不得依赖 Scoped（包括通过 Alias），编译阶段报 `ScopeViolationError`。
@@ -56,7 +56,7 @@ const client = {
 ## 不依赖 Transform 的构造注入
 
 ```ts
-import { Injectable } from "@sunx/core";
+import { Injectable } from "@sunxjs/core";
 
 class UserRepository {}
 
@@ -74,7 +74,7 @@ class ReportService {
 - `static inject` 与 `@Injectable(...)` 按构造参数顺序声明 Token，不需要 preload 或构建插件。
 - 无参类也需要 `static inject = []` / `@Injectable()`，或 Provider 的 `inject: []`。
 - `static inject` / `@Injectable` 不支持可选依赖；可选依赖仍使用 Provider 的显式 `{ token, optional: true }`。
-- 大型应用仍可使用 `@sunx/transform` 自动生成元数据；无法推断的类不会再阻断模块加载，只在该类真的被当作 Class Provider 时给出按需错误。
+- 大型应用仍可使用 `@sunxjs/transform` 自动生成元数据；无法推断的类不会再阻断模块加载，只在该类真的被当作 Class Provider 时给出按需错误。
 
 ## 同步读取与构造期 inject()
 
@@ -198,7 +198,7 @@ app.events.on("cache.invalidated", (payload) => console.log(payload));
 ## 日志
 
 ```ts
-import { createApp, createLogger, LOGGER } from "@sunx/core";
+import { createApp, createLogger, LOGGER } from "@sunxjs/core";
 
 const app = createApp(AppModule, {
   logger: createLogger({ level: "debug" }), // 默认实现；也可传入任意 Logger
@@ -224,7 +224,7 @@ const provider = {
 ## 配置与多环境
 
 ```ts
-import { Config, createApp, loadConfig } from "@sunx/core";
+import { Config, createApp, loadConfig } from "@sunxjs/core";
 
 interface AppConfigValues {
   readonly server: { readonly port: number };
@@ -290,7 +290,7 @@ src/
 
 ## 尚未实现
 
-应用级 Extension Registry 暂缓；大多数能力应通过普通 Module 接入。未包含：全局模块、多 Provider、`forwardRef`、自动属性注入（显式 `inject()` 除外）、容器热更新。`.env` 与远程配置中心不在 Core，本地 JSON/YAML/JS/TS 配置加载已支持。Lazy 工厂若返回带 `onModuleInit` / `onApplicationBootstrap` 的对象，启动钩子不会在 init/start 阶段自动执行；Core 提供日志抽象与默认实现，文件、远程传输等高级日志能力可由上层 `@sunx/logger` 实现 `Logger` 或订阅诊断事件。
+应用级 Extension Registry 暂缓；大多数能力应通过普通 Module 接入。未包含：全局模块、多 Provider、`forwardRef`、自动属性注入（显式 `inject()` 除外）、容器热更新。`.env` 与远程配置中心不在 Core，本地 JSON/YAML/JS/TS 配置加载已支持。Lazy 工厂若返回带 `onModuleInit` / `onApplicationBootstrap` 的对象，启动钩子不会在 init/start 阶段自动执行；Core 提供日志抽象与默认实现，文件、远程传输等高级日志能力可由上层 `@sunxjs/logger` 实现 `Logger` 或订阅诊断事件。
 
 ## 兼容性
 

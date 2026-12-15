@@ -4,7 +4,7 @@ title: Custom Extensions, Events, Errors & Testing
 
 # Custom Extensions, Events, Errors & Testing
 
-`@sunx/resilience` exposes minimal TypeScript contracts for custom policies, custom rate-limit stores, out-of-band observers, and deterministic clocks.
+`@sunxjs/resilience` exposes minimal TypeScript contracts for custom policies, custom rate-limit stores, out-of-band observers, and deterministic clocks.
 
 ---
 
@@ -21,7 +21,7 @@ import {
   type ResilienceContext,
   type ResiliencePolicy,
   type ResiliencePolicySnapshot,
-} from "@sunx/resilience";
+} from "@sunxjs/resilience";
 
 export interface SlowCallAlertOptions {
   readonly name?: string;
@@ -106,12 +106,12 @@ const catalogPipeline = pipeline("catalog-api")
 
 ---
 
-## 2. Custom `RateLimitStore` & Contract Suite (`@sunx/resilience/testing`)
+## 2. Custom `RateLimitStore` & Contract Suite (`@sunxjs/resilience/testing`)
 
 Implement 3 methods (`name`, `consume`, `reset`, plus optional `close`) and verify sliding-window, token-bucket, key isolation, weighted `cost > 1`, `reset()`, and idempotent `close()` in one call:
 
 ```ts
-import { verifyRateLimitStoreContract } from "@sunx/resilience/testing";
+import { verifyRateLimitStoreContract } from "@sunxjs/resilience/testing";
 import { SqliteRateLimitStore } from "./sqlite-rate-limit-store.ts";
 
 verifyRateLimitStoreContract("SqliteRateLimitStore", (clock) => ({
@@ -130,7 +130,7 @@ verifyRateLimitStoreContract("SqliteRateLimitStore", (clock) => ({
 
 | Error Class | Key Properties | Description |
 |---|---|---|
-| `ResilienceError` | `cause?` | Base class for all `@sunx/resilience` errors |
+| `ResilienceError` | `cause?` | Base class for all `@sunxjs/resilience` errors |
 | `ResilienceConfigurationError` | — | Invalid policy, pipeline, registry, or module configuration |
 | `ResilienceTimeoutError` | `timeoutMs`, `policyName` | Execution exceeded `timeoutMs` |
 | `BulkheadRejectedError` | `maxConcurrent`, `maxQueue`, `policyName`, `reason` | Rejected due to `"capacity"`, `"queue-timeout"`, or `"disposed"` |

@@ -1,15 +1,15 @@
-# `@sunx/storage` 设计文档
+# `@sunxjs/storage` 设计文档
 
 > 版本：1.0
 > 状态：已定稿并实施
-> 包名：`@sunx/storage`
+> 包名：`@sunxjs/storage`
 > 运行时基线：Bun 1.4.4+（原生支持 `Bun.file`、`Bun.write`、`Bun.S3Client`）
 
 ---
 
 ## 1. 目标与定位
 
-`@sunx/storage` 为 Sunx 应用提供统一、类型安全、生产级、**零第三方运行时依赖**的对象/文件存储抽象，屏蔽内存存储、本地磁盘文件系统与 S3 兼容对象存储（AWS S3、Cloudflare R2、MinIO、阿里云 OSS、腾讯云 COS 等）的底层差异。
+`@sunxjs/storage` 为 Sunx 应用提供统一、类型安全、生产级、**零第三方运行时依赖**的对象/文件存储抽象，屏蔽内存存储、本地磁盘文件系统与 S3 兼容对象存储（AWS S3、Cloudflare R2、MinIO、阿里云 OSS、腾讯云 COS 等）的底层差异。
 
 ### 核心目标
 1. **统一操作契约**：`put` / `get` / `getBytes` / `getText` / `getJson` / `getStream` / `stat` / `exists` / `delete` / `deleteMany` / `copy` / `move` / `list` / `presign`。
@@ -21,11 +21,11 @@
    - 可选 `maxObjectSize` 写入体积上限保护，防止单次大对象上传打爆内存/磁盘。
 5. **流式优先、低内存占用**：支持 `ReadableStream<Uint8Array>`、`Blob`、`Uint8Array`、`ArrayBuffer`、`string` 写入，支持流式读取与字节范围（Range）读取，大文件不强制全量驻留内存。
 6. **诚实能力边界**：不支持 `presign` 的驱动显式抛出 `StorageCapabilityError`，不静默返回无效链接；同时允许 `LocalStorageDriver` / `MemoryStorageDriver` 注入自定义 `presign` 签名器以适配自建下载网关。
-7. **可观测与可测试**：提供 `StorageObserver`（旁路异常隔离）与 `@sunx/storage/testing` 驱动契约测试套件 `verifyStorageDriverContract()`。
+7. **可观测与可测试**：提供 `StorageObserver`（旁路异常隔离）与 `@sunxjs/storage/testing` 驱动契约测试套件 `verifyStorageDriverContract()`。
 
 ### 非目标
 - 不内置图片裁剪、病毒扫描、视频转码或 CDN 刷新。
-- 不替业务自动把所有文件直接暴露为 HTTP 静态目录（由 `@sunx/http` 路由显式控制鉴权与 Range 响应）。
+- 不替业务自动把所有文件直接暴露为 HTTP 静态目录（由 `@sunxjs/http` 路由显式控制鉴权与 Range 响应）。
 - 不实现 POSIX 文件锁或分布式文件系统事务。
 
 ---
@@ -131,7 +131,7 @@ export interface StorageDriver {
 
 ---
 
-## 5. `@sunx/core` 集成
+## 5. `@sunxjs/core` 集成
 
 ```ts
 // 单磁盘模式（最简用法）

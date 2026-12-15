@@ -13,7 +13,7 @@ import {
   type OnApplicationReady,
   type OnApplicationShutdown,
   type OnModuleDestroy,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import { scheduledMethods, type CronExpression } from "./decorators.ts";
 import { discoverScheduledMethods, tokenName } from "./discovery.ts";
 import {

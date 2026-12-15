@@ -1,4 +1,4 @@
-import { defineModule } from "@sunx/core";
+import { defineModule } from "@sunxjs/core";
 import {
   Controller,
   Get,
@@ -7,7 +7,7 @@ import {
   type HttpContext,
   type HttpMiddleware,
   type HttpNext,
-} from "@sunx/http";
+} from "@sunxjs/http";
 import { serveExample } from "./_shared.ts";
 
 const STARTED_AT = Symbol("example:started-at");

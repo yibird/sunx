@@ -4,7 +4,7 @@
 
 > The previous `@Gateway` name is still exported as a deprecated alias with identical behavior. New code should use `@WebSocket`.
 >
-> The decorator shares its name with the runtime global `WebSocket` class. If the same module also opens client connections with `new WebSocket(...)`, import the decorator under an alias: `import { WebSocket as WebSocketEndpoint } from "@sunx/http"`.
+> The decorator shares its name with the runtime global `WebSocket` class. If the same module also opens client connections with `new WebSocket(...)`, import the decorator under an alias: `import { WebSocket as WebSocketEndpoint } from "@sunxjs/http"`.
 
 Every connection owns an isolated `SocketContext`: `data` (read-only data forwarded during the handshake), `state`, `signal`, and a module-scoped DI scope. When the connection closes, the framework aborts `ctx.signal` and disposes `ctx.scope`.
 
@@ -46,7 +46,7 @@ import {
   type SocketContext,
   type UpgradeContext,
   type UpgradeResult,
-} from "@sunx/http";
+} from "@sunxjs/http";
 
 // Typed per-connection state keys
 const JOINED_AT = createStateKey<number>("ws:joinedAt");
@@ -155,7 +155,7 @@ export class ChatGateway {
 `HttpModule` exports `HttpServer`, so any HTTP controller, queue consumer, or scheduled job can inject it to push messages to WebSocket clients subscribed to a topic:
 
 ```ts
-import { Controller, HttpServer, Post, defineRouteSchemas, type Input } from "@sunx/http";
+import { Controller, HttpServer, Post, defineRouteSchemas, type Input } from "@sunxjs/http";
 import { z } from "zod";
 
 const announceSchema = defineRouteSchemas({

@@ -1,6 +1,6 @@
-# @sunx/http 不变量清单、形式化证明与反例账本
+# @sunxjs/http 不变量清单、形式化证明与反例账本
 
-本文列出 `@sunx/http`（收敛后 13 文件架构）公开契约与请求热路径中的全部隐式不变量、代码强制位置、有限域穷举证明、属性测试矩阵与历次审计发现的反例记录。
+本文列出 `@sunxjs/http`（收敛后 13 文件架构）公开契约与请求热路径中的全部隐式不变量、代码强制位置、有限域穷举证明、属性测试矩阵与历次审计发现的反例记录。
 
 **形式化验证边界**：TypeScript + Bun 运行时 + OS TCP 栈不具备完整的机械化证明辅助链（如 Coq/Lean）。本文采取分层验证：
 
@@ -47,9 +47,9 @@
 
 | 不变量 | 证据 |
 | --- | --- |
-| 公开导出面零破坏：精确 63 个运行时导出、无 `default`、私有实现不泄漏、`@sunx/http/typebox` 子路径完好 | `test/public-api.test.ts` |
+| 公开导出面零破坏：精确 63 个运行时导出、无 `default`、私有实现不泄漏、`@sunxjs/http/typebox` 子路径完好 | `test/public-api.test.ts` |
 | 已启动后 `listen(port)` 不得改写实际端口（P0-1） | `test/factory.test.ts`、`test/definition.test.ts` |
-| `onReady` 不得在容器锁内触发（P0-4） | `@sunx/core` 生命周期测试 |
+| `onReady` 不得在容器锁内触发（P0-4） | `@sunxjs/core` 生命周期测试 |
 | 优雅停机：新请求 `503`、在途请求完成后关闭、超时抛 `HttpShutdownTimeoutError` | `test/http.test.ts`、`test/upgrade-p0-p2.test.ts`、`test/upgrade-live.test.ts` |
 | 请求超时固定 `504` 胜出；`input.signal` 中止；SSE/WS 不受请求超时影响 | `test/http.test.ts`、`test/streams.test.ts` |
 | WebSocket 升级前后双重排空检查，关闭码 `1001`，异步 `@OnClose` 完成后释放作用域 | `test/streams.test.ts`、`test/upgrade-live.test.ts` |
@@ -61,7 +61,7 @@
 - 真实墙钟相关的微秒级排空/超时竞态：`Theorem 5` 在确定性虚拟时钟模型下完成穷举证明，真实时钟抖动仍由 `timeout.property.test.ts` 与定向集成测试守护。
 - 签名 Cookie 的 HMAC 输入 `name + "=" + value` 在理论上非无歧义编码（`("a", "b=c")` 与 `("a=b", "c")` 摘要相同）；因 RFC 6265 `Cookie` 头按首个 `=` 切分，含 `=` 的名称在公开 HTTP 契约中不可达，保留原格式以确保向后兼容。
 - 路由模板中的非尾部 `*`（如 `/a/*/b`）在 Trie 与参考线性规范中已保持一致（匹配单层并写入 `params["*"]`），但文档仅推荐尾部通配。
-- `@sunx/core`、`@sunx/queue`、`@sunx/idempotency`、`@sunx/rpc`、`@sunx/cache`、`@sunx/auth` 等其他包的不变量由各自契约测试套件独立验证。
+- `@sunxjs/core`、`@sunxjs/queue`、`@sunxjs/idempotency`、`@sunxjs/rpc`、`@sunxjs/cache`、`@sunxjs/auth` 等其他包的不变量由各自契约测试套件独立验证。
 
 ## 5. 审计发现的反例与修复账本
 

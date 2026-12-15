@@ -20,7 +20,7 @@ export const SCHEDULE_EVENTS = Object.freeze({
   SchedulerStopped: "scheduler.stopped",
 } as const);
 
-/** `@sunx/schedule` 发布的全部事件名联合类型。 */
+/** `@sunxjs/schedule` 发布的全部事件名联合类型。 */
 export type ScheduleEvent = (typeof SCHEDULE_EVENTS)[keyof typeof SCHEDULE_EVENTS];
 
 export interface ScheduleRegisteredEvent {

@@ -6,13 +6,13 @@ import { RpcDualModeFlow } from '../../../components/flows/SunxFlows';
 
 # Architecture & Quick Start
 
-`@sunx/rpc` is a **dual-mode production RPC package** built for `@sunx/core` and `@sunx/http`, letting a single `Bun.serve` port serve both TypeScript end-to-end RPC and cross-language Connect / gRPC-Web services:
+`@sunxjs/rpc` is a **dual-mode production RPC package** built for `@sunxjs/core` and `@sunxjs/http`, letting a single `Bun.serve` port serve both TypeScript end-to-end RPC and cross-language Connect / gRPC-Web services:
 
 | Mode | Import Path | Best For | Third-Party Runtime Deps |
 |---|---|---|---|
-| **TypeScript End-to-End RPC** | `@sunx/rpc` | Full-stack TypeScript monorepos & Bun microservices (zero `.proto`, zero codegen — full autocomplete via `import type`) | **Zero deps** |
-| **Connect & gRPC-Web (Protobuf)** | `@sunx/rpc/connect` | Cross-language microservices (Go / Java / Rust / Swift / Web) aligned with Protobuf | Zero required deps (optional peer `@connectrpc/connect`, `@bufbuild/protobuf`) |
-| **Contract & In-Memory Testing** | `@sunx/rpc/testing` | Zero-port `createTestRpcClient()` & `verifyRpcCodecContract()` | **Zero deps** |
+| **TypeScript End-to-End RPC** | `@sunxjs/rpc` | Full-stack TypeScript monorepos & Bun microservices (zero `.proto`, zero codegen — full autocomplete via `import type`) | **Zero deps** |
+| **Connect & gRPC-Web (Protobuf)** | `@sunxjs/rpc/connect` | Cross-language microservices (Go / Java / Rust / Swift / Web) aligned with Protobuf | Zero required deps (optional peer `@connectrpc/connect`, `@bufbuild/protobuf`) |
+| **Contract & In-Memory Testing** | `@sunxjs/rpc/testing` | Zero-port `createTestRpcClient()` & `verifyRpcCodecContract()` | **Zero deps** |
 
 <RpcDualModeFlow lang="en" />
 
@@ -21,7 +21,7 @@ import { RpcDualModeFlow } from '../../../components/flows/SunxFlows';
 ## Installation
 
 ```bash
-bun add @sunx/core @sunx/http @sunx/rpc
+bun add @sunxjs/core @sunxjs/http @sunxjs/rpc
 # Optional: any Standard Schema v1 library (Zod, Valibot, ArkType, etc.)
 bun add zod
 ```
@@ -34,7 +34,7 @@ bun add zod
 
 ```ts
 import { z } from "zod";
-import { defineProcedure, defineRpcRouter, RPC_CODES, RpcError } from "@sunx/rpc";
+import { defineProcedure, defineRpcRouter, RPC_CODES, RpcError } from "@sunxjs/rpc";
 
 const users = new Map<string, { id: string; name: string }>([
   ["u-1", { id: "u-1", name: "Ada" }],
@@ -73,12 +73,12 @@ export const appRouter = defineRpcRouter({
 export type AppRouter = typeof appRouter;
 ```
 
-### 2. Mount on `@sunx/http` (`server.ts`)
+### 2. Mount on `@sunxjs/http` (`server.ts`)
 
 ```ts
-import { defineModule } from "@sunx/core";
-import { cors, HttpFactory, HttpModule } from "@sunx/http";
-import { RpcMiddleware, RpcModule } from "@sunx/rpc";
+import { defineModule } from "@sunxjs/core";
+import { cors, HttpFactory, HttpModule } from "@sunxjs/http";
+import { RpcMiddleware, RpcModule } from "@sunxjs/rpc";
 import { appRouter } from "./router.ts";
 
 const rpcModule = RpcModule.forRoot({
@@ -110,7 +110,7 @@ await app.listen();
 ### 3. Call from Typed Client (`client.ts`)
 
 ```ts
-import { createRpcClient, RPC_CODES, RpcClientError } from "@sunx/rpc";
+import { createRpcClient, RPC_CODES, RpcClientError } from "@sunxjs/rpc";
 import type { AppRouter } from "./router.ts";
 
 const rpc = createRpcClient<AppRouter>({

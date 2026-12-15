@@ -1,6 +1,6 @@
-# @sunx/observability
+# @sunxjs/observability
 
-可选的 Metrics / Tracing 桥接与零依赖后端适配器，零第三方运行时依赖。它定义了最小的 `Telemetry` 契约，将 HTTP、Cache、Schedule、Storage、Queue、Email 的运行时信号转换为 Span 与指标，并提供开箱即用的零依赖 OpenTelemetry 适配层与 Prometheus 0.0.4 内存注册表；不修改 `@sunx/core`，也不强绑定第三方 SDK 版本。
+可选的 Metrics / Tracing 桥接与零依赖后端适配器，零第三方运行时依赖。它定义了最小的 `Telemetry` 契约，将 HTTP、Cache、Schedule、Storage、Queue、Email 的运行时信号转换为 Span 与指标，并提供开箱即用的零依赖 OpenTelemetry 适配层与 Prometheus 0.0.4 内存注册表；不修改 `@sunxjs/core`，也不强绑定第三方 SDK 版本。
 
 ## 安装与按需子路径导入
 
@@ -24,17 +24,17 @@ import {
   type StorageTelemetryOptions,
   type Telemetry,
   type TelemetryStartSpanOptions,
-} from "@sunx/observability";
+} from "@sunxjs/observability";
 
 // 子路径按需导入
-import { httpTelemetry } from "@sunx/observability/http";
-import { cacheTelemetry } from "@sunx/observability/cache";
-import { scheduleTelemetry } from "@sunx/observability/schedule";
-import { storageTelemetry } from "@sunx/observability/storage";
-import { queueTelemetry, queueEventsTelemetry } from "@sunx/observability/queue";
-import { emailTelemetry } from "@sunx/observability/email";
-import { createOtelTelemetry, createOtelLogContextProvider } from "@sunx/observability/otel";
-import { createPrometheusTelemetry } from "@sunx/observability/prometheus";
+import { httpTelemetry } from "@sunxjs/observability/http";
+import { cacheTelemetry } from "@sunxjs/observability/cache";
+import { scheduleTelemetry } from "@sunxjs/observability/schedule";
+import { storageTelemetry } from "@sunxjs/observability/storage";
+import { queueTelemetry, queueEventsTelemetry } from "@sunxjs/observability/queue";
+import { emailTelemetry } from "@sunxjs/observability/email";
+import { createOtelTelemetry, createOtelLogContextProvider } from "@sunxjs/observability/otel";
+import { createPrometheusTelemetry } from "@sunxjs/observability/prometheus";
 ```
 
 ## Telemetry 契约
@@ -75,8 +75,8 @@ interface TelemetrySpan {
 ## HTTP
 
 ```ts
-import { HttpFactory } from "@sunx/http";
-import { httpTelemetry } from "@sunx/observability/http";
+import { HttpFactory } from "@sunxjs/http";
+import { httpTelemetry } from "@sunxjs/observability/http";
 
 const app = await HttpFactory.create(AppModule);
 // 放在全局中间件最前面以覆盖后续中间件、路由处理器、ErrorFilter 与未匹配 404
@@ -96,14 +96,14 @@ app.use(
   - 4xx 响应（含 `ErrorFilter` 映射的 422、未匹配 404）或抛出 4xx `HttpError`：记录 `http.response.status_code` 与 `outcome="client_error"`，**不**递增 `http.server.errors`；
   - 5xx 响应或抛出 5xx `HttpError`：记录 `http.response.status_code`、`outcome="server_error"`，并递增 `http.server.errors`；
   - 抛出非 `HttpError` 异常：记录 `outcome="error"`、`recordError`，并递增 `http.server.errors`。
-- **零热路径分配的防泄漏保护**：优先通过 `@sunx/http` 被动式 `ctx.onAbort` 订阅超时（`HttpError(408/504)` / `TimeoutError` → `outcome="timeout"`）与客户端断开（`outcome="aborted"`），快路径绝不提前实例化 `AbortController`；缺少 `onAbort` 的精简 Mock 上下文自动回退监听 `ctx.signal`，并在 `finally` 中清理订阅。
+- **零热路径分配的防泄漏保护**：优先通过 `@sunxjs/http` 被动式 `ctx.onAbort` 订阅超时（`HttpError(408/504)` / `TimeoutError` → `outcome="timeout"`）与客户端断开（`outcome="aborted"`），快路径绝不提前实例化 `AbortController`；缺少 `onAbort` 的精简 Mock 上下文自动回退监听 `ctx.signal`，并在 `finally` 中清理订阅。
 - **过滤探针**：通过 `options.ignore` 跳过 `/health`、`/metrics` 等无需采样的路由；过滤函数异常也会被安全隔离。
 
 ## Cache
 
 ```ts
-import { CacheModule } from "@sunx/cache";
-import { cacheTelemetry } from "@sunx/observability/cache";
+import { CacheModule } from "@sunxjs/cache";
+import { cacheTelemetry } from "@sunxjs/observability/cache";
 
 const cache = CacheModule.forRoot({
   namespace: "users",
@@ -121,7 +121,7 @@ const cache = CacheModule.forRoot({
 ## Schedule
 
 ```ts
-import { scheduleTelemetry } from "@sunx/observability/schedule";
+import { scheduleTelemetry } from "@sunxjs/observability/schedule";
 
 const uninstall = scheduleTelemetry(app.events, telemetry);
 // 应用关闭时 EventBus 会清空订阅；也可以主动调用幂等的 uninstall()。
@@ -134,8 +134,8 @@ const uninstall = scheduleTelemetry(app.events, telemetry);
 ## Storage
 
 ```ts
-import { MemoryStorageDriver, StorageModule } from "@sunx/storage";
-import { storageTelemetry } from "@sunx/observability/storage";
+import { MemoryStorageDriver, StorageModule } from "@sunxjs/storage";
+import { storageTelemetry } from "@sunxjs/observability/storage";
 
 const storage = StorageModule.forRoot({
   default: "avatars",
@@ -158,8 +158,8 @@ const storage = StorageModule.forRoot({
 ## Queue
 
 ```ts
-import { MemoryQueueDriver, QueueModule } from "@sunx/queue";
-import { queueEventsTelemetry, queueTelemetry } from "@sunx/observability/queue";
+import { MemoryQueueDriver, QueueModule } from "@sunxjs/queue";
+import { queueEventsTelemetry, queueTelemetry } from "@sunxjs/observability/queue";
 
 // 方式一（推荐）：通过 QueueObserver 接入，自动捕获 error.type（如 QueueTimeoutError）
 const queue = QueueModule.forRoot({
@@ -184,8 +184,8 @@ const uninstall = queueEventsTelemetry(app.events, telemetry, {
 ## Email
 
 ```ts
-import { createMailer, MemoryEmailTransport } from "@sunx/email";
-import { emailTelemetry } from "@sunx/observability/email";
+import { createMailer, MemoryEmailTransport } from "@sunxjs/email";
+import { emailTelemetry } from "@sunxjs/observability/email";
 
 const mailer = createMailer({
   transport: new MemoryEmailTransport(),
@@ -206,17 +206,17 @@ const mailer = createMailer({
 - **属性**：`email.operation`、`email.outcome`，按需附加 `email.transport`、`email.template`、`error.type`（如 `EmailTransportError`）及低基数自定义 `attributes`。
 - **隐私保护**：绝不将收件人/发件人邮箱地址、主题或邮件正文写入任何指标标签。
 
-## OpenTelemetry 适配器（`@sunx/observability/otel`）
+## OpenTelemetry 适配器（`@sunxjs/observability/otel`）
 
 无需手写样板代码，直接将你的 `@opentelemetry/api` 实例注入零依赖适配器即可启用完整分布式追踪、指标缓存与日志关联：
 
 ```ts
 import { context, metrics, propagation, SpanStatusCode, trace } from "@opentelemetry/api";
-import { createStructuredLogger } from "@sunx/logger";
+import { createStructuredLogger } from "@sunxjs/logger";
 import {
   createOtelLogContextProvider,
   createOtelTelemetry,
-} from "@sunx/observability/otel";
+} from "@sunxjs/observability/otel";
 
 const telemetry = createOtelTelemetry({
   tracer: trace.getTracer("order-service"),
@@ -227,7 +227,7 @@ const telemetry = createOtelTelemetry({
   SpanStatusCode,
 });
 
-// 1 行接入 @sunx/logger，自动为每条日志注入当前活跃 Span 的 traceId 与 spanId
+// 1 行接入 @sunxjs/logger，自动为每条日志注入当前活跃 Span 的 traceId 与 spanId
 const logger = createStructuredLogger({
   contextProviders: [createOtelLogContextProvider(trace)],
 });
@@ -238,13 +238,13 @@ telemetry.injectContext?.(headers);
 await fetch("http://inventory-service/reserve", { headers });
 ```
 
-## Prometheus 适配器（`@sunx/observability/prometheus`）
+## Prometheus 适配器（`@sunxjs/observability/prometheus`）
 
 开箱即用的零依赖 Prometheus text exposition 0.0.4 内存注册表，支持确定性排序输出、标签转义、按指标自定义分桶与 `maxSeries` 防基数爆炸保护：
 
 ```ts
-import { createPrometheusTelemetry } from "@sunx/observability/prometheus";
-import { httpTelemetry } from "@sunx/observability/http";
+import { createPrometheusTelemetry } from "@sunxjs/observability/prometheus";
+import { httpTelemetry } from "@sunxjs/observability/http";
 
 const prometheus = createPrometheusTelemetry({
   prefix: "orders_api",
@@ -269,7 +269,7 @@ app.use(
 
 - 零第三方运行时依赖：不内置 OpenTelemetry SDK、OTLP Exporter、采样策略、Pushgateway 或后台批量上报管线；这些属于具体观测 SDK 与运维基础设施的职责。
 - 不把 `@opentelemetry/api` 类型强绑定到公共 API，通过结构化接口兼容任意 v1.x 版本。
-- 不在核心包中引入指标代码；未安装 `@sunx/observability` 时框架行为完全不变。
+- 不在核心包中引入指标代码；未安装 `@sunxjs/observability` 时框架行为完全不变。
 - 详细兼容性契约参见 [COMPATIBILITY.md](./COMPATIBILITY.md)。
 
 ## 命令

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { createEventBus, type Logger } from "@sunx/core";
+import { createEventBus, type Logger } from "@sunxjs/core";
 import {
   createIdempotencyService,
   IDEMPOTENCY_EVENTS,

@@ -1,4 +1,4 @@
-/** `@sunx/logger` 统一错误基类；暴露标准错误语义与底层 `cause`。 */
+/** `@sunxjs/logger` 统一错误基类；暴露标准错误语义与底层 `cause`。 */
 export class LoggerError extends Error {
   constructor(message: string, options?: { readonly cause?: unknown }) {
     super(message, options?.cause === undefined ? undefined : { cause: options.cause });

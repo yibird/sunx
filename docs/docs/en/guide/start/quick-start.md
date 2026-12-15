@@ -2,9 +2,9 @@
 
 In this tutorial, you will build a clean, production-shaped mini **Orders API** from scratch:
 
-- Structure a domain module (`Repository` → `Service` → `Controller`) with `@sunx/core`
-- Validate request bodies and route parameters with `@sunx/http` and **Zod** (via Standard Schema v1)
-- Wire structured logging and automatic request/trace correlation using `@sunx/logger` and `@sunx/logger/http`
+- Structure a domain module (`Repository` → `Service` → `Controller`) with `@sunxjs/core`
+- Validate request bodies and route parameters with `@sunxjs/http` and **Zod** (via Standard Schema v1)
+- Wire structured logging and automatic request/trace correlation using `@sunxjs/logger` and `@sunxjs/logger/http`
 - Write fast, **zero-port integration tests** with `app.inject()`
 
 ## Prerequisites
@@ -25,10 +25,10 @@ Create a fresh directory and install the packages you need:
 ```bash
 mkdir sunx-orders-demo && cd sunx-orders-demo
 bun init -y
-bun add @sunx/core @sunx/http @sunx/logger zod
+bun add @sunxjs/core @sunxjs/http @sunxjs/logger zod
 ```
 
-:::tip What about `@sunx/transform`?
+:::tip What about `@sunxjs/transform`?
 
 This tutorial uses explicit `@Injectable(...)` declarations so everything runs immediately with **zero build or preload config**. Once you're comfortable, check out [Build-Time DI (Transform)](/en/guide/core/transform) to omit `@Injectable(...)` annotations and infer constructor dependencies directly from TypeScript types.
 
@@ -40,11 +40,11 @@ Create `src/orders.module.ts`, moving cleanly from persistence to business logic
 
 ### 1. Domain Model & Repository
 
-Without `@sunx/transform`, even zero-argument class providers declare `@Injectable()` explicitly so the container knows the class intentionally has zero constructor dependencies:
+Without `@sunxjs/transform`, even zero-argument class providers declare `@Injectable()` explicitly so the container knows the class intentionally has zero constructor dependencies:
 
 ```ts
 // src/orders.module.ts
-import { defineModule, Injectable, LOGGER, type Logger } from "@sunx/core";
+import { defineModule, Injectable, LOGGER, type Logger } from "@sunxjs/core";
 import {
   Controller,
   defineRouteSchemas,
@@ -52,7 +52,7 @@ import {
   NotFoundError,
   Post,
   type Input,
-} from "@sunx/http";
+} from "@sunxjs/http";
 import { z } from "zod";
 
 export interface Order {
@@ -90,7 +90,7 @@ Built-in runtime DI tokens are automatically visible in every module. Pass them 
 
 :::info Why is the token `LOGGER` (ALL CAPS) while the parameter type is `Logger` (PascalCase)?
 
-In `@sunx/core`, **runtime DI token constants always use `UPPER_SNAKE_CASE`**, while their matching **TypeScript interfaces use `PascalCase`** (interfaces are erased at runtime and cannot be passed as values to `@Injectable(...)`):
+In `@sunxjs/core`, **runtime DI token constants always use `UPPER_SNAKE_CASE`**, while their matching **TypeScript interfaces use `PascalCase`** (interfaces are erased at runtime and cannot be passed as values to `@Injectable(...)`):
 
 - Runtime DI tokens (values): `LOGGER`, `EVENT_BUS`, `APPLICATION_LIFECYCLE` (config class `Config` / `AppConfig` serves as both runtime class token and TypeScript type)
 - TypeScript types (annotations): `Logger`, `EventBus`, `ApplicationLifecycle` (plus `Config` / `AppConfig`)
@@ -150,7 +150,7 @@ export class OrderService {
 
 ### 3. Controller with Zod Standard Schema Validation
 
-`@sunx/http` natively understands **Standard Schema v1** (Zod, Valibot, ArkType, etc.) with zero adapter boilerplate. Wrapping schemas in `defineRouteSchemas(...)` preserves literal inference so `input.body` and `input.params` are strictly typed:
+`@sunxjs/http` natively understands **Standard Schema v1** (Zod, Valibot, ArkType, etc.) with zero adapter boilerplate. Wrapping schemas in `defineRouteSchemas(...)` preserves literal inference so `input.body` and `input.params` are strictly typed:
 
 ```ts
 // src/orders.module.ts (continued)
@@ -214,9 +214,9 @@ Put app composition in `src/app.ts` so both your server entrypoint and integrati
 
 ```ts
 // src/app.ts
-import { defineModule, type Logger } from "@sunx/core";
-import { HttpFactory, HttpModule, type HttpApp } from "@sunx/http";
-import { httpLogging } from "@sunx/logger/http";
+import { defineModule, type Logger } from "@sunxjs/core";
+import { HttpFactory, HttpModule, type HttpApp } from "@sunxjs/http";
+import { httpLogging } from "@sunxjs/logger/http";
 
 import { OrdersModule } from "./orders.module.ts";
 
@@ -251,7 +251,7 @@ Create `src/main.ts` with a production `StructuredLogger`, graceful shutdown hoo
 
 ```ts
 // src/main.ts
-import { createStructuredLogger, jsonFormat, prettyFormat } from "@sunx/logger";
+import { createStructuredLogger, jsonFormat, prettyFormat } from "@sunxjs/logger";
 import { createOrdersApp } from "./app.ts";
 
 const isProd = process.env.NODE_ENV === "production";
@@ -300,7 +300,7 @@ curl -i -X POST http://localhost:3000/api/v1/orders \
 curl -i http://localhost:3000/api/v1/orders/missing-id
 ```
 
-Check your server console: notice that `order.created` logged inside `OrderService` and `http.request.completed` logged by `httpLogging` **automatically share the exact same `requestId` and `traceId`** — without ever passing `ctx` down into your service! `@sunx/logger/http` propagates trace context transparently via `AsyncLocalStorage`.
+Check your server console: notice that `order.created` logged inside `OrderService` and `http.request.completed` logged by `httpLogging` **automatically share the exact same `requestId` and `traceId`** — without ever passing `ctx` down into your service! `@sunxjs/logger/http` propagates trace context transparently via `AsyncLocalStorage`.
 
 ## Step 5: Write a Zero-Port Integration Test (`app.inject()`)
 
@@ -311,8 +311,8 @@ Create `src/orders.test.ts`:
 ```ts
 // src/orders.test.ts
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { createLogger } from "@sunx/core";
-import type { HttpApp } from "@sunx/http";
+import { createLogger } from "@sunxjs/core";
+import type { HttpApp } from "@sunxjs/http";
 import { createOrdersApp } from "./app.ts";
 
 describe("Orders API", () => {

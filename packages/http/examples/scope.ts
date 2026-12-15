@@ -1,5 +1,5 @@
-import { defineModule } from "@sunx/core";
-import { Controller, Get, type HttpContext } from "@sunx/http";
+import { defineModule } from "@sunxjs/core";
+import { Controller, Get, type HttpContext } from "@sunxjs/http";
 import { serveExample } from "./_shared.ts";
 
 /** Scoped Provider：每次 HTTP 请求拥有同一个实例，请求结束后自动释放。 */

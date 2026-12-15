@@ -10,7 +10,7 @@ import {
   type Logger,
   type ProviderDependency,
   type ResolvedDependencies,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import { validateIdempotentOptions } from "./decorators.ts";
 import { IdempotencyConfigurationError } from "./errors.ts";
 import {
@@ -126,7 +126,7 @@ const httpOptionsProvider = {
 };
 
 /**
- * 将 `IdempotencyService` 与 `IdempotencyMiddleware` 注册为 `@sunx/core` 动态模块：
+ * 将 `IdempotencyService` 与 `IdempotencyMiddleware` 注册为 `@sunxjs/core` 动态模块：
  * - 自动接入 Core `LOGGER`（`packageLogger(logger, "idempotency")`）与 `EVENT_BUS`；
  * - `IdempotencyMiddleware` 以 class Provider 注册并导出，可直接传给
  *   `HttpModule.forRoot({ middleware: [IdempotencyMiddleware] })`；

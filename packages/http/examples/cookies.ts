@@ -1,5 +1,5 @@
-import { defineModule } from "@sunx/core";
-import { Controller, Get, type HttpContext } from "@sunx/http";
+import { defineModule } from "@sunxjs/core";
+import { Controller, Get, type HttpContext } from "@sunxjs/http";
 import { serveExample } from "./_shared.ts";
 
 // 密钥数组第 1 项用于签名，数组内所有项均可用于验签（支持零停机轮换）

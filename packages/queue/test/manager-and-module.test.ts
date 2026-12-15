@@ -12,7 +12,7 @@ import {
   type EventBus,
   type Logger,
   type ModuleRegistry,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import {
   createQueueManager,
   DuplicateProcessorError,

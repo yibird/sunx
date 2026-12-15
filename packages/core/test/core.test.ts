@@ -24,7 +24,7 @@ function emptyMetadata(type: Function) {
   Object.defineProperty(type, metadataKey, { value: () => ({ version: 1, dependencies: [] }) });
 }
 
-describe("@sunx/core", () => {
+describe("@sunxjs/core", () => {
   test("exposes AppError as the base class for provider errors", () => {
     const error = new ProviderNotFoundError("Service", "Root");
     expect(error).toBeInstanceOf(AppError);

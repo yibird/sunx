@@ -1,8 +1,8 @@
-# @sunx/schedule
+# @sunxjs/schedule
 
-基于 `@sunx/core` 的进程内任务调度模块。支持 Cron、固定间隔和一次性延迟任务、声明式装饰器、动态注册、不可变快照、超时、协作式取消、暂停/恢复和可配置关闭排空。
+基于 `@sunxjs/core` 的进程内任务调度模块。支持 Cron、固定间隔和一次性延迟任务、声明式装饰器、动态注册、不可变快照、超时、协作式取消、暂停/恢复和可配置关闭排空。
 
-`@sunx/schedule` 只负责“何时触发”，不负责“可靠地完成任务”。需要持久化、重试、跨实例单次执行时，应把触发转换为 Queue Job。
+`@sunxjs/schedule` 只负责“何时触发”，不负责“可靠地完成任务”。需要持久化、重试、跨实例单次执行时，应把触发转换为 Queue Job。
 
 可运行示例见 [`examples/basic.ts`](./examples/basic.ts)：
 
@@ -13,13 +13,13 @@ bun --cwd packages/schedule example
 ## 快速开始
 
 ```ts
-import { createApp, defineModule, Injectable } from "@sunx/core";
+import { createApp, defineModule, Injectable } from "@sunxjs/core";
 import {
   Cron,
   ScheduleModule,
   Scheduler,
   type ScheduleTaskContext,
-} from "@sunx/schedule";
+} from "@sunxjs/schedule";
 
 @Injectable()
 class ReportService {
@@ -60,7 +60,7 @@ const result = await scheduler.trigger("reports.daily");
 // result.status: "succeeded" | "failed" | "timed-out" | "skipped"
 ```
 
-Provider 必须是由 Core 容器管理的 **Singleton**。构造依赖可用 `@Injectable(...)` / `static inject` 声明，不必加载 Transform preload；也可以继续使用 `@sunx/transform/preload` 自动生成。调度方法也可以通过工厂/`useValue` 提供，但 Scheduler 只用解析出的同一个实例执行。
+Provider 必须是由 Core 容器管理的 **Singleton**。构造依赖可用 `@Injectable(...)` / `static inject` 声明，不必加载 Transform preload；也可以继续使用 `@sunxjs/transform/preload` 自动生成。调度方法也可以通过工厂/`useValue` 提供，但 Scheduler 只用解析出的同一个实例执行。
 
 ## 装饰器
 
@@ -88,7 +88,7 @@ class Tasks {
 `CronExpression` 可作为配置对象中的命名表达式常量：
 
 ```ts
-import { CronExpression } from "@sunx/schedule";
+import { CronExpression } from "@sunxjs/schedule";
 scheduler.add({ id: "hourly", kind: "cron", expression: CronExpression.HOURLY }, task);
 ```
 
@@ -117,13 +117,13 @@ ScheduleModule.forRoot({ schedules: [{ provider: ReportService, module: reportMo
 // 3. 模块级发现：仅扫描指定模块内带 @Cron/@Interval/@Once 的 class Provider
 ScheduleModule.forRoot({ modules: [reportModule] });
 
-// 4. 脱离 @sunx/core 容器独立运行（支持 await using 自动停机释放）
+// 4. 脱离 @sunxjs/core 容器独立运行（支持 await using 自动停机释放）
 await using scheduler = createScheduler({ timezone: "Asia/Shanghai" });
 await scheduler.start();
 ```
 
 - Provider 可以是模块私有 Provider，不需要导出。
-- 省略 `module` 时通过 `@sunx/core` 的 `indexClassProviderModules` 从唯一的 class Provider 声明推断；工厂、`useValue`、alias，或多个模块都有 class 声明时必须显式提供 `module`。
+- 省略 `module` 时通过 `@sunxjs/core` 的 `indexClassProviderModules` 从唯一的 class Provider 声明推断；工厂、`useValue`、alias，或多个模块都有 class 声明时必须显式提供 `module`。
 - 传入 `modules` 或 `schedules`（含空数组）后会进入精确模式，不再全图自动扫描；显式 `schedules` 优先，重复 token 跳过发现结果。
 - 入口模块必须已进入应用依赖图，或通过 `ScheduleModuleOptions.imports` 引入。
 - 每个应用只调用一次 `ScheduleModule.forRoot()`，并把同一个返回对象导入给需要 `Scheduler` 的模块。
@@ -133,7 +133,7 @@ await scheduler.start();
 ## Scheduler
 
 ```ts
-import { Scheduler } from "@sunx/schedule";
+import { Scheduler } from "@sunxjs/schedule";
 
 const scheduler = app.get(Scheduler);
 
@@ -262,7 +262,7 @@ scheduler.stopped
 - 不内置重试、退避或死信队列；失败交给 Queue 或业务处理。
 - 不提供分布式锁、DAG 或可视化任务管理。
 
-需要全集群只执行一次或可靠投递时，请将触发转换为 `@sunx/queue` 的 Job。
+需要全集群只执行一次或可靠投递时，请将触发转换为 `@sunxjs/queue` 的 Job。
 
 ## 运行测试
 

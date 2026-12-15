@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { createApp, defineModule, DEPENDENCIES_METADATA, type Application } from "@sunx/core";
+import { createApp, defineModule, DEPENDENCIES_METADATA, type Application } from "@sunxjs/core";
 import {
   Controller,
   Get,

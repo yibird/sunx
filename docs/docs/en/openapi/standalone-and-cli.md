@@ -1,11 +1,11 @@
 # Standalone Export, YAML & CLI
 
-Generate static OpenAPI JSON or YAML files in CI without starting an HTTP server, DI container, or `@sunx/transform` preload.
+Generate static OpenAPI JSON or YAML files in CI without starting an HTTP server, DI container, or `@sunxjs/transform` preload.
 
 ## 1. Programmatic Generation (`generateDocument` / `generateDocumentAsync` / `toYaml`)
 
 ```ts
-import { generateDocumentAsync, toYaml } from "@sunx/openapi";
+import { generateDocumentAsync, toYaml } from "@sunxjs/openapi";
 import { OrdersModule, UsersModule } from "./modules/index.ts";
 
 const { document, warnings } = await generateDocumentAsync({

@@ -5,7 +5,7 @@ import {
   type DynamicModule,
   type ModuleInput,
   type TypedToken,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import {
   createMetadataKey,
   createStateKey,
@@ -23,7 +23,7 @@ import {
   type RouteInfo,
   type StateKey,
   type UpgradeContext,
-} from "@sunx/http";
+} from "@sunxjs/http";
 import { runWithAuthContext } from "./context.ts";
 import type { AuthSchema, AuthSession } from "./contracts.ts";
 import type { AuthDefinition, SessionOf } from "./define-auth.ts";
@@ -43,7 +43,7 @@ export type HttpTokenSource = "header" | "cookie" | "query";
 export interface HttpAuthCookieConfig {
   /** Cookie 名称；默认 `"sunx_token"`（非 default realm 时默认 `"sunx_<realm>_token"`）。 */
   readonly name?: string;
-  /** 可选 HMAC-SHA256 签名密钥（支持密钥轮换数组），委托给 `@sunx/http` `CookieJar.setSigned` / `getSigned`。 */
+  /** 可选 HMAC-SHA256 签名密钥（支持密钥轮换数组），委托给 `@sunxjs/http` `CookieJar.setSigned` / `getSigned`。 */
   readonly secret?: CookieSecret;
   /** 写入 Cookie 的属性（默认安全合并 `{ httpOnly: true, sameSite: "lax", path: "/" }`）。 */
   readonly options?: CookieOptions;
@@ -115,7 +115,7 @@ export interface ResolvedHttpRouteAuth {
   readonly policyChecks: readonly PolicyRequirement[];
 }
 
-/** 追踪所有由 `@sunx/auth/http` 创建的中间件及其归属 realm，用于编译期防漏挂校验。 */
+/** 追踪所有由 `@sunxjs/auth/http` 创建的中间件及其归属 realm，用于编译期防漏挂校验。 */
 const HTTP_AUTH_MIDDLEWARE_REALMS = new WeakMap<HttpMiddleware, string>();
 
 /** 按 realm 隔离的 HttpContext 状态键缓存与最近一次会话键。 */
@@ -292,7 +292,7 @@ export function UsePolicy<TSession extends AuthSession<any> = AuthSession>(
 }
 
 /**
- * 读取并合并某条 `@sunx/http` 路由上生效的类级与方法级认证/鉴权元数据。
+ * 读取并合并某条 `@sunxjs/http` 路由上生效的类级与方法级认证/鉴权元数据。
  */
 export function getHttpAuthRouteMetadata(route: RouteInfo): ResolvedHttpRouteAuth | undefined {
   const meta = route.metadata;
@@ -528,7 +528,7 @@ function buildWwwAuthenticateHeader(error: AuthUnauthenticatedError): string {
 }
 
 /**
- * 将 `@sunx/auth` 领域异常映射为标准 `@sunx/http` `HttpError`（401 / 403 / 503），
+ * 将 `@sunxjs/auth` 领域异常映射为标准 `@sunxjs/http` `HttpError`（401 / 403 / 503），
  * 保留结构化 `details`（如 `reason: "kicked" | "replaced" | "inactive"`）。
  */
 export function authErrorToHttp(
@@ -807,16 +807,16 @@ export function httpAuth<TSchema extends AuthSchema>(
 const HTTP_AUTH_BASE_MODULE = defineModule({ name: "HttpAuthModule" });
 
 export interface HttpAuthModuleOptions extends HttpAuthOptions {
-  /** 导入导出目标 `AuthService` 或 `auth.token` 的 `AuthModule`（满足 `@sunx/core` 严格模块边界）。 */
+  /** 导入导出目标 `AuthService` 或 `auth.token` 的 `AuthModule`（满足 `@sunxjs/core` 严格模块边界）。 */
   readonly imports?: readonly ModuleInput[];
 }
 
 /**
- * `@sunx/auth/http` Core DI 模块：
+ * `@sunxjs/auth/http` Core DI 模块：
  * - 单体系通过 `HttpAuthModule.forRoot({ imports: [authMod], ... })` 导出 `HttpAuthMiddleware`，
  *   可直接传入 `HttpModule.forRoot({ middleware: [HttpAuthMiddleware] })`；
  * - 多账号体系通过 `HttpAuthModule.forRealm(userAuth, { imports: [userAuthMod], ... })` 导出 `userHttp.middlewareToken`，
- *   以 `useClass: HttpAuthMiddleware` 注册，使 `@sunx/http` 自动推断所属模块。
+ *   以 `useClass: HttpAuthMiddleware` 注册，使 `@sunxjs/http` 自动推断所属模块。
  */
 export class HttpAuthModule {
   static forRoot(options: HttpAuthModuleOptions = {}): DynamicModule {

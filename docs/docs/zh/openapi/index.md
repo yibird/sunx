@@ -1,16 +1,16 @@
-# 快速开始与模块接入（@sunx/openapi）
+# 快速开始与模块接入（@sunxjs/openapi）
 
-`@sunx/openapi` 直接从 `@sunx/http` 路由已声明的校验 Schema（Zod / Valibot / ArkType / TypeBox / 自定义 `SchemaAdapter`）生成 **OpenAPI 3.1 / 3.2** 规范文档，并提供可插拔的 Scalar / Swagger UI 页面渲染器与离线 CLI 工具。
+`@sunxjs/openapi` 直接从 `@sunxjs/http` 路由已声明的校验 Schema（Zod / Valibot / ArkType / TypeBox / 自定义 `SchemaAdapter`）生成 **OpenAPI 3.1 / 3.2** 规范文档，并提供可插拔的 Scalar / Swagger UI 页面渲染器与离线 CLI 工具。
 
-- **单一真相来源**：请求侧直接复用 `@sunx/http` 路由校验 Schema，零重复定义；响应侧只文档化默认状态码、自动 400 `ValidationError` 与显式 `@ApiResponse`，不额外侵入运行时响应序列化。
-- **标准 `DynamicModule` 接入**：`OpenApiModule.forRoot()` 与 `OpenApiModule.forRootAsync()` 直接返回 `@sunx/core` `DynamicModule`，直接放进根模块 `imports` 即可。
+- **单一真相来源**：请求侧直接复用 `@sunxjs/http` 路由校验 Schema，零重复定义；响应侧只文档化默认状态码、自动 400 `ValidationError` 与显式 `@ApiResponse`，不额外侵入运行时响应序列化。
+- **标准 `DynamicModule` 接入**：`OpenApiModule.forRoot()` 与 `OpenApiModule.forRootAsync()` 直接返回 `@sunxjs/core` `DynamicModule`，直接放进根模块 `imports` 即可。
 
 ---
 
 ## 安装
 
 ```bash
-bun add @sunx/core @sunx/http @sunx/openapi
+bun add @sunxjs/core @sunxjs/http @sunxjs/openapi
 
 # 按需安装自托管 UI 渲染器资源包（使用 assets: "cdn" 时无需安装）
 bun add @scalar/api-reference   # Scalar UI
@@ -24,10 +24,10 @@ bun add swagger-ui-dist         # Swagger UI
 当省略 `controllers` 与 `modules` 且未设置 `autoDiscover: false` 时，`OpenApiModule` 会在 `app.init()` 阶段通过 `MODULES.classProviders()` **自动发现全应用图中的全部 `@Controller`**（自动排除文档 Controller 自身），与 `HttpModule.forRoot()` 行为完全一致：
 
 ```ts
-import { createApp, defineModule } from "@sunx/core";
-import { HttpModule } from "@sunx/http";
-import { OpenApiExplorer, OpenApiModule } from "@sunx/openapi";
-import { ScalarRenderer } from "@sunx/openapi/scalar";
+import { createApp, defineModule } from "@sunxjs/core";
+import { HttpModule } from "@sunxjs/http";
+import { OpenApiExplorer, OpenApiModule } from "@sunxjs/openapi";
+import { ScalarRenderer } from "@sunxjs/openapi/scalar";
 import { UsersModule } from "./modules/users/module.ts";
 import { OrdersModule } from "./modules/orders/module.ts";
 
@@ -48,7 +48,7 @@ const app = createApp(
       OpenApiModule.forRoot({
         title: "Commerce API",
         version: "1.4.0",
-        description: "由 @sunx/http 路由自动生成的 OpenAPI 3.1 文档",
+        description: "由 @sunxjs/http 路由自动生成的 OpenAPI 3.1 文档",
         prefix: "/api/v1",                      // 与 HttpModule.prefix 对齐，自动拼接到所有路径
         path: "/docs",                          // 文档 UI 页面挂载路径（默认 "/docs"）
         jsonPath: "/openapi.json",              // JSON 规范挂载路径（默认 "/openapi.json"）
@@ -100,13 +100,13 @@ const rootModule = defineModule({
 
 ## 2. 异步配置（`OpenApiModule.forRootAsync`）
 
-当标题、版本、`prefix`、`authorize` 令牌或外部文档贡献者需要从 `@sunx/core` DI 容器（如 `Config`）读取时，使用 `OpenApiModule.forRootAsync`：
+当标题、版本、`prefix`、`authorize` 令牌或外部文档贡献者需要从 `@sunxjs/core` DI 容器（如 `Config`）读取时，使用 `OpenApiModule.forRootAsync`：
 
 ```ts
-import { Config, createApp, defineModule } from "@sunx/core";
-import { HttpModule } from "@sunx/http";
-import { OpenApiModule } from "@sunx/openapi";
-import { ScalarRenderer } from "@sunx/openapi/scalar";
+import { Config, createApp, defineModule } from "@sunxjs/core";
+import { HttpModule } from "@sunxjs/http";
+import { OpenApiModule } from "@sunxjs/openapi";
+import { ScalarRenderer } from "@sunxjs/openapi/scalar";
 
 const app = createApp(
   defineModule({

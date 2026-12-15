@@ -1,5 +1,5 @@
 import { describe, test } from "bun:test";
-import { createLogger } from "@sunx/core";
+import { createLogger } from "@sunxjs/core";
 import { LogEmailTransport, MemoryEmailTransport } from "../index.ts";
 import { verifyEmailTransportContract } from "../src/testing/contracts.ts";
 import { ResendEmailTransport } from "../src/transports/resend.ts";

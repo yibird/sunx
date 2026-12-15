@@ -1,13 +1,13 @@
 # Custom Drivers & Contracts
 
-`@sunx/cache` keeps zero third-party runtime dependencies by organizing every integration boundary around four minimal, orthogonal contracts:
+`@sunxjs/cache` keeps zero third-party runtime dependencies by organizing every integration boundary around four minimal, orthogonal contracts:
 
 1. **`CacheStore`** — Pluggable L1/L2 storage driver (Redis, Valkey, SQLite, Memcached, etc.).
 2. **`CacheNotifier`** — Cross-instance L1 invalidation broadcaster (Redis Pub/Sub, NATS, Kafka, etc.).
 3. **`CacheSerializer`** — Custom payload encoder/decoder (compressed JSON, SuperJSON, MessagePack, etc.).
 4. **`CacheObserver`** — Low-cardinality, zero-key-leakage operation hooks for metrics and slow logs.
 
-Paired with the framework-agnostic verification suite exported from `@sunx/cache/testing`, you can build and validate custom production adapters in minutes.
+Paired with the framework-agnostic verification suite exported from `@sunxjs/cache/testing`, you can build and validate custom production adapters in minutes.
 
 ---
 
@@ -64,7 +64,7 @@ import type {
   CacheStoreSetEntry,
   CacheStoreSetOptions,
   CacheStoreValueWithTtl,
-} from "@sunx/cache";
+} from "@sunxjs/cache";
 
 export interface RedisCacheStoreOptions {
   /** Shared or dedicated Bun.RedisClient instance */
@@ -242,7 +242,7 @@ import {
   CacheModule,
   type CacheInvalidationMessage,
   type CacheNotifier,
-} from "@sunx/cache";
+} from "@sunxjs/cache";
 import { RedisCacheStore } from "./redis-cache-store";
 
 export interface RedisPubSubNotifierOptions {
@@ -390,7 +390,7 @@ The built-in `JsonCacheSerializer` uses native `JSON.stringify` / `JSON.parse` w
 ### Complete Example: `CompressedJsonSerializer` (`Bun.gzipSync` Threshold Compression)
 
 ```ts
-import { createCache, type CacheSerializer } from "@sunx/cache";
+import { createCache, type CacheSerializer } from "@sunxjs/cache";
 
 const RAW_PREFIX = "raw:";
 const GZIP_PREFIX = "gz:";
@@ -479,11 +479,11 @@ export interface CacheObservation {
 - **Zero business key leakage**: Raw cache keys are intentionally omitted from `CacheObservation`, preventing metric cardinality explosions and accidental PII leakage (emails, session tokens, user IDs).
 - **Ordered fan-out with error isolation**: `observer` runs first followed by `observers[]` in order; synchronous throws and async rejections from any observer are isolated so they never affect sibling observers or cache return values.
 
-### Example: Combining `@sunx/observability` with a Custom Slow-Op Monitor
+### Example: Combining `@sunxjs/observability` with a Custom Slow-Op Monitor
 
 ```ts
-import { CacheModule, type CacheObservation, type CacheObserver } from "@sunx/cache";
-import { cacheTelemetry } from "@sunx/observability";
+import { CacheModule, type CacheObservation, type CacheObserver } from "@sunxjs/cache";
+import { cacheTelemetry } from "@sunxjs/observability";
 
 function createSlowLogObserver(thresholdMs: number): CacheObserver {
   let hits = 0;
@@ -532,9 +532,9 @@ export const cacheModule = CacheModule.forRoot({
 
 ---
 
-## 5. Contract Test Suite (`@sunx/cache/testing`)
+## 5. Contract Test Suite (`@sunxjs/cache/testing`)
 
-Instead of hand-writing edge-case tests for every custom `CacheStore` or `CacheNotifier`, await the framework-agnostic verifiers exported by `@sunx/cache/testing` inside `bun:test`, Vitest, or any script. Failures throw a descriptive `Error` naming the exact failing contract case.
+Instead of hand-writing edge-case tests for every custom `CacheStore` or `CacheNotifier`, await the framework-agnostic verifiers exported by `@sunxjs/cache/testing` inside `bun:test`, Vitest, or any script. Failures throw a descriptive `Error` naming the exact failing contract case.
 
 ### `verifyCacheStoreContract(store, options?)`
 
@@ -568,7 +568,7 @@ import { RedisClient } from "bun";
 import {
   verifyCacheNotifierContract,
   verifyCacheStoreContract,
-} from "@sunx/cache/testing";
+} from "@sunxjs/cache/testing";
 import { RedisCacheStore } from "./redis-cache-store";
 import { RedisPubSubCacheNotifier } from "./redis-pubsub-notifier";
 

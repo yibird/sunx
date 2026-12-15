@@ -1,6 +1,6 @@
-// @sunx/transform-ignore
+// @sunxjs/transform-ignore
 import type { BunRequest } from "bun";
-import type { ModuleRef, ScopeContext } from "@sunx/core";
+import type { ModuleRef, ScopeContext } from "@sunxjs/core";
 import { CookieJar } from "./cookies.ts";
 import { HttpDefinitionError } from "./errors.ts";
 import { html, json, noContent, redirect, text } from "./routing.ts";

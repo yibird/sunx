@@ -1,14 +1,64 @@
 {
-  "name": "@sunx/email",
-  "module": "./index.ts",
+  "name": "@sunxjs/email",
+  "version": "0.0.1",
+  "description": "@sunxjs/core integrated email sender with pluggable memory, log, Resend, webhook and optional SMTP transports",
+  "keywords": [
+    "sunx",
+    "bun",
+    "email",
+    "mailer",
+    "resend",
+    "smtp",
+    "webhook"
+  ],
+  "license": "MIT",
+  "author": "zchengfeng",
+  "homepage": "https://github.com/yibird/sunx#readme",
+  "bugs": {
+    "url": "https://github.com/yibird/sunx/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yibird/sunx.git",
+    "directory": "packages/email"
+  },
   "type": "module",
-  "description": "@sunx/core integrated email sender with pluggable memory, log, Resend, webhook and optional SMTP transports",
+  "sideEffects": false,
+  "engines": {
+    "bun": ">=1.4.4"
+  },
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "exports": {
-    ".": "./index.ts",
-    "./resend": "./src/transports/resend.ts",
-    "./webhook": "./src/transports/webhook.ts",
-    "./smtp": "./src/transports/smtp.ts",
-    "./testing": "./src/testing/contracts.ts"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./resend": {
+      "types": "./dist/src/transports/resend.d.ts",
+      "default": "./dist/src/transports/resend.js"
+    },
+    "./webhook": {
+      "types": "./dist/src/transports/webhook.d.ts",
+      "default": "./dist/src/transports/webhook.js"
+    },
+    "./smtp": {
+      "types": "./dist/src/transports/smtp.d.ts",
+      "default": "./dist/src/transports/smtp.js"
+    },
+    "./testing": {
+      "types": "./dist/src/testing/contracts.d.ts",
+      "default": "./dist/src/testing/contracts.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
   },
   "scripts": {
     "typecheck": "bun check",
@@ -17,18 +67,17 @@
     "example": "bun examples/basic.ts"
   },
   "dependencies": {
-    "@sunx/core": "workspace:*"
-  },
-  "devDependencies": {
-    "@types/bun": "latest"
+    "@sunxjs/core": "workspace:*"
   },
   "peerDependencies": {
-    "nodemailer": ">=6.9.0",
-    "typescript": "^7"
+    "nodemailer": ">=6.9.0"
   },
   "peerDependenciesMeta": {
     "nodemailer": {
       "optional": true
     }
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
   }
 }

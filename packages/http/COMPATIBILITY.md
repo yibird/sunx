@@ -1,4 +1,4 @@
-# @sunx/http 兼容性说明
+# @sunxjs/http 兼容性说明
 
 **状态：pre-1.0。当前不承诺 semver。** 本文定义 HTTP 集成包的公共契约、运行语义与明确不包含的能力。
 
@@ -49,7 +49,7 @@
 - query 转普通对象：单值字符串、重复键数组；headers 键小写。未声明的输入源不读取、不解析。
 - 校验发生在中间件之后、处理器之前。失败返回 `400 HttpValidationError`，默认响应 `details.issues` 包含 `{ source, path?, message }`。Adapter 的业务校验失败必须返回 issues，不应抛错。
 - JSON Schema 是可选元数据：Adapter 的 `jsonSchema` 或 Standard Schema `~standard.jsonSchema` 会进入 `RouteInfo.jsonSchema`；转换失败只省略元数据。纯 JSON Schema 对象不会被自动执行。
-- TypeBox 通过 `@sunx/http/typebox` 子路径提供适配器；`@sinclair/typebox` 是可选 peer dependency，只有使用该子路径时才需要安装。
+- TypeBox 通过 `@sunxjs/http/typebox` 子路径提供适配器；`@sinclair/typebox` 是可选 peer dependency，只有使用该子路径时才需要安装。
 
 ## 请求超时
 
@@ -99,4 +99,4 @@
 ## 内置中间件与扩展边界
 
 - 内置零依赖生产中间件：`cors()`（支持混合 `string | RegExp` 白名单、`credentials`、`allowPrivateNetwork` 与预检缓存头）、`csrf()`（Fetch Metadata `Sec-Fetch-Site` + `Origin`/`Referer` 校验与可选无状态双提交 Cookie）、`securityHeaders()`、`rateLimit()`（含可插拔 `RateLimitStore` 与有界内存默认实现）、`bodyLimit()`（`Content-Length` 快速拦截 + 分块流克隆有界计数 413）、`etag()`（RFC 9110 SHA-256 弱/强 ETag 与 `If-None-Match` 304 协商）、`healthCheck()`（liveness/readiness 探针，liveness 路径自动在排空期豁免）。
-- 压缩、幂等（见独立包 `@sunx/idempotency`）、OpenAPI（`@sunx/openapi`）、OpenTelemetry（`@sunx/observability`）、结构化日志（`@sunx/logger`）、静态文件、HTTP 客户端和跨服务 relay 仍**不属于**本包，应作为独立包通过中间件、路由元数据（`createMetadataKey` / `SetMetadata`）、类型化状态键（`createStateKey`）、`ctx.onAbort` 或 Core 生命周期接入。
+- 压缩、幂等（见独立包 `@sunxjs/idempotency`）、OpenAPI（`@sunxjs/openapi`）、OpenTelemetry（`@sunxjs/observability`）、结构化日志（`@sunxjs/logger`）、静态文件、HTTP 客户端和跨服务 relay 仍**不属于**本包，应作为独立包通过中间件、路由元数据（`createMetadataKey` / `SetMetadata`）、类型化状态键（`createStateKey`）、`ctx.onAbort` 或 Core 生命周期接入。

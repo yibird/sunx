@@ -1,6 +1,6 @@
 # Connect & gRPC-Web (Protobuf)
 
-For **polyglot microservices** (Go, Java, Rust, Swift, and browsers speaking `.proto` contracts), `@sunx/rpc/connect` aligns cleanly with `dunx`'s `@dunx/http/connect` model: serving **Connect** and **gRPC-Web** directly inside `@sunx/http`'s `Bun.serve` middleware chain on the same port as REST and WebSockets.
+For **polyglot microservices** (Go, Java, Rust, Swift, and browsers speaking `.proto` contracts), `@sunxjs/rpc/connect` aligns cleanly with `dunx`'s `@dunx/http/connect` model: serving **Connect** and **gRPC-Web** directly inside `@sunxjs/http`'s `Bun.serve` middleware chain on the same port as REST and WebSockets.
 
 ## Rationale for Connect & gRPC-Web
 
@@ -26,16 +26,16 @@ Requests carrying `content-type: application/grpc` or `application/grpc+proto` f
 Serve spec-compliant Connect & gRPC-Web unary and server-streaming methods with **zero external packages** (and optionally plug in `@bufbuild/protobuf` `fromBinary` / `toBinary` codecs on any method):
 
 ```ts
-import { defineModule, Injectable } from "@sunx/core";
-import { cors, HttpFactory, HttpModule } from "@sunx/http";
-import { RPC_CODES, RpcError } from "@sunx/rpc";
+import { defineModule, Injectable } from "@sunxjs/core";
+import { cors, HttpFactory, HttpModule } from "@sunxjs/http";
+import { RPC_CODES, RpcError } from "@sunxjs/rpc";
 import {
   ConnectMiddleware,
   ConnectModule,
   defineConnectServerStream,
   defineConnectService,
   defineConnectUnary,
-} from "@sunx/rpc/connect";
+} from "@sunxjs/rpc/connect";
 
 @Injectable()
 class GreeterDomainService {
@@ -120,7 +120,7 @@ bun add @connectrpc/connect @bufbuild/protobuf
 ```
 
 ```ts
-import { ConnectMiddleware, ConnectModule } from "@sunx/rpc/connect";
+import { ConnectMiddleware, ConnectModule } from "@sunxjs/rpc/connect";
 import { UserService } from "./gen/acme/user/v1/user_pb.ts";
 
 const connectModule = ConnectModule.forRootAsync({
@@ -148,7 +148,7 @@ You can also pass `fromBinary` / `toBinary` from `@bufbuild/protobuf` directly i
 
 ## Low-Level Protocol Frame Helpers
 
-`@sunx/rpc/connect` also exports spec-compliant framing utilities for tests and custom clients:
+`@sunxjs/rpc/connect` also exports spec-compliant framing utilities for tests and custom clients:
 
 - `isNativeGrpcContentType(contentType)`
 - `encodeEnvelopeFrame(flags, payload)` / `decodeEnvelopeFrames(bytes)`

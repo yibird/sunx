@@ -1,8 +1,8 @@
-# @sunx/openapi
+# @sunxjs/openapi
 
 从 Sunx 路由已有的校验 Schema 生成 OpenAPI 3.1 / 3.2 文档，并提供可插拔的文档 UI（Scalar、Swagger UI 或自定义 Renderer）。
 
-请求侧以运行时 Schema 为唯一来源；响应侧只记录显式 `@ApiResponse`，不做响应校验。生成器本体同步；异步贡献者与 `forRootAsync` 使用异步入口，不需要容器、服务器或 `@sunx/transform` preload。
+请求侧以运行时 Schema 为唯一来源；响应侧只记录显式 `@ApiResponse`，不做响应校验。生成器本体同步；异步贡献者与 `forRootAsync` 使用异步入口，不需要容器、服务器或 `@sunxjs/transform` preload。
 
 可运行示例见 [`examples/basic.ts`](./examples/basic.ts)：
 
@@ -12,12 +12,12 @@ bun --cwd packages/open-api example
 
 ## 接入
 
-`OpenApiModule.forRoot()` 直接返回 `@sunx/core` `DynamicModule`，可直接放入根模块 `imports`，并在省略 `controllers` / `modules` 时自动发现全应用图中的全部 `@Controller`（与 `HttpModule.forRoot()` 对齐）：
+`OpenApiModule.forRoot()` 直接返回 `@sunxjs/core` `DynamicModule`，可直接放入根模块 `imports`，并在省略 `controllers` / `modules` 时自动发现全应用图中的全部 `@Controller`（与 `HttpModule.forRoot()` 对齐）：
 
 ```ts
-import { createApp } from "@sunx/core";
-import { HttpModule } from "@sunx/http";
-import { OpenApiModule } from "@sunx/openapi";
+import { createApp } from "@sunxjs/core";
+import { HttpModule } from "@sunxjs/http";
+import { OpenApiModule } from "@sunxjs/openapi";
 
 const app = createApp({
   name: "Root",
@@ -43,7 +43,7 @@ const app = createApp({
 
 ## 异步配置
 
-`OpenApiModule.forRootAsync()` 复用 `@sunx/core` 的 `AsyncModuleConfig`，可直接放入 `imports`；挂载路径、`controllers`、`modules` 与 `renderer` 在接线期确定，标题、版本、安全配置、贡献者、`authorize` 与可选 `prefix` 可以来自容器：
+`OpenApiModule.forRootAsync()` 复用 `@sunxjs/core` 的 `AsyncModuleConfig`，可直接放入 `imports`；挂载路径、`controllers`、`modules` 与 `renderer` 在接线期确定，标题、版本、安全配置、贡献者、`authorize` 与可选 `prefix` 可以来自容器：
 
 ```ts
 const app = createApp({
@@ -75,7 +75,7 @@ const app = createApp({
 Scalar（零安装 CDN 模式）：
 
 ```ts
-import { ScalarRenderer } from "@sunx/openapi/scalar";
+import { ScalarRenderer } from "@sunxjs/openapi/scalar";
 
 const openApi = OpenApiModule.forRoot({
   title: "Payments",
@@ -94,7 +94,7 @@ bun add swagger-ui-dist
 ```
 
 ```ts
-import { SwaggerRenderer } from "@sunx/openapi/swagger";
+import { SwaggerRenderer } from "@sunxjs/openapi/swagger";
 
 const openApi = OpenApiModule.forRoot({
   title: "Payments",
@@ -112,10 +112,10 @@ const openApi = OpenApiModule.forRoot({
 
 ### Renderer 契约测试
 
-第三方 Renderer 可以用 `@sunx/openapi/testing` 验证最小契约（页面是完整 HTML、已知资源返回 200、未知资源返回 404）：
+第三方 Renderer 可以用 `@sunxjs/openapi/testing` 验证最小契约（页面是完整 HTML、已知资源返回 200、未知资源返回 404）：
 
 ```ts
-import { verifyDocsRendererContract } from "@sunx/openapi/testing";
+import { verifyDocsRendererContract } from "@sunxjs/openapi/testing";
 
 test("my renderer contract", async () => {
   await verifyDocsRendererContract(new MyRenderer(), {
@@ -146,7 +146,7 @@ const openApi = OpenApiModule.forRoot({
 ## 安全方案
 
 ```ts
-import { ApiSecurity } from "@sunx/openapi";
+import { ApiSecurity } from "@sunxjs/openapi";
 
 const openApi = OpenApiModule.forRoot({
   title: "Payments",
@@ -181,7 +181,7 @@ class AdminController {
 路由发现看不到的端点可以合并进来：
 
 ```ts
-import { DocumentSource, generateDocument, generateDocumentAsync } from "@sunx/openapi";
+import { DocumentSource, generateDocument, generateDocumentAsync } from "@sunxjs/openapi";
 
 const fragment = {
   paths: {
@@ -222,7 +222,7 @@ const { document } = await generateDocumentAsync({
 ## 装饰器
 
 ```ts
-import { ApiDoc, ApiHidden, ApiResponse, ApiSecurity } from "@sunx/openapi";
+import { ApiDoc, ApiHidden, ApiResponse, ApiSecurity } from "@sunxjs/openapi";
 
 @ApiDoc({ tags: ["users"], description: "User management" })
 @Controller("/users")
@@ -257,7 +257,7 @@ class UsersController {
 ## 无服务器生成与 YAML
 
 ```ts
-import { generateDocument, toYaml } from "@sunx/openapi";
+import { generateDocument, toYaml } from "@sunxjs/openapi";
 
 const { document, warnings } = await generateDocumentAsync({
   title: "Payments",

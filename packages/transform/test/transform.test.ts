@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { transformSource } from "@sunx/transform";
+import { transformSource } from "@sunxjs/transform";
 import { DEPENDENCIES_METADATA, type ClassDependencyMetadata } from "../../core/index.ts";
 
 const asModule = (js: string) =>
@@ -11,7 +11,7 @@ function loadTransformed(source: string) {
   return import(asModule(js));
 }
 
-describe("@sunx/transform", () => {
+describe("@sunxjs/transform", () => {
   test("metadata distinguishes runtime bindings from erased types without dropping parameters", async () => {
     const dependency = asModule("export default class DefaultRepo {} export class External {}");
     const { default: DefaultRepo, External } = await import(dependency);
@@ -205,7 +205,7 @@ describe("@sunx/transform", () => {
       await loadTransformed(`
       import { IMPORTED } from "${tokensModule}";
       import * as Tokens from "${tokensModule}";
-      import type * as CoreTypes from "@sunx/core";
+      import type * as CoreTypes from "@sunxjs/core";
       type Injected<T> = T;
       export const LOCAL = Symbol("local");
       const sourceObj = { DESTRUCTURED: Symbol("d"), inner: Symbol("r"), extra: Symbol("e") };

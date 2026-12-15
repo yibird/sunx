@@ -1,4 +1,4 @@
-# `@sunx/idempotency`
+# `@sunxjs/idempotency`
 
 零第三方运行时依赖的 Sunx 幂等性基础设施：提供 `@Idempotent` / `@SkipIdempotency` Controller 装饰器、`IdempotencyMiddleware`、编程式 `IdempotencyService`，以及支持**复用已有 Redis 连接**的 `RedisIdempotencyStore`（基于 Bun 原生 `Bun.RedisClient` 与原子 Lua 脚本）。
 
@@ -20,15 +20,15 @@
 ### 1. 在 Controller 上使用 `@Idempotent`（默认请求头 & 自定义 Key）
 
 ```ts
-import { createToken, defineModule, Injectable } from "@sunx/core";
-import { Controller, HttpFactory, HttpModule, Post, type HttpContext } from "@sunx/http";
+import { createToken, defineModule, Injectable } from "@sunxjs/core";
+import { Controller, HttpFactory, HttpModule, Post, type HttpContext } from "@sunxjs/http";
 import {
   IdempotencyMiddleware,
   IdempotencyModule,
   Idempotent,
   RedisIdempotencyStore,
   type RedisIdempotencyClient,
-} from "@sunx/idempotency";
+} from "@sunxjs/idempotency";
 
 const REDIS = createToken<RedisIdempotencyClient>("app:redis");
 
@@ -97,7 +97,7 @@ await app.listen(3000);
 ```ts
 const sharedRedis = new Bun.RedisClient("redis://127.0.0.1:6379");
 
-// 同一连接可同时复用于 @sunx/queue/redis 与 @sunx/idempotency
+// 同一连接可同时复用于 @sunxjs/queue/redis 与 @sunxjs/idempotency
 const idempotencyModule = IdempotencyModule.forRoot({
   redis: sharedRedis, // 自动构造 RedisIdempotencyStore，ownsClient = false
 });

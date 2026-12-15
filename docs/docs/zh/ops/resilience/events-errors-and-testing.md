@@ -4,7 +4,7 @@ title: 自定义扩展、事件、错误与契约测试
 
 # 自定义扩展、事件、错误与契约测试
 
-`@sunx/resilience` 将策略、限流存储、旁路观测与时钟都抽象为极简 TypeScript 接口。本章涵盖自定义 `ResiliencePolicy`、自定义 `RateLimitStore`（含 `bun:sqlite` 与契约测试），以及全部错误类与 Core `EventBus` 事件参考。
+`@sunxjs/resilience` 将策略、限流存储、旁路观测与时钟都抽象为极简 TypeScript 接口。本章涵盖自定义 `ResiliencePolicy`、自定义 `RateLimitStore`（含 `bun:sqlite` 与契约测试），以及全部错误类与 Core `EventBus` 事件参考。
 
 ---
 
@@ -27,7 +27,7 @@ import {
   type ResilienceContext,
   type ResiliencePolicy,
   type ResiliencePolicySnapshot,
-} from "@sunx/resilience";
+} from "@sunxjs/resilience";
 
 export interface SlowCallAlertOptions {
   readonly name?: string;
@@ -113,7 +113,7 @@ const catalogPipeline = pipeline("catalog-api")
 
 ---
 
-## 二、自定义 `RateLimitStore` 与契约测试（`@sunx/resilience/testing`）
+## 二、自定义 `RateLimitStore` 与契约测试（`@sunxjs/resilience/testing`）
 
 只需实现 3 个方法即可接入 `rateLimiter()`：
 
@@ -126,10 +126,10 @@ export interface RateLimitStore {
 }
 ```
 
-写完自定义 Store 后，使用 `@sunx/resilience/testing` 导出的 `verifyRateLimitStoreContract()` 一行跑通滑动窗口、令牌桶、Key 隔离、`cost > 1`、`reset()` 与幂等 `close()` 全套契约测试：
+写完自定义 Store 后，使用 `@sunxjs/resilience/testing` 导出的 `verifyRateLimitStoreContract()` 一行跑通滑动窗口、令牌桶、Key 隔离、`cost > 1`、`reset()` 与幂等 `close()` 全套契约测试：
 
 ```ts
-import { verifyRateLimitStoreContract } from "@sunx/resilience/testing";
+import { verifyRateLimitStoreContract } from "@sunxjs/resilience/testing";
 import { SqliteRateLimitStore } from "./sqlite-rate-limit-store.ts";
 
 verifyRateLimitStoreContract("SqliteRateLimitStore", (clock) => ({
@@ -150,7 +150,7 @@ verifyRateLimitStoreContract("SqliteRateLimitStore", (clock) => ({
 
 | 错误类 | 关键附加属性 | 说明 |
 |---|---|---|
-| `ResilienceError` | `cause?` | `@sunx/resilience` 错误基类 |
+| `ResilienceError` | `cause?` | `@sunxjs/resilience` 错误基类 |
 | `ResilienceConfigurationError` | — | 策略、管线、注册中心或模块选项非法 |
 | `ResilienceTimeoutError` | `timeoutMs`、`policyName` | 单次执行超过 `timeoutMs` |
 | `BulkheadRejectedError` | `maxConcurrent`、`maxQueue`、`policyName`、`reason` | 并发/队列满额（`"capacity"`）、排队超时（`"queue-timeout"`）或已销毁（`"disposed"`） |

@@ -4,7 +4,7 @@ import { AppLifecycleFlow } from '../../../../components/flows/SunxFlows';
 
 依赖注入不仅决定“谁依赖谁”，更决定了**每个对象活多久、何时初始化、出错如何回滚，以及进程退出时按什么顺序体面释放资源**。
 
-`@sunx/core` 把实例复用边界（Scope）与 6 阶段应用生命周期紧密结合，在编译期阻断跨请求状态泄漏，并在运行时提供确定性的启动回滚与超时保护。
+`@sunxjs/core` 把实例复用边界（Scope）与 6 阶段应用生命周期紧密结合，在编译期阻断跨请求状态泄漏，并在运行时提供确定性的启动回滚与超时保护。
 
 ## 三种 Provider 作用域
 
@@ -57,7 +57,7 @@ import { AppLifecycleFlow } from '../../../../components/flows/SunxFlows';
 2. 请求 A 结束，Alpha 的作用域释放。
 3. 请求 B（租户 Beta）进来，继续调用同一个 `OrderService`——结果它读到的竟然是**租户 Alpha 已经释放的上下文**，直接造成严重跨租户数据串号！
 
-为了彻底杜绝这类“捕获依赖（Captive Dependency）”缺陷，`@sunx/core` 在两个层面设防：
+为了彻底杜绝这类“捕获依赖（Captive Dependency）”缺陷，`@sunxjs/core` 在两个层面设防：
 
 - **编译期静态阻断**：在 `app.init()` 编译依赖图时，不仅检查 `Singleton → Scoped` 的直接依赖，还会穿透 `Transient` 链检查 `Singleton → Transient → Scoped` 的间接依赖（同时穿透 `useAlias` 别名）。一旦发现，立即抛出 `ScopeViolationError` 并打印完整路径。
 - **运行期作用域剥离**：即使一个 Lazy Singleton 是在某个请求 `ScopeContext` 内被首次触发解析，容器在构造该 Singleton 时也会自动剥离调用方的 `scope`，防止它通过构造期 `inject()` 意外捕获请求级实例。
@@ -81,7 +81,7 @@ defineModule({
 });
 
 // ✅ 正确解法 2（推荐高频热路径）：保持 Service 为 singleton，把请求上下文作为方法参数显式传入，
-// 或像 @sunx/logger 一样利用 AsyncLocalStorage 传递横切追踪信息。
+// 或像 @sunxjs/logger 一样利用 AsyncLocalStorage 传递横切追踪信息。
 ```
 
 ## 使用 `app.createScope(kind)` 与 `ScopeContext`
@@ -89,7 +89,7 @@ defineModule({
 当你在处理 HTTP 请求、后台队列任务或批处理作业时，可以为每次执行创建一个独立的 `ScopeContext`。`ScopeKind` 支持 `"request"`、`"job"`、`"custom"`（`app.createScope()` 默认 `"custom"`，`moduleRef.createScope()` 默认 `"request"`）：
 
 ```ts
-import { createApp, defineModule, Injectable, type Disposable } from "@sunx/core";
+import { createApp, defineModule, Injectable, type Disposable } from "@sunxjs/core";
 
 @Injectable()
 class UnitOfWork implements Disposable {
@@ -161,7 +161,7 @@ import {
   Injectable,
   type ApplicationLifecycle,
   type OnModuleInit,
-} from "@sunx/core";
+} from "@sunxjs/core";
 
 @Injectable(APPLICATION_LIFECYCLE)
 export class HeartbeatWorker implements OnModuleInit {
@@ -195,7 +195,7 @@ export class HeartbeatWorker implements OnModuleInit {
 
 假设应用共有 10 个基础设施 Singleton：第 1~5 个已经成功连上了 PostgreSQL、Redis 和 S3，但第 6 个在 `onModuleInit()` 或 `onApplicationBootstrap()` 中因为配置错误或网络不通抛出了异常。如果不做回滚，前 5 个已打开的 TCP 连接就会永远泄漏、甚至挂住进程退出。
 
-`@sunx/core` 在 `init()` 和 `start()` 失败时会自动执行确定性回滚：
+`@sunxjs/core` 在 `init()` 和 `start()` 失败时会自动执行确定性回滚：
 
 1. **同步中止信号**：立即中止 `APPLICATION_LIFECYCLE.signal`，并丢弃尚未执行的 `onReady` 回调。
 2. **清理残留作用域**：如果初始化或启动过程中打开了任何 `ScopeContext`，先执行 `closeScopes()`。

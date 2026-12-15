@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { createApp, createEventBus, createLogger, defineModule, type EventBus } from "@sunx/core";
+import { createApp, createEventBus, createLogger, defineModule, type EventBus } from "@sunxjs/core";
 import {
   MemoryQueueDriver,
   QUEUE_EVENTS,
@@ -9,7 +9,7 @@ import {
   QueueTimeoutError,
   UnrecoverableJobError,
   type QueueObservation,
-} from "@sunx/queue";
+} from "@sunxjs/queue";
 import {
   queueEventsTelemetry,
   queueTelemetry,
@@ -722,7 +722,7 @@ test("queueEventsTelemetry unsubscribe is strictly idempotent and tolerates sync
   }
 });
 
-test("queueTelemetry and queueEventsTelemetry integrate with real @sunx/core createApp, @sunx/queue QueueModule and MemoryQueueDriver", async () => {
+test("queueTelemetry and queueEventsTelemetry integrate with real @sunxjs/core createApp, @sunxjs/queue QueueModule and MemoryQueueDriver", async () => {
   const observerRec = records();
   const eventRec = records();
   const driver = new MemoryQueueDriver();

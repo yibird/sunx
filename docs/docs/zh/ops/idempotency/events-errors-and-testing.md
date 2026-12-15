@@ -4,7 +4,7 @@ title: 事件、错误、自定义存储与契约测试
 
 # 事件、错误、自定义存储与契约测试
 
-本章汇总 `@sunx/idempotency` 的扩展与运维参考：如何编写自定义 `IdempotencyStore`（附零依赖 `bun:sqlite` 完整实现）、如何用官方契约测试一键验证，以及全部领域错误类、Core `EventBus` 事件与观测器契约。
+本章汇总 `@sunxjs/idempotency` 的扩展与运维参考：如何编写自定义 `IdempotencyStore`（附零依赖 `bun:sqlite` 完整实现）、如何用官方契约测试一键验证，以及全部领域错误类、Core `EventBus` 事件与观测器契约。
 
 ---
 
@@ -36,7 +36,7 @@ import {
   type IdempotencyClock,
   type IdempotencyRecord,
   type IdempotencyStore,
-} from "@sunx/idempotency";
+} from "@sunxjs/idempotency";
 
 interface IdempotencyRow {
   readonly key: string;
@@ -202,10 +202,10 @@ export class SqliteIdempotencyStore implements IdempotencyStore {
 }
 ```
 
-### 3. 一键运行契约测试与 Redis 离线仿真（`@sunx/idempotency/testing`）
+### 3. 一键运行契约测试与 Redis 离线仿真（`@sunxjs/idempotency/testing`）
 
 ```ts
-import { verifyIdempotencyStoreContract } from "@sunx/idempotency/testing";
+import { verifyIdempotencyStoreContract } from "@sunxjs/idempotency/testing";
 import { SqliteIdempotencyStore } from "./sqlite-idempotency-store.ts";
 
 // 自动验证首次抢锁、重复返回、栅栏令牌防覆盖、释放重抢、TTL 过期、delete() 与幂等 close()
@@ -215,7 +215,7 @@ verifyIdempotencyStoreContract({
 });
 ```
 
-`@sunx/idempotency/testing` 还导出 `createFakeRedisClient()`（完整仿真 `Bun.RedisClient` / `ioredis`、PX TTL 与 4 段 Lua 脚本），并支持 `failNext(error)` 注入故障，方便在无 Redis 的 CI 环境测试 `fail-closed` / `fail-open` 降级逻辑。
+`@sunxjs/idempotency/testing` 还导出 `createFakeRedisClient()`（完整仿真 `Bun.RedisClient` / `ioredis`、PX TTL 与 4 段 Lua 脚本），并支持 `failNext(error)` 注入故障，方便在无 Redis 的 CI 环境测试 `fail-closed` / `fail-open` 降级逻辑。
 
 ---
 

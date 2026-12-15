@@ -1,6 +1,6 @@
 /**
  * 标准跨协议 RPC 状态码，与 Connect / gRPC 规范保持 1:1 对齐。
- * 无论使用 TypeScript RPC 还是 `@sunx/rpc/connect`，错误语义完全一致。
+ * 无论使用 TypeScript RPC 还是 `@sunxjs/rpc/connect`，错误语义完全一致。
  * 调用方应基于 `rpcCode` 或 `instanceof` 分支判断，不要解析人类可读消息。
  */
 export const RPC_CODES = Object.freeze({
@@ -154,7 +154,7 @@ export interface RpcErrorOptions extends ErrorOptions {
 }
 
 /**
- * 所有 `@sunx/rpc` 错误的基类；携带标准跨协议 `rpcCode` 与对应 `httpStatus`。
+ * 所有 `@sunxjs/rpc` 错误的基类；携带标准跨协议 `rpcCode` 与对应 `httpStatus`。
  */
 export class RpcError extends Error {
   readonly rpcCode: RpcStatusCode;
@@ -328,7 +328,7 @@ export function normalizeRpcError(
 ): RpcError {
   if (error instanceof RpcError) return error;
 
-  // 鸭子类型识别 `@sunx/http` 的 `HttpError` 或类似错误（避免硬依赖 `@sunx/http`）
+  // 鸭子类型识别 `@sunxjs/http` 的 `HttpError` 或类似错误（避免硬依赖 `@sunxjs/http`）
   if (
     typeof error === "object" &&
     error !== null &&

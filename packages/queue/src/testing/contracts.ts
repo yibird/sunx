@@ -83,7 +83,7 @@ function makeEnvelope(
 }
 
 /**
- * 第三方与内置 `QueueDriver` 的通用契约验证套件（子路径 `@sunx/queue/testing`）。
+ * 第三方与内置 `QueueDriver` 的通用契约验证套件（子路径 `@sunxjs/queue/testing`）。
  * 依据驱动声明的 `capabilities` 自动验证：入队/消费/ack、失败重试/nack、延迟、优先级、去重、
  * 任务查询与移除、死信列表/重放/清空、统计快照及优雅关闭；失败时抛出带用例名的 Error。
  */

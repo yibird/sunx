@@ -1,6 +1,6 @@
 # Middleware, State & Errors
 
-`@sunx/http` middleware uses the classic onion model (`async (ctx, next) => Response`) folded into a single execution chain at startup. Combined with typed state keys, 7 zero-dependency built-in production middlewares, 9 shorthand HTTP error classes, and an injectable `ErrorFilter`, you have everything needed for cross-cutting concerns.
+`@sunxjs/http` middleware uses the classic onion model (`async (ctx, next) => Response`) folded into a single execution chain at startup. Combined with typed state keys, 7 zero-dependency built-in production middlewares, 9 shorthand HTTP error classes, and an injectable `ErrorFilter`, you have everything needed for cross-cutting concerns.
 
 ## All 4 `MiddlewareInput` Forms
 
@@ -14,7 +14,7 @@ Every middleware registration point (`HttpModule.forRoot({ middleware })`, `app.
 | 4. Explicit entry | `{ middleware: Token, module?: ModuleInput }` | Factory, `useValue`, or alias tokens—or disambiguating a token declared in multiple modules |
 
 ```ts
-import { Injectable, LOGGER, createToken, defineModule, type Logger } from "@sunx/core";
+import { Injectable, LOGGER, createToken, defineModule, type Logger } from "@sunxjs/core";
 import {
   HttpModule,
   UnauthorizedError,
@@ -22,7 +22,7 @@ import {
   type HttpContext,
   type HttpMiddleware,
   type HttpNext,
-} from "@sunx/http";
+} from "@sunxjs/http";
 
 // 1. Plain function middleware
 const timingMiddleware = async (ctx: HttpContext, next: HttpNext) => {
@@ -112,7 +112,7 @@ await app.listen(3000);
 `@Middleware` decorates `@Controller` classes or individual route methods **without disabling app-wide auto-discovery**. Multiple stacked `@Middleware` decorators always run in top-to-bottom source order:
 
 ```ts
-import { Controller, Get, Post, Middleware, rateLimit, type Input } from "@sunx/http";
+import { Controller, Get, Post, Middleware, rateLimit, type Input } from "@sunxjs/http";
 
 @Middleware(requireAuth)
 @Controller("/billing")
@@ -148,7 +148,7 @@ import {
   type HttpContext,
   type HttpNext,
   type Input,
-} from "@sunx/http";
+} from "@sunxjs/http";
 
 interface AuthUser {
   readonly id: string;
@@ -188,7 +188,7 @@ import {
   createMetadataKey,
   type HttpContext,
   type HttpNext,
-} from "@sunx/http";
+} from "@sunxjs/http";
 
 const ROLES = createMetadataKey<readonly string[]>("app:roles");
 
@@ -213,7 +213,7 @@ export class AdminController {
 
 ## 7 Built-In Zero-Dependency Production Middlewares
 
-`@sunx/http` ships with seven production middlewares that require zero external packages and return standard `HttpMiddleware` objects.
+`@sunxjs/http` ships with seven production middlewares that require zero external packages and return standard `HttpMiddleware` objects.
 
 ### 1. `cors(options?)`
 
@@ -294,7 +294,7 @@ securityHeaders({
 
 ### 4. `rateLimit(options)`
 
-Fixed-window rate limiter backed by a **bounded in-memory store** by default (with `.unref()` periodic sweeps and oldest-entry eviction at `maxEntries` to prevent OOM), or any pluggable `RateLimitStore` such as Redis or `@sunx/cache`.
+Fixed-window rate limiter backed by a **bounded in-memory store** by default (with `.unref()` periodic sweeps and oldest-entry eviction at `maxEntries` to prevent OOM), or any pluggable `RateLimitStore` such as Redis or `@sunxjs/cache`.
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -310,7 +310,7 @@ Fixed-window rate limiter backed by a **bounded in-memory store** by default (wi
 When exceeded, throws `TooManyRequestsError` (`429`) with `Retry-After` and `RateLimit-*` headers:
 
 ```ts
-import { rateLimit, type RateLimitStore } from "@sunx/http";
+import { rateLimit, type RateLimitStore } from "@sunxjs/http";
 
 // Distributed Redis store example (atomic INCR + PEXPIRE)
 const redisRateLimitStore: RateLimitStore = {
@@ -391,10 +391,10 @@ healthCheck({
 
 ### `HttpStatus` and `HttpStatusText`
 
-`@sunx/http` exports the complete IANA status code map `HttpStatus` and RFC reason phrases `HttpStatusText` (keeping both `CONTENT_TOO_LARGE` / `PAYLOAD_TOO_LARGE` for 413 and `UNPROCESSABLE_CONTENT` / `UNPROCESSABLE_ENTITY` for 422):
+`@sunxjs/http` exports the complete IANA status code map `HttpStatus` and RFC reason phrases `HttpStatusText` (keeping both `CONTENT_TOO_LARGE` / `PAYLOAD_TOO_LARGE` for 413 and `UNPROCESSABLE_CONTENT` / `UNPROCESSABLE_ENTITY` for 422):
 
 ```ts
-import { HttpError, HttpStatus } from "@sunx/http";
+import { HttpError, HttpStatus } from "@sunxjs/http";
 
 throw new HttpError(HttpStatus.PAYMENT_REQUIRED, "Subscription expired", {
   code: "BILLING_REQUIRED",
@@ -419,9 +419,9 @@ throw new HttpError(HttpStatus.PAYMENT_REQUIRED, "Subscription expired", {
 | `InternalServerError` | `500` | `false` | Server-side failure (hides details from clients, logs originals server-side) |
 | `ServiceUnavailableError` | `503` | `true` | Upstream outage, circuit open, or maintenance mode |
 
-:::info `@sunx/http` Error Hierarchy
+:::info `@sunxjs/http` Error Hierarchy
 
-`@sunx/http` separates runtime HTTP errors from startup definition errors via typed exception classes:
+`@sunxjs/http` separates runtime HTTP errors from startup definition errors via typed exception classes:
 - `HttpError` (plus 9 status subclasses): exposes `status`, `expose`, `details`, `headers`, and optional application-defined `code?: string`
 - `HttpValidationError`: extends `HttpError` (`status: 400`) with normalized `issues`
 - `HttpDefinitionError`: startup/definition errors (route collisions, invalid cookie prefixes, bad wiring)
@@ -433,7 +433,7 @@ See [Errors, Events & Logs](/en/reference/conventions) for the full cross-packag
 
 ## Custom Injectable `ErrorFilter`
 
-`@sunx/http` has a single error-handling extension point: subclass `ErrorFilter` and override `handleError(error, ctx)`.
+`@sunxjs/http` has a single error-handling extension point: subclass `ErrorFilter` and override `handleError(error, ctx)`.
 
 The built-in `ErrorFilter` handles errors as follows:
 1. If `error instanceof Response`, returns it verbatim.
@@ -448,14 +448,14 @@ The built-in `ErrorFilter` handles errors as follows:
 Because `ErrorFilter` runs inside the innermost middleware terminal, registering a DI-managed subclass lets you inject `LOGGER` or domain services and map domain errors cleanly—while outer logging, OpenTelemetry spans, CORS headers, and `CookieJar` remain fully intact:
 
 ```ts
-import { Injectable, LOGGER, defineModule, type Logger } from "@sunx/core";
+import { Injectable, LOGGER, defineModule, type Logger } from "@sunxjs/core";
 import {
   ErrorFilter,
   HttpModule,
   HttpStatus,
   HttpValidationError,
   type HttpContext,
-} from "@sunx/http";
+} from "@sunxjs/http";
 
 export class DomainError extends Error {
   constructor(

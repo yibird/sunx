@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { defineModule } from "@sunx/core";
-import { Controller, Get, type JsonSchema } from "@sunx/http";
+import { defineModule } from "@sunxjs/core";
+import { Controller, Get, type JsonSchema } from "@sunxjs/http";
 import {
   ApiDoc,
   ApiResponse,

@@ -5,7 +5,7 @@ import {
   type DynamicModule,
   type ProviderDependency,
   type ResolvedDependencies,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import { LoggerConfigurationError } from "./errors.ts";
 import { createStructuredLogger, isStructuredLogger } from "./logger.ts";
 import type { StructuredLogger, StructuredLoggerOptions } from "./types.ts";
@@ -85,7 +85,7 @@ function createLifecycleGuard(logger: StructuredLogger, closeOnDestroy: boolean)
 }
 
 /**
- * `@sunx/core` 标准动态模块：
+ * `@sunxjs/core` 标准动态模块：
  * - 导出 `STRUCTURED_LOGGER` 供业务按需调用 `setLevel()` / `setPackageLevel()` / `flush()`；
  * - 通过急切生命周期守卫在 `onApplicationShutdown` 执行非破坏性 `flush()`，并在 `onModuleDestroy` 按 `closeOnDestroy` 刷盘或关闭；
  * - 支持同步 `forRoot()` 与基于容器依赖的异步 `forRootAsync()`。

@@ -1,6 +1,6 @@
 # Interceptors, Context & Errors
 
-`@sunx/rpc`'s interceptors, `RpcCallContext`, and error model work identically across **TypeScript RPC** and **Connect / gRPC-Web**.
+`@sunxjs/rpc`'s interceptors, `RpcCallContext`, and error model work identically across **TypeScript RPC** and **Connect / gRPC-Web**.
 
 ---
 
@@ -15,10 +15,10 @@
 | `ctx.headers` | `Headers` | Incoming request headers |
 | `ctx.responseHeaders` | `Headers` | Outgoing response headers merged into the final HTTP `Response` |
 | `ctx.signal` | `AbortSignal` | Cooperative cancellation signal (client disconnect + timeout + shutdown) |
-| `ctx.scope` | `ScopeContext` | Lazily created request-level `@sunx/core` DI scope (auto-disposed after Unary/Stream ends) |
+| `ctx.scope` | `ScopeContext` | Lazily created request-level `@sunxjs/core` DI scope (auto-disposed after Unary/Stream ends) |
 | `ctx.meta` | `RpcProcedureMeta` | Readonly metadata declared via `.meta(...)` |
 | `ctx.get(key)` / `ctx.set(key, val)` | Generic | Type-safe per-call state keyed by `createRpcStateKey<T>()` |
-| `ctx.httpContext` | `unknown` | Underlying `@sunx/http` `HttpContext` when mounted via `RpcMiddleware` |
+| `ctx.httpContext` | `unknown` | Underlying `@sunxjs/http` `HttpContext` when mounted via `RpcMiddleware` |
 
 ---
 
@@ -32,7 +32,7 @@ import {
   RPC_CODES,
   RpcError,
   type RpcInterceptor,
-} from "@sunx/rpc";
+} from "@sunxjs/rpc";
 
 export interface Principal {
   readonly userId: string;
@@ -60,9 +60,9 @@ export const authInterceptor: RpcInterceptor = async (ctx, next) => {
 };
 ```
 
-:::tip Using `@sunx/auth/rpc`
+:::tip Using `@sunxjs/auth/rpc`
 
-If you already use `@sunx/auth`, skip hand-writing auth interceptors and use `createRpcAuth(userAuth)` from `@sunx/auth/rpc` directly. See [Auth · RPC & Stores](/en/auth/rpc-and-stores).
+If you already use `@sunxjs/auth`, skip hand-writing auth interceptors and use `createRpcAuth(userAuth)` from `@sunxjs/auth/rpc` directly. See [Auth · RPC & Stores](/en/auth/rpc-and-stores).
 
 :::
 

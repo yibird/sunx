@@ -1,5 +1,5 @@
 import type { BunRequest } from "bun";
-import type { ScopeContext } from "@sunx/core";
+import type { ScopeContext } from "@sunxjs/core";
 import type { CookieJar } from "./cookies.ts";
 import type { SseStream } from "./realtime.ts";
 import type { RouteInputJsonSchemas, SchemaSource } from "./validation.ts";

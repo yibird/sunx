@@ -2,7 +2,7 @@
 
 生产环境最令人头疼的故障之一，就是“代码在本地一切正常，发到线上半小时后某个冷门接口触发时才发现少配了一个环境变量”；另一个常见痛点则是到处散落弱类型的 `config.get("http.timeoutMs", 15_000)`——键名拼错无法在编译期发现，默认值也要在多个业务文件里重复写。
 
-`@sunx/core` 内置了一套零第三方依赖的**强类型配置系统**：
+`@sunxjs/core` 内置了一套零第三方依赖的**强类型配置系统**：
 
 - **强类型 `Config<T>` 类**：既是运行时 DI Token，又是 TypeScript 类型；配合派生类 `class AppConfig extends Config<AppConfigValues> {}`，在构造函数注入和 `forRootAsync({ inject: [AppConfig] })` 中全程保持完整类型推导。
 - **零样板读取**：通过 `config.values.http.timeoutMs` 直接属性访问（任意嵌套深度），或使用编译期校验路径的 `config.get("http.timeoutMs")` / `config.getOrThrow("redis.url")`——拼错路径当场报 TypeScript 错误。
@@ -15,7 +15,7 @@
 
 ```ts
 // src/config.ts
-import { Config } from "@sunx/core";
+import { Config } from "@sunxjs/core";
 import { z } from "zod";
 
 export const appConfigSchema = z.object({
@@ -56,9 +56,9 @@ export class AppConfig extends Config<AppConfigValues> {}
 
 :::tip 为什么推荐声明 `class AppConfig extends Config<AppConfigValues> {}`？
 
-1. **直接适配 `@sunx/transform`**：普通非泛型类可直接写在构造函数 `constructor(private readonly config: AppConfig)` 中，无需 `@Injectable` 或 `Injected<typeof ...>` 包装。
+1. **直接适配 `@sunxjs/transform`**：普通非泛型类可直接写在构造函数 `constructor(private readonly config: AppConfig)` 中，无需 `@Injectable` 或 `Injected<typeof ...>` 包装。
 2. **`forRootAsync` 工厂完整保留类型**：`inject: [AppConfig]` 会把工厂参数精确推导为 `AppConfig`（而非泛化的 `Config<Record<string, unknown>>`），让 `config.values.http.timeoutMs` 与 `config.get("http.timeoutMs")` 享有完整自动补全与编译期检查。
-3. **兼容基础库**：当配置以 `as: AppConfig` 或 `new AppConfig(values)` 注册时，`@sunx/core` 会把**同一个实例**同时绑定到 `AppConfig` 和基类 `Config`，只认识基类 `Config` 的通用库也能无缝注入。
+3. **兼容基础库**：当配置以 `as: AppConfig` 或 `new AppConfig(values)` 注册时，`@sunxjs/core` 会把**同一个实例**同时绑定到 `AppConfig` 和基类 `Config`，只认识基类 `Config` 的通用库也能无缝注入。
 
 :::
 
@@ -102,7 +102,7 @@ export class MailClient {
 在单元测试中，无需落盘文件，直接 `new AppConfig(...)` 构造内存强类型配置即可：
 
 ```ts
-import { createApp } from "@sunx/core";
+import { createApp } from "@sunxjs/core";
 import { AppConfig } from "./config.ts";
 
 const app = createApp(RootModule, {
@@ -156,7 +156,7 @@ export default async ({ environment }: { environment: readonly string[] }) => ({
 - **环境名安全校验**：`environment` 可以传单个字符串（`"production"`）或按优先级排列的数组（`["production", "eu-west"]`，自动去重），每个名称仅允许字母、数字、`_` 和 `-`（`/^[A-Za-z0-9_-]+$/`），防止路径穿越。
 
 ```ts
-import { loadConfig } from "@sunx/core";
+import { loadConfig } from "@sunxjs/core";
 import { AppConfig, appConfigSchema } from "./config.ts";
 
 const loaded = await loadConfig({
@@ -195,7 +195,7 @@ console.log(loaded.config.get("http.port"));  // AppConfig 实例
 也可以脱离文件单独调用 `loadEnvConfig()`：
 
 ```ts
-import { loadEnvConfig } from "@sunx/core";
+import { loadEnvConfig } from "@sunxjs/core";
 
 const envValues = loadEnvConfig({
   prefix: "APP_",
@@ -214,13 +214,13 @@ const envValues = loadEnvConfig({
 
 :::info 内置原型污染防护
 
-无论是 JSON/YAML/JS 配置文件、环境变量键路径，还是 `schema` 校验返回的新对象，只要任意层级出现 `"__proto__"`、`"prototype"` 或 `"constructor"` 键名，`@sunx/core` 都会立即拒绝并抛出 `ConfigError`。
+无论是 JSON/YAML/JS 配置文件、环境变量键路径，还是 `schema` 校验返回的新对象，只要任意层级出现 `"__proto__"`、`"prototype"` 或 `"constructor"` 键名，`@sunxjs/core` 都会立即拒绝并抛出 `ConfigError`。
 
 :::
 
 ## 启动期 `schema` 校验
 
-`loadConfig()` 的 `schema` 选项在**所有文件与环境变量合并完成后**执行，支持两种校验形态且对 `@sunx/core` **零第三方依赖**：
+`loadConfig()` 的 `schema` 选项在**所有文件与环境变量合并完成后**执行，支持两种校验形态且对 `@sunxjs/core` **零第三方依赖**：
 
 1. **Standard Schema v1 对象**：直接传入 **Zod**、**Valibot**、**ArkType** 等任何遵循 Standard Schema v1 规范的 Schema。
 2. **自定义校验函数**：`(value: unknown) => Output | void | Promise<Output | void>`，支持同步或异步校验。
@@ -243,9 +243,9 @@ ConfigError: Configuration validation failed: database.url: database.url must be
 随后，所有基础设施包都通过 `forRootAsync({ inject: [AppConfig], useFactory })` 以强类型方式读取配置：
 
 ```ts
-import { defineModule } from "@sunx/core";
-import { CacheModule } from "@sunx/cache";
-import { HttpModule } from "@sunx/http";
+import { defineModule } from "@sunxjs/core";
+import { CacheModule } from "@sunxjs/cache";
+import { HttpModule } from "@sunxjs/http";
 import { AppConfig } from "./config.ts";
 import { OrdersModule } from "./modules/orders/module.ts";
 
@@ -284,7 +284,7 @@ export const RootModule = defineModule({
 
 ```ts
 // demo-config.ts
-import { Config, createApp, defineModule, Injectable, loadConfig } from "@sunx/core";
+import { Config, createApp, defineModule, Injectable, loadConfig } from "@sunxjs/core";
 
 interface DemoValues {
   readonly http: {

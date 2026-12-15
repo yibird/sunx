@@ -1,6 +1,6 @@
 # 多账号体系与会话生命周期
 
-本章深入介绍 `@sunx/auth` 的核心领域模型：如何定义隔离的多账号体系、三种令牌模式的取舍、双超时滑动续期机制、多端并发策略，以及 `AuthService` 的全部会话治理 API。
+本章深入介绍 `@sunxjs/auth` 的核心领域模型：如何定义隔离的多账号体系、三种令牌模式的取舍、双超时滑动续期机制、多端并发策略，以及 `AuthService` 的全部会话治理 API。
 
 ---
 
@@ -11,7 +11,7 @@
 通过 `defineAuth()` 为每套账号体系声明独立定义，即可实现**存储前缀、DI Token、HTTP/RPC 上下文与 TypeScript 类型四重隔离**：
 
 ```ts
-import { defineAuth, type AuthServiceOf, type SessionOf } from "@sunx/auth";
+import { defineAuth, type AuthServiceOf, type SessionOf } from "@sunxjs/auth";
 
 // C 端用户体系
 export const userAuth = defineAuth({
@@ -58,10 +58,10 @@ export type AdminAuthService = AuthServiceOf<typeof adminAuth>;
 | `AuthModule.forRealmAsync(auth, options)` | 多账号体系异步配置 | `auth.token` |
 
 ```ts
-import { defineModule, Config } from "@sunx/core";
-import { Cache } from "@sunx/cache";
-import { AuthModule } from "@sunx/auth";
-import { RedisAuthStore } from "@sunx/auth/redis";
+import { defineModule, Config } from "@sunxjs/core";
+import { Cache } from "@sunxjs/cache";
+import { AuthModule } from "@sunxjs/auth";
+import { RedisAuthStore } from "@sunxjs/auth/redis";
 import { userAuth, adminAuth } from "./auth.ts";
 
 // 异步注册 C 端体系（复用容器中的共享 Cache 与 Config）

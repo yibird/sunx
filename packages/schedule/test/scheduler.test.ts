@@ -5,7 +5,7 @@ import {
   ProviderNotReadyError,
   type Logger,
   type ModuleRegistry,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import {
   DuplicateScheduleError,
   ScheduleConfigurationError,

@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { expect, test } from "bun:test";
-import { createLogger, defineModule } from "@sunx/core";
+import { createLogger, defineModule } from "@sunxjs/core";
 import {
   defineController,
   ErrorFilter,
@@ -10,7 +10,7 @@ import {
   HttpValidationError,
   type HttpContext,
   type HttpNext,
-} from "@sunx/http";
+} from "@sunxjs/http";
 import {
   httpTelemetry,
   type Telemetry,
@@ -668,7 +668,7 @@ test("httpTelemetry handles pre-aborted signal and 408 timeout reason cleanly", 
   });
 });
 
-test("httpTelemetry wires cleanly into @sunx/http HttpModule and aligns with ErrorFilter semantics", async () => {
+test("httpTelemetry wires cleanly into @sunxjs/http HttpModule and aligns with ErrorFilter semantics", async () => {
   const { telemetry, spans, counters } = recordingTelemetry();
 
   class DemoController {
@@ -713,7 +713,7 @@ test("httpTelemetry wires cleanly into @sunx/http HttpModule and aligns with Err
     await app.close();
   }
 
-  // 验证与 @sunx/http ErrorFilter 的错误状态映射一致
+  // 验证与 @sunxjs/http ErrorFilter 的错误状态映射一致
   const filter = new ErrorFilter(createLogger({ level: "silent" }));
   const filterCtx = {
     method: "GET",

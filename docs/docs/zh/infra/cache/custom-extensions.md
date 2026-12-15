@@ -1,13 +1,13 @@
 # 自定义驱动与契约测试
 
-`@sunx/cache` 核心包保持**零第三方运行时依赖**的秘诀在于四个正交、边界清晰的扩展契约：
+`@sunxjs/cache` 核心包保持**零第三方运行时依赖**的秘诀在于四个正交、边界清晰的扩展契约：
 
 1. **`CacheStore`** — 存储后端（L1 或 L2，如 Redis、Valkey、SQLite、Memcached）。
 2. **`CacheNotifier`** — 跨实例 L1 失效广播器（如 Redis Pub/Sub、NATS、Kafka）。
 3. **`CacheSerializer`** — 缓存值编解码器（如压缩 JSON、SuperJSON、MessagePack）。
 4. **`CacheObserver`** — 低基数、零业务 Key 泄露的操作观测钩子。
 
-配合 `@sunx/cache/testing` 导出的框架无关契约测试套件，你可以在几分钟内构建并验证任何企业级自定义适配器。
+配合 `@sunxjs/cache/testing` 导出的框架无关契约测试套件，你可以在几分钟内构建并验证任何企业级自定义适配器。
 
 ---
 
@@ -64,7 +64,7 @@ import type {
   CacheStoreSetEntry,
   CacheStoreSetOptions,
   CacheStoreValueWithTtl,
-} from "@sunx/cache";
+} from "@sunxjs/cache";
 
 export interface RedisCacheStoreOptions {
   /** 外部传入的 Bun.RedisClient 实例 */
@@ -242,7 +242,7 @@ import {
   CacheModule,
   type CacheInvalidationMessage,
   type CacheNotifier,
-} from "@sunx/cache";
+} from "@sunxjs/cache";
 import { RedisCacheStore } from "./redis-cache-store";
 
 export interface RedisPubSubNotifierOptions {
@@ -390,7 +390,7 @@ export const cacheModule = CacheModule.forRoot({
 ### 完整示例：`CompressedJsonSerializer`（原生 `Bun.gzipSync` 阈值压缩）
 
 ```ts
-import { createCache, type CacheSerializer } from "@sunx/cache";
+import { createCache, type CacheSerializer } from "@sunxjs/cache";
 
 const RAW_PREFIX = "raw:";
 const GZIP_PREFIX = "gz:";
@@ -479,11 +479,11 @@ export interface CacheObservation {
 - **零业务 Key 泄露**：`CacheObservation` 刻意不暴露原始业务 Key，彻底避免 Prometheus 等指标系统发生高基数爆炸（Cardinality Explosion）或泄露用户邮箱、Token 等敏感信息。
 - **多观测器顺序触发与异常隔离**：`observer` 与 `observers[]` 会按顺序合并执行；任意观测器的同步抛错或异步 Promise 拒绝均会被独立捕获隔离，绝不影响其他观测器或缓存主路径。
 
-### 示例：桥接 `@sunx/observability` 与自定义慢操作告警
+### 示例：桥接 `@sunxjs/observability` 与自定义慢操作告警
 
 ```ts
-import { CacheModule, type CacheObservation, type CacheObserver } from "@sunx/cache";
-import { cacheTelemetry } from "@sunx/observability";
+import { CacheModule, type CacheObservation, type CacheObserver } from "@sunxjs/cache";
+import { cacheTelemetry } from "@sunxjs/observability";
 
 function createSlowLogObserver(thresholdMs: number): CacheObserver {
   let hits = 0;
@@ -532,9 +532,9 @@ export const cacheModule = CacheModule.forRoot({
 
 ---
 
-## 5. 契约测试套件（`@sunx/cache/testing`）
+## 5. 契约测试套件（`@sunxjs/cache/testing`）
 
-编写完自定义 `CacheStore` 或 `CacheNotifier` 后，无需自己手写繁琐的边界用例。`@sunx/cache/testing` 导出两个框架无关的异步验证函数，可在 `bun:test`、Vitest 或任意脚本中直接 `await`，失败时会抛出带具体用例名的错误消息：
+编写完自定义 `CacheStore` 或 `CacheNotifier` 后，无需自己手写繁琐的边界用例。`@sunxjs/cache/testing` 导出两个框架无关的异步验证函数，可在 `bun:test`、Vitest 或任意脚本中直接 `await`，失败时会抛出带具体用例名的错误消息：
 
 ### `verifyCacheStoreContract(store, options?)`
 
@@ -568,7 +568,7 @@ import { RedisClient } from "bun";
 import {
   verifyCacheNotifierContract,
   verifyCacheStoreContract,
-} from "@sunx/cache/testing";
+} from "@sunxjs/cache/testing";
 import { RedisCacheStore } from "./redis-cache-store";
 import { RedisPubSubCacheNotifier } from "./redis-pubsub-notifier";
 

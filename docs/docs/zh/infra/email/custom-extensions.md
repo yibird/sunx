@@ -4,7 +4,7 @@ title: 自定义传输器、钩子与契约测试
 
 # 自定义传输器、钩子与契约测试
 
-除了内置的五大传输器，`@sunx/email` 把所有关键扩展面都设计成了极简、正交的接口契约：
+除了内置的五大传输器，`@sunxjs/email` 把所有关键扩展面都设计成了极简、正交的接口契约：
 
 | 扩展契约 | 作用 | 典型场景 |
 |---|---|---|
@@ -12,7 +12,7 @@ title: 自定义传输器、钩子与契约测试
 | `EmailBeforeSendHook` (`onBeforeSend`) | 发送前邮件头注入钩子 | 注入链路追踪头（`traceparent`/`X-Request-Id`）、租户标识或 `List-Unsubscribe` |
 | `EmailObserver` (`observer` / `observers[]`) | 零隐私旁路观测器 | 上报 Prometheus / OpenTelemetry 指标、失败告警与延迟直方图 |
 | `EmailClock` (`clock`) | 时钟与退避休眠抽象 | 在单测中 0 毫秒确定性验证指数退避与 `AbortSignal` 取消 |
-| `verifyEmailTransportContract` (`@sunx/email/testing`) | 官方契约测试套件 | 一行断言验证任意自定义 `EmailTransport` 是否完全符合规范 |
+| `verifyEmailTransportContract` (`@sunxjs/email/testing`) | 官方契约测试套件 | 一行断言验证任意自定义 `EmailTransport` 是否完全符合规范 |
 
 ---
 
@@ -32,7 +32,7 @@ export interface EmailTransport {
 
 ### `Mailer` 在调用你的传输器之前，已经替你做完了哪些工作？
 
-写过邮件适配器的人都知道，最繁琐的是各种边界校验。在 `@sunx/email` 中，传给 `transport.send(message)` 的 `NormalizedEmailMessage` 是**已经完全校验并深度冻结的不可变对象**，你可以直接信任以下不变量：
+写过邮件适配器的人都知道，最繁琐的是各种边界校验。在 `@sunxjs/email` 中，传给 `transport.send(message)` 的 `NormalizedEmailMessage` 是**已经完全校验并深度冻结的不可变对象**，你可以直接信任以下不变量：
 
 - `message.from` 必然存在且已校验（`NormalizedEmailAddress`）；
 - `message.to` 至少包含 1 个合法地址，`cc`、`bcc`、`replyTo` 均为冻结数组；
@@ -65,7 +65,7 @@ import {
   type EmailTransport,
   type NormalizedEmailAddress,
   type NormalizedEmailMessage,
-} from "@sunx/email";
+} from "@sunxjs/email";
 
 export type FetchLike = (
   input: string | URL | Request,
@@ -334,7 +334,7 @@ export class PostmarkEmailTransport implements EmailTransport {
 挂载方式与内置传输器完全一致：
 
 ```ts
-import { EmailModule } from "@sunx/email";
+import { EmailModule } from "@sunxjs/email";
 import { PostmarkEmailTransport } from "./postmark-transport.ts";
 
 export const emailModule = EmailModule.forRoot({
@@ -368,7 +368,7 @@ import {
   type EmailSendResult,
   type EmailTransport,
   type NormalizedEmailMessage,
-} from "@sunx/email";
+} from "@sunxjs/email";
 
 export interface FailoverEmailTransportOptions {
   readonly primary: EmailTransport;
@@ -543,11 +543,11 @@ if (import.meta.main) {
 
 - **自动安全兜底**：你向 `message.headers` 写入的任何新头，发送前都会再次经过 RFC 5322 头名校验与 CRLF/NUL 头注入检测（若注入非法字符立即抛出 `EmailValidationError`）。
 - **异常隔离**：钩子自身如果抛出运行时异常，会被 `Mailer` 捕获并记录告警，随后**回退为原始邮件头继续发信**，绝不因旁路逻辑故障阻断业务邮件。
-- **内置生态钩子**：可直接组合 [`@sunx/logger`](/ops/logger) 提供的 `emailTraceHook()`，从 `AsyncLocalStorage` 自动读取并注入 `traceparent` 与 `X-Request-Id`。
+- **内置生态钩子**：可直接组合 [`@sunxjs/logger`](/ops/logger) 提供的 `emailTraceHook()`，从 `AsyncLocalStorage` 自动读取并注入 `traceparent` 与 `X-Request-Id`。
 
 ```ts
-import { type EmailBeforeSendHook } from "@sunx/email";
-import { emailTraceHook } from "@sunx/logger";
+import { type EmailBeforeSendHook } from "@sunxjs/email";
+import { emailTraceHook } from "@sunxjs/logger";
 
 export function createTenantEmailHook(getTenantId: () => string | undefined): EmailBeforeSendHook {
   const traceHook = emailTraceHook();
@@ -587,10 +587,10 @@ export interface EmailObservation {
 }
 ```
 
-观测快照**绝不暴露收件人邮箱、主题或正文**，天生符合零 PII 指标规范；观测器的同步抛错与异步拒绝均由 `Mailer` 独立隔离。除了使用 [`@sunx/observability`](/ops/observability) 内置的 `emailTelemetry(telemetry)`，你也可以快速编写自己的指标收集器：
+观测快照**绝不暴露收件人邮箱、主题或正文**，天生符合零 PII 指标规范；观测器的同步抛错与异步拒绝均由 `Mailer` 独立隔离。除了使用 [`@sunxjs/observability`](/ops/observability) 内置的 `emailTelemetry(telemetry)`，你也可以快速编写自己的指标收集器：
 
 ```ts
-import { EmailError, type EmailObserver } from "@sunx/email";
+import { EmailError, type EmailObserver } from "@sunxjs/email";
 
 export function createMetricsObserver() {
   const stats = {
@@ -631,7 +631,7 @@ import {
   EmailTransportError,
   type EmailClock,
   type EmailTransport,
-} from "@sunx/email";
+} from "@sunxjs/email";
 
 function createFakeClock() {
   let monotonic = 0;
@@ -697,9 +697,9 @@ describe("确定性指数退避重试", () => {
 
 ---
 
-## 5. 官方契约测试套件（`@sunx/email/testing`）
+## 5. 官方契约测试套件（`@sunxjs/email/testing`）
 
-只要实现了自己的 `EmailTransport`，强烈建议在测试中直接接入 `@sunx/email/testing` 导出的 `verifyEmailTransportContract(transport, options)`。它不依赖特定测试框架，一次运行即可自动校验 **6 大核心维度**：
+只要实现了自己的 `EmailTransport`，强烈建议在测试中直接接入 `@sunxjs/email/testing` 导出的 `verifyEmailTransportContract(transport, options)`。它不依赖特定测试框架，一次运行即可自动校验 **6 大核心维度**：
 
 1. **基础形态**：`name` 非空字符串、`send()` 可调用；
 2. **单封全字段发送**：`text` + `html` + 自定义 `headers` + `tags` + `idempotencyKey`，校验返回的 `id`、`transport === transport.name` 与 `accepted`；
@@ -725,8 +725,8 @@ describe("确定性指数退避重试", () => {
 ```ts
 // custom-transports.contract.test.ts — 运行命令：bun test custom-transports.contract.test.ts
 import { describe, test } from "bun:test";
-import { MemoryEmailTransport } from "@sunx/email";
-import { verifyEmailTransportContract } from "@sunx/email/testing";
+import { MemoryEmailTransport } from "@sunxjs/email";
+import { verifyEmailTransportContract } from "@sunxjs/email/testing";
 import { FailoverEmailTransport } from "./failover-transport.ts";
 import { PostmarkEmailTransport, type FetchLike } from "./postmark-transport.ts";
 

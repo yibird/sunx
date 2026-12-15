@@ -1,4 +1,4 @@
-import type { JsonSchema } from "@sunx/http";
+import type { JsonSchema } from "@sunxjs/http";
 
 export type { JsonSchema };
 

@@ -1,5 +1,5 @@
 /**
- * `@sunx/rpc/connect` 子路径入口：
+ * `@sunxjs/rpc/connect` 子路径入口：
  * 提供 Connect & gRPC-Web 协议支持（对齐 `dunx` 的 `@dunx/http/connect`），
  * 同时内置零依赖 Connect/gRPC-Web 协议引擎与可选 `@connectrpc/connect` 路由桥接。
  */

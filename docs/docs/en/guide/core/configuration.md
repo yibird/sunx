@@ -2,7 +2,7 @@
 
 Two classic configuration pain points in backend services are discovering a missing environment variable only after deploy, and scattering loosely-typed `config.get("http.timeoutMs", 15_000)` calls across business modules where typos go unnoticed and defaults are duplicated everywhere.
 
-`@sunx/core` provides a zero-dependency, **strongly typed configuration system**:
+`@sunxjs/core` provides a zero-dependency, **strongly typed configuration system**:
 
 - **Typed `Config<T>` class**: Acts as both a runtime DI token and a TypeScript class. Subclassing `export class AppConfig extends Config<AppConfigValues> {}` preserves full static types across constructor injection and `forRootAsync({ inject: [AppConfig] })`.
 - **Ergonomic, typo-proof reads**: Access fields directly via `config.values.http.timeoutMs` (at any depth), or use compile-time-checked `config.get("http.timeoutMs")` / `config.getOrThrow("redis.url")` — misspelled paths fail at typecheck time.
@@ -15,7 +15,7 @@ Centralize validation and default values once in `src/config.ts` using any Stand
 
 ```ts
 // src/config.ts
-import { Config } from "@sunx/core";
+import { Config } from "@sunxjs/core";
 import { z } from "zod";
 
 export const appConfigSchema = z.object({
@@ -56,9 +56,9 @@ export class AppConfig extends Config<AppConfigValues> {}
 
 :::tip Why Subclass `Config<AppConfigValues>`?
 
-1. **Zero-decorator `@sunx/transform` injection**: Non-generic classes work directly as constructor parameters (`constructor(private readonly config: AppConfig)`) with no `@Injectable` or `Injected<typeof ...>` wrapper.
+1. **Zero-decorator `@sunxjs/transform` injection**: Non-generic classes work directly as constructor parameters (`constructor(private readonly config: AppConfig)`) with no `@Injectable` or `Injected<typeof ...>` wrapper.
 2. **Exact types in `forRootAsync`**: `inject: [AppConfig]` types the factory parameter as `AppConfig` (instead of untyped `Config<Record<string, unknown>>`), giving full autocomplete and compile-time safety.
-3. **Compatible with generic libraries**: When registered via `as: AppConfig` or `new AppConfig(values)`, `@sunx/core` binds the **same instance** under both `AppConfig` and base `Config`, so infrastructure libraries that only know `Config` continue to resolve it seamlessly.
+3. **Compatible with generic libraries**: When registered via `as: AppConfig` or `new AppConfig(values)`, `@sunxjs/core` binds the **same instance** under both `AppConfig` and base `Config`, so infrastructure libraries that only know `Config` continue to resolve it seamlessly.
 
 :::
 
@@ -102,7 +102,7 @@ export class MailClient {
 In unit tests, instantiate `AppConfig` directly in memory without touching the filesystem:
 
 ```ts
-import { createApp } from "@sunx/core";
+import { createApp } from "@sunxjs/core";
 import { AppConfig } from "./config.ts";
 
 const app = createApp(RootModule, {
@@ -156,7 +156,7 @@ export default async ({ environment }: { environment: readonly string[] }) => ({
 - **Strict environment names**: `environment` accepts a single string (`"production"`) or ordered array (`["production", "eu-west"]`, deduplicated); each name must match `/^[A-Za-z0-9_-]+$/` to prevent path traversal.
 
 ```ts
-import { loadConfig } from "@sunx/core";
+import { loadConfig } from "@sunxjs/core";
 import { AppConfig, appConfigSchema } from "./config.ts";
 
 const loaded = await loadConfig({
@@ -195,7 +195,7 @@ Container deployments often supply all settings via environment variables withou
 `loadEnvConfig()` can also be called standalone:
 
 ```ts
-import { loadEnvConfig } from "@sunx/core";
+import { loadEnvConfig } from "@sunxjs/core";
 
 const envValues = loadEnvConfig({
   prefix: "APP_",
@@ -241,9 +241,9 @@ Both patterns automatically bind `Config` and `AppConfig` globally for every mod
 Infrastructure modules consume `AppConfig` cleanly through `forRootAsync({ inject: [AppConfig], useFactory })`:
 
 ```ts
-import { defineModule } from "@sunx/core";
-import { CacheModule } from "@sunx/cache";
-import { HttpModule } from "@sunx/http";
+import { defineModule } from "@sunxjs/core";
+import { CacheModule } from "@sunxjs/cache";
+import { HttpModule } from "@sunxjs/http";
 import { AppConfig } from "./config.ts";
 import { OrdersModule } from "./modules/orders/module.ts";
 
@@ -282,7 +282,7 @@ Save as `demo-config.ts` and run `APP_HTTP__PORT=9090 bun run demo-config.ts`:
 
 ```ts
 // demo-config.ts
-import { Config, createApp, defineModule, Injectable, loadConfig } from "@sunx/core";
+import { Config, createApp, defineModule, Injectable, loadConfig } from "@sunxjs/core";
 
 interface DemoValues {
   readonly http: {

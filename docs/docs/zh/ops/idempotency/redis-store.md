@@ -26,7 +26,7 @@ t = 35s  请求 A 醒来，浑然不知自己的锁已过期：
 
 ### 4 段原子 Lua 脚本 + UUIDv7 `lockToken`
 
-`@sunx/idempotency` 为每次 `begin()` 分配全局唯一的 UUIDv7 **`lockToken`（栅栏令牌）**，并内置 **4 段原子 Lua 脚本**把「校验令牌 + 修改状态」合并为 Redis 单线程原子操作：
+`@sunxjs/idempotency` 为每次 `begin()` 分配全局唯一的 UUIDv7 **`lockToken`（栅栏令牌）**，并内置 **4 段原子 Lua 脚本**把「校验令牌 + 修改状态」合并为 Redis 单线程原子操作：
 
 ```text
 1. ACQUIRE_LUA  ──▶ 键不存在则原子写入 { state: "processing", lockToken, fingerprint } + PX lockTtlMs；
@@ -53,7 +53,7 @@ t = 35s  请求 A 醒来，浑然不知自己的锁已过期：
 
 ## 二、`RedisIdempotencyStoreOptions` 配置参考
 
-`@sunx/idempotency/redis`（同时在根入口 `@sunx/idempotency` 重新导出）原生基于 Bun 1.4+ `Bun.RedisClient` 实现，零第三方依赖，同时也兼容 `ioredis`（支持 `send(command, args)` 与 `call(command, ...args)` 双协议）。
+`@sunxjs/idempotency/redis`（同时在根入口 `@sunxjs/idempotency` 重新导出）原生基于 Bun 1.4+ `Bun.RedisClient` 实现，零第三方依赖，同时也兼容 `ioredis`（支持 `send(command, args)` 与 `call(command, ...args)` 双协议）。
 
 | 选项 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
@@ -69,14 +69,14 @@ t = 35s  请求 A 醒来，浑然不知自己的锁已过期：
 生产环境建议让幂等、限流、队列等模块**共享同一个 `Bun.RedisClient`**，避免连接数膨胀：
 
 ```ts
-import { createToken, defineModule } from "@sunx/core";
-import { HttpFactory, HttpModule } from "@sunx/http";
+import { createToken, defineModule } from "@sunxjs/core";
+import { HttpFactory, HttpModule } from "@sunxjs/http";
 import {
   IdempotencyMiddleware,
   IdempotencyModule,
   type RedisIdempotencyClient,
-} from "@sunx/idempotency";
-import { RedisIdempotencyStore } from "@sunx/idempotency/redis";
+} from "@sunxjs/idempotency";
+import { RedisIdempotencyStore } from "@sunxjs/idempotency/redis";
 
 const SHARED_REDIS = createToken<RedisIdempotencyClient>("app:redis");
 const sharedRedis = new Bun.RedisClient(Bun.env.REDIS_URL ?? "redis://127.0.0.1:6379");
@@ -136,5 +136,5 @@ const app = await HttpFactory.create(
 
 ## 下一步
 
-- [编程式幂等与后台任务](./programmatic-and-workers) —— 在 `@sunx/queue` 消费者与 Stripe Webhook 中使用 `IdempotencyService.execute()`。
+- [编程式幂等与后台任务](./programmatic-and-workers) —— 在 `@sunxjs/queue` 消费者与 Stripe Webhook 中使用 `IdempotencyService.execute()`。
 - [事件、错误、自定义存储与契约测试](./events-errors-and-testing) —— 编写自定义 `IdempotencyStore`（含 `bun:sqlite` 完整实现）并运行契约测试。

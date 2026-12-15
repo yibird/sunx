@@ -1,4 +1,4 @@
-import type { EventBus, LogContext, Logger } from "@sunx/core";
+import type { EventBus, LogContext, Logger } from "@sunxjs/core";
 import type {
   ResilienceClock,
   ResilienceObservation,

@@ -6,13 +6,13 @@ import { ScheduleOverlapFlow } from '../../../../components/flows/SunxFlows';
 
 # Architecture & Quick Start
 
-`@sunx/schedule` is a **zero-dependency** in-process task scheduler built on `@sunx/core` and Bun 1.4.4+ native `Bun.cron`. It provides declarative `@Cron`, `@Interval`, and `@Once` method decorators with app-wide auto-discovery, dynamic runtime registration, IANA timezone resolution, bounded overlap/concurrency controls, cooperative `AbortSignal` timeouts, an execution wrapper hook (`wrapExecution`), and graceful shutdown draining.
+`@sunxjs/schedule` is a **zero-dependency** in-process task scheduler built on `@sunxjs/core` and Bun 1.4.4+ native `Bun.cron`. It provides declarative `@Cron`, `@Interval`, and `@Once` method decorators with app-wide auto-discovery, dynamic runtime registration, IANA timezone resolution, bounded overlap/concurrency controls, cooperative `AbortSignal` timeouts, an execution wrapper hook (`wrapExecution`), and graceful shutdown draining.
 
 ## Responsibility Boundary: Triggering vs. Durable Execution
 
-Before wiring it into your application, keep one crisp architectural boundary in mind: **`@sunx/schedule` owns *when to trigger inside a process*, not *how to reliably execute work across a cluster*.**
+Before wiring it into your application, keep one crisp architectural boundary in mind: **`@sunxjs/schedule` owns *when to trigger inside a process*, not *how to reliably execute work across a cluster*.**
 
-| Dimension | `@sunx/schedule` (In-Process Triggering) | Paired with [`@sunx/queue`](/en/infra/queue) (Durable Execution) |
+| Dimension | `@sunxjs/schedule` (In-Process Triggering) | Paired with [`@sunxjs/queue`](/en/infra/queue) (Durable Execution) |
 |---|---|---|
 | Ideal Use Cases | Hot-cache warmups, local metric rollups, process heartbeats, triggering downstream jobs | Financial settlements, invoicing, bulk notifications, durable business workflows |
 | Persistence & Backfill | Does not persist schedules or backfill missed ticks across restarts | Persists jobs to Redis / BullMQ / RabbitMQ; surviving workers take over on crash |
@@ -23,25 +23,25 @@ Before wiring it into your application, keep one crisp architectural boundary in
 
 :::warning Clear Reliability Boundary
 
-`@sunx/schedule` **intentionally omits** schedule persistence, missed-tick backfilling, automatic retries, and distributed leader election. For any production job involving **money, billing, cluster-wide single execution, or automatic retries**, adopt the standard **Schedule trigger → deduplicated `@sunx/queue` job** architecture (see [Extensions & Distributed Patterns](./extensions-and-patterns)).
+`@sunxjs/schedule` **intentionally omits** schedule persistence, missed-tick backfilling, automatic retries, and distributed leader election. For any production job involving **money, billing, cluster-wide single execution, or automatic retries**, adopt the standard **Schedule trigger → deduplicated `@sunxjs/queue` job** architecture (see [Extensions & Distributed Patterns](./extensions-and-patterns)).
 
 :::
 
 ## Installation
 
 ```bash
-bun add @sunx/core @sunx/schedule
+bun add @sunxjs/core @sunxjs/schedule
 ```
 
 :::info Runtime Version Requirement
 
-Using non-`"UTC"` IANA timezones (such as `"Asia/Shanghai"` or `"America/New_York"`) requires **Bun >= 1.4.4**, where native `Bun.cron` and `Bun.cron.parse` honor the `tz` option. `@sunx/schedule` probes the runtime during config validation and fails fast with `ScheduleConfigurationError` / `ScheduleDefinitionError` if an older Bun version ignores `tz`, rather than silently falling back to UTC.
+Using non-`"UTC"` IANA timezones (such as `"Asia/Shanghai"` or `"America/New_York"`) requires **Bun >= 1.4.4**, where native `Bun.cron` and `Bun.cron.parse` honor the `tz` option. `@sunxjs/schedule` probes the runtime during config validation and fails fast with `ScheduleConfigurationError` / `ScheduleDefinitionError` if an older Bun version ignores `tz`, rather than silently falling back to UTC.
 
 :::
 
 ## Three Declarative Decorators
 
-`@sunx/schedule` exports three standard TC39 method decorators plus the `CronExpression` constant map. **No class-level decorator is required** — any container-managed **Singleton** class provider with decorated public instance methods is discovered automatically by default.
+`@sunxjs/schedule` exports three standard TC39 method decorators plus the `CronExpression` constant map. **No class-level decorator is required** — any container-managed **Singleton** class provider with decorated public instance methods is discovered automatically by default.
 
 | Decorator | Underlying Engine | Parameter Constraints & Semantics | Typical Uses |
 |---|---|---|---|
@@ -94,7 +94,7 @@ Using non-`"UTC"` IANA timezones (such as `"Asia/Shanghai"` or `"America/New_Yor
 Call `ScheduleModule.forRoot()` (or `forRootAsync()`) once per application and import that **same returned `DynamicModule` reference** into both the root module and any feature module that injects `Scheduler` (see [Modules & Dependency Injection](/en/guide/core/modules-and-di)).
 
 ```ts
-import { ScheduleModule } from "@sunx/schedule";
+import { ScheduleModule } from "@sunxjs/schedule";
 
 // Mode 1: Default app-wide auto-discovery (neither modules nor schedules passed, autoDiscover !== false)
 // Scans every Singleton class provider in the application graph for @Cron / @Interval / @Once methods
@@ -141,7 +141,7 @@ const dynamicOnlyMode = ScheduleModule.forRoot({
 Use `ScheduleModule.forRootAsync()` when schedule settings depend on typed `AppConfig` (or base `Config` / other container providers):
 
 ```ts
-import { ScheduleModule } from "@sunx/schedule";
+import { ScheduleModule } from "@sunxjs/schedule";
 import { AppConfig } from "./config.ts";
 
 export const scheduleModule = ScheduleModule.forRootAsync({
@@ -182,11 +182,11 @@ export const scheduleModule = ScheduleModule.forRootAsync({
 
 ### 4. Standalone Factory (`createScheduler`)
 
-Outside `@sunx/core` (such as CLI utilities or standalone scripts), use `createScheduler(options?)` — which accepts all `ScheduleModuleOptions` plus an optional `events?: EventBus` — with `await using` for automatic graceful draining and cleanup:
+Outside `@sunxjs/core` (such as CLI utilities or standalone scripts), use `createScheduler(options?)` — which accepts all `ScheduleModuleOptions` plus an optional `events?: EventBus` — with `await using` for automatic graceful draining and cleanup:
 
 ```ts
 // standalone-scheduler.ts — Run: bun run standalone-scheduler.ts
-import { createScheduler } from "@sunx/schedule";
+import { createScheduler } from "@sunxjs/schedule";
 
 await using scheduler = createScheduler({
   timezone: "UTC",
@@ -212,7 +212,7 @@ This self-contained example wires a `BillingTasks` provider using `@Cron`, `@Int
 
 ```ts
 // demo-billing-schedule.ts — Run: bun run demo-billing-schedule.ts
-import { createApp, defineModule, Injectable } from "@sunx/core";
+import { createApp, defineModule, Injectable } from "@sunxjs/core";
 import {
   Cron,
   CronExpression,
@@ -221,7 +221,7 @@ import {
   ScheduleModule,
   Scheduler,
   type ScheduleTaskContext,
-} from "@sunx/schedule";
+} from "@sunxjs/schedule";
 
 @Injectable()
 class BillingService {

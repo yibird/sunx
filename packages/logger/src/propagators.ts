@@ -1,9 +1,9 @@
-import type { LogContext } from "@sunx/core";
+import type { LogContext } from "@sunxjs/core";
 import { getLogContext, runWithLogContext } from "./context.ts";
 import { hasHeaderIgnoreCase, SAFE_REQUEST_ID_RE, setProp } from "./internal.ts";
 import { createTraceparentHeader, generateSpanId, generateTraceId } from "./trace.ts";
 
-/** 与 `@sunx/schedule` `ScheduleExecutionWrapContext` 结构兼容的调度执行上下文（零额外包依赖）。 */
+/** 与 `@sunxjs/schedule` `ScheduleExecutionWrapContext` 结构兼容的调度执行上下文（零额外包依赖）。 */
 export interface ScheduleTraceContext {
   readonly scheduleId: string;
   readonly name: string;
@@ -11,7 +11,7 @@ export interface ScheduleTraceContext {
   readonly attempt: number;
 }
 
-/** 与 `@sunx/schedule` `ScheduleExecutionWrapper` 结构兼容的执行包装函数签名。 */
+/** 与 `@sunxjs/schedule` `ScheduleExecutionWrapper` 结构兼容的执行包装函数签名。 */
 export type ScheduleTraceWrapper = <T>(
   context: ScheduleTraceContext,
   next: () => Promise<T>,
@@ -23,12 +23,12 @@ export interface ScheduleTraceWrapperOptions {
   readonly extraContext?: (context: ScheduleTraceContext) => LogContext | undefined;
 }
 
-/** 与 `@sunx/email` `EmailBeforeSendContext` 结构兼容的发送前邮件上下文（零额外包依赖）。 */
+/** 与 `@sunxjs/email` `EmailBeforeSendContext` 结构兼容的发送前邮件上下文（零额外包依赖）。 */
 export interface EmailTraceContext {
   readonly headers: Record<string, string>;
 }
 
-/** 与 `@sunx/email` `EmailBeforeSendHook` 结构兼容的邮件追踪头注入钩子签名。 */
+/** 与 `@sunxjs/email` `EmailBeforeSendHook` 结构兼容的邮件追踪头注入钩子签名。 */
 export type EmailTraceHook = (message: EmailTraceContext) => void;
 
 /** `emailTraceHook()` 可选配置。 */

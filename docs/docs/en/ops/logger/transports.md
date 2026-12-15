@@ -4,7 +4,7 @@ title: Transports & Log Rotation
 
 # Transports & Log Rotation
 
-`@sunx/logger` ships with 4 built-in transports (`LogTransport`). Every transport accepts its own `name`, `level`, and `format`—so **a single logger instance can print pretty-colored `debug` logs to your terminal, write full `info+` NDJSON to a rotating app file, and route `error` logs to a dedicated alert file simultaneously**.
+`@sunxjs/logger` ships with 4 built-in transports (`LogTransport`). Every transport accepts its own `name`, `level`, and `format`—so **a single logger instance can print pretty-colored `debug` logs to your terminal, write full `info+` NDJSON to a rotating app file, and route `error` logs to a dedicated alert file simultaneously**.
 
 | Transport | Destination | Default `name` | Async Flush | Typical Use Case |
 |---|---|---|---|---|
@@ -33,7 +33,7 @@ title: Transports & Log Rotation
 ### Example: Pretty Terminal in Dev, Flat NDJSON in Production
 
 ```ts
-import { ConsoleTransport, createStructuredLogger, jsonFormat, prettyFormat } from "@sunx/logger";
+import { ConsoleTransport, createStructuredLogger, jsonFormat, prettyFormat } from "@sunxjs/logger";
 
 const isProd = Bun.env.NODE_ENV === "production";
 
@@ -97,7 +97,7 @@ import {
   FileTransport,
   jsonFormat,
   parseByteSize,
-} from "@sunx/logger";
+} from "@sunxjs/logger";
 
 // Share one jsonFormat reference across transports so Stage 6 serializes each entry only once!
 const sharedJson = jsonFormat();
@@ -166,7 +166,7 @@ console.log("Dropped count:", appFile.droppedCount);
 | `ownsStream` | `boolean` | `false` | Close the underlying stream during `close()`; defaults to `false` to protect shared streams |
 
 ```ts
-import { StreamTransport, jsonFormat } from "@sunx/logger";
+import { StreamTransport, jsonFormat } from "@sunxjs/logger";
 
 const streamTransport = new StreamTransport({
   name: "gzip-pipe",
@@ -197,7 +197,7 @@ const streamTransport = new StreamTransport({
 | `clear()` | `() => void` | Clear all buffered records |
 
 ```ts
-import { createStructuredLogger, MemoryTransport } from "@sunx/logger";
+import { createStructuredLogger, MemoryTransport } from "@sunxjs/logger";
 
 // Keep only the latest 500 log records in memory
 const ringBuffer = new MemoryTransport({ maxEntries: 500 });

@@ -4,7 +4,7 @@ title: HTTP Guards & Route Decorators
 
 # HTTP Guards & Route Decorators
 
-`@sunx/resilience/http` ships **2 global middlewares**, **5 declarative route decorators**, and **1 standard error mapper**. It automatically wires HTTP `ctx.signal` into every policy and caches compiled per-route pipelines in a `WeakMap` for zero hot-path re-assembly.
+`@sunxjs/resilience/http` ships **2 global middlewares**, **5 declarative route decorators**, and **1 standard error mapper**. It automatically wires HTTP `ctx.signal` into every policy and caches compiled per-route pipelines in a `WeakMap` for zero hot-path re-assembly.
 
 ---
 
@@ -18,7 +18,7 @@ Apply any decorator at the `@Controller` class level or individual route method 
 | `@RateLimit(options)` | `RateLimiterOptions \| RateLimiterPolicy` | Attach a dedicated or shared rate limiter |
 | `@CircuitBreaker(options)` | `CircuitBreakerOptions \| CircuitBreakerPolicy` | Attach a circuit breaker |
 | `@Bulkhead(options)` | `BulkheadPolicyOptions \| BulkheadPolicy` | Limit concurrent executions and queue depth |
-| `@Timeout(options)` | `number \| TimeoutPolicyOptions \| TimeoutPolicy` | Enforce a resilience timeout (complementary to `@sunx/http`'s `timeoutMs`) |
+| `@Timeout(options)` | `number \| TimeoutPolicyOptions \| TimeoutPolicy` | Enforce a resilience timeout (complementary to `@sunxjs/http`'s `timeoutMs`) |
 
 When global policies and multiple decorators coexist on one route, `httpResilience()` composes them from **outermost to innermost**:
 
@@ -65,8 +65,8 @@ Both default to `defaultHttpRateLimitKey(ctx)`: `${ctx.method}:${route}:${ip}` (
 ## 4. Full Example: Controller Decorators + Global Middleware
 
 ```ts
-import { defineModule, Injectable } from "@sunx/core";
-import { Controller, Get, HttpFactory, HttpModule, Post } from "@sunx/http";
+import { defineModule, Injectable } from "@sunxjs/core";
+import { Controller, Get, HttpFactory, HttpModule, Post } from "@sunxjs/http";
 import {
   bulkhead,
   pipeline,
@@ -74,7 +74,7 @@ import {
   ResilienceModule,
   ResilienceRegistry,
   timeout,
-} from "@sunx/resilience";
+} from "@sunxjs/resilience";
 import {
   Bulkhead,
   CircuitBreaker,
@@ -83,7 +83,7 @@ import {
   RateLimit,
   Timeout,
   UseResilience,
-} from "@sunx/resilience/http";
+} from "@sunxjs/resilience/http";
 
 // 1. Register reusable named policies in ResilienceModule
 const resilienceModule = ResilienceModule.forRoot({

@@ -6,7 +6,7 @@ import { CircuitBreakerFlow } from '../../../../components/flows/SunxFlows';
 
 # 7 大弹性策略逐个详解
 
-本章逐一拆解 `@sunx/resilience` 内置的 7 个核心策略：它们各自解决什么问题、为什么这样设计、核心参数怎么配，以及开箱即用的精简代码 Demo。每个策略既可以单独调用，也可以无缝放入 `pipeline()` 或 `ResilienceRegistry` 中组合使用。
+本章逐一拆解 `@sunxjs/resilience` 内置的 7 个核心策略：它们各自解决什么问题、为什么这样设计、核心参数怎么配，以及开箱即用的精简代码 Demo。每个策略既可以单独调用，也可以无缝放入 `pipeline()` 或 `ResilienceRegistry` 中组合使用。
 
 ---
 
@@ -18,7 +18,7 @@ import { CircuitBreakerFlow } from '../../../../components/flows/SunxFlows';
 
 常见限流算法有三种，先看清它们的区别再选型：
 
-| 算法 | 原理与特点 | `@sunx/resilience` 支持 |
+| 算法 | 原理与特点 | `@sunxjs/resilience` 支持 |
 |---|---|---|
 | **固定窗口（Fixed Window）** | 把时间切成固定块（如每分钟清零计数）。实现简单，但存在经典的**边界双倍突发漏洞**：用户在 `00:59` 瞬间发 100 次、`01:01` 又发 100 次，2 秒内实际放过 200 次请求。 | **刻意不采用**（避免边界毛刺） |
 | **平滑滑动窗口（`"sliding-window"`，默认）** | 仅记录上一窗口与当前窗口计数，按时间流逝权重估算当前滑动区间总量：`prev * weight + curr`。既消灭了 2× 边界突发，又只占 `O(1)` 内存。 | **内置默认算法** |
@@ -36,7 +36,7 @@ import { CircuitBreakerFlow } from '../../../../components/flows/SunxFlows';
 
 ```ts
 // rate-limiter-demo.ts — 运行命令：bun run rate-limiter-demo.ts
-import { rateLimiter, RateLimitExceededError } from "@sunx/resilience";
+import { rateLimiter, RateLimitExceededError } from "@sunxjs/resilience";
 
 // 1) 平滑滑动窗口：每个租户每分钟最多 2 次，超限立刻拒绝
 const loginLimiter = rateLimiter({
@@ -89,7 +89,7 @@ await llmLimiter.dispose();
 
 <CircuitBreakerFlow lang="zh" />
 
-除图中展示的自动三态（`closed` → `open` → `half-open` → `closed`）外，`@sunx/resilience` 还提供第 4 种**运维手动锁定态 `isolated`**：
+除图中展示的自动三态（`closed` → `open` → `half-open` → `closed`）外，`@sunxjs/resilience` 还提供第 4 种**运维手动锁定态 `isolated`**：
 
 - **触发跳闸的两种方式（可同时配置）**：
   - **连续失败计数**：`failureThreshold`（当未配置比率规则时默认 `5`）。
@@ -105,7 +105,7 @@ await llmLimiter.dispose();
 
 ```ts
 // circuit-breaker-demo.ts — 运行命令：bun run circuit-breaker-demo.ts
-import { circuitBreaker, CircuitOpenError } from "@sunx/resilience";
+import { circuitBreaker, CircuitOpenError } from "@sunxjs/resilience";
 
 class BusinessValidationError extends Error {}
 
@@ -166,7 +166,7 @@ paymentBreaker.reset();   // state === "closed"
 
 ```ts
 // bulkhead-demo.ts — 运行命令：bun run bulkhead-demo.ts
-import { bulkhead, BulkheadRejectedError } from "@sunx/resilience";
+import { bulkhead, BulkheadRejectedError } from "@sunxjs/resilience";
 
 const reportBulkhead = bulkhead({
   name: "report-export",
@@ -218,7 +218,7 @@ reportBulkhead.dispose();
 
 ```ts
 // retry-demo.ts — 运行命令：bun run retry-demo.ts
-import { retry, RetryBudget } from "@sunx/resilience";
+import { retry, RetryBudget } from "@sunxjs/resilience";
 
 // 10 秒滑动窗口内，重试流量最多占正常请求的 20%（低流量时每秒至少保留 10 次保底重试）
 const paymentRetryBudget = new RetryBudget({
@@ -287,7 +287,7 @@ console.log("Budget stats:", paymentRetryBudget.stats());
 
 ```ts
 // timeout-demo.ts — 运行命令：bun run timeout-demo.ts
-import { ResilienceTimeoutError, timeout } from "@sunx/resilience";
+import { ResilienceTimeoutError, timeout } from "@sunxjs/resilience";
 
 // 协作式超时：触发超时后等待内部清理逻辑完成后再抛错
 const dbTxTimeout = timeout({
@@ -342,7 +342,7 @@ try {
 
 ```ts
 // fallback-demo.ts — 运行命令：bun run fallback-demo.ts
-import { CircuitOpenError, fallback, ResilienceTimeoutError } from "@sunx/resilience";
+import { CircuitOpenError, fallback, ResilienceTimeoutError } from "@sunxjs/resilience";
 
 interface FxQuote {
   readonly pair: string;
@@ -402,7 +402,7 @@ try {
 
 ```ts
 // hedge-demo.ts — 运行命令：bun run hedge-demo.ts
-import { hedge } from "@sunx/resilience";
+import { hedge } from "@sunxjs/resilience";
 
 const catalogHedge = hedge({
   name: "catalog-read-hedge",

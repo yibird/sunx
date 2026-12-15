@@ -1,6 +1,6 @@
 # 角色权限（RBAC）与资源策略（Policy）
 
-`@sunx/auth` 将权限数据存储与鉴权判定彻底解耦：业务方只需提供 `resolveRoles` 与 `resolvePermissions` 加载函数，即可获得冒号分段通配符匹配、`AND`/`OR` 组合、`orRole` 跨角色兜底、`@sunx/cache` 权限缓存以及资源级 `definePolicy()` 能力。
+`@sunxjs/auth` 将权限数据存储与鉴权判定彻底解耦：业务方只需提供 `resolveRoles` 与 `resolvePermissions` 加载函数，即可获得冒号分段通配符匹配、`AND`/`OR` 组合、`orRole` 跨角色兜底、`@sunxjs/cache` 权限缓存以及资源级 `definePolicy()` 能力。
 
 ---
 
@@ -22,13 +22,13 @@
 
 ---
 
-## 2. 接入角色/权限解析器与 `@sunx/cache` 缓存
+## 2. 接入角色/权限解析器与 `@sunxjs/cache` 缓存
 
-为避免每个 HTTP/RPC 请求都查数据库，可直接把 `@sunx/cache` 的 `Cache`（或 `ScopedCache`）传给 `permissionCache`：
+为避免每个 HTTP/RPC 请求都查数据库，可直接把 `@sunxjs/cache` 的 `Cache`（或 `ScopedCache`）传给 `permissionCache`：
 
 ```ts
-import { createCache } from "@sunx/cache";
-import { createAuthService } from "@sunx/auth";
+import { createCache } from "@sunxjs/cache";
+import { createAuthService } from "@sunxjs/auth";
 import { userAuth } from "./auth.ts";
 
 const cache = await createCache({ namespace: "authz" });
@@ -46,7 +46,7 @@ const auth = createAuthService({
     return db.queryPermissionsByUserId(userId);
   },
 
-  // 可选：接入 @sunx/cache 自动缓存角色与权限（缓存异常时自动降级回源，不中断鉴权）
+  // 可选：接入 @sunxjs/cache 自动缓存角色与权限（缓存异常时自动降级回源，不中断鉴权）
   permissionCache: {
     cache,
     ttl: 300_000,                 // 缓存有效期（毫秒），默认 300_000（5 分钟）
@@ -88,7 +88,7 @@ await auth.requirePermissions(session, ["order:write"], { orRole: "admin" });
 RBAC 解决「用户能否操作订单模块」，而**「用户能否修改具体某一条订单（如必须是订单创建者或同租户管理员）」**需要基于具体资源对象的策略判定：
 
 ```ts
-import { definePolicy } from "@sunx/auth";
+import { definePolicy } from "@sunxjs/auth";
 import type { UserSession } from "./auth.ts";
 
 interface OrderRecord {

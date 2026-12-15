@@ -1,8 +1,8 @@
-# `@sunx/idempotency` 设计文档
+# `@sunxjs/idempotency` 设计文档
 
 ## 1. 目标与定位
 
-`@sunx/idempotency` 为 Sunx 应用提供生产级的接口幂等与业务操作幂等能力：
+`@sunxjs/idempotency` 为 Sunx 应用提供生产级的接口幂等与业务操作幂等能力：
 
 - **零第三方运行时依赖**：基于 Bun 1.4.4+ 原生 `Bun.RedisClient` 与 `Bun.CryptoHasher`，无需引入 `ioredis` 或其他外部包。
 - **Redis 连接复用与严格所有权边界**：`RedisIdempotencyStore` 支持直接注入已有的 `Bun.RedisClient`（或任意满足 `send(command, args)` 的兼容客户端），外部传入客户端 `ownsClient === false`，关闭 store 或应用停机时绝不会误关共享连接；未传 `client` 时由内部按 `url`/`redisOptions` 创建并托管关闭。
@@ -58,4 +58,4 @@
   - `idempotency.record.conflict`
   - `idempotency.record.mismatch`
   - `idempotency.store.failed`
-- 观测钩子：`IdempotencyObserver.onOperation`（旁路隔离，供 `@sunx/observability` 或业务指标接入）。
+- 观测钩子：`IdempotencyObserver.onOperation`（旁路隔离，供 `@sunxjs/observability` 或业务指标接入）。

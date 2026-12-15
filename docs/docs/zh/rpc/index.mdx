@@ -8,13 +8,13 @@ import { RpcDualModeFlow } from '../../../components/flows/SunxFlows';
 
 REST 非常适合面向外部开发者的开放 API，但在**前后端同构 Monorepo** 或**内部微服务高频互调**场景中，REST 往往意味着大量手写 URL 路径、重复定义请求/响应接口类型、手动解析状态码。
 
-`@sunx/rpc` 是一套专为 `@sunx/core` 与 `@sunx/http` 打造的**双模式生产级 RPC 包**，让你在一个 `Bun.serve` 端口上同时拥有：
+`@sunxjs/rpc` 是一套专为 `@sunxjs/core` 与 `@sunxjs/http` 打造的**双模式生产级 RPC 包**，让你在一个 `Bun.serve` 端口上同时拥有：
 
 | 模式 | 导入路径 | 适用场景 | 运行时第三方依赖 |
 |---|---|---|---|
-| **TypeScript 端到端 RPC** | `@sunx/rpc` | 全栈 TypeScript 前后端、Bun 微服务互调（零 `.proto`、零代码生成，仅凭 `import type` 获得 100% 自动补全） | **零依赖** |
-| **Connect & gRPC-Web（Protobuf）** | `@sunx/rpc/connect` | 跨语言微服务（Go / Java / Rust / Swift / 浏览器）、对齐 Protobuf 生态 | 零强制依赖（可选 peer `@connectrpc/connect` / `@bufbuild/protobuf`） |
-| **契约与内存测试工具** | `@sunx/rpc/testing` | `createTestRpcClient()` 零端口直连、`verifyRpcCodecContract()` 自定义编解码器验收 | **零依赖** |
+| **TypeScript 端到端 RPC** | `@sunxjs/rpc` | 全栈 TypeScript 前后端、Bun 微服务互调（零 `.proto`、零代码生成，仅凭 `import type` 获得 100% 自动补全） | **零依赖** |
+| **Connect & gRPC-Web（Protobuf）** | `@sunxjs/rpc/connect` | 跨语言微服务（Go / Java / Rust / Swift / 浏览器）、对齐 Protobuf 生态 | 零强制依赖（可选 peer `@connectrpc/connect` / `@bufbuild/protobuf`） |
+| **契约与内存测试工具** | `@sunxjs/rpc/testing` | `createTestRpcClient()` 零端口直连、`verifyRpcCodecContract()` 自定义编解码器验收 | **零依赖** |
 
 点击下方交互式流程图，切换 **TypeScript Unary**、**SSE 流式推送**、**Connect / gRPC-Web** 与 **原生 gRPC 415 门控** 场景，直观理解双模式如何共享同一套 HTTP 中间件管线：
 
@@ -26,7 +26,7 @@ REST 非常适合面向外部开发者的开放 API，但在**前后端同构 Mo
 
 ```bash
 # 核心包 + HTTP 宿主（与 REST 共享端口时）
-bun add @sunx/core @sunx/http @sunx/rpc
+bun add @sunxjs/core @sunxjs/http @sunxjs/rpc
 
 # 可选：若需要 Zod 进行入参/出参校验（也支持 Valibot、ArkType 等任意 Standard Schema v1 库）
 bun add zod
@@ -42,7 +42,7 @@ bun add zod
 
 ```ts
 import { z } from "zod";
-import { defineProcedure, defineRpcRouter, RPC_CODES, RpcError } from "@sunx/rpc";
+import { defineProcedure, defineRpcRouter, RPC_CODES, RpcError } from "@sunxjs/rpc";
 
 // 内存模拟数据源
 const users = new Map<string, { id: string; name: string }>([
@@ -85,9 +85,9 @@ export type AppRouter = typeof appRouter;
 ### 2. 挂载到应用（`server.ts`）
 
 ```ts
-import { defineModule } from "@sunx/core";
-import { cors, HttpFactory, HttpModule } from "@sunx/http";
-import { RpcMiddleware, RpcModule } from "@sunx/rpc";
+import { defineModule } from "@sunxjs/core";
+import { cors, HttpFactory, HttpModule } from "@sunxjs/http";
+import { RpcMiddleware, RpcModule } from "@sunxjs/rpc";
 import { appRouter } from "./router.ts";
 
 // 注册 RPC 动态模块，自动接入 Core 的 Logger、EventBus 与停机排空
@@ -120,7 +120,7 @@ await app.listen();
 ### 3. 强类型客户端调用（`client.ts`）
 
 ```ts
-import { createRpcClient, RPC_CODES, RpcClientError } from "@sunx/rpc";
+import { createRpcClient, RPC_CODES, RpcClientError } from "@sunxjs/rpc";
 import type { AppRouter } from "./router.ts";
 
 const rpc = createRpcClient<AppRouter>({

@@ -4,7 +4,7 @@ title: 脱敏清洗与序列化器
 
 # 脱敏清洗与序列化器
 
-很多日志库会把“敏感字段脱敏”和“安全清洗”拆成两趟深拷贝，既消耗 CPU 又容易漏掉嵌套在 `Error` 自定义属性里的隐私数据。`@sunx/logger` 在管线 **Stage 3（序列化器）** 与 **Stage 5（单趟深度优先清洗）** 协同完成：
+很多日志库会把“敏感字段脱敏”和“安全清洗”拆成两趟深拷贝，既消耗 CPU 又容易漏掉嵌套在 `Error` 自定义属性里的隐私数据。`@sunxjs/logger` 在管线 **Stage 3（序列化器）** 与 **Stage 5（单趟深度优先清洗）** 协同完成：
 
 1. **Stage 3**：将 `Error`、`Request`、`Response` 或庞大的业务领域对象投影为纯数据；
 2. **Stage 5**：用**单趟深度优先遍历**一次性完成敏感字段脱敏、真循环引用检测、深度/长度/键数防爆截断以及非 JSON 原生类型转换。
@@ -54,7 +54,7 @@ title: 脱敏清洗与序列化器
 ### 示例：组合 4 类脱敏规则 + 自定义部分脱敏（手机号 / 邮箱）
 
 ```ts
-import { createStructuredLogger, MemoryTransport } from "@sunx/logger";
+import { createStructuredLogger, MemoryTransport } from "@sunxjs/logger";
 
 const memory = new MemoryTransport();
 
@@ -119,7 +119,7 @@ logger.info("Customer profile synced", {
 
 不少日志工具使用全局 `seen.has(obj)` 去重集合做防循环，结果只要同一个普通对象同时挂在两个字段下（DAG 共享引用），第二个就会被误标成 `"[Circular]"`。
 
-`@sunx/logger` 使用**祖先栈 `WeakSet`**（进入节点时 `add`，递归结束 `finally` 时 `delete`），精准区分共享引用与真循环引用：
+`@sunxjs/logger` 使用**祖先栈 `WeakSet`**（进入节点时 `add`，递归结束 `finally` 时 `delete`），精准区分共享引用与真循环引用：
 
 ```ts
 const sharedAddress = { city: "Shanghai", zip: "200000" };
@@ -154,7 +154,7 @@ Stage 5 自动处理所有 JavaScript 非 JSON 原生值，避免 `JSON.stringif
 如果你希望在日志系统之外（例如审计日志入库、Webhook 调试面板）复用同一套脱敏与防爆清洗逻辑，可以直接调用导出的 `createSanitizer()`：
 
 ```ts
-import { createSanitizer } from "@sunx/logger";
+import { createSanitizer } from "@sunxjs/logger";
 
 const sanitizer = createSanitizer({
   mask: { fields: ["idCard"] },
@@ -179,7 +179,7 @@ const safePayload = sanitizer.sanitize({
 - `serializeResponse`：将 Web 标准 `Response` 投影为 `{ status, statusText, headers }`，**绝不消费 `body` 流**。
 
 ```ts
-import { createStructuredLogger, serializeRequest, serializeResponse } from "@sunx/logger";
+import { createStructuredLogger, serializeRequest, serializeResponse } from "@sunxjs/logger";
 
 const logger = createStructuredLogger({
   serializers: {

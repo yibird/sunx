@@ -1,5 +1,5 @@
 /**
- * `@sunx/queue` 通过 `@sunx/core` `EventBus` 发布的稳定事件名。
+ * `@sunxjs/queue` 通过 `@sunxjs/core` `EventBus` 发布的稳定事件名。
  * 遵循跨包约定：点分隔 lowerCamelCase 段落，过去时动作；负载均为冻结普通对象，监听器异常由发布方隔离。
  */
 export const QUEUE_EVENTS = Object.freeze({
@@ -14,7 +14,7 @@ export const QUEUE_EVENTS = Object.freeze({
   WorkerStopped: "queue.worker.stopped",
 } as const);
 
-/** `@sunx/queue` 事件名联合类型。 */
+/** `@sunxjs/queue` 事件名联合类型。 */
 export type QueueEvent = (typeof QUEUE_EVENTS)[keyof typeof QUEUE_EVENTS];
 
 /** `queue.job.enqueued` 事件负载。 */

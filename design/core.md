@@ -8,7 +8,7 @@
 
 ## 1. Core 模块定位
 
-`@sunx/core` 是整个后端框架的运行时内核（Runtime Kernel），负责把应用中的模块、Provider 和运行时资源组织成一个可启动、可管理、可关闭的应用。
+`@sunxjs/core` 是整个后端框架的运行时内核（Runtime Kernel），负责把应用中的模块、Provider 和运行时资源组织成一个可启动、可管理、可关闭的应用。
 
 Core 不是一个包含所有基础设施的“大框架包”，而是一组小而稳定的运行时机制：
 
@@ -30,16 +30,16 @@ Core 应当尽可能保持零第三方运行时依赖，并且不直接实现 HT
 
 | 不属于 Core 的职责 | 应由哪个模块负责 |
 |---|---|
-| HTTP Server、路由、Middleware、WebSocket、SSE | `@sunx/http` |
-| TypeScript AST 解析、构造函数依赖元数据生成 | `@sunx/transform` |
-| SQL、Repository、ORM、数据库连接池 | `@sunx/database` 或具体数据库包 |
-| L1/L2 缓存、Redis 缓存适配 | `@sunx/cache` |
-| 日志格式、日志输出、日志传输 | `@sunx/logger` |
-| 指标采集、Tracing、Exporter | `@sunx/observability` |
-| JWT、Session、OAuth、权限策略 | `@sunx/auth` |
-| 定时任务调度 | `@sunx/scheduler` |
-| 消息队列与消息 Broker | `@sunx/queue` |
-| CLI、项目生成、开发服务器命令 | `@sunx/cli` |
+| HTTP Server、路由、Middleware、WebSocket、SSE | `@sunxjs/http` |
+| TypeScript AST 解析、构造函数依赖元数据生成 | `@sunxjs/transform` |
+| SQL、Repository、ORM、数据库连接池 | `@sunxjs/database` 或具体数据库包 |
+| L1/L2 缓存、Redis 缓存适配 | `@sunxjs/cache` |
+| 日志格式、日志输出、日志传输 | `@sunxjs/logger` |
+| 指标采集、Tracing、Exporter | `@sunxjs/observability` |
+| JWT、Session、OAuth、权限策略 | `@sunxjs/auth` |
+| 定时任务调度 | `@sunxjs/scheduler` |
+| 消息队列与消息 Broker | `@sunxjs/queue` |
+| CLI、项目生成、开发服务器命令 | `@sunxjs/cli` |
 
 Core 可以定义少量通用接口或扩展点，但不能为了适配某个具体产品而把对应 SDK 引入 Core。
 
@@ -337,7 +337,7 @@ export interface ScopeContext {
 }
 ```
 
-Core 本身不创建 HTTP Request Context。`@sunx/http` 在请求开始时创建 ScopeContext，在请求结束时调用 `dispose()`。
+Core 本身不创建 HTTP Request Context。`@sunxjs/http` 在请求开始时创建 ScopeContext，在请求结束时调用 `dispose()`。
 
 任务调度模块也可以创建 `kind: 'job'` 的上下文。
 
@@ -925,7 +925,7 @@ export interface ConfigReader {
 }
 ```
 
-配置来源可以由 `@sunx/config` 扩展包提供：
+配置来源可以由 `@sunxjs/config` 扩展包提供：
 - 环境变量。
 - `.env` 文件。
 - JSON / TOML。

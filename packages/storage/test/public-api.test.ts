@@ -25,7 +25,7 @@ const RUNTIME_EXPORTS = [
   "stripStoragePrefix",
 ].sort();
 
-test("@sunx/storage runtime public API is fixed with no default export", () => {
+test("@sunxjs/storage runtime public API is fixed with no default export", () => {
   expect(Object.keys(storage).sort()).toEqual(RUNTIME_EXPORTS);
   expect((storage as Record<string, unknown>).default).toBeUndefined();
   expect(typeof storage.Storage.prototype[Symbol.asyncDispose]).toBe("function");

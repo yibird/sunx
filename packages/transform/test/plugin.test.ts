@@ -2,23 +2,23 @@ import { expect, spyOn, test } from "bun:test";
 import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { createTransformPlugin } from "@sunx/transform";
+import { createTransformPlugin } from "@sunxjs/transform";
 import { transformSource, tryFastZeroDepTransform } from "../src/transform.ts";
 
 const key = Symbol.for("sunx:deps");
 
 test("the public preload registers the transform plugin once", async () => {
   // preload 只在模块首次求值时注册。隔离这一项缓存，重复运行也不会遗留全局钩子。
-  const entry = require.resolve("@sunx/transform/preload");
+  const entry = require.resolve("@sunxjs/transform/preload");
   const previous = require.cache[entry];
   const register = spyOn(Bun, "plugin").mockReturnValue(undefined);
   try {
     delete require.cache[entry];
-    await import("@sunx/transform/preload");
-    await import("@sunx/transform/preload");
+    await import("@sunxjs/transform/preload");
+    await import("@sunxjs/transform/preload");
     expect(register).toHaveBeenCalledTimes(1);
     expect(register.mock.calls[0]?.[0]).toMatchObject({
-      name: "@sunx/transform",
+      name: "@sunxjs/transform",
       setup: expect.any(Function),
     });
   } finally {
@@ -146,7 +146,7 @@ test("files starting with the ignore directive are passed through untouched", as
   const transformed = join(dir, "transformed.ts");
   try {
     const body = `export class Dep {}\nexport class Service { constructor(readonly dep: Dep) {} }\n`;
-    await Bun.write(ignored, `// @sunx/transform-ignore\n${body}`);
+    await Bun.write(ignored, `// @sunxjs/transform-ignore\n${body}`);
     await Bun.write(transformed, body);
     const build = (entry: string) =>
       Bun.build({ target: "bun", entrypoints: [entry], plugins: [createTransformPlugin()] });

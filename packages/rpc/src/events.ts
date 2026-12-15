@@ -1,6 +1,6 @@
 import type { RpcStatusCode } from "./errors.ts";
 
-/** `@sunx/rpc` 稳定事件名常量（通过 `@sunx/core` `EventBus` 发布）。 */
+/** `@sunxjs/rpc` 稳定事件名常量（通过 `@sunxjs/core` `EventBus` 发布）。 */
 export const RPC_EVENTS = Object.freeze({
   CallStarted: "rpc.call.started",
   CallCompleted: "rpc.call.completed",

@@ -28,7 +28,7 @@ Inject `Scheduler` from the DI container (or obtain one from `createScheduler()`
 ### Discriminated `ScheduleDefinition` Variants
 
 ```ts
-import { Scheduler } from "@sunx/schedule";
+import { Scheduler } from "@sunxjs/schedule";
 
 const scheduler = app.get(Scheduler);
 
@@ -88,11 +88,11 @@ Calling `scheduler.trigger(id)` on an unstarted `once` task **consumes its singl
 
 ## Complete Example: SaaS Tenant Dynamic Schedule Controller
 
-This runnable example exposes `Scheduler` through an `@sunx/http` controller so SaaS tenants can create, list, pause, resume, manually test-run, and delete custom report schedules while inspecting frozen `ScheduleSnapshot` and `ScheduleStats` records.
+This runnable example exposes `Scheduler` through an `@sunxjs/http` controller so SaaS tenants can create, list, pause, resume, manually test-run, and delete custom report schedules while inspecting frozen `ScheduleSnapshot` and `ScheduleStats` records.
 
 ```ts
 // demo-tenant-schedules.ts — Run: bun run demo-tenant-schedules.ts
-import { defineModule, Injectable } from "@sunx/core";
+import { defineModule, Injectable } from "@sunxjs/core";
 import {
   BadRequestError,
   ConflictError,
@@ -104,7 +104,7 @@ import {
   NotFoundError,
   Post,
   type Input,
-} from "@sunx/http";
+} from "@sunxjs/http";
 import {
   DuplicateScheduleError,
   ScheduleDefinitionError,
@@ -112,7 +112,7 @@ import {
   ScheduleNotFoundError,
   Scheduler,
   type ScheduleSnapshot,
-} from "@sunx/schedule";
+} from "@sunxjs/schedule";
 
 interface CreateReportScheduleBody {
   readonly reportId: string;
@@ -321,22 +321,22 @@ try {
 
 ## Overlap Policies & Concurrency Control
 
-When a new tick arrives while a previous run is still active, `@sunx/schedule` offers strictly two bounded, predictable policies:
+When a new tick arrives while a previous run is still active, `@sunxjs/schedule` offers strictly two bounded, predictable policies:
 
 | Policy | Configuration | Effective Concurrency Cap | Behavior at Capacity | Metrics & Event |
 |---|---|---|---|---|
 | **Skip overlap (default)** | `overlap: "skip"` | Fixed at `1` (explicit `maxConcurrent > 1` throws `ScheduleDefinitionError`) | Drops the incoming tick; **never queues or backfills** | `stats.skipped++`, emits `schedule.skipped` (`reason: "overlap"`) |
 | **Bounded concurrency** | `overlap: "allow"` + `maxConcurrent: N` | Up to `N` concurrent runs (default `1`) | Drops incoming ticks once `N` runs are active | `stats.skipped++`, emits `schedule.skipped` (`reason: "max-concurrency"`) |
 
-:::warning Why `@sunx/schedule` Intentionally Has No `"queue"` Policy
+:::warning Why `@sunxjs/schedule` Intentionally Has No `"queue"` Policy
 
-Buffering overdue ticks in process memory turns a brief downstream slowdown into an unbounded memory spiral (OOM), and any queued backlog vanishes if the process restarts. Whenever every single trigger must be queued sequentially without loss, enqueue a durable job into [`@sunx/queue`](/en/infra/queue) instead.
+Buffering overdue ticks in process memory turns a brief downstream slowdown into an unbounded memory spiral (OOM), and any queued backlog vanishes if the process restarts. Whenever every single trigger must be queued sequentially without loss, enqueue a durable job into [`@sunxjs/queue`](/en/infra/queue) instead.
 
 :::
 
 ## Timeouts & Cooperative Cancellation (`AbortSignal`)
 
-JavaScript cannot forcibly terminate an async function from the outside. `@sunx/schedule` provides a clean cooperative cancellation contract through `context.signal` (`AbortSignal`):
+JavaScript cannot forcibly terminate an async function from the outside. `@sunxjs/schedule` provides a clean cooperative cancellation contract through `context.signal` (`AbortSignal`):
 
 ### Exact Timeout Semantics
 
@@ -353,7 +353,7 @@ When a run exceeds its configured `timeout` (ms):
 - **Pause / Remove / Shutdown abort** (`abortRunning: true`): `ctx.signal.reason` is `DOMException("Schedule execution aborted.", "AbortError")`.
 
 ```ts
-import { ScheduleTimeoutError, type ScheduleTaskContext } from "@sunx/schedule";
+import { ScheduleTimeoutError, type ScheduleTaskContext } from "@sunxjs/schedule";
 
 async function syncInventoryBatch(ctx: ScheduleTaskContext): Promise<void> {
   const pages = [1, 2, 3, 4, 5];
@@ -395,7 +395,7 @@ Calling `app.stop()`, `scheduler.stop(options?)`, or `scheduler.close(options?)`
 ```ts
 const scheduleModule = ScheduleModule.forRoot({
   shutdown: {
-    timeout: 8_000,      // Keep smaller than @sunx/core's closeTimeout for clean headroom
+    timeout: 8_000,      // Keep smaller than @sunxjs/core's closeTimeout for clean headroom
     abortRunning: true,  // Default true; set false to let active runs finish naturally up to timeout
   },
 });
@@ -410,7 +410,7 @@ Every scheduler error extends `ScheduleError`. Branch on `instanceof` and typed 
 
 | Error Class | Extra Fields | Typical Cause |
 |---|---|---|
-| `ScheduleError` | — | Base class for all `@sunx/schedule` errors |
+| `ScheduleError` | — | Base class for all `@sunxjs/schedule` errors |
 | `ScheduleConfigurationError` | — | Invalid `ScheduleModule.forRoot()`, `forRootAsync()`, `createScheduler()`, `stop()`, `pause()`, or `remove()` options |
 | `ScheduleDefinitionError` | — | Invalid Cron expression, IANA timezone, delay/interval range, ID, `maxConcurrent > 1` on `skip`/`once`, non-Singleton or empty provider, or module outside the app graph |
 | `DuplicateScheduleError` | `id: string` | Registering a schedule whose `id` is already taken |

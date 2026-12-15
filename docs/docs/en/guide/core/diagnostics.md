@@ -6,7 +6,7 @@ As a modular application reaches production scale, architectural visibility and 
 2. **Lifecycle tracing**: observe state transitions, instance creation/disposal, and lifecycle hook failures in real time.
 3. **Structured error contracts**: branch on typed exception classes (`instanceof`) and structured fields rather than fragile human-readable messages.
 
-`@sunx/core` provides `app.graph()`, the `diagnostics` sink, and the `AppError` hierarchy out of the box.
+`@sunxjs/core` provides `app.graph()`, the `diagnostics` sink, and the `AppError` hierarchy out of the box.
 
 ## Dependency Graph Inspection (`app.graph()`)
 
@@ -31,7 +31,7 @@ Turn architectural rules into fast `bun:test` assertions:
 
 ```ts
 import { expect, test } from "bun:test";
-import { createApp } from "@sunx/core";
+import { createApp } from "@sunxjs/core";
 import { RootModule } from "./app.module.ts";
 
 test("BillingModule must never depend on OrdersModule internals", async () => {
@@ -65,7 +65,7 @@ console.log(lines.join("\n"));
 Pass a `diagnostics` sink to `createApp()` or `HttpFactory.create()` to observe state changes, module compilation, instance creation/disposal, and lifecycle hook failures. **Exceptions thrown inside your callback are isolated** so diagnostics can never disrupt your application:
 
 ```ts
-import { createApp, type DiagnosticEvent } from "@sunx/core";
+import { createApp, type DiagnosticEvent } from "@sunxjs/core";
 import { RootModule } from "./app.module.ts";
 
 const app = createApp(RootModule, {
@@ -109,12 +109,12 @@ Even without a custom `diagnostics` callback, setting `logger.level` to `"debug"
 
 ## Structured Errors: `AppError`
 
-Every framework error thrown by `@sunx/core` extends `AppError` with a dedicated subclass (`name` preserves the exact class name).
+Every framework error thrown by `@sunxjs/core` extends `AppError` with a dedicated subclass (`name` preserves the exact class name).
 
 **Contract: always branch on `instanceof` and typed fields (`phase`, `timeout`, `providerPath`, etc.) — never regex-match human-readable `error.message` text.**
 
 ```ts
-import { AppError, ShutdownTimeoutError } from "@sunx/core";
+import { AppError, ShutdownTimeoutError } from "@sunxjs/core";
 
 try {
   await app.close();
@@ -127,7 +127,7 @@ try {
 }
 ```
 
-### Complete `@sunx/core` Error Reference
+### Complete `@sunxjs/core` Error Reference
 
 | Error Class | Meaning |
 |---|---|

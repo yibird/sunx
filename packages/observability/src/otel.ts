@@ -323,7 +323,7 @@ export function createOtelTelemetry(options: OtelTelemetryOptions = {}): Telemet
 }
 
 /**
- * 创建面向 `@sunx/logger` `contextProviders` 的 OpenTelemetry 追踪上下文提供器。
+ * 创建面向 `@sunxjs/logger` `contextProviders` 的 OpenTelemetry 追踪上下文提供器。
  * 存在有效活跃 Span 时返回 `{ traceId, spanId }`，否则安全返回 `undefined`（过滤全零无效上下文与异常）。
  */
 export function createOtelLogContextProvider(

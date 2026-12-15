@@ -6,7 +6,7 @@ import {
   type Logger,
   type OnApplicationShutdown,
   type OnModuleDestroy,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import type {
   StorageCopyOptions,
   StorageData,

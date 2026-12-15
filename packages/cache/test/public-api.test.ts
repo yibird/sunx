@@ -15,7 +15,7 @@ const RUNTIME_EXPORTS = [
   "createCache",
 ].sort();
 
-test("@sunx/cache runtime public API is fixed", () => {
+test("@sunxjs/cache runtime public API is fixed", () => {
   expect(Object.keys(cache).sort()).toEqual(RUNTIME_EXPORTS);
   expect((cache as Record<string, unknown>).default).toBeUndefined();
 });

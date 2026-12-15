@@ -1,4 +1,4 @@
-import { packageLogger, type LogContext, type Logger } from "@sunx/core";
+import { packageLogger, type LogContext, type Logger } from "@sunxjs/core";
 import type {
   JobContext,
   JobHandler,
@@ -6,7 +6,7 @@ import type {
   QueueObservation,
   QueueObservationKind,
   QueueObserver,
-} from "@sunx/queue";
+} from "@sunxjs/queue";
 import { getLogContext, runWithLogContext, updateLogContext } from "./context.ts";
 import {
   getHeaderIgnoreCase,
@@ -142,7 +142,7 @@ export function withJobLogContext<T>(
 }
 
 /**
- * 一行接入的全局队列链路追踪拦截器（实现 `@sunx/queue` `QueueInterceptor`），零单处理器样板代码：
+ * 一行接入的全局队列链路追踪拦截器（实现 `@sunxjs/queue` `QueueInterceptor`），零单处理器样板代码：
  * 直接传入 `QueueModule.forRoot({ interceptors: [queueTraceInterceptor()] })`：
  * - `onEnqueue`：入队前自动从当前活跃 `AsyncLocalStorage` 注入 `traceparent` 与 `x-request-id`（不覆盖显式头）；
  * - `wrapExecution`：消费前自动通过 `runJobWithLogContext()` 还原上游 `traceId`、生成新 `spanId` 并绑定任务元字段
@@ -163,7 +163,7 @@ export function queueTraceInterceptor(options: QueueLogContextOptions = {}): Que
 }
 
 /**
- * 可插拔的队列结构化日志观测器（实现 `@sunx/queue` `QueueObserver`）。
+ * 可插拔的队列结构化日志观测器（实现 `@sunxjs/queue` `QueueObserver`）。
  * 按约定输出稳定的 `queue.job.<kind>` 事件与 camelCase 字段，并完全隔离日志异常。
  *
  * 注意：`QueueManager` 内部已向其 `logger` 输出失败、重试、死信及 `debug` 级别生命周期日志；

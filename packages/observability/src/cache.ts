@@ -1,4 +1,4 @@
-import type { CacheObserver } from "@sunx/cache";
+import type { CacheObserver } from "@sunxjs/cache";
 import {
   errorTypeOf,
   safeTelemetry,
@@ -21,7 +21,7 @@ export interface CacheTelemetryOptions {
 }
 
 /**
- * 将 `@sunx/cache` 公共操作观测转发到 Metrics。
+ * 将 `@sunxjs/cache` 公共操作观测转发到 Metrics。
  * 遵循低基数原则，绝不记录原始业务 Key；适配器同步抛错与异步拒绝均会被安全隔离。
  *
  * - 指标：`cache.operations`、`cache.errors`、`cache.operation.duration`（毫秒）。

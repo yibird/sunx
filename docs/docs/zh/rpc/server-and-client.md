@@ -1,6 +1,6 @@
 # 服务端挂载与类型安全客户端
 
-本章详细说明如何在 `@sunx/core` / `@sunx/http` 中装配 RPC 服务端，以及如何在前端或微服务调用方使用 `createRpcClient` 发起类型安全的 Unary 与流式调用。
+本章详细说明如何在 `@sunxjs/core` / `@sunxjs/http` 中装配 RPC 服务端，以及如何在前端或微服务调用方使用 `createRpcClient` 发起类型安全的 Unary 与流式调用。
 
 ---
 
@@ -11,9 +11,9 @@
 适合路由树独立定义，处理器在每次请求时通过 `ctx.scope.resolve(Token)` 按需解析业务服务（包括 `scoped` 请求级服务）：
 
 ```ts
-import { defineModule } from "@sunx/core";
-import { cors, HttpFactory, HttpModule } from "@sunx/http";
-import { RpcMiddleware, RpcModule } from "@sunx/rpc";
+import { defineModule } from "@sunxjs/core";
+import { cors, HttpFactory, HttpModule } from "@sunxjs/http";
+import { RpcMiddleware, RpcModule } from "@sunxjs/rpc";
 import { UsersModule } from "./modules/users/module.ts";
 import { appRouter } from "./router.ts";
 
@@ -54,7 +54,7 @@ await app.listen();
 
 ```ts
 import { z } from "zod";
-import { defineProcedure, defineRpcRouter, RpcModule } from "@sunx/rpc";
+import { defineProcedure, defineRpcRouter, RpcModule } from "@sunxjs/rpc";
 import { UsersModule, UserService } from "./modules/users/module.ts";
 
 const rpcModule = RpcModule.forRootAsync({
@@ -79,7 +79,7 @@ const rpcModule = RpcModule.forRootAsync({
 在轻量化脚本、Edge Worker 或自定义 `Bun.serve` 中，可直接实例化 `RpcServer`：
 
 ```ts
-import { createRpcServer } from "@sunx/rpc";
+import { createRpcServer } from "@sunxjs/rpc";
 import { appRouter } from "./router.ts";
 
 const rpcServer = createRpcServer({
@@ -106,7 +106,7 @@ const user = await caller.users.getById.query({ id: "u-1" });
 | `prefix` | `string` | `"/rpc"` | HTTP 挂载路径前缀（自动规范化首尾斜杠） |
 | `codec` | `RpcCodec` | `JsonRpcCodec` | 请求/响应编解码器，可替换为支持 `Date`/`BigInt` 或压缩的自定义实现 |
 | `interceptors` | `readonly RpcInterceptor[]` | `[]` | 全局洋葱拦截器，按数组顺序由外向内执行 |
-| `observer` / `observers` | `RpcObserver \| readonly RpcObserver[]` | `[]` | 旁路观测器（如 `@sunx/observability/rpc` 的 `rpcTelemetry()`），抛错自动隔离 |
+| `observer` / `observers` | `RpcObserver \| readonly RpcObserver[]` | `[]` | 旁路观测器（如 `@sunxjs/observability/rpc` 的 `rpcTelemetry()`），抛错自动隔离 |
 | `maxBodyBytes` | `number` | `1_048_576` (1 MiB) | 流式请求体字节上限，超限立即中断读取并抛出 `RpcPayloadTooLargeError`（`413 Payload Too Large`） |
 | `timeoutMs` | `number` | `0`（不限） | 单次 Unary 调用超时毫秒数；超时触发 `signal.abort` 并抛出 `RpcTimeoutError`（`504`） |
 | `shutdownTimeoutMs` | `number` | `10_000` | `close()` 时等待在途调用与流排空的最长毫秒数 |
@@ -122,7 +122,7 @@ const user = await caller.users.getById.query({ id: "u-1" });
 ### 完整配置示例
 
 ```ts
-import { createRpcClient, RPC_CODES, RpcClientError } from "@sunx/rpc";
+import { createRpcClient, RPC_CODES, RpcClientError } from "@sunxjs/rpc";
 import type { AppRouter } from "../server/router.ts";
 
 export const rpc = createRpcClient<AppRouter>({

@@ -1,9 +1,9 @@
 /**
- * `@sunx/resilience` 受兼容性保护的零依赖根入口。
+ * `@sunxjs/resilience` 受兼容性保护的零依赖根入口。
  * 可选子路径导出：
- * - `@sunx/resilience/http`（HTTP 限流/弹性中间件与路由装饰器）
- * - `@sunx/resilience/redis`（基于 Bun 原生 Redis 的分布式限流存储）
- * - `@sunx/resilience/testing`（限流存储契约测试套件）
+ * - `@sunxjs/resilience/http`（HTTP 限流/弹性中间件与路由装饰器）
+ * - `@sunxjs/resilience/redis`（基于 Bun 原生 Redis 的分布式限流存储）
+ * - `@sunxjs/resilience/testing`（限流存储契约测试套件）
  */
 
 export {

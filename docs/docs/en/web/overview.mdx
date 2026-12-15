@@ -2,11 +2,11 @@ import { HttpRequestFlow, HttpShutdownFlow } from '../../../components/flows/Sun
 
 # HTTP Architecture Overview
 
-`@sunx/http` is the Bun-native HTTP, SSE, and WebSocket integration package built on top of `@sunx/core`'s explicit module and scope system with **zero third-party runtime dependencies** in its core. It plugs into the application graph as a standard Core module rather than introducing a second container or lifecycle mechanism.
+`@sunxjs/http` is the Bun-native HTTP, SSE, and WebSocket integration package built on top of `@sunxjs/core`'s explicit module and scope system with **zero third-party runtime dependencies** in its core. It plugs into the application graph as a standard Core module rather than introducing a second container or lifecycle mechanism.
 
 ## Core Architecture: Direct Compilation onto `Bun.serve`'s Native Route Table
 
-Unlike traditional Node/Bun web frameworks that maintain a JavaScript radix tree or regex router on every request, `@sunx/http` statically analyzes and folds every `@Controller`, `@WebSocket`, middleware chain, and static response header at startup, compiling them directly into the native route table passed to `Bun.serve({ routes, fetch, websocket })`:
+Unlike traditional Node/Bun web frameworks that maintain a JavaScript radix tree or regex router on every request, `@sunxjs/http` statically analyzes and folds every `@Controller`, `@WebSocket`, middleware chain, and static response header at startup, compiling them directly into the native route table passed to `Bun.serve({ routes, fetch, websocket })`:
 
 - **Zero JS router overhead**: Static paths and `:param` dynamic segments are dispatched natively by Bun's underlying route table.
 - **Synchronous fast path**: Routes with no middleware, no input schemas, and no SSE invoke their handler directly, skipping async middleware closures and request-tracker bookkeeping—with zero extra `Promise` allocations for synchronous return values.
@@ -15,17 +15,17 @@ Unlike traditional Node/Bun web frameworks that maintain a JavaScript radix tree
 
 :::tip Decorator Runtime Requirement
 
-Constructor DI metadata for `@Controller`, `@Get`, and `@Injectable` classes is emitted at load/build time by `@sunx/transform`. Run your application with the preload flag (see [Compile-Time Non-Intrusive DI](/en/guide/core/transform)):
+Constructor DI metadata for `@Controller`, `@Get`, and `@Injectable` classes is emitted at load/build time by `@sunxjs/transform`. Run your application with the preload flag (see [Compile-Time Non-Intrusive DI](/en/guide/core/transform)):
 
 ```sh
-bun --preload @sunx/transform/preload ./src/main.ts
+bun --preload @sunxjs/transform/preload ./src/main.ts
 ```
 
 :::
 
 ## Full Request Execution Lifecycle
 
-`@sunx/http` runs `ErrorFilter` **inside the innermost terminal** of the middleware chain. This guarantees that error logs for business exceptions, validation failures (`400`), and timeouts (`504`) stay inside outer `AsyncLocalStorage` contexts and tracing spans—and that error responses automatically inherit headers set by outer middleware (such as `x-request-id`, CORS, and security headers).
+`@sunxjs/http` runs `ErrorFilter` **inside the innermost terminal** of the middleware chain. This guarantees that error logs for business exceptions, validation failures (`400`), and timeouts (`504`) stay inside outer `AsyncLocalStorage` contexts and tracing spans—and that error responses automatically inherit headers set by outer middleware (such as `x-request-id`, CORS, and security headers).
 
 <HttpRequestFlow lang="en" />
 
@@ -37,14 +37,14 @@ Browser `OPTIONS` preflight requests and Kubernetes probes (`/livez`, `/readyz`)
 
 ## Bootstrapping: `HttpFactory.create` vs `serve`
 
-`@sunx/http` provides two startup entry points: `HttpFactory.create()` for full lifecycle control, and `serve()` as a single-call convenience wrapper.
+`@sunxjs/http` provides two startup entry points: `HttpFactory.create()` for full lifecycle control, and `serve()` as a single-call convenience wrapper.
 
 ### Recommended: `HttpFactory.create()`
 
 `HttpFactory.create(root, options)` creates the Core `Application` and runs `app.init()` (validating the dependency graph and initializing async modules) **without binding a TCP port yet**. You can append middleware with `app.use()`, run in-memory smoke checks via `app.inject()`, and install shutdown hooks before calling `app.listen()`.
 
 ```ts
-import { createLogger, defineModule } from "@sunx/core";
+import { createLogger, defineModule } from "@sunxjs/core";
 import {
   Controller,
   Get,
@@ -54,7 +54,7 @@ import {
   healthCheck,
   securityHeaders,
   type Input,
-} from "@sunx/http";
+} from "@sunxjs/http";
 
 class UserService {
   find(id: string) {
@@ -130,7 +130,7 @@ The `HttpApp` returned by `HttpFactory.create()` is itself a Core `Application`,
 When you do not need hooks between `init()` and `listen()`, use `serve()`. It performs `HttpFactory.create()` + `app.listen()` and automatically closes the application and detaches signal handlers if binding the port fails:
 
 ```ts
-import { serve } from "@sunx/http";
+import { serve } from "@sunxjs/http";
 
 const server = await serve(rootModule, {
   port: 3000,
@@ -176,7 +176,7 @@ Pass `port: 0` to let the OS assign an ephemeral free port (ideal for parallel i
 Use `HttpModule.forRootAsync` when server ports, CORS origins, trusted proxies, or timeouts must be resolved from container services or configuration providers:
 
 ```ts
-import { HttpModule, cors, securityHeaders } from "@sunx/http";
+import { HttpModule, cors, securityHeaders } from "@sunxjs/http";
 import { AppConfig } from "./config.ts";
 
 const httpModule = HttpModule.forRootAsync({
@@ -209,7 +209,7 @@ Unit and contract tests never need to open a TCP socket. On its first invocation
 
 ```ts
 import { describe, expect, test } from "bun:test";
-import { HttpFactory } from "@sunx/http";
+import { HttpFactory } from "@sunxjs/http";
 
 describe("Users API", () => {
   test("creates and reads a user without binding a port", async () => {
@@ -263,7 +263,7 @@ When the process receives `SIGTERM`/`SIGINT` or you call `app.drain()` / `app.cl
 ### Production Kubernetes Setup
 
 ```ts
-import { HttpFactory, HttpModule, healthCheck } from "@sunx/http";
+import { HttpFactory, HttpModule, healthCheck } from "@sunxjs/http";
 
 const httpModule = HttpModule.forRoot({
   timeout: 30_000,

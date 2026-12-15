@@ -9,7 +9,7 @@ import {
   defineModule,
   Injectable,
   type Application,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import {
   Controller,
   Get,
@@ -17,7 +17,7 @@ import {
   describeController,
   type HttpContext,
   type StandardSchemaV1,
-} from "@sunx/http";
+} from "@sunxjs/http";
 import {
   isOpenApiDocsRoute,
   OpenApiExplorer,

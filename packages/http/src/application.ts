@@ -1,6 +1,6 @@
-// @sunx/transform-ignore
-import { ApplicationStateError, createApp } from "@sunx/core";
-import type { Application, ApplicationOptions, Config, EventMap, ModuleInput } from "@sunx/core";
+// @sunxjs/transform-ignore
+import { ApplicationStateError, createApp } from "@sunxjs/core";
+import type { Application, ApplicationOptions, Config, EventMap, ModuleInput } from "@sunxjs/core";
 import { HttpDefinitionError } from "./errors.ts";
 import { assertOptionKeys, type MiddlewareInput } from "./module.ts";
 import { HttpServer, type InjectRequestOptions } from "./server.ts";

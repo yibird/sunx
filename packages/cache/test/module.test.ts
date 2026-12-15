@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { createApp, createToken, defineModule, type Application } from "@sunx/core";
+import { createApp, createToken, defineModule, type Application } from "@sunxjs/core";
 import { Cache, CacheConfigurationError, CacheError, CacheModule } from "../index.ts";
 import { TestNotifier, TestStore } from "./helpers.ts";
 

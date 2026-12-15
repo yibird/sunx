@@ -7,7 +7,7 @@ import {
   type Application,
   type ModuleDefinition,
   type ProviderLike,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import {
   Controller,
   createMetadataKey,
@@ -104,7 +104,7 @@ async function started(
   return { ...setupResult, server: setupResult.app.get(HttpServer) };
 }
 
-describe("@sunx/http v1", () => {
+describe("@sunxjs/http v1", () => {
   test("routes controller methods with constructor DI and returns JSON", async () => {
     const { server } = await started(UsersController, [GreetingService]);
     const response = await fetch(`${server.url!}/users/42`);

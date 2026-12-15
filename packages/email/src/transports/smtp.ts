@@ -80,7 +80,7 @@ export type SmtpCreateTransport = (
   options: SmtpConnectionOptions | string,
 ) => SmtpTransporterLike | Promise<SmtpTransporterLike>;
 
-/** `SmtpEmailTransport` 配置选项（子路径 `@sunx/email/smtp`，可选 peer `nodemailer`）。 */
+/** `SmtpEmailTransport` 配置选项（子路径 `@sunxjs/email/smtp`，可选 peer `nodemailer`）。 */
 export interface SmtpEmailTransportOptions extends SmtpConnectionOptions {
   /** 直接注入已构造的 nodemailer Transporter 实例（默认不接管其 `close()` 生命周期）。 */
   readonly transporter?: SmtpTransporterLike;
@@ -242,7 +242,7 @@ async function raceWithSignal<T>(
 }
 
 /**
- * SMTP 邮件传输器（子路径 `@sunx/email/smtp`）：
+ * SMTP 邮件传输器（子路径 `@sunxjs/email/smtp`）：
  * - 按需延迟 `import("nodemailer")`（可选 peer 依赖，未安装时给出清晰安装提示）；
  * - 支持直接注入 `transporter` 或 `createTransport` 工厂以实现 100% 离线单测；
  * - 追踪 transporter 所有权，仅在拥有该实例时于 `close()` 释放连接池；

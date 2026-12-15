@@ -1,6 +1,6 @@
 # Multi-Tier & Production
 
-When a service scales out across multiple replicas, an in-process `MemoryStore` alone drifts between nodes, while hitting Redis on every read adds unnecessary network latency and serialization overhead. `@sunx/cache` **L1 + L2 multi-tier mode** pairs sub-microsecond local reads with a shared authoritative remote store — protected by per-key epoch tokens, a serialized L1 write queue, and cross-instance invalidation broadcasts.
+When a service scales out across multiple replicas, an in-process `MemoryStore` alone drifts between nodes, while hitting Redis on every read adds unnecessary network latency and serialization overhead. `@sunxjs/cache` **L1 + L2 multi-tier mode** pairs sub-microsecond local reads with a shared authoritative remote store — protected by per-key epoch tokens, a serialized L1 write queue, and cross-instance invalidation broadcasts.
 
 ## Production Multi-Tier Configuration
 
@@ -8,8 +8,8 @@ A complete production setup configures `local`, `remote`, `consistency`, `single
 
 ```ts
 import { RedisClient } from "bun";
-import { CacheModule } from "@sunx/cache";
-import { cacheTelemetry } from "@sunx/observability";
+import { CacheModule } from "@sunxjs/cache";
+import { cacheTelemetry } from "@sunxjs/observability";
 import { RedisCacheStore, RedisPubSubCacheNotifier } from "./redis-cache";
 
 const redis = new RedisClient(process.env.REDIS_URL!);
@@ -122,7 +122,7 @@ Consider this timeline:
 2. At 50ms, an admin updates the price to `80` and calls `cache.del("price:1")` or `cache.set("price:1", 80)`.
 3. At 150ms, Request 1's `factory()` resolves to `100`.
 
-`@sunx/cache` preserves both linearization and cache integrity:
+`@sunxjs/cache` preserves both linearization and cache integrity:
 
 - Request 1 **still receives `100`** (valid for the point when the read began);
 - Because its `KeyToken` is no longer fresh, `Cache` **refuses to write `100` back** over the newer state;
@@ -145,7 +145,7 @@ When a hot key expires under heavy traffic, uncoordinated misses can stampede yo
 3. **Re-entrancy deadlock detection**: `Singleflight` tracks active flights per async call chain via `AsyncLocalStorage`. Direct (`A → A`) or indirect (`A → B → A`) re-entrant `getOrSet()` cycles throw `CacheError` immediately instead of hanging forever:
 
 ```ts
-import { CacheError } from "@sunx/cache";
+import { CacheError } from "@sunxjs/cache";
 
 try {
   await cache.getOrSet("node:a", async () => {
@@ -197,7 +197,7 @@ Beyond explicit `failures` settings, multi-tier `Cache` enforces three automatic
 
 ## Graceful Shutdown & Resource Ownership (`ownsStore` / `ownsNotifier`)
 
-Production applications frequently share a single `RedisClient` across caching, queues, and rate limiters. To prevent one module's shutdown from tearing down a shared client, `@sunx/cache` enforces explicit resource ownership:
+Production applications frequently share a single `RedisClient` across caching, queues, and rate limiters. To prevent one module's shutdown from tearing down a shared client, `@sunxjs/cache` enforces explicit resource ownership:
 
 - **Auto-created defaults are owned**: When `local.store` is omitted, the internal `MemoryStore` is always owned and closed by `Cache.close()`.
 - **External adapters default to `false`**: External `local.store`, `remote.store`, and `consistency.notifier` instances default to `local.ownsStore: false`, `remote.ownsStore: false`, and `consistency.ownsNotifier: false`. Set `true` only when the adapter is dedicated to that `Cache` instance.
@@ -205,7 +205,7 @@ Production applications frequently share a single `RedisClient` across caching, 
 
 ### Deterministic `close()` Shutdown Order
 
-`Cache` implements `@sunx/core` and TC39 disposal hooks (`onApplicationShutdown()`, `onModuleDestroy()`, `dispose()`, and `[Symbol.asyncDispose]()`), all delegating to idempotent `close()`:
+`Cache` implements `@sunxjs/core` and TC39 disposal hooks (`onApplicationShutdown()`, `onModuleDestroy()`, `dispose()`, and `[Symbol.asyncDispose]()`), all delegating to idempotent `close()`:
 
 1. Marks the instance closed, bumps `namespace` epoch, and clears `Singleflight` so no in-flight backfill or `getOrSet()` can write back;
 2. Unsubscribes `onReconnect` and `notifier.subscribe` listeners;
@@ -213,7 +213,7 @@ Production applications frequently share a single `RedisClient` across caching, 
 4. Closes only owned stores and notifiers (deduplicating if `local.store === remote.store`);
 5. Collects any cleanup errors without aborting remaining steps, throwing a single `AggregateError` if any failed.
 
-Inside `@sunx/core`, both normal shutdown (`app.stop()` / `app.close()`) and startup rollbacks on `app.init()` / `app.start()` failure automatically invoke these hooks with zero leaked timers or subscriptions.
+Inside `@sunxjs/core`, both normal shutdown (`app.stop()` / `app.close()`) and startup rollbacks on `app.init()` / `app.start()` failure automatically invoke these hooks with zero leaked timers or subscriptions.
 
 ## Error Hierarchy (`CacheError`)
 
@@ -235,7 +235,7 @@ import {
   CacheKeyError,
   CacheStoreError,
   CacheSerializationError,
-} from "@sunx/cache";
+} from "@sunxjs/cache";
 
 try {
   await cache.set("session:42", payload, { ttl: 60_000 });
@@ -263,5 +263,5 @@ try {
 ## Next Steps
 
 - [Custom Caches in Practice](./custom-cache) — Build multi-token named caches, persistent SQLite local caches, typed penetration-safe caches, and O(1) tag invalidation.
-- [Custom Drivers & Contracts](./custom-extensions) — Build production Redis `CacheStore` and `CacheNotifier` adapters, a compressing `CacheSerializer`, custom `CacheObserver` hooks, and verify them with `@sunx/cache/testing`.
+- [Custom Drivers & Contracts](./custom-extensions) — Build production Redis `CacheStore` and `CacheNotifier` adapters, a compressing `CacheSerializer`, custom `CacheObserver` hooks, and verify them with `@sunxjs/cache/testing`.
 - [Back to Architecture & Quick Start](./) — Review core APIs, single-tier setup, and `MemoryStore` tuning.

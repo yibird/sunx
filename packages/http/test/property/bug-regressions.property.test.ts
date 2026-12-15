@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import type { BunRequest, ServerWebSocket } from "bun";
-import { defineModule, type ModuleRef } from "@sunx/core";
+import { defineModule, type ModuleRef } from "@sunxjs/core";
 import fc from "fast-check";
 import * as v from "valibot";
 import {

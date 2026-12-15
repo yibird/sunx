@@ -10,7 +10,7 @@ import { ModuleBoundaryFlow } from '../../../../components/flows/SunxFlows';
 
 在小型脚本里，把所有服务塞进一个全局容器看起来很省事；但在多人协作的真实工程中，**没有边界的全局容器很快就会退化成“带类型提示的全局变量池”**——任何模块都可以随手注入其他域的私有仓储、内部缓存甚至未公开实现，重构牵一发而动全身。
 
-`@sunx/core` 的核心思想很简单：**每个模块默认封闭，依赖关系在 `app.init()` 阶段完整编译校验，而不是等到线上请求落到某条冷路径才崩溃。**
+`@sunxjs/core` 的核心思想很简单：**每个模块默认封闭，依赖关系在 `app.init()` 阶段完整编译校验，而不是等到线上请求落到某条冷路径才崩溃。**
 
 <ModuleBoundaryFlow lang="zh" />
 
@@ -23,7 +23,7 @@ Sunx 支持三种模块声明形态，它们在编译期完全互通，可以互
 最轻量的写法。`defineModule()` 在运行时只返回原对象（零包装开销），但在 TypeScript 编译期会通过 `CheckedModule` 逐条校验 `providers` 中每个类型化 Token 与实现是否匹配：
 
 ```ts
-import { defineModule } from "@sunx/core";
+import { defineModule } from "@sunxjs/core";
 import { OrderRepository } from "./repository.ts";
 import { OrderService } from "./service.ts";
 import { OrdersController } from "./controller.ts";
@@ -47,7 +47,7 @@ export const OrdersModule = defineModule({
 如果你更偏爱面向对象的模块风格（或从 NestJS 迁移），可以使用基于标准 TC39 装饰器的 `@Module(...)`：
 
 ```ts
-import { Module } from "@sunx/core";
+import { Module } from "@sunxjs/core";
 import { OrderRepository } from "./repository.ts";
 import { OrderService } from "./service.ts";
 import { OrdersController } from "./controller.ts";
@@ -74,7 +74,7 @@ import {
   type AsyncModuleConfig,
   type DynamicModule,
   type InjectionToken,
-} from "@sunx/core";
+} from "@sunxjs/core";
 
 export interface MailerOptions {
   readonly apiKey: string;
@@ -154,7 +154,7 @@ export class MailerModule {
 | **Alias Provider** | `{ provide, useAlias }` | 否（转发至目标） | 继承目标 `scope` | 将抽象 Token 映射到具体实现类，不重复建实例 |
 
 ```ts
-import { createToken, defineModule } from "@sunx/core";
+import { createToken, defineModule } from "@sunxjs/core";
 import { AppConfig } from "./config.ts";
 
 export interface PaymentGateway {
@@ -223,10 +223,10 @@ export const PaymentModule = defineModule({
 
 1. **Provider 级 `inject` 数组（最高优先级）**：写在 `{ provide, useClass, inject: [...] }` 中，同时支持 `{ token, optional: true }` 可选依赖。
 2. **类级 `@Injectable(...)` 装饰器 / `static inject = [...]`**：零构建依赖、运行时直接生效。`@Injectable(...)` 本质上是在类上定义不可写的 `static inject`。如果存在同文件循环引用或 ESM TDZ 问题，还可以使用延迟求值的 getter：`static get inject() { return [OrderRepository]; }`。
-3. **`@sunx/transform` 编译期元数据**：读取 `Symbol.for("sunx:deps")`，支持直接从构造函数参数类型与 `Injected<typeof TOKEN>` 推断。
+3. **`@sunxjs/transform` 编译期元数据**：读取 `Symbol.for("sunx:deps")`，支持直接从构造函数参数类型与 `Injected<typeof TOKEN>` 推断。
 
 ```ts
-import { Injectable, LOGGER, type Injected, type Logger } from "@sunx/core";
+import { Injectable, LOGGER, type Injected, type Logger } from "@sunxjs/core";
 import { AppConfig } from "./config.ts";
 
 // 方式 A：@Injectable(...) 装饰器（无需 Transform，零参类也必须写 @Injectable()）
@@ -248,7 +248,7 @@ export class AuditService {
   ) {}
 }
 
-// 方式 C：配合 @sunx/transform + Injected<typeof TOKEN>（零装饰器样板；AppConfig 作为普通类可直接注入）
+// 方式 C：配合 @sunxjs/transform + Injected<typeof TOKEN>（零装饰器样板；AppConfig 作为普通类可直接注入）
 export class NotificationService {
   constructor(
     private readonly orders: OrderService,
@@ -260,10 +260,10 @@ export class NotificationService {
 
 :::warning 关于 `inject(TOKEN)` 同步逃生口
 
-`@sunx/core` 还导出了 `inject(TOKEN)` 函数，允许在类字段初始化器或构造函数体中同步读取当前模块可见的依赖：
+`@sunxjs/core` 还导出了 `inject(TOKEN)` 函数，允许在类字段初始化器或构造函数体中同步读取当前模块可见的依赖：
 
 ```ts
-import { inject, LOGGER } from "@sunx/core";
+import { inject, LOGGER } from "@sunxjs/core";
 
 @Injectable()
 class LegacyAdapter {
@@ -280,7 +280,7 @@ class LegacyAdapter {
 当依赖不是具体类（例如接口、配置对象、数据库连接池、字符串常量）时，使用 `createToken<T>(description)` 创建带类型契约的唯一 Symbol Token：
 
 ```ts
-import { createToken } from "@sunx/core";
+import { createToken } from "@sunxjs/core";
 
 export interface Clock {
   now(): Date;
@@ -297,7 +297,7 @@ export const CLOCK = createToken<Clock>("app:clock");
 写集成测试时，不需要为了替换一个外部支付网关而复制整棵模块树。在 `createApp()` 或 `HttpFactory.create()` 中传入 `overrides`，容器会在目标 Token 的**原始声明位置**替换实现，且只影响当前这个 `Application` 实例：
 
 ```ts
-import { createApp } from "@sunx/core";
+import { createApp } from "@sunxjs/core";
 import { RootModule } from "./app.module.ts";
 import { PAYMENT_GATEWAY, type PaymentGateway } from "./modules/payment/module.ts";
 
@@ -335,7 +335,7 @@ const repo = ordersRef.get(OrderRepository);
 const reqScope = ordersRef.createScope("request");
 ```
 
-框架集成包（如 `@sunx/http`、`@sunx/schedule`）内部通过内建的 `MODULES`（`ModuleRegistry`）Token 发现并解析各模块的私有 Controller 与定时任务处理器。**业务代码不应把 `MODULES` 当作全局 Service Locator 使用。**
+框架集成包（如 `@sunxjs/http`、`@sunxjs/schedule`）内部通过内建的 `MODULES`（`ModuleRegistry`）Token 发现并解析各模块的私有 Controller 与定时任务处理器。**业务代码不应把 `MODULES` 当作全局 Service Locator 使用。**
 
 ## 编译期依赖图诊断
 

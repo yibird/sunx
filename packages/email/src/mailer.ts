@@ -6,7 +6,7 @@ import {
   type Logger,
   type OnApplicationShutdown,
   type OnModuleDestroy,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import type {
   EmailAddressInput,
   EmailBeforeSendHook,
@@ -487,7 +487,7 @@ function createBatchAbortSignal(signals: readonly AbortSignal[]): {
 
 /**
  * 统一邮件发送门面：负责地址与头注入安全校验、附件限制、`overrideTo` 测试重定向、
- * 模板注册与渲染、指数退避重试、旁路可观测性以及 `@sunx/core` 生命周期管理。
+ * 模板注册与渲染、指数退避重试、旁路可观测性以及 `@sunxjs/core` 生命周期管理。
  * 请通过 `createMailer()` 或 `EmailModule` 创建。
  */
 export class Mailer<Templates extends EmailTemplateMap = EmailTemplateMap>
@@ -802,17 +802,17 @@ export class Mailer<Templates extends EmailTemplateMap = EmailTemplateMap>
     return closing;
   }
 
-  /** `@sunx/core` 应用停止钩子：幂等关闭受管传输器。 */
+  /** `@sunxjs/core` 应用停止钩子：幂等关闭受管传输器。 */
   async onApplicationShutdown(): Promise<void> {
     await this.close();
   }
 
-  /** `@sunx/core` 模块销毁与启动回滚钩子：幂等关闭受管传输器。 */
+  /** `@sunxjs/core` 模块销毁与启动回滚钩子：幂等关闭受管传输器。 */
   async onModuleDestroy(): Promise<void> {
     await this.close();
   }
 
-  /** `@sunx/core` `Disposable` 释放契约。 */
+  /** `@sunxjs/core` `Disposable` 释放契约。 */
   async dispose(): Promise<void> {
     await this.close();
   }

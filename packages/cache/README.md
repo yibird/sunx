@@ -1,6 +1,6 @@
-# @sunx/cache
+# @sunxjs/cache
 
-基于 `@sunx/core` 的统一缓存基础设施。支持本地 L1、远程 L2、多级组合、TTL、namespace、LRU、并发回源合并和跨实例失效通知。核心包不依赖 Redis 客户端或其他第三方缓存产品。
+基于 `@sunxjs/core` 的统一缓存基础设施。支持本地 L1、远程 L2、多级组合、TTL、namespace、LRU、并发回源合并和跨实例失效通知。核心包不依赖 Redis 客户端或其他第三方缓存产品。
 
 可运行示例见 [`examples/basic.ts`](./examples/basic.ts)：
 
@@ -11,8 +11,8 @@ bun --cwd packages/cache example
 ## 快速开始
 
 ```ts
-import { createApp, defineModule } from "@sunx/core";
-import { Cache, CacheModule } from "@sunx/cache";
+import { createApp, defineModule } from "@sunxjs/core";
+import { Cache, CacheModule } from "@sunxjs/cache";
 
 const cacheModule = CacheModule.forRoot({
   namespace: "app",
@@ -54,7 +54,7 @@ CacheModule.forRootAsync({
 手动创建：
 
 ```ts
-import { createCache } from "@sunx/cache";
+import { createCache } from "@sunxjs/cache";
 
 const cache = await createCache({ namespace: "worker" });
 // ...
@@ -139,7 +139,7 @@ const cache = await createCache({
 - 远程写失败不会静默成功；默认 `onReadError: "throw"`、`onWriteError: "throw"`、`onNotifyError: "log"`。
 - 没有 Notifier 时仍可使用多级缓存，但其他实例的 L1 只能依赖 TTL 过期，属于弱一致模式。
 - 一致性是**最终一致**：Pub/Sub 可能丢消息，不能承诺强一致或瞬时一致。
-- `observer` 与 `observers` 可同时提供并按序合并触发，在公共 API 边界收到 `{ operation, outcome, durationMs, error? }`，不包含业务 Key；各 Observer 的同步异常与异步拒绝相互隔离。可直接配合 `@sunx/observability` 的 `cacheTelemetry(telemetry)`。
+- `observer` 与 `observers` 可同时提供并按序合并触发，在公共 API 边界收到 `{ operation, outcome, durationMs, error? }`，不包含业务 Key；各 Observer 的同步异常与异步拒绝相互隔离。可直接配合 `@sunxjs/observability` 的 `cacheTelemetry(telemetry)`。
 
 ### 同实例并发保护
 
@@ -156,7 +156,7 @@ Cache 在单个实例内维护 Key/namespace 代际和 L1 写队列：
 自定义后端实现 `CacheStore`：
 
 ```ts
-import type { CacheStore, CacheStoreSetOptions } from "@sunx/cache";
+import type { CacheStore, CacheStoreSetOptions } from "@sunxjs/cache";
 
 class MyStore implements CacheStore {
   async get(key: string): Promise<string | undefined> { /* ... */ }
@@ -201,7 +201,7 @@ interface CacheNotifier {
 ## MemoryStore
 
 ```ts
-import { MemoryStore } from "@sunx/cache";
+import { MemoryStore } from "@sunxjs/cache";
 
 const local = new MemoryStore({
   maxEntries: 10_000,
@@ -229,10 +229,10 @@ const local = new MemoryStore({
 
 ## 适配器契约测试
 
-第三方 Store/Notifier 用 `@sunx/cache/testing` 验证契约；函数不依赖测试框架，失败抛出带用例名的错误：
+第三方 Store/Notifier 用 `@sunxjs/cache/testing` 验证契约；函数不依赖测试框架，失败抛出带用例名的错误：
 
 ```ts
-import { verifyCacheNotifierContract, verifyCacheStoreContract } from "@sunx/cache/testing";
+import { verifyCacheNotifierContract, verifyCacheStoreContract } from "@sunxjs/cache/testing";
 
 test("my store contract", async () => {
   await verifyCacheStoreContract(new MyStore(), {
@@ -254,7 +254,7 @@ test("my notifier contract", async () => {
 
 ## 演进状态
 
-当前核心包包含 P0/P1 的核心能力（MemoryStore、多级协调、Notifier 契约、Singleflight、Pattern、LRU）。Redis Store/Notifier 与 Bun Redis 适配器尚未加入仓库，后续作为独立包接入，不污染 `@sunx/cache` 依赖。
+当前核心包包含 P0/P1 的核心能力（MemoryStore、多级协调、Notifier 契约、Singleflight、Pattern、LRU）。Redis Store/Notifier 与 Bun Redis 适配器尚未加入仓库，后续作为独立包接入，不污染 `@sunxjs/cache` 依赖。
 
 ## 测试与覆盖率
 

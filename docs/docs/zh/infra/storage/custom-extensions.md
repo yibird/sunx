@@ -4,7 +4,7 @@ title: 自定义驱动与扩展开发
 
 # 自定义驱动与扩展开发
 
-`@sunx/storage` 的扩展性来源于极简的 `StorageDriver` 契约——你只需要关心“如何把物理 Key 的字节存进去、读出来、删掉和列举”，而把安全校验、前缀沙箱、体积保护、流式复制回退、错误包装和监控埋点统统交给 `Storage` 门面。
+`@sunxjs/storage` 的扩展性来源于极简的 `StorageDriver` 契约——你只需要关心“如何把物理 Key 的字节存进去、读出来、删掉和列举”，而把安全校验、前缀沙箱、体积保护、流式复制回退、错误包装和监控埋点统统交给 `Storage` 门面。
 
 这一章通过 **4 个完整可运行的实战 Demo**，带你掌握从零写驱动、用装饰器扩展任意驱动、编写自定义观测器，以及用官方契约套件一键验收。
 
@@ -55,7 +55,7 @@ import {
   type StoragePresignOptions,
   type StoragePutOptions,
   type StorageReadResult,
-} from "@sunx/storage";
+} from "@sunxjs/storage";
 
 export interface SqliteStorageDriverOptions {
   /** SQLite 文件路径，默认 `":memory:"` */
@@ -400,7 +400,7 @@ import {
   type StorageObjectMetadata,
   type StoragePutOptions,
   type StorageReadResult,
-} from "@sunx/storage";
+} from "@sunxjs/storage";
 
 const MAGIC = new Uint8Array([0x53, 0x58, 0x45, 0x31]); // "SXE1"
 const IV_LENGTH = 12;
@@ -592,7 +592,7 @@ export class EncryptedStorageDriver implements StorageDriver {
 使用方式与其他驱动完全一致：
 
 ```ts
-import { createStorage, S3StorageDriver } from "@sunx/storage";
+import { createStorage, S3StorageDriver } from "@sunxjs/storage";
 import { EncryptedStorageDriver } from "./encrypted-storage-driver.ts";
 
 const secretKey = Buffer.from(process.env.STORAGE_ENCRYPTION_KEY_HEX!, "hex"); // 32 bytes
@@ -623,7 +623,7 @@ import {
   MemoryStorageDriver,
   type StorageObservation,
   type StorageObserver,
-} from "@sunx/storage";
+} from "@sunxjs/storage";
 
 class LatencyAndThroughputObserver implements StorageObserver {
   readonly stats = new Map<string, { count: number; misses: number; errors: number; bytes: number; totalMs: number }>();
@@ -643,7 +643,7 @@ class LatencyAndThroughputObserver implements StorageObserver {
 const metricsObserver = new LatencyAndThroughputObserver();
 const storage = createStorage({
   driver: new MemoryStorageDriver(),
-  // 可与 @sunx/observability 的 storageTelemetry(telemetry, { disk: "uploads" }) 同时组合使用
+  // 可与 @sunxjs/observability 的 storageTelemetry(telemetry, { disk: "uploads" }) 同时组合使用
   observers: [metricsObserver],
   ownsDriver: true,
 });
@@ -658,7 +658,7 @@ await storage.close();
 
 ### 导出的键规范化与 MIME 推断工具
 
-如果你正在开发自定义驱动、CDN 签名器或权限拦截器，可以直接复用 `@sunx/storage` 导出的 5 个纯函数，保证与内核规则 100% 一致：
+如果你正在开发自定义驱动、CDN 签名器或权限拦截器，可以直接复用 `@sunxjs/storage` 导出的 5 个纯函数，保证与内核规则 100% 一致：
 
 ```ts
 import {
@@ -667,7 +667,7 @@ import {
   normalizeStorageKey,
   normalizeStoragePrefix,
   stripStoragePrefix,
-} from "@sunx/storage";
+} from "@sunxjs/storage";
 
 // 1. 规范化单个对象 Key（默认剥离单个前导 "/"，拦截 "..", "\\", 控制字符等）
 const key = normalizeStorageKey("/avatars/u-42.webp"); // "avatars/u-42.webp"
@@ -691,9 +691,9 @@ console.log(inferContentType("archive/raw")); // undefined
 
 ---
 
-## 示例 4：官方驱动契约测试套件（`@sunx/storage/testing`）
+## 示例 4：官方驱动契约测试套件（`@sunxjs/storage/testing`）
 
-`@sunx/storage/testing` 导出的 `verifyStorageDriverContract()` 不绑定任何测试框架，直接验收一个 `StorageDriver` 的 **10 项核心契约**：
+`@sunxjs/storage/testing` 导出的 `verifyStorageDriverContract()` 不绑定任何测试框架，直接验收一个 `StorageDriver` 的 **10 项核心契约**：
 
 1. 缺失对象语义（`get` / `stat` 返回 `undefined`，`exists` / `delete` 返回 `false`）
 2. 文本写入、元数据与覆盖写
@@ -709,8 +709,8 @@ console.log(inferContentType("archive/raw")); // undefined
 ```ts
 // storage-drivers.test.ts — 运行命令：bun test storage-drivers.test.ts
 import { describe, test } from "bun:test";
-import { MemoryStorageDriver } from "@sunx/storage";
-import { verifyStorageDriverContract } from "@sunx/storage/testing";
+import { MemoryStorageDriver } from "@sunxjs/storage";
+import { verifyStorageDriverContract } from "@sunxjs/storage/testing";
 import { SqliteStorageDriver } from "./sqlite-storage-driver.ts";
 import { EncryptedStorageDriver } from "./encrypted-storage-driver.ts";
 

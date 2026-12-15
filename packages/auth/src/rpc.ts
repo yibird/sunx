@@ -5,7 +5,7 @@ import {
   type RpcCallContext,
   type RpcInterceptor,
   type RpcStateKey,
-} from "@sunx/rpc";
+} from "@sunxjs/rpc";
 import { runWithAuthContext } from "./context.ts";
 import type { AuthSchema, AuthSession } from "./contracts.ts";
 import type { AuthDefinition, SessionOf } from "./define-auth.ts";
@@ -122,7 +122,7 @@ export function rpcAuthMeta<TSchema extends AuthSchema = AuthSchema>(
   });
 }
 
-/** 将 `@sunx/auth` 领域异常映射为标准跨协议 `@sunx/rpc` `RpcError`。 */
+/** 将 `@sunxjs/auth` 领域异常映射为标准跨协议 `@sunxjs/rpc` `RpcError`。 */
 export function authErrorToRpc(error: unknown): RpcError | undefined {
   if (error instanceof AuthUnauthenticatedError) {
     return new RpcError(RPC_CODES.Unauthenticated, error.message, {
@@ -210,7 +210,7 @@ function readProcedureAuthMeta(ctx: RpcCallContext): RpcProcedureAuthMeta<any> |
 }
 
 /**
- * `@sunx/rpc` 认证与鉴权洋葱拦截器：同时覆盖 Unary (`query` / `mutation`) 与 `stream` 过程，
+ * `@sunxjs/rpc` 认证与鉴权洋葱拦截器：同时覆盖 Unary (`query` / `mutation`) 与 `stream` 过程，
  * 自动写入 `RpcCallContext` 状态与 `AsyncLocalStorage` 上下文，并按 Connect / gRPC 规范映射 401/403 错误。
  */
 export function rpcAuth<TSchema extends AuthSchema>(
@@ -310,7 +310,7 @@ export interface RpcAuthToolkit<TSchema extends AuthSchema> {
   requireSession(ctx: RpcCallContext): AuthSession<TSchema>;
 }
 
-/** 为指定 `AuthDefinition` 绑定强类型 `@sunx/rpc` 过程元数据与拦截器工具集。 */
+/** 为指定 `AuthDefinition` 绑定强类型 `@sunxjs/rpc` 过程元数据与拦截器工具集。 */
 export function createRpcAuth<TSchema extends AuthSchema>(
   auth: AuthDefinition<TSchema>,
   defaultOptions: RpcAuthOptions = {},

@@ -6,7 +6,7 @@ Most production backend services quickly outgrow a single global default cache:
 - **Replacing the default memory store**: Swap `MemoryStore` with a disk-backed store (such as Bun's native `bun:sqlite`) so hot entries survive process restarts.
 - **Typed domain cache wrappers**: Centralize key naming conventions, cache-penetration protection (negative caching), and O(1) tag-based invalidation inside injectable domain classes instead of scattering raw string keys across services.
 
-This chapter walks through **4 complete, runnable demos** built directly on `@sunx/cache` and `@sunx/core`.
+This chapter walks through **4 complete, runnable demos** built directly on `@sunxjs/cache` and `@sunxjs/core`.
 
 :::tip Building a remote Redis adapter, Pub/Sub notifier, or custom serializer?
 
@@ -18,7 +18,7 @@ If you need low-level pluggable contracts (`RedisCacheStore` on `Bun.RedisClient
 
 ## 1. Custom Named Multi-Instance Caches (Custom DI Tokens)
 
-`CacheModule.forRoot()` registers a single global `Cache` class token. When an application needs **several caches with distinct topologies, namespaces, or TTL defaults**, combine `@sunx/core`'s `createToken<Cache>()` with `createCache()` inside a shared module.
+`CacheModule.forRoot()` registers a single global `Cache` class token. When an application needs **several caches with distinct topologies, namespaces, or TTL defaults**, combine `@sunxjs/core`'s `createToken<Cache>()` with `createCache()` inside a shared module.
 
 Because `Cache` implements `onApplicationShutdown()`, `onModuleDestroy()`, and `dispose()`, every instance created via `useFactory` is **automatically closed in reverse dependency order** during `app.close()` or startup rollback.
 
@@ -32,8 +32,8 @@ import {
   Injectable,
   LOGGER,
   type Logger,
-} from "@sunx/core";
-import { Cache, createCache, MemoryStore, type CacheStore } from "@sunx/cache";
+} from "@sunxjs/core";
+import { Cache, createCache, MemoryStore, type CacheStore } from "@sunxjs/cache";
 
 // 1. Define strongly typed domain cache tokens
 export const PRODUCT_CACHE = createToken<Cache>("cache:product");
@@ -179,7 +179,7 @@ import {
   type CacheStoreSetEntry,
   type CacheStoreSetOptions,
   type CacheStoreValueWithTtl,
-} from "@sunx/cache";
+} from "@sunxjs/cache";
 
 /** Convert Sunx Glob (* and ?) into an exact Unicode RegExp */
 function globToRegExp(pattern: string): RegExp {
@@ -322,7 +322,7 @@ console.log(await cache.get("sku:1001"));
 
 :::tip Verify your custom store with one line
 
-Pass `new SqliteCacheStore(":memory:")` to `verifyCacheStoreContract(store, { close: true })` from `@sunx/cache/testing` to verify reads, writes, TTL expiration, `-1`/`0` semantics, Glob deletion, `keys()`, and idempotent `close()`.
+Pass `new SqliteCacheStore(":memory:")` to `verifyCacheStoreContract(store, { close: true })` from `@sunxjs/cache/testing` to verify reads, writes, TTL expiration, `-1`/`0` semantics, Glob deletion, `keys()`, and idempotent `close()`.
 
 :::
 
@@ -333,7 +333,7 @@ Pass `new SqliteCacheStore(":memory:")` to `verifyCacheStoreContract(store, { cl
 Scattering raw calls like ``cache.get<User>(`user:${id}`)`` across a codebase leads to three recurring bugs:
 
 1. **Key drift**: reading `"user:1"` while invalidating `"users:1"`.
-2. **Cache penetration**: probing non-existent IDs repeatedly hits your database because `@sunx/cache` intentionally skips caching `undefined` factory results.
+2. **Cache penetration**: probing non-existent IDs repeatedly hits your database because `@sunxjs/cache` intentionally skips caching `undefined` factory results.
 3. **Weak type safety**: nothing enforces that reads and writes share the same value shape.
 
 Wrap `Cache` inside a reusable strongly typed base class to solve all three cleanly:
@@ -341,7 +341,7 @@ Wrap `Cache` inside a reusable strongly typed base class to solve all three clea
 ### Complete Example: `TypedCache<T>` with Short-TTL Penetration Guard
 
 ```ts
-import { Cache } from "@sunx/cache";
+import { Cache } from "@sunxjs/cache";
 
 const NEGATIVE_SENTINEL = { __sunxNullCache: true } as const;
 type CachedBox<T> = T | typeof NEGATIVE_SENTINEL;
@@ -431,8 +431,8 @@ export class TypedCache<T> {
 Register your domain cache as a regular `@Injectable()` provider:
 
 ```ts
-import { defineModule, Injectable } from "@sunx/core";
-import { Cache, CacheModule } from "@sunx/cache";
+import { defineModule, Injectable } from "@sunxjs/core";
+import { Cache, CacheModule } from "@sunxjs/cache";
 
 interface UserProfile {
   readonly id: string;
@@ -473,7 +473,7 @@ When one record needs to be invalidated across **multiple business dimensions** 
 ### Complete Example: `TaggedCache`
 
 ```ts
-import { Cache, createCache } from "@sunx/cache";
+import { Cache, createCache } from "@sunxjs/cache";
 
 export class TaggedCache {
   readonly #cache: Cache;
@@ -559,5 +559,5 @@ Because `invalidateTag()` performs O(1) logical invalidation, superseded entries
 
 ## Next Steps
 
-- [Custom Drivers & Contracts](./custom-extensions) — Build production `RedisCacheStore`, `RedisPubSubCacheNotifier`, `CompressedJsonSerializer`, and verify them with `@sunx/cache/testing`.
+- [Custom Drivers & Contracts](./custom-extensions) — Build production `RedisCacheStore`, `RedisPubSubCacheNotifier`, `CompressedJsonSerializer`, and verify them with `@sunxjs/cache/testing`.
 - [Multi-Tier & Production](./multi-tier) — Dive deep into L1 + L2 consistency, epoch tokens, Singleflight, and failure policies.

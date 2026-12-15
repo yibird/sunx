@@ -1,22 +1,22 @@
-# @sunx/email 兼容性说明
+# @sunxjs/email 兼容性说明
 
 **状态：pre-1.0。当前不承诺 semver。**
 
 ## 公共入口
 
 - 稳定公共入口仅包含 `package.json` 中声明的 5 个导出路径：
-  - `@sunx/email`（`packages/email/index.ts`）：核心门面、模块、内置内存/日志传输、`escapeHtml` 与错误体系（零第三方依赖）。
-  - `@sunx/email/resend`（`packages/email/src/transports/resend.ts`）：Resend HTTP API 传输器（原生 `fetch`，零第三方依赖）。
-  - `@sunx/email/webhook`（`packages/email/src/transports/webhook.ts`）：通用 HTTP Webhook 传输器（原生 `fetch`，零第三方依赖）。
-  - `@sunx/email/smtp`（`packages/email/src/transports/smtp.ts`）：SMTP 传输器（可选 peer `nodemailer`）。
-  - `@sunx/email/testing`（`packages/email/src/testing/contracts.ts`）：`verifyEmailTransportContract()` 传输层契约测试套件。
+  - `@sunxjs/email`（`packages/email/index.ts`）：核心门面、模块、内置内存/日志传输、`escapeHtml` 与错误体系（零第三方依赖）。
+  - `@sunxjs/email/resend`（`packages/email/src/transports/resend.ts`）：Resend HTTP API 传输器（原生 `fetch`，零第三方依赖）。
+  - `@sunxjs/email/webhook`（`packages/email/src/transports/webhook.ts`）：通用 HTTP Webhook 传输器（原生 `fetch`，零第三方依赖）。
+  - `@sunxjs/email/smtp`（`packages/email/src/transports/smtp.ts`）：SMTP 传输器（可选 peer `nodemailer`）。
+  - `@sunxjs/email/testing`（`packages/email/src/testing/contracts.ts`）：`verifyEmailTransportContract()` 传输层契约测试套件。
 - 根入口不导入 `./resend`、`./webhook`、`./smtp` 或 `./testing`；`src/` 下其余深路径与 `Mailer` 构造函数内部参数不属于稳定公共契约。
 - 公共运行时导出清单由 `test/public-api.test.ts` 固定，无默认导出（`default`）。
 
 ## 运行时与依赖约束
 
 - 运行时基线为 Bun 1.4.4+（依赖原生 `fetch`、`Bun.escapeHTML`、`crypto.randomUUID` 与 `AbortController`）。
-- 仅依赖 `@sunx/core`；`nodemailer` 为 `@sunx/email/smtp` 的可选 `peerDependencies`，采用延迟动态导入，未安装时不影响其他子路径使用。
+- 仅依赖 `@sunxjs/core`；`nodemailer` 为 `@sunxjs/email/smtp` 的可选 `peerDependencies`，采用延迟动态导入，未安装时不影响其他子路径使用。
 
 ## 校验、安全与重定向语义
 

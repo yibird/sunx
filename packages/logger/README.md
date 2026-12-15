@@ -1,20 +1,20 @@
-# @sunx/logger
+# @sunxjs/logger
 
-面向 `@sunx/core` 的零第三方依赖生产级结构化日志包：提供扁平 JSON（保留字段冲突保护）、彩色 Pretty 开发格式、单趟脱敏与循环引用防护、4 种内置传输器（Console / 轮转 File / Stream / Memory）、内置 `AsyncLocalStorage` 异步上下文、均摊 CSPRNG 的 W3C `traceparent` 编解码、跨模块一行链路透传器（HTTP / Queue / Schedule / Email），以及标准的 `LoggerModule.forRoot()` / `forRootAsync()` 动态模块。
+面向 `@sunxjs/core` 的零第三方依赖生产级结构化日志包：提供扁平 JSON（保留字段冲突保护）、彩色 Pretty 开发格式、单趟脱敏与循环引用防护、4 种内置传输器（Console / 轮转 File / Stream / Memory）、内置 `AsyncLocalStorage` 异步上下文、均摊 CSPRNG 的 W3C `traceparent` 编解码、跨模块一行链路透传器（HTTP / Queue / Schedule / Email），以及标准的 `LoggerModule.forRoot()` / `forRootAsync()` 动态模块。
 
 ## 特性
 
-- **零侵入接管全框架**：直接实现 `@sunx/core` 的 `Logger` 接口，传入 `createApp(root, { logger })` 或 `HttpFactory.create(root, { logger })` 即可升级全框架全部模块日志。
+- **零侵入接管全框架**：直接实现 `@sunxjs/core` 的 `Logger` 接口，传入 `createApp(root, { logger })` 或 `HttpFactory.create(root, { logger })` 即可升级全框架全部模块日志。
 - **扁平 JSON + 保留字段防覆盖**：`timestamp`、`level`、`message`、`event`、`package`、`traceId`、`spanId`、`requestId`、`error` 固定位于顶层且受保护，业务上下文键冲突时默认重命名为 `ctx_<key>`（或配置 `collisionStrategy: "drop"`）。
 - **确定性 7 步管线**：`Level Gate（零分配短路 + 传输器最低级别预判）→ Context Enrichers（ALS + OTel provider）→ Serializers → Filters → Mask & Sanitize → Format（按端独立）→ Transports（异常隔离）`。
 - **生产级 `FileTransport`**：追加写（重启不丢日志）、微任务合并批量落盘、按大小（`maxSize`）与按天（`daily`，缓存跨日边界）轮转、重启自动扫描归档序号、`maxFiles` 自动清理历史归档、先关句柄再重命名兼容 Windows。
-- **全框架一行链路透传**：无需在每个 Handler / Processor 重复编写样板代码；`httpLogging()`、`queueTraceInterceptor()`、`scheduleTraceWrapper()` 与 `emailTraceHook()` 一行接入，并可与 `@sunx/observability` 共享同一 OpenTelemetry Trace。
+- **全框架一行链路透传**：无需在每个 Handler / Processor 重复编写样板代码；`httpLogging()`、`queueTraceInterceptor()`、`scheduleTraceWrapper()` 与 `emailTraceHook()` 一行接入，并可与 `@sunxjs/observability` 共享同一 OpenTelemetry Trace。
 
 ## 快速开始（HTTP + 优雅关闭）
 
 ```ts
-import { defineModule } from "@sunx/core";
-import { HttpFactory, HttpModule } from "@sunx/http";
+import { defineModule } from "@sunxjs/core";
+import { HttpFactory, HttpModule } from "@sunxjs/http";
 import {
   ConsoleTransport,
   createStructuredLogger,
@@ -22,8 +22,8 @@ import {
   jsonFormat,
   LoggerModule,
   prettyFormat,
-} from "@sunx/logger";
-import { httpLogging } from "@sunx/logger/http";
+} from "@sunxjs/logger";
+import { httpLogging } from "@sunxjs/logger/http";
 
 const isProd = Bun.env.NODE_ENV === "production";
 
@@ -70,8 +70,8 @@ await app.listen(3000);
 ## 动态模块异步配置（`LoggerModule.forRootAsync`）
 
 ```ts
-import { defineModule } from "@sunx/core";
-import { ConsoleTransport, jsonFormat, LoggerModule, STRUCTURED_LOGGER } from "@sunx/logger";
+import { defineModule } from "@sunxjs/core";
+import { ConsoleTransport, jsonFormat, LoggerModule, STRUCTURED_LOGGER } from "@sunxjs/logger";
 import { AppConfig } from "./config.ts";
 
 const AppModule = defineModule({
@@ -93,12 +93,12 @@ const AppModule = defineModule({
 ## 跨模块一行链路透传（Queue / Schedule / Email）
 
 ```ts
-import { defineModule } from "@sunx/core";
-import { EmailModule } from "@sunx/email";
-import { emailTraceHook, scheduleTraceWrapper } from "@sunx/logger";
-import { queueLoggingObserver, queueTraceInterceptor } from "@sunx/logger/queue";
-import { QueueModule } from "@sunx/queue";
-import { ScheduleModule } from "@sunx/schedule";
+import { defineModule } from "@sunxjs/core";
+import { EmailModule } from "@sunxjs/email";
+import { emailTraceHook, scheduleTraceWrapper } from "@sunxjs/logger";
+import { queueLoggingObserver, queueTraceInterceptor } from "@sunxjs/logger/queue";
+import { QueueModule } from "@sunxjs/queue";
+import { ScheduleModule } from "@sunxjs/schedule";
 
 const AppModule = defineModule({
   name: "AppModule",
@@ -126,13 +126,13 @@ const AppModule = defineModule({
 });
 ```
 
-## 与 OpenTelemetry（`@sunx/observability`）协同
+## 与 OpenTelemetry（`@sunxjs/observability`）协同
 
 ```ts
 import { trace } from "@opentelemetry/api";
-import { httpTelemetry } from "@sunx/observability/http";
-import { createStructuredLogger } from "@sunx/logger";
-import { httpLogging } from "@sunx/logger/http";
+import { httpTelemetry } from "@sunxjs/observability/http";
+import { createStructuredLogger } from "@sunxjs/logger";
+import { httpLogging } from "@sunxjs/logger/http";
 
 const logger = createStructuredLogger({
   contextProviders: [

@@ -1,6 +1,6 @@
-# @sunx/http
+# @sunxjs/http
 
-基于 Bun 的 HTTP / SSE / WebSocket 集成，构建在 `@sunx/core` 的模块与作用域之上，核心零第三方运行时依赖；验证器（Zod/Valibot/ArkType/TypeBox）与 TypeBox 适配器由用户按需安装。负责路由、请求上下文、Cookie（含 HMAC-SHA256 签名与密钥轮换）、输入校验、错误映射、长连接、零端口测试注入（`app.inject()`）、优雅关闭编排，以及零依赖内置生产中间件（`cors`、`csrf`、`securityHeaders`、`rateLimit`、`bodyLimit`、`etag`、`healthCheck`）；压缩、幂等（`@sunx/idempotency`）、OpenAPI（`@sunx/openapi`）、OTel（`@sunx/observability`）、静态文件、HTTP 客户端与 relay 仍保持独立包边界。
+基于 Bun 的 HTTP / SSE / WebSocket 集成，构建在 `@sunxjs/core` 的模块与作用域之上，核心零第三方运行时依赖；验证器（Zod/Valibot/ArkType/TypeBox）与 TypeBox 适配器由用户按需安装。负责路由、请求上下文、Cookie（含 HMAC-SHA256 签名与密钥轮换）、输入校验、错误映射、长连接、零端口测试注入（`app.inject()`）、优雅关闭编排，以及零依赖内置生产中间件（`cors`、`csrf`、`securityHeaders`、`rateLimit`、`bodyLimit`、`etag`、`healthCheck`）；压缩、幂等（`@sunxjs/idempotency`）、OpenAPI（`@sunxjs/openapi`）、OTel（`@sunxjs/observability`）、静态文件、HTTP 客户端与 relay 仍保持独立包边界。
 
 ## 从仓库根目录运行
 
@@ -11,10 +11,10 @@ bun --cwd packages/http run example   # 最小 GET/POST 示例
 
 按场景拆分的完整示例索引（路由、中间件、校验、错误、Cookie、SSE、WebSocket、Scope、超时等）见 [`examples/README.md`](./examples/README.md)。
 
-装饰器依赖 `@sunx/transform` 写入构造依赖元数据，运行时需要 preload：
+装饰器依赖 `@sunxjs/transform` 写入构造依赖元数据，运行时需要 preload：
 
 ```sh
-bun --preload @sunx/transform/preload ./server.ts
+bun --preload @sunxjs/transform/preload ./server.ts
 ```
 
 测试与覆盖率（阈值：行与函数均 ≥90%，仅统计本包源码）：
@@ -29,10 +29,10 @@ bun --cwd packages/http test:coverage   # 覆盖率不加载 preload
 ## 快速开始
 
 ```ts
-import { createLogger, defineModule } from "@sunx/core";
+import { createLogger, defineModule } from "@sunxjs/core";
 import {
   Controller, Get, HttpFactory, HttpModule, type Input,
-} from "@sunx/http";
+} from "@sunxjs/http";
 
 class UserService {
   find(id: string) { return { id, name: `user-${id}` }; }
@@ -195,7 +195,7 @@ app.use(requestTimer);
 | `cors(options?)` | 跨源资源共享、`OPTIONS` 预检短路、`Vary` 自动合并、不可变响应头安全克隆 | `origin`（`"*"` / `boolean` / `string` / `RegExp` / `(string \| RegExp)[]` / 异步函数）、`methods`、`allowedHeaders`、`exposedHeaders`、`credentials`、`allowPrivateNetwork`、`maxAge`、`optionsSuccessStatus`、`preflightContinue` |
 | `csrf(options?)` | Cookie 认证配套的现代 CSRF 防护：Fetch Metadata（`Sec-Fetch-Site`）+ `Origin`/`Referer` 校验 + 可选无状态双提交 Cookie（`timingSafeEqual`） | `safeMethods`、`trustedOrigins`、`allowSameSite`、`requireOrigin`、`doubleSubmit`（`cookieName` / `headerName` / `cookieOptions`）、`skip`、`message` |
 | `securityHeaders(options?)` | 预计算静态安全头表（仅在响应未设置同名头时补充） | `contentTypeOptions`（默认 `nosniff`）、`frameOptions`（默认 `DENY`）、`referrerPolicy`（默认 `no-referrer`）、`crossOriginOpenerPolicy`（默认 `same-origin`）、`crossOriginResourcePolicy`、`hsts`、`csp`、`permissionsPolicy` |
-| `rateLimit(options)` | 固定窗口限流，输出标准 `RateLimit-*` 与 `Retry-After` 头，超限抛 `TooManyRequestsError` (429) | `limit`、`windowMs`、`keyGenerator`（默认 `ctx.ip`）、`skip`、`store`（可插拔 Redis/`@sunx/cache`）、`maxEntries`、`headers`、`message` |
+| `rateLimit(options)` | 固定窗口限流，输出标准 `RateLimit-*` 与 `Retry-After` 头，超限抛 `TooManyRequestsError` (429) | `limit`、`windowMs`、`keyGenerator`（默认 `ctx.ip`）、`skip`、`store`（可插拔 Redis/`@sunxjs/cache`）、`maxEntries`、`headers`、`message` |
 | `bodyLimit(options)` | 路由级或全局请求体大小限制：`Content-Length` 零读取快拒 + chunked 克隆流有界计数（不消耗原始 `ctx.request`），超限抛 `413` | `maxBytes`、`message` |
 | `etag(options?)` | RFC 9110 SHA-256 弱/强 ETag 生成与 `If-None-Match` 条件协商（命中返回 `304`，跳过 SSE、`no-store` 与超限响应） | `weak`（默认 `true`）、`maxBytes`（默认 `5 MiB`） |
 | `healthCheck(options?)` | K8s 存活/就绪探针，liveness 路径自动在排空期豁免，readiness 并行执行带超时的依赖检查 | `livenessPath`（默认 `"/livez"`）、`readinessPath`（默认 `"/readyz"`）、`checks`、`timeoutMs` |
@@ -207,7 +207,7 @@ app.use(requestTimer);
 路由声明直接作为装饰器的第二个参数：`params` / `query` / `headers` / `body` 是输入源，`status` / `responseHeaders` / `timeoutMs` 是响应设置。框架不包含验证器，也不强制安装；任何实现 Standard Schema v1 的库都可直接使用（Zod 4、Valibot、ArkType 已验证）。未声明的源不会被读取。
 
 ```ts
-import { defineRouteSchemas, type Input } from "@sunx/http";
+import { defineRouteSchemas, type Input } from "@sunxjs/http";
 import { z } from "zod";
 
 const CreateUser = z.object({
@@ -252,7 +252,7 @@ TypeBox 的 JSON Schema 原生特性适合 OpenAPI。它通过独立适配器接
 
 ```ts
 import { Type } from "@sinclair/typebox";
-import { typebox } from "@sunx/http/typebox";
+import { typebox } from "@sunxjs/http/typebox";
 
 const Params = Type.Object({ id: Type.Number() });
 const schema = defineRouteSchemas({ params: typebox(Params) });
@@ -270,7 +270,7 @@ find(input: Input<typeof schema, "/users/:id">) {
 其他验证器（或手写规则）可实现 Adapter；失败通过 `issues` 表达，而不是抛异常：
 
 ```ts
-import { createSchemaAdapter } from "@sunx/http";
+import { createSchemaAdapter } from "@sunxjs/http";
 
 const EvenId = createSchemaAdapter<{ id: number }>((value) => {
   const id = Number((value as { id?: unknown }).id);
@@ -303,7 +303,7 @@ find(input: Input<{}, "/:id">) {
 - `HttpStatus` 导出标准 IANA 状态码，`HttpStatusText` 提供对应的 RFC reason phrase；两者都可直接配合 `HttpError`、`input.json` 和 `RouteSchemas.status`。`HttpError(status)` 省略消息时也使用同一套标准短语：
 
 ```ts
-import { HttpStatus } from "@sunx/http";
+import { HttpStatus } from "@sunxjs/http";
 
 throw new HttpError(HttpStatus.NOT_FOUND, "User not found");
 return input.json({ id }, { status: HttpStatus.CREATED });
@@ -445,7 +445,7 @@ HTTP 包不会替这些能力决定存储、传播或配置方式，避免形成
 `describeController()` 读取 Controller 的路由元数据，不实例化 Controller、不调用 handler，也不要求模块已经进入应用依赖图：
 
 ```ts
-import { describeController } from "@sunx/http";
+import { describeController } from "@sunxjs/http";
 
 const routes = describeController(UsersController, { moduleName: "Users" });
 // RouteInfo[]：method、path、controller、handler、module、metadata、sse、

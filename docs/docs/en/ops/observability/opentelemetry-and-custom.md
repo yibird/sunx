@@ -4,13 +4,13 @@ title: OpenTelemetry & Custom Backends
 
 # OpenTelemetry & Custom Backends
 
-When you need cross-service distributed tracing (Tempo / Jaeger / Datadog), unified `traceId` correlation with `@sunx/logger`, or custom sinks like DogStatsD and unit-test spies, use `@sunx/observability/otel`, `composeTelemetry`, or implement `Telemetry` directly.
+When you need cross-service distributed tracing (Tempo / Jaeger / Datadog), unified `traceId` correlation with `@sunxjs/logger`, or custom sinks like DogStatsD and unit-test spies, use `@sunxjs/observability/otel`, `composeTelemetry`, or implement `Telemetry` directly.
 
 ---
 
-## 1. Zero-Coupling OpenTelemetry Adapter (`@sunx/observability/otel`)
+## 1. Zero-Coupling OpenTelemetry Adapter (`@sunxjs/observability/otel`)
 
-`@sunx/observability/otel` accepts your project's `@opentelemetry/api` primitives via **structural duck typing**—no hard dependency on `@opentelemetry/api`, compatible with any OpenTelemetry v1.x SDK.
+`@sunxjs/observability/otel` accepts your project's `@opentelemetry/api` primitives via **structural duck typing**—no hard dependency on `@opentelemetry/api`, compatible with any OpenTelemetry v1.x SDK.
 
 ### `createOtelTelemetry(options)` Capabilities
 
@@ -22,7 +22,7 @@ When you need cross-service distributed tracing (Tempo / Jaeger / Datadog), unif
 | `meter` | `counter`, `histogram` | Caches OTel `Counter` and `Histogram` instruments by name to avoid hot-path allocations |
 | `SpanStatusCode` | Error status code | Optional; defaults to spec value `ERROR = 2` |
 
-### Correlating with `@sunx/logger` (Zero Trace Splits)
+### Correlating with `@sunxjs/logger` (Zero Trace Splits)
 
 ```ts
 import {
@@ -32,14 +32,14 @@ import {
   SpanStatusCode,
   trace,
 } from "@opentelemetry/api";
-import { HttpFactory } from "@sunx/http";
-import { ConsoleTransport, createStructuredLogger, jsonFormat } from "@sunx/logger";
-import { httpLogging } from "@sunx/logger/http";
-import { httpTelemetry } from "@sunx/observability/http";
+import { HttpFactory } from "@sunxjs/http";
+import { ConsoleTransport, createStructuredLogger, jsonFormat } from "@sunxjs/logger";
+import { httpLogging } from "@sunxjs/logger/http";
+import { httpTelemetry } from "@sunxjs/observability/http";
 import {
   createOtelLogContextProvider,
   createOtelTelemetry,
-} from "@sunx/observability/otel";
+} from "@sunxjs/observability/otel";
 
 // 1. Build the OpenTelemetry adapter (assuming NodeSDK / OTLP Exporter is initialized at startup)
 export const otelTelemetry = createOtelTelemetry({
@@ -51,7 +51,7 @@ export const otelTelemetry = createOtelTelemetry({
   SpanStatusCode,
 });
 
-// 2. Correlate @sunx/logger: every log automatically carries the active OTel traceId & spanId
+// 2. Correlate @sunxjs/logger: every log automatically carries the active OTel traceId & spanId
 export const logger = createStructuredLogger({
   contextProviders: [createOtelLogContextProvider(trace)],
   transports: [new ConsoleTransport({ format: jsonFormat() })],
@@ -86,9 +86,9 @@ export async function reserveInventory(orderId: string): Promise<Response> {
 A common production setup sends **Traces to OpenTelemetry Collector** while exposing **Metrics locally on `/metrics` for Prometheus**:
 
 ```ts
-import { composeTelemetry, ObservabilityModule } from "@sunx/observability";
-import { createOtelTelemetry } from "@sunx/observability/otel";
-import { createPrometheusTelemetry } from "@sunx/observability/prometheus";
+import { composeTelemetry, ObservabilityModule } from "@sunxjs/observability";
+import { createOtelTelemetry } from "@sunxjs/observability/otel";
+import { createPrometheusTelemetry } from "@sunxjs/observability/prometheus";
 
 const prometheus = createPrometheusTelemetry({
   prefix: "orders_api",
@@ -123,7 +123,7 @@ import {
   safeTelemetry,
   type Telemetry,
   type TelemetryAttributes,
-} from "@sunx/observability";
+} from "@sunxjs/observability";
 
 export interface StatsdTelemetryOptions {
   readonly prefix?: string;
@@ -174,7 +174,7 @@ import type {
   TelemetryAttributes,
   TelemetrySpan,
   TelemetryStartSpanOptions,
-} from "@sunx/observability";
+} from "@sunxjs/observability";
 
 export interface RecordedMetric {
   readonly name: string;
@@ -249,4 +249,4 @@ export function createInMemoryTelemetry() {
 
 - [Architecture, Contract & Quick Start](./)
 - [7 Subsystem Bridges](./subsystem-bridges)
-- [Structured Logging (`@sunx/logger`)](/en/ops/logger)
+- [Structured Logging (`@sunxjs/logger`)](/en/ops/logger)

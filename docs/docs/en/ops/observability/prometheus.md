@@ -4,7 +4,7 @@ title: Prometheus & /metrics Endpoint
 
 # Prometheus & `/metrics` Endpoint
 
-If your monitoring stack scrapes `/metrics` with Prometheus, VictoriaMetrics, or Grafana Agent, you do not need `prom-client`—`@sunx/observability/prometheus` ships a **zero-dependency Prometheus text exposition 0.0.4** registry and HTTP handler.
+If your monitoring stack scrapes `/metrics` with Prometheus, VictoriaMetrics, or Grafana Agent, you do not need `prom-client`—`@sunxjs/observability/prometheus` ships a **zero-dependency Prometheus text exposition 0.0.4** registry and HTTP handler.
 
 ---
 
@@ -23,13 +23,13 @@ If your monitoring stack scrapes `/metrics` with Prometheus, VictoriaMetrics, or
 
 ---
 
-## 2. Mounting `/metrics` in `@sunx/http`
+## 2. Mounting `/metrics` in `@sunxjs/http`
 
 ```ts
-import { Injectable } from "@sunx/core";
-import { Controller, Get, HttpFactory } from "@sunx/http";
-import { httpTelemetry } from "@sunx/observability/http";
-import { createPrometheusTelemetry } from "@sunx/observability/prometheus";
+import { Injectable } from "@sunxjs/core";
+import { Controller, Get, HttpFactory } from "@sunxjs/http";
+import { httpTelemetry } from "@sunxjs/observability/http";
+import { createPrometheusTelemetry } from "@sunxjs/observability/prometheus";
 
 export const prometheus = createPrometheusTelemetry({
   prefix: "orders_api",
@@ -105,4 +105,4 @@ histogram_quantile(
 
 ## Next Steps
 
-- [OpenTelemetry & Custom Backends](./opentelemetry-and-custom) — Add distributed tracing, correlate `@sunx/logger` traces, and compose Prometheus + OTel together.
+- [OpenTelemetry & Custom Backends](./opentelemetry-and-custom) — Add distributed tracing, correlate `@sunxjs/logger` traces, and compose Prometheus + OTel together.

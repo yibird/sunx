@@ -1,11 +1,11 @@
 /**
- * `@sunx/rpc` 内部共享实现：
+ * `@sunxjs/rpc` 内部共享实现：
  * `RpcServer`（sunx-rpc 协议）与 `ConnectServer`（Connect / gRPC-Web 协议）共用的
  * 拦截器组合、URL/前缀归一化、取消信号绑定、在途任务跟踪、排空以及事件/观测旁路。
  *
  * 仅供包内引用，不从公共入口导出。
  */
-import type { EventBus, ScopeContext } from "@sunx/core";
+import type { EventBus, ScopeContext } from "@sunxjs/core";
 import type {
   RpcCallContext,
   RpcInterceptor,

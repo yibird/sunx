@@ -111,7 +111,7 @@ export interface IdempotencyObservation {
   readonly error?: unknown;
 }
 
-/** 旁路观测接口，供 `@sunx/observability` 或业务指标采集接入；抛错与异步拒绝均自动隔离。 */
+/** 旁路观测接口，供 `@sunxjs/observability` 或业务指标采集接入；抛错与异步拒绝均自动隔离。 */
 export interface IdempotencyObserver {
   onOperation(observation: IdempotencyObservation): void | Promise<void>;
 }

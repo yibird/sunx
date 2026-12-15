@@ -1,17 +1,65 @@
 {
-  "name": "@sunx/queue",
-  "description": "@sunx/core integrated reliable background job queue with Memory, Redis, BullMQ and RabbitMQ drivers",
-  "module": "./index.ts",
+  "name": "@sunxjs/queue",
+  "version": "0.0.1",
+  "description": "@sunxjs/core integrated reliable background job queue with Memory, Redis, BullMQ and RabbitMQ drivers",
+  "keywords": [
+    "sunx",
+    "bun",
+    "queue",
+    "jobs",
+    "redis",
+    "bullmq",
+    "rabbitmq",
+    "worker"
+  ],
+  "license": "MIT",
+  "author": "zchengfeng",
+  "homepage": "https://github.com/yibird/sunx#readme",
+  "bugs": {
+    "url": "https://github.com/yibird/sunx/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yibird/sunx.git",
+    "directory": "packages/queue"
+  },
   "type": "module",
+  "sideEffects": false,
   "engines": {
     "bun": ">=1.4.4"
   },
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "exports": {
-    ".": "./index.ts",
-    "./redis": "./src/drivers/redis.ts",
-    "./bullmq": "./src/drivers/bullmq.ts",
-    "./rabbitmq": "./src/drivers/rabbitmq.ts",
-    "./testing": "./src/testing/contracts.ts"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./redis": {
+      "types": "./dist/src/drivers/redis.d.ts",
+      "default": "./dist/src/drivers/redis.js"
+    },
+    "./bullmq": {
+      "types": "./dist/src/drivers/bullmq.d.ts",
+      "default": "./dist/src/drivers/bullmq.js"
+    },
+    "./rabbitmq": {
+      "types": "./dist/src/drivers/rabbitmq.d.ts",
+      "default": "./dist/src/drivers/rabbitmq.js"
+    },
+    "./testing": {
+      "types": "./dist/src/testing/contracts.d.ts",
+      "default": "./dist/src/testing/contracts.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
   },
   "scripts": {
     "typecheck": "bun check",
@@ -20,15 +68,11 @@
     "example": "bun examples/basic.ts"
   },
   "dependencies": {
-    "@sunx/core": "workspace:*"
-  },
-  "devDependencies": {
-    "@types/bun": "latest"
+    "@sunxjs/core": "workspace:*"
   },
   "peerDependencies": {
     "bullmq": ">=5.0.0",
-    "rabbitmq-client": ">=4.0.0",
-    "typescript": "^7"
+    "rabbitmq-client": ">=4.0.0"
   },
   "peerDependenciesMeta": {
     "bullmq": {
@@ -37,5 +81,8 @@
     "rabbitmq-client": {
       "optional": true
     }
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
   }
 }

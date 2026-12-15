@@ -1,5 +1,5 @@
-import { defineModule } from "@sunx/core";
-import { Controller, createMetadataKey, Get, SetMetadata, type HttpContext } from "@sunx/http";
+import { defineModule } from "@sunxjs/core";
+import { Controller, createMetadataKey, Get, SetMetadata, type HttpContext } from "@sunxjs/http";
 import { serveExample } from "./_shared.ts";
 
 const ROLES = createMetadataKey<string[]>("example:roles");

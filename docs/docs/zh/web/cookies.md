@@ -1,6 +1,6 @@
 # Cookie 管理与签名
 
-`@sunx/http` 通过请求上下文上的 `ctx.cookies`（处理器中为 `input.cookies`）提供零第三方依赖的 `CookieJar`：既负责按 RFC 6265 懒解析请求 `Cookie`，也负责安全校验、HMAC-SHA256 签名与延迟合并响应 `Set-Cookie`。
+`@sunxjs/http` 通过请求上下文上的 `ctx.cookies`（处理器中为 `input.cookies`）提供零第三方依赖的 `CookieJar`：既负责按 RFC 6265 懒解析请求 `Cookie`，也负责安全校验、HMAC-SHA256 签名与延迟合并响应 `Set-Cookie`。
 
 ## 工作模型：懒解析与延迟提交
 
@@ -27,7 +27,7 @@
 - **同名首个生效**（RFC 6265 §5.4）：当请求头中出现多个同名 Cookie 时（例如浏览器按路径由具体到宽泛排序发送），保留**最先出现**的值。
 
 ```ts
-import { Controller, Get, type Input } from "@sunx/http";
+import { Controller, Get, type Input } from "@sunxjs/http";
 
 @Controller("/preferences")
 export class PreferencesController {
@@ -74,7 +74,7 @@ export class PreferencesController {
 - 对不同 `path` 或 `domain` 的同名 Cookie，可在**同一次请求**中安全共存（例如迁移旧路径会话 Cookie）：
 
 ```ts
-import { Controller, Post, type Input } from "@sunx/http";
+import { Controller, Post, type Input } from "@sunxjs/http";
 
 @Controller("/auth")
 export class AuthController {
@@ -134,8 +134,8 @@ export class AuthController {
 3. 将配置精简为 `[SECRET_V2]`，正式下线 `SECRET_V1`。
 
 ```ts
-import { Injectable } from "@sunx/core";
-import { Controller, Get, Post, UnauthorizedError, type CookieSecret, type Input } from "@sunx/http";
+import { Injectable } from "@sunxjs/core";
+import { Controller, Get, Post, UnauthorizedError, type CookieSecret, type Input } from "@sunxjs/http";
 import { AppConfig } from "./config.ts";
 
 @Injectable(AppConfig)
@@ -180,7 +180,7 @@ export class SessionController {
 3. **启用 `csrf()` 防护**：结合浏览器 Fetch Metadata（`Sec-Fetch-Site`）、`Origin` / `Referer` 校验以及可选的无状态双提交 Cookie（`doubleSubmit: true`）拦截跨站伪造写请求（详见 [中间件、状态与错误处理](/web/middleware-and-errors#2-csrfoptions)）。
 
 ```ts
-import { HttpModule, cors, csrf, securityHeaders } from "@sunx/http";
+import { HttpModule, cors, csrf, securityHeaders } from "@sunxjs/http";
 
 const http = HttpModule.forRoot({
   middleware: [
@@ -217,7 +217,7 @@ const http = HttpModule.forRoot({
 
 ```ts
 import { describe, expect, test } from "bun:test";
-import { HttpFactory } from "@sunx/http";
+import { HttpFactory } from "@sunxjs/http";
 
 describe("Auth cookies", () => {
   test("issues and verifies signed cookie", async () => {

@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { defineModule } from "@sunx/core";
+import { defineModule } from "@sunxjs/core";
 import { Controller, Get, HttpError, type HttpContext } from "../index.ts";
 import { closeApps, localMetadata, startHttp } from "./support.ts";
 

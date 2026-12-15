@@ -2,9 +2,9 @@
 
 本教程将带你从零搭建一个结构清晰、具备生产雏形的迷你 **Orders API**，涵盖以下核心环节：
 
-- 使用 `@sunx/core` 组织模块与依赖注入（Repository → Service → Controller）
-- 使用 `@sunx/http` 与 Zod（Standard Schema v1）实现类型安全的请求校验与响应
-- 使用 `@sunx/logger` 与 `@sunx/logger/http` 接入结构化日志和自动请求链路追踪
+- 使用 `@sunxjs/core` 组织模块与依赖注入（Repository → Service → Controller）
+- 使用 `@sunxjs/http` 与 Zod（Standard Schema v1）实现类型安全的请求校验与响应
+- 使用 `@sunxjs/logger` 与 `@sunxjs/logger/http` 接入结构化日志和自动请求链路追踪
 - 使用 `app.inject()` 编写**零端口绑定**的端到端集成测试
 
 ## 环境准备
@@ -27,10 +27,10 @@ Sunx 全部装饰器均遵循 TC39 Stage 3 标准。如果你的 `tsconfig.json`
 ```bash
 mkdir sunx-orders-demo && cd sunx-orders-demo
 bun init -y
-bun add @sunx/core @sunx/http @sunx/logger zod
+bun add @sunxjs/core @sunxjs/http @sunxjs/logger zod
 ```
 
-:::tip 是否需要 `@sunx/transform`？
+:::tip 是否需要 `@sunxjs/transform`？
 
 本教程优先采用显式 `@Injectable(...)` 声明，**零构建配置即可直接运行**。如果你希望省去 `@Injectable(...)` 注解、直接从构造函数参数自动推断依赖，完成本教程后可以阅读 [编译期无侵入 DI（Transform）](/guide/core/transform)。
 
@@ -46,7 +46,7 @@ bun add @sunx/core @sunx/http @sunx/logger zod
 
 ```ts
 // src/orders.module.ts
-import { defineModule, Injectable, LOGGER, type Logger } from "@sunx/core";
+import { defineModule, Injectable, LOGGER, type Logger } from "@sunxjs/core";
 import {
   Controller,
   defineRouteSchemas,
@@ -54,7 +54,7 @@ import {
   NotFoundError,
   Post,
   type Input,
-} from "@sunx/http";
+} from "@sunxjs/http";
 import { z } from "zod";
 
 export interface Order {
@@ -88,11 +88,11 @@ class OrderRepository {
 
 ### 2. 编写业务服务并注入内建 `LOGGER`
 
-`@sunx/core` 会把内建的运行时 Token 常量自动暴露给所有模块，直接按构造参数顺序传入 `@Injectable(...)` 即可：
+`@sunxjs/core` 会把内建的运行时 Token 常量自动暴露给所有模块，直接按构造参数顺序传入 `@Injectable(...)` 即可：
 
 :::info 为什么 Token 是全大写 `LOGGER`，而参数类型是大驼峰 `Logger`？
 
-在 `@sunx/core` 的源码契约中，**运行时 DI Token 常量统一采用全大写**，而对应的 **TypeScript 接口类型采用大驼峰**（因为接口在运行时会被擦除，不能作为值传给 `@Injectable(...)`）：
+在 `@sunxjs/core` 的源码契约中，**运行时 DI Token 常量统一采用全大写**，而对应的 **TypeScript 接口类型采用大驼峰**（因为接口在运行时会被擦除，不能作为值传给 `@Injectable(...)`）：
 
 - 注入令牌（运行时值）：`LOGGER`、`EVENT_BUS`、`APPLICATION_LIFECYCLE`（配置类 `Config` / `AppConfig` 本身既是运行时类 Token 也是类型）
 - 参数类型（编译期类型）：`Logger`、`EventBus`、`ApplicationLifecycle`（以及 `Config` / `AppConfig`）
@@ -152,7 +152,7 @@ export class OrderService {
 
 ### 3. 编写控制器与 Zod 输入校验
 
-`@sunx/http` 原生支持 **Standard Schema v1**（Zod、Valibot、ArkType 等均可直接传入，无需额外适配器）。使用 `defineRouteSchemas(...)` 保留 Schema 字面量类型后，处理器中的 `input.body` 与 `input.params` 会获得完整的静态类型推导：
+`@sunxjs/http` 原生支持 **Standard Schema v1**（Zod、Valibot、ArkType 等均可直接传入，无需额外适配器）。使用 `defineRouteSchemas(...)` 保留 Schema 字面量类型后，处理器中的 `input.body` 与 `input.params` 会获得完整的静态类型推导：
 
 ```ts
 // 续 src/orders.module.ts
@@ -216,9 +216,9 @@ export const OrdersModule = defineModule({
 
 ```ts
 // src/app.ts
-import { defineModule, type Logger } from "@sunx/core";
-import { HttpFactory, HttpModule, type HttpApp } from "@sunx/http";
-import { httpLogging } from "@sunx/logger/http";
+import { defineModule, type Logger } from "@sunxjs/core";
+import { HttpFactory, HttpModule, type HttpApp } from "@sunxjs/http";
+import { httpLogging } from "@sunxjs/logger/http";
 
 import { OrdersModule } from "./orders.module.ts";
 
@@ -254,7 +254,7 @@ export async function createOrdersApp(logger: Logger): Promise<HttpApp> {
 
 ```ts
 // src/main.ts
-import { createStructuredLogger, jsonFormat, prettyFormat } from "@sunx/logger";
+import { createStructuredLogger, jsonFormat, prettyFormat } from "@sunxjs/logger";
 import { createOrdersApp } from "./app.ts";
 
 const isProd = process.env.NODE_ENV === "production";
@@ -303,7 +303,7 @@ curl -i -X POST http://localhost:3000/api/v1/orders \
 curl -i http://localhost:3000/api/v1/orders/missing-id
 ```
 
-观察服务端终端日志：你会发现 `OrderService` 打出的 `order.created` 日志与 `httpLogging` 打出的 `http.request.completed` 日志**自动共享同一个 `requestId` 和 `traceId`**——哪怕你从未把 `ctx` 传给 `OrderService`！这正是 `@sunx/logger/http` 通过 `AsyncLocalStorage` 实现的无侵入链路透传。
+观察服务端终端日志：你会发现 `OrderService` 打出的 `order.created` 日志与 `httpLogging` 打出的 `http.request.completed` 日志**自动共享同一个 `requestId` 和 `traceId`**——哪怕你从未把 `ctx` 传给 `OrderService`！这正是 `@sunxjs/logger/http` 通过 `AsyncLocalStorage` 实现的无侵入链路透传。
 
 ## 第五步：编写零端口集成测试（`app.inject()`）
 
@@ -314,8 +314,8 @@ curl -i http://localhost:3000/api/v1/orders/missing-id
 ```ts
 // src/orders.test.ts
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { createLogger } from "@sunx/core";
-import type { HttpApp } from "@sunx/http";
+import { createLogger } from "@sunxjs/core";
+import type { HttpApp } from "@sunxjs/http";
 import { createOrdersApp } from "./app.ts";
 
 describe("Orders API", () => {

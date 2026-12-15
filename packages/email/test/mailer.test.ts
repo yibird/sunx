@@ -8,7 +8,7 @@ import {
   type LogContext,
   type Logger,
   type OnModuleInit,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import {
   createMailer,
   EmailCapabilityError,
@@ -1094,7 +1094,7 @@ describe("Mailer retry, AbortSignal, verify, observer, and lifecycle", () => {
   });
 });
 
-describe("EmailModule (@sunx/core integration, forRootAsync, and startup rollback)", () => {
+describe("EmailModule (@sunxjs/core integration, forRootAsync, and startup rollback)", () => {
   test("EmailModule.forRoot integrates DI, Core LOGGER, and graceful shutdown", async () => {
     const memory = new MemoryEmailTransport();
     let closeCalls = 0;

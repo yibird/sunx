@@ -4,7 +4,7 @@ import type {
   DynamicModule,
   InjectionToken,
   ResolvedDependencies,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import * as openapi from "../index.ts";
 import * as scalar from "../src/renderers/scalar/index.ts";
 import * as swagger from "../src/renderers/swagger/index.ts";
@@ -57,7 +57,7 @@ const SWAGGER_RUNTIME_EXPORTS = [
 
 const TESTING_RUNTIME_EXPORTS = ["DOCS_CONTRACT_DOCUMENT", "verifyDocsRendererContract"].sort();
 
-test("@sunx/openapi root runtime public API is a reviewed, fixed surface", () => {
+test("@sunxjs/openapi root runtime public API is a reviewed, fixed surface", () => {
   expect(Object.keys(openapi).sort()).toEqual(ROOT_RUNTIME_EXPORTS);
   expect((openapi as Record<string, unknown>).default).toBeUndefined();
 });

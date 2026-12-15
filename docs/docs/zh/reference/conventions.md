@@ -1,6 +1,6 @@
 # 错误、事件与日志契约
 
-Sunx 在全部 15 个包之间共享一套最小、稳定的跨包可观测性契约，目标是让业务代码、监控告警与第三方适配器**按强类型异常与结构化字段编程**，而不是解析易变的英文错误消息；同时保持每个包高度独立，绝不把具体集成逻辑塞进 `@sunx/core`。
+Sunx 在全部 15 个包之间共享一套最小、稳定的跨包可观测性契约，目标是让业务代码、监控告警与第三方适配器**按强类型异常与结构化字段编程**，而不是解析易变的英文错误消息；同时保持每个包高度独立，绝不把具体集成逻辑塞进 `@sunxjs/core`。
 
 ## 1. 错误契约
 
@@ -11,28 +11,28 @@ Sunx 在全部 15 个包之间共享一套最小、稳定的跨包可观测性�
 3. **禁止匹配 `message`**：业务代码与错误处理中间件必须通过 `instanceof` 和领域结构化字段做分支判断。
 4. **保留根因与聚合**：底层异常必须通过标准 `{ cause }` 挂接在 `error.cause`；多阶段并发/清理失败统一抛出标准 `AggregateError`。
 5. **标准协议码与业务自定义码独立保留**：
-   - `@sunx/rpc` 保留与 Connect / gRPC 规范 1:1 对齐的标准协议状态码常量 `RPC_CODES`（如 `"invalid_argument"`、`"unauthenticated"`、`"not_found"`），通过 `RpcError.rpcCode` 暴露。
-   - `@sunx/http` 的 `HttpError` 保留可选的 `code?: string`，专供业务代码按需附加自定义错误码（例如 `"ORD_1001"`）。
+   - `@sunxjs/rpc` 保留与 Connect / gRPC 规范 1:1 对齐的标准协议状态码常量 `RPC_CODES`（如 `"invalid_argument"`、`"unauthenticated"`、`"not_found"`），通过 `RpcError.rpcCode` 暴露。
+   - `@sunxjs/http` 的 `HttpError` 保留可选的 `code?: string`，专供业务代码按需附加自定义错误码（例如 `"ORD_1001"`）。
 
 ### 各包异常体系一览
 
-以下 13 个包含运行时错误的包各自导出领域错误基类与细粒度子类（`@sunx/transform` 与 `@sunx/observability` 不定义独立错误类）：
+以下 13 个包含运行时错误的包各自导出领域错误基类与细粒度子类（`@sunxjs/transform` 与 `@sunxjs/observability` 不定义独立错误类）：
 
 | 包 | 错误基类 | 主要子类与关键结构化字段 |
 |---|---|---|
-| `@sunx/core` | `AppError` | `ProviderNotFoundError`、`ProviderCreationError`（`providerPath`）、`ProviderRegistrationError`、`ModuleDefinitionError`、`ModuleCircularDependencyError`、`CircularDependencyError`、`DependencyMetadataError`、`ProviderNotExportedError`、`ApplicationStateError`、`LifecycleError`（`hook`/`provider`）、`ScopeViolationError`、`ShutdownTimeoutError`（`phase`/`timeout`）、`ProviderNotReadyError`（`provider`）、`InjectionContextError`、`ConfigError` |
-| `@sunx/logger` | `LoggerError` | `LoggerConfigurationError`、`LoggerTransportError`、`LoggerClosedError` |
-| `@sunx/cache` | `CacheError` | `CacheConfigurationError`、`CacheKeyError`、`CacheStoreError`、`CacheSerializationError`、`CacheNotifierError` |
-| `@sunx/schedule` | `ScheduleError` | `ScheduleConfigurationError`、`ScheduleDefinitionError`、`DuplicateScheduleError`、`ScheduleLimitError`、`ScheduleNotFoundError`、`ScheduleFinishedError`、`ScheduleStoppedError`、`ScheduleTimeoutError` |
-| `@sunx/http` | `HttpError` / `HttpDefinitionError` / `HttpShutdownTimeoutError` | `HttpError`（`status`、`expose`、`details`、可选业务 `code?: string`）、`BadRequestError` 等状态码子类、`HttpValidationError`（`issues`）、`HttpDefinitionError`、`HttpShutdownTimeoutError`（`phase`/`timeoutMs`） |
-| `@sunx/openapi` | `OpenApiError` | `OpenApiDefinitionError` |
-| `@sunx/storage` | `StorageError` | `StorageConfigurationError`、`StorageKeyError`、`StorageNotFoundError`、`StorageDriverError`（`operation`）、`StorageCapabilityError`、`StorageSizeLimitError`、`StorageClosedError` |
-| `@sunx/queue` | `QueueError` | `QueueConfigurationError`、`QueueDefinitionError`、`QueueDriverError`、`QueueSerializationError`、`QueueCapabilityError`、`QueueTimeoutError`、`QueueNotFoundError`、`QueueStoppedError`、`DuplicateProcessorError`、`UnrecoverableJobError` |
-| `@sunx/email` | `EmailError` | `EmailConfigurationError`、`EmailValidationError`、`EmailTransportError`、`EmailTemplateError`、`EmailClosedError`、`EmailCapabilityError` |
-| `@sunx/idempotency` | `IdempotencyError` | `IdempotencyConfigurationError`、`IdempotencyKeyMissingError`、`IdempotencyKeyError`、`IdempotencyConflictError`（`key`/`reason`）、`IdempotencyPayloadMismatchError`、`IdempotencyStoreError`、`IdempotencyClosedError`、`IdempotencyResponseTooLargeError` |
-| `@sunx/resilience` | `ResilienceError` | `ResilienceConfigurationError`、`ResilienceTimeoutError`、`BulkheadRejectedError`、`CircuitOpenError`、`RateLimitExceededError`、`ResiliencePolicyNotFoundError`、`ResilienceClosedError`、`ResilienceStoreError` |
-| `@sunx/rpc` | `RpcError` | `RpcError`（标准 `rpcCode: RpcStatusCode` + `httpStatus`）、`RpcConfigurationError`、`RpcProcedureNotFoundError`、`RpcMethodNotAllowedError`、`RpcValidationError`（`direction`/`issues`）、`RpcCodecError`、`RpcPayloadTooLargeError`、`RpcTimeoutError`、`RpcUnsupportedProtocolError`、`RpcClosedError`、`RpcClientError` |
-| `@sunx/auth` | `AuthError` | `AuthConfigurationError`、`AuthUnauthenticatedError`（`reason`: `"not_logged_in" \| "invalid_token" \| "expired" \| "inactive" \| "kicked" \| "replaced"`）、`AuthForbiddenError`（`reason`: `"missing_role" \| "missing_permission" \| "policy_denied"`）、`AuthCryptoError`、`AuthStoreError`（`store`/`operation`）、`AuthClosedError` |
+| `@sunxjs/core` | `AppError` | `ProviderNotFoundError`、`ProviderCreationError`（`providerPath`）、`ProviderRegistrationError`、`ModuleDefinitionError`、`ModuleCircularDependencyError`、`CircularDependencyError`、`DependencyMetadataError`、`ProviderNotExportedError`、`ApplicationStateError`、`LifecycleError`（`hook`/`provider`）、`ScopeViolationError`、`ShutdownTimeoutError`（`phase`/`timeout`）、`ProviderNotReadyError`（`provider`）、`InjectionContextError`、`ConfigError` |
+| `@sunxjs/logger` | `LoggerError` | `LoggerConfigurationError`、`LoggerTransportError`、`LoggerClosedError` |
+| `@sunxjs/cache` | `CacheError` | `CacheConfigurationError`、`CacheKeyError`、`CacheStoreError`、`CacheSerializationError`、`CacheNotifierError` |
+| `@sunxjs/schedule` | `ScheduleError` | `ScheduleConfigurationError`、`ScheduleDefinitionError`、`DuplicateScheduleError`、`ScheduleLimitError`、`ScheduleNotFoundError`、`ScheduleFinishedError`、`ScheduleStoppedError`、`ScheduleTimeoutError` |
+| `@sunxjs/http` | `HttpError` / `HttpDefinitionError` / `HttpShutdownTimeoutError` | `HttpError`（`status`、`expose`、`details`、可选业务 `code?: string`）、`BadRequestError` 等状态码子类、`HttpValidationError`（`issues`）、`HttpDefinitionError`、`HttpShutdownTimeoutError`（`phase`/`timeoutMs`） |
+| `@sunxjs/openapi` | `OpenApiError` | `OpenApiDefinitionError` |
+| `@sunxjs/storage` | `StorageError` | `StorageConfigurationError`、`StorageKeyError`、`StorageNotFoundError`、`StorageDriverError`（`operation`）、`StorageCapabilityError`、`StorageSizeLimitError`、`StorageClosedError` |
+| `@sunxjs/queue` | `QueueError` | `QueueConfigurationError`、`QueueDefinitionError`、`QueueDriverError`、`QueueSerializationError`、`QueueCapabilityError`、`QueueTimeoutError`、`QueueNotFoundError`、`QueueStoppedError`、`DuplicateProcessorError`、`UnrecoverableJobError` |
+| `@sunxjs/email` | `EmailError` | `EmailConfigurationError`、`EmailValidationError`、`EmailTransportError`、`EmailTemplateError`、`EmailClosedError`、`EmailCapabilityError` |
+| `@sunxjs/idempotency` | `IdempotencyError` | `IdempotencyConfigurationError`、`IdempotencyKeyMissingError`、`IdempotencyKeyError`、`IdempotencyConflictError`（`key`/`reason`）、`IdempotencyPayloadMismatchError`、`IdempotencyStoreError`、`IdempotencyClosedError`、`IdempotencyResponseTooLargeError` |
+| `@sunxjs/resilience` | `ResilienceError` | `ResilienceConfigurationError`、`ResilienceTimeoutError`、`BulkheadRejectedError`、`CircuitOpenError`、`RateLimitExceededError`、`ResiliencePolicyNotFoundError`、`ResilienceClosedError`、`ResilienceStoreError` |
+| `@sunxjs/rpc` | `RpcError` | `RpcError`（标准 `rpcCode: RpcStatusCode` + `httpStatus`）、`RpcConfigurationError`、`RpcProcedureNotFoundError`、`RpcMethodNotAllowedError`、`RpcValidationError`（`direction`/`issues`）、`RpcCodecError`、`RpcPayloadTooLargeError`、`RpcTimeoutError`、`RpcUnsupportedProtocolError`、`RpcClosedError`、`RpcClientError` |
+| `@sunxjs/auth` | `AuthError` | `AuthConfigurationError`、`AuthUnauthenticatedError`（`reason`: `"not_logged_in" \| "invalid_token" \| "expired" \| "inactive" \| "kicked" \| "replaced"`）、`AuthForbiddenError`（`reason`: `"missing_role" \| "missing_permission" \| "policy_denied"`）、`AuthCryptoError`、`AuthStoreError`（`store`/`operation`）、`AuthClosedError` |
 
 ### 错误处理最佳实践
 
@@ -42,14 +42,14 @@ Sunx 在全部 15 个包之间共享一套最小、稳定的跨包可观测性�
 import {
   IdempotencyConflictError,
   IdempotencyPayloadMismatchError,
-} from "@sunx/idempotency";
+} from "@sunxjs/idempotency";
 import {
   BulkheadRejectedError,
   CircuitOpenError,
   RateLimitExceededError,
   ResilienceTimeoutError,
-} from "@sunx/resilience";
-import { HttpError } from "@sunx/http";
+} from "@sunxjs/resilience";
+import { HttpError } from "@sunxjs/http";
 
 function mapDomainErrorToHttp(error: unknown): HttpError {
   // 推荐：使用 instanceof 与领域结构化字段；必要时附加业务自定义 code
@@ -85,7 +85,7 @@ function mapDomainErrorToHttp(error: unknown): HttpError {
 
 ## 2. 事件名契约
 
-Sunx 的进程内事件通过 `@sunx/core` 的 `EventBus`（内建 Token `EVENT_BUS` 或 `app.events`）发布，定位为**进程内轻量事实通知**，不替代跨进程消息队列。
+Sunx 的进程内事件通过 `@sunxjs/core` 的 `EventBus`（内建 Token `EVENT_BUS` 或 `app.events`）发布，定位为**进程内轻量事实通知**，不替代跨进程消息队列。
 
 ### 命名与载荷规则
 
@@ -97,7 +97,7 @@ Sunx 的进程内事件通过 `@sunx/core` 的 `EventBus`（内建 Token `EVENT_
 
 ### 完整事件目录
 
-#### `@sunx/core` 诊断事件（`ApplicationOptions.diagnostics`）
+#### `@sunxjs/core` 诊断事件（`ApplicationOptions.diagnostics`）
 
 :::info 诊断通道说明
 
@@ -113,7 +113,7 @@ Core 诊断事件通过 `createApp(root, { diagnostics })` 回调发送，**不�
 | `provider.instance.disposed` | 容器释放受管实例 | `provider` |
 | `lifecycle.hook.failed` | 生命周期钩子执行抛出异常 | `hook`、`provider`、`error` |
 
-#### `@sunx/schedule`（`SCHEDULE_EVENTS`）
+#### `@sunxjs/schedule`（`SCHEDULE_EVENTS`）
 
 | 常量键 | 事件名 | 含义 |
 |---|---|---|
@@ -130,7 +130,7 @@ Core 诊断事件通过 `createApp(root, { diagnostics })` 回调发送，**不�
 | `SchedulerStopping` | `scheduler.stopping` | 调度器进入排空停机阶段 |
 | `SchedulerStopped` | `scheduler.stopped` | 调度器停止完成 |
 
-#### `@sunx/queue`（`QUEUE_EVENTS`）
+#### `@sunxjs/queue`（`QUEUE_EVENTS`）
 
 | 常量键 | 事件名 | 含义 |
 |---|---|---|
@@ -144,7 +144,7 @@ Core 诊断事件通过 `createApp(root, { diagnostics })` 回调发送，**不�
 | `WorkerStarted` | `queue.worker.started` | 队列 Worker 开始消费 |
 | `WorkerStopped` | `queue.worker.stopped` | 队列 Worker 优雅停止 |
 
-#### `@sunx/idempotency`（`IDEMPOTENCY_EVENTS`）
+#### `@sunxjs/idempotency`（`IDEMPOTENCY_EVENTS`）
 
 | 常量键 | 事件名 | 含义 |
 |---|---|---|
@@ -156,7 +156,7 @@ Core 诊断事件通过 `createApp(root, { diagnostics })` 回调发送，**不�
 | `RecordMismatch` | `idempotency.record.mismatch` | 相同幂等键提交了不同请求指纹 |
 | `StoreFailed` | `idempotency.store.failed` | 底层幂等存储操作失败（含 `failureMode`） |
 
-#### `@sunx/resilience`（`RESILIENCE_EVENTS`）
+#### `@sunxjs/resilience`（`RESILIENCE_EVENTS`）
 
 | 常量键 | 事件名 | 含义 |
 |---|---|---|
@@ -173,7 +173,7 @@ Core 诊断事件通过 `createApp(root, { diagnostics })` 回调发送，**不�
 | `FallbackTriggered` | `resilience.fallback.triggered` | 触发降级回退逻辑 |
 | `HedgeSpawned` | `resilience.hedge.spawned` | 派生对冲请求 |
 
-#### `@sunx/rpc`（`RPC_EVENTS`）
+#### `@sunxjs/rpc`（`RPC_EVENTS`）
 
 | 常量键 | 事件名 | 含义 |
 |---|---|---|
@@ -184,7 +184,7 @@ Core 诊断事件通过 `createApp(root, { diagnostics })` 回调发送，**不�
 | `StreamCompleted` | `rpc.stream.completed` | Server Streaming 正常结束（含 `chunks`、`durationMs`） |
 | `StreamFailed` | `rpc.stream.failed` | Server Streaming 异常中止（含 `chunks`、`rpcCode`） |
 
-#### `@sunx/auth`（`AUTH_EVENTS`）
+#### `@sunxjs/auth`（`AUTH_EVENTS`）
 
 | 常量键 | 事件名 | 含义 |
 |---|---|---|
@@ -200,9 +200,9 @@ Core 诊断事件通过 `createApp(root, { diagnostics })` 回调发送，**不�
 ### 类型安全订阅示例
 
 ```ts
-import { EVENT_BUS, Injectable, type EventBus } from "@sunx/core";
-import { QUEUE_EVENTS, type QueueJobDeadLetteredEvent } from "@sunx/queue";
-import { RESILIENCE_EVENTS, type ResilienceCircuitStateEvent } from "@sunx/resilience";
+import { EVENT_BUS, Injectable, type EventBus } from "@sunxjs/core";
+import { QUEUE_EVENTS, type QueueJobDeadLetteredEvent } from "@sunxjs/queue";
+import { RESILIENCE_EVENTS, type ResilienceCircuitStateEvent } from "@sunxjs/resilience";
 
 @Injectable(EVENT_BUS)
 export class AlertSubscriber {
@@ -221,7 +221,7 @@ export class AlertSubscriber {
 
 ## 3. 结构化日志契约
 
-`@sunx/core` 定义的 `Logger` 接口是全框架唯一的日志出口；**任何框架包绝不直接调用全局 `console`**。
+`@sunxjs/core` 定义的 `Logger` 接口是全框架唯一的日志出口；**任何框架包绝不直接调用全局 `console`**。
 
 ### 强制规则
 
@@ -235,7 +235,7 @@ export class AlertSubscriber {
 ### 标准记录形状
 
 ```ts
-import { packageLogger, type Logger } from "@sunx/core";
+import { packageLogger, type Logger } from "@sunxjs/core";
 
 const log = packageLogger(rootLogger, "schedule");
 
@@ -248,7 +248,7 @@ log.error('Schedule "nightly" failed.', error, {
 });
 ```
 
-在接入 `@sunx/logger` 的扁平 JSON 输出时，保留字段（`timestamp`、`level`、`message`、`event`、`package`、`traceId`、`spanId`、`requestId`、`error`）会固定提升至 JSON 顶层并受冲突保护，详见 [结构化日志](/ops/logger)。
+在接入 `@sunxjs/logger` 的扁平 JSON 输出时，保留字段（`timestamp`、`level`、`message`、`event`、`package`、`traceId`、`spanId`、`requestId`、`error`）会固定提升至 JSON 顶层并受冲突保护，详见 [结构化日志](/ops/logger)。
 
 ## 4. 兼容性与公共 API 治理
 

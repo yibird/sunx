@@ -1,16 +1,60 @@
 {
-  "name": "@sunx/resilience",
-  "module": "./index.ts",
+  "name": "@sunxjs/resilience",
+  "version": "0.0.1",
+  "description": "Zero-dependency resilience patterns for @sunxjs/core: timeout, retry with budget, circuit breaker, bulkhead, rate limiter (memory & Redis), fallback, hedge, policy pipelines, and optional @sunxjs/http integration",
+  "keywords": [
+    "sunx",
+    "bun",
+    "resilience",
+    "retry",
+    "circuit-breaker",
+    "rate-limit",
+    "bulkhead"
+  ],
+  "license": "MIT",
+  "author": "zchengfeng",
+  "homepage": "https://github.com/yibird/sunx#readme",
+  "bugs": {
+    "url": "https://github.com/yibird/sunx/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yibird/sunx.git",
+    "directory": "packages/resilience"
+  },
   "type": "module",
-  "description": "Zero-dependency resilience patterns for @sunx/core: timeout, retry with budget, circuit breaker, bulkhead, rate limiter (memory & Redis), fallback, hedge, policy pipelines, and optional @sunx/http integration",
+  "sideEffects": false,
   "engines": {
     "bun": ">=1.4.4"
   },
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "exports": {
-    ".": "./index.ts",
-    "./http": "./src/http.ts",
-    "./redis": "./src/stores/redis-rate-limit.ts",
-    "./testing": "./src/testing/contracts.ts"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./http": {
+      "types": "./dist/src/http.d.ts",
+      "default": "./dist/src/http.js"
+    },
+    "./redis": {
+      "types": "./dist/src/stores/redis-rate-limit.d.ts",
+      "default": "./dist/src/stores/redis-rate-limit.js"
+    },
+    "./testing": {
+      "types": "./dist/src/testing/contracts.d.ts",
+      "default": "./dist/src/testing/contracts.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
   },
   "scripts": {
     "typecheck": "bun check",
@@ -19,19 +63,18 @@
     "example": "bun examples/basic.ts"
   },
   "dependencies": {
-    "@sunx/core": "workspace:*"
-  },
-  "devDependencies": {
-    "@sunx/http": "workspace:*",
-    "@types/bun": "latest"
+    "@sunxjs/core": "workspace:*"
   },
   "peerDependencies": {
-    "@sunx/http": "workspace:*",
-    "typescript": "^7"
+    "@sunxjs/http": "workspace:*"
   },
   "peerDependenciesMeta": {
-    "@sunx/http": {
+    "@sunxjs/http": {
       "optional": true
     }
+  },
+  "devDependencies": {
+    "@sunxjs/http": "workspace:*",
+    "@types/bun": "latest"
   }
 }

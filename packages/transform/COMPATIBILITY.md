@@ -1,4 +1,4 @@
-# `@sunx/transform` Compatibility & Public API Contract
+# `@sunxjs/transform` Compatibility & Public API Contract
 
 > Status: **pre-1.0**
 
@@ -6,14 +6,14 @@
 
 Only entrypoints declared in `package.json` `exports` are part of the supported public API:
 
-- `@sunx/transform`: `createTransformPlugin`, `transformSource`, `TransformOptions`
-- `@sunx/transform/preload`: zero-config preload entrypoint for `bun --preload @sunx/transform/preload` and `bunfig.toml`
+- `@sunxjs/transform`: `createTransformPlugin`, `transformSource`, `TransformOptions`
+- `@sunxjs/transform/preload`: zero-config preload entrypoint for `bun --preload @sunxjs/transform/preload` and `bunfig.toml`
 
 Deep imports under `src/` are internal and unsupported.
 
 ## Metadata Protocol Stability
 
-`@sunx/transform` emits constructor dependency metadata onto `Symbol.for("sunx:deps")` following protocol version `1` shared with `@sunx/core`. Changing the symbol key or breaking the v1 record schema is treated as a breaking change.
+`@sunxjs/transform` emits constructor dependency metadata onto `Symbol.for("sunx:deps")` following protocol version `1` shared with `@sunxjs/core`. Changing the symbol key or breaking the v1 record schema is treated as a breaking change.
 
 ## Runtime & Peer Baseline
 

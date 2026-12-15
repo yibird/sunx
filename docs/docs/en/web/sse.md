@@ -1,6 +1,6 @@
 # Server-Sent Events (`@Sse`)
 
-Server-Sent Events (SSE) is a one-way server-to-client event stream. `@sunx/http` declares SSE routes with `@Sse` and provides:
+Server-Sent Events (SSE) is a one-way server-to-client event stream. `@sunxjs/http` declares SSE routes with `@Sse` and provides:
 
 - The same middleware stack, input validation (`params`, `query`, `headers`), and `responseHeaders` as regular HTTP routes.
 - Exemption from standard HTTP request timeouts.
@@ -20,7 +20,7 @@ Server-Sent Events (SSE) is a one-way server-to-client event stream. `@sunx/http
 The generator produces one event frame per `yield`. When the client disconnects, the stream is closed, or the server drains, the framework calls `iterator.return()` to terminate the generator.
 
 ```ts
-import { Controller, Sse, defineRouteSchemas, type Input, type SseEvent } from "@sunx/http";
+import { Controller, Sse, defineRouteSchemas, type Input, type SseEvent } from "@sunxjs/http";
 import { z } from "zod";
 
 const streamSchema = defineRouteSchemas({
@@ -62,7 +62,7 @@ export class EventsController {
 When subscribing to an event bus or Redis Pub/Sub, or when a custom heartbeat interval is required, construct `SseStream` directly or call `SseStream.from(iterable, options)`.
 
 ```ts
-import { Controller, Sse, SseStream, type Input } from "@sunx/http";
+import { Controller, Sse, SseStream, type Input } from "@sunxjs/http";
 
 @Controller("/notifications")
 export class NotificationsController {

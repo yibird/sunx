@@ -6,13 +6,13 @@ import { EmailPipelineFlow } from '../../../../components/flows/SunxFlows';
 
 # Architecture & Quick Start
 
-`@sunx/email` is a unified, secure, testable email delivery infrastructure built for `@sunx/core` and Bun. Its design principle is straightforward: **centralize every tricky part of email delivery — security validation, staging safety redirects, attachment normalization, typed templates, and selective retries — inside a single `Mailer` facade, while keeping the delivery transport completely pluggable.**
+`@sunxjs/email` is a unified, secure, testable email delivery infrastructure built for `@sunxjs/core` and Bun. Its design principle is straightforward: **centralize every tricky part of email delivery — security validation, staging safety redirects, attachment normalization, typed templates, and selective retries — inside a single `Mailer` facade, while keeping the delivery transport completely pluggable.**
 
 The entire core package (including in-memory, structured-log, Resend HTTP API, and generic Webhook transports) ships with **zero third-party runtime dependencies**. You only install the optional peer dependency `nodemailer` if you explicitly need traditional SMTP delivery.
 
 ---
 
-## `@sunx/email` Pipeline Overview
+## `@sunxjs/email` Pipeline Overview
 
 Application code depends only on `Mailer` — never directly on Resend, SMTP, or test stubs:
 
@@ -22,13 +22,13 @@ Application code depends only on `Mailer` — never directly on Resend, SMTP, or
 
 ## Installation
 
-The core package, `MemoryEmailTransport`, `LogEmailTransport`, `@sunx/email/resend`, and `@sunx/email/webhook` have zero third-party dependencies:
+The core package, `MemoryEmailTransport`, `LogEmailTransport`, `@sunxjs/email/resend`, and `@sunxjs/email/webhook` have zero third-party dependencies:
 
 ```bash
-bun add @sunx/core @sunx/email
+bun add @sunxjs/core @sunxjs/email
 ```
 
-Install the optional peer dependency `nodemailer` only when using the SMTP subpath (`@sunx/email/smtp`):
+Install the optional peer dependency `nodemailer` only when using the SMTP subpath (`@sunxjs/email/smtp`):
 
 ```bash
 bun add nodemailer
@@ -38,21 +38,21 @@ bun add nodemailer
 
 ## All 5 Built-In & Subpath Transports Compared
 
-The root entrypoint `@sunx/email` never implicitly imports optional transport subpaths, keeping cold starts and dependency graphs minimal:
+The root entrypoint `@sunxjs/email` never implicitly imports optional transport subpaths, keeping cold starts and dependency graphs minimal:
 
 | Transport | Import Path | Runtime Dependency | `sendBatch()` | `verify()` | Typical Use Case |
 |---|---|---|---|---|---|
-| `MemoryEmailTransport` | `@sunx/email` | None | Native | Yes | Unit & integration tests; bounded default `maxMessages: 1000` FIFO eviction (or `Infinity`); exposes `outbox`, `size`, `last()`, `findByRecipient()`, `clear()` |
-| `LogEmailTransport` | `@sunx/email` | None | Sequential fallback | Yes | Local development; emits structured `email.log.sent` events via Core `Logger` (`level: "info"`, `includeBody: false` by default to prevent secret leaks) |
-| `ResendEmailTransport` | `@sunx/email/resend` | Native `fetch` | Native (`POST /emails/batch`, auto-chunked at 100) | Throws `EmailCapabilityError` | Modern production HTTP email API; supports `Idempotency-Key`, zero-copy Base64 attachments, `transportOptions` (e.g. `scheduled_at`), and 408/429/5xx/timeout retry classification |
-| `WebhookEmailTransport` | `@sunx/email/webhook` | Native `fetch` | Sequential fallback | Throws `EmailCapabilityError` | Internal mail gateways, Mailpit, enterprise notification APIs; supports `POST`/`PUT`, static `headers`, sync/async `sign(body)` hooks, and 408/429/5xx/timeout classification |
-| `SmtpEmailTransport` | `@sunx/email/smtp` | Optional peer `nodemailer` | Sequential fallback | Yes (delegates to `transporter.verify()`) | Corporate SMTP, self-hosted Postfix / AWS SES SMTP; lazy dynamic `import("nodemailer")`, connection pooling (`pool: true`), and injectable `transporter`/`createTransport` offline test stubs |
+| `MemoryEmailTransport` | `@sunxjs/email` | None | Native | Yes | Unit & integration tests; bounded default `maxMessages: 1000` FIFO eviction (or `Infinity`); exposes `outbox`, `size`, `last()`, `findByRecipient()`, `clear()` |
+| `LogEmailTransport` | `@sunxjs/email` | None | Sequential fallback | Yes | Local development; emits structured `email.log.sent` events via Core `Logger` (`level: "info"`, `includeBody: false` by default to prevent secret leaks) |
+| `ResendEmailTransport` | `@sunxjs/email/resend` | Native `fetch` | Native (`POST /emails/batch`, auto-chunked at 100) | Throws `EmailCapabilityError` | Modern production HTTP email API; supports `Idempotency-Key`, zero-copy Base64 attachments, `transportOptions` (e.g. `scheduled_at`), and 408/429/5xx/timeout retry classification |
+| `WebhookEmailTransport` | `@sunxjs/email/webhook` | Native `fetch` | Sequential fallback | Throws `EmailCapabilityError` | Internal mail gateways, Mailpit, enterprise notification APIs; supports `POST`/`PUT`, static `headers`, sync/async `sign(body)` hooks, and 408/429/5xx/timeout classification |
+| `SmtpEmailTransport` | `@sunxjs/email/smtp` | Optional peer `nodemailer` | Sequential fallback | Yes (delegates to `transporter.verify()`) | Corporate SMTP, self-hosted Postfix / AWS SES SMTP; lazy dynamic `import("nodemailer")`, connection pooling (`pool: true`), and injectable `transporter`/`createTransport` offline test stubs |
 
 ### Production Transport Configuration Examples
 
 ```ts
 // 1. Resend HTTP API (zero third-party dependencies)
-import { ResendEmailTransport } from "@sunx/email/resend";
+import { ResendEmailTransport } from "@sunxjs/email/resend";
 
 const resend = new ResendEmailTransport({
   apiKey: process.env.RESEND_API_KEY!,
@@ -61,7 +61,7 @@ const resend = new ResendEmailTransport({
 });
 
 // 2. Generic Webhook Gateway with HMAC-SHA256 signing (zero third-party dependencies)
-import { WebhookEmailTransport } from "@sunx/email/webhook";
+import { WebhookEmailTransport } from "@sunxjs/email/webhook";
 
 const webhook = new WebhookEmailTransport({
   url: "https://mail-gateway.internal/v1/send",
@@ -76,7 +76,7 @@ const webhook = new WebhookEmailTransport({
 });
 
 // 3. Pooled SMTP Transport (optional peer: nodemailer)
-import { SmtpEmailTransport } from "@sunx/email/smtp";
+import { SmtpEmailTransport } from "@sunxjs/email/smtp";
 
 const smtp = new SmtpEmailTransport({
   host: "smtp.example.com",
@@ -94,7 +94,7 @@ const smtp = new SmtpEmailTransport({
 
 Resource ownership rules are explicit at both layers:
 - Inside `SmtpEmailTransport`: when constructed from `host`, `url`, or `createTransport`, `ownsTransporter` defaults to `true`. When you inject a pre-built `options.transporter`, `ownsTransporter` defaults to `false` (it will not close your external pool).
-- Inside `Mailer`: omitting `transport` auto-creates and owns a `MemoryEmailTransport` (`ownsTransport: true`). Passing an external `transport` defaults `ownsTransport` to `false`. Set `ownsTransport: true` on `MailerOptions` if you want `Mailer.close()` and `@sunx/core` shutdown hooks to close your SMTP pool automatically.
+- Inside `Mailer`: omitting `transport` auto-creates and owns a `MemoryEmailTransport` (`ownsTransport: true`). Passing an external `transport` defaults `ownsTransport` to `false`. Set `ownsTransport: true` on `MailerOptions` if you want `Mailer.close()` and `@sunxjs/core` shutdown hooks to close your SMTP pool automatically.
 
 :::
 
@@ -107,8 +107,8 @@ Resource ownership rules are explicit at both layers:
 Ideal when configuration is known up front (local development, tests, or static environment config). Options are **eagerly validated once** at registration time, Core `LOGGER` is injected and wrapped once via `packageLogger(logger, "email")`, and owned transports are idempotently closed on application shutdown or startup rollback:
 
 ```ts
-import { createApp, defineModule, Injectable } from "@sunx/core";
-import { EmailModule, LogEmailTransport, Mailer } from "@sunx/email";
+import { createApp, defineModule, Injectable } from "@sunxjs/core";
+import { EmailModule, LogEmailTransport, Mailer } from "@sunxjs/email";
 
 const emailModule = EmailModule.forRoot({
   transport: new LogEmailTransport({ level: "info" }),
@@ -146,9 +146,9 @@ const app = createApp(appModule);
 Production services usually resolve API keys, default sender addresses, and staging `overrideTo` values from typed `AppConfig` (or base `Config` / another async module). Use `imports` and `inject` with `forRootAsync()`; the resolved options are eagerly validated before `Mailer` is instantiated:
 
 ```ts
-import { EmailModule, LogEmailTransport } from "@sunx/email";
-import { ResendEmailTransport } from "@sunx/email/resend";
-import { emailTraceHook } from "@sunx/logger";
+import { EmailModule, LogEmailTransport } from "@sunxjs/email";
+import { ResendEmailTransport } from "@sunxjs/email/resend";
+import { emailTraceHook } from "@sunxjs/logger";
 import { AppConfig } from "./config.ts";
 
 export const emailModule = EmailModule.forRootAsync({
@@ -177,7 +177,7 @@ export const emailModule = EmailModule.forRootAsync({
 For CLI tools, standalone scripts, or unit tests, call `createMailer()` directly. `Mailer` implements `[Symbol.asyncDispose]()`, so `await using` automatically closes owned transports when leaving scope:
 
 ```ts
-import { createMailer, LogEmailTransport } from "@sunx/email";
+import { createMailer, LogEmailTransport } from "@sunxjs/email";
 
 await using mailer = createMailer({
   from: "no-reply@example.com",
@@ -199,7 +199,7 @@ This self-contained script exercises every core capability of `Mailer` — `text
 
 ```ts
 // demo-email.ts — run with: bun run demo-email.ts
-import { createMailer, MemoryEmailTransport } from "@sunx/email";
+import { createMailer, MemoryEmailTransport } from "@sunxjs/email";
 
 const transport = new MemoryEmailTransport({ maxMessages: 100 });
 
@@ -304,4 +304,4 @@ console.log("Last subject:", transport.last()?.message.subject);
 ## Next Steps
 
 - [Templates, Safety & Async Queues](./templates-and-safety) — Deep dive into typed templates with `escapeHtml()`, adapting React Email, CRLF/NUL & `overrideTo` safety rails, selective exponential backoff, and async queue delivery with DLQ replay.
-- [Custom Transports, Hooks & Contracts](./custom-extensions) — Build a production third-party HTTP transport (Postmark), a multi-channel failover wrapper, custom `onBeforeSend` / `EmailObserver` / `EmailClock` extensions, and run the official `@sunx/email/testing` contract suite.
+- [Custom Transports, Hooks & Contracts](./custom-extensions) — Build a production third-party HTTP transport (Postmark), a multi-channel failover wrapper, custom `onBeforeSend` / `EmailObserver` / `EmailClock` extensions, and run the official `@sunxjs/email/testing` contract suite.

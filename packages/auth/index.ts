@@ -1,7 +1,7 @@
 /**
- * `@sunx/auth` 公共根入口（零第三方运行时依赖，不耦合具体传输协议）。
- * HTTP、RPC、Redis 存储与测试契约请分别从 `@sunx/auth/http`、`@sunx/auth/rpc`、
- * `@sunx/auth/redis`、`@sunx/auth/testing` 子路径导入。
+ * `@sunxjs/auth` 公共根入口（零第三方运行时依赖，不耦合具体传输协议）。
+ * HTTP、RPC、Redis 存储与测试契约请分别从 `@sunxjs/auth/http`、`@sunxjs/auth/rpc`、
+ * `@sunxjs/auth/redis`、`@sunxjs/auth/testing` 子路径导入。
  */
 
 // 领域异常体系

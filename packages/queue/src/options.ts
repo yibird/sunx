@@ -1,4 +1,4 @@
-import type { AsyncModuleConfig, InjectionToken, Logger, ModuleInput } from "@sunx/core";
+import type { AsyncModuleConfig, InjectionToken, Logger, ModuleInput } from "@sunxjs/core";
 import { MAX_BACKOFF_DELAY_MS, normalizeBackoffOptions } from "./backoff.ts";
 import {
   systemQueueClock,

@@ -1,6 +1,6 @@
-# @sunx/storage
+# @sunxjs/storage
 
-基于 `@sunx/core` 与 Bun 1.4+ 原生能力（`Bun.file`、`Bun.write`、`Bun.S3Client`）的统一对象与文件存储抽象，**零第三方运行时依赖**。内置内存驱动、本地文件系统驱动与 S3 兼容驱动（AWS S3、Cloudflare R2、MinIO、阿里云 OSS、腾讯云 COS），并支持多磁盘管理、命名空间隔离、流式体积限制、旁路观测与驱动契约测试套件。
+基于 `@sunxjs/core` 与 Bun 1.4+ 原生能力（`Bun.file`、`Bun.write`、`Bun.S3Client`）的统一对象与文件存储抽象，**零第三方运行时依赖**。内置内存驱动、本地文件系统驱动与 S3 兼容驱动（AWS S3、Cloudflare R2、MinIO、阿里云 OSS、腾讯云 COS），并支持多磁盘管理、命名空间隔离、流式体积限制、旁路观测与驱动契约测试套件。
 
 可运行示例见 [`examples/basic.ts`](./examples/basic.ts)：
 
@@ -10,11 +10,11 @@ bun --cwd packages/storage example
 
 ## 快速开始
 
-### 1. 在 `@sunx/core` 中接入（单磁盘）
+### 1. 在 `@sunxjs/core` 中接入（单磁盘）
 
 ```ts
-import { createApp, defineModule, Injectable } from "@sunx/core";
-import { LocalStorageDriver, Storage, StorageModule } from "@sunx/storage";
+import { createApp, defineModule, Injectable } from "@sunxjs/core";
+import { LocalStorageDriver, Storage, StorageModule } from "@sunxjs/storage";
 
 @Injectable(Storage)
 class AvatarService {
@@ -60,7 +60,7 @@ import {
   Storage,
   StorageManager,
   StorageModule,
-} from "@sunx/storage";
+} from "@sunxjs/storage";
 
 const storageModule = StorageModule.forRoot({
   default: "avatars",
@@ -88,7 +88,7 @@ const storageModule = StorageModule.forRoot({
 ### 3. 异步配置（`StorageModule.forRootAsync`）
 
 ```ts
-import { S3StorageDriver, StorageModule } from "@sunx/storage";
+import { S3StorageDriver, StorageModule } from "@sunxjs/storage";
 import { AppConfig } from "./config.ts";
 
 const storageModule = StorageModule.forRootAsync({
@@ -106,7 +106,7 @@ const storageModule = StorageModule.forRootAsync({
 ### 4. 独立使用（不依赖 DI 容器）
 
 ```ts
-import { createStorage, MemoryStorageDriver } from "@sunx/storage";
+import { createStorage, MemoryStorageDriver } from "@sunxjs/storage";
 
 const storage = createStorage({
   driver: new MemoryStorageDriver({ maxBytes: 16 * 1024 * 1024 }),
@@ -163,10 +163,10 @@ try {
 
 ## 自定义驱动与契约测试
 
-通过 `@sunx/storage/testing` 验证任意自定义 `StorageDriver` 实现：
+通过 `@sunxjs/storage/testing` 验证任意自定义 `StorageDriver` 实现：
 
 ```ts
-import { verifyStorageDriverContract } from "@sunx/storage/testing";
+import { verifyStorageDriverContract } from "@sunxjs/storage/testing";
 
 await verifyStorageDriverContract(new MyCustomDriver(), {
   presign: true, // 若驱动支持 presign

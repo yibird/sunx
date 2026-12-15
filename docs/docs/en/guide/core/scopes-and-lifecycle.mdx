@@ -4,7 +4,7 @@ import { AppLifecycleFlow } from '../../../../components/flows/SunxFlows';
 
 Dependency injection doesn't just decide *who depends on whom* — it decides **how long every instance lives, when it initializes, how failures roll back cleanly, and in what order resources shut down when the process exits**.
 
-`@sunx/core` pairs three clear provider scopes with a deterministic 6-phase application lifecycle, eliminating cross-request leaks at compile time and protecting shutdowns with strict timeouts.
+`@sunxjs/core` pairs three clear provider scopes with a deterministic 6-phase application lifecycle, eliminating cross-request leaks at compile time and protecting shutdowns with strict timeouts.
 
 ## Three Provider Scopes
 
@@ -57,7 +57,7 @@ Imagine a classic production incident: a singleton `OrderService` injects a requ
 2. Request A finishes and disposes its scope.
 3. Request B (Tenant Beta) hits the same singleton `OrderService` — and silently reads **Tenant Alpha's disposed context**, causing a cross-tenant data leak!
 
-`@sunx/core` blocks captive dependencies at two layers:
+`@sunxjs/core` blocks captive dependencies at two layers:
 
 - **Compile-time graph validation**: during `app.init()`, the compiler traces both direct `Singleton -> Scoped` edges and indirect `Singleton -> Transient -> Scoped` chains (as well as `useAlias` targets). Any match fails immediately with `ScopeViolationError` and prints the exact scope path.
 - **Runtime scope stripping**: even when a lazy singleton is first triggered from inside an active `ScopeContext`, the injector strips the caller's scope before constructing the singleton so `inject()` cannot accidentally capture a request-scoped instance.
@@ -89,7 +89,7 @@ defineModule({
 Create an isolated execution boundary with `app.createScope(kind)`. `ScopeKind` accepts `"request"`, `"job"`, or `"custom"` (`app.createScope()` defaults to `"custom"`; `moduleRef.createScope()` defaults to `"request"`):
 
 ```ts
-import { createApp, defineModule, Injectable, type Disposable } from "@sunx/core";
+import { createApp, defineModule, Injectable, type Disposable } from "@sunxjs/core";
 
 @Injectable()
 class UnitOfWork implements Disposable {
@@ -160,7 +160,7 @@ import {
   Injectable,
   type ApplicationLifecycle,
   type OnModuleInit,
-} from "@sunx/core";
+} from "@sunxjs/core";
 
 @Injectable(APPLICATION_LIFECYCLE)
 export class HeartbeatWorker implements OnModuleInit {
@@ -193,7 +193,7 @@ export class HeartbeatWorker implements OnModuleInit {
 
 Suppose an application has 10 infrastructure singletons: the first 5 open connections to PostgreSQL, Redis, and S3, and the 6th throws inside `onModuleInit()` or `onApplicationBootstrap()`. Without rollback, those 5 open sockets leak and hang the process.
 
-`@sunx/core` guarantees automatic rollback whenever `init()` or `start()` fails:
+`@sunxjs/core` guarantees automatic rollback whenever `init()` or `start()` fails:
 
 1. **Abort signal immediately**: `APPLICATION_LIFECYCLE.signal` aborts synchronously and pending `onReady` callbacks are cleared.
 2. **Close open scopes**: if any `ScopeContext` was created during startup, `closeScopes()` cleans it up first.

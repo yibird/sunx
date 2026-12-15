@@ -10,7 +10,7 @@ export interface RateLimitStoreContractContext {
 }
 
 /**
- * 限流存储契约测试套件（子路径 `@sunx/resilience/testing`）：
+ * 限流存储契约测试套件（子路径 `@sunxjs/resilience/testing`）：
  * 验证任意自定义 `RateLimitStore` 均正确实现滑动窗口、令牌桶、Key 隔离、权重消费、重置与幂等关闭。
  */
 export function verifyRateLimitStoreContract(

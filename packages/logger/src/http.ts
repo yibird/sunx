@@ -1,11 +1,11 @@
-import { packageLogger, type LogContext, type Logger } from "@sunx/core";
+import { packageLogger, type LogContext, type Logger } from "@sunxjs/core";
 import {
   createStateKey,
   HttpError,
   type HttpContext,
   type HttpMiddleware,
   type HttpNext,
-} from "@sunx/http";
+} from "@sunxjs/http";
 import { getLogContext, runWithLogContext, updateLogContext } from "./context.ts";
 import { SAFE_REQUEST_ID_RE, setProp } from "./internal.ts";
 import type { ActiveLogLevel } from "./levels.ts";
@@ -241,10 +241,10 @@ export function getRequestLogger(ctx: HttpContext): Logger | undefined {
 
 /**
  * 全局 HTTP 结构化访问日志与分布式追踪中间件：
- * - 自动解析/生成标准 W3C `traceparent` 与 `x-request-id`，并与外层 `@sunx/observability` OTel Span 自动对齐；
+ * - 自动解析/生成标准 W3C `traceparent` 与 `x-request-id`，并与外层 `@sunxjs/observability` OTel Span 自动对齐；
  * - 通过 `AsyncLocalStorage` 将 `{ requestId, traceId, spanId }` 透明注入整条请求调用链，
- *   下游所有单例 Service、`@sunx/cache`、`@sunx/storage`、`@sunx/email` 与 `ErrorFilter` 无需显式传参即可自动携带追踪字段；
- * - 优先使用 `@sunx/http` 被动 `ctx.onAbort()` 订阅取消事件，避免热路径急切分配 `AbortController`，
+ *   下游所有单例 Service、`@sunxjs/cache`、`@sunxjs/storage`、`@sunxjs/email` 与 `ErrorFilter` 无需显式传参即可自动携带追踪字段；
+ * - 优先使用 `@sunxjs/http` 被动 `ctx.onAbort()` 订阅取消事件，避免热路径急切分配 `AbortController`，
  *   并在 `finally` 精确退订；所有日志与钩子异常完全隔离。
  */
 export function httpLogging(logger: Logger, options: HttpLoggingOptions = {}): HttpMiddleware {

@@ -1,12 +1,12 @@
 /**
  * 进程内请求分发微基准（统一 raw `Request` 口径，与 RESULTS.md 的组件级测量一致）。
  *
- * 运行：bun --preload @sunx/transform/preload ./bench/inproc.bench.ts
+ * 运行：bun --preload @sunxjs/transform/preload ./bench/inproc.bench.ts
  *
  * 报告每个 workload 的 ns/op 与堆增量；交替多轮取中位数，避免只测一次受 JIT/GC 影响。
  * 只测量框架分发成本，不含 TCP/oha 负载生成器开销；端到端结论仍以 bench:http 为准。
  */
-import { createApp, defineModule } from "@sunx/core";
+import { createApp, defineModule } from "@sunxjs/core";
 import {
   Controller,
   Get,

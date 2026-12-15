@@ -1,6 +1,6 @@
 # 拦截器、上下文与错误处理
 
-`@sunx/rpc` 的拦截器（`RpcInterceptor`）、请求上下文（`RpcCallContext`）与跨协议错误模型在 **TypeScript RPC** 和 **Connect / gRPC-Web** 之间完全统一——只需写一次鉴权、审计或租户逻辑，即可同时保护两种协议。
+`@sunxjs/rpc` 的拦截器（`RpcInterceptor`）、请求上下文（`RpcCallContext`）与跨协议错误模型在 **TypeScript RPC** 和 **Connect / gRPC-Web** 之间完全统一——只需写一次鉴权、审计或租户逻辑，即可同时保护两种协议。
 
 ---
 
@@ -17,10 +17,10 @@
 | `ctx.headers` | `Headers` | 入站请求头 |
 | `ctx.responseHeaders` | `Headers` | 出站响应头容器；拦截器或处理器写入的头会自动合并到最终 HTTP Response |
 | `ctx.signal` | `AbortSignal` | 聚合了客户端断开、服务端调用超时与优雅停机的协作取消信号 |
-| `ctx.scope` | `ScopeContext` | 请求级 `@sunx/core` DI 作用域（懒创建；Unary 结束后自动释放，Stream 在流结束后释放） |
+| `ctx.scope` | `ScopeContext` | 请求级 `@sunxjs/core` DI 作用域（懒创建；Unary 结束后自动释放，Stream 在流结束后释放） |
 | `ctx.meta` | `RpcProcedureMeta` | 当前过程通过 `.meta(...)` 声明的只读元数据字典 |
 | `ctx.get(key)` / `ctx.set(key, val)` | 泛型方法 | 读写由 `createRpcStateKey<T>()` 创建的隔离状态键 |
-| `ctx.httpContext` | `unknown` | 挂载在 `@sunx/http` 中间件链上时透传的原始 `HttpContext`（可选） |
+| `ctx.httpContext` | `unknown` | 挂载在 `@sunxjs/http` 中间件链上时透传的原始 `HttpContext`（可选） |
 
 ---
 
@@ -38,7 +38,7 @@ import {
   RPC_CODES,
   RpcError,
   type RpcInterceptor,
-} from "@sunx/rpc";
+} from "@sunxjs/rpc";
 
 export interface RequestPrincipal {
   readonly userId: string;
@@ -97,9 +97,9 @@ export const adminRouter = defineRpcRouter({
 });
 ```
 
-:::tip 直接使用 `@sunx/auth/rpc` 零样板鉴权
+:::tip 直接使用 `@sunxjs/auth/rpc` 零样板鉴权
 
-如果项目已使用 `@sunx/auth`，无需手写上述鉴权拦截器——直接通过 `@sunx/auth/rpc` 的 `createRpcAuth(userAuth)` 即可获得强类型 `meta()` 与 `interceptor()`，并自动对接多账号体系、通配符 RBAC 与 `AsyncLocalStorage` 上下文。详见 [认证与鉴权 · RPC 集成](/auth/rpc-and-stores)。
+如果项目已使用 `@sunxjs/auth`，无需手写上述鉴权拦截器——直接通过 `@sunxjs/auth/rpc` 的 `createRpcAuth(userAuth)` 即可获得强类型 `meta()` 与 `interceptor()`，并自动对接多账号体系、通配符 RBAC 与 `AsyncLocalStorage` 上下文。详见 [认证与鉴权 · RPC 集成](/auth/rpc-and-stores)。
 
 :::
 

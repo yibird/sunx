@@ -9,8 +9,8 @@
 在 `OpenApiModule.forRoot()` 中定义全局 `securitySchemes` 和默认 `security`，再通过 `@ApiSecurity` 做类级/方法级细粒度覆盖：
 
 ```ts
-import { Controller, Get } from "@sunx/http";
-import { ApiSecurity, OpenApiModule } from "@sunx/openapi";
+import { Controller, Get } from "@sunxjs/http";
+import { ApiSecurity, OpenApiModule } from "@sunxjs/openapi";
 
 export const openApi = OpenApiModule.forRoot({
   title: "Payments API",
@@ -86,9 +86,9 @@ export const openApi = OpenApiModule.forRoot({
 - 返回 `false` 或其他值：统一返回 `404 Not Found`（隐藏内部文档存在性）。
 
 ```ts
-import { isOpenApiDocsRoute, OpenApiModule } from "@sunx/openapi";
-import { ScalarRenderer } from "@sunx/openapi/scalar";
-import type { HttpContext, HttpNext } from "@sunx/http";
+import { isOpenApiDocsRoute, OpenApiModule } from "@sunxjs/openapi";
+import { ScalarRenderer } from "@sunxjs/openapi/scalar";
+import type { HttpContext, HttpNext } from "@sunxjs/http";
 
 export const openApi = OpenApiModule.forRoot({
   title: "Internal API",
@@ -120,7 +120,7 @@ export const businessApiGuard = async (ctx: HttpContext, next: HttpNext) => {
 对于未通过 `@Controller` 注册的端点（例如三方认证网关、反向代理旧路由或插件挂载的端点），可通过 `contribute` 将其以静态 `DocumentFragment`、同步/异步函数或 `DocumentSource` 子类形式合并进最终文档：
 
 ```ts
-import { DocumentSource, OpenApiModule, type DocumentFragment } from "@sunx/openapi";
+import { DocumentSource, OpenApiModule, type DocumentFragment } from "@sunxjs/openapi";
 
 class ExternalGatewayDocs extends DocumentSource {
   async contribute(): Promise<DocumentFragment> {

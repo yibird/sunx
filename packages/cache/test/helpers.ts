@@ -1,4 +1,4 @@
-import { createLogger, type Logger } from "@sunx/core";
+import { createLogger, type Logger } from "@sunxjs/core";
 import {
   MemoryStore,
   type CacheInvalidationMessage,

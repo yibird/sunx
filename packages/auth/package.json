@@ -1,17 +1,64 @@
 {
-  "name": "@sunx/auth",
-  "module": "./index.ts",
+  "name": "@sunxjs/auth",
+  "version": "0.0.1",
+  "description": "Zero-dependency authentication and authorization for @sunxjs/core: typed multi-realm sessions, stateful/JWT/hybrid-JWT modes, multi-device concurrency and kickout, wildcard RBAC and policies, Bun-native crypto primitives, and optional @sunxjs/http, @sunxjs/rpc, and Redis adapters",
+  "keywords": [
+    "sunx",
+    "bun",
+    "auth",
+    "jwt",
+    "session",
+    "rbac",
+    "security"
+  ],
+  "license": "MIT",
+  "author": "zchengfeng",
+  "homepage": "https://github.com/yibird/sunx#readme",
+  "bugs": {
+    "url": "https://github.com/yibird/sunx/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yibird/sunx.git",
+    "directory": "packages/auth"
+  },
   "type": "module",
-  "description": "Zero-dependency authentication and authorization for @sunx/core: typed multi-realm sessions, stateful/JWT/hybrid-JWT modes, multi-device concurrency and kickout, wildcard RBAC and policies, Bun-native crypto primitives, and optional @sunx/http, @sunx/rpc, and Redis adapters",
+  "sideEffects": false,
   "engines": {
     "bun": ">=1.4.4"
   },
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "exports": {
-    ".": "./index.ts",
-    "./http": "./src/http.ts",
-    "./rpc": "./src/rpc.ts",
-    "./redis": "./src/stores/redis.ts",
-    "./testing": "./src/testing/contracts.ts"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./http": {
+      "types": "./dist/src/http.d.ts",
+      "default": "./dist/src/http.js"
+    },
+    "./rpc": {
+      "types": "./dist/src/rpc.d.ts",
+      "default": "./dist/src/rpc.js"
+    },
+    "./redis": {
+      "types": "./dist/src/stores/redis.d.ts",
+      "default": "./dist/src/stores/redis.js"
+    },
+    "./testing": {
+      "types": "./dist/src/testing/contracts.d.ts",
+      "default": "./dist/src/testing/contracts.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
   },
   "scripts": {
     "typecheck": "bun check",
@@ -19,29 +66,28 @@
     "test:coverage": "bun test --coverage ./test"
   },
   "dependencies": {
-    "@sunx/core": "workspace:*"
-  },
-  "devDependencies": {
-    "@sunx/cache": "workspace:*",
-    "@sunx/http": "workspace:*",
-    "@sunx/rpc": "workspace:*",
-    "@types/bun": "latest"
+    "@sunxjs/core": "workspace:*"
   },
   "peerDependencies": {
-    "@sunx/cache": "workspace:*",
-    "@sunx/http": "workspace:*",
-    "@sunx/rpc": "workspace:*",
-    "typescript": "^7"
+    "@sunxjs/cache": "workspace:*",
+    "@sunxjs/http": "workspace:*",
+    "@sunxjs/rpc": "workspace:*"
   },
   "peerDependenciesMeta": {
-    "@sunx/cache": {
+    "@sunxjs/cache": {
       "optional": true
     },
-    "@sunx/http": {
+    "@sunxjs/http": {
       "optional": true
     },
-    "@sunx/rpc": {
+    "@sunxjs/rpc": {
       "optional": true
     }
+  },
+  "devDependencies": {
+    "@sunxjs/cache": "workspace:*",
+    "@sunxjs/http": "workspace:*",
+    "@sunxjs/rpc": "workspace:*",
+    "@types/bun": "latest"
   }
 }

@@ -6,7 +6,7 @@ title: 扩展集成与分布式实践
 
 在生产环境中，定时任务很少孤立运行：你需要为每次触发自动开启链路追踪、统一统计耗时、绑定数据库事务或租户上下文、将超时与业务异常路由到不同告警渠道、导出 Prometheus/OpenTelemetry 指标，并在多副本部署下确保关键任务**全集群每周期仅执行一次**。
 
-本章系统梳理 `@sunx/schedule` 提供的全部扩展点与生产级组合模式。
+本章系统梳理 `@sunxjs/schedule` 提供的全部扩展点与生产级组合模式。
 
 ## 1. `wrapExecution` 执行包装钩子
 
@@ -17,7 +17,7 @@ export interface ScheduleExecutionWrapContext {
   readonly scheduleId: string; // 调度定义唯一 ID
   readonly name: string;       // 可读调度名（与 scheduleId 对应）
   readonly runId: string;      // 本次执行的唯一标识
-  readonly attempt: number;    // 尝试序号（@sunx/schedule 不内置重试，固定为 1）
+  readonly attempt: number;    // 尝试序号（@sunxjs/schedule 不内置重试，固定为 1）
 }
 
 export type ScheduleExecutionWrapper = <T>(
@@ -28,7 +28,7 @@ export type ScheduleExecutionWrapper = <T>(
 
 ### 故障隔离与 `next()` 契约
 
-`@sunx/schedule` 将 `wrapExecution` 定位为**强隔离的环绕上下文/观测钩子**，其运行时保障如下：
+`@sunxjs/schedule` 将 `wrapExecution` 定位为**强隔离的环绕上下文/观测钩子**，其运行时保障如下：
 
 - **幂等 `next()`**：即使包装器意外重复调用 `next()`，底层真实任务也绝不会执行第二次（返回同一个 Promise）。
 - **调用 `next()` 前抛错 / 拒绝**：记录 `schedule.wrapExecutionFailed` 日志，并**自动回退直接执行任务**，防止一个有 Bug 的追踪钩子阻断业务任务。
@@ -43,27 +43,27 @@ export type ScheduleExecutionWrapper = <T>(
 正确做法有两种：
 
 1. **轻量互斥锁（Fail-Closed 包装器）**：在 `wrapExecution` 中通过 `AsyncLocalStorage` 传递锁持有状态并始终调用 `await next()`，业务任务入口调用 `if (!isScheduleLeader()) return;`（即便 Redis 故障触发回退，`isScheduleLeader()` 也会安全返回 `false`，天然 Fail-Closed）。
-2. **关键业务任务（推荐）**：直接采用本章第 4 节的 **Schedule 触发 → `@sunx/queue` 时间桶 `jobId` 去重入队**，无需手写分布式锁且自带持久化与自动重试。
+2. **关键业务任务（推荐）**：直接采用本章第 4 节的 **Schedule 触发 → `@sunxjs/queue` 时间桶 `jobId` 去重入队**，无需手写分布式锁且自带持久化与自动重试。
 
 :::
 
 ### 示例 A：可组合执行包装器（追踪 + 耗时统计 + Redis 分布式互斥锁）
 
-下面编写一个通用的 `composeScheduleWrappers(...wrappers)` 组合器，将 `@sunx/logger` 内置的 `scheduleTraceWrapper()`、自定义耗时日志包装器以及基于 Bun 原生 `Bun.RedisClient`（`SET NX PX` + 原子 Lua 释放）的 Fail-Closed 分布式互斥锁包装器串联在一起：
+下面编写一个通用的 `composeScheduleWrappers(...wrappers)` 组合器，将 `@sunxjs/logger` 内置的 `scheduleTraceWrapper()`、自定义耗时日志包装器以及基于 Bun 原生 `Bun.RedisClient`（`SET NX PX` + 原子 Lua 释放）的 Fail-Closed 分布式互斥锁包装器串联在一起：
 
 ```ts
 // demo-composed-wrappers.ts
 import { AsyncLocalStorage } from "node:async_hooks";
-import { Injectable, LOGGER, type Logger } from "@sunx/core";
+import { Injectable, LOGGER, type Logger } from "@sunxjs/core";
 import { AppConfig } from "./config.ts";
-import { scheduleTraceWrapper } from "@sunx/logger";
+import { scheduleTraceWrapper } from "@sunxjs/logger";
 import {
   Cron,
   ScheduleModule,
   type ScheduleExecutionWrapContext,
   type ScheduleExecutionWrapper,
   type ScheduleTaskContext,
-} from "@sunx/schedule";
+} from "@sunxjs/schedule";
 
 // 1. 通用洋葱模型组合器（每层 next 均保持幂等，与 Scheduler 内部语义一致）
 export function composeScheduleWrappers(
@@ -211,7 +211,7 @@ async function runGlobalCompaction(_signal: AbortSignal): Promise<void> {
 ```ts
 // demo-tx-wrapper.ts
 import { AsyncLocalStorage } from "node:async_hooks";
-import { createScheduler, type ScheduleExecutionWrapper } from "@sunx/schedule";
+import { createScheduler, type ScheduleExecutionWrapper } from "@sunxjs/schedule";
 
 interface DbTransaction {
   readonly txId: string;
@@ -320,7 +320,7 @@ await scheduler.trigger("tenant:acme:ledger-rollup");
 import {
   ScheduleModule,
   type ScheduleFailureContext,
-} from "@sunx/schedule";
+} from "@sunxjs/schedule";
 
 export interface ScheduleAlertRouterOptions {
   readonly slackWebhookUrl: string;
@@ -421,7 +421,7 @@ export const scheduleModule = ScheduleModule.forRoot({
 
 ## 3. 领域事件总线（`SCHEDULE_EVENTS`）与可观测性集成
 
-`@sunx/schedule` 通过 Core 的 `EVENT_BUS` 发布 12 个冻结负载的稳定领域事件。监听器应保持快速、同步，监听器异常会被调度器自动捕获并记录为 `schedule.eventListenerFailed`，绝不影响任务主流程。
+`@sunxjs/schedule` 通过 Core 的 `EVENT_BUS` 发布 12 个冻结负载的稳定领域事件。监听器应保持快速、同步，监听器异常会被调度器自动捕获并记录为 `schedule.eventListenerFailed`，绝不影响任务主流程。
 
 ### `SCHEDULE_EVENTS` 完整事件与负载参考
 
@@ -440,9 +440,9 @@ export const scheduleModule = ScheduleModule.forRoot({
 | `SchedulerStopping` | `"scheduler.stopping"` | `{}` |
 | `SchedulerStopped` | `"scheduler.stopped"` | `{ unfinished: readonly string[] }` |
 
-### 接入 `@sunx/observability` 与自定义事件订阅
+### 接入 `@sunxjs/observability` 与自定义事件订阅
 
-[`@sunx/observability`](/ops/observability) 提供了开箱即用的 `scheduleTelemetry(events, telemetry)`（支持按需子路径 `@sunx/observability/schedule` 导入），自动将事件转化为低基数指标：
+[`@sunxjs/observability`](/ops/observability) 提供了开箱即用的 `scheduleTelemetry(events, telemetry)`（支持按需子路径 `@sunxjs/observability/schedule` 导入），自动将事件转化为低基数指标：
 
 - `schedule.runs`（Counter）：属性 `schedule.id`、`schedule.outcome`（`succeeded` / `failed` / `timedOut` / `skipped`）、`schedule.skip.reason`（仅 `skipped` 时附加）。
 - `schedule.run.duration`（Histogram，毫秒）：包含成功、失败与超时耗时（`schedule.timedOut` 自动使用 `timeout` 兜底，避免超时任务从耗时分布中消失）。
@@ -450,11 +450,11 @@ export const scheduleModule = ScheduleModule.forRoot({
 
 ```ts
 // demo-events-and-observability.ts
-import { createApp, defineModule, EVENT_BUS, LOGGER } from "@sunx/core";
-import { scheduleTraceWrapper } from "@sunx/logger";
-import { createPrometheusTelemetry } from "@sunx/observability/prometheus";
-import { scheduleTelemetry } from "@sunx/observability/schedule";
-import { SCHEDULE_EVENTS, ScheduleModule, Scheduler } from "@sunx/schedule";
+import { createApp, defineModule, EVENT_BUS, LOGGER } from "@sunxjs/core";
+import { scheduleTraceWrapper } from "@sunxjs/logger";
+import { createPrometheusTelemetry } from "@sunxjs/observability/prometheus";
+import { scheduleTelemetry } from "@sunxjs/observability/schedule";
+import { SCHEDULE_EVENTS, ScheduleModule, Scheduler } from "@sunxjs/schedule";
 
 const scheduleModule = ScheduleModule.forRoot({
   timezone: "Asia/Shanghai",
@@ -504,15 +504,15 @@ await app.stop();
 await app.close();
 ```
 
-## 4. 集群高可用最佳实践：Schedule + `@sunx/queue` 模式
+## 4. 集群高可用最佳实践：Schedule + `@sunxjs/queue` 模式
 
 在 Kubernetes / 多副本部署中，所有 Pod 都会在整点同时触发相同的 `@Cron` 任务。对比三种生产方案：
 
 | 方案 | 集群单次执行 | 失败自动重试与退避 | 进程崩溃不丢任务 | 适用场景 |
 |---|---|---|---|---|
-| 仅 `@sunx/schedule` | 否（每 Pod 各跑一次） | 否 | 否 | 本地缓存预热、单机指标采集、本机文件清理 |
+| 仅 `@sunxjs/schedule` | 否（每 Pod 各跑一次） | 否 | 否 | 本地缓存预热、单机指标采集、本机文件清理 |
 | `wrapExecution` + Redis 互斥锁（Demo A） | 是（主节点抢锁） | 否 | 否（主节点中途崩溃需等下次周期） | 允许偶尔漏跑一次的轻量级全集群巡检、索引压缩 |
-| **Schedule 触发 → `@sunx/queue` 幂等入队（推荐）** | **是（`jobId` 原子去重）** | **是（指数退避 + 抖动 + DLQ）** | **是（持久化至 Redis / BullMQ）** | **账单结算、发票生成、状态对账、合规通知等所有核心业务** |
+| **Schedule 触发 → `@sunxjs/queue` 幂等入队（推荐）** | **是（`jobId` 原子去重）** | **是（指数退避 + 抖动 + DLQ）** | **是（持久化至 Redis / BullMQ）** | **账单结算、发票生成、状态对账、合规通知等所有核心业务** |
 
 ### 完整生产示例：日终结算 Cron 触发 + 去重入队 + 端到端链路追踪
 
@@ -520,24 +520,24 @@ await app.close();
 
 1. 所有 Pod 上的 `SettlementScheduler` 都在上海时间 `02:00` 触发；
 2. 利用 `ctx.scheduledAt` 按业务时区（`Asia/Shanghai`）计算确定性日期桶 `dateBucket`（注意不要用 `toISOString().slice(0, 10)`，否则上海时间 `02:00` 会因 UTC 偏移落在前一天！）；
-3. 以 `jobId: \`daily-settlement:${dateBucket}\`` 与 `deduplicationTtlMs` 投递到 [`@sunx/queue`](/infra/queue)（`RedisQueueDriver` 底层采用原子 `SET NX PX` 去重）；多副本同时触发时**只有第一条真正入队**，其余副本安全返回 `{ deduplicated: true }`；
-4. 搭配 `scheduleTraceWrapper()`（`@sunx/logger`）与 `queueTraceInterceptor()`（`@sunx/logger/queue`），Cron 触发自动生成的 W3C `traceId` 会通过队列 `traceparent` 头无缝透传到真正消费任务的 Worker Pod！
+3. 以 `jobId: \`daily-settlement:${dateBucket}\`` 与 `deduplicationTtlMs` 投递到 [`@sunxjs/queue`](/infra/queue)（`RedisQueueDriver` 底层采用原子 `SET NX PX` 去重）；多副本同时触发时**只有第一条真正入队**，其余副本安全返回 `{ deduplicated: true }`；
+4. 搭配 `scheduleTraceWrapper()`（`@sunxjs/logger`）与 `queueTraceInterceptor()`（`@sunxjs/logger/queue`），Cron 触发自动生成的 W3C `traceId` 会通过队列 `traceparent` 头无缝透传到真正消费任务的 Worker Pod！
 
 ```ts
 // demo-schedule-plus-queue.ts
-import { createApp, defineModule, Injectable } from "@sunx/core";
+import { createApp, defineModule, Injectable } from "@sunxjs/core";
 import { AppConfig } from "./config.ts";
-import { scheduleTraceWrapper } from "@sunx/logger";
-import { queueTraceInterceptor } from "@sunx/logger/queue";
+import { scheduleTraceWrapper } from "@sunxjs/logger";
+import { queueTraceInterceptor } from "@sunxjs/logger/queue";
 import {
   Process,
   Processor,
   QueueManager,
   QueueModule,
   type JobContext,
-} from "@sunx/queue";
-import { RedisQueueDriver } from "@sunx/queue/redis";
-import { Cron, ScheduleModule, type ScheduleTaskContext } from "@sunx/schedule";
+} from "@sunxjs/queue";
+import { RedisQueueDriver } from "@sunxjs/queue/redis";
+import { Cron, ScheduleModule, type ScheduleTaskContext } from "@sunxjs/schedule";
 
 interface DailySettlementPayload {
   readonly bizDate: string;
@@ -647,7 +647,7 @@ export const app = createApp(
 
 :::tip 延伸阅读
 
-- 想了解队列驱动能力矩阵（Redis Streams / BullMQ / RabbitMQ）、死信重放与 `mode: "producer"`？阅读 [`@sunx/queue` 任务队列](/infra/queue)。
-- 想进一步将调度日志与 OpenTelemetry / Prometheus 统一接入生产监控体系？阅读 [`@sunx/logger` 结构化日志](/ops/logger) 与 [`@sunx/observability` 指标与追踪](/ops/observability)。
+- 想了解队列驱动能力矩阵（Redis Streams / BullMQ / RabbitMQ）、死信重放与 `mode: "producer"`？阅读 [`@sunxjs/queue` 任务队列](/infra/queue)。
+- 想进一步将调度日志与 OpenTelemetry / Prometheus 统一接入生产监控体系？阅读 [`@sunxjs/logger` 结构化日志](/ops/logger) 与 [`@sunxjs/observability` 指标与追踪](/ops/observability)。
 
 :::

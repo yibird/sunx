@@ -16,7 +16,7 @@ import { IdempotencyStateFlow } from '../../../../components/flows/SunxFlows';
 
 在分布式系统里，有一条铁律：**超时并不等于失败**。如果没有幂等保护，服务器就会把第二次请求当成一笔全新的交易，结果用户银行卡被**扣款两次**，后台生出两张一模一样的订单。
 
-`@sunx/idempotency` 就是为了用几行声明式代码把这类“网络抖动 → 重复扣款”的隐患彻底扼杀在门口。它是零第三方运行时依赖的幂等基础设施，同时覆盖 **HTTP 声明式幂等**（`@Idempotent` + `IdempotencyMiddleware`）与 **后台任务 / Webhook 编程式幂等**（`IdempotencyService`）。
+`@sunxjs/idempotency` 就是为了用几行声明式代码把这类“网络抖动 → 重复扣款”的隐患彻底扼杀在门口。它是零第三方运行时依赖的幂等基础设施，同时覆盖 **HTTP 声明式幂等**（`@Idempotent` + `IdempotencyMiddleware`）与 **后台任务 / Webhook 编程式幂等**（`IdempotencyService`）。
 
 ### 幂等设计的三个核心问题
 
@@ -26,7 +26,7 @@ import { IdempotencyStateFlow } from '../../../../components/flows/SunxFlows';
    可以把它想象成一次下单意图对应的**“唯一取餐号”**。客户端在用户打开结算页或点击按钮时生成一个唯一字符串（如 UUIDv7，例如 `pay-order-1001`），无论这笔请求因为弱网超时重试多少次，都携带**同一个** `Idempotency-Key` 请求头。服务端看到相同的 Key，就知道：“哦，这是同一笔结账的重试，不是新订单！”
 2. **为什么还要校验 SHA-256 请求指纹（`422`）？**
    假设客户端代码有 Bug，第一次用 `Idempotency-Key: pay-order-1001` 发起 `¥99` 扣款成功后，下一次**误复用了同一个 Key** 却把金额改成了 `¥999`！如果服务端只看 Key 不看内容，就会静默把上次 `¥99` 的旧回执返回给前端，造成极其隐蔽的账务错误。
-   因此，`@sunx/idempotency` 默认对 `METHOD + PATH + 字典序排序后的 Query + Content-Type + 克隆请求体` 计算 **SHA-256 指纹**：一旦发现同 Key 但参数变了，立刻抛出 `IdempotencyPayloadMismatchError` 并返回 **`422 Unprocessable Entity`** 告警拦截！而且底层只读取 `ctx.req.clone()`，**绝不消耗原始请求流**，与 `@sunx/http` 的 Zod / Standard Schema 输入校验 100% 兼容。
+   因此，`@sunxjs/idempotency` 默认对 `METHOD + PATH + 字典序排序后的 Query + Content-Type + 克隆请求体` 计算 **SHA-256 指纹**：一旦发现同 Key 但参数变了，立刻抛出 `IdempotencyPayloadMismatchError` 并返回 **`422 Unprocessable Entity`** 告警拦截！而且底层只读取 `ctx.req.clone()`，**绝不消耗原始请求流**，与 `@sunxjs/http` 的 Zod / Standard Schema 输入校验 100% 兼容。
 3. **为什么并发到达要返回 `409 Conflict`，而重试已完成请求直接返回 `Idempotency-Replayed: true`？**
    - **还在扣款中（`processing`）**：用户 50ms 内手抖连点两次，第一次请求还在等银行接口返回，此时根本还没有最终结果可以重放，也不能放行第二次去重复扣款！所以默认立即返回 **`409 Conflict`**（附带 `Retry-After` 头提示稍后重试；短耗时接口也可切到 `onConflict: "wait"` 自动等第一次完成再一起拿结果）。
    - **已经扣款成功（`completed`）**：服务器已经把第一次成功的 `201` 响应快照存好了，重试到达时**直接跳过 Controller 业务逻辑**，把原封不动的响应返回给客户端，并贴上 **`Idempotency-Replayed: true`** 响应头，告诉调用方“这是安全重放的历史结果，没有二次扣款”。
@@ -41,16 +41,16 @@ import { IdempotencyStateFlow } from '../../../../components/flows/SunxFlows';
 ## 安装与导出路径
 
 ```bash
-bun add @sunx/core @sunx/http @sunx/idempotency
+bun add @sunxjs/core @sunxjs/http @sunxjs/idempotency
 ```
 
-`@sunx/idempotency` 提供 3 个正交导出入口，核心与 Redis 存储均**零第三方运行时依赖**：
+`@sunxjs/idempotency` 提供 3 个正交导出入口，核心与 Redis 存储均**零第三方运行时依赖**：
 
 | 入口路径 | 核心导出 | 用途 |
 |---|---|---|
-| `@sunx/idempotency` | `@Idempotent`、`@SkipIdempotency`、`IdempotencyMiddleware`、`IdempotencyService`、`createIdempotencyService`、`IdempotencyModule`、`MemoryIdempotencyStore`、`RedisIdempotencyStore`、`getIdempotencyContext`、指纹工具、错误类与事件常量 | HTTP 声明式幂等、编程式服务与模块接线 |
-| `@sunx/idempotency/redis` | `RedisIdempotencyStore` 与 4 段原子 Lua 脚本常量（`ACQUIRE_LUA`、`COMPLETE_LUA`、`RELEASE_LUA`、`EXTEND_LUA`） | 多实例分布式 Redis 幂等存储（原生支持 `Bun.RedisClient` 与 `ioredis`） |
-| `@sunx/idempotency/testing` | `verifyIdempotencyStoreContract()`、`createFakeRedisClient()` | 自定义 `IdempotencyStore` 契约测试与无 Redis 单元测试 |
+| `@sunxjs/idempotency` | `@Idempotent`、`@SkipIdempotency`、`IdempotencyMiddleware`、`IdempotencyService`、`createIdempotencyService`、`IdempotencyModule`、`MemoryIdempotencyStore`、`RedisIdempotencyStore`、`getIdempotencyContext`、指纹工具、错误类与事件常量 | HTTP 声明式幂等、编程式服务与模块接线 |
+| `@sunxjs/idempotency/redis` | `RedisIdempotencyStore` 与 4 段原子 Lua 脚本常量（`ACQUIRE_LUA`、`COMPLETE_LUA`、`RELEASE_LUA`、`EXTEND_LUA`） | 多实例分布式 Redis 幂等存储（原生支持 `Bun.RedisClient` 与 `ioredis`） |
+| `@sunxjs/idempotency/testing` | `verifyIdempotencyStoreContract()`、`createFakeRedisClient()` | 自定义 `IdempotencyStore` 契约测试与无 Redis 单元测试 |
 
 ---
 
@@ -63,14 +63,14 @@ bun add @sunx/core @sunx/http @sunx/idempotency
 3. **第 3 次改金额**（同 Key + 金额从 `9900` 改成 `99900`）：触发 SHA-256 指纹校验失败，返回 `422 Unprocessable Entity`（`IdempotencyPayloadMismatchError`），扣款计数仍为 `1`。
 
 ```ts
-import { defineModule, Injectable } from "@sunx/core";
-import { Controller, HttpFactory, HttpModule, Post, type HttpContext } from "@sunx/http";
+import { defineModule, Injectable } from "@sunxjs/core";
+import { Controller, HttpFactory, HttpModule, Post, type HttpContext } from "@sunxjs/http";
 import {
   getIdempotencyContext,
   IdempotencyMiddleware,
   IdempotencyModule,
   Idempotent,
-} from "@sunx/idempotency";
+} from "@sunxjs/idempotency";
 
 interface ChargeBody {
   readonly orderId: string;
@@ -168,9 +168,9 @@ console.log("3rd:", tampered.status, await tampered.json());
 如果一个 Controller 里绝大部分都是写接口，可以直接把 `@Idempotent(...)` 挂在 **Controller 类上**，单个方法可以按字段覆盖类级选项，只读查询端点用 `@SkipIdempotency()` 豁免：
 
 ```ts
-import { Injectable } from "@sunx/core";
-import { Controller, Get, Post, type HttpContext } from "@sunx/http";
-import { Idempotent, SkipIdempotency } from "@sunx/idempotency";
+import { Injectable } from "@sunxjs/core";
+import { Controller, Get, Post, type HttpContext } from "@sunxjs/http";
+import { Idempotent, SkipIdempotency } from "@sunxjs/idempotency";
 
 @Injectable()
 @Controller("/orders")
@@ -314,6 +314,6 @@ onPartnerWebhook(ctx: HttpContext) {
 ## 下一步
 
 - [分布式 Redis 存储与栅栏令牌](./redis-store) —— 理解 4 段原子 Lua 脚本、栅栏令牌防覆盖、后台心跳续租与共享 `Bun.RedisClient` 接线。
-- [编程式幂等与后台任务](./programmatic-and-workers) —— 在 `@sunx/queue` 消费者、Stripe Webhook 与自定义协议中复用 `IdempotencyService.execute()` / `begin()`。
+- [编程式幂等与后台任务](./programmatic-and-workers) —— 在 `@sunxjs/queue` 消费者、Stripe Webhook 与自定义协议中复用 `IdempotencyService.execute()` / `begin()`。
 - [事件、错误、自定义存储与契约测试](./events-errors-and-testing) —— 实现自定义 `IdempotencyStore`（含 `bun:sqlite` 完整示例），运行官方契约测试并查阅完整错误与事件表。
 

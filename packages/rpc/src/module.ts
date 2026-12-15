@@ -13,7 +13,7 @@ import {
   type ModuleRegistry,
   type ProviderDependency,
   type ResolvedDependencies,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import { RpcConfigurationError } from "./errors.ts";
 import type { RpcRouter } from "./procedure.ts";
 import {
@@ -80,7 +80,7 @@ function createRpcServerProvider(ownerModule: () => DynamicModule) {
 }
 
 /**
- * 将 `RpcServer` 与 `RpcMiddleware` 作为标准 `@sunx/core` Provider 注册进应用图：
+ * 将 `RpcServer` 与 `RpcMiddleware` 作为标准 `@sunxjs/core` Provider 注册进应用图：
  * - 自动接入 Core `LOGGER`、`EVENT_BUS`、`MODULES`（支持每请求 `ctx.scope` 解析导入模块中的服务）；
  * - 应用 `stop()` / `close()` 时自动排空活跃 RPC 调用与 SSE 流。
  */

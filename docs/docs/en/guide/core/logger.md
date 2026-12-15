@@ -1,11 +1,11 @@
 # Logger
 
-Logging is the most fundamental cross-cutting concern in any backend service. `@sunx/core` defines `Logger` as the **single logging sink across the entire framework** and exposes it globally via the built-in `LOGGER` token — no Sunx package writes directly to raw `console`, and none locks you into a third-party logging library.
+Logging is the most fundamental cross-cutting concern in any backend service. `@sunxjs/core` defines `Logger` as the **single logging sink across the entire framework** and exposes it globally via the built-in `LOGGER` token — no Sunx package writes directly to raw `console`, and none locks you into a third-party logging library.
 
 - **Zero-dependency default**: `createLogger()` wraps `console` with level filtering, structured context merging, and a zero-allocation fast path when no context is passed.
 - **Scoped context**: `logger.child(context)` and `packageLogger(logger, pkg)` attach stable `package` and domain metadata cleanly.
 - **Side-channel isolation**: logging is strictly observational — errors thrown by custom logger implementations or `child()` never disrupt application flow.
-- **One-line production upgrade**: swap `createLogger()` for [`@sunx/logger`](/en/ops/logger)'s `createStructuredLogger()` at startup and every module and Sunx package immediately gains flat JSON output, secret redaction, rotating file transports, and `AsyncLocalStorage` `traceId` correlation with zero business code changes.
+- **One-line production upgrade**: swap `createLogger()` for [`@sunxjs/logger`](/en/ops/logger)'s `createStructuredLogger()` at startup and every module and Sunx package immediately gains flat JSON output, secret redaction, rotating file transports, and `AsyncLocalStorage` `traceId` correlation with zero business code changes.
 
 ## `LOGGER` Token & `Logger` Interface
 
@@ -28,7 +28,7 @@ export interface Logger {
 Notice the `error()` contract: **always pass the raw error object as the second argument** so downstream loggers preserve stack traces and `cause` chains instead of serializing errors manually into `context`:
 
 ```ts
-import { Injectable, LOGGER, type Logger } from "@sunx/core";
+import { Injectable, LOGGER, type Logger } from "@sunxjs/core";
 
 @Injectable(LOGGER)
 export class OrderService {
@@ -71,7 +71,7 @@ export class OrderService {
 When `ApplicationOptions.logger` is omitted, `createApp()` creates a default `"info"` logger via `createLogger()`. Configure the threshold or swap the output sink at startup:
 
 ```ts
-import { createApp, createLogger } from "@sunx/core";
+import { createApp, createLogger } from "@sunxjs/core";
 import { RootModule } from "./app.module.ts";
 
 const logger = createLogger({
@@ -113,7 +113,7 @@ const testLogger = createLogger({
 - **`packageLogger(logger, packageName)`**: helper designed for framework integrations and shared libraries. Equivalent to `logger.child({ package: packageName })`, except any exception thrown by a custom `child()` implementation is caught and safely falls back to the original `logger`.
 
 ```ts
-import { packageLogger, type Logger } from "@sunx/core";
+import { packageLogger, type Logger } from "@sunxjs/core";
 
 export function createPaymentClient(logger: Logger) {
   const log = packageLogger(logger, "payments");
@@ -133,15 +133,15 @@ Across all Sunx packages, every structured log record includes a stable dot-sepa
 
 ## Automatic Core Diagnostic Bridging
 
-When `logger.level === "debug"`, `@sunx/core` automatically forwards container state changes, module compilation, and provider creation/disposal events to `app.logger.debug(...)`. Whenever `logger.level !== "silent"`, lifecycle hook failures are automatically recorded via `app.logger.error(...)`.
+When `logger.level === "debug"`, `@sunxjs/core` automatically forwards container state changes, module compilation, and provider creation/disposal events to `app.logger.debug(...)`. Whenever `logger.level !== "silent"`, lifecycle hook failures are automatically recorded via `app.logger.error(...)`.
 
-## Upgrading to Production `@sunx/logger`
+## Upgrading to Production `@sunxjs/logger`
 
-`@sunx/core`'s `createLogger()` is intentionally minimal — it does not perform JSON serialization, field redaction, file rotation, or trace correlation. In production, pass a `StructuredLogger` from [`@sunx/logger`](/en/ops/logger) once at startup to upgrade every `LOGGER` consumer automatically:
+`@sunxjs/core`'s `createLogger()` is intentionally minimal — it does not perform JSON serialization, field redaction, file rotation, or trace correlation. In production, pass a `StructuredLogger` from [`@sunxjs/logger`](/en/ops/logger) once at startup to upgrade every `LOGGER` consumer automatically:
 
 ```ts
-import { HttpFactory } from "@sunx/http";
-import { createStructuredLogger, ConsoleTransport, FileTransport } from "@sunx/logger";
+import { HttpFactory } from "@sunxjs/http";
+import { createStructuredLogger, ConsoleTransport, FileTransport } from "@sunxjs/logger";
 import { RootModule } from "./app.module.ts";
 
 const logger = createStructuredLogger({
@@ -160,4 +160,4 @@ const app = await HttpFactory.create(RootModule, { logger });
 ## Next Steps
 
 - Decouple in-process domain modules with typed events: [EventBus](/en/guide/core/event-bus)
-- Configure JSON formats, redaction, file rotation, and W3C `traceparent`: [Structured Logging (@sunx/logger)](/en/ops/logger)
+- Configure JSON formats, redaction, file rotation, and W3C `traceparent`: [Structured Logging (@sunxjs/logger)](/en/ops/logger)

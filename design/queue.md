@@ -1,8 +1,8 @@
-# `@sunx/queue` 架构评估与设计文档
+# `@sunxjs/queue` 架构评估与设计文档
 
 > 版本：1.0
 > 状态：已评估并定稿实施
-> 包名：`@sunx/queue`
+> 包名：`@sunxjs/queue`
 > 运行时基线：Bun 1.4.4+（原生支持 `Bun.RedisClient` Streams / ZSET / Lua）
 
 ---
@@ -28,19 +28,19 @@
 
 | 方案 | 做法 | 优点 | 致命缺陷 | 结论 |
 |---|---|---|---|---|
-| **方案 A：强绑定单一产品（如 dunx 绑 BullMQ）** | `@sunx/queue` 直接封装 `bullmq` | 上手快、功能全 | 强绑 Redis + `bullmq`/`ioredis` 重依赖；使用 RabbitMQ 的团队完全无法接入；单元测试离不开外部 Redis | **不采用** |
+| **方案 A：强绑定单一产品（如 dunx 绑 BullMQ）** | `@sunxjs/queue` 直接封装 `bullmq` | 上手快、功能全 | 强绑 Redis + `bullmq`/`ioredis` 重依赖；使用 RabbitMQ 的团队完全无法接入；单元测试离不开外部 Redis | **不采用** |
 | **方案 B：最大公约数 / 强行抹平差异** | 统一暴露 Exchange、Job State、Flow、Delay，并在不支持的后端用脆弱模拟强行补齐 | 接口看起来“无所不能” | 在 RabbitMQ 上伪造 `getJob()` / 任意延迟极易在生产出事故；在 BullMQ 上伪造 AMQP Exchange 毫无意义 | **不采用** |
-| **方案 C：语义聚焦 + 能力显式声明的驱动分层（Sunx 方案）** | 将 `@sunx/queue` 明确聚焦为**可靠后台任务队列（Background Job Queue）**；核心包零第三方依赖，定义稳定 `QueueDriver` 契约与诚实的 `capabilities` 声明；内置 Memory 驱动 + Bun 原生 Redis 驱动，通过独立子路径 + 可选 peer 提供 BullMQ / RabbitMQ 适配器 | 1. 业务代码统一依赖 `Queue` / `@Processor`；<br>2. 零依赖即可开发测试（Memory）或直连 Redis（Bun 原生）；<br>3. 生产无缝切 BullMQ / RabbitMQ；<br>4. 不支持的能力显式报错 `QueueCapabilityError`，绝不静默降级或伪造语义；<br>5. 通过 `driverOptions` / `escape hatch` 保留后端专有能力（如 RabbitMQ Exchange/RoutingKey） | 需要明确区分“任务队列”与“事件流/广播路由”边界（若业务需要复杂 AMQP Topic 路由拓扑，应作为独立消息总线或通过 RabbitMQ 驱动专有选项显式配置） | **采用** |
+| **方案 C：语义聚焦 + 能力显式声明的驱动分层（Sunx 方案）** | 将 `@sunxjs/queue` 明确聚焦为**可靠后台任务队列（Background Job Queue）**；核心包零第三方依赖，定义稳定 `QueueDriver` 契约与诚实的 `capabilities` 声明；内置 Memory 驱动 + Bun 原生 Redis 驱动，通过独立子路径 + 可选 peer 提供 BullMQ / RabbitMQ 适配器 | 1. 业务代码统一依赖 `Queue` / `@Processor`；<br>2. 零依赖即可开发测试（Memory）或直连 Redis（Bun 原生）；<br>3. 生产无缝切 BullMQ / RabbitMQ；<br>4. 不支持的能力显式报错 `QueueCapabilityError`，绝不静默降级或伪造语义；<br>5. 通过 `driverOptions` / `escape hatch` 保留后端专有能力（如 RabbitMQ Exchange/RoutingKey） | 需要明确区分“任务队列”与“事件流/广播路由”边界（若业务需要复杂 AMQP Topic 路由拓扑，应作为独立消息总线或通过 RabbitMQ 驱动专有选项显式配置） | **采用** |
 
 ### 1.3 关键边界决策
 
 1. **为什么定位为“可靠后台任务队列”而不是“通用消息总线”？**
    - 85% 以上的 Web 后端需求是异步任务解耦（发邮件、生成报表、Webhook 回调、订单超时关单、数据处理）：需要**入队、并发消费、重试退避、超时取消、死信隔离、优雅排空**。
-   - `@sunx/schedule` 设计文档已明确：“需要持久化、重试、跨实例单次执行的任务应交给 Queue”。
+   - `@sunxjs/schedule` 设计文档已明确：“需要持久化、重试、跨实例单次执行的任务应交给 Queue”。
    - 这一语义下，**Memory、Redis Streams、BullMQ、RabbitMQ 均能以各自最自然、最可靠的方式落地**，同时不掩盖各自的能力差异。
 
 2. **能力矩阵诚实声明（`QueueDriverCapabilities`）**
-   与 `@sunx/cache` 的可选方法哲学一致，每个驱动显式声明只读 `capabilities`：
+   与 `@sunxjs/cache` 的可选方法哲学一致，每个驱动显式声明只读 `capabilities`：
    ```ts
    export interface QueueDriverCapabilities {
      readonly delay: boolean;          // 是否支持 delayMs 延迟投递
@@ -55,19 +55,19 @@
    - RabbitMQ 驱动默认 `jobLookup: false`，若未启用延迟插件则 `delay: false`（配置 `delayStrategy: "x-delayed-message" | "ttl-dlx"` 后为 `true`），完全诚实透明。
 
 3. **重试与死信由谁负责？**
-   - **托管模式（Managed Retry，Memory / Redis / RabbitMQ）**：由 `@sunx/queue` 运行时统一控制 `maxAttempts`、退避算法（`fixed` / `exponential` + 可选 `jitter`）、超时协作取消（`AbortSignal`）、以及超过最大尝试次数后自动投递到死信队列（DLQ）。
+   - **托管模式（Managed Retry，Memory / Redis / RabbitMQ）**：由 `@sunxjs/queue` 运行时统一控制 `maxAttempts`、退避算法（`fixed` / `exponential` + 可选 `jitter`）、超时协作取消（`AbortSignal`）、以及超过最大尝试次数后自动投递到死信队列（DLQ）。
    - **原生委派模式（Native Retry，BullMQ）**：BullMQ 自身具备成熟的 Redis Lua 原子重试与退避引擎，驱动声明 `nativeRetry: true` 时由 BullMQ 原生完成重试调度，避免双重重试。
 
-4. **按需子路径 + 可选 Peer 依赖（对齐 `@sunx/openapi` & `@sunx/http/typebox`）**
+4. **按需子路径 + 可选 Peer 依赖（对齐 `@sunxjs/openapi` & `@sunxjs/http/typebox`）**
    ```text
-   @sunx/queue           → 核心运行时 + Queue / QueueManager / QueueModule / @Processor / MemoryQueueDriver（零第三方依赖）
-   @sunx/queue/redis     → RedisQueueDriver（基于 Bun 1.4+ 原生 Bun.RedisClient，零第三方依赖！）
-   @sunx/queue/bullmq    → BullMQQueueDriver（可选 peer: bullmq，支持注入实例/构造函数便于无 Redis 单测）
-   @sunx/queue/rabbitmq  → RabbitMQQueueDriver（可选 peer: rabbitmq-client，支持注入共享 Connection 便于连接复用与无 Broker 单测）
-   @sunx/queue/testing   → verifyQueueDriverContract() 驱动契约测试套件
+   @sunxjs/queue           → 核心运行时 + Queue / QueueManager / QueueModule / @Processor / MemoryQueueDriver（零第三方依赖）
+   @sunxjs/queue/redis     → RedisQueueDriver（基于 Bun 1.4+ 原生 Bun.RedisClient，零第三方依赖！）
+   @sunxjs/queue/bullmq    → BullMQQueueDriver（可选 peer: bullmq，支持注入实例/构造函数便于无 Redis 单测）
+   @sunxjs/queue/rabbitmq  → RabbitMQQueueDriver（可选 peer: rabbitmq-client，支持注入共享 Connection 便于连接复用与无 Broker 单测）
+   @sunxjs/queue/testing   → verifyQueueDriverContract() 驱动契约测试套件
    ```
 
-5. **与 `@sunx/core` 深度集成（原生支持 `kind: "job"` 作用域！）**
+5. **与 `@sunxjs/core` 深度集成（原生支持 `kind: "job"` 作用域！）**
    - `design/core.md` 早就预留了 `ScopeContext.kind = "job"`。
    - 每次消费任务时，Worker 自动为该任务创建独立的 `ScopeContext("job")`（由处理器所在 `ModuleRef` 创建），任务完成/失败/超时后自动 `scope.dispose()` 释放本次任务的 Scoped Provider（如请求/任务级日志上下文、数据库事务单元等）。
    - 遵循 Core 生命周期：
@@ -107,8 +107,8 @@ Producer Service                         Processor Class (@Processor("emails"))
 ### 3.1 快速使用（极低心智负担）
 
 ```ts
-import { createApp, defineModule, Injectable } from "@sunx/core";
-import { Process, Processor, QueueManager, QueueModule, type JobContext } from "@sunx/queue";
+import { createApp, defineModule, Injectable } from "@sunxjs/core";
+import { Process, Processor, QueueManager, QueueModule, type JobContext } from "@sunxjs/queue";
 
 interface WelcomeEmail {
   readonly userId: string;
@@ -157,7 +157,7 @@ await emails.enqueue("welcome", { userId: "u1", to: "ada@example.com" }, {
 ### 3.2 装饰器与处理器发现
 - `@Processor(queueName, options?)`：类装饰器，声明队列名与默认 Worker 参数（`concurrency`、`timeout`、`maxAttempts`、`backoff`）。
 - `@Process(jobName?)`：方法装饰器，声明某个任务名对应的处理方法；省略 `jobName`（或 `"*"`）时作为该队列的默认/兜底处理器。
-- 发现策略对齐 `@sunx/http` 与 `@sunx/schedule`：
+- 发现策略对齐 `@sunxjs/http` 与 `@sunxjs/schedule`：
   - 未传 `processors` 与 `modules` 时，默认自动发现应用图中所有带 `@Processor` 的 class Provider；
   - 传入 `modules: [mod]` 仅扫描指定模块；
   - 显式传入 `processors: [...]` 进入精确模式；
@@ -204,7 +204,7 @@ export interface QueueBackoffOptions {
 - 完整支持：`delay`、`priority`、`deduplication`（按 `jobId` 去重）、`jobLookup`、`deadLetter`（列表/重放/清空）、`stats`、并发限流、暂停/恢复。
 - 所有内部定时器均支持 `unref()`，关闭时 100% 清理无残留。
 
-### 4.2 `RedisQueueDriver`（`@sunx/queue/redis`，基于 Bun 原生 `Bun.RedisClient`，零第三方依赖）
+### 4.2 `RedisQueueDriver`（`@sunxjs/queue/redis`，基于 Bun 原生 `Bun.RedisClient`，零第三方依赖）
 - 数据结构（按 `keyPrefix` 隔离，默认 `sunx:queue`）：
   - 主任务流：`{prefix}:{queue}:stream`（Redis Stream，`XADD` / `XGROUP CREATE ... MKSTREAM` / `XREADGROUP` / `XACK`）
   - 延迟集合：`{prefix}:{queue}:delayed`（Redis Sorted Set，score = 可执行时间戳，通过定时轮询 + Lua 原子弹出晋升回主 Stream）
@@ -214,12 +214,12 @@ export interface QueueBackoffOptions {
 - 消费循环支持 `XAUTOCLAIM` 接管崩溃消费者遗留的超时 PEL 消息，保障 At-Least-Once 可靠性。
 - 支持直接传入 `Bun.RedisClient`（或任意兼容子集接口，便于单元测试和自定义连接池），清晰界定连接所有权（外部传入的不由驱动关闭）。
 
-### 4.3 `BullMQQueueDriver`（`@sunx/queue/bullmq`，可选 peer `bullmq`）
+### 4.3 `BullMQQueueDriver`（`@sunxjs/queue/bullmq`，可选 peer `bullmq`）
 - 声明 `nativeRetry: true`，完整支持 `delay`、`priority`、`deduplication`、`jobLookup`、`deadLetter`（映射 BullMQ failed 队列重放）、`stats`（`getJobCounts()`）。
 - 通过延迟动态 `import("bullmq")`（或用户注入 `{ Queue, Worker }` 构造器）避免主包引入任何第三方依赖。
 - 将 Sunx `JobContext` 与 BullMQ `Job` 无缝桥接，支持退避配置透传与优雅关闭（`worker.close()` + `queue.close()`）。
 
-### 4.4 `RabbitMQQueueDriver`（`@sunx/queue/rabbitmq`，可选 peer `rabbitmq-client`）
+### 4.4 `RabbitMQQueueDriver`（`@sunxjs/queue/rabbitmq`，可选 peer `rabbitmq-client`）
 - 基于 `rabbitmq-client` 原生能力实现自动断线重连、拓扑自动恢复、托管 `Publisher`（默认开启 `confirm: true` 与重试）以及每消费者独立 `Consumer`/Channel；
 - 每个逻辑队列自动声明：
   - 主队列（`durable: true`，绑定死信交换机 `x-dead-letter-exchange`）；

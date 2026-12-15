@@ -146,7 +146,7 @@ describe("SwaggerRenderer", () => {
 describe("PackageAssets", () => {
   test("resolves an installed package and serves allow-listed files", async () => {
     const pkg: AssetPackage = {
-      name: "@sunx/core",
+      name: "@sunxjs/core",
       files: {
         "index.ts": "text/plain; charset=utf-8",
         "missing.ts": "text/plain; charset=utf-8",
@@ -172,7 +172,7 @@ describe("PackageAssets", () => {
     const resolved = await resolveRendererAssets(
       "package",
       {
-        name: "@sunx/core",
+        name: "@sunxjs/core",
         files: { "index.ts": "text/plain; charset=utf-8" },
       },
       { scripts: ["/cdn/script.js"], styles: [] },
@@ -188,14 +188,14 @@ describe("PackageAssets", () => {
 
   test("checks the allow-list before resolving the package", async () => {
     const pkg = {
-      name: "@sunx/openapi-missing-peer-for-test",
+      name: "@sunxjs/openapi-missing-peer-for-test",
       files: { "asset.js": "text/javascript; charset=utf-8" },
     };
     const missing = await PackageAssets.serve(pkg as never, "other.js");
     expect(missing.status).toBe(404);
 
     await expect(PackageAssets.serve(pkg as never, "asset.js")).rejects.toThrow(
-      /optional peer dependency: bun add @sunx\/openapi-missing-peer-for-test/,
+      /optional peer dependency: bun add @sunxjs\/openapi-missing-peer-for-test/,
     );
   });
 });

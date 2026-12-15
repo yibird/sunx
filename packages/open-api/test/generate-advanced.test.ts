@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { defineModule } from "@sunx/core";
+import { defineModule } from "@sunxjs/core";
 import {
   Controller,
   createSchemaAdapter,
@@ -8,7 +8,7 @@ import {
   Sse,
   type JsonSchema,
   type StandardSchemaV1,
-} from "@sunx/http";
+} from "@sunxjs/http";
 import { ApiDoc, ApiResponse, generateDocument, type OpenApiControllerEntry } from "../index.ts";
 
 const schemaWith = (json: JsonSchema): StandardSchemaV1 => ({

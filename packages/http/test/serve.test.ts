@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { createLogger, defineModule } from "@sunx/core";
+import { createLogger, defineModule } from "@sunxjs/core";
 import {
   Controller,
   Get,

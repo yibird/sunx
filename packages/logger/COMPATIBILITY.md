@@ -1,21 +1,21 @@
-# @sunx/logger 兼容性说明
+# @sunxjs/logger 兼容性说明
 
 **状态：pre-1.0。当前不承诺 semver。**
 
 ## 公共入口
 
 - 稳定公共入口仅包含 `package.json` 中声明的 4 个导出路径：
-  - `@sunx/logger`（`packages/logger/index.ts`）：核心结构化 Logger、管线（Context / Serializers / Filters / Mask & Sanitize）、扁平 `jsonFormat`、`prettyFormat`、W3C `traceparent`、`AsyncLocalStorage` 上下文、零依赖跨模块追踪桥接（`scheduleTraceWrapper()`、`emailTraceHook()`）、4 种内置传输器（`ConsoleTransport`、`FileTransport`、`StreamTransport`、`MemoryTransport`）、标准动态模块 `LoggerModule`（`forRoot` / `forRootAsync`）与错误体系（零第三方运行时依赖）。
-  - `@sunx/logger/http`（`packages/logger/src/http.ts`）：HTTP 请求追踪与访问日志中间件 `httpLogging()`、`getRequestTrace()`、`getRequestLogger()`（可选 peer `@sunx/http`）。
-  - `@sunx/logger/queue`（`packages/logger/src/queue.ts`）：异步队列链路透传 `queueTraceInterceptor()`、`injectQueueTraceHeaders()`、`runJobWithLogContext()`、`withJobLogContext()`、`queueLoggingObserver()`（可选 peer `@sunx/queue`）。
-  - `@sunx/logger/testing`（`packages/logger/src/testing/contracts.ts`）：`createTestLogger()` 与 `verifyLogTransportContract()` 契约测试套件。
-- 根入口不导入 `@sunx/http`、`@sunx/queue`、`@sunx/schedule`、`@sunx/email` 或 `./testing`；`src/` 下其余深路径不属于稳定公共契约。
+  - `@sunxjs/logger`（`packages/logger/index.ts`）：核心结构化 Logger、管线（Context / Serializers / Filters / Mask & Sanitize）、扁平 `jsonFormat`、`prettyFormat`、W3C `traceparent`、`AsyncLocalStorage` 上下文、零依赖跨模块追踪桥接（`scheduleTraceWrapper()`、`emailTraceHook()`）、4 种内置传输器（`ConsoleTransport`、`FileTransport`、`StreamTransport`、`MemoryTransport`）、标准动态模块 `LoggerModule`（`forRoot` / `forRootAsync`）与错误体系（零第三方运行时依赖）。
+  - `@sunxjs/logger/http`（`packages/logger/src/http.ts`）：HTTP 请求追踪与访问日志中间件 `httpLogging()`、`getRequestTrace()`、`getRequestLogger()`（可选 peer `@sunxjs/http`）。
+  - `@sunxjs/logger/queue`（`packages/logger/src/queue.ts`）：异步队列链路透传 `queueTraceInterceptor()`、`injectQueueTraceHeaders()`、`runJobWithLogContext()`、`withJobLogContext()`、`queueLoggingObserver()`（可选 peer `@sunxjs/queue`）。
+  - `@sunxjs/logger/testing`（`packages/logger/src/testing/contracts.ts`）：`createTestLogger()` 与 `verifyLogTransportContract()` 契约测试套件。
+- 根入口不导入 `@sunxjs/http`、`@sunxjs/queue`、`@sunxjs/schedule`、`@sunxjs/email` 或 `./testing`；`src/` 下其余深路径不属于稳定公共契约。
 - 公共运行时导出清单由 `test/public-api.test.ts` 固定，无默认导出（`default`）。
 
 ## 运行时与依赖约束
 
 - 运行时基线为 Bun 1.4.4+（依赖 `node:async_hooks`、`node:fs/promises`、`crypto.getRandomValues` 与 `Bun.randomUUIDv7`）。
-- 仅依赖 `@sunx/core`；`@sunx/http` 与 `@sunx/queue` 仅作为对应子路径的可选 `peerDependencies`。
+- 仅依赖 `@sunxjs/core`；`@sunxjs/http` 与 `@sunxjs/queue` 仅作为对应子路径的可选 `peerDependencies`。
 
 ## 字段保护、脱敏与旁路隔离语义
 
@@ -31,4 +31,4 @@
 
 ## 错误类型契约
 
-调用方应使用 `instanceof` 判断 `@sunx/logger` 导出的类型化异常（`LoggerError`、`LoggerConfigurationError`、`LoggerTransportError`、`LoggerClosedError`），不要解析人类可读消息。
+调用方应使用 `instanceof` 判断 `@sunxjs/logger` 导出的类型化异常（`LoggerError`、`LoggerConfigurationError`、`LoggerTransportError`、`LoggerClosedError`），不要解析人类可读消息。

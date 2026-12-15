@@ -15,7 +15,7 @@ import {
   type ModuleRef,
   type ModuleRegistry,
   type ResolvedDependencies,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import { QueueConfigurationError } from "./errors.ts";
 import {
   isRecord,
@@ -44,7 +44,7 @@ const queueManagerProvider = {
 const emptyModuleRegistry: ModuleRegistry = Object.freeze({
   module(_definition: ModuleInput): ModuleRef {
     throw new QueueConfigurationError(
-      "Standalone QueueManager has no @sunx/core ModuleRegistry; use QueueModule.forRoot() for module-scoped processors.",
+      "Standalone QueueManager has no @sunxjs/core ModuleRegistry; use QueueModule.forRoot() for module-scoped processors.",
     );
   },
   classProviders() {
@@ -53,7 +53,7 @@ const emptyModuleRegistry: ModuleRegistry = Object.freeze({
 });
 
 /**
- * 脱离 `@sunx/core` 容器快速创建独立 `QueueManager` 实例的便捷工厂函数。
+ * 脱离 `@sunxjs/core` 容器快速创建独立 `QueueManager` 实例的便捷工厂函数。
  * 适合脚本、CLI 或无 DI 场景；使用完毕请调用 `await manager.stop()`。
  */
 export function createQueueManager(

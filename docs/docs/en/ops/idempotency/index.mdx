@@ -16,7 +16,7 @@ Picture a scenario almost every backend engineer eventually debugs in production
 
 In distributed systems, one rule never bends: **a timeout does not mean failure**. Without an idempotency layer, your server treats that retry as a brand-new purchase — charging the customer twice and creating duplicate orders.
 
-`@sunx/idempotency` eliminates double-charges with a few declarative lines. Built with **zero third-party runtime dependencies**, it covers both **declarative HTTP endpoints** (`@Idempotent` + `IdempotencyMiddleware`) and **programmatic background workers & webhooks** (`IdempotencyService`).
+`@sunxjs/idempotency` eliminates double-charges with a few declarative lines. Built with **zero third-party runtime dependencies**, it covers both **declarative HTTP endpoints** (`@Idempotent` + `IdempotencyMiddleware`) and **programmatic background workers & webhooks** (`IdempotencyService`).
 
 ### The Three Core Questions of Idempotency Design
 
@@ -26,7 +26,7 @@ Before jumping into code, three simple concepts unlock the entire design:
    Think of it as a **unique checkout ticket number** for a single user intent. When the client opens checkout or submits an action, it generates one unique string (such as a UUIDv7, e.g. `pay-order-1001`) and sends that **same** `Idempotency-Key` header on every retry caused by timeouts or shaky networks. When your server sees the same key again, it immediately recognizes: *"This is a retry of the same checkout, not a new order."*
 2. **Why verify a SHA-256 request fingerprint (`422`)?**
    Suppose a buggy client charges `$99` with `Idempotency-Key: pay-order-1001`, then accidentally **reuses that exact key** for a different request charging `$999`. If the server only checked the key and ignored the payload, it would silently replay the old `$99` receipt — causing a subtle billing bug.
-   By default, `@sunx/idempotency` hashes `METHOD + PATH + lexicographically sorted query params + Content-Type + cloned request body` with **SHA-256**. Reusing a key with a modified payload is immediately rejected with `IdempotencyPayloadMismatchError` (**`422 Unprocessable Entity`**). Because it reads only `ctx.req.clone()`, it **never consumes the original request stream** and stays 100% compatible with `@sunx/http` Zod / Standard Schema validation.
+   By default, `@sunxjs/idempotency` hashes `METHOD + PATH + lexicographically sorted query params + Content-Type + cloned request body` with **SHA-256**. Reusing a key with a modified payload is immediately rejected with `IdempotencyPayloadMismatchError` (**`422 Unprocessable Entity`**). Because it reads only `ctx.req.clone()`, it **never consumes the original request stream** and stays 100% compatible with `@sunxjs/http` Zod / Standard Schema validation.
 3. **Why return `409 Conflict` for concurrent duplicates, but `Idempotency-Replayed: true` after completion?**
    - **Still running (`processing`)**: If the user double-taps 50ms apart while the first payment is still waiting on the bank, there is no finished response to replay yet — and letting the second request execute would double-charge! By default, the middleware immediately returns **`409 Conflict`** with a `Retry-After` header (or you can opt into `onConflict: "wait"` on fast endpoints to wait for request #1 and return its response seamlessly).
    - **Already completed (`completed`)**: The server already saved a snapshot of the first `201` response. Any retry skips your controller logic entirely, replays the saved response verbatim, and attaches **`Idempotency-Replayed: true`** so callers know it is a safe replay rather than a second charge.
@@ -41,16 +41,16 @@ Use the interactive state machine below to step through all five real-world path
 ## Installation & Entry Points
 
 ```bash
-bun add @sunx/core @sunx/http @sunx/idempotency
+bun add @sunxjs/core @sunxjs/http @sunxjs/idempotency
 ```
 
-`@sunx/idempotency` ships three orthogonal entry points with **zero third-party runtime dependencies**:
+`@sunxjs/idempotency` ships three orthogonal entry points with **zero third-party runtime dependencies**:
 
 | Entry Point | Key Exports | Purpose |
 |---|---|---|
-| `@sunx/idempotency` | `@Idempotent`, `@SkipIdempotency`, `IdempotencyMiddleware`, `IdempotencyService`, `createIdempotencyService`, `IdempotencyModule`, `MemoryIdempotencyStore`, `RedisIdempotencyStore`, `getIdempotencyContext`, fingerprint helpers, errors & events | Declarative HTTP middleware, programmatic service & DI wiring |
-| `@sunx/idempotency/redis` | `RedisIdempotencyStore` and the 4 atomic Lua script constants (`ACQUIRE_LUA`, `COMPLETE_LUA`, `RELEASE_LUA`, `EXTEND_LUA`) | Multi-node distributed Redis store (native `Bun.RedisClient` + `ioredis` support) |
-| `@sunx/idempotency/testing` | `verifyIdempotencyStoreContract()`, `createFakeRedisClient()` | Contract test suite for custom `IdempotencyStore` implementations & Redis-free unit tests |
+| `@sunxjs/idempotency` | `@Idempotent`, `@SkipIdempotency`, `IdempotencyMiddleware`, `IdempotencyService`, `createIdempotencyService`, `IdempotencyModule`, `MemoryIdempotencyStore`, `RedisIdempotencyStore`, `getIdempotencyContext`, fingerprint helpers, errors & events | Declarative HTTP middleware, programmatic service & DI wiring |
+| `@sunxjs/idempotency/redis` | `RedisIdempotencyStore` and the 4 atomic Lua script constants (`ACQUIRE_LUA`, `COMPLETE_LUA`, `RELEASE_LUA`, `EXTEND_LUA`) | Multi-node distributed Redis store (native `Bun.RedisClient` + `ioredis` support) |
+| `@sunxjs/idempotency/testing` | `verifyIdempotencyStoreContract()`, `createFakeRedisClient()` | Contract test suite for custom `IdempotencyStore` implementations & Redis-free unit tests |
 
 ---
 
@@ -63,14 +63,14 @@ This self-contained example requires no external Redis — it uses the built-in 
 3. **3rd call (same key + modified amount)**: fails SHA-256 fingerprint verification and returns `422 Unprocessable Entity` (`IdempotencyPayloadMismatchError`), keeping `chargeCount === 1`.
 
 ```ts
-import { defineModule, Injectable } from "@sunx/core";
-import { Controller, HttpFactory, HttpModule, Post, type HttpContext } from "@sunx/http";
+import { defineModule, Injectable } from "@sunxjs/core";
+import { Controller, HttpFactory, HttpModule, Post, type HttpContext } from "@sunxjs/http";
 import {
   getIdempotencyContext,
   IdempotencyMiddleware,
   IdempotencyModule,
   Idempotent,
-} from "@sunx/idempotency";
+} from "@sunxjs/idempotency";
 
 interface ChargeBody {
   readonly orderId: string;
@@ -168,9 +168,9 @@ console.log("3rd:", tampered.status, await tampered.json());
 When most endpoints in a controller are mutations, decorate the controller class with `@Idempotent(...)`, override individual fields on specific methods, and exempt read-only routes with `@SkipIdempotency()`:
 
 ```ts
-import { Injectable } from "@sunx/core";
-import { Controller, Get, Post, type HttpContext } from "@sunx/http";
-import { Idempotent, SkipIdempotency } from "@sunx/idempotency";
+import { Injectable } from "@sunxjs/core";
+import { Controller, Get, Post, type HttpContext } from "@sunxjs/http";
+import { Idempotent, SkipIdempotency } from "@sunxjs/idempotency";
 
 @Injectable()
 @Controller("/orders")
@@ -314,6 +314,6 @@ onPartnerWebhook(ctx: HttpContext) {
 ## Next Steps
 
 - [Redis Store & Fencing Tokens](./redis-store) — Learn how 4 atomic Lua scripts, fencing tokens, background heartbeats, and shared `Bun.RedisClient` eliminate distributed race conditions.
-- [Programmatic & Background Workers](./programmatic-and-workers) — Use `IdempotencyService.execute()` / `begin()` inside `@sunx/queue` workers, Stripe webhooks, and custom protocols.
+- [Programmatic & Background Workers](./programmatic-and-workers) — Use `IdempotencyService.execute()` / `begin()` inside `@sunxjs/queue` workers, Stripe webhooks, and custom protocols.
 - [Events, Errors, Custom Stores & Testing](./events-errors-and-testing) — Build a custom `IdempotencyStore` (including a full `bun:sqlite` example), run the contract suite, and inspect all error classes and events.
 

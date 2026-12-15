@@ -4,7 +4,7 @@ title: Distributed Redis Rate Limiting
 
 # Distributed Redis Rate Limiting
 
-`MemoryRateLimitStore` only applies within a single process. In multi-replica Kubernetes deployments, swap `store` to **`RedisRateLimitStore`** (`@sunx/resilience/redis`) so every replica shares one consistent quota.
+`MemoryRateLimitStore` only applies within a single process. In multi-replica Kubernetes deployments, swap `store` to **`RedisRateLimitStore`** (`@sunxjs/resilience/redis`) so every replica shares one consistent quota.
 
 ---
 
@@ -33,8 +33,8 @@ title: Distributed Redis Rate Limiting
 ## 3. Production Wiring (Shared `Bun.RedisClient`)
 
 ```ts
-import { rateLimiter } from "@sunx/resilience";
-import { RedisRateLimitStore } from "@sunx/resilience/redis";
+import { rateLimiter } from "@sunxjs/resilience";
+import { RedisRateLimitStore } from "@sunxjs/resilience/redis";
 
 // Reuse the application's shared Bun.RedisClient (or an ioredis instance)
 const sharedRedis = new Bun.RedisClient(Bun.env.REDIS_URL ?? "redis://127.0.0.1:6379");

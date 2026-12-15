@@ -5,7 +5,7 @@ import {
   defineModule,
   type Application,
   type ProviderLike,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import {
   Controller,
   WebSocket as WebSocketEndpoint,

@@ -259,7 +259,7 @@ export interface ScheduleExecutionWrapContext {
   readonly name: string;
   /** 本次执行的唯一标识。 */
   readonly runId: string;
-  /** 本次执行的尝试序号（`@sunx/schedule` 不内置重试，固定为 `1`）。 */
+  /** 本次执行的尝试序号（`@sunxjs/schedule` 不内置重试，固定为 `1`）。 */
   readonly attempt: number;
 }
 

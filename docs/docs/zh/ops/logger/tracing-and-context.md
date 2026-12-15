@@ -6,7 +6,7 @@ title: 全链路追踪与 ALS 上下文
 
 一个真实的后端请求往往会穿过中间件 → 鉴权 → Controller → 多层异步 Service → 消息队列 → 定时补偿 → 邮件通知。如果每层函数都要手写透传 `ctx` / `traceId`，代码会迅速变得极其啰嗦。
 
-`@sunx/logger` 基于 Node/Bun 内置的 **`AsyncLocalStorage`（ALS）** 提供隐式异步上下文，并为 HTTP、Queue、Schedule、Email 与 OpenTelemetry 提供了一行接入的官方透传器。
+`@sunxjs/logger` 基于 Node/Bun 内置的 **`AsyncLocalStorage`（ALS）** 提供隐式异步上下文，并为 HTTP、Queue、Schedule、Email 与 OpenTelemetry 提供了一行接入的官方透传器。
 
 ---
 
@@ -24,7 +24,7 @@ title: 全链路追踪与 ALS 上下文
 
 ### 2. W3C `traceparent` 编解码工具
 
-`@sunx/logger` 内置零依赖 W3C Trace Context 工具集，用于解析入站追踪头或为出站 `fetch()` 生成标准 `traceparent`：
+`@sunxjs/logger` 内置零依赖 W3C Trace Context 工具集，用于解析入站追踪头或为出站 `fetch()` 生成标准 `traceparent`：
 
 | 函数 | 说明 |
 |---|---|
@@ -41,15 +41,15 @@ title: 全链路追踪与 ALS 上下文
 
 | 透传器 | 导入路径 | 接入位置 | 核心行为 |
 |---|---|---|---|
-| `httpLogging(logger, opts?)` | `@sunx/logger/http` | `app.use(...)` 或 `HttpModule.forRoot({ middleware })` | 复用外层 OTel Span 或解析/生成 W3C `traceparent` 与 `x-request-id`（默认 `Bun.randomUUIDv7()`），进入 ALS，通过 `ctx.onAbort()` 零分配监听超时/断开，回写响应头并输出结构化访问日志 |
-| `queueTraceInterceptor(opts?)` | `@sunx/logger/queue` | `QueueModule.forRoot({ interceptors: [...] })` | `onEnqueue` 从 ALS 自动注入 `traceparent` 与 `x-request-id`；`wrapExecution` 还原上游 `traceId`、生成新 `spanId` 并绑定 `queue`/`jobId`/`jobName`/`attempt` |
-| `scheduleTraceWrapper(opts?)` | `@sunx/logger` | `ScheduleModule.forRoot({ wrapExecution })` | 每次定时触发自动开启全新 W3C `traceId`/`spanId`，并绑定 `scheduleId`/`scheduleName`/`runId`/`attempt` |
-| `emailTraceHook(opts?)` | `@sunx/logger` | `EmailModule.forRoot({ onBeforeSend })` | 发送前从 ALS 自动附加 `traceparent` 与 `X-Request-Id` 邮件头（大小写不敏感判重，绝不覆盖调用方显式指定的头） |
-| `createOtelLogContextProvider(trace)` | `@sunx/observability/otel` | `createStructuredLogger({ contextProviders: [...] })` | 桥接 OpenTelemetry `trace.getActiveSpan()`，返回的 `traceId`/`spanId` 具有最高权威优先级，且会被 `httpLogging()` 自动复用 |
+| `httpLogging(logger, opts?)` | `@sunxjs/logger/http` | `app.use(...)` 或 `HttpModule.forRoot({ middleware })` | 复用外层 OTel Span 或解析/生成 W3C `traceparent` 与 `x-request-id`（默认 `Bun.randomUUIDv7()`），进入 ALS，通过 `ctx.onAbort()` 零分配监听超时/断开，回写响应头并输出结构化访问日志 |
+| `queueTraceInterceptor(opts?)` | `@sunxjs/logger/queue` | `QueueModule.forRoot({ interceptors: [...] })` | `onEnqueue` 从 ALS 自动注入 `traceparent` 与 `x-request-id`；`wrapExecution` 还原上游 `traceId`、生成新 `spanId` 并绑定 `queue`/`jobId`/`jobName`/`attempt` |
+| `scheduleTraceWrapper(opts?)` | `@sunxjs/logger` | `ScheduleModule.forRoot({ wrapExecution })` | 每次定时触发自动开启全新 W3C `traceId`/`spanId`，并绑定 `scheduleId`/`scheduleName`/`runId`/`attempt` |
+| `emailTraceHook(opts?)` | `@sunxjs/logger` | `EmailModule.forRoot({ onBeforeSend })` | 发送前从 ALS 自动附加 `traceparent` 与 `X-Request-Id` 邮件头（大小写不敏感判重，绝不覆盖调用方显式指定的头） |
+| `createOtelLogContextProvider(trace)` | `@sunxjs/observability/otel` | `createStructuredLogger({ contextProviders: [...] })` | 桥接 OpenTelemetry `trace.getActiveSpan()`，返回的 `traceId`/`spanId` 具有最高权威优先级，且会被 `httpLogging()` 自动复用 |
 
 ---
 
-## 三、HTTP 链路中间件详解（`@sunx/logger/http`）
+## 三、HTTP 链路中间件详解（`@sunxjs/logger/http`）
 
 ### `HttpLoggingOptions` 常用配置
 
@@ -70,15 +70,15 @@ title: 全链路追踪与 ALS 上下文
 ### 完整示例：一条 `traceId` 穿透 HTTP、鉴权与多层异步 Service
 
 ```ts
-import { defineModule, Injectable, LOGGER, type Logger } from "@sunx/core";
-import { Controller, HttpFactory, HttpModule, Post, type HttpContext } from "@sunx/http";
+import { defineModule, Injectable, LOGGER, type Logger } from "@sunxjs/core";
+import { Controller, HttpFactory, HttpModule, Post, type HttpContext } from "@sunxjs/http";
 import {
   createStructuredLogger,
   createTraceparentHeader,
   MemoryTransport,
   updateLogContext,
-} from "@sunx/logger";
-import { getRequestTrace, httpLogging } from "@sunx/logger/http";
+} from "@sunxjs/logger";
+import { getRequestTrace, httpLogging } from "@sunxjs/logger/http";
 
 const memory = new MemoryTransport();
 const logger = createStructuredLogger({
@@ -173,19 +173,19 @@ await logger.close();
 
 ```ts
 import { trace } from "@opentelemetry/api";
-import { defineModule } from "@sunx/core";
-import { EmailModule } from "@sunx/email";
+import { defineModule } from "@sunxjs/core";
+import { EmailModule } from "@sunxjs/email";
 import {
   ConsoleTransport,
   createStructuredLogger,
   emailTraceHook,
   jsonFormat,
   scheduleTraceWrapper,
-} from "@sunx/logger";
-import { queueLoggingObserver, queueTraceInterceptor } from "@sunx/logger/queue";
-import { createOtelLogContextProvider } from "@sunx/observability/otel";
-import { QueueModule } from "@sunx/queue";
-import { ScheduleModule } from "@sunx/schedule";
+} from "@sunxjs/logger";
+import { queueLoggingObserver, queueTraceInterceptor } from "@sunxjs/logger/queue";
+import { createOtelLogContextProvider } from "@sunxjs/observability/otel";
+import { QueueModule } from "@sunxjs/queue";
+import { ScheduleModule } from "@sunxjs/schedule";
 
 const logger = createStructuredLogger({
   level: "info",
@@ -218,7 +218,7 @@ const AppModule = defineModule({
 
 :::warning 关于 `queueLoggingObserver()` 的日志去重提示
 
-`@sunx/logger/queue` 还提供了适合手动按需包装的 `injectQueueTraceHeaders()`、`runJobWithLogContext()` 与 `withJobLogContext()`。
+`@sunxjs/logger/queue` 还提供了适合手动按需包装的 `injectQueueTraceHeaders()`、`runJobWithLogContext()` 与 `withJobLogContext()`。
 
 需要注意：`QueueManager` 内部已经会向自己的 `logger` 输出失败、重试、死信及 `debug` 生命周期日志。如果你用**同一个 Logger** 挂载 `queueLoggingObserver()`，请通过 `events` 选项只订阅互补事件（例如 `{ events: ["completed"] }`），或者传入一个独立的审计 Logger，避免同一条失败/死信事件重复输出。
 

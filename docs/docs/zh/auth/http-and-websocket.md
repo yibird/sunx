@@ -1,6 +1,6 @@
-# HTTP、Cookie 与 WebSocket 集成（@sunx/auth/http）
+# HTTP、Cookie 与 WebSocket 集成（@sunxjs/auth/http）
 
-`@sunx/auth/http` 将核心 `AuthService` 无缝桥接到 `@sunx/http`，提供全链路编译期强类型的路由装饰器、多来源令牌提取、HMAC 签名 Cookie 管理、启动期漏挂中间件防呆校验与 WebSocket 握手鉴权。
+`@sunxjs/auth/http` 将核心 `AuthService` 无缝桥接到 `@sunxjs/http`，提供全链路编译期强类型的路由装饰器、多来源令牌提取、HMAC 签名 Cookie 管理、启动期漏挂中间件防呆校验与 WebSocket 握手鉴权。
 
 ---
 
@@ -9,7 +9,7 @@
 推荐通过 `createHttpAuth(auth, defaultOptions)` 为每个账号体系生成专属工具集，自动锁定该体系的 `realm`、角色、权限与会话数据类型：
 
 ```ts
-import { createHttpAuth } from "@sunx/auth/http";
+import { createHttpAuth } from "@sunxjs/auth/http";
 import { userAuth, adminAuth } from "./auth.ts";
 
 // C 端：支持 Authorization: Bearer 与 HMAC-SHA256 签名 Cookie
@@ -53,9 +53,9 @@ export const adminHttp = createHttpAuth(adminAuth, {
 ### 叠加与合并示例
 
 ```ts
-import { Injectable } from "@sunx/core";
-import { Controller, Delete, Get, Post, type HttpContext } from "@sunx/http";
-import { getCurrentSession } from "@sunx/auth";
+import { Injectable } from "@sunxjs/core";
+import { Controller, Delete, Get, Post, type HttpContext } from "@sunxjs/http";
+import { getCurrentSession } from "@sunxjs/auth";
 import { userAuth, userHttp, type UserAuthService } from "./auth.ts";
 
 @Controller("/orders")
@@ -132,8 +132,8 @@ const AppModule = defineModule({
 浏览器原生 `WebSocket` API 无法自定义 `Authorization` 请求头，通常依赖同源 Cookie 或显式开启的 Query 参数令牌。使用 `userHttp.authenticateUpgrade()` 一行即可完成握手认证与权限校验：
 
 ```ts
-import { Injectable } from "@sunx/core";
-import { OnOpen, OnUpgrade, WebSocket, type SocketContext, type UpgradeContext } from "@sunx/http";
+import { Injectable } from "@sunxjs/core";
+import { OnOpen, OnUpgrade, WebSocket, type SocketContext, type UpgradeContext } from "@sunxjs/http";
 import { userAuth, userHttp, type UserAuthService, type UserSession } from "./auth.ts";
 
 @WebSocket("/ws/orders")

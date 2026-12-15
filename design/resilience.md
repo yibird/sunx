@@ -1,32 +1,32 @@
-# `@sunx/resilience` 设计文档与功能规划
+# `@sunxjs/resilience` 设计文档与功能规划
 
 > 版本：1.0
 > 状态：已定稿并实施
-> 包名：`@sunx/resilience`
+> 包名：`@sunxjs/resilience`
 > 运行时基线：Bun 1.4.4+
 
 ---
 
 ## 1. 目标与定位
 
-`@sunx/resilience` 为 Sunx 应用提供生产级、**核心零第三方运行时依赖**的弹性保护（Resilience）基础设施，同时覆盖**服务端入站保护**（HTTP 限流、舱壁并发隔离、路由熔断/超时）与**下游出站调用保护**（外部 HTTP/RPC/数据库调用的重试、熔断、超时、对冲与降级）。
+`@sunxjs/resilience` 为 Sunx 应用提供生产级、**核心零第三方运行时依赖**的弹性保护（Resilience）基础设施，同时覆盖**服务端入站保护**（HTTP 限流、舱壁并发隔离、路由熔断/超时）与**下游出站调用保护**（外部 HTTP/RPC/数据库调用的重试、熔断、超时、对冲与降级）。
 
-### 与 `@sunx/http` 超时配置的边界与互补
+### 与 `@sunxjs/http` 超时配置的边界与互补
 
-- **`@sunx/http` 已有能力**：`@sunx/http` 已内置入站请求级超时配置：
+- **`@sunxjs/http` 已有能力**：`@sunxjs/http` 已内置入站请求级超时配置：
   - 全局配置：`HttpModule.forRoot({ timeout: 30_000 })`（默认 30,000ms，`0` 关闭；SSE/WebSocket 不受影响）
   - 路由级覆盖：`@Get("/slow", { timeoutMs: 5_000 })` 或 `{ timeoutMs: 0 }`
   - 连接与关闭超时：`server.idleTimeout`（秒）与 `shutdown.timeout`（默认 10,000ms）
   - 超时后自动中止 `ctx.signal` 并返回 `504 Gateway Timeout`。
-- **`@sunx/resilience` 的互补能力**：
+- **`@sunxjs/resilience` 的互补能力**：
   - 提供通用的 **`TimeoutPolicy`**（`timeout(...)`），用于任意 Service/RPC/DB/队列任务或作为重试管线中的 **Per-Attempt Timeout（单次尝试超时）**，支持抢占式（`aggressive`）与协作式（`cooperative`）两种超时语义，并与上游 `AbortSignal` 联动。
-  - 在 `@sunx/resilience/http` 子路径提供声明式 `@Timeout`、`@RateLimit`、`@CircuitBreaker`、`@Bulkhead`、`@UseResilience` 路由元数据装饰器与统一弹性中间件，不侵入 `@sunx/http` 核心内核。
+  - 在 `@sunxjs/resilience/http` 子路径提供声明式 `@Timeout`、`@RateLimit`、`@CircuitBreaker`、`@Bulkhead`、`@UseResilience` 路由元数据装饰器与统一弹性中间件，不侵入 `@sunxjs/http` 核心内核。
 
 ---
 
 ## 2. 功能规划总览
 
-### 2.1 七大核心弹性策略（零依赖根入口 `@sunx/resilience`）
+### 2.1 七大核心弹性策略（零依赖根入口 `@sunxjs/resilience`）
 
 所有策略实现统一接口 `ResiliencePolicy`，每次调用都注入 `ResilienceContext`（含 `signal`、`attempt`、`policyName`），天然支持协作取消与任意嵌套组合：
 
@@ -48,10 +48,10 @@
 
 ### 2.3 按需子路径导出
 
-- `@sunx/resilience`：核心策略、管线、`MemoryRateLimitStore`、`ResilienceRegistry`、`ResilienceModule`、异常类与事件常量（零第三方依赖）。
-- `@sunx/resilience/redis`：`RedisRateLimitStore`（零第三方依赖，基于 Bun 原生 `Bun.RedisClient` 或兼容 `send`/`call` 客户端；遵循 `ownsClient` 所有权边界；滑动窗口与令牌桶均使用原子 Lua 脚本）。
-- `@sunx/resilience/http`：`httpRateLimit`、`httpResilience`、`resilienceErrorToHttp` 与声明式装饰器 `@UseResilience`、`@RateLimit`、`@CircuitBreaker`、`@Bulkhead`、`@Timeout`（可选 peer `@sunx/http`）。
-- `@sunx/resilience/testing`：`verifyRateLimitStoreContract()` 限流存储契约测试套件。
+- `@sunxjs/resilience`：核心策略、管线、`MemoryRateLimitStore`、`ResilienceRegistry`、`ResilienceModule`、异常类与事件常量（零第三方依赖）。
+- `@sunxjs/resilience/redis`：`RedisRateLimitStore`（零第三方依赖，基于 Bun 原生 `Bun.RedisClient` 或兼容 `send`/`call` 客户端；遵循 `ownsClient` 所有权边界；滑动窗口与令牌桶均使用原子 Lua 脚本）。
+- `@sunxjs/resilience/http`：`httpRateLimit`、`httpResilience`、`resilienceErrorToHttp` 与声明式装饰器 `@UseResilience`、`@RateLimit`、`@CircuitBreaker`、`@Bulkhead`、`@Timeout`（可选 peer `@sunxjs/http`）。
+- `@sunxjs/resilience/testing`：`verifyRateLimitStoreContract()` 限流存储契约测试套件。
 
 ---
 

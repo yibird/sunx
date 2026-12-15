@@ -6,7 +6,7 @@ import {
   EVENT_BUS,
   Injectable,
   type EventBus,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import {
   bulkhead,
   circuitBreaker,

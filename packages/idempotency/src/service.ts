@@ -5,7 +5,7 @@ import {
   type Logger,
   type OnApplicationShutdown,
   type OnModuleDestroy,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import {
   systemIdempotencyClock,
   type AcquireResult,
@@ -65,7 +65,7 @@ export interface IdempotencyServiceBaseOptions {
   readonly maxKeyLength?: number;
   /** 可选结构化日志器（经 `packageLogger(logger, "idempotency")` 包装）。 */
   readonly logger?: Logger;
-  /** 可选 `@sunx/core` 事件总线，用于发布 `IDEMPOTENCY_EVENTS`。 */
+  /** 可选 `@sunxjs/core` 事件总线，用于发布 `IDEMPOTENCY_EVENTS`。 */
   readonly eventBus?: EventBus;
   /** 可选旁路观测器（指标/追踪）。 */
   readonly observer?: IdempotencyObserver;

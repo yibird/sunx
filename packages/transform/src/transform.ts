@@ -35,7 +35,7 @@ const CLASS_KEYWORD = /\bclass\b/;
  * 文件首行为该指令时跳过转换。供不依赖构造参数推断的库源码使用：发布后它们位于 `node_modules`
  * 本就不会被转换；在 monorepo/源码模式下显式跳过可避免无谓的 AST 解析与常驻内存。
  */
-export const TRANSFORM_IGNORE_DIRECTIVE = "// @sunx/transform-ignore";
+export const TRANSFORM_IGNORE_DIRECTIVE = "// @sunxjs/transform-ignore";
 
 /** 正则匹配 Bun 传入的完整文件路径；同一路径同时命中时以 `exclude` 为准。 */
 export interface TransformOptions {
@@ -189,7 +189,7 @@ export function transformSource(source: string, path = "source.ts"): string {
   });
   if (parsed.errors.length) {
     const details = parsed.errors.map((error) => error.codeframe ?? error.message).join("\n");
-    throw new SyntaxError(`@sunx/transform could not parse ${path}:\n${details}`);
+    throw new SyntaxError(`@sunxjs/transform could not parse ${path}:\n${details}`);
   }
 
   const bindings = new Set<string>();
@@ -245,7 +245,7 @@ export function transformSource(source: string, path = "source.ts"): string {
     // 不在加载阶段抛错，避免未被当作 Provider 的错误类/工具类阻断整个应用；
     // 同时检查 `isExtensible` 防止被装饰器冻结的非 DI 类在模块加载期抛出 TypeError。
     if (cls.superClass && !ctor) {
-      const message = `@sunx/transform cannot infer inherited constructor dependencies for ${name} in ${path}; add an explicit constructor, static inject, @Injectable, or use a Factory Provider.`;
+      const message = `@sunxjs/transform cannot infer inherited constructor dependencies for ${name} in ${path}; add an explicit constructor, static inject, @Injectable, or use a Factory Provider.`;
       pieces.push(
         source.slice(cursor, cls.end),
         `;if(globalThis.Object.isExtensible(${name}))globalThis.Object.defineProperty(${name}, globalThis.Symbol.for(${METADATA_KEY_LITERAL}), { configurable: true, value: () => { throw new SyntaxError(${JSON.stringify(message)}); } });`,
@@ -466,7 +466,7 @@ export function createTransformPlugin(options: TransformOptions = {}): Bun.BunPl
   const include = stable(options.include),
     exclude = stable(options.exclude);
   return {
-    name: "@sunx/transform",
+    name: "@sunxjs/transform",
     setup(builder) {
       // 仅拦截真实文件命名空间（`namespace: "file"`），避免干扰其他插件提供的虚拟模块。
       builder.onLoad({ filter: TS_FILE_FILTER, namespace: "file" }, async ({ path }) => {

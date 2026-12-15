@@ -1,6 +1,6 @@
 # Server Mounting & Typed Client
 
-This chapter covers mounting `@sunx/rpc` via `RpcModule` or standalone `RpcServer`, and calling procedures from `createRpcClient<AppRouter>()`.
+This chapter covers mounting `@sunxjs/rpc` via `RpcModule` or standalone `RpcServer`, and calling procedures from `createRpcClient<AppRouter>()`.
 
 ---
 
@@ -12,9 +12,9 @@ Inject singleton services directly into the router factory so handlers call doma
 
 ```ts
 import { z } from "zod";
-import { defineModule } from "@sunx/core";
-import { cors, HttpFactory, HttpModule } from "@sunx/http";
-import { defineProcedure, defineRpcRouter, RpcMiddleware, RpcModule } from "@sunx/rpc";
+import { defineModule } from "@sunxjs/core";
+import { cors, HttpFactory, HttpModule } from "@sunxjs/http";
+import { defineProcedure, defineRpcRouter, RpcMiddleware, RpcModule } from "@sunxjs/rpc";
 import { UsersModule, UserService } from "./modules/users/module.ts";
 
 const rpcModule = RpcModule.forRootAsync({
@@ -55,7 +55,7 @@ await app.listen();
 ### Standalone `createRpcServer` (Without DI Container)
 
 ```ts
-import { createRpcServer } from "@sunx/rpc";
+import { createRpcServer } from "@sunxjs/rpc";
 import { appRouter } from "./router.ts";
 
 const rpcServer = createRpcServer({ prefix: "/rpc", router: appRouter });
@@ -92,7 +92,7 @@ const user = await caller.users.getById.query({ id: "u-1" });
 Works in Browser, Bun, Node.js, and Deno with zero server code bundled:
 
 ```ts
-import { createRpcClient, RPC_CODES, RpcClientError } from "@sunx/rpc";
+import { createRpcClient, RPC_CODES, RpcClientError } from "@sunxjs/rpc";
 import type { AppRouter } from "../server/router.ts";
 
 export const rpc = createRpcClient<AppRouter>({

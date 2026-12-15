@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { defineModule, Module } from "@sunx/core";
+import { defineModule, Module } from "@sunxjs/core";
 import {
   Controller,
   createSchemaAdapter,
@@ -7,7 +7,7 @@ import {
   Post,
   type JsonSchema,
   type StandardSchemaV1,
-} from "@sunx/http";
+} from "@sunxjs/http";
 import {
   ApiDoc,
   ApiResponse,
@@ -49,7 +49,7 @@ const schemaWith = (json: JsonSchema): StandardSchemaV1 => ({
 describe("YAML 1.2 serializer fixes and edge cases", () => {
   test("quotes reserved indicators, trailing colons, special floats, numeric bases and doc markers", () => {
     const tricky = {
-      scopedPkg: "@sunx/openapi",
+      scopedPkg: "@sunxjs/openapi",
       backtick: "`code`",
       schemeColon: "http:",
       trailingColon: "foo:",
@@ -65,7 +65,7 @@ describe("YAML 1.2 serializer fixes and edge cases", () => {
     };
 
     const yaml = toYaml(tricky);
-    expect(yaml).toContain('scopedPkg: "@sunx/openapi"');
+    expect(yaml).toContain('scopedPkg: "@sunxjs/openapi"');
     expect(yaml).toContain('backtick: "`code`"');
     expect(yaml).toContain('schemeColon: "http:"');
     expect(yaml).toContain('trailingColon: "foo:"');
@@ -81,7 +81,7 @@ describe("YAML 1.2 serializer fixes and edge cases", () => {
   test("round-trips top-level document marker strings safely", () => {
     expect(Bun.YAML.parse(toYaml("---"))).toBe("---");
     expect(Bun.YAML.parse(toYaml("..."))).toBe("...");
-    expect(Bun.YAML.parse(toYaml("@sunx/openapi"))).toBe("@sunx/openapi");
+    expect(Bun.YAML.parse(toYaml("@sunxjs/openapi"))).toBe("@sunxjs/openapi");
     expect(Bun.YAML.parse(toYaml(".inf"))).toBe(".inf");
     expect(Bun.YAML.parse(toYaml(".NaN"))).toBe(".NaN");
   });
@@ -166,11 +166,11 @@ describe("PackageAssets cache isolation and path traversal protection", () => {
   test("keys cache by name + directory so distinct subdirectories do not collide", async () => {
     PackageAssets.reset();
     const rootPkg: AssetPackage = {
-      name: "@sunx/core",
+      name: "@sunxjs/core",
       files: { "index.ts": "text/plain; charset=utf-8" },
     };
     const subPkg: AssetPackage = {
-      name: "@sunx/core",
+      name: "@sunxjs/core",
       directory: "src",
       files: { "index.ts": "text/plain; charset=utf-8" },
     };
@@ -189,7 +189,7 @@ describe("PackageAssets cache isolation and path traversal protection", () => {
   test("rejects traversal and absolute paths in pathOf() and pkg.directory", async () => {
     PackageAssets.reset();
     const pkg: AssetPackage = {
-      name: "@sunx/core",
+      name: "@sunxjs/core",
       files: { "index.ts": "text/plain; charset=utf-8" },
     };
     const assets = await PackageAssets.resolve(pkg);
@@ -210,7 +210,7 @@ describe("PackageAssets cache isolation and path traversal protection", () => {
     for (const badDir of ["../http", "/tmp", "C:\\temp", "src/../../http", ""]) {
       await expect(
         PackageAssets.resolve({
-          name: "@sunx/core",
+          name: "@sunxjs/core",
           directory: badDir,
           files: { "index.ts": "text/plain; charset=utf-8" },
         }),
@@ -1070,7 +1070,7 @@ describe("renderer options recursive validation and asset helpers", () => {
     PackageAssets.reset();
     const resolved = await resolveRendererAssets(
       "package",
-      { name: "@sunx/core", files: { "index.ts": "text/plain; charset=utf-8" } },
+      { name: "@sunxjs/core", files: { "index.ts": "text/plain; charset=utf-8" } },
       { scripts: [], styles: [] },
       "/docs",
       { scripts: ["index.ts"] },

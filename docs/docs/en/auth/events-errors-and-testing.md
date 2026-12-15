@@ -14,16 +14,16 @@
 
 ## 2. Audit Events (`AUTH_EVENTS`)
 
-Frozen, token-free payloads emitted on `@sunx/core` `EVENT_BUS`:
+Frozen, token-free payloads emitted on `@sunxjs/core` `EVENT_BUS`:
 `auth.session.loggedIn`, `auth.session.loggedOut`, `auth.session.kicked`, `auth.session.replaced`, `auth.session.renewed`, `auth.token.rejected`, `auth.authz.denied`, `auth.store.failed`.
 
-## 3. Deterministic Testing (`@sunx/auth/testing`)
+## 3. Deterministic Testing (`@sunxjs/auth/testing`)
 
 ```ts
 import { expect, test } from "bun:test";
-import { AuthUnauthenticatedError } from "@sunx/auth";
-import { RedisAuthStore } from "@sunx/auth/redis";
-import { createFakeRedisAuthClient, createTestAuth, verifyAuthStoreContract } from "@sunx/auth/testing";
+import { AuthUnauthenticatedError } from "@sunxjs/auth";
+import { RedisAuthStore } from "@sunxjs/auth/redis";
+import { createFakeRedisAuthClient, createTestAuth, verifyAuthStoreContract } from "@sunxjs/auth/testing";
 import { userAuth } from "./auth.ts";
 
 test("sliding activeTimeout and inactive rejection", async () => {

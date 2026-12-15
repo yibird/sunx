@@ -4,11 +4,11 @@ title: 架构、契约与快速开始
 
 # 架构、契约与快速开始
 
-`@sunx/observability` 为 Sunx 全家桶提供**零第三方运行时依赖**的可观测性基础设施：一套极简的 `Telemetry` 契约、**7 大子系统**（HTTP、RPC、Cache、Storage、Queue、Schedule、Email）开箱即用的观测桥接器，以及内置的 **Prometheus 0.0.4 内存导出器** 与 **OpenTelemetry 适配器**。
+`@sunxjs/observability` 为 Sunx 全家桶提供**零第三方运行时依赖**的可观测性基础设施：一套极简的 `Telemetry` 契约、**7 大子系统**（HTTP、RPC、Cache、Storage、Queue、Schedule、Email）开箱即用的观测桥接器，以及内置的 **Prometheus 0.0.4 内存导出器** 与 **OpenTelemetry 适配器**。
 
 它的设计原则非常克制：
 
-- **零核心污染**：不向 `@sunx/core` 注入任何指标或追踪代码；不使用 `@sunx/observability` 时，框架运行时零额外开销。
+- **零核心污染**：不向 `@sunxjs/core` 注入任何指标或追踪代码；不使用 `@sunxjs/observability` 时，框架运行时零额外开销。
 - **零 SDK 强绑定**：业务代码只面向 `Telemetry` 接口，不锁定特定版本的 Prometheus 或 OpenTelemetry SDK。
 - **零隐私与防爆设计**：所有内置桥接默认遵守低基数与零 PII 约定，并通过旁路异常隔离保证监控故障绝不影响主业务。
 
@@ -44,7 +44,7 @@ title: 架构、契约与快速开始
 | 异步队列 | `queue.job: "issue-receipt"` | `jobId: "0196e8c2-..."` | 查询彻底卡死 |
 | 邮件发送 | `email.template: "order-receipt"` | `to: "alice@example.com"` | 既打爆内存，又造成 **PII 隐私泄露** |
 
-`@sunx/observability` 的全部 7 大内置桥接严禁写入业务 Key、对象 Key、`jobId`、原始 URL 路径、邮箱地址或请求体；内置 Prometheus 导出器还提供 `maxSeries` 上限保护。
+`@sunxjs/observability` 的全部 7 大内置桥接严禁写入业务 Key、对象 Key、`jobId`、原始 URL 路径、邮箱地址或请求体；内置 Prometheus 导出器还提供 `maxSeries` 上限保护。
 
 ---
 
@@ -82,18 +82,18 @@ export interface Telemetry {
 
 - **`safeTelemetry(fn)`**：所有内置桥接都用它包裹监控回调。无论下游适配器同步抛错还是返回 rejected `Promise`，都会被静默吸收，绝不中断主业务或触发 `unhandledRejection`。
 - **`composeTelemetry(...sinks)`**：将多个后端（例如 Prometheus `/metrics` + OpenTelemetry Collector）合成为一个 `Telemetry` 实例，各 sink 独立隔离故障。
-- **`ObservabilityModule` & `TELEMETRY`**：将 `Telemetry` 实例注册到 `@sunx/core` DI 容器（支持 `forRoot(telemetry)` 与 `forRootAsync(...)`），业务 Service 直接通过 `@Injectable(TELEMETRY)` 注入并记录自定义业务指标。
+- **`ObservabilityModule` & `TELEMETRY`**：将 `Telemetry` 实例注册到 `@sunxjs/core` DI 容器（支持 `forRoot(telemetry)` 与 `forRootAsync(...)`），业务 Service 直接通过 `@Injectable(TELEMETRY)` 注入并记录自定义业务指标。
 
 ```ts
-import { defineModule, Injectable } from "@sunx/core";
+import { defineModule, Injectable } from "@sunxjs/core";
 import {
   composeTelemetry,
   ObservabilityModule,
   safeTelemetry,
   TELEMETRY,
   type Telemetry,
-} from "@sunx/observability";
-import { createPrometheusTelemetry } from "@sunx/observability/prometheus";
+} from "@sunxjs/observability";
+import { createPrometheusTelemetry } from "@sunxjs/observability/prometheus";
 
 const prometheus = createPrometheusTelemetry({
   prefix: "orders_api",
@@ -127,23 +127,23 @@ export const AppModule = defineModule({
 ## 三、安装与按需子路径总览
 
 ```bash
-bun add @sunx/observability
+bun add @sunxjs/observability
 ```
 
 生产环境推荐使用**按需子路径导入**，避免同时加载未使用的兄弟子包：
 
 | 导入子路径 | 公开导出 | 用途 |
 |---|---|---|
-| `@sunx/observability` | `safeTelemetry`、`composeTelemetry`、`ObservabilityModule`、`TELEMETRY` 及全部导出 | 根聚合入口与 DI 模块 |
-| `@sunx/observability/http` | `httpTelemetry` | `@sunx/http` 全局中间件（Span、W3C 传播与 RED 指标） |
-| `@sunx/observability/rpc` | `rpcTelemetry` | `@sunx/rpc`（含 Connect / gRPC-Web）`RpcObserver` 指标桥接 |
-| `@sunx/observability/cache` | `cacheTelemetry` | `@sunx/cache` 的 `CacheObserver` 指标桥接 |
-| `@sunx/observability/storage` | `storageTelemetry` | `@sunx/storage` 的 `StorageObserver` 指标与字节分布桥接 |
-| `@sunx/observability/queue` | `queueTelemetry`、`queueEventsTelemetry` | `@sunx/queue` 的 `QueueObserver` 与 `EventBus` 全事件观测 |
-| `@sunx/observability/schedule` | `scheduleTelemetry` | `@sunx/schedule` 的 `EventBus` 调度与生命周期观测 |
-| `@sunx/observability/email` | `emailTelemetry` | `@sunx/email` 的 `EmailObserver` 零隐私指标桥接 |
-| `@sunx/observability/prometheus` | `createPrometheusTelemetry`、`DEFAULT_PROMETHEUS_BUCKETS`、`PROMETHEUS_CONTENT_TYPE` | 零依赖 Prometheus 0.0.4 内存导出器与 `/metrics` 处理器 |
-| `@sunx/observability/otel` | `createOtelTelemetry`、`createOtelLogContextProvider` | 零强绑定 OpenTelemetry 适配器与 `@sunx/logger` 追踪关联器 |
+| `@sunxjs/observability` | `safeTelemetry`、`composeTelemetry`、`ObservabilityModule`、`TELEMETRY` 及全部导出 | 根聚合入口与 DI 模块 |
+| `@sunxjs/observability/http` | `httpTelemetry` | `@sunxjs/http` 全局中间件（Span、W3C 传播与 RED 指标） |
+| `@sunxjs/observability/rpc` | `rpcTelemetry` | `@sunxjs/rpc`（含 Connect / gRPC-Web）`RpcObserver` 指标桥接 |
+| `@sunxjs/observability/cache` | `cacheTelemetry` | `@sunxjs/cache` 的 `CacheObserver` 指标桥接 |
+| `@sunxjs/observability/storage` | `storageTelemetry` | `@sunxjs/storage` 的 `StorageObserver` 指标与字节分布桥接 |
+| `@sunxjs/observability/queue` | `queueTelemetry`、`queueEventsTelemetry` | `@sunxjs/queue` 的 `QueueObserver` 与 `EventBus` 全事件观测 |
+| `@sunxjs/observability/schedule` | `scheduleTelemetry` | `@sunxjs/schedule` 的 `EventBus` 调度与生命周期观测 |
+| `@sunxjs/observability/email` | `emailTelemetry` | `@sunxjs/email` 的 `EmailObserver` 零隐私指标桥接 |
+| `@sunxjs/observability/prometheus` | `createPrometheusTelemetry`、`DEFAULT_PROMETHEUS_BUCKETS`、`PROMETHEUS_CONTENT_TYPE` | 零依赖 Prometheus 0.0.4 内存导出器与 `/metrics` 处理器 |
+| `@sunxjs/observability/otel` | `createOtelTelemetry`、`createOtelLogContextProvider` | 零强绑定 OpenTelemetry 适配器与 `@sunxjs/logger` 追踪关联器 |
 
 ---
 
@@ -151,4 +151,4 @@ bun add @sunx/observability
 
 - [7 大子系统桥接详解](./subsystem-bridges) —— 逐一查看 HTTP、RPC、Cache、Storage、Queue、Schedule、Email 的指标口径、标签列表与完整接线示例。
 - [Prometheus 导出与 `/metrics` 端点](./prometheus) —— 零依赖暴露 `/metrics`、配置直方图分桶、`maxSeries` 防爆与常用 PromQL 公式。
-- [OpenTelemetry 适配与自定义后端](./opentelemetry-and-custom) —— 对接 OTel 分布式追踪与 `@sunx/logger` 零分裂关联，编写 StatsD 或单测内存适配器。
+- [OpenTelemetry 适配与自定义后端](./opentelemetry-and-custom) —— 对接 OTel 分布式追踪与 `@sunxjs/logger` 零分裂关联，编写 StatsD 或单测内存适配器。

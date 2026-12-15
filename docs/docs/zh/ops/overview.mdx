@@ -8,18 +8,18 @@ Sunx 将这一整套生产韧性与可观测能力拆分为 **4 个零第三方�
 
 | 支柱 | 包 | 解决的核心问题 | 典型出口 / 能力 |
 |---|---|---|---|
-| **结构化日志** | [`@sunx/logger`](/ops/logger) | 机器可检索日志、敏感信息脱敏、跨异步边界链路关联 | 扁平 NDJSON、`prettyFormat()`、轮转 `FileTransport`、`AsyncLocalStorage`、W3C `traceparent` 透传 |
-| **指标与追踪** | [`@sunx/observability`](/ops/observability) | 黄金信号（RED）、分布式 Span、Prometheus 指标与 OTel 桥接 | 6 大子系统桥接、零依赖 OTel 适配器、零依赖 Prometheus `/metrics` 导出器 |
-| **接口与任务幂等** | [`@sunx/idempotency`](/ops/idempotency) | 支付/下单/Webhook 重复提交防重、并发冲突控制、响应重放 | `@Idempotent`、`IdempotencyMiddleware`、Redis Lua 栅栏令牌、`IdempotencyService` |
-| **弹性保护策略** | [`@sunx/resilience`](/ops/resilience) | 限流、熔断、舱壁隔离、退避重试、超时、降级与对冲 | 7 大核心策略、`compose()` / `pipeline()`、`ResilienceRegistry`、`@sunx/resilience/http`、`RedisRateLimitStore` |
+| **结构化日志** | [`@sunxjs/logger`](/ops/logger) | 机器可检索日志、敏感信息脱敏、跨异步边界链路关联 | 扁平 NDJSON、`prettyFormat()`、轮转 `FileTransport`、`AsyncLocalStorage`、W3C `traceparent` 透传 |
+| **指标与追踪** | [`@sunxjs/observability`](/ops/observability) | 黄金信号（RED）、分布式 Span、Prometheus 指标与 OTel 桥接 | 6 大子系统桥接、零依赖 OTel 适配器、零依赖 Prometheus `/metrics` 导出器 |
+| **接口与任务幂等** | [`@sunxjs/idempotency`](/ops/idempotency) | 支付/下单/Webhook 重复提交防重、并发冲突控制、响应重放 | `@Idempotent`、`IdempotencyMiddleware`、Redis Lua 栅栏令牌、`IdempotencyService` |
+| **弹性保护策略** | [`@sunxjs/resilience`](/ops/resilience) | 限流、熔断、舱壁隔离、退避重试、超时、降级与对冲 | 7 大核心策略、`compose()` / `pipeline()`、`ResilienceRegistry`、`@sunxjs/resilience/http`、`RedisRateLimitStore` |
 
 ## 四大能力的协同关系
 
 在一个生产级 Sunx 服务中，日志、指标、追踪、幂等与弹性保护并不是彼此孤立的工具，而是围绕两条主轴紧密咬合：
 
 1. **可观测性闭环（Logs + Metrics + Traces）**：
-   - 入口由 `@sunx/observability/http` 的 `httpTelemetry()` 解析上游 W3C `traceparent` 并激活服务端 Span；
-   - 紧随其后的 `@sunx/logger/http` 的 `httpLogging()` 自动读取该活跃 Span 的 `traceId` / `spanId`（通过 `createOtelLogContextProvider(trace)`），写入进程内 `AsyncLocalStorage`；
+   - 入口由 `@sunxjs/observability/http` 的 `httpTelemetry()` 解析上游 W3C `traceparent` 并激活服务端 Span；
+   - 紧随其后的 `@sunxjs/logger/http` 的 `httpLogging()` 自动读取该活跃 Span 的 `traceId` / `spanId`（通过 `createOtelLogContextProvider(trace)`），写入进程内 `AsyncLocalStorage`；
    - 请求链路内所有业务日志、缓存操作、队列投递、后台 Worker 消费、定时调度与邮件发送，自动携带同一条 `traceId`，实现 **一条 Trace ID 串联指标告警、调用链与全部日志**。
 2. **高可用闭环（Inbound Protection + Idempotency + Outbound Resilience）**：
    - **入站流量防护**：在到达业务与存储前，用 `httpResilience()` / `httpRateLimit()` 挡住突发洪峰与恶意刷量（返回 `429` / `503`）；
@@ -28,7 +28,7 @@ Sunx 将这一整套生产韧性与可观测能力拆分为 **4 个零第三方�
 
 ## 黄金中间件顺序图
 
-在 `@sunx/http` 中，全局中间件按注册顺序由外向内包裹执行，而 `ErrorFilter` 位于路由校验与处理器最内层（且外层中间件抛出的 `HttpError` 同样由框架映射为标准 JSON 响应）。
+在 `@sunxjs/http` 中，全局中间件按注册顺序由外向内包裹执行，而 `ErrorFilter` 位于路由校验与处理器最内层（且外层中间件抛出的 `HttpError` 同样由框架映射为标准 JSON 响应）。
 
 遵循下方的**黄金中间件顺序**，可以确保探针不被误杀、错误响应也携带安全头与访问日志、限流在触碰 Redis 幂等锁之前完成削峰：
 
@@ -95,15 +95,15 @@ EmailModule.forRoot({
 
 | 包 | 错误基类 | 事件常量 |
 |---|---|---|
-| `@sunx/logger` | `LoggerError` | —（日志系统自身） |
-| `@sunx/observability` | 旁路隔离，不向业务抛错（通过 `safeTelemetry()` 隔离） | —（消费各包事件） |
-| `@sunx/idempotency` | `IdempotencyError` | `IDEMPOTENCY_EVENTS` |
-| `@sunx/resilience` | `ResilienceError` | `RESILIENCE_EVENTS` |
+| `@sunxjs/logger` | `LoggerError` | —（日志系统自身） |
+| `@sunxjs/observability` | 旁路隔离，不向业务抛错（通过 `safeTelemetry()` 隔离） | —（消费各包事件） |
+| `@sunxjs/idempotency` | `IdempotencyError` | `IDEMPOTENCY_EVENTS` |
+| `@sunxjs/resilience` | `ResilienceError` | `RESILIENCE_EVENTS` |
 
 ## 阅读路线
 
-- [结构化日志（`@sunx/logger`）](/ops/logger) — 深入 7 步确定性管线、脱敏与防爆清洗、轮转文件传输与跨模块追踪透传。
-- [指标与追踪（`@sunx/observability`）](/ops/observability) — 掌握 `Telemetry` 契约、6 大子系统桥接、OpenTelemetry 联调与 Prometheus `/metrics`。
-- [接口与任务幂等（`@sunx/idempotency`）](/ops/idempotency) — 学习 `@Idempotent`、Redis Lua 栅栏令牌、请求指纹防篡改与 Worker 幂等。
-- [弹性保护策略（`@sunx/resilience`）](/ops/resilience) — 精通 7 大弹性策略、外到内管线组合、HTTP 入站装饰器与分布式 Redis 限流。
+- [结构化日志（`@sunxjs/logger`）](/ops/logger) — 深入 7 步确定性管线、脱敏与防爆清洗、轮转文件传输与跨模块追踪透传。
+- [指标与追踪（`@sunxjs/observability`）](/ops/observability) — 掌握 `Telemetry` 契约、6 大子系统桥接、OpenTelemetry 联调与 Prometheus `/metrics`。
+- [接口与任务幂等（`@sunxjs/idempotency`）](/ops/idempotency) — 学习 `@Idempotent`、Redis Lua 栅栏令牌、请求指纹防篡改与 Worker 幂等。
+- [弹性保护策略（`@sunxjs/resilience`）](/ops/resilience) — 精通 7 大弹性策略、外到内管线组合、HTTP 入站装饰器与分布式 Redis 限流。
 - [完整生产服务实战蓝图](/ops/production-blueprint) — 通过一套完整的**订单与支付平台**工程源码，把配置、日志、指标、幂等、弹性、缓存、队列、存储、邮件与端到端测试一次串起来。

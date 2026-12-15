@@ -2,11 +2,11 @@ import { HttpRequestFlow, HttpShutdownFlow } from '../../../components/flows/Sun
 
 # HTTP 架构总览
 
-`@sunx/http` 是基于 Bun 原生能力构建的 HTTP、SSE 与 WebSocket 集成包，构建于 `@sunx/core` 的显式模块与作用域体系之上，**核心零第三方运行时依赖**。它以普通 Core 模块的形式接入应用图，不引入第二套容器或生命周期系统。
+`@sunxjs/http` 是基于 Bun 原生能力构建的 HTTP、SSE 与 WebSocket 集成包，构建于 `@sunxjs/core` 的显式模块与作用域体系之上，**核心零第三方运行时依赖**。它以普通 Core 模块的形式接入应用图，不引入第二套容器或生命周期系统。
 
 ## 设计核心：直接编译至 `Bun.serve` 原生路由表
 
-与传统 Node/Bun Web 框架在 JavaScript 层维护 Radix Tree 或正则路由器不同，`@sunx/http` 在启动期完成全部 `@Controller`、`@WebSocket`、中间件与响应头的静态分析与折叠，并直接输出标准路由表交给 `Bun.serve({ routes, fetch, websocket })`：
+与传统 Node/Bun Web 框架在 JavaScript 层维护 Radix Tree 或正则路由器不同，`@sunxjs/http` 在启动期完成全部 `@Controller`、`@WebSocket`、中间件与响应头的静态分析与折叠，并直接输出标准路由表交给 `Bun.serve({ routes, fetch, websocket })`：
 
 - **零 JS 路由器开销**：静态路径与 `:param` 动态路径由 Bun 底层 C++/Zig 原生路由表直接分发。
 - **同步快路径（Fast Path）**：当一条路由未挂载中间件、未声明输入 Schema 且非 SSE 时，直接调用处理器并跳过异步管线闭包与请求追踪器开销，同步返回值零额外 `Promise` 分配。
@@ -15,17 +15,17 @@ import { HttpRequestFlow, HttpShutdownFlow } from '../../../components/flows/Sun
 
 :::tip 装饰器运行时要求
 
-`@Controller` / `@Get` / `@Injectable` 等类的构造依赖注入元数据由 `@sunx/transform` 在编译或加载期写入，运行应用时需启用 preload（详见 [编译期无侵入 DI](/guide/core/transform)）：
+`@Controller` / `@Get` / `@Injectable` 等类的构造依赖注入元数据由 `@sunxjs/transform` 在编译或加载期写入，运行应用时需启用 preload（详见 [编译期无侵入 DI](/guide/core/transform)）：
 
 ```sh
-bun --preload @sunx/transform/preload ./src/main.ts
+bun --preload @sunxjs/transform/preload ./src/main.ts
 ```
 
 :::
 
 ## 完整请求执行生命周期
 
-`@sunx/http` 将 `ErrorFilter` 放置在中间件链的**最内层终端**内执行。这一设计保证了业务异常、校验失败（400）与超时错误（504）的日志均完整保留在外层 `AsyncLocalStorage` / 追踪 Span 中，同时错误响应也会自动获得外层中间件写入的 `x-request-id`、CORS 与安全响应头。
+`@sunxjs/http` 将 `ErrorFilter` 放置在中间件链的**最内层终端**内执行。这一设计保证了业务异常、校验失败（400）与超时错误（504）的日志均完整保留在外层 `AsyncLocalStorage` / 追踪 Span 中，同时错误响应也会自动获得外层中间件写入的 `x-request-id`、CORS 与安全响应头。
 
 <HttpRequestFlow lang="zh" />
 
@@ -37,14 +37,14 @@ bun --preload @sunx/transform/preload ./src/main.ts
 
 ## 启动方式：`HttpFactory.create` 与 `serve`
 
-`@sunx/http` 提供两套官方启动入口：面向精细生命周期控制的 `HttpFactory.create()`，以及适合脚本或轻量服务的单次调用入口 `serve()`。
+`@sunxjs/http` 提供两套官方启动入口：面向精细生命周期控制的 `HttpFactory.create()`，以及适合脚本或轻量服务的单次调用入口 `serve()`。
 
 ### 推荐方式：`HttpFactory.create()`
 
 `HttpFactory.create(root, options)` 会创建 Core `Application`、执行 `app.init()` 完成依赖图校验与异步模块初始化，但**暂不绑定 TCP 端口**。你可以先注册额外全局中间件、执行 `app.inject()` 预热或挂载信号钩子，最后再调用 `app.listen()` 开始接流量。
 
 ```ts
-import { createLogger, defineModule } from "@sunx/core";
+import { createLogger, defineModule } from "@sunxjs/core";
 import {
   Controller,
   Get,
@@ -54,7 +54,7 @@ import {
   healthCheck,
   securityHeaders,
   type Input,
-} from "@sunx/http";
+} from "@sunxjs/http";
 
 class UserService {
   find(id: string) {
@@ -130,7 +130,7 @@ console.log(`Listening on ${server.url}`);
 当无需在 `init()` 与 `listen()` 之间插入逻辑时，可以使用 `serve()` 一步启动。其内部等价于 `HttpFactory.create()` + `app.listen()`，且监听失败时会自动清理已初始化的容器与信号监听：
 
 ```ts
-import { serve } from "@sunx/http";
+import { serve } from "@sunxjs/http";
 
 const server = await serve(rootModule, {
   port: 3000,
@@ -177,7 +177,7 @@ app.listen(port)  >  HttpFactory.create(root, { port })  >  HttpModule.forRoot({
 当端口、CORS 白名单、信任代理或超时时间需要从配置服务或容器异步读取时，使用 `HttpModule.forRootAsync`：
 
 ```ts
-import { HttpModule, cors, securityHeaders } from "@sunx/http";
+import { HttpModule, cors, securityHeaders } from "@sunxjs/http";
 import { AppConfig } from "./config.ts";
 
 const httpModule = HttpModule.forRootAsync({
@@ -210,7 +210,7 @@ const httpModule = HttpModule.forRootAsync({
 
 ```ts
 import { describe, expect, test } from "bun:test";
-import { HttpFactory } from "@sunx/http";
+import { HttpFactory } from "@sunxjs/http";
 
 describe("Users API", () => {
   test("creates and reads a user without opening a socket", async () => {
@@ -264,7 +264,7 @@ idle ──▶ starting ──▶ listening ──▶ draining ──▶ stopped
 ### K8s 生产推荐配置
 
 ```ts
-import { HttpFactory, HttpModule, healthCheck } from "@sunx/http";
+import { HttpFactory, HttpModule, healthCheck } from "@sunxjs/http";
 
 const httpModule = HttpModule.forRoot({
   timeout: 30_000,

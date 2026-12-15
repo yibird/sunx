@@ -1,5 +1,5 @@
-import { defineModule } from "@sunx/core";
-import { Controller, Get, type Input } from "@sunx/http";
+import { defineModule } from "@sunxjs/core";
+import { Controller, Get, type Input } from "@sunxjs/http";
 import { serveExample } from "./_shared.ts";
 
 const sleep = (milliseconds: number): Promise<void> =>

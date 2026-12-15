@@ -115,7 +115,7 @@ export interface AuthStore {
   close?(): Promise<void>;
 }
 
-/** 最小鸭子类型缓存接口，与 `@sunx/cache` 的 `Cache` / `ScopedCache` 结构兼容且零硬依赖。 */
+/** 最小鸭子类型缓存接口，与 `@sunxjs/cache` 的 `Cache` / `ScopedCache` 结构兼容且零硬依赖。 */
 export interface AuthCacheLike {
   get<T = unknown>(key: string): Promise<T | undefined>;
   set(key: string, value: any, options?: { readonly ttl?: number }): Promise<void>;

@@ -1,10 +1,10 @@
-# `@sunx/schedule` 兼容性说明
+# `@sunxjs/schedule` 兼容性说明
 
 **状态：pre-1.0。当前不承诺 semver，公开契约按人工评审演进。**
 
 ## 公共入口
 
-仅包根入口 `@sunx/schedule`（`packages/schedule/index.ts`）构成稳定公共 API；`src/` 内部深路径与 `Scheduler` 构造函数的内部测试扩展参数不属于稳定契约。
+仅包根入口 `@sunxjs/schedule`（`packages/schedule/index.ts`）构成稳定公共 API；`src/` 内部深路径与 `Scheduler` 构造函数的内部测试扩展参数不属于稳定契约。
 
 - 运行时导出集合由 `test/public-api.test.ts` 固定，无默认导出（`default`）：
   - 装饰器与常量：`Cron`、`CronExpression`、`Interval`、`Once`
@@ -16,13 +16,13 @@
 ## 运行时与依赖约束
 
 - 运行时基线为 Bun 1.4.4+（基于原生 `Bun.cron`、`Bun.nanoseconds`、`crypto.randomUUID` 与 `AbortController`）。
-- 仅依赖 `@sunx/core`，零第三方依赖。
+- 仅依赖 `@sunxjs/core`，零第三方依赖。
 
 ## 自动发现与模块注册
 
 - **默认全图自动发现**：当 `ScheduleModule.forRoot()` / `forRootAsync()` 既未提供 `schedules` 也未提供 `modules`，且未设置 `autoDiscover: false` 时，自动扫描 `MODULES.classProviders()` 全应用图中所有带 `@Cron` / `@Interval` / `@Once` 方法的 class Provider。
 - **显式精确模式**：传入 `schedules` 或 `modules`（含空数组）时仅处理显式范围；设置 `autoDiscover: false` 可关闭隐式全图扫描。
-- 省略 `module` 的显式 `schedules` 条目通过 `@sunx/core` 的 `indexClassProviderModules` 从唯一 class Provider 声明推断所属模块；`useValue` / `useFactory` / `useAlias` 或多模块声明冲突时需显式指定 `module`。
+- 省略 `module` 的显式 `schedules` 条目通过 `@sunxjs/core` 的 `indexClassProviderModules` 从唯一 class Provider 声明推断所属模块；`useValue` / `useFactory` / `useAlias` 或多模块声明冲突时需显式指定 `module`。
 - 装饰器调度 Provider 必须为容器管理的 Singleton（拒绝 `scoped` 与 `transient`）；`createScheduler()` 独立实例不含模块注册表，仅用于动态注册调度。
 
 ## 一次性任务（Once）容量保护与回收

@@ -14,7 +14,7 @@ import {
   type ModuleRef,
   type ModuleRegistry,
   type ResolvedDependencies,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import { ScheduleConfigurationError } from "./errors.ts";
 import {
   normalizeScheduleModuleAsyncOptions,
@@ -38,7 +38,7 @@ export interface CreateSchedulerOptions extends ScheduleModuleOptions {
 const emptyModuleRegistry: ModuleRegistry = Object.freeze({
   module(_definition: ModuleInput): ModuleRef {
     throw new ScheduleConfigurationError(
-      "Standalone Scheduler has no @sunx/core ModuleRegistry; use ScheduleModule.forRoot() for module-scoped schedules.",
+      "Standalone Scheduler has no @sunxjs/core ModuleRegistry; use ScheduleModule.forRoot() for module-scoped schedules.",
     );
   },
   classProviders() {
@@ -47,7 +47,7 @@ const emptyModuleRegistry: ModuleRegistry = Object.freeze({
 });
 
 /**
- * 脱离 `@sunx/core` 容器快速创建独立 `Scheduler` 实例的工厂函数。
+ * 脱离 `@sunxjs/core` 容器快速创建独立 `Scheduler` 实例的工厂函数。
  * 适合脚本、CLI 或无 DI 场景；使用完毕可调用 `await scheduler.close()` 或通过 `await using` 自动释放。
  */
 export function createScheduler(options: CreateSchedulerOptions = {}): Scheduler {

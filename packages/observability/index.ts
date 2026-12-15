@@ -1,9 +1,9 @@
 /**
- * `@sunx/observability` 受兼容性保护的公共包根入口。
+ * `@sunxjs/observability` 受兼容性保护的公共包根入口。
  * 如需按需加载（避免同时引入未使用的子包），请使用子路径导出：
- * `@sunx/observability/http`、`@sunx/observability/cache`、`@sunx/observability/schedule`、
- * `@sunx/observability/storage`、`@sunx/observability/queue`、`@sunx/observability/email`、
- * `@sunx/observability/otel`、`@sunx/observability/prometheus`。
+ * `@sunxjs/observability/http`、`@sunxjs/observability/cache`、`@sunxjs/observability/schedule`、
+ * `@sunxjs/observability/storage`、`@sunxjs/observability/queue`、`@sunxjs/observability/email`、
+ * `@sunxjs/observability/otel`、`@sunxjs/observability/prometheus`。
  */
 export { composeTelemetry, safeTelemetry } from "./src/telemetry.ts";
 export type {

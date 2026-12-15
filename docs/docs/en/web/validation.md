@@ -1,6 +1,6 @@
 # Type-Safe Validation
 
-`@sunx/http` bundles no validation library and forces no third-party validator dependency. It speaks **Standard Schema v1** natively with zero adapters, and supports **TypeBox** via `@sunx/http/typebox` as well as any custom validator through `createSchemaAdapter()`.
+`@sunxjs/http` bundles no validation library and forces no third-party validator dependency. It speaks **Standard Schema v1** natively with zero adapters, and supports **TypeBox** via `@sunxjs/http/typebox` as well as any custom validator through `createSchemaAdapter()`.
 
 Undeclared input sources are **never read or parsed**. Declared sources are decoded, validated, and transformed after middleware and before the handler runs, surfacing with complete static type inference on `Input<S, Path>`.
 
@@ -11,7 +11,7 @@ Any library implementing Standard Schema v1 drops directly into the route decora
 ### Zod
 
 ```ts
-import { Controller, Get, Post, defineRouteSchemas, type Input } from "@sunx/http";
+import { Controller, Get, Post, defineRouteSchemas, type Input } from "@sunxjs/http";
 import { z } from "zod";
 
 const createUserSchema = defineRouteSchemas({
@@ -67,7 +67,7 @@ Both natively implement Standard Schema v1, so usage is identical:
 ```ts
 import * as v from "valibot";
 import { type } from "arktype";
-import { Controller, Get, Post, defineRouteSchemas, type Input } from "@sunx/http";
+import { Controller, Get, Post, defineRouteSchemas, type Input } from "@sunxjs/http";
 
 // Valibot
 const searchSchema = defineRouteSchemas({
@@ -99,9 +99,9 @@ export class DirectoryController {
 }
 ```
 
-## TypeBox Adapter (`@sunx/http/typebox`)
+## TypeBox Adapter (`@sunxjs/http/typebox`)
 
-TypeBox produces native JSON Schema, combining ultra-fast compiled validation with out-of-the-box OpenAPI schema generation. Install the optional peer dependency `@sinclair/typebox` and import `typebox()` from `@sunx/http/typebox`:
+TypeBox produces native JSON Schema, combining ultra-fast compiled validation with out-of-the-box OpenAPI schema generation. Install the optional peer dependency `@sinclair/typebox` and import `typebox()` from `@sunxjs/http/typebox`:
 
 ```sh
 bun add @sinclair/typebox
@@ -109,8 +109,8 @@ bun add @sinclair/typebox
 
 ```ts
 import { Type } from "@sinclair/typebox";
-import { Controller, Post, defineRouteSchemas, type Input } from "@sunx/http";
-import { typebox } from "@sunx/http/typebox";
+import { Controller, Post, defineRouteSchemas, type Input } from "@sunxjs/http";
+import { typebox } from "@sunxjs/http/typebox";
 
 const ParamsSchema = Type.Object({
   id: Type.Integer({ minimum: 1 }),
@@ -137,14 +137,14 @@ export class StoreOrdersController {
 }
 ```
 
-`typebox(schema)` precompiles the validator via `TypeCompiler.Compile(schema)`, runs **Clone → Clean → Default → Convert → Check → Decode** at runtime, and exposes the underlying JSON Schema on `route.jsonSchema` for `@sunx/openapi`.
+`typebox(schema)` precompiles the validator via `TypeCompiler.Compile(schema)`, runs **Clone → Clean → Default → Convert → Check → Decode** at runtime, and exposes the underlying JSON Schema on `route.jsonSchema` for `@sunxjs/openapi`.
 
 ### Custom Adapters: `createSchemaAdapter`
 
 To plug in any other validation library or hand-written rule, wrap it with `createSchemaAdapter<T>(validate, options?)`. By contract, validation failures must return `{ issues }` rather than throwing exceptions:
 
 ```ts
-import { createSchemaAdapter, defineRouteSchemas } from "@sunx/http";
+import { createSchemaAdapter, defineRouteSchemas } from "@sunxjs/http";
 
 const EvenIdParams = createSchemaAdapter<{ id: number }>(
   (value) => {
@@ -214,7 +214,7 @@ Body decoding runs **only** when a `body` schema is declared, dispatching by nor
 | `application/octet-stream` | `new Uint8Array(await source.arrayBuffer())` | Read error → `400 HttpValidationError` |
 | Anything else (e.g. `text/plain`, `application/xml`, or omitted) | `await source.text()` as `string` | Read error → `400 HttpValidationError` |
 
-If the request has no body (`request.body === null`, or no `transfer-encoding` and `content-length: 0`), `undefined` is passed to the `body` schema. If an upstream middleware has already consumed the stream (`request.bodyUsed === true`), `@sunx/http` throws a `500 HttpError` (`expose: false`) to distinguish server orchestration bugs from client input errors.
+If the request has no body (`request.body === null`, or no `transfer-encoding` and `content-length: 0`), `undefined` is passed to the `body` schema. If an upstream middleware has already consumed the stream (`request.bodyUsed === true`), `@sunxjs/http` throws a `500 HttpError` (`expose: false`) to distinguish server orchestration bugs from client input errors.
 
 ### Preserving the Raw Body (`preserveRawBody: true`)
 
@@ -251,7 +251,7 @@ For `multipart/form-data` routes, configure `limits` to reject oversized files, 
 | `allowedMimeTypes` | `readonly string[]` | `415 Unsupported Media Type` | MIME allowlist supporting exact types (`"image/png"`), type wildcards (`"image/*"`), and `"*/*"` |
 
 ```ts
-import { Controller, Post, defineRouteSchemas, type Input } from "@sunx/http";
+import { Controller, Post, defineRouteSchemas, type Input } from "@sunxjs/http";
 import { z } from "zod";
 
 const uploadAvatarSchema = defineRouteSchemas({
@@ -288,7 +288,7 @@ export class ProfileController {
 
 ## Structured `HttpValidationError` Issues
 
-When any declared `params`, `query`, `headers`, or `body` schema fails, `@sunx/http` aggregates issues across all failing sources and throws `HttpValidationError` (HTTP `400`).
+When any declared `params`, `query`, `headers`, or `body` schema fails, `@sunxjs/http` aggregates issues across all failing sources and throws `HttpValidationError` (HTTP `400`).
 
 Every issue is strictly normalized to a JSON-safe `{ source, path?, message }` tuple. Raw validator internals (such as Valibot's `input` / `received`) are **never forwarded**, preventing credential leaks or serialization crashes on `BigInt` / cyclic values:
 

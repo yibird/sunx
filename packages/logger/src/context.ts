@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { LogContext } from "@sunx/core";
+import type { LogContext } from "@sunxjs/core";
 import { setProp } from "./internal.ts";
 
 /**

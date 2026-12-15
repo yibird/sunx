@@ -1,5 +1,5 @@
-import { defineModule } from "@sunx/core";
-import { Controller, WebSocket, Get, OnOpen, type SocketContext } from "@sunx/http";
+import { defineModule } from "@sunxjs/core";
+import { Controller, WebSocket, Get, OnOpen, type SocketContext } from "@sunxjs/http";
 import { serveExample } from "./_shared.ts";
 
 @Controller("/discovered")

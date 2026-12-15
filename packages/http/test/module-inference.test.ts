@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { defineModule } from "@sunx/core";
+import { defineModule } from "@sunxjs/core";
 import {
   Controller,
   WebSocket,

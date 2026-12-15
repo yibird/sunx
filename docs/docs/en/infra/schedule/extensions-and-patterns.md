@@ -6,7 +6,7 @@ title: Extensions & Distributed Patterns
 
 In production, scheduled jobs rarely operate in isolation: you need automatic distributed trace propagation, unified duration logging, scoped database transactions or tenant context, structured failure/timeout alert routing, Prometheus/OpenTelemetry metrics, and **cluster-wide single execution** across multiple replicas.
 
-This chapter covers every extension hook in `@sunx/schedule` along with production-ready composition patterns.
+This chapter covers every extension hook in `@sunxjs/schedule` along with production-ready composition patterns.
 
 ## 1. The `wrapExecution` Hook (`ScheduleExecutionWrapper`)
 
@@ -28,7 +28,7 @@ export type ScheduleExecutionWrapper = <T>(
 
 ### Fault Isolation & the `next()` Contract
 
-`@sunx/schedule` treats `wrapExecution` strictly as a **fault-isolated around-execution hook** so a buggy instrumentation wrapper can never silently suppress business schedules:
+`@sunxjs/schedule` treats `wrapExecution` strictly as a **fault-isolated around-execution hook** so a buggy instrumentation wrapper can never silently suppress business schedules:
 
 - **Idempotent `next()`**: Calling `next()` more than once returns the same underlying Promise and never executes the task twice.
 - **Throws / rejects before `next()`**: Logs `schedule.wrapExecutionFailed` and **falls back to executing the task directly**.
@@ -43,27 +43,27 @@ Because `Scheduler` falls back to direct execution whenever a wrapper omits `nex
 Choose one of two safe patterns instead:
 
 1. **Lightweight distributed mutex (Fail-Closed wrapper)**: Acquire the lock inside `wrapExecution`, propagate ownership via `AsyncLocalStorage`, **always call `await next()`**, and guard the task body with `if (!isScheduleLeader()) return;`. If Redis fails and triggers the fallback path, `isScheduleLeader()` safely evaluates to `false` (fail-closed).
-2. **Mission-critical jobs (Recommended)**: Use the **Schedule → `@sunx/queue` deduplicated enqueue** pattern in Section 4 — zero custom locks, durable persistence, and automatic retries.
+2. **Mission-critical jobs (Recommended)**: Use the **Schedule → `@sunxjs/queue` deduplicated enqueue** pattern in Section 4 — zero custom locks, durable persistence, and automatic retries.
 
 :::
 
 ### Example A: Composable Wrappers (Tracing + Duration Telemetry + Redis Leader Lock)
 
-Build a reusable `composeScheduleWrappers(...wrappers)` helper to chain `scheduleTraceWrapper()` from `@sunx/logger`, a slow-run duration wrapper, and a fail-closed `Bun.RedisClient` `SET NX PX` leader-lock wrapper with atomic Lua release:
+Build a reusable `composeScheduleWrappers(...wrappers)` helper to chain `scheduleTraceWrapper()` from `@sunxjs/logger`, a slow-run duration wrapper, and a fail-closed `Bun.RedisClient` `SET NX PX` leader-lock wrapper with atomic Lua release:
 
 ```ts
 // demo-composed-wrappers.ts
 import { AsyncLocalStorage } from "node:async_hooks";
-import { Injectable, LOGGER, type Logger } from "@sunx/core";
+import { Injectable, LOGGER, type Logger } from "@sunxjs/core";
 import { AppConfig } from "./config.ts";
-import { scheduleTraceWrapper } from "@sunx/logger";
+import { scheduleTraceWrapper } from "@sunxjs/logger";
 import {
   Cron,
   ScheduleModule,
   type ScheduleExecutionWrapContext,
   type ScheduleExecutionWrapper,
   type ScheduleTaskContext,
-} from "@sunx/schedule";
+} from "@sunxjs/schedule";
 
 // 1. Onion-style wrapper composer with idempotent per-layer next()
 export function composeScheduleWrappers(
@@ -210,7 +210,7 @@ You can also use `wrapExecution` + `AsyncLocalStorage` to bind a scoped database
 ```ts
 // demo-tx-wrapper.ts
 import { AsyncLocalStorage } from "node:async_hooks";
-import { createScheduler, type ScheduleExecutionWrapper } from "@sunx/schedule";
+import { createScheduler, type ScheduleExecutionWrapper } from "@sunxjs/schedule";
 
 interface DbTransaction {
   readonly txId: string;
@@ -319,7 +319,7 @@ Without deduplication, a broken 5-second `@Interval` task will flood on-call cha
 import {
   ScheduleModule,
   type ScheduleFailureContext,
-} from "@sunx/schedule";
+} from "@sunxjs/schedule";
 
 export interface ScheduleAlertRouterOptions {
   readonly slackWebhookUrl: string;
@@ -420,7 +420,7 @@ export const scheduleModule = ScheduleModule.forRoot({
 
 ## 3. Domain Event Bus (`SCHEDULE_EVENTS`) & Observability
 
-`@sunx/schedule` emits 12 stable domain events over Core's `EVENT_BUS` with frozen payloads. Keep listeners fast and synchronous; any listener exception is isolated and logged as `schedule.eventListenerFailed`.
+`@sunxjs/schedule` emits 12 stable domain events over Core's `EVENT_BUS` with frozen payloads. Keep listeners fast and synchronous; any listener exception is isolated and logged as `schedule.eventListenerFailed`.
 
 ### Complete `SCHEDULE_EVENTS` Reference
 
@@ -439,9 +439,9 @@ export const scheduleModule = ScheduleModule.forRoot({
 | `SchedulerStopping` | `"scheduler.stopping"` | `{}` |
 | `SchedulerStopped` | `"scheduler.stopped"` | `{ unfinished: readonly string[] }` |
 
-### Wiring `@sunx/observability` & Custom Event Subscribers
+### Wiring `@sunxjs/observability` & Custom Event Subscribers
 
-[`@sunx/observability`](/en/ops/observability) ships `scheduleTelemetry(events, telemetry)` (available via the tree-shakeable `@sunx/observability/schedule` subpath), automatically translating `SCHEDULE_EVENTS` into low-cardinality metrics:
+[`@sunxjs/observability`](/en/ops/observability) ships `scheduleTelemetry(events, telemetry)` (available via the tree-shakeable `@sunxjs/observability/schedule` subpath), automatically translating `SCHEDULE_EVENTS` into low-cardinality metrics:
 
 - `schedule.runs` (Counter): attributes `schedule.id`, `schedule.outcome` (`succeeded` / `failed` / `timedOut` / `skipped`), and `schedule.skip.reason` (when skipped).
 - `schedule.run.duration` (Histogram, ms): records duration for succeeded, failed, and timed-out runs (falls back to `timeout` on `schedule.timedOut` so timed-out runs stay visible in latency histograms).
@@ -449,11 +449,11 @@ export const scheduleModule = ScheduleModule.forRoot({
 
 ```ts
 // demo-events-and-observability.ts
-import { createApp, defineModule, EVENT_BUS, LOGGER } from "@sunx/core";
-import { scheduleTraceWrapper } from "@sunx/logger";
-import { createPrometheusTelemetry } from "@sunx/observability/prometheus";
-import { scheduleTelemetry } from "@sunx/observability/schedule";
-import { SCHEDULE_EVENTS, ScheduleModule, Scheduler } from "@sunx/schedule";
+import { createApp, defineModule, EVENT_BUS, LOGGER } from "@sunxjs/core";
+import { scheduleTraceWrapper } from "@sunxjs/logger";
+import { createPrometheusTelemetry } from "@sunxjs/observability/prometheus";
+import { scheduleTelemetry } from "@sunxjs/observability/schedule";
+import { SCHEDULE_EVENTS, ScheduleModule, Scheduler } from "@sunxjs/schedule";
 
 const scheduleModule = ScheduleModule.forRoot({
   timezone: "Asia/Shanghai",
@@ -503,15 +503,15 @@ await app.stop();
 await app.close();
 ```
 
-## 4. Cluster High Availability: The Schedule + `@sunx/queue` Pattern
+## 4. Cluster High Availability: The Schedule + `@sunxjs/queue` Pattern
 
 In Kubernetes or multi-replica deployments, every pod's `@Cron` fires on schedule. Compare the three production architectures:
 
 | Architecture | Cluster-Wide Single Execution | Automatic Retries & Backoff | Crash-Safe Durability | Best Fit |
 |---|---|---|---|---|
-| `@sunx/schedule` alone | No (runs on every pod) | No | No | Local cache refresh, per-pod metrics, temp-file cleanup |
+| `@sunxjs/schedule` alone | No (runs on every pod) | No | No | Local cache refresh, per-pod metrics, temp-file cleanup |
 | `wrapExecution` + Redis Lock (Demo A) | Yes (leader wins mutex) | No | No (crash mid-run waits for next tick) | Best-effort cluster sweeps and index compaction |
-| **Schedule → `@sunx/queue` Deduplicated Enqueue (Recommended)** | **Yes (atomic `jobId` dedup)** | **Yes (exponential backoff + jitter + DLQ)** | **Yes (persisted in Redis / BullMQ)** | **Billing, settlements, invoicing, reconciliation, compliance jobs** |
+| **Schedule → `@sunxjs/queue` Deduplicated Enqueue (Recommended)** | **Yes (atomic `jobId` dedup)** | **Yes (exponential backoff + jitter + DLQ)** | **Yes (persisted in Redis / BullMQ)** | **Billing, settlements, invoicing, reconciliation, compliance jobs** |
 
 ### Complete Production Example: Daily Settlement Cron → Deduplicated Queue + End-to-End Tracing
 
@@ -519,24 +519,24 @@ In this architecture:
 
 1. Every replica's `SettlementScheduler` fires at `02:00 Asia/Shanghai`.
 2. It derives a deterministic business-timezone date bucket from `ctx.scheduledAt` using `Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" })` (avoiding `.toISOString().slice(0, 10)`, which shifts `02:00 CST` back to the previous UTC day!).
-3. It enqueues into [`@sunx/queue`](/en/infra/queue) with `jobId: \`daily-settlement:${bizDate}\`` and `deduplicationTtlMs`. On `RedisQueueDriver` / `BullMQQueueDriver`, concurrent enqueues across all replicas deduplicate atomically so **exactly one job enters the queue**.
-4. Combining `scheduleTraceWrapper()` (`@sunx/logger`) with `queueTraceInterceptor()` (`@sunx/logger/queue`) propagates the W3C `traceId` seamlessly from the triggering Cron tick through `traceparent` headers straight into the consuming Worker pod!
+3. It enqueues into [`@sunxjs/queue`](/en/infra/queue) with `jobId: \`daily-settlement:${bizDate}\`` and `deduplicationTtlMs`. On `RedisQueueDriver` / `BullMQQueueDriver`, concurrent enqueues across all replicas deduplicate atomically so **exactly one job enters the queue**.
+4. Combining `scheduleTraceWrapper()` (`@sunxjs/logger`) with `queueTraceInterceptor()` (`@sunxjs/logger/queue`) propagates the W3C `traceId` seamlessly from the triggering Cron tick through `traceparent` headers straight into the consuming Worker pod!
 
 ```ts
 // demo-schedule-plus-queue.ts
-import { createApp, defineModule, Injectable } from "@sunx/core";
+import { createApp, defineModule, Injectable } from "@sunxjs/core";
 import { AppConfig } from "./config.ts";
-import { scheduleTraceWrapper } from "@sunx/logger";
-import { queueTraceInterceptor } from "@sunx/logger/queue";
+import { scheduleTraceWrapper } from "@sunxjs/logger";
+import { queueTraceInterceptor } from "@sunxjs/logger/queue";
 import {
   Process,
   Processor,
   QueueManager,
   QueueModule,
   type JobContext,
-} from "@sunx/queue";
-import { RedisQueueDriver } from "@sunx/queue/redis";
-import { Cron, ScheduleModule, type ScheduleTaskContext } from "@sunx/schedule";
+} from "@sunxjs/queue";
+import { RedisQueueDriver } from "@sunxjs/queue/redis";
+import { Cron, ScheduleModule, type ScheduleTaskContext } from "@sunxjs/schedule";
 
 interface DailySettlementPayload {
   readonly bizDate: string;
@@ -646,7 +646,7 @@ export const app = createApp(
 
 :::tip Further Reading
 
-- Explore queue driver capabilities (Redis Streams / BullMQ / RabbitMQ), DLQ replay, and `mode: "producer"` in [`@sunx/queue` Task Queue](/en/infra/queue).
-- Connect structured logs and metrics to your monitoring stack with [`@sunx/logger` Structured Logging](/en/ops/logger) and [`@sunx/observability` Metrics & Tracing](/en/ops/observability).
+- Explore queue driver capabilities (Redis Streams / BullMQ / RabbitMQ), DLQ replay, and `mode: "producer"` in [`@sunxjs/queue` Task Queue](/en/infra/queue).
+- Connect structured logs and metrics to your monitoring stack with [`@sunxjs/logger` Structured Logging](/en/ops/logger) and [`@sunxjs/observability` Metrics & Tracing](/en/ops/observability).
 
 :::

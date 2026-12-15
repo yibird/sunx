@@ -127,7 +127,7 @@ function isRetryableHttpStatus(status: number): boolean {
 }
 
 /**
- * Resend HTTP API 邮件传输器（子路径 `@sunx/email/resend`，零第三方依赖）。
+ * Resend HTTP API 邮件传输器（子路径 `@sunxjs/email/resend`，零第三方依赖）。
  * 支持单封发送（`POST /emails`）、自动分片批量发送（`POST /emails/batch`，每片最多 100 封）、
  * Base64 附件、幂等键、标签以及 429/5xx/超时可重试错误分类。
  */

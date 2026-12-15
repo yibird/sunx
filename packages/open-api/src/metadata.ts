@@ -5,7 +5,7 @@ import {
   type MetadataKey,
   type ReadonlyMetadataMap,
   type RouteInfo,
-} from "@sunx/http";
+} from "@sunxjs/http";
 import type { SecurityRequirement } from "./types.ts";
 
 export interface ApiDocMeta {

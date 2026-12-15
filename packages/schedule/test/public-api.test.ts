@@ -21,7 +21,7 @@ const RUNTIME_EXPORTS = [
   "createScheduler",
 ].sort();
 
-test("@sunx/schedule runtime public API is fixed", () => {
+test("@sunxjs/schedule runtime public API is fixed", () => {
   expect(Object.keys(schedule).sort()).toEqual(RUNTIME_EXPORTS);
   expect((schedule as Record<string, unknown>).default).toBeUndefined();
 });

@@ -1,8 +1,8 @@
-import type { ScopeContext } from "@sunx/core";
+import type { ScopeContext } from "@sunxjs/core";
 
 /**
  * 队列驱动显式声明的能力矩阵。
- * `@sunx/queue` 对能力采取诚实声明原则：调用方请求未支持能力时立即抛出 `QueueCapabilityError`，
+ * `@sunxjs/queue` 对能力采取诚实声明原则：调用方请求未支持能力时立即抛出 `QueueCapabilityError`，
  * 绝不静默忽略或伪造语义。
  */
 export interface QueueDriverCapabilities {

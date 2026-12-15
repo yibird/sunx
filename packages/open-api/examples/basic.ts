@@ -1,6 +1,6 @@
-import { createLogger, defineModule, Injectable } from "@sunx/core";
-import { Controller, Get, HttpFactory, HttpModule, type Input } from "@sunx/http";
-import { OpenApiExplorer, OpenApiModule } from "@sunx/openapi";
+import { createLogger, defineModule, Injectable } from "@sunxjs/core";
+import { Controller, Get, HttpFactory, HttpModule, type Input } from "@sunxjs/http";
+import { OpenApiExplorer, OpenApiModule } from "@sunxjs/openapi";
 
 interface User {
   readonly id: string;

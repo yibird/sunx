@@ -1,4 +1,4 @@
-# @sunx/core 兼容性说明
+# @sunxjs/core 兼容性说明
 
 **状态：pre-1.0。当前不承诺 semver。** 本文定义哪些内容是公共契约、哪些只是内部实现，以及变更时需要同步维护什么。
 
@@ -34,7 +34,7 @@
 | `MODULES` | `sunx:modules` | 框架集成用模块注册表，所有模块可见；业务代码不应作为 Service Locator 使用 |
 | `APPLICATION_LIFECYCLE` | `sunx:application-lifecycle` | 应用级就绪信号与 `onReady` 回调，所有模块可见 |
 
-Token 的运行时 key 改变属于破坏性变更；`@sunx/transform` 与 Core 的元数据协议通过跨包测试锁定。
+Token 的运行时 key 改变属于破坏性变更；`@sunxjs/transform` 与 Core 的元数据协议通过跨包测试锁定。
 
 ## 异常类
 

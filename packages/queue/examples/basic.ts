@@ -1,4 +1,4 @@
-import { createApp, defineModule, EVENT_BUS, Injectable, type EventBus } from "@sunx/core";
+import { createApp, defineModule, EVENT_BUS, Injectable, type EventBus } from "@sunxjs/core";
 import {
   Process,
   Processor,

@@ -7,7 +7,7 @@ import {
   MemoryEmailTransport,
   type EmailObservation,
   type EmailTransport,
-} from "@sunx/email";
+} from "@sunxjs/email";
 import { emailTelemetry, type Telemetry, type TelemetryAttributes } from "../index.ts";
 
 function records() {
@@ -356,7 +356,7 @@ test("emailTelemetry supports partial Telemetry and isolates sync/async adapter 
   }
 });
 
-test("emailTelemetry integrates with real @sunx/email createMailer without leaking PII addresses", async () => {
+test("emailTelemetry integrates with real @sunxjs/email createMailer without leaking PII addresses", async () => {
   const { telemetry, counters, histograms } = records();
   const transport = new MemoryEmailTransport();
   const mailer = createMailer({

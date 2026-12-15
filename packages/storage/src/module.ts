@@ -7,7 +7,7 @@ import {
   type InjectionToken,
   type Logger,
   type ResolvedDependencies,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import { StorageConfigurationError } from "./errors.ts";
 import {
   createStorageManager,

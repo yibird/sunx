@@ -4,7 +4,7 @@ import { BenchmarkChart } from '../../../components/BenchmarkChart';
 
 ## HTTP framework comparison
 
-Compare `@sunx/http`, `@dunx/http`, Elysia, Hono, and **NestJS (default Express adapter)** against native `Bun.serve`. All six run on Bun, and every figure comes from one measured run rather than earlier releases.
+Compare `@sunxjs/http`, `@dunx/http`, Elysia, Hono, and **NestJS (default Express adapter)** against native `Bun.serve`. All six run on Bun, and every figure comes from one measured run rather than earlier releases.
 
 Concurrency `10`, `50`, `100`, and `1000` are separate tabs. Each tab presents a bar chart ordered by the selected metric, followed by a details table with throughput and latency percentiles. `vs native` divides a framework's median throughput by the native median for the same workload and concurrency; 100% means parity with `Bun.serve`.
 
@@ -31,9 +31,9 @@ BENCH_QUICK=1 bun run bench:http                      # Smoke test; do not publi
 bun run --cwd packages/http bench:http --update-docs  # Measure and update the shared documentation snapshot
 ```
 
-## Component & in-process hot-path benchmarks (`@sunx/http`)
+## Component & in-process hot-path benchmarks (`@sunxjs/http`)
 
-End-to-end HTTP/TCP throughput is physically bounded by native `Bun.serve` loopback I/O and `Response` allocation (~`0.88 µs/req`), so full-stack optimizations focus on closing the gap to raw `Bun.serve`. At the **algorithmic and data-structure layer** (large dynamic route tables and high-concurrency in-flight timeout maintenance), `@sunx/http` delivers **more than 100×** complexity-driven speedups via its per-method Segment Trie and bucketed timeout wheel.
+End-to-end HTTP/TCP throughput is physically bounded by native `Bun.serve` loopback I/O and `Response` allocation (~`0.88 µs/req`), so full-stack optimizations focus on closing the gap to raw `Bun.serve`. At the **algorithmic and data-structure layer** (large dynamic route tables and high-concurrency in-flight timeout maintenance), `@sunxjs/http` delivers **more than 100×** complexity-driven speedups via its per-method Segment Trie and bucketed timeout wheel.
 
 ### Algorithmic component benchmarks (2026-12-14 · Bun 1.4.6 · median of 5 rounds)
 
@@ -76,7 +76,7 @@ This paired experiment from **2026-11-26** is separate from the six-framework ru
 | GET + 3 middleware | 10 | 111.9% | 94.3% |
 | GET + 3 middleware | 50 | 106.9% | 98.1% |
 
-## `@sunx/core` DI microkernel benchmarks
+## `@sunxjs/core` DI microkernel benchmarks
 
 These separate historical measurements used Bun 1.4.4 and an i5-13400. Run `bun run bench` to reproduce them. They were not rerun for this HTTP comparison.
 

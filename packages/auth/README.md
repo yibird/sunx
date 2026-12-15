@@ -1,6 +1,6 @@
-# `@sunx/auth`
+# `@sunxjs/auth`
 
-Zero-dependency authentication and authorization for `@sunx/core` (Bun >= 1.4.4).
+Zero-dependency authentication and authorization for `@sunxjs/core` (Bun >= 1.4.4).
 
 Combines Sa-Token-inspired session lifecycle ergonomics (`login`, `logout`, `kickout`, `replaced`, multi-device concurrency, dual TTL + sliding renewal, multi-realm isolation, wildcard RBAC + `orRole`) with `sunx`'s strict DI discipline, end-to-end TypeScript literal safety, Bun-native & Web Crypto security primitives, and optional protocol/store subpath exports.
 
@@ -8,19 +8,19 @@ Combines Sa-Token-inspired session lifecycle ergonomics (`login`, `logout`, `kic
 
 | Subpath | Purpose |
 | --- | --- |
-| `@sunx/auth` | Core `AuthService`, `AuthModule`, `defineAuth`, `definePolicy`, RBAC wildcard matching, `AsyncLocalStorage` session context, `MemoryAuthStore`, `CacheAuthStore`, Bun-native password hashing, CSPRNG/SHA-256 helpers, RFC 7519 JWT (`HS256`/`HS384`/`HS512`/`RS256`/`ES256`/`EdDSA`), typed `AuthError` subclasses, `AUTH_EVENTS` |
-| `@sunx/auth/http` | `@sunx/http` integration: `createHttpAuth`, `httpAuth`, `HttpAuthMiddleware`, `HttpAuthModule`, `@Public`, `@RequireAuth`, `@RequireRoles`, `@RequirePermissions`, `@UsePolicy`, signed cookies, WebSocket `authenticateUpgrade`, compile-time missing-middleware guard |
-| `@sunx/auth/rpc` | `@sunx/rpc` integration: `createRpcAuth`, `rpcAuth`, `rpcAuthMeta`, `getRpcSession`, `requireRpcSession`, `authErrorToRpc` |
-| `@sunx/auth/redis` | `RedisAuthStore` (zero-dep `Bun.RedisClient` / `ioredis` compatible client with atomic Lua scripts and strict `ownsClient` boundary) |
-| `@sunx/auth/testing` | `createTestAuth`, `verifyAuthStoreContract`, `createFakeRedisAuthClient` |
+| `@sunxjs/auth` | Core `AuthService`, `AuthModule`, `defineAuth`, `definePolicy`, RBAC wildcard matching, `AsyncLocalStorage` session context, `MemoryAuthStore`, `CacheAuthStore`, Bun-native password hashing, CSPRNG/SHA-256 helpers, RFC 7519 JWT (`HS256`/`HS384`/`HS512`/`RS256`/`ES256`/`EdDSA`), typed `AuthError` subclasses, `AUTH_EVENTS` |
+| `@sunxjs/auth/http` | `@sunxjs/http` integration: `createHttpAuth`, `httpAuth`, `HttpAuthMiddleware`, `HttpAuthModule`, `@Public`, `@RequireAuth`, `@RequireRoles`, `@RequirePermissions`, `@UsePolicy`, signed cookies, WebSocket `authenticateUpgrade`, compile-time missing-middleware guard |
+| `@sunxjs/auth/rpc` | `@sunxjs/rpc` integration: `createRpcAuth`, `rpcAuth`, `rpcAuthMeta`, `getRpcSession`, `requireRpcSession`, `authErrorToRpc` |
+| `@sunxjs/auth/redis` | `RedisAuthStore` (zero-dep `Bun.RedisClient` / `ioredis` compatible client with atomic Lua scripts and strict `ownsClient` boundary) |
+| `@sunxjs/auth/testing` | `createTestAuth`, `verifyAuthStoreContract`, `createFakeRedisAuthClient` |
 
 ## Quick Start
 
 ```ts
-import { defineModule, Injectable } from "@sunx/core";
-import { Controller, Get, HttpFactory, HttpModule, Post, type HttpContext } from "@sunx/http";
-import { AuthModule, defineAuth, type AuthServiceOf } from "@sunx/auth";
-import { createHttpAuth, HttpAuthModule } from "@sunx/auth/http";
+import { defineModule, Injectable } from "@sunxjs/core";
+import { Controller, Get, HttpFactory, HttpModule, Post, type HttpContext } from "@sunxjs/http";
+import { AuthModule, defineAuth, type AuthServiceOf } from "@sunxjs/auth";
+import { createHttpAuth, HttpAuthModule } from "@sunxjs/auth/http";
 
 export const userAuth = defineAuth({
   realm: "user",

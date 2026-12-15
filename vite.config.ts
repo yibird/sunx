@@ -8,7 +8,6 @@ const SHARED_IGNORES = [
   "coverage/**",
   ".cache/**",
   "bun.lock",
-  "pelican-bike.html",
 ];
 
 export default defineConfig({
@@ -57,7 +56,7 @@ export default defineConfig({
     },
     overrides: [
       {
-        // Framework runtime source files must use @sunx/core Logger instead of global console
+        // Framework runtime source files must use @sunxjs/core Logger instead of global console
         files: ["packages/*/index.ts", "packages/*/src/**/*.ts"],
         rules: {
           "no-console": "error",
@@ -80,6 +79,7 @@ export default defineConfig({
           "packages/*/test/**/*.ts",
           "packages/*/examples/**/*.{ts,tsx}",
           "packages/*/bench/**/*.ts",
+          "scripts/**/*.ts",
         ],
         rules: {
           "no-console": "off",

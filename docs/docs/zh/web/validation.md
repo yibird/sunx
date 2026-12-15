@@ -1,6 +1,6 @@
 # 类型安全输入校验
 
-`@sunx/http` 本身不包含、也不强制依赖任何第三方校验库。框架原生实现 **Standard Schema v1** 协议，并通过可选子路径 `@sunx/http/typebox` 与 `createSchemaAdapter()` 支持 TypeBox 及自定义验证器。
+`@sunxjs/http` 本身不包含、也不强制依赖任何第三方校验库。框架原生实现 **Standard Schema v1** 协议，并通过可选子路径 `@sunxjs/http/typebox` 与 `createSchemaAdapter()` 支持 TypeBox 及自定义验证器。
 
 未声明 Schema 的输入源**不会被读取或解析**；声明过的输入源在中间件之后、处理器之前完成解码、校验与类型转换，并自动以完整静态类型注入到 `Input<S, Path>` 中。
 
@@ -11,7 +11,7 @@
 ### Zod
 
 ```ts
-import { Controller, Get, Post, defineRouteSchemas, type Input } from "@sunx/http";
+import { Controller, Get, Post, defineRouteSchemas, type Input } from "@sunxjs/http";
 import { z } from "zod";
 
 const createUserSchema = defineRouteSchemas({
@@ -67,7 +67,7 @@ export class UsersController {
 ```ts
 import * as v from "valibot";
 import { type } from "arktype";
-import { Controller, Get, Post, defineRouteSchemas, type Input } from "@sunx/http";
+import { Controller, Get, Post, defineRouteSchemas, type Input } from "@sunxjs/http";
 
 // Valibot
 const searchSchema = defineRouteSchemas({
@@ -99,9 +99,9 @@ export class DirectoryController {
 }
 ```
 
-## TypeBox 适配器（`@sunx/http/typebox`）
+## TypeBox 适配器（`@sunxjs/http/typebox`）
 
-TypeBox 生成原生 JSON Schema，兼具极高校验吞吐与开箱即用的 OpenAPI 文档元数据。安装可选 peer dependency `@sinclair/typebox` 后，从 `@sunx/http/typebox` 导入 `typebox()` 适配器：
+TypeBox 生成原生 JSON Schema，兼具极高校验吞吐与开箱即用的 OpenAPI 文档元数据。安装可选 peer dependency `@sinclair/typebox` 后，从 `@sunxjs/http/typebox` 导入 `typebox()` 适配器：
 
 ```sh
 bun add @sinclair/typebox
@@ -109,8 +109,8 @@ bun add @sinclair/typebox
 
 ```ts
 import { Type } from "@sinclair/typebox";
-import { Controller, Get, Post, defineRouteSchemas, type Input } from "@sunx/http";
-import { typebox } from "@sunx/http/typebox";
+import { Controller, Get, Post, defineRouteSchemas, type Input } from "@sunxjs/http";
+import { typebox } from "@sunxjs/http/typebox";
 
 const ParamsSchema = Type.Object({
   id: Type.Integer({ minimum: 1 }),
@@ -137,14 +137,14 @@ export class StoreOrdersController {
 }
 ```
 
-`typebox(schema)` 在创建期通过 `TypeCompiler.Compile(schema)` 预编译校验器，运行期按 **Clone → Clean → Default → Convert → Check → Decode** 管线处理，并自动将原始 JSON Schema 暴露给 `route.jsonSchema` 供 `@sunx/openapi` 读取。
+`typebox(schema)` 在创建期通过 `TypeCompiler.Compile(schema)` 预编译校验器，运行期按 **Clone → Clean → Default → Convert → Check → Decode** 管线处理，并自动将原始 JSON Schema 暴露给 `route.jsonSchema` 供 `@sunxjs/openapi` 读取。
 
 ### 自定义验证器：`createSchemaAdapter`
 
 如需接入其他校验库或手写高性能业务校验规则，使用 `createSchemaAdapter<T>(validate, options?)`。契约要求：校验失败通过返回 `{ issues }` 表达，不要以抛出异常表示普通字段校验失败：
 
 ```ts
-import { createSchemaAdapter, defineRouteSchemas } from "@sunx/http";
+import { createSchemaAdapter, defineRouteSchemas } from "@sunxjs/http";
 
 const EvenIdParams = createSchemaAdapter<{ id: number }>(
   (value) => {
@@ -251,7 +251,7 @@ async handleWebhook(input: Input<typeof webhookSchema>) {
 | `allowedMimeTypes` | `readonly string[]` | `415 Unsupported Media Type` | MIME 白名单，支持精确类型（`"image/png"`）、主类通配（`"image/*"`）与 `"*/*"` |
 
 ```ts
-import { Controller, Post, defineRouteSchemas, type Input } from "@sunx/http";
+import { Controller, Post, defineRouteSchemas, type Input } from "@sunxjs/http";
 import { z } from "zod";
 
 const uploadAvatarSchema = defineRouteSchemas({

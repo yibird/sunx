@@ -6,7 +6,7 @@
 2. **启动与运行期追踪**：实时观察应用状态变迁、哪些实例被创建/销毁，以及生命周期钩子失败现场。
 3. **稳定错误契约**：按强类型异常类（`instanceof`）与结构化字段做异常处理与监控告警，而不是匹配易变的错误文案。
 
-`@sunx/core` 原生内置了 `app.graph()`、`diagnostics` 回调与 `AppError` 异常体系来满足这些需求。
+`@sunxjs/core` 原生内置了 `app.graph()`、`diagnostics` 回调与 `AppError` 异常体系来满足这些需求。
 
 ## 依赖图快照检视：`app.graph()`
 
@@ -31,7 +31,7 @@ export interface DependencyGraphSnapshot {
 
 ```ts
 import { expect, test } from "bun:test";
-import { createApp } from "@sunx/core";
+import { createApp } from "@sunxjs/core";
 import { RootModule } from "./app.module.ts";
 
 test("BillingModule must never depend on OrdersModule internals", async () => {
@@ -65,7 +65,7 @@ console.log(lines.join("\n"));
 在 `createApp()` 或 `HttpFactory.create()` 中传入 `diagnostics` 回调，即可实时观察容器的状态迁移、模块编译、实例创建/释放和钩子异常。**回调内抛出的任何异常都会被 Core 彻底隔离**，绝不影响主流程：
 
 ```ts
-import { createApp, type DiagnosticEvent } from "@sunx/core";
+import { createApp, type DiagnosticEvent } from "@sunxjs/core";
 import { RootModule } from "./app.module.ts";
 
 const app = createApp(RootModule, {
@@ -109,12 +109,12 @@ const app = createApp(RootModule, {
 
 ## 结构化错误体系：`AppError`
 
-`@sunx/core` 的所有框架异常都继承自 `AppError`，每个错误类别对应独立的异常子类（`name` 保持精确类名）。
+`@sunxjs/core` 的所有框架异常都继承自 `AppError`，每个错误类别对应独立的异常子类（`name` 保持精确类名）。
 
 **核心约定：业务代码、监控告警与测试断言应当使用 `instanceof` 与异常上的结构化字段（如 `phase`、`timeout`、`providerPath`），永远不要用正则去解析人类可读的 `error.message`。**
 
 ```ts
-import { AppError, ShutdownTimeoutError } from "@sunx/core";
+import { AppError, ShutdownTimeoutError } from "@sunxjs/core";
 
 try {
   await app.close();
@@ -127,7 +127,7 @@ try {
 }
 ```
 
-### `@sunx/core` 完整错误类参考
+### `@sunxjs/core` 完整错误类参考
 
 | 异常类 | 说明 |
 |---|---|

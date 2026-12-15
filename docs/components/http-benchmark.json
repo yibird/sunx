@@ -20,8 +20,8 @@
     "httpVersion": "HTTP/1.1 keep-alive"
   },
   "versions": {
-    "@sunx/http": "workspace (pre-1.0)",
-    "@sunx/core": "workspace (pre-1.0)",
+    "@sunxjs/http": "workspace (pre-1.0)",
+    "@sunxjs/core": "workspace (pre-1.0)",
     "@dunx/core": "3.10.6",
     "@dunx/http": "3.10.6",
     "@dunx/transform": "3.10.6",
@@ -1243,7 +1243,7 @@
     },
     {
       "key": "sunx",
-      "label": "@sunx/http",
+      "label": "@sunxjs/http",
       "version": "workspace"
     },
     {

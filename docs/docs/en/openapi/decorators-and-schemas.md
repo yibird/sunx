@@ -22,9 +22,9 @@ Routes declaring any input schema (`params`, `query`, `headers`, `body`) automat
 
 ```ts
 import { Type } from "@sinclair/typebox";
-import { Controller, Post, defineRouteSchemas, type Input } from "@sunx/http";
-import { typebox } from "@sunx/http/typebox";
-import { ApiDoc } from "@sunx/openapi";
+import { Controller, Post, defineRouteSchemas, type Input } from "@sunxjs/http";
+import { typebox } from "@sunxjs/http/typebox";
+import { ApiDoc } from "@sunxjs/openapi";
 
 // Automatically inferred as multipart/form-data because `avatar` is binary
 const AvatarSchema = defineRouteSchemas({

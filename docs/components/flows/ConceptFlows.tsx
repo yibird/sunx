@@ -1005,7 +1005,7 @@ const SCHEDULE_NODES_ZH: readonly FlowNode[] = [
     title: "wrapExecution 执行包装层",
     subtitle: "注入独立 W3C traceId、AsyncLocalStorage 或分布式互斥锁守卫",
     detail:
-      "环绕每次任务执行，默认可接入 @sunx/logger 的 scheduleTraceWrapper() 或自定义组合包装器；异常完全隔离不影响主流程。",
+      "环绕每次任务执行，默认可接入 @sunxjs/logger 的 scheduleTraceWrapper() 或自定义组合包装器；异常完全隔离不影响主流程。",
     apis: ["wrapExecution", "scheduleTraceWrapper()"],
   },
   {
@@ -1344,17 +1344,17 @@ export function EmailPipelineFlow({ lang = "zh" }: { lang?: "zh" | "en" }) {
 }
 
 // ============================================================================
-// 16. Dual-Mode RPC Flow (TypeScript RPC + Connect / gRPC-Web on @sunx/http)
+// 16. Dual-Mode RPC Flow (TypeScript RPC + Connect / gRPC-Web on @sunxjs/http)
 // ============================================================================
 
 const RPC_NODES_ZH: readonly FlowNode[] = [
   {
     id: "http-edge",
     step: "1",
-    title: "共享 @sunx/http 同端口入口与全局中间件",
+    title: "共享 @sunxjs/http 同端口入口与全局中间件",
     subtitle: "与 REST / WebSocket 共用 Bun.serve：Tracing、日志、CORS、限流一次生效",
     detail:
-      "RpcMiddleware 与 ConnectMiddleware 直接挂载在 @sunx/http 中间件链上。RPC 请求天然享受 httpTelemetry()、httpLogging()、cors()、httpResilience() 与 app.inject() 零端口测试。",
+      "RpcMiddleware 与 ConnectMiddleware 直接挂载在 @sunxjs/http 中间件链上。RPC 请求天然享受 httpTelemetry()、httpLogging()、cors()、httpResilience() 与 app.inject() 零端口测试。",
     apis: ["RpcMiddleware", "ConnectMiddleware", "HttpModule.forRoot()"],
   },
   {
@@ -1450,10 +1450,10 @@ const RPC_NODES_EN: readonly FlowNode[] = [
   {
     id: "http-edge",
     step: "1",
-    title: "Shared @sunx/http Edge & Global Middleware",
+    title: "Shared @sunxjs/http Edge & Global Middleware",
     subtitle: "Same Bun.serve port as REST & WebSocket: tracing, logs, CORS, rate limits",
     detail:
-      "RpcMiddleware and ConnectMiddleware plug directly into @sunx/http's middleware chain, sharing httpTelemetry(), httpLogging(), cors(), httpResilience(), and zero-port app.inject().",
+      "RpcMiddleware and ConnectMiddleware plug directly into @sunxjs/http's middleware chain, sharing httpTelemetry(), httpLogging(), cors(), httpResilience(), and zero-port app.inject().",
     apis: ["RpcMiddleware", "ConnectMiddleware", "HttpModule.forRoot()"],
   },
   {

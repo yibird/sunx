@@ -1,6 +1,6 @@
 # 装饰器与内容类型推导
 
-`@sunx/openapi` 提供四个零运行时开销的元数据装饰器，并内置 4 级 `requestBody` 媒体类型自动推导，无需在每个上传或表单接口重复手写繁琐的 OpenAPI YAML。
+`@sunxjs/openapi` 提供四个零运行时开销的元数据装饰器，并内置 4 级 `requestBody` 媒体类型自动推导，无需在每个上传或表单接口重复手写繁琐的 OpenAPI YAML。
 
 ---
 
@@ -18,8 +18,8 @@
 ### 示例 1：完整 CRUD Controller 文档标注
 
 ```ts
-import { Controller, Delete, Get, Post, defineRouteSchemas, type Input } from "@sunx/http";
-import { ApiDoc, ApiHidden, ApiResponse, ApiSecurity } from "@sunx/openapi";
+import { Controller, Delete, Get, Post, defineRouteSchemas, type Input } from "@sunxjs/http";
+import { ApiDoc, ApiHidden, ApiResponse, ApiSecurity } from "@sunxjs/openapi";
 import { z } from "zod";
 
 // 响应输出 Schema（通过 @ApiResponse 文档化，不做运行时响应校验）
@@ -106,9 +106,9 @@ export class UsersController {
 
 ```ts
 import { Type } from "@sinclair/typebox";
-import { Controller, Post, defineRouteSchemas, type Input } from "@sunx/http";
-import { typebox } from "@sunx/http/typebox";
-import { ApiDoc } from "@sunx/openapi";
+import { Controller, Post, defineRouteSchemas, type Input } from "@sunxjs/http";
+import { typebox } from "@sunxjs/http/typebox";
+import { ApiDoc } from "@sunxjs/openapi";
 
 // ① 对象中含 format: "binary" 属性 -> 自动推导为 multipart/form-data
 const AvatarUploadSchema = defineRouteSchemas({

@@ -1,15 +1,56 @@
 {
-  "name": "@sunx/rpc",
-  "module": "./index.ts",
+  "name": "@sunxjs/rpc",
+  "version": "0.0.1",
+  "description": "Dual-mode RPC for @sunxjs/core and @sunxjs/http: zero-dependency end-to-end type-safe TypeScript RPC (Unary & Streaming) plus Connect & gRPC-Web Protobuf protocol support",
+  "keywords": [
+    "sunx",
+    "bun",
+    "rpc",
+    "connect",
+    "grpc-web",
+    "protobuf",
+    "typescript"
+  ],
+  "license": "MIT",
+  "author": "zchengfeng",
+  "homepage": "https://github.com/yibird/sunx#readme",
+  "bugs": {
+    "url": "https://github.com/yibird/sunx/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yibird/sunx.git",
+    "directory": "packages/rpc"
+  },
   "type": "module",
-  "description": "Dual-mode RPC for @sunx/core and @sunx/http: zero-dependency end-to-end type-safe TypeScript RPC (Unary & Streaming) plus Connect & gRPC-Web Protobuf protocol support",
+  "sideEffects": false,
   "engines": {
     "bun": ">=1.4.4"
   },
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "exports": {
-    ".": "./index.ts",
-    "./connect": "./src/connect/index.ts",
-    "./testing": "./src/testing/contracts.ts"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./connect": {
+      "types": "./dist/src/connect/index.d.ts",
+      "default": "./dist/src/connect/index.js"
+    },
+    "./testing": {
+      "types": "./dist/src/testing/contracts.d.ts",
+      "default": "./dist/src/testing/contracts.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
   },
   "scripts": {
     "typecheck": "bun check",
@@ -18,20 +59,15 @@
     "example": "bun examples/basic.ts"
   },
   "dependencies": {
-    "@sunx/core": "workspace:*"
-  },
-  "devDependencies": {
-    "@sunx/http": "workspace:*",
-    "@types/bun": "latest"
+    "@sunxjs/core": "workspace:*"
   },
   "peerDependencies": {
-    "@sunx/http": "workspace:*",
+    "@sunxjs/http": "workspace:*",
     "@connectrpc/connect": ">=1.6.0 || >=2.0.0",
-    "@bufbuild/protobuf": ">=1.10.0 || >=2.0.0",
-    "typescript": "^7"
+    "@bufbuild/protobuf": ">=1.10.0 || >=2.0.0"
   },
   "peerDependenciesMeta": {
-    "@sunx/http": {
+    "@sunxjs/http": {
       "optional": true
     },
     "@connectrpc/connect": {
@@ -40,5 +76,9 @@
     "@bufbuild/protobuf": {
       "optional": true
     }
+  },
+  "devDependencies": {
+    "@sunxjs/http": "workspace:*",
+    "@types/bun": "latest"
   }
 }

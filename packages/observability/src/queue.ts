@@ -1,5 +1,5 @@
-import type { EventBus } from "@sunx/core";
-import { QUEUE_EVENTS, type QueueObservationKind, type QueueObserver } from "@sunx/queue";
+import type { EventBus } from "@sunxjs/core";
+import { QUEUE_EVENTS, type QueueObservationKind, type QueueObserver } from "@sunxjs/queue";
 import {
   errorTypeOf,
   safeTelemetry,
@@ -122,7 +122,7 @@ function recordJobMetrics(
 }
 
 /**
- * 将 `@sunx/queue` 的 `QueueObserver` 观测记录转发到 Metrics（推荐配合 `QueueModule.forRoot({ observers: [queueTelemetry(telemetry)] })`）。
+ * 将 `@sunxjs/queue` 的 `QueueObserver` 观测记录转发到 Metrics（推荐配合 `QueueModule.forRoot({ observers: [queueTelemetry(telemetry)] })`）。
  * 遵循低基数原则，绝不记录 `jobId` 或原始负载；适配器同步抛错与异步拒绝均会被安全隔离。
  *
  * - 指标：`queue.jobs`、`queue.errors`、`queue.job.duration`（毫秒）、`queue.job.delay`（毫秒）。
@@ -151,7 +151,7 @@ export function queueTelemetry(
 }
 
 /**
- * 订阅 `@sunx/queue` 通过 Core `EventBus` 发布的全部任务与 Worker 生命周期事件并转发到 Metrics。
+ * 订阅 `@sunxjs/queue` 通过 Core `EventBus` 发布的全部任务与 Worker 生命周期事件并转发到 Metrics。
  * 返回的取消订阅函数严格幂等，可安全重复调用；应用关闭时 `EventBus` 也会自动清理订阅。
  *
  * - 指标：`queue.jobs`、`queue.errors`、`queue.job.duration`（毫秒）、`queue.job.delay`（毫秒）、`queue.worker.lifecycle`。

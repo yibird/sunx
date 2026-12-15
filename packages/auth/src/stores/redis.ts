@@ -1,4 +1,4 @@
-import type { Disposable } from "@sunx/core";
+import type { Disposable } from "@sunxjs/core";
 import {
   systemAuthClock,
   type AuthClock,

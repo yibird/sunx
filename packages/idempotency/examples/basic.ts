@@ -1,5 +1,5 @@
-import { createLogger, createToken, defineModule, Injectable } from "@sunx/core";
-import { Controller, HttpFactory, HttpModule, Post, type HttpContext } from "@sunx/http";
+import { createLogger, createToken, defineModule, Injectable } from "@sunxjs/core";
+import { Controller, HttpFactory, HttpModule, Post, type HttpContext } from "@sunxjs/http";
 import {
   IdempotencyMiddleware,
   IdempotencyModule,

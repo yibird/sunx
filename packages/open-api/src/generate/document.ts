@@ -1,5 +1,5 @@
-import type { ModuleInput } from "@sunx/core";
-import { describeController, type RouteInfo } from "@sunx/http";
+import type { ModuleInput } from "@sunxjs/core";
+import { describeController, type RouteInfo } from "@sunxjs/http";
 import { OpenApiDefinitionError } from "../errors.ts";
 import { isHidden, isOpenApiDocsRoute } from "../metadata.ts";
 import {
@@ -98,7 +98,7 @@ const moduleLabelOf = (input: ModuleInput | undefined): string => {
 /**
  * 读取全部 Controller 的路由描述，并在进入文档生成前拒绝完全重复或等价模板冲突的 `method + path`
  * （如 `GET /users/:id` 与 `GET /users/:userId`）。自动跳过 OpenAPI 内置文档路由；
- * 传入 `prefix` 时按 `@sunx/http` 相同语义为路径补齐前缀。不实例化 Controller，不要求模块在应用图中。
+ * 传入 `prefix` 时按 `@sunxjs/http` 相同语义为路径补齐前缀。不实例化 Controller，不要求模块在应用图中。
  */
 export const collectRouteInfos = (
   controllers: readonly OpenApiControllerEntry[],

@@ -1,5 +1,5 @@
-import { defineModule } from "@sunx/core";
-import { Controller, defineRouteSchemas, Get, Post, type Input } from "@sunx/http";
+import { defineModule } from "@sunxjs/core";
+import { Controller, defineRouteSchemas, Get, Post, type Input } from "@sunxjs/http";
 import { z } from "zod";
 import { serveExample } from "./_shared.ts";
 

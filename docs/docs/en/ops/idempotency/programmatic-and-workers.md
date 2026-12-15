@@ -6,7 +6,7 @@ title: Programmatic & Background Workers
 
 Duplicate executions frequently happen outside HTTP routes:
 
-- **Background queues (`@sunx/queue`)** guarantee at-least-once delivery—worker crashes, timeouts, or redeliveries can run the same job twice.
+- **Background queues (`@sunxjs/queue`)** guarantee at-least-once delivery—worker crashes, timeouts, or redeliveries can run the same job twice.
 - **Third-party webhooks** (Stripe, GitHub, payment gateways) retry the same event ID for up to 72 hours whenever a `200 OK` is missed.
 
 Inject or create `IdempotencyService` and wrap side-effecting logic with **`idempotency.execute(options, fn)`** (or low-level **`idempotency.begin(options)`**) for effectively-once execution.
@@ -25,12 +25,12 @@ Inject or create `IdempotencyService` and wrap side-effecting logic with **`idem
 
 ---
 
-## 2. Deduplicating `@sunx/queue` Jobs
+## 2. Deduplicating `@sunxjs/queue` Jobs
 
 ```ts
-import { Injectable } from "@sunx/core";
-import { IdempotencyService } from "@sunx/idempotency";
-import { Process, Processor, type JobContext } from "@sunx/queue";
+import { Injectable } from "@sunxjs/core";
+import { IdempotencyService } from "@sunxjs/idempotency";
+import { Process, Processor, type JobContext } from "@sunxjs/queue";
 
 interface ReceiptJob {
   readonly orderId: string;
@@ -76,7 +76,7 @@ export class ReceiptProcessor {
 ## 3. Standalone Stripe Webhook Deduplication
 
 ```ts
-import { createIdempotencyService } from "@sunx/idempotency";
+import { createIdempotencyService } from "@sunxjs/idempotency";
 
 interface StripeWebhookEvent {
   readonly id: string;

@@ -4,7 +4,7 @@ title: Custom Transports, Hooks & Contracts
 
 # Custom Transports, Hooks & Contracts
 
-Beyond the five built-in transports, every extension point in `@sunx/email` is modeled as a small, orthogonal TypeScript contract:
+Beyond the five built-in transports, every extension point in `@sunxjs/email` is modeled as a small, orthogonal TypeScript contract:
 
 | Extension Contract | Role | Typical Use Cases |
 |---|---|---|
@@ -12,7 +12,7 @@ Beyond the five built-in transports, every extension point in `@sunx/email` is m
 | `EmailBeforeSendHook` (`onBeforeSend`) | Pre-send header injection hook | Inject trace headers (`traceparent`/`X-Request-Id`), tenant IDs, or `List-Unsubscribe` headers |
 | `EmailObserver` (`observer` / `observers[]`) | Zero-PII side-channel observer | Report Prometheus / OpenTelemetry metrics, failure alerts, and latency histograms |
 | `EmailClock` (`clock`) | Clock & sleep abstraction | Deterministic sub-millisecond retry backoff and `AbortSignal` unit tests |
-| `verifyEmailTransportContract` (`@sunx/email/testing`) | Official contract test suite | One-line verification that any custom `EmailTransport` obeys every guarantee |
+| `verifyEmailTransportContract` (`@sunxjs/email/testing`) | Official contract test suite | One-line verification that any custom `EmailTransport` obeys every guarantee |
 
 ---
 
@@ -32,7 +32,7 @@ export interface EmailTransport {
 
 ### What `Mailer` Already Guarantees Before Calling Your Transport
 
-Writing mail adapters is usually painful because of endless edge-case checks. In `@sunx/email`, the `NormalizedEmailMessage` passed into `transport.send(message)` is **already validated, normalized, and frozen**, so your transport can rely on these invariants:
+Writing mail adapters is usually painful because of endless edge-case checks. In `@sunxjs/email`, the `NormalizedEmailMessage` passed into `transport.send(message)` is **already validated, normalized, and frozen**, so your transport can rely on these invariants:
 
 - `message.from` is guaranteed present and valid (`NormalizedEmailAddress`);
 - `message.to` has at least one valid recipient; `cc`, `bcc`, and `replyTo` are frozen arrays;
@@ -65,7 +65,7 @@ import {
   type EmailTransport,
   type NormalizedEmailAddress,
   type NormalizedEmailMessage,
-} from "@sunx/email";
+} from "@sunxjs/email";
 
 export type FetchLike = (
   input: string | URL | Request,
@@ -334,7 +334,7 @@ export class PostmarkEmailTransport implements EmailTransport {
 Plug it into `EmailModule` or `createMailer` just like any built-in transport:
 
 ```ts
-import { EmailModule } from "@sunx/email";
+import { EmailModule } from "@sunxjs/email";
 import { PostmarkEmailTransport } from "./postmark-transport.ts";
 
 export const emailModule = EmailModule.forRoot({
@@ -368,7 +368,7 @@ import {
   type EmailSendResult,
   type EmailTransport,
   type NormalizedEmailMessage,
-} from "@sunx/email";
+} from "@sunxjs/email";
 
 export interface FailoverEmailTransportOptions {
   readonly primary: EmailTransport;
@@ -543,11 +543,11 @@ if (import.meta.main) {
 
 - **Automatic CRLF/NUL re-validation**: every header added or mutated on `message.headers` is re-validated against RFC 5322 header-name rules and CRLF/NUL injection before sending (invalid characters throw `EmailValidationError`).
 - **Exception isolation**: if the hook itself throws, `Mailer` logs a warning and **rolls back to the original headers** so delivery is never blocked by side-channel logic.
-- **Built-in trace propagator**: compose seamlessly with `emailTraceHook()` from [`@sunx/logger`](/en/ops/logger) to propagate `traceparent` and `X-Request-Id` from `AsyncLocalStorage`.
+- **Built-in trace propagator**: compose seamlessly with `emailTraceHook()` from [`@sunxjs/logger`](/en/ops/logger) to propagate `traceparent` and `X-Request-Id` from `AsyncLocalStorage`.
 
 ```ts
-import { type EmailBeforeSendHook } from "@sunx/email";
-import { emailTraceHook } from "@sunx/logger";
+import { type EmailBeforeSendHook } from "@sunxjs/email";
+import { emailTraceHook } from "@sunxjs/logger";
 
 export function createTenantEmailHook(getTenantId: () => string | undefined): EmailBeforeSendHook {
   const traceHook = emailTraceHook();
@@ -587,10 +587,10 @@ export interface EmailObservation {
 }
 ```
 
-Observations **never include recipient email addresses, subjects, or message bodies**, keeping telemetry strictly zero-PII. Both synchronous exceptions and rejected promises from any observer are isolated independently. Alongside the built-in `emailTelemetry(telemetry)` adapter from [`@sunx/observability`](/en/ops/observability), writing a custom metrics observer takes just a few lines:
+Observations **never include recipient email addresses, subjects, or message bodies**, keeping telemetry strictly zero-PII. Both synchronous exceptions and rejected promises from any observer are isolated independently. Alongside the built-in `emailTelemetry(telemetry)` adapter from [`@sunxjs/observability`](/en/ops/observability), writing a custom metrics observer takes just a few lines:
 
 ```ts
-import { EmailError, type EmailObserver } from "@sunx/email";
+import { EmailError, type EmailObserver } from "@sunxjs/email";
 
 export function createMetricsObserver() {
   const stats = {
@@ -631,7 +631,7 @@ import {
   EmailTransportError,
   type EmailClock,
   type EmailTransport,
-} from "@sunx/email";
+} from "@sunxjs/email";
 
 function createFakeClock() {
   let monotonic = 0;
@@ -697,9 +697,9 @@ describe("Deterministic exponential backoff", () => {
 
 ---
 
-## 5. Official Contract Test Suite (`@sunx/email/testing`)
+## 5. Official Contract Test Suite (`@sunxjs/email/testing`)
 
-Whenever you build a custom `EmailTransport`, run `verifyEmailTransportContract(transport, options)` from `@sunx/email/testing`. It is test-framework agnostic and automatically validates **6 core contract areas**:
+Whenever you build a custom `EmailTransport`, run `verifyEmailTransportContract(transport, options)` from `@sunxjs/email/testing`. It is test-framework agnostic and automatically validates **6 core contract areas**:
 
 1. **Transport shape**: non-empty `name` string and callable `send()`;
 2. **Single full-featured message**: `text` + `html` + custom `headers` + `tags` + `idempotencyKey`, asserting non-empty `id`, `transport === transport.name`, and `accepted` addresses;
@@ -725,8 +725,8 @@ Here is a runnable `bun test` suite verifying both `PostmarkEmailTransport` (wit
 ```ts
 // custom-transports.contract.test.ts — run with: bun test custom-transports.contract.test.ts
 import { describe, test } from "bun:test";
-import { MemoryEmailTransport } from "@sunx/email";
-import { verifyEmailTransportContract } from "@sunx/email/testing";
+import { MemoryEmailTransport } from "@sunxjs/email";
+import { verifyEmailTransportContract } from "@sunxjs/email/testing";
 import { FailoverEmailTransport } from "./failover-transport.ts";
 import { PostmarkEmailTransport, type FetchLike } from "./postmark-transport.ts";
 

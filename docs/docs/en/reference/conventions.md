@@ -1,6 +1,6 @@
 # Errors, Events & Logs
 
-All 15 Sunx packages adhere to a minimal, shared observability contract spanning typed error hierarchies, domain event names, and structured log fields. This lets application code, alerting pipelines, and third-party adapters **program against typed exception classes and structured fields** rather than scraping English error messages — while keeping every package decoupled from `@sunx/core`.
+All 15 Sunx packages adhere to a minimal, shared observability contract spanning typed error hierarchies, domain event names, and structured log fields. This lets application code, alerting pipelines, and third-party adapters **program against typed exception classes and structured fields** rather than scraping English error messages — while keeping every package decoupled from `@sunxjs/core`.
 
 ## 1. Error Contract
 
@@ -11,28 +11,28 @@ All 15 Sunx packages adhere to a minimal, shared observability contract spanning
 3. **Never match on `message`**: Application code and error filters must branch on `instanceof` and typed domain fields.
 4. **Root cause & aggregation**: Underlying failures are attached via standard `{ cause }` on `error.cause`; multi-failure teardown or batch operations surface standard `AggregateError`.
 5. **Standard protocol codes & optional custom business codes**:
-   - `@sunx/rpc` keeps standard cross-protocol status codes (`RPC_CODES`, aligned 1:1 with Connect / gRPC such as `"invalid_argument"`, `"unauthenticated"`, `"not_found"`) via `RpcError.rpcCode`.
-   - `@sunx/http`'s `HttpError` keeps an optional `code?: string` exclusively for application-defined business codes (e.g. `"ORD_1001"`).
+   - `@sunxjs/rpc` keeps standard cross-protocol status codes (`RPC_CODES`, aligned 1:1 with Connect / gRPC such as `"invalid_argument"`, `"unauthenticated"`, `"not_found"`) via `RpcError.rpcCode`.
+   - `@sunxjs/http`'s `HttpError` keeps an optional `code?: string` exclusively for application-defined business codes (e.g. `"ORD_1001"`).
 
 ### Error Hierarchies by Package
 
-Each of the 13 error-bearing packages exports its own domain base error class and typed subclasses (`@sunx/transform` and `@sunx/observability` do not define separate error classes):
+Each of the 13 error-bearing packages exports its own domain base error class and typed subclasses (`@sunxjs/transform` and `@sunxjs/observability` do not define separate error classes):
 
 | Package | Base Error Class | Key Subclasses & Structured Fields |
 |---|---|---|
-| `@sunx/core` | `AppError` | `ProviderNotFoundError`, `ProviderCreationError` (`providerPath`), `ProviderRegistrationError`, `ModuleDefinitionError`, `ModuleCircularDependencyError`, `CircularDependencyError`, `DependencyMetadataError`, `ProviderNotExportedError`, `ApplicationStateError`, `LifecycleError` (`hook`/`provider`), `ScopeViolationError`, `ShutdownTimeoutError` (`phase`/`timeout`), `ProviderNotReadyError` (`provider`), `InjectionContextError`, `ConfigError` |
-| `@sunx/logger` | `LoggerError` | `LoggerConfigurationError`, `LoggerTransportError`, `LoggerClosedError` |
-| `@sunx/cache` | `CacheError` | `CacheConfigurationError`, `CacheKeyError`, `CacheStoreError`, `CacheSerializationError`, `CacheNotifierError` |
-| `@sunx/schedule` | `ScheduleError` | `ScheduleConfigurationError`, `ScheduleDefinitionError`, `DuplicateScheduleError`, `ScheduleLimitError`, `ScheduleNotFoundError`, `ScheduleFinishedError`, `ScheduleStoppedError`, `ScheduleTimeoutError` |
-| `@sunx/http` | `HttpError` / `HttpDefinitionError` / `HttpShutdownTimeoutError` | `HttpError` (`status`, `expose`, `details`, optional business `code?: string`), status subclasses (`BadRequestError`, etc.), `HttpValidationError` (`issues`), `HttpDefinitionError`, `HttpShutdownTimeoutError` (`phase`/`timeoutMs`) |
-| `@sunx/openapi` | `OpenApiError` | `OpenApiDefinitionError` |
-| `@sunx/storage` | `StorageError` | `StorageConfigurationError`, `StorageKeyError`, `StorageNotFoundError`, `StorageDriverError` (`operation`), `StorageCapabilityError`, `StorageSizeLimitError`, `StorageClosedError` |
-| `@sunx/queue` | `QueueError` | `QueueConfigurationError`, `QueueDefinitionError`, `QueueDriverError`, `QueueSerializationError`, `QueueCapabilityError`, `QueueTimeoutError`, `QueueNotFoundError`, `QueueStoppedError`, `DuplicateProcessorError`, `UnrecoverableJobError` |
-| `@sunx/email` | `EmailError` | `EmailConfigurationError`, `EmailValidationError`, `EmailTransportError`, `EmailTemplateError`, `EmailClosedError`, `EmailCapabilityError` |
-| `@sunx/idempotency` | `IdempotencyError` | `IdempotencyConfigurationError`, `IdempotencyKeyMissingError`, `IdempotencyKeyError`, `IdempotencyConflictError` (`key`/`reason`), `IdempotencyPayloadMismatchError`, `IdempotencyStoreError`, `IdempotencyClosedError`, `IdempotencyResponseTooLargeError` |
-| `@sunx/resilience` | `ResilienceError` | `ResilienceConfigurationError`, `ResilienceTimeoutError`, `BulkheadRejectedError`, `CircuitOpenError`, `RateLimitExceededError`, `ResiliencePolicyNotFoundError`, `ResilienceClosedError`, `ResilienceStoreError` |
-| `@sunx/rpc` | `RpcError` | `RpcError` (standard `rpcCode: RpcStatusCode` + `httpStatus`), `RpcConfigurationError`, `RpcProcedureNotFoundError`, `RpcMethodNotAllowedError`, `RpcValidationError` (`direction`/`issues`), `RpcCodecError`, `RpcPayloadTooLargeError`, `RpcTimeoutError`, `RpcUnsupportedProtocolError`, `RpcClosedError`, `RpcClientError` |
-| `@sunx/auth` | `AuthError` | `AuthConfigurationError`, `AuthUnauthenticatedError` (`reason`: `"not_logged_in" \| "invalid_token" \| "expired" \| "inactive" \| "kicked" \| "replaced"`), `AuthForbiddenError` (`reason`: `"missing_role" \| "missing_permission" \| "policy_denied"`), `AuthCryptoError`, `AuthStoreError` (`store`/`operation`), `AuthClosedError` |
+| `@sunxjs/core` | `AppError` | `ProviderNotFoundError`, `ProviderCreationError` (`providerPath`), `ProviderRegistrationError`, `ModuleDefinitionError`, `ModuleCircularDependencyError`, `CircularDependencyError`, `DependencyMetadataError`, `ProviderNotExportedError`, `ApplicationStateError`, `LifecycleError` (`hook`/`provider`), `ScopeViolationError`, `ShutdownTimeoutError` (`phase`/`timeout`), `ProviderNotReadyError` (`provider`), `InjectionContextError`, `ConfigError` |
+| `@sunxjs/logger` | `LoggerError` | `LoggerConfigurationError`, `LoggerTransportError`, `LoggerClosedError` |
+| `@sunxjs/cache` | `CacheError` | `CacheConfigurationError`, `CacheKeyError`, `CacheStoreError`, `CacheSerializationError`, `CacheNotifierError` |
+| `@sunxjs/schedule` | `ScheduleError` | `ScheduleConfigurationError`, `ScheduleDefinitionError`, `DuplicateScheduleError`, `ScheduleLimitError`, `ScheduleNotFoundError`, `ScheduleFinishedError`, `ScheduleStoppedError`, `ScheduleTimeoutError` |
+| `@sunxjs/http` | `HttpError` / `HttpDefinitionError` / `HttpShutdownTimeoutError` | `HttpError` (`status`, `expose`, `details`, optional business `code?: string`), status subclasses (`BadRequestError`, etc.), `HttpValidationError` (`issues`), `HttpDefinitionError`, `HttpShutdownTimeoutError` (`phase`/`timeoutMs`) |
+| `@sunxjs/openapi` | `OpenApiError` | `OpenApiDefinitionError` |
+| `@sunxjs/storage` | `StorageError` | `StorageConfigurationError`, `StorageKeyError`, `StorageNotFoundError`, `StorageDriverError` (`operation`), `StorageCapabilityError`, `StorageSizeLimitError`, `StorageClosedError` |
+| `@sunxjs/queue` | `QueueError` | `QueueConfigurationError`, `QueueDefinitionError`, `QueueDriverError`, `QueueSerializationError`, `QueueCapabilityError`, `QueueTimeoutError`, `QueueNotFoundError`, `QueueStoppedError`, `DuplicateProcessorError`, `UnrecoverableJobError` |
+| `@sunxjs/email` | `EmailError` | `EmailConfigurationError`, `EmailValidationError`, `EmailTransportError`, `EmailTemplateError`, `EmailClosedError`, `EmailCapabilityError` |
+| `@sunxjs/idempotency` | `IdempotencyError` | `IdempotencyConfigurationError`, `IdempotencyKeyMissingError`, `IdempotencyKeyError`, `IdempotencyConflictError` (`key`/`reason`), `IdempotencyPayloadMismatchError`, `IdempotencyStoreError`, `IdempotencyClosedError`, `IdempotencyResponseTooLargeError` |
+| `@sunxjs/resilience` | `ResilienceError` | `ResilienceConfigurationError`, `ResilienceTimeoutError`, `BulkheadRejectedError`, `CircuitOpenError`, `RateLimitExceededError`, `ResiliencePolicyNotFoundError`, `ResilienceClosedError`, `ResilienceStoreError` |
+| `@sunxjs/rpc` | `RpcError` | `RpcError` (standard `rpcCode: RpcStatusCode` + `httpStatus`), `RpcConfigurationError`, `RpcProcedureNotFoundError`, `RpcMethodNotAllowedError`, `RpcValidationError` (`direction`/`issues`), `RpcCodecError`, `RpcPayloadTooLargeError`, `RpcTimeoutError`, `RpcUnsupportedProtocolError`, `RpcClosedError`, `RpcClientError` |
+| `@sunxjs/auth` | `AuthError` | `AuthConfigurationError`, `AuthUnauthenticatedError` (`reason`: `"not_logged_in" \| "invalid_token" \| "expired" \| "inactive" \| "kicked" \| "replaced"`), `AuthForbiddenError` (`reason`: `"missing_role" \| "missing_permission" \| "policy_denied"`), `AuthCryptoError`, `AuthStoreError` (`store`/`operation`), `AuthClosedError` |
 
 ### Error Handling Best Practices
 
@@ -42,14 +42,14 @@ Always branch with `instanceof` and typed domain fields rather than inspecting `
 import {
   IdempotencyConflictError,
   IdempotencyPayloadMismatchError,
-} from "@sunx/idempotency";
+} from "@sunxjs/idempotency";
 import {
   BulkheadRejectedError,
   CircuitOpenError,
   RateLimitExceededError,
   ResilienceTimeoutError,
-} from "@sunx/resilience";
-import { HttpError } from "@sunx/http";
+} from "@sunxjs/resilience";
+import { HttpError } from "@sunxjs/http";
 
 function mapDomainErrorToHttp(error: unknown): HttpError {
   // Recommended: branch on instanceof and domain fields; optionally attach a custom business code
@@ -85,7 +85,7 @@ function mapDomainErrorToHttp(error: unknown): HttpError {
 
 ## 2. EventBus & Diagnostic Events Contract
 
-In-process events are published through `@sunx/core`'s `EventBus` (`EVENT_BUS` token or `app.events`). It is intended for lightweight in-process fact notifications and does not replace durable message queues.
+In-process events are published through `@sunxjs/core`'s `EventBus` (`EVENT_BUS` token or `app.events`). It is intended for lightweight in-process fact notifications and does not replace durable message queues.
 
 ### Naming & Payload Rules
 
@@ -97,7 +97,7 @@ In-process events are published through `@sunx/core`'s `EventBus` (`EVENT_BUS` t
 
 ### Complete Event Catalog
 
-#### `@sunx/core` Diagnostic Events (`ApplicationOptions.diagnostics`)
+#### `@sunxjs/core` Diagnostic Events (`ApplicationOptions.diagnostics`)
 
 :::info Diagnostics vs. EventBus
 
@@ -113,7 +113,7 @@ Core diagnostic events are delivered via `createApp(root, { diagnostics })`. The
 | `provider.instance.disposed` | Container disposes a managed instance | `provider` |
 | `lifecycle.hook.failed` | Lifecycle hook throws or rejects | `hook`, `provider`, `error` |
 
-#### `@sunx/schedule` (`SCHEDULE_EVENTS`)
+#### `@sunxjs/schedule` (`SCHEDULE_EVENTS`)
 
 | Constant Key | Event Name | Meaning |
 |---|---|---|
@@ -130,7 +130,7 @@ Core diagnostic events are delivered via `createApp(root, { diagnostics })`. The
 | `SchedulerStopping` | `scheduler.stopping` | Scheduler entered graceful drain |
 | `SchedulerStopped` | `scheduler.stopped` | Scheduler fully stopped |
 
-#### `@sunx/queue` (`QUEUE_EVENTS`)
+#### `@sunxjs/queue` (`QUEUE_EVENTS`)
 
 | Constant Key | Event Name | Meaning |
 |---|---|---|
@@ -144,7 +144,7 @@ Core diagnostic events are delivered via `createApp(root, { diagnostics })`. The
 | `WorkerStarted` | `queue.worker.started` | Worker started consuming |
 | `WorkerStopped` | `queue.worker.stopped` | Worker stopped cleanly |
 
-#### `@sunx/idempotency` (`IDEMPOTENCY_EVENTS`)
+#### `@sunxjs/idempotency` (`IDEMPOTENCY_EVENTS`)
 
 | Constant Key | Event Name | Meaning |
 |---|---|---|
@@ -156,7 +156,7 @@ Core diagnostic events are delivered via `createApp(root, { diagnostics })`. The
 | `RecordMismatch` | `idempotency.record.mismatch` | Same key sent with a different payload fingerprint |
 | `StoreFailed` | `idempotency.store.failed` | Underlying store failed (includes `failureMode`) |
 
-#### `@sunx/resilience` (`RESILIENCE_EVENTS`)
+#### `@sunxjs/resilience` (`RESILIENCE_EVENTS`)
 
 | Constant Key | Event Name | Meaning |
 |---|---|---|
@@ -173,7 +173,7 @@ Core diagnostic events are delivered via `createApp(root, { diagnostics })`. The
 | `FallbackTriggered` | `resilience.fallback.triggered` | Fallback handler executed |
 | `HedgeSpawned` | `resilience.hedge.spawned` | Hedged backup attempt spawned |
 
-#### `@sunx/rpc` (`RPC_EVENTS`)
+#### `@sunxjs/rpc` (`RPC_EVENTS`)
 
 | Constant Key | Event Name | Meaning |
 |---|---|---|
@@ -184,7 +184,7 @@ Core diagnostic events are delivered via `createApp(root, { diagnostics })`. The
 | `StreamCompleted` | `rpc.stream.completed` | Server streaming call completed (`chunks`, `durationMs`) |
 | `StreamFailed` | `rpc.stream.failed` | Server streaming call failed or aborted (`chunks`, `rpcCode`) |
 
-#### `@sunx/auth` (`AUTH_EVENTS`)
+#### `@sunxjs/auth` (`AUTH_EVENTS`)
 
 | Constant Key | Event Name | Meaning |
 |---|---|---|
@@ -200,9 +200,9 @@ Core diagnostic events are delivered via `createApp(root, { diagnostics })`. The
 ### Typed Subscription Example
 
 ```ts
-import { EVENT_BUS, Injectable, type EventBus } from "@sunx/core";
-import { QUEUE_EVENTS, type QueueJobDeadLetteredEvent } from "@sunx/queue";
-import { RESILIENCE_EVENTS, type ResilienceCircuitStateEvent } from "@sunx/resilience";
+import { EVENT_BUS, Injectable, type EventBus } from "@sunxjs/core";
+import { QUEUE_EVENTS, type QueueJobDeadLetteredEvent } from "@sunxjs/queue";
+import { RESILIENCE_EVENTS, type ResilienceCircuitStateEvent } from "@sunxjs/resilience";
 
 @Injectable(EVENT_BUS)
 export class AlertSubscriber {
@@ -235,7 +235,7 @@ Core `Logger` is the single logging sink across the entire framework; **packages
 ### Minimal Record Shape
 
 ```ts
-import { packageLogger, type Logger } from "@sunx/core";
+import { packageLogger, type Logger } from "@sunxjs/core";
 
 const log = packageLogger(rootLogger, "schedule");
 
@@ -248,7 +248,7 @@ log.error('Schedule "nightly" failed.', error, {
 });
 ```
 
-When paired with `@sunx/logger`'s flat JSON formatter, reserved top-level fields (`timestamp`, `level`, `message`, `event`, `package`, `traceId`, `spanId`, `requestId`, `error`) are protected against collision from business context keys. See [Structured Logging](/en/ops/logger) for details.
+When paired with `@sunxjs/logger`'s flat JSON formatter, reserved top-level fields (`timestamp`, `level`, `message`, `event`, `package`, `traceId`, `spanId`, `requestId`, `error`) are protected against collision from business context keys. See [Structured Logging](/en/ops/logger) for details.
 
 ## 4. Compatibility & Public API Governance
 

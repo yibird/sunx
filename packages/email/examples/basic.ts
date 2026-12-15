@@ -1,5 +1,5 @@
-import { createApp, createLogger, defineModule, Injectable } from "@sunx/core";
-import { EmailModule, escapeHtml, Mailer, MemoryEmailTransport } from "@sunx/email";
+import { createApp, createLogger, defineModule, Injectable } from "@sunxjs/core";
+import { EmailModule, escapeHtml, Mailer, MemoryEmailTransport } from "@sunxjs/email";
 
 interface WelcomeTemplateData {
   readonly name: string;
@@ -22,11 +22,11 @@ class NotificationService {
       recipients.map((to) => ({
         to,
         subject: "Sunx 月度产品动态",
-        text: "本月新增 @sunx/email 零依赖邮件基础设施。",
+        text: "本月新增 @sunxjs/email 零依赖邮件基础设施。",
         attachments: [
           {
             filename: "changelog.txt",
-            content: "v0.1.0 - Added @sunx/email\n",
+            content: "v0.1.0 - Added @sunxjs/email\n",
           },
         ],
       })),

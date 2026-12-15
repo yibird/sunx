@@ -1,5 +1,5 @@
-// @sunx/transform-ignore
-import type { Logger } from "@sunx/core";
+// @sunxjs/transform-ignore
+import type { Logger } from "@sunxjs/core";
 import type { HttpContext, HttpMethod } from "./types.ts";
 import type { HttpValidationIssue } from "./validation.ts";
 

@@ -1,19 +1,19 @@
-# Quick Start & Module Wiring (`@sunx/openapi`)
+# Quick Start & Module Wiring (`@sunxjs/openapi`)
 
-`@sunx/openapi` generates **OpenAPI 3.1 / 3.2** specifications directly from `@sunx/http` route validation schemas (Zod, Valibot, ArkType, TypeBox, or custom `SchemaAdapter`), paired with pluggable Scalar / Swagger UI renderers and an offline CLI.
+`@sunxjs/openapi` generates **OpenAPI 3.1 / 3.2** specifications directly from `@sunxjs/http` route validation schemas (Zod, Valibot, ArkType, TypeBox, or custom `SchemaAdapter`), paired with pluggable Scalar / Swagger UI renderers and an offline CLI.
 
-- **Single Source of Truth**: Request parameters and bodies are derived straight from runtime `@sunx/http` schemas; responses document defaults, automatic `400 ValidationError`, and explicit `@ApiResponse` without adding runtime response validation overhead.
-- **Standard `DynamicModule` Wiring**: `OpenApiModule.forRoot()` and `OpenApiModule.forRootAsync()` return a standard `@sunx/core` `DynamicModule` that drops directly into `imports`.
+- **Single Source of Truth**: Request parameters and bodies are derived straight from runtime `@sunxjs/http` schemas; responses document defaults, automatic `400 ValidationError`, and explicit `@ApiResponse` without adding runtime response validation overhead.
+- **Standard `DynamicModule` Wiring**: `OpenApiModule.forRoot()` and `OpenApiModule.forRootAsync()` return a standard `@sunxjs/core` `DynamicModule` that drops directly into `imports`.
 
 ## 1. Zero-Boilerplate Setup (`OpenApiModule.forRoot`)
 
 When `controllers` and `modules` are omitted (and `autoDiscover` is not `false`), `OpenApiModule` automatically discovers every `@Controller` in the application graph during `app.init()` via `MODULES.classProviders()` (excluding its own docs controller):
 
 ```ts
-import { createApp, defineModule } from "@sunx/core";
-import { HttpModule } from "@sunx/http";
-import { OpenApiExplorer, OpenApiModule } from "@sunx/openapi";
-import { ScalarRenderer } from "@sunx/openapi/scalar";
+import { createApp, defineModule } from "@sunxjs/core";
+import { HttpModule } from "@sunxjs/http";
+import { OpenApiExplorer, OpenApiModule } from "@sunxjs/openapi";
+import { ScalarRenderer } from "@sunxjs/openapi/scalar";
 import { UsersModule } from "./modules/users/module.ts";
 import { OrdersModule } from "./modules/orders/module.ts";
 

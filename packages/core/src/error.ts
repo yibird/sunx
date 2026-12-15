@@ -1,4 +1,4 @@
-// @sunx/transform-ignore
+// @sunxjs/transform-ignore
 
 /** 框架错误的公共基类。调用方应通过异常类（`instanceof`）区分错误，不必解析面向开发者的诊断消息。 */
 export class AppError extends Error {

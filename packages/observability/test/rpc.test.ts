@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { RPC_CODES, RpcError } from "@sunx/rpc";
+import { RPC_CODES, RpcError } from "@sunxjs/rpc";
 import { rpcTelemetry } from "../src/rpc.ts";
 import type { Telemetry, TelemetryAttributes } from "../src/telemetry.ts";
 

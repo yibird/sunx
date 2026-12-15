@@ -7,7 +7,7 @@ import {
   HttpStatus,
   type HttpContext,
   type RouteInfo,
-} from "@sunx/http";
+} from "@sunxjs/http";
 import {
   BulkheadRejectedError,
   circuitBreaker,
@@ -74,7 +74,7 @@ function createMockContext(
   return ctx as unknown as HttpContext;
 }
 
-describe("@sunx/resilience/http", () => {
+describe("@sunxjs/resilience/http", () => {
   test("resilienceErrorToHttp maps resilience errors to 429 / 503 / 504 with Retry-After headers", () => {
     const rl = resilienceErrorToHttp(
       new RateLimitExceededError({

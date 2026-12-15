@@ -1,4 +1,4 @@
-import type { ScopeContext } from "@sunx/core";
+import type { ScopeContext } from "@sunxjs/core";
 import type { RpcStatusCode } from "./errors.ts";
 import type { RpcProtocolKind } from "./events.ts";
 
@@ -31,7 +31,7 @@ export interface RpcCallContext {
   readonly responseHeaders: Headers;
   /** 合并了客户端断连、调用超时与服务端优雅停机的协作取消信号。 */
   readonly signal: AbortSignal;
-  /** 当前请求级 `@sunx/core` 作用域（懒创建；Unary 结束自动释放，Stream 在流结束后释放）。 */
+  /** 当前请求级 `@sunxjs/core` 作用域（懒创建；Unary 结束自动释放，Stream 在流结束后释放）。 */
   readonly scope: ScopeContext;
   /** 当前过程声明的只读元数据。 */
   readonly meta: RpcProcedureMeta;
@@ -39,7 +39,7 @@ export interface RpcCallContext {
   get<T>(key: RpcStateKey<T>): T | undefined;
   /** 写入类型化状态键（供拦截器向处理器传递认证主体、租户信息等）。 */
   set<T>(key: RpcStateKey<T>, value: T): void;
-  /** 当挂载在 `@sunx/http` 中间件链上时透传的原始 `HttpContext`（可选）。 */
+  /** 当挂载在 `@sunxjs/http` 中间件链上时透传的原始 `HttpContext`（可选）。 */
   readonly httpContext?: unknown;
 }
 
@@ -67,7 +67,7 @@ export interface RpcObservation {
   readonly error?: unknown;
 }
 
-/** 可插拔 RPC 旁路观测器（如 `@sunx/observability/rpc`）；抛错自动隔离，绝不影响业务。 */
+/** 可插拔 RPC 旁路观测器（如 `@sunxjs/observability/rpc`）；抛错自动隔离，绝不影响业务。 */
 export interface RpcObserver {
   onCall?(observation: RpcObservation): void | Promise<void>;
 }

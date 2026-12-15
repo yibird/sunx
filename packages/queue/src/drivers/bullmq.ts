@@ -152,7 +152,7 @@ function mapBullState(state: string, attemptsMade: number, maxAttempts: number):
 }
 
 /**
- * BullMQ 队列驱动适配器（子路径 `@sunx/queue/bullmq`，可选 peer `bullmq >=5.0.0`）。
+ * BullMQ 队列驱动适配器（子路径 `@sunxjs/queue/bullmq`，可选 peer `bullmq >=5.0.0`）。
  * 声明 `nativeRetry: true`，完整支持延迟、优先级、去重、任务查询/移除、死信（failed 集合重放）与统计；
  * 仅在真正使用时才延迟加载 `bullmq`，核心包零第三方依赖。
  */

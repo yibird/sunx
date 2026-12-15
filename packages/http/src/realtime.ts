@@ -1,6 +1,6 @@
-// @sunx/transform-ignore
+// @sunxjs/transform-ignore
 import type { ServerWebSocket } from "bun";
-import type { ModuleRef, ScopeContext } from "@sunx/core";
+import type { ModuleRef, ScopeContext } from "@sunxjs/core";
 import { HttpDefinitionError } from "./errors.ts";
 import { getGatewayHandlerMetadata, getGatewayMetadata, joinRoutePath } from "./routing.ts";
 import { markGateway, markGatewayHandler, type GatewayHandlerKind } from "./routing.ts";

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { defineModule, Module, type DynamicModule } from "@sunx/core";
+import { defineModule, Module, type DynamicModule } from "@sunxjs/core";
 import { Controller, controllersFromModules, Get } from "../index.ts";
 import { localMetadata } from "./support.ts";
 

@@ -7,7 +7,7 @@ import {
   type HttpMiddleware,
   type HttpNext,
   type MetadataKey,
-} from "@sunx/http";
+} from "@sunxjs/http";
 import type { RateLimitDecision, ResiliencePolicy } from "./contracts.ts";
 import {
   BulkheadRejectedError,
@@ -69,7 +69,7 @@ export function Bulkhead(options: BulkheadPolicy | BulkheadPolicyOptions) {
   return SetMetadata(BULKHEAD_METADATA, options);
 }
 
-/** 在 Controller 类或路由方法上声明弹性超时元数据（与 `@sunx/http` 内置 `timeoutMs` 互补）。 */
+/** 在 Controller 类或路由方法上声明弹性超时元数据（与 `@sunxjs/http` 内置 `timeoutMs` 互补）。 */
 export function Timeout(options: number | TimeoutPolicy | TimeoutPolicyOptions) {
   return SetMetadata(TIMEOUT_METADATA, options);
 }
@@ -138,7 +138,7 @@ function attachHeaders(
 }
 
 /**
- * 将 `@sunx/resilience` 错误映射为标准 `@sunx/http` `HttpError`（含 `Retry-After` 与 `RateLimit-*` 头）。
+ * 将 `@sunxjs/resilience` 错误映射为标准 `@sunxjs/http` `HttpError`（含 `Retry-After` 与 `RateLimit-*` 头）。
  * 非弹性保护错误返回 `undefined`，适合在自定义 `ErrorFilter` 中复用。
  */
 export function resilienceErrorToHttp(

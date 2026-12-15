@@ -3,8 +3,8 @@
 ## 1. Security Schemes & `@ApiSecurity`
 
 ```ts
-import { Controller, Get } from "@sunx/http";
-import { ApiSecurity, OpenApiModule } from "@sunx/openapi";
+import { Controller, Get } from "@sunxjs/http";
+import { ApiSecurity, OpenApiModule } from "@sunxjs/openapi";
 
 export const openApi = OpenApiModule.forRoot({
   title: "Payments API",
@@ -43,8 +43,8 @@ export class AdminController {
 `authorize` gates `/openapi.json`, `/docs`, and all static assets uniformly (`true` allows, `Response` is returned verbatim, any other value returns `404`):
 
 ```ts
-import { isOpenApiDocsRoute, OpenApiModule } from "@sunx/openapi";
-import type { HttpContext, HttpNext } from "@sunx/http";
+import { isOpenApiDocsRoute, OpenApiModule } from "@sunxjs/openapi";
+import type { HttpContext, HttpNext } from "@sunxjs/http";
 
 export const openApi = OpenApiModule.forRoot({
   title: "Internal API",

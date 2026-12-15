@@ -1,4 +1,4 @@
-import { defineModule } from "@sunx/core";
+import { defineModule } from "@sunxjs/core";
 import {
   WebSocket,
   OnClose,
@@ -7,7 +7,7 @@ import {
   OnUpgrade,
   type SocketContext,
   type UpgradeContext,
-} from "@sunx/http";
+} from "@sunxjs/http";
 import { serveExample } from "./_shared.ts";
 
 @WebSocket("/chat")

@@ -7,10 +7,10 @@ import {
   Module,
   type ModuleRef,
   type ModuleRegistry,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import { Type } from "@sinclair/typebox";
 import * as v from "valibot";
-import { typebox } from "@sunx/http/typebox";
+import { typebox } from "../src/validation/typebox.ts";
 import {
   Controller,
   CookieJar,

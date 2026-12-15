@@ -1,5 +1,5 @@
-import { defineModule } from "@sunx/core";
-import { defineController, type Input } from "@sunx/http";
+import { defineModule } from "@sunxjs/core";
+import { defineController, type Input } from "@sunxjs/http";
 import { serveExample } from "./_shared.ts";
 
 @defineController({

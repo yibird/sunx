@@ -8,13 +8,13 @@ import { StorageArchitectureFlow } from '../../../../components/flows/SunxFlows'
 
 Object and file storage shows up in almost every backend service: user avatars, exported CSV/PDF reports, private contracts, and temporary scratch artifacts. In practice, teams quickly run into the same friction — wanting in-memory or local disk storage in development, AWS S3 / Cloudflare R2 / MinIO / Alibaba OSS in production, separate public vs. private disks, path-traversal protection, streaming OOM guards, and clean shutdown.
 
-`@sunx/storage` solves all of these behind a single streaming interface built on `@sunx/core` and Bun 1.4+ native primitives (`Bun.file`, `Bun.write`, `Bun.S3Client`) — with **zero third-party runtime dependencies**.
+`@sunxjs/storage` solves all of these behind a single streaming interface built on `@sunxjs/core` and Bun 1.4+ native primitives (`Bun.file`, `Bun.write`, `Bun.S3Client`) — with **zero third-party runtime dependencies**.
 
 ---
 
 ## Three-Layer Architecture Overview
 
-`@sunx/storage` separates cross-cutting storage governance from backend I/O across three clean layers:
+`@sunxjs/storage` separates cross-cutting storage governance from backend I/O across three clean layers:
 
 <StorageArchitectureFlow lang="en" />
 
@@ -29,7 +29,7 @@ Application code depends only on `Storage` or `StorageManager`: use `MemoryStora
 ## Installation
 
 ```bash
-bun add @sunx/core @sunx/storage
+bun add @sunxjs/core @sunxjs/storage
 ```
 
 ---
@@ -56,7 +56,7 @@ Both `StorageModule.forRoot()` and `StorageModule.forRootAsync()` export two DI 
 **Single-disk mode** (pass `StorageOptions` directly; omitting `driver` creates an internal `MemoryStorageDriver` automatically):
 
 ```ts
-import { LocalStorageDriver, StorageModule } from "@sunx/storage";
+import { LocalStorageDriver, StorageModule } from "@sunxjs/storage";
 
 export const storageModule = StorageModule.forRoot({
   driver: new LocalStorageDriver({ root: "./data/uploads", cleanupEmptyDirs: true }),
@@ -69,7 +69,7 @@ export const storageModule = StorageModule.forRoot({
 **Multi-disk mode** (pass `StorageManagerOptions` with a named `disks` map):
 
 ```ts
-import { LocalStorageDriver, S3StorageDriver, StorageModule } from "@sunx/storage";
+import { LocalStorageDriver, S3StorageDriver, StorageModule } from "@sunxjs/storage";
 
 export const storageModule = StorageModule.forRoot({
   default: "public",
@@ -108,8 +108,8 @@ export const storageModule = StorageModule.forRoot({
 In production, buckets and credentials usually come from typed `AppConfig` (or base `Config` / another async provider). `forRootAsync()` supports `imports` and `inject`, validates the resolved config immediately, and inherits the container's `LOGGER` automatically:
 
 ```ts
-import { LocalStorageDriver, S3StorageDriver, StorageModule } from "@sunx/storage";
-import { storageTelemetry } from "@sunx/observability";
+import { LocalStorageDriver, S3StorageDriver, StorageModule } from "@sunxjs/storage";
+import { storageTelemetry } from "@sunxjs/observability";
 import { AppConfig } from "./config.ts";
 
 export const storageModule = StorageModule.forRootAsync({
@@ -156,7 +156,7 @@ import {
   createStorage,
   createStorageManager,
   MemoryStorageDriver,
-} from "@sunx/storage";
+} from "@sunxjs/storage";
 
 // Standalone single disk
 await using storage = createStorage({
@@ -187,13 +187,13 @@ This self-contained demo exercises multi-disk switching (`public` vs `private`),
 
 ```ts
 // avatar-storage-demo.ts — Run with: bun run avatar-storage-demo.ts
-import { createApp, createLogger, defineModule, Injectable } from "@sunx/core";
+import { createApp, createLogger, defineModule, Injectable } from "@sunxjs/core";
 import {
   MemoryStorageDriver,
   Storage,
   StorageManager,
   StorageModule,
-} from "@sunx/storage";
+} from "@sunxjs/storage";
 
 interface AvatarProfile {
   readonly userId: string;

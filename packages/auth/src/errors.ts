@@ -20,7 +20,7 @@ const DEFAULT_UNAUTHENTICATED_MESSAGE: Readonly<Record<AuthUnauthenticatedReason
     replaced: "Authentication session was replaced by a newer login.",
   });
 
-/** `@sunx/auth` 所有领域错误的基类；调用方应基于异常类（`instanceof`）与 `reason` 分支处理。 */
+/** `@sunxjs/auth` 所有领域错误的基类；调用方应基于异常类（`instanceof`）与 `reason` 分支处理。 */
 export class AuthError extends Error {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);

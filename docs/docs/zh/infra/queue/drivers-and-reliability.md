@@ -6,14 +6,14 @@
 
 不同消息中间件的底层数据模型差异极大——例如 Redis Stream 是严格按 ID 追加的日志，不支持按优先级插队；AMQP 0-9-1 协议天然不支持按 `jobId` 随机查状态或撤回消息。
 
-`@sunx/queue` 坚持**诚实能力声明（Honest Capabilities）**原则：每个 `QueueDriver` 都必须暴露冻结的 `capabilities: QueueDriverCapabilities` 对象。一旦调用方在 `capabilities.<cap> === false` 的驱动上请求对应能力（例如在 `RedisQueueDriver` 上传入 `priority`，或在 `RabbitMQQueueDriver` 上调用 `getJob()` / 传 `jobId` 去重），运行时会**在入队或调用阶段立即抛出 `QueueCapabilityError`**，绝不静默忽略或伪造语义。
+`@sunxjs/queue` 坚持**诚实能力声明（Honest Capabilities）**原则：每个 `QueueDriver` 都必须暴露冻结的 `capabilities: QueueDriverCapabilities` 对象。一旦调用方在 `capabilities.<cap> === false` 的驱动上请求对应能力（例如在 `RedisQueueDriver` 上传入 `priority`，或在 `RabbitMQQueueDriver` 上调用 `getJob()` / 传 `jobId` 去重），运行时会**在入队或调用阶段立即抛出 `QueueCapabilityError`**，绝不静默忽略或伪造语义。
 
 | 驱动 | 导入子路径 | 第三方依赖 | `delay` | `priority` | `deduplication` | `jobLookup` | `deadLetter` | `stats` | `nativeRetry` | 典型适用场景 |
 |---|---|---|---|---|---|---|---|---|---|---|
-| `MemoryQueueDriver` | `@sunx/queue` | 无 | 是 | 是 | 是 | 是 | 是 | 是 | 否（托管重试） | 本地开发、单机脚本、配合虚拟时钟做 0ms 确定性单测 |
-| `RedisQueueDriver` | `@sunx/queue/redis` | 无（Bun 1.4+ 原生 `Bun.RedisClient`） | 是（ZSET + Lua） | **否**（诚实声明） | 是（`SET NX PX`） | 是（Hash） | 是（DLQ Stream） | 是 | 否（托管重试） | 零依赖直连 Redis / Valkey 的轻量可靠分布式队列 |
-| `BullMQQueueDriver` | `@sunx/queue/bullmq` | 可选 `bullmq >=5.0.0` | 是 | 是 | 是 | 是 | 是（failed 集合重放） | 是 | **是**（原子 Lua 重试） | 需要任务优先级 + 成熟 Redis 队列生态与可视化控制台 |
-| `RabbitMQQueueDriver` | `@sunx/queue/rabbitmq` | 可选 `amqplib >=0.10.0` | 可选（`x-delayed-message` / `ttl-dlx`） | 可选（`maxPriority > 0`） | **否**（诚实声明） | **否**（诚实声明） | 是（DLX + DLQ） | 是 | 否（托管重试） | 已有 AMQP 0-9-1 Broker、需要 Exchange / RoutingKey 路由与协议背压 |
+| `MemoryQueueDriver` | `@sunxjs/queue` | 无 | 是 | 是 | 是 | 是 | 是 | 是 | 否（托管重试） | 本地开发、单机脚本、配合虚拟时钟做 0ms 确定性单测 |
+| `RedisQueueDriver` | `@sunxjs/queue/redis` | 无（Bun 1.4+ 原生 `Bun.RedisClient`） | 是（ZSET + Lua） | **否**（诚实声明） | 是（`SET NX PX`） | 是（Hash） | 是（DLQ Stream） | 是 | 否（托管重试） | 零依赖直连 Redis / Valkey 的轻量可靠分布式队列 |
+| `BullMQQueueDriver` | `@sunxjs/queue/bullmq` | 可选 `bullmq >=5.0.0` | 是 | 是 | 是 | 是 | 是（failed 集合重放） | 是 | **是**（原子 Lua 重试） | 需要任务优先级 + 成熟 Redis 队列生态与可视化控制台 |
+| `RabbitMQQueueDriver` | `@sunxjs/queue/rabbitmq` | 可选 `amqplib >=0.10.0` | 可选（`x-delayed-message` / `ttl-dlx`） | 可选（`maxPriority > 0`） | **否**（诚实声明） | **否**（诚实声明） | 是（DLX + DLQ） | 是 | 否（托管重试） | 已有 AMQP 0-9-1 Broker、需要 Exchange / RoutingKey 路由与协议背压 |
 
 ### `QueueDriverCapabilities` 七项能力说明
 
@@ -29,7 +29,7 @@
 
 ## 生产驱动详解与配置示例
 
-### 1. `RedisQueueDriver`（`@sunx/queue/redis`，零第三方依赖）
+### 1. `RedisQueueDriver`（`@sunxjs/queue/redis`，零第三方依赖）
 
 `RedisQueueDriver` 直接构建在 Bun 1.4+ 原生 `Bun.RedisClient` 与 Redis Streams Consumer Group 之上，无需安装 `ioredis` 或 `node-redis`。其内部具备完善的工程可靠性设计：
 
@@ -44,7 +44,7 @@
   - `maxDeadLetters`（默认 `10_000`）：写入死信流 `{prefix}:{queue}:dlq` 时附带 `MAXLEN ~ <maxDeadLetters>`。
 
 ```ts
-import { RedisQueueDriver } from "@sunx/queue/redis";
+import { RedisQueueDriver } from "@sunxjs/queue/redis";
 
 // 方式 A：由驱动内部创建并管理 Bun.RedisClient（driver.ownsClient === true）
 const redisDriver = new RedisQueueDriver({
@@ -72,12 +72,12 @@ const sharedDriver = new RedisQueueDriver({
 // sharedDriver.close() 绝不会关闭 sharedRedis
 ```
 
-### 2. `BullMQQueueDriver`（`@sunx/queue/bullmq`，可选 peer `bullmq >=5`）
+### 2. `BullMQQueueDriver`（`@sunxjs/queue/bullmq`，可选 peer `bullmq >=5`）
 
 当你的业务需要**任务优先级排序**，或团队已经在使用 BullMQ / BullBoard 生态时，推荐 `BullMQQueueDriver`。该驱动仅在首次真正执行队列操作时延迟 `import("bullmq")`，并声明 `nativeRetry: true`：重试调度、退避和锁续租交由 BullMQ 原子 Lua 引擎处理，而 `UnrecoverableJobError` 会自动映射为 BullMQ 的 `UnrecoverableError` / `discard()`，杜绝双重重试。
 
 ```ts
-import { BullMQQueueDriver } from "@sunx/queue/bullmq";
+import { BullMQQueueDriver } from "@sunxjs/queue/bullmq";
 
 const bullDriver = new BullMQQueueDriver({
   connection: {
@@ -95,7 +95,7 @@ const bullDriver = new BullMQQueueDriver({
 });
 ```
 
-### 3. `RabbitMQQueueDriver`（`@sunx/queue/rabbitmq`，可选 peer `amqplib >=0.10`）
+### 3. `RabbitMQQueueDriver`（`@sunxjs/queue/rabbitmq`，可选 peer `amqplib >=0.10`）
 
 适合企业基础设施已标准化 AMQP 0-9-1 的场景。延迟与优先级默认关闭，按需显式开启：
 
@@ -107,7 +107,7 @@ const bullDriver = new BullMQQueueDriver({
 - 通过 `EnqueueOptions.driverOptions`（类型 `RabbitMQEnqueueDriverOptions`）可透传 `{ exchange, routingKey, headers, persistent }` 逃生口参数。
 
 ```ts
-import { RabbitMQQueueDriver } from "@sunx/queue/rabbitmq";
+import { RabbitMQQueueDriver } from "@sunxjs/queue/rabbitmq";
 
 const rabbitDriver = new RabbitMQQueueDriver({
   url: process.env.AMQP_URL!,
@@ -161,10 +161,10 @@ Sunx 严格区分**外部注入资源**与**内部自建资源**的生命周期�
 - `type: "exponential"`：第 `attempt`（1-based）次失败后等待 `min(delayMs * 2^(attempt - 1), maxDelayMs)`。
 - `jitter: true`：在截断后的基础延迟上叠加 `[0%, +25%]` 随机抖动，防止下游短暂抖动后所有 Worker 在同一毫秒齐发重试导致“惊群效应”。
 
-计算函数 `calculateBackoffDelay(attempt, backoff, random?)` 也已从 `@sunx/queue` 直接导出，方便单元测试或自定义调度复用：
+计算函数 `calculateBackoffDelay(attempt, backoff, random?)` 也已从 `@sunxjs/queue` 直接导出，方便单元测试或自定义调度复用：
 
 ```ts
-import { calculateBackoffDelay, type QueueBackoffOptions } from "@sunx/queue";
+import { calculateBackoffDelay, type QueueBackoffOptions } from "@sunxjs/queue";
 
 const backoff: QueueBackoffOptions = {
   type: "exponential",
@@ -196,7 +196,7 @@ import {
   Processor,
   UnrecoverableJobError,
   type JobContext,
-} from "@sunx/queue";
+} from "@sunxjs/queue";
 
 @Processor("billing", {
   maxAttempts: 5,
@@ -293,7 +293,7 @@ await billing.resume();                // 恢复消费
 
 ## 领域事件（`QUEUE_EVENTS`）
 
-`QueueManager` 会向 `@sunx/core` 的 `EVENT_BUS` 发布 9 类冻结的领域事件（全部监听器同步与异步异常都会被隔离，绝不影响队列主链路）：
+`QueueManager` 会向 `@sunxjs/core` 的 `EVENT_BUS` 发布 9 类冻结的领域事件（全部监听器同步与异步异常都会被隔离，绝不影响队列主链路）：
 
 | 常量键 | 事件名 | 负载类型（`QueueEventPayloadMap`） | 关键字段 |
 |---|---|---|---|
@@ -309,7 +309,7 @@ await billing.resume();                // 恢复消费
 
 ## 优雅停机与在途任务排空
 
-`QueueManager` 完整接入了 `@sunx/core` 应用生命周期：
+`QueueManager` 完整接入了 `@sunxjs/core` 应用生命周期：
 
 1. `onApplicationBootstrap`：扫描并校验全部 `@Processor` / `@Process` 元数据（如有重复路由立刻暴露，暂不拉取消息）。
 2. `onApplicationReady`：若 `autoStart !== false` 且 `mode === "all"`，启动全部 Worker 订阅；若任一队列启动失败，自动回滚已启动订阅。
@@ -331,7 +331,7 @@ await queueManager.stop({ timeout: 30_000, abortRunning: false });
 
 ## 错误体系参考（`QueueError`）
 
-`@sunx/queue` 的所有异常均继承自 `QueueError`。调用方应使用 `instanceof` 与附加结构化属性分支判断，不要匹配错误消息文本：
+`@sunxjs/queue` 的所有异常均继承自 `QueueError`。调用方应使用 `instanceof` 与附加结构化属性分支判断，不要匹配错误消息文本：
 
 | 错误类 | 关键扩展属性 | 典型触发场景 |
 |---|---|---|

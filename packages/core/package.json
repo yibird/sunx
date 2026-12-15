@@ -1,12 +1,54 @@
 {
-  "name": "@sunx/core",
-  "module": "index.ts",
+  "name": "@sunxjs/core",
+  "version": "0.0.1",
+  "description": "Zero-reflection dependency injection, module boundaries, 12-Factor config, lifecycle, and event bus kernel for Bun",
+  "keywords": [
+    "sunx",
+    "bun",
+    "di",
+    "ioc",
+    "dependency-injection",
+    "backend",
+    "framework"
+  ],
+  "license": "MIT",
+  "author": "zchengfeng",
+  "homepage": "https://github.com/yibird/sunx#readme",
+  "bugs": {
+    "url": "https://github.com/yibird/sunx/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yibird/sunx.git",
+    "directory": "packages/core"
+  },
   "type": "module",
-  "exports": "./index.ts",
+  "sideEffects": false,
+  "engines": {
+    "bun": ">=1.4.4"
+  },
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "typecheck": "bun check",
     "test": "bun test ./test",
-    "bench": "bun run ./bench/core.bench.ts"
+    "bench": "bun run ./bench/core.bench.ts",
+    "test:coverage": "bun test --coverage ./test"
   },
   "devDependencies": {
     "@types/bun": "latest"

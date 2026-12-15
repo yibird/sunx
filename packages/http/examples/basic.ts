@@ -1,5 +1,5 @@
-import { createLogger, defineModule } from "@sunx/core";
-import { Controller, Get, HttpFactory, HttpModule, Post, type Input } from "@sunx/http";
+import { createLogger, defineModule } from "@sunxjs/core";
+import { Controller, Get, HttpFactory, HttpModule, Post, type Input } from "@sunxjs/http";
 
 @Controller("/")
 class HelloController {

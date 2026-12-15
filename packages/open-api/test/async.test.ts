@@ -6,8 +6,8 @@ import {
   defineModule,
   DEPENDENCIES_METADATA,
   type Application,
-} from "@sunx/core";
-import { Controller, Get, HttpModule, HttpServer } from "@sunx/http";
+} from "@sunxjs/core";
+import { Controller, Get, HttpModule, HttpServer } from "@sunxjs/http";
 import {
   OpenApiExplorer,
   OpenApiModule,

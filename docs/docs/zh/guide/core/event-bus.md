@@ -1,6 +1,6 @@
 # 事件总线 (EventBus)
 
-当系统模块增多，订单支付成功后往往需要同时触发审计记录、内存缓存刷新与指标统计，但 `OrderService` 不应反向依赖五六个下游模块。`@sunx/core` 原生内置了零依赖的进程内事件总线 `EventBus` 与全局内建 Token `EVENT_BUS`，让跨模块通信保持清晰的单向依赖。
+当系统模块增多，订单支付成功后往往需要同时触发审计记录、内存缓存刷新与指标统计，但 `OrderService` 不应反向依赖五六个下游模块。`@sunxjs/core` 原生内置了零依赖的进程内事件总线 `EventBus` 与全局内建 Token `EVENT_BUS`，让跨模块通信保持清晰的单向依赖。
 
 ## 全局 `EVENT_BUS` 与类型化 `createEventBus()`
 
@@ -20,7 +20,7 @@ import {
   Injectable,
   type EventBus,
   type OnModuleInit,
-} from "@sunx/core";
+} from "@sunxjs/core";
 
 export interface OrderEvents {
   "order.payment.captured": {
@@ -84,11 +84,11 @@ export const OrderEventsModule = defineModule({
 
 ## 订阅框架内置事件
 
-`@sunx/schedule`、`@sunx/queue`、`@sunx/idempotency` 等基础设施包都会把运行期事实通过冻结负载发布到应用级 `EVENT_BUS`，业务代码只需引用包导出的事件常量即可监听：
+`@sunxjs/schedule`、`@sunxjs/queue`、`@sunxjs/idempotency` 等基础设施包都会把运行期事实通过冻结负载发布到应用级 `EVENT_BUS`，业务代码只需引用包导出的事件常量即可监听：
 
 ```ts
-import { createApp } from "@sunx/core";
-import { QUEUE_EVENTS } from "@sunx/queue";
+import { createApp } from "@sunxjs/core";
+import { QUEUE_EVENTS } from "@sunxjs/queue";
 import { RootModule } from "./app.module.ts";
 
 const app = createApp(RootModule);
@@ -98,11 +98,11 @@ app.events.on(QUEUE_EVENTS.JobDeadLettered, (payload) => {
 });
 ```
 
-## `EventBus` 与 `@sunx/queue` 的选型
+## `EventBus` 与 `@sunxjs/queue` 的选型
 
 这是后端设计中最容易混用的两个工具。**核心分水岭在于：如果进程此刻突然被 `SIGKILL` 杀掉，丢掉这条消息会不会造成业务错误？**
 
-| 对比维度 | `@sunx/core` `EventBus` | `@sunx/queue` 任务队列 |
+| 对比维度 | `@sunxjs/core` `EventBus` | `@sunxjs/queue` 任务队列 |
 |---|---|---|
 | **投递范围** | 仅限当前进程内存 | 跨进程 / 多副本 Worker（Redis Streams / BullMQ / RabbitMQ） |
 | **持久化与崩溃恢复** | 无（重启即丢失） | 支持持久化，重启后自动续跑 |
@@ -112,7 +112,7 @@ app.events.on(QUEUE_EVENTS.JobDeadLettered, (payload) => {
 
 :::tip 简单选型法则
 
-**能承受“发版重启时丢失”的进程内通知，用 `EventBus`；绝不能丢失、需要重试或跨机器消费的业务任务，用 [`@sunx/queue`](/infra/queue)。**
+**能承受“发版重启时丢失”的进程内通知，用 `EventBus`；绝不能丢失、需要重试或跨机器消费的业务任务，用 [`@sunxjs/queue`](/infra/queue)。**
 
 :::
 

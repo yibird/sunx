@@ -5,7 +5,7 @@ import {
   StorageDriverError,
   StorageNotFoundError,
   type StorageObservation,
-} from "@sunx/storage";
+} from "@sunxjs/storage";
 import { storageTelemetry, type Telemetry, type TelemetryAttributes } from "../index.ts";
 
 function records() {
@@ -371,7 +371,7 @@ test("storageTelemetry supports partial Telemetry and isolates sync/async adapte
   }
 });
 
-test("storageTelemetry integrates with real @sunx/storage createStorage() and MemoryStorageDriver", async () => {
+test("storageTelemetry integrates with real @sunxjs/storage createStorage() and MemoryStorageDriver", async () => {
   const { telemetry, counters, histograms } = records();
   const storage = createStorage({
     driver: new MemoryStorageDriver(),

@@ -5,7 +5,7 @@ import * as rpcApi from "../src/rpc.ts";
 import * as redisApi from "../src/stores/redis.ts";
 import * as testingApi from "../src/testing/contracts.ts";
 
-describe("@sunx/auth public API contract", () => {
+describe("@sunxjs/auth public API contract", () => {
   it("exports exact expected runtime symbols from root entry without default export", () => {
     expect("default" in rootApi).toBe(false);
     expect(Object.keys(rootApi).sort()).toEqual(

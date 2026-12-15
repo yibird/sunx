@@ -1,6 +1,6 @@
 # 交互式文档 UI 渲染器
 
-`@sunx/openapi` 内置 **Scalar** 与 **Swagger UI** 两个可插拔渲染器，均隔离在独立子路径（`@sunx/openapi/scalar`、`@sunx/openapi/swagger`）中，未引入时不会进入应用构建产物。
+`@sunxjs/openapi` 内置 **Scalar** 与 **Swagger UI** 两个可插拔渲染器，均隔离在独立子路径（`@sunxjs/openapi/scalar`、`@sunxjs/openapi/swagger`）中，未引入时不会进入应用构建产物。
 
 ---
 
@@ -16,11 +16,11 @@
 
 ---
 
-## 2. Scalar 渲染器（`@sunx/openapi/scalar`）
+## 2. Scalar 渲染器（`@sunxjs/openapi/scalar`）
 
 ```ts
-import { OpenApiModule } from "@sunx/openapi";
-import { ScalarRenderer } from "@sunx/openapi/scalar";
+import { OpenApiModule } from "@sunxjs/openapi";
+import { ScalarRenderer } from "@sunxjs/openapi/scalar";
 
 // 方式 A：自托管同源模式（默认，需先执行 bun add @scalar/api-reference）
 const selfHostedScalar = new ScalarRenderer({
@@ -43,11 +43,11 @@ export const openApi = OpenApiModule.forRoot({
 
 ---
 
-## 3. Swagger UI 渲染器（`@sunx/openapi/swagger`）
+## 3. Swagger UI 渲染器（`@sunxjs/openapi/swagger`）
 
 ```ts
-import { OpenApiModule } from "@sunx/openapi";
-import { SwaggerRenderer } from "@sunx/openapi/swagger";
+import { OpenApiModule } from "@sunxjs/openapi";
+import { SwaggerRenderer } from "@sunxjs/openapi/swagger";
 
 // 自托管同源模式（默认，需先执行 bun add swagger-ui-dist）
 const swagger = new SwaggerRenderer({
@@ -77,12 +77,12 @@ export const openApi = OpenApiModule.forRoot({
 
 ---
 
-## 5. 自定义 `DocsRenderer` 与契约测试（`@sunx/openapi/testing`）
+## 5. 自定义 `DocsRenderer` 与契约测试（`@sunxjs/openapi/testing`）
 
 只需实现 `DocsRenderer` 接口的 `page(document, options)` 与 `asset(name)` 两个方法，即可集成 Redoc、Stoplight Elements 或自研文档页面（可复用包内导出的 `renderShell`、`embedJson`、`readDocument` 与 `PackageAssets`）：
 
 ```ts
-import { renderShell, type DocsRenderer, type OpenApiDocument, type PageOptions } from "@sunx/openapi";
+import { renderShell, type DocsRenderer, type OpenApiDocument, type PageOptions } from "@sunxjs/openapi";
 
 export class MinimalCustomRenderer implements DocsRenderer {
   async page(document: OpenApiDocument, options: PageOptions): Promise<string> {
@@ -109,10 +109,10 @@ export class MinimalCustomRenderer implements DocsRenderer {
 
 ```ts
 import { test } from "bun:test";
-import { verifyDocsRendererContract } from "@sunx/openapi/testing";
+import { verifyDocsRendererContract } from "@sunxjs/openapi/testing";
 import { MinimalCustomRenderer } from "./custom-renderer.ts";
 
-test("custom renderer satisfies @sunx/openapi contract", async () => {
+test("custom renderer satisfies @sunxjs/openapi contract", async () => {
   await verifyDocsRendererContract(new MinimalCustomRenderer(), {
     assets: ["app.js"],
   });

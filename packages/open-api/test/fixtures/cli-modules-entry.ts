@@ -1,5 +1,5 @@
-import { defineModule } from "@sunx/core";
-import { Controller, Get } from "@sunx/http";
+import { defineModule } from "@sunxjs/core";
+import { Controller, Get } from "@sunxjs/http";
 import type { GenerateDocumentOptions } from "../../index.ts";
 
 @Controller("/mod")

@@ -6,7 +6,7 @@ import {
   type InjectionToken,
   type Logger,
   type ResolvedDependencies,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import { Cache, createCache } from "./cache.ts";
 import { CacheConfigurationError } from "./errors.ts";
 import type { CacheModuleAsyncOptions, CacheModuleOptions } from "./options.ts";
@@ -37,7 +37,7 @@ const cacheProvider = {
 };
 
 /**
- * 将 `Cache` 作为普通 `@sunx/core` Provider 注册的动态模块，不引入第二套生命周期或 DI。
+ * 将 `Cache` 作为普通 `@sunxjs/core` Provider 注册的动态模块，不引入第二套生命周期或 DI。
  * - 需要注入 `Cache` 的业务模块导入同一个 `forRoot()` / `forRootAsync()` 返回值即可；
  * - `app.stop()` / `app.close()` 以及 `app.init()` / `app.start()` 失败回滚都会自动关闭托管缓存资源。
  */

@@ -4,7 +4,7 @@ title: Events, Errors, Custom Stores & Testing
 
 # Events, Errors, Custom Stores & Testing
 
-This chapter covers building a custom `IdempotencyStore` (with a zero-dependency `bun:sqlite` implementation), verifying it with `@sunx/idempotency/testing`, and the full reference for errors, `EventBus` events, and `IdempotencyObserver`.
+This chapter covers building a custom `IdempotencyStore` (with a zero-dependency `bun:sqlite` implementation), verifying it with `@sunxjs/idempotency/testing`, and the full reference for errors, `EventBus` events, and `IdempotencyObserver`.
 
 ---
 
@@ -23,12 +23,12 @@ This chapter covers building a custom `IdempotencyStore` (with a zero-dependency
 | `delete(key)` | Delete an active record regardless of state (ops reset); return `true` if an unexpired record was deleted |
 | `close?()` | Idempotently close resources; subsequent operations must throw `IdempotencyClosedError` |
 
-### Contract Suite & Fake Redis (`@sunx/idempotency/testing`)
+### Contract Suite & Fake Redis (`@sunxjs/idempotency/testing`)
 
 Verify any custom store in 3 lines with `verifyIdempotencyStoreContract()`:
 
 ```ts
-import { verifyIdempotencyStoreContract } from "@sunx/idempotency/testing";
+import { verifyIdempotencyStoreContract } from "@sunxjs/idempotency/testing";
 import { SqliteIdempotencyStore } from "./sqlite-idempotency-store.ts";
 
 // Tests acquire, replay, fencing token protection, release & re-acquire, TTL expiry, delete(), and idempotent close()
@@ -38,7 +38,7 @@ verifyIdempotencyStoreContract({
 });
 ```
 
-`@sunx/idempotency/testing` also exports `createFakeRedisClient()` (simulating `Bun.RedisClient` / `ioredis`, PX TTLs, and all 4 Lua scripts) with `failNext(error)` fault injection for testing `fail-closed` / `fail-open` in Redis-free CI.
+`@sunxjs/idempotency/testing` also exports `createFakeRedisClient()` (simulating `Bun.RedisClient` / `ioredis`, PX TTLs, and all 4 Lua scripts) with `failNext(error)` fault injection for testing `fail-closed` / `fail-open` in Redis-free CI.
 
 ---
 

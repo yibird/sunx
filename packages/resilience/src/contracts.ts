@@ -1,4 +1,4 @@
-import type { EventBus, Logger } from "@sunx/core";
+import type { EventBus, Logger } from "@sunxjs/core";
 import type { ResilienceEventName } from "./events.ts";
 
 /** 支持的弹性策略类型标识。 */
@@ -86,7 +86,7 @@ export interface ResilienceObservation {
   readonly error?: unknown;
 }
 
-/** 旁路观测器协议（供 `@sunx/observability` 或业务指标接入）；同步抛错与异步拒绝均自动隔离。 */
+/** 旁路观测器协议（供 `@sunxjs/observability` 或业务指标接入）；同步抛错与异步拒绝均自动隔离。 */
 export interface ResilienceObserver {
   onObservation(observation: ResilienceObservation): void | Promise<void>;
 }

@@ -1,5 +1,5 @@
-import { createToken, Injectable, type Logger } from "@sunx/core";
-import { HttpError, type HttpContext, type HttpMiddleware, type HttpNext } from "@sunx/http";
+import { createToken, Injectable, type Logger } from "@sunxjs/core";
+import { HttpError, type HttpContext, type HttpMiddleware, type HttpNext } from "@sunxjs/http";
 import type { SerializedHttpResponse } from "./contracts.ts";
 import {
   getIdempotencyMetadata,
@@ -86,7 +86,7 @@ export function getIdempotencyContext(ctx: HttpContext): HttpIdempotencyContext 
   return ctx.state.get(REQUEST_IDEMPOTENCY_STATE_KEY) as HttpIdempotencyContext | undefined;
 }
 
-/** 将幂等领域错误映射为语义准确的 `@sunx/http` `HttpError`。 */
+/** 将幂等领域错误映射为语义准确的 `@sunxjs/http` `HttpError`。 */
 function mapIdempotencyErrorToHttp(error: unknown, retryAfterSeconds: number): never {
   if (error instanceof IdempotencyKeyMissingError) {
     throw new HttpError(400, error.message, {
@@ -196,7 +196,7 @@ export class IdempotencyMiddleware implements HttpMiddleware {
       mapIdempotencyErrorToHttp(error, retryAfterSeconds);
     }
 
-    // 2. 存储键作用域组合（`ctx.path` 在 @sunx/http 中已是路由模板，见 RequestContext 构造）
+    // 2. 存储键作用域组合（`ctx.path` 在 @sunxjs/http 中已是路由模板，见 RequestContext 构造）
     const storageKey = buildStorageKey({
       rawKey,
       ...(opts.keyPrefix === undefined ? {} : { keyPrefix: opts.keyPrefix }),

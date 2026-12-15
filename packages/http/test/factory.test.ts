@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { ApplicationStateError, defineModule } from "@sunx/core";
+import { ApplicationStateError, defineModule } from "@sunxjs/core";
 import {
   Controller,
   Get,

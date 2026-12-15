@@ -4,11 +4,14 @@ import * as rootApi from "../index.ts";
 import * as connectApi from "../src/connect/index.ts";
 import * as testingApi from "../src/testing/contracts.ts";
 
-test("@sunx/rpc package.json exports and root public API are fixed", () => {
+test("@sunxjs/rpc package.json exports and root public API are fixed", () => {
   expect(pkg.exports).toEqual({
-    ".": "./index.ts",
-    "./connect": "./src/connect/index.ts",
-    "./testing": "./src/testing/contracts.ts",
+    ".": { types: "./dist/index.d.ts", default: "./dist/index.js" },
+    "./connect": { types: "./dist/src/connect/index.d.ts", default: "./dist/src/connect/index.js" },
+    "./testing": {
+      types: "./dist/src/testing/contracts.d.ts",
+      default: "./dist/src/testing/contracts.js",
+    },
   });
 
   expect(Object.keys(rootApi).sort()).toEqual(
@@ -54,7 +57,7 @@ test("@sunx/rpc package.json exports and root public API are fixed", () => {
   expect((rootApi as Record<string, unknown>).default).toBeUndefined();
 });
 
-test("@sunx/rpc/connect and @sunx/rpc/testing public APIs are fixed", () => {
+test("@sunxjs/rpc/connect and @sunxjs/rpc/testing public APIs are fixed", () => {
   expect(Object.keys(connectApi).sort()).toEqual(
     [
       "CONNECT_FLAG_END_STREAM",

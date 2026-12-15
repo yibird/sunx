@@ -31,23 +31,23 @@ const ROOT_RUNTIME_EXPORTS = [
   "storageTelemetry",
 ].sort();
 
-test("@sunx/observability root runtime public API is fixed", () => {
+test("@sunxjs/observability root runtime public API is fixed", () => {
   expect(Object.keys(observability).sort()).toEqual(ROOT_RUNTIME_EXPORTS);
   expect((observability as Record<string, unknown>).default).toBeUndefined();
 });
 
-test("@sunx/observability subpath runtime public APIs and package exports are fixed", () => {
+test("@sunxjs/observability subpath runtime public APIs and package exports are fixed", () => {
   expect(pkg.exports).toEqual({
-    ".": "./index.ts",
-    "./http": "./src/http.ts",
-    "./cache": "./src/cache.ts",
-    "./schedule": "./src/schedule.ts",
-    "./storage": "./src/storage.ts",
-    "./queue": "./src/queue.ts",
-    "./email": "./src/email.ts",
-    "./rpc": "./src/rpc.ts",
-    "./otel": "./src/otel.ts",
-    "./prometheus": "./src/prometheus.ts",
+    ".": { types: "./dist/index.d.ts", default: "./dist/index.js" },
+    "./http": { types: "./dist/src/http.d.ts", default: "./dist/src/http.js" },
+    "./cache": { types: "./dist/src/cache.d.ts", default: "./dist/src/cache.js" },
+    "./schedule": { types: "./dist/src/schedule.d.ts", default: "./dist/src/schedule.js" },
+    "./storage": { types: "./dist/src/storage.d.ts", default: "./dist/src/storage.js" },
+    "./queue": { types: "./dist/src/queue.d.ts", default: "./dist/src/queue.js" },
+    "./email": { types: "./dist/src/email.d.ts", default: "./dist/src/email.js" },
+    "./rpc": { types: "./dist/src/rpc.d.ts", default: "./dist/src/rpc.js" },
+    "./otel": { types: "./dist/src/otel.d.ts", default: "./dist/src/otel.js" },
+    "./prometheus": { types: "./dist/src/prometheus.d.ts", default: "./dist/src/prometheus.js" },
   });
   expect(Object.keys(httpSubpath).sort()).toEqual(["httpTelemetry"]);
   expect(Object.keys(cacheSubpath).sort()).toEqual(["cacheTelemetry"]);
@@ -175,7 +175,7 @@ test("composeTelemetry fans out metrics/spans with isolation and ObservabilityMo
   expect(() => observability.ObservabilityModule.forRoot({ telemetry: composed })).toThrow(
     /directly/,
   );
-  const { createApp, defineModule } = await import("@sunx/core");
+  const { createApp, defineModule } = await import("@sunxjs/core");
   const invalid = createApp({
     imports: [observability.ObservabilityModule.forRootAsync({ useFactory: () => ({}) })],
   });

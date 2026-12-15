@@ -1,17 +1,17 @@
-# @sunx/storage 兼容性说明
+# @sunxjs/storage 兼容性说明
 
 **状态：pre-1.0。当前不承诺 semver。**
 
 ## 公共入口
 
-- 公共运行时入口仅为 `packages/storage/index.ts` 与测试契约入口 `packages/storage/src/testing/contracts.ts`（`@sunx/storage/testing`）。
+- 公共运行时入口仅为 `packages/storage/index.ts` 与测试契约入口 `packages/storage/src/testing/contracts.ts`（`@sunxjs/storage/testing`）。
 - `src/` 下其余深路径与 `Storage` 构造函数内部参数不属于稳定公共契约。
 - 公共运行时导出清单由 `test/public-api.test.ts` 固定，无默认导出（`default`）。
 
 ## 运行时与依赖约束
 
 - 运行时基线为 Bun 1.4.4+（依赖原生 `Bun.file`、`Bun.write`、`Bun.S3Client` 与 `Bun.CryptoHasher`）。
-- 仅依赖 `@sunx/core`，不引入任何第三方运行时依赖。
+- 仅依赖 `@sunxjs/core`，不引入任何第三方运行时依赖。
 
 ## Key 与前缀语义
 

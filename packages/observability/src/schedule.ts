@@ -1,5 +1,5 @@
-import type { EventBus } from "@sunx/core";
-import { SCHEDULE_EVENTS } from "@sunx/schedule";
+import type { EventBus } from "@sunxjs/core";
+import { SCHEDULE_EVENTS } from "@sunxjs/schedule";
 import { safeTelemetry, type Telemetry, type TelemetryAttributes } from "./telemetry.ts";
 
 /** 将任意事件负载安全归一化为普通键值对象，避免缺失或非对象负载导致异常。 */
@@ -29,7 +29,7 @@ function scheduleAttributes(record: Record<string, unknown>, outcome: string): T
 }
 
 /**
- * 订阅 `@sunx/schedule` 通过 Core `EventBus` 发布的运行与生命周期事件并转发到 Metrics。
+ * 订阅 `@sunxjs/schedule` 通过 Core `EventBus` 发布的运行与生命周期事件并转发到 Metrics。
  * 返回的取消订阅函数幂等，可安全重复调用；应用关闭时 `EventBus` 也会自动清理订阅。
  *
  * - 指标：`schedule.runs`、`schedule.run.duration`（毫秒）、`scheduler.lifecycle`。

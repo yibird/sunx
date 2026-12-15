@@ -6,7 +6,7 @@ title: Distributed Tracing & ALS Context
 
 A single user request often traverses middleware → auth → Controller → deeply nested async Services → background Queues → scheduled jobs → outbound emails. Threading `ctx` or `traceId` through every function signature quickly turns business code into boilerplate.
 
-`@sunx/logger` uses Node/Bun's built-in **`AsyncLocalStorage` (ALS)** for implicit async context propagation, paired with one-line propagators for HTTP, Queue, Schedule, Email, and OpenTelemetry.
+`@sunxjs/logger` uses Node/Bun's built-in **`AsyncLocalStorage` (ALS)** for implicit async context propagation, paired with one-line propagators for HTTP, Queue, Schedule, Email, and OpenTelemetry.
 
 ---
 
@@ -41,15 +41,15 @@ Zero-dependency W3C Trace Context helpers for parsing incoming headers and forma
 
 | Propagator | Import Path | Integration Point | Behavior |
 |---|---|---|---|
-| `httpLogging(logger, opts?)` | `@sunx/logger/http` | `app.use(...)` or `HttpModule.forRoot({ middleware })` | Reuses an active outer OTel span or parses/generates W3C `traceparent` & `x-request-id` (default `Bun.randomUUIDv7()`), enters ALS, observes aborts via `ctx.onAbort()`, sets response headers, and emits structured access logs |
-| `queueTraceInterceptor(opts?)` | `@sunx/logger/queue` | `QueueModule.forRoot({ interceptors: [...] })` | `onEnqueue` injects `traceparent` & `x-request-id` from ALS; `wrapExecution` restores upstream `traceId`, creates a child `spanId`, and binds `queue` / `jobId` / `jobName` / `attempt` |
-| `scheduleTraceWrapper(opts?)` | `@sunx/logger` | `ScheduleModule.forRoot({ wrapExecution })` | Starts a fresh W3C `traceId` / `spanId` per cron/interval tick and binds `scheduleId` / `scheduleName` / `runId` / `attempt` |
-| `emailTraceHook(opts?)` | `@sunx/logger` | `EmailModule.forRoot({ onBeforeSend })` | Attaches `traceparent` and `X-Request-Id` email headers from ALS (case-insensitive dedup; never overrides caller headers) |
-| `createOtelLogContextProvider(trace)` | `@sunx/observability/otel` | `createStructuredLogger({ contextProviders: [...] })` | Bridges OpenTelemetry `trace.getActiveSpan()` with highest trace authority, automatically reused by `httpLogging()` |
+| `httpLogging(logger, opts?)` | `@sunxjs/logger/http` | `app.use(...)` or `HttpModule.forRoot({ middleware })` | Reuses an active outer OTel span or parses/generates W3C `traceparent` & `x-request-id` (default `Bun.randomUUIDv7()`), enters ALS, observes aborts via `ctx.onAbort()`, sets response headers, and emits structured access logs |
+| `queueTraceInterceptor(opts?)` | `@sunxjs/logger/queue` | `QueueModule.forRoot({ interceptors: [...] })` | `onEnqueue` injects `traceparent` & `x-request-id` from ALS; `wrapExecution` restores upstream `traceId`, creates a child `spanId`, and binds `queue` / `jobId` / `jobName` / `attempt` |
+| `scheduleTraceWrapper(opts?)` | `@sunxjs/logger` | `ScheduleModule.forRoot({ wrapExecution })` | Starts a fresh W3C `traceId` / `spanId` per cron/interval tick and binds `scheduleId` / `scheduleName` / `runId` / `attempt` |
+| `emailTraceHook(opts?)` | `@sunxjs/logger` | `EmailModule.forRoot({ onBeforeSend })` | Attaches `traceparent` and `X-Request-Id` email headers from ALS (case-insensitive dedup; never overrides caller headers) |
+| `createOtelLogContextProvider(trace)` | `@sunxjs/observability/otel` | `createStructuredLogger({ contextProviders: [...] })` | Bridges OpenTelemetry `trace.getActiveSpan()` with highest trace authority, automatically reused by `httpLogging()` |
 
 ---
 
-## 3. HTTP Logging Middleware (`@sunx/logger/http`)
+## 3. HTTP Logging Middleware (`@sunxjs/logger/http`)
 
 ### `HttpLoggingOptions`
 
@@ -70,15 +70,15 @@ Inside route handlers, read the current request's trace or bound logger via:
 ### Full Example: One `traceId` Across HTTP, Auth, and Deep Async Services
 
 ```ts
-import { defineModule, Injectable, LOGGER, type Logger } from "@sunx/core";
-import { Controller, HttpFactory, HttpModule, Post, type HttpContext } from "@sunx/http";
+import { defineModule, Injectable, LOGGER, type Logger } from "@sunxjs/core";
+import { Controller, HttpFactory, HttpModule, Post, type HttpContext } from "@sunxjs/http";
 import {
   createStructuredLogger,
   createTraceparentHeader,
   MemoryTransport,
   updateLogContext,
-} from "@sunx/logger";
-import { getRequestTrace, httpLogging } from "@sunx/logger/http";
+} from "@sunxjs/logger";
+import { getRequestTrace, httpLogging } from "@sunxjs/logger/http";
 
 const memory = new MemoryTransport();
 const logger = createStructuredLogger({
@@ -171,19 +171,19 @@ await logger.close();
 
 ```ts
 import { trace } from "@opentelemetry/api";
-import { defineModule } from "@sunx/core";
-import { EmailModule } from "@sunx/email";
+import { defineModule } from "@sunxjs/core";
+import { EmailModule } from "@sunxjs/email";
 import {
   ConsoleTransport,
   createStructuredLogger,
   emailTraceHook,
   jsonFormat,
   scheduleTraceWrapper,
-} from "@sunx/logger";
-import { queueLoggingObserver, queueTraceInterceptor } from "@sunx/logger/queue";
-import { createOtelLogContextProvider } from "@sunx/observability/otel";
-import { QueueModule } from "@sunx/queue";
-import { ScheduleModule } from "@sunx/schedule";
+} from "@sunxjs/logger";
+import { queueLoggingObserver, queueTraceInterceptor } from "@sunxjs/logger/queue";
+import { createOtelLogContextProvider } from "@sunxjs/observability/otel";
+import { QueueModule } from "@sunxjs/queue";
+import { ScheduleModule } from "@sunxjs/schedule";
 
 const logger = createStructuredLogger({
   level: "info",
@@ -216,7 +216,7 @@ const AppModule = defineModule({
 
 :::warning Avoiding Duplicate Logs with `queueLoggingObserver()`
 
-`@sunx/logger/queue` also exports `injectQueueTraceHeaders()`, `runJobWithLogContext()`, and `withJobLogContext()` for manual wrapping.
+`@sunxjs/logger/queue` also exports `injectQueueTraceHeaders()`, `runJobWithLogContext()`, and `withJobLogContext()` for manual wrapping.
 
 Note that `QueueManager` already emits failure, retry, dead-letter, and debug lifecycle logs to its own `logger`. If you pass the **same logger** to `queueLoggingObserver()`, filter `events` to complementary events only (e.g. `{ events: ["completed"] }`) or use a separate audit logger.
 

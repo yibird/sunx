@@ -4,7 +4,7 @@ title: Redaction, Sanitization & Serializers
 
 # Redaction, Sanitization & Serializers
 
-Many logging libraries run redaction and safe-cloning as two separate deep passes—wasting CPU and often missing secrets nested inside custom `Error` properties. `@sunx/logger` pairs **Stage 3 (Serializers)** with **Stage 5 (Single-Pass DFS Sanitizer)**:
+Many logging libraries run redaction and safe-cloning as two separate deep passes—wasting CPU and often missing secrets nested inside custom `Error` properties. `@sunxjs/logger` pairs **Stage 3 (Serializers)** with **Stage 5 (Single-Pass DFS Sanitizer)**:
 
 1. **Stage 3**: Projects `Error`, `Request`, `Response`, or bulky domain entities into plain data;
 2. **Stage 5**: Executes a **single depth-first pass** that simultaneously handles secret redaction, true cycle detection, structural caps, and non-JSON type conversion.
@@ -54,7 +54,7 @@ Key matching is **case-insensitive and ignores `-` and `_`**—so `api_key`, `AP
 ### Example: Combining 4 Rule Types + Partial Masking (`censor`)
 
 ```ts
-import { createStructuredLogger, MemoryTransport } from "@sunx/logger";
+import { createStructuredLogger, MemoryTransport } from "@sunxjs/logger";
 
 const memory = new MemoryTransport();
 
@@ -119,7 +119,7 @@ logger.info("Customer profile synced", {
 
 Naive cycle detectors use a global `seen` set—so when the same plain object appears under two sibling keys (a DAG), the second occurrence is falsely replaced with `"[Circular]"`.
 
-`@sunx/logger` tracks an **ancestor-stack `WeakSet`** (`add` on enter, `delete` in `finally`), distinguishing shared references from real cycles:
+`@sunxjs/logger` tracks an **ancestor-stack `WeakSet`** (`add` on enter, `delete` in `finally`), distinguishing shared references from real cycles:
 
 ```ts
 const sharedAddress = { city: "Shanghai", zip: "200000" };
@@ -154,7 +154,7 @@ Stage 5 safely converts every non-JSON JavaScript value so `JSON.stringify` neve
 You can also reuse the same sanitizer outside logging (for audit tables or webhook inspectors) via `createSanitizer()`:
 
 ```ts
-import { createSanitizer } from "@sunx/logger";
+import { createSanitizer } from "@sunxjs/logger";
 
 const sanitizer = createSanitizer({
   mask: { fields: ["idCard"] },
@@ -179,7 +179,7 @@ Serializers run in **Stage 3** keyed by top-level context field name:
 - `serializeResponse`: Projects Web `Response` into `{ status, statusText, headers }` **without consuming the body stream**.
 
 ```ts
-import { createStructuredLogger, serializeRequest, serializeResponse } from "@sunx/logger";
+import { createStructuredLogger, serializeRequest, serializeResponse } from "@sunxjs/logger";
 
 const logger = createStructuredLogger({
   serializers: {

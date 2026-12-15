@@ -9,7 +9,7 @@ import {
   type Application,
   type DynamicModule,
   type ModuleDefinition,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import {
   Controller,
   createSchemaAdapter,
@@ -21,7 +21,7 @@ import {
   type JsonSchema,
   type RouteInfo,
   type StandardSchemaV1,
-} from "@sunx/http";
+} from "@sunxjs/http";
 import {
   ApiDoc,
   generateDocument,

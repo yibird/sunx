@@ -1,4 +1,4 @@
-import type { LogContext, Logger, LogLevel } from "@sunx/core";
+import type { LogContext, Logger, LogLevel } from "@sunxjs/core";
 import type { ActiveLogLevel } from "./levels.ts";
 
 /** 扁平 JSON 输出中被框架保护的顶层保留字段集合。 */
@@ -144,7 +144,7 @@ export interface StructuredLoggerOptions {
 }
 
 /**
- * 生产级结构化 Logger，完全兼容 `@sunx/core` 的 `Logger` 接口，
+ * 生产级结构化 Logger，完全兼容 `@sunxjs/core` 的 `Logger` 接口，
  * 并补充动态调级、按包调级、刷盘、优雅关闭与 `AsyncDisposable` 能力。
  */
 export interface StructuredLogger extends Logger {
@@ -166,7 +166,7 @@ export interface StructuredLogger extends Logger {
   flush(): Promise<void>;
   /** 刷盘并关闭所有传输器（幂等）；关闭后的日志调用静默忽略。 */
   close(): Promise<void>;
-  /** `close()` 的别名，兼容 `@sunx/core` `Disposable` 资源释放约定（幂等）。 */
+  /** `close()` 的别名，兼容 `@sunxjs/core` `Disposable` 资源释放约定（幂等）。 */
   dispose(): Promise<void>;
   /** 标准异步资源释放钩子（支持 `await using logger = createStructuredLogger(...)`）。 */
   [Symbol.asyncDispose](): Promise<void>;

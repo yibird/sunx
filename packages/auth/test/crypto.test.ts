@@ -16,7 +16,7 @@ import {
   verifyPassword,
 } from "../index.ts";
 
-describe("@sunx/auth crypto primitives", () => {
+describe("@sunxjs/auth crypto primitives", () => {
   describe("password hashing (Bun.password)", () => {
     it("hashes, verifies, and detects rehash needs for argon2id and bcrypt", async () => {
       const argonHash = await hashPassword("S3cur3-P@ssword!", {

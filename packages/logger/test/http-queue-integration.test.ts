@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { createApp, defineModule, Injectable, LOGGER, type Logger } from "@sunx/core";
-import { EmailModule, Mailer, MemoryEmailTransport } from "@sunx/email";
+import { createApp, defineModule, Injectable, LOGGER, type Logger } from "@sunxjs/core";
+import { EmailModule, Mailer, MemoryEmailTransport } from "@sunxjs/email";
 import {
   BadRequestError,
   Controller,
@@ -12,7 +12,7 @@ import {
   UnprocessableEntityError,
   type HttpContext,
   type StateKey,
-} from "@sunx/http";
+} from "@sunxjs/http";
 import {
   createQueueManager,
   MemoryQueueDriver,
@@ -22,8 +22,8 @@ import {
   QueueModule,
   type JobContext,
   type QueueObservation,
-} from "@sunx/queue";
-import { ScheduleModule, Scheduler } from "@sunx/schedule";
+} from "@sunxjs/queue";
+import { ScheduleModule, Scheduler } from "@sunxjs/schedule";
 import {
   createStructuredLogger,
   emailTraceHook,
@@ -141,7 +141,7 @@ function makeHttpContext(
   return { ctx, controller, wasSignalAccessed: () => signalAccessed };
 }
 
-describe("@sunx/logger/http middleware", () => {
+describe("@sunxjs/logger/http middleware", () => {
   it("propagates traceId/spanId/requestId to downstream singleton services and sets response headers", async () => {
     const memory = new MemoryTransport();
     const logger = createStructuredLogger({ level: "debug", transports: [memory] });
@@ -560,8 +560,8 @@ describe("@sunx/logger/http middleware", () => {
   });
 });
 
-describe("@sunx/logger/queue end-to-end trace propagation", () => {
-  it("propagates HTTP traceId and requestId across @sunx/queue enqueue -> worker consumption", async () => {
+describe("@sunxjs/logger/queue end-to-end trace propagation", () => {
+  it("propagates HTTP traceId and requestId across @sunxjs/queue enqueue -> worker consumption", async () => {
     const memory = new MemoryTransport();
     const logger = createStructuredLogger({ level: "debug", transports: [memory] });
     const observer = queueLoggingObserver(logger);
@@ -873,7 +873,7 @@ describe("@sunx/logger/queue end-to-end trace propagation", () => {
   });
 });
 
-describe("Cross-module zero-dep propagators (@sunx/schedule & @sunx/email)", () => {
+describe("Cross-module zero-dep propagators (@sunxjs/schedule & @sunxjs/email)", () => {
   it("integrates scheduleTraceWrapper() with ScheduleModule and emailTraceHook() with EmailModule", async () => {
     const memory = new MemoryTransport();
     const logger = createStructuredLogger({ level: "info", transports: [memory] });

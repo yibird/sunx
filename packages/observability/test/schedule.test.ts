@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { createApp, createEventBus, defineModule, type EventBus } from "@sunx/core";
-import { SCHEDULE_EVENTS, ScheduleModule, Scheduler } from "@sunx/schedule";
+import { createApp, createEventBus, defineModule, type EventBus } from "@sunxjs/core";
+import { SCHEDULE_EVENTS, ScheduleModule, Scheduler } from "@sunxjs/schedule";
 import { scheduleTelemetry, type Telemetry, type TelemetryAttributes } from "../index.ts";
 
 function records() {
@@ -231,7 +231,7 @@ test("scheduleTelemetry tolerates partial Telemetry and sync/async adapter failu
   }
 });
 
-test("scheduleTelemetry integrates with real @sunx/core EventBus and @sunx/schedule Scheduler", async () => {
+test("scheduleTelemetry integrates with real @sunxjs/core EventBus and @sunxjs/schedule Scheduler", async () => {
   const { telemetry, counters, histograms } = records();
   const root = defineModule({
     name: "ScheduleTelemetryIntegration",

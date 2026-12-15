@@ -7,7 +7,7 @@ import {
   type InjectionToken,
   type Logger,
   type ResolvedDependencies,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import { EmailConfigurationError } from "./errors.ts";
 import {
   createMailerFromPrepared,
@@ -39,7 +39,7 @@ const mailerProvider = {
 };
 
 /**
- * 将 `Mailer` 作为普通 `@sunx/core` Provider 注册的动态模块：
+ * 将 `Mailer` 作为普通 `@sunxjs/core` Provider 注册的动态模块：
  * 自动注入 Core `LOGGER`（由 `Mailer` 通过 `packageLogger(logger, "email")` 单次包装），
  * 并复用 Core 生命周期在应用关闭或启动回滚时自动幂等释放受管传输资源。
  */

@@ -1,4 +1,4 @@
-import type { StorageObserver } from "@sunx/storage";
+import type { StorageObserver } from "@sunxjs/storage";
 import {
   errorTypeOf,
   safeTelemetry,
@@ -26,7 +26,7 @@ function isNonNegativeFinite(value: unknown): value is number {
 }
 
 /**
- * 将 `@sunx/storage` 公共操作观测转发到 Metrics。
+ * 将 `@sunxjs/storage` 公共操作观测转发到 Metrics。
  * 遵循低基数原则，绝不记录原始对象 Key；适配器同步抛错与异步拒绝均会被安全隔离。
  *
  * - 指标：`storage.operations`、`storage.errors`、`storage.operation.duration`（毫秒）、

@@ -4,13 +4,13 @@ title: OpenTelemetry 适配与自定义后端
 
 # OpenTelemetry 适配与自定义后端
 
-当你除了指标抓取外，还需要跨服务分布式链路追踪（Tempo / Jaeger / Datadog）、与 `@sunx/logger` 共享同一条 `traceId`，或者要对接 DogStatsD / 自研指标网关与单元测试断言，本章给出完整落地方式。
+当你除了指标抓取外，还需要跨服务分布式链路追踪（Tempo / Jaeger / Datadog）、与 `@sunxjs/logger` 共享同一条 `traceId`，或者要对接 DogStatsD / 自研指标网关与单元测试断言，本章给出完整落地方式。
 
 ---
 
-## 一、零强绑定 OpenTelemetry 适配器（`@sunx/observability/otel`）
+## 一、零强绑定 OpenTelemetry 适配器（`@sunxjs/observability/otel`）
 
-`@sunx/observability/otel` 采用**结构化鸭子类型（Duck Typing）**接收你项目中安装的 `@opentelemetry/api` 实例：包本身**不直接依赖 `@opentelemetry/api`**，兼容任意 OpenTelemetry v1.x 版本，未安装 OTel SDK 时也不会影响类型检查或打包体积。
+`@sunxjs/observability/otel` 采用**结构化鸭子类型（Duck Typing）**接收你项目中安装的 `@opentelemetry/api` 实例：包本身**不直接依赖 `@opentelemetry/api`**，兼容任意 OpenTelemetry v1.x 版本，未安装 OTel SDK 时也不会影响类型检查或打包体积。
 
 ### `createOtelTelemetry(options)` 自动处理一览
 
@@ -22,9 +22,9 @@ title: OpenTelemetry 适配与自定义后端
 | `meter` | `counter`、`histogram` | 按指标名在内存中缓存底层 OTel `Counter` / `Histogram` Instrument，避免热路径重复创建 |
 | `SpanStatusCode` | 错误状态码 | 可选传入，默认规范值 `ERROR = 2` |
 
-### 对接 `@sunx/logger`：彻底杜绝日志与追踪 `traceId` 分裂
+### 对接 `@sunxjs/logger`：彻底杜绝日志与追踪 `traceId` 分裂
 
-使用 `createOtelLogContextProvider(trace)` 只需一行配置，就能把当前活跃的 OTel Span 自动注入 `@sunx/logger` 的每一条结构化日志（自动过滤全零无效 ID 并隔离异常）：
+使用 `createOtelLogContextProvider(trace)` 只需一行配置，就能把当前活跃的 OTel Span 自动注入 `@sunxjs/logger` 的每一条结构化日志（自动过滤全零无效 ID 并隔离异常）：
 
 ```ts
 import {
@@ -34,14 +34,14 @@ import {
   SpanStatusCode,
   trace,
 } from "@opentelemetry/api";
-import { HttpFactory } from "@sunx/http";
-import { ConsoleTransport, createStructuredLogger, jsonFormat } from "@sunx/logger";
-import { httpLogging } from "@sunx/logger/http";
-import { httpTelemetry } from "@sunx/observability/http";
+import { HttpFactory } from "@sunxjs/http";
+import { ConsoleTransport, createStructuredLogger, jsonFormat } from "@sunxjs/logger";
+import { httpLogging } from "@sunxjs/logger/http";
+import { httpTelemetry } from "@sunxjs/observability/http";
 import {
   createOtelLogContextProvider,
   createOtelTelemetry,
-} from "@sunx/observability/otel";
+} from "@sunxjs/observability/otel";
 
 // 1. 创建 OpenTelemetry 适配器（假设进程入口已初始化 NodeSDK / OTLP Exporter）
 export const otelTelemetry = createOtelTelemetry({
@@ -53,7 +53,7 @@ export const otelTelemetry = createOtelTelemetry({
   SpanStatusCode,
 });
 
-// 2. 一行关联 @sunx/logger：所有日志自动带上当前活跃 Span 的 traceId 与 spanId
+// 2. 一行关联 @sunxjs/logger：所有日志自动带上当前活跃 Span 的 traceId 与 spanId
 export const logger = createStructuredLogger({
   contextProviders: [createOtelLogContextProvider(trace)],
   transports: [new ConsoleTransport({ format: jsonFormat() })],
@@ -97,9 +97,9 @@ export async function reserveInventory(orderId: string): Promise<Response> {
 import {
   composeTelemetry,
   ObservabilityModule,
-} from "@sunx/observability";
-import { createOtelTelemetry } from "@sunx/observability/otel";
-import { createPrometheusTelemetry } from "@sunx/observability/prometheus";
+} from "@sunxjs/observability";
+import { createOtelTelemetry } from "@sunxjs/observability/otel";
+import { createPrometheusTelemetry } from "@sunxjs/observability/prometheus";
 
 const prometheus = createPrometheusTelemetry({
   prefix: "orders_api",
@@ -134,7 +134,7 @@ import {
   safeTelemetry,
   type Telemetry,
   type TelemetryAttributes,
-} from "@sunx/observability";
+} from "@sunxjs/observability";
 
 export interface StatsdTelemetryOptions {
   readonly prefix?: string;
@@ -188,7 +188,7 @@ import type {
   TelemetryAttributes,
   TelemetrySpan,
   TelemetryStartSpanOptions,
-} from "@sunx/observability";
+} from "@sunxjs/observability";
 
 export interface RecordedMetric {
   readonly name: string;
@@ -263,4 +263,4 @@ export function createInMemoryTelemetry() {
 
 - [架构、契约与快速开始](./)
 - [7 大子系统桥接详解](./subsystem-bridges)
-- [结构化日志（`@sunx/logger`）](/ops/logger)
+- [结构化日志（`@sunxjs/logger`）](/ops/logger)

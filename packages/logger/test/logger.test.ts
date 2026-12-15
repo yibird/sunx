@@ -8,7 +8,7 @@ import {
   LOGGER,
   packageLogger,
   type Logger,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import {
   createSanitizer,
   createStructuredLogger,
@@ -33,7 +33,7 @@ import {
 import { createTestLogger } from "../src/testing/contracts.ts";
 
 describe("StructuredLogger core pipeline", () => {
-  it("integrates directly with @sunx/core createApp, packageLogger and LoggerModule", async () => {
+  it("integrates directly with @sunxjs/core createApp, packageLogger and LoggerModule", async () => {
     const memory = new MemoryTransport();
     const logger = createStructuredLogger({
       level: "debug",

@@ -1,5 +1,5 @@
-import { createApp, createLogger, defineModule, Injectable } from "@sunx/core";
-import { Cache, CacheModule } from "@sunx/cache";
+import { createApp, createLogger, defineModule, Injectable } from "@sunxjs/core";
+import { Cache, CacheModule } from "@sunxjs/cache";
 
 interface User {
   readonly id: string;

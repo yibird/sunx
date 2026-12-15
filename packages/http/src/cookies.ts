@@ -1,4 +1,4 @@
-// @sunx/transform-ignore
+// @sunxjs/transform-ignore
 import type { BunRequest } from "bun";
 import { HttpDefinitionError } from "./errors.ts";
 

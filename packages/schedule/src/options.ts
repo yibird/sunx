@@ -4,7 +4,7 @@ import {
   type InjectionToken,
   type Logger,
   type ModuleInput,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import { nextCronAt, timezoneProblem } from "./cron.ts";
 import { ScheduleConfigurationError, ScheduleDefinitionError, ScheduleError } from "./errors.ts";
 import type {

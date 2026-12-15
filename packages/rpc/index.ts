@@ -1,7 +1,7 @@
 /**
- * `@sunx/rpc` 公共根入口（核心零第三方运行时依赖）：
+ * `@sunxjs/rpc` 公共根入口（核心零第三方运行时依赖）：
  * 提供端到端类型安全 TypeScript RPC（Unary + Server Streaming）、
- * `@sunx/core` DI 模块、`@sunx/http` 同端口中间件、类型安全客户端及跨协议错误/事件/观测契约。
+ * `@sunxjs/core` DI 模块、`@sunxjs/http` 同端口中间件、类型安全客户端及跨协议错误/事件/观测契约。
  */
 
 export {

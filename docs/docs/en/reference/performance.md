@@ -2,15 +2,15 @@
 
 Sunx achieves high throughput and low memory overhead without sacrificing readability by following two engineering rules: **never defer to request time what can be compiled at startup**, and **eliminate avoidable heap allocations, Promises, and syscalls on every hot path**. This page breaks down the architectural optimizations across packages, verified benchmark measurements, and a practical production tuning checklist.
 
-## 1. Zero Reflection & AOT Dependency Graph (`@sunx/core`)
+## 1. Zero Reflection & AOT Dependency Graph (`@sunxjs/core`)
 
-Conventional Node.js DI frameworks rely on `reflect-metadata` to inspect decorator metadata and walk module trees dynamically at runtime. `@sunx/core` eliminates that overhead completely:
+Conventional Node.js DI frameworks rely on `reflect-metadata` to inspect decorator metadata and walk module trees dynamically at runtime. `@sunxjs/core` eliminates that overhead completely:
 
 - **Ahead-of-time graph compilation**: `ModuleCompiler` resolves module visibility boundaries, cycle checks, and scope constraints (preventing Singletons from capturing Scoped providers) once during `app.init()`. No module-tree traversal happens on hot lookups.
 - **Zero-Promise synchronous hot path**: `app.get(token)` reads directly from monomorphic `InstanceEntry` slots (fixed 3-field shape `{ state, value, promise }` optimized for JavaScriptCore inline caches) with zero microtasks and zero Promise allocations.
 - **On-demand allocations**: Zero-dependency providers share a single `EMPTY_ARGS` array; `pending` creation Sets in scopes are lazily allocated only when async factories execute; `owned` teardown lists only track instances that actually implement `dispose()` / `[Symbol.asyncDispose]()` / `[Symbol.dispose]()`, preventing unbounded memory growth from high-frequency stateless Transients.
 
-### Verified `@sunx/core` Benchmarks
+### Verified `@sunxjs/core` Benchmarks
 
 Environment: **Bun 1.4.4** · **Intel Core i5-13400** (16 logical CPUs) · median of 5 samples after warmup (`packages/core/bench/core.bench.ts`; reproduce via `bun run bench`):
 
@@ -22,20 +22,20 @@ Environment: **Bun 1.4.4** · **Intel Core i5-13400** (16 logical CPUs) · media
 | Singleton hot `resolve()` (`await app.resolve`) | **29.7M ops/s** | Approaches raw `await Promise.resolve()` ceiling |
 | `EventBus.emit()` (10 listeners) | **27.4M ops/s** | Flat listener dispatch with isolated exception handling |
 
-## 2. Segment Trie Routing & Low-Alloc HTTP Pipeline (`@sunx/http`)
+## 2. Segment Trie Routing & Low-Alloc HTTP Pipeline (`@sunxjs/http`)
 
-`@sunx/http` consolidates its core runtime into 13 cohesive modules while preserving full DI, onion middleware, Standard Schema validation, and graceful draining — keeping request overhead close to raw `Bun.serve`:
+`@sunxjs/http` consolidates its core runtime into 13 cohesive modules while preserving full DI, onion middleware, Standard Schema validation, and graceful draining — keeping request overhead close to raw `Bun.serve`:
 
 - **Two-tier routing: Bun's native route table + JS Segment Trie**: At startup, canonical ASCII static paths and `:param` paths that do not overlap any other dynamic route of the same method are registered directly in `Bun.serve({ routes })`, so Bun's native (Zig) router performs matching and parameter extraction and the request never touches JS `request.url` reads, path slicing, or matching. Overlapping params, `*` wildcards, non-ASCII paths, and method mismatches (such as HEAD served by a GET handler) fall back to `fetch` and the JS matcher. On the JS side, static routes use per-method `Map` tables and dynamic routes use a per-method Segment Trie (shared `Int32Array` segment offsets, single-child `onlyKey` direct compare), **111.5×–152.4×** faster than linear scanning at 2,500 dynamic routes. `native-routes.property.test.ts` guarantees both tiers agree 100% with `app.inject()` / `server.fetch()` on precedence, decoding, HEAD, and draining.
 - **Three-tier specialized native handlers & unrolled middleware**: At startup, routes compile into three specialized native handler tiers (Tier 1 zero-arg fast routes skip `RequestContext` creation; Tier 2 fast routes use `RouteContextTemplate.dynamicMethod` to eliminate per-request `req.method` FFI checks even on native `GET` routes and read Bun's native `req.params` with zero copying; Tier 3 middleware/schema routes combine 1/2/3-layer bitmask-unrolled chains). Async settlement uses `.then()` (`#settleFast` / `#settleChain`) instead of `async/await` wrappers so `c=1000` bursts do not pin thousands of live `JSAsyncGenerator` state machines in heap (**−48.3%** fewer surviving objects), and a `usesBodyLimit` `WeakSet` lets non-`bodyLimit` routes skip `Content-Length` header reads.
 - **Shared `RouteContextTemplate` & `fastClose()`**: Constant per-route metadata (`route`, `method`, `path`, `moduleRef`, `serverRef`, `trustedProxies`, `dynamicMethod`, `tracker`) lives in a single shared template, keeping `new RequestContext(req, tpl)` compact (`query`, `cookies`, `ip`, `state`, `scope`, and `AbortController` remain lazy). When no lazy state was touched, `fastClose()` closes the context in one branch and skips Cookie/Scope/Abort cleanup.
 - **3-state lazy request tracking + wall-clock-anchored 250ms bucketed timeout wheel**: Active async requests use an intrusive 3-state `_trackIdx` slot (`-2` idle / `-1` counted in `#count` with **zero array push and zero JSC generational GC write barrier** / `>= 0` lazily pinned into `#activeList` only when `scope`, `signal`, or `onAbort` is touched), keeping exact `activeRequests`, draining, and `abortAll()` semantics with zero high-concurrency promotion spikes. Sub-second timeouts (`< 1000ms`) use a precise `.unref()` `setTimeout`, while standard timeouts (`>= 1000ms`, default `30_000ms`) register into a wall-clock-anchored 250ms bucketed wheel with O(1) slot cancellation/reuse (**468.5×** faster than full-`Set` scanning at 10,000 active requests) and single-tick stall catch-up.
-- **Zero-resident parser overhead & on-demand Node built-ins**: `@sunx/transform` lazily loads `oxc-parser` with a lexically sound fast path for zero-dependency top-level classes and skips library sources marked `// @sunx/transform-ignore`; `@sunx/core` loads `node:fs/promises` and `node:path` only when `loadConfig()` is called — cutting startup time and Ready/Peak RSS significantly.
+- **Zero-resident parser overhead & on-demand Node built-ins**: `@sunxjs/transform` lazily loads `oxc-parser` with a lexically sound fast path for zero-dependency top-level classes and skips library sources marked `// @sunxjs/transform-ignore`; `@sunxjs/core` loads `node:fs/promises` and `node:path` only when `loadConfig()` is called — cutting startup time and Ready/Peak RSS significantly.
 - **Passive `ctx.onAbort()`**: Subscribing to request cancellation does **not** allocate an `AbortController`; it attaches at most one listener to `request.signal` and detaches it immediately once the last callback unsubscribes.
 - **Zero-clone `decodeBody()`**: Request body validation consumes `request` directly by default, avoiding the 2–3× memory copy overhead of `request.clone()`. Cloning happens only when a route explicitly opts in with `preserveRawBody: true` (e.g., webhook HMAC signature verification).
 - **Immutable `CookieJar.apply()`**: Incoming `Cookie` headers are parsed lazily on first read. When no outgoing cookies are queued, `Response` passes through untouched at zero cost; when `Set-Cookie` headers are pending, a fresh `Response` with cloned `Headers` is constructed so shared or cached `Response` instances can never leak cookies across requests.
 
-### Verified `@sunx/http` Benchmarks vs. Native `Bun.serve`
+### Verified `@sunxjs/http` Benchmarks vs. Native `Bun.serve`
 
 Environment: **Bun 1.4.6** · **Intel Core i5-13400** · **oha 1.15.0** · local loopback HTTP/1.1 keep-alive · 3 samples × 1.5s (1s warmup, interleaved framework rotation, 0.000% error rate across all 96 cells; full interactive six-framework charts, latency percentiles, and memory figures in [Framework Benchmarks](/en/reference/benchmarks) and `packages/http/bench/RESULTS.md`):
 
@@ -46,17 +46,17 @@ Environment: **Bun 1.4.6** · **Intel Core i5-13400** · **oha 1.15.0** · local
 | POST JSON | **102%** (17,130 req/s) | **105%** (14,901 req/s) | **98%** (14,415 req/s) | 3-state lazy tracker + `.then()` settlement; #1 at `c=10` |
 | GET + 3 middleware | **105%** (17,090 req/s) | **130%** (17,018 req/s) | **85%** (12,620 req/s) | Unrolled 3-layer `next()` chain; #1 at `c=50` |
 
-> **Memory (RSS, Ready / Peak)**: `@sunx/http` **40.4 / 58.0 MiB** (lowest Peak RSS of all five frameworks; vs. `Bun.serve` `35.2 / 49.7`, Hono `38.0 / 58.1`, `@dunx/http` `45.0 / 59.6`, Elysia `42.0 / 63.1`, NestJS `70.1 / 129.0 MiB`; READY in `72–91ms`).
+> **Memory (RSS, Ready / Peak)**: `@sunxjs/http` **40.4 / 58.0 MiB** (lowest Peak RSS of all five frameworks; vs. `Bun.serve` `35.2 / 49.7`, Hono `38.0 / 58.1`, `@dunx/http` `45.0 / 59.6`, Elysia `42.0 / 63.1`, NestJS `70.1 / 129.0 MiB`; READY in `72–91ms`).
 >
 > **High-concurrency `c = 1000` diagnostic**: With the 3-state lazy tracker, `.then()` settlement, and zero-FFI `dynamicMethod`, zero-error live TCP `c=1000` diagnostics (with server-side `process.cpuUsage()` and peak RSS) measure `GET /users/:id` at **22,290 req/s** (`103.8%` native, `43.5 µs CPU/req`, `46.2 MiB RSS` — #1 overall) and `POST /echo` improving from `12,693` to **19,006 req/s** (**+49.7%**, `99.7%` native, `p50 44.1ms`), cutting server CPU from `76.4` to **49.5 µs/req** (**−35.2%**, lowest among all frameworks) at **46.8 MiB** peak RSS (lowest among all frameworks). Full multi-run records are in `packages/http/bench/RESULTS.md`.
 
 :::info Benchmark Fairness Notes
 
-To match native `Bun.serve` and frameworks without default request timers, `@sunx/http` ran with `timeout: 0`. All handlers returned identical minimal JSON payloads with no database or network I/O, isolating pure framework overhead.
+To match native `Bun.serve` and frameworks without default request timers, `@sunxjs/http` ran with `timeout: 0`. All handlers returned identical minimal JSON payloads with no database or network I/O, isolating pure framework overhead.
 
 :::
 
-## 3. O(1) Cache Eviction & L1 Fast Path (`@sunx/cache`)
+## 3. O(1) Cache Eviction & L1 Fast Path (`@sunxjs/cache`)
 
 - **Strict O(1) `MemoryStore` eviction**: `MemoryStore` uses `Map` insertion order for O(1) LRU promotion (`delete + set`) and tracks `#expirableCount`:
   - When `#expirableCount === 0` (no TTL entries), reads and writes make zero clock calls and full-capacity writes immediately evict the LRU head in O(1).
@@ -64,9 +64,9 @@ To match native `Bun.serve` and frameworks without default request timers, `@sun
 - **L1 `getOrSet()` fast path**: When an L1 store is active and no Singleflight is currently running for the target key (`!this.#singleflight?.has(target)`), `getOrSet()` reads L1 directly and returns on hit — completely bypassing `Singleflight`, `AsyncLocalStorage`, and `KeyToken` generational bookkeeping.
 - **Single-clock batch operations**: `mget`, `mset`, `mdel`, and `getWithTtl` read `performance.now()` at most once per batch; `Cache.getKeysByPattern()` skips redundant glob re-checks and Set deduplication when backed by native `MemoryStore.keys()`.
 
-## 4. Low-Overhead Structured Logging (`@sunx/logger`)
+## 4. Low-Overhead Structured Logging (`@sunxjs/logger`)
 
-`@sunx/logger` optimizes every stage of its 7-step logging pipeline so filtered logs cost virtually nothing and active logs stay GC-friendly:
+`@sunxjs/logger` optimizes every stage of its 7-step logging pipeline so filtered logs cost virtually nothing and active logs stay GC-friendly:
 
 - **Zero-alloc Level Gate**: Stage 1 checks `state.closed`, `transports.length === 0`, precomputed `minTransportWeight` (lowest enabled weight across all attached transports), and per-package `packageLevels` **before** touching `AsyncLocalStorage`, invoking `contextProviders`, allocating a `LogEntry`, or running the sanitizer. Filtered `debug` calls exit immediately with zero heap allocations.
 - **Pre-merged static context & `__proto__`-only `Object.defineProperty`**: `base` and `child()` contexts are merged eagerly when creating a child logger. Internally, `setProp()` uses direct property assignment (`target[key] = value`) to keep JavaScriptCore fast-property inline caches hot, falling back to `Object.defineProperty` **only when `key === "__proto__"`** to prevent prototype pollution.
@@ -76,14 +76,14 @@ To match native `Bun.serve` and frameworks without default request timers, `@sun
 
 ## 5. Atomic Lua Queue & Low-Syscall Local Storage
 
-### `@sunx/queue` (`RedisQueueDriver`)
+### `@sunxjs/queue` (`RedisQueueDriver`)
 
 - **Pre-hashed `EVALSHA` execution**: SHA-1 digests for `PROMOTE_DELAYED_LUA`, `START_JOB_LUA`, and `ACK_JOB_LUA` are computed once at module load. Commands issue `EVALSHA` first to save script bandwidth and transparently fall back to `EVAL` on `NOSCRIPT`.
 - **2-RTT atomic job lifecycle**:
   1. **RTT 1 (`START_JOB_LUA`)**: Atomically fetches the job Hash entry, increments `attempt`, marks status `active`, persists updated JSON, and bumps `active` stats (or auto-`XACK`/`XDEL`s orphaned entries).
   2. **RTT 2 (`ACK_JOB_LUA`)**: Atomically updates or deletes (`removeOnComplete`) the job Hash, evicts overflow/expired terminal records via the bounded completed ZSET (`maxCompletedJobs` & `completedJobTtlMs`), updates counters, and executes `XACK` + `XDEL`.
 
-### `@sunx/storage` (`LocalStorageDriver`)
+### `@sunxjs/storage` (`LocalStorageDriver`)
 
 - **Cached root `realpath` & minimal symlink checks**: The resolved root `#realRoot` is cached after first access. Path traversal validation walks segments using `lstat` and calls `realpath` **only when a segment is actually a symbolic link**, cutting redundant syscalls on regular files.
 - **Prefix-jumping, early-stop `list()`**: `#resolveListStartDir` jumps straight to the deepest static directory implied by `prefix`; directory entries are sorted lexicographically with cursor skipping, `delimiter` folder collapsing, and immediate early stop once `limit` entries are collected — avoiding full-tree `stat()`. Object `etag` is computed in O(1) from `size` and `mtimeMs` instead of hashing large files.
@@ -97,7 +97,7 @@ Review these capacity and timeout knobs before shipping to production to keep me
 | **HTTP Timeouts & Body Limits** | `HttpModuleOptions.timeout`, `server.idleTimeout`, `server.maxRequestBodySize` | `timeout: 30_000`ms | Override long-running upload/export routes with per-route `timeoutMs` rather than raising the global timeout; always cap `maxRequestBodySize` |
 | **Graceful Shutdown Budget** | `shutdown.drainDelay`, `shutdown.timeout`, `ApplicationOptions.closeTimeout` | `drainDelay: 0`, `shutdown.timeout: 10_000`ms | Enforce **`drainDelay + shutdown.timeout < closeTimeout < K8s terminationGracePeriodSeconds`**; set `drainDelay` to `3_000`–`5_000`ms on Kubernetes so load balancers stop routing before listeners close |
 | **In-Memory Cache Bounds** | `MemoryStore` `maxEntries`, `sweepIntervalMs`; multi-level `localBackfillTtl` | `maxEntries: 10_000`, `sweepIntervalMs: 0` | Size `maxEntries` to your average entry footprint; enable periodic `sweepIntervalMs` (e.g., `60_000`ms) if caching large payloads with short TTLs |
-| **Idempotency & Rate-Limit Bounds** | `MemoryIdempotencyStore.maxEntries`, `MemoryRateLimitStore.maxKeys` | `10_000` each | Prefer `@sunx/idempotency/redis` and `@sunx/resilience/redis` across multi-replica deployments; tune in-memory caps tightly for single-instance services |
+| **Idempotency & Rate-Limit Bounds** | `MemoryIdempotencyStore.maxEntries`, `MemoryRateLimitStore.maxKeys` | `10_000` each | Prefer `@sunxjs/idempotency/redis` and `@sunxjs/resilience/redis` across multi-replica deployments; tune in-memory caps tightly for single-instance services |
 | **Redis Queue Retention** | `RedisQueueDriver` `removeOnComplete`, `maxCompletedJobs`, `completedJobTtlMs`, `maxDeadLetters` | `removeOnComplete: false`, `maxCompletedJobs: 10_000`, `completedJobTtlMs: 86_400_000`, `maxDeadLetters: 10_000` | Enable `removeOnComplete: true` on high-throughput queues that do not query finished jobs via `getJob()`; otherwise tighten `maxCompletedJobs` and `completedJobTtlMs` to cap Redis RAM |
 | **File Logging & Backpressure** | `FileTransport` `rotate.maxSize`, `rotate.daily`, `rotate.maxFiles`, `highWaterMark`, `maxBufferBytes` | `highWaterMark: 64 KiB`, `maxBufferBytes: 16 MiB` | Prefer `ConsoleTransport` in containerized stdout-collector environments; for disk logs, set `maxSize` (e.g. `"50mb"`), `daily: true`, and `maxFiles` (e.g. `14`) together and wire `onError` alerts |
 | **Prometheus Cardinality Guard** | `createPrometheusTelemetry({ maxSeries, histogramBuckets })` | `maxSeries` unbounded | Always set `maxSeries` (e.g. `10_000`–`50_000`) in production to prevent high-cardinality label OOMs; override `histogramBuckets` for byte-size metrics such as `storage.operation.bytes` |

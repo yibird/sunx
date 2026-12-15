@@ -1,8 +1,8 @@
-# 架构与快速开始（@sunx/auth）
+# 架构与快速开始（@sunxjs/auth）
 
-`@sunx/auth` 是面向 `@sunx/core` 的**零第三方运行时依赖**认证与鉴权模块。它吸收了 Sa-Token 在业务会话治理上的极简体验（登录、登出、踢人下线、顶人下线、双超时滑动续期、多账号体系隔离、通配符 RBAC），同时严格遵守 Sunx 的架构纪律：
+`@sunxjs/auth` 是面向 `@sunxjs/core` 的**零第三方运行时依赖**认证与鉴权模块。它吸收了 Sa-Token 在业务会话治理上的极简体验（登录、登出、踢人下线、顶人下线、双超时滑动续期、多账号体系隔离、通配符 RBAC），同时严格遵守 Sunx 的架构纪律：
 
-- **绝无全局可变单例**：所有服务通过 `@sunx/core` DI 注入，支持多应用实例与并行单测完全隔离；请求级上下文仅通过按 `realm` 隔离的 `AsyncLocalStorage` 只读暴露。
+- **绝无全局可变单例**：所有服务通过 `@sunxjs/core` DI 注入，支持多应用实例与并行单测完全隔离；请求级上下文仅通过按 `realm` 隔离的 `AsyncLocalStorage` 只读暴露。
 - **全链路编译期类型安全**：通过 `defineAuth()` 定义角色、权限、设备与会话自定义载荷的精确类型，装饰器、RPC 元数据与业务代码均享 100% 编辑器补全。
 - **协议与存储解耦**：根包零协议耦合，HTTP、RPC、Redis 存储与测试工装按需从独立子路径引入。
 
@@ -12,22 +12,22 @@
 
 | 导入路径 | 定位与主要导出 | 可选 Peer 依赖 |
 |---|---|---|
-| `@sunx/auth` | 核心引擎：`defineAuth`、`AuthModule`、`AuthService`、`createAuthService`、`definePolicy`、`matchPermission`、`MemoryAuthStore`、`CacheAuthStore`、`hashPassword`/`verifyPassword`/`needsPasswordRehash`、`signJwt`/`verifyJwt`、`getCurrentSession`、`AUTH_EVENTS`、`AuthError` 系列 | 无（零依赖） |
-| `@sunx/auth/http` | HTTP / Cookie / WebSocket 适配：`createHttpAuth`、`HttpAuthModule`、`HttpAuthMiddleware`、`httpAuth`、`@Public`/`@RequireAuth`/`@RequireRoles`/`@RequirePermissions`/`@UsePolicy`、`authenticateUpgrade` | `@sunx/http` |
-| `@sunx/auth/rpc` | RPC 拦截器与元数据：`createRpcAuth`、`rpcAuth`、`rpcAuthMeta`、`getRpcSession`、`requireRpcSession`、`authErrorToRpc` | `@sunx/rpc` |
-| `@sunx/auth/redis` | 分布式 Redis 会话存储：`RedisAuthStore`（内置原子 Lua 脚本，兼容 `Bun.RedisClient` / `ioredis`） | 无（Bun 原生） |
-| `@sunx/auth/testing` | 虚拟时钟工装与契约验收：`createTestAuth`、`verifyAuthStoreContract`、`createFakeRedisAuthClient` | 无 |
+| `@sunxjs/auth` | 核心引擎：`defineAuth`、`AuthModule`、`AuthService`、`createAuthService`、`definePolicy`、`matchPermission`、`MemoryAuthStore`、`CacheAuthStore`、`hashPassword`/`verifyPassword`/`needsPasswordRehash`、`signJwt`/`verifyJwt`、`getCurrentSession`、`AUTH_EVENTS`、`AuthError` 系列 | 无（零依赖） |
+| `@sunxjs/auth/http` | HTTP / Cookie / WebSocket 适配：`createHttpAuth`、`HttpAuthModule`、`HttpAuthMiddleware`、`httpAuth`、`@Public`/`@RequireAuth`/`@RequireRoles`/`@RequirePermissions`/`@UsePolicy`、`authenticateUpgrade` | `@sunxjs/http` |
+| `@sunxjs/auth/rpc` | RPC 拦截器与元数据：`createRpcAuth`、`rpcAuth`、`rpcAuthMeta`、`getRpcSession`、`requireRpcSession`、`authErrorToRpc` | `@sunxjs/rpc` |
+| `@sunxjs/auth/redis` | 分布式 Redis 会话存储：`RedisAuthStore`（内置原子 Lua 脚本，兼容 `Bun.RedisClient` / `ioredis`） | 无（Bun 原生） |
+| `@sunxjs/auth/testing` | 虚拟时钟工装与契约验收：`createTestAuth`、`verifyAuthStoreContract`、`createFakeRedisAuthClient` | 无 |
 
 ---
 
 ## 安装
 
 ```bash
-bun add @sunx/core @sunx/auth
+bun add @sunxjs/core @sunxjs/auth
 
 # 按需安装协议宿主
-bun add @sunx/http   # 使用 @sunx/auth/http 时
-bun add @sunx/rpc    # 使用 @sunx/auth/rpc 时
+bun add @sunxjs/http   # 使用 @sunxjs/auth/http 时
+bun add @sunxjs/rpc    # 使用 @sunxjs/auth/rpc 时
 ```
 
 ---
@@ -37,8 +37,8 @@ bun add @sunx/rpc    # 使用 @sunx/auth/rpc 时
 ### 1. 定义强类型账号体系（`auth.ts`）
 
 ```ts
-import { defineAuth, type AuthServiceOf, type SessionOf } from "@sunx/auth";
-import { createHttpAuth } from "@sunx/auth/http";
+import { defineAuth, type AuthServiceOf, type SessionOf } from "@sunxjs/auth";
+import { createHttpAuth } from "@sunxjs/auth/http";
 
 // ① 定义 "user" 账号体系：绑定角色、权限与设备字面量联合类型
 export const userAuth = defineAuth({
@@ -63,8 +63,8 @@ export type UserAuthService = AuthServiceOf<typeof userAuth>;
 ### 2. 在 Controller 中使用声明式鉴权与命令式治理（`orders.controller.ts`）
 
 ```ts
-import { Injectable } from "@sunx/core";
-import { Controller, Get, Post, type HttpContext } from "@sunx/http";
+import { Injectable } from "@sunxjs/core";
+import { Controller, Get, Post, type HttpContext } from "@sunxjs/http";
 import { userAuth, userHttp, type UserAuthService } from "./auth.ts";
 
 @Controller("/orders")
@@ -107,10 +107,10 @@ export class OrdersController {
 ### 3. 装配模块并启动（`main.ts`）
 
 ```ts
-import { defineModule } from "@sunx/core";
-import { ErrorFilter, HttpFactory, HttpModule } from "@sunx/http";
-import { AuthModule } from "@sunx/auth";
-import { HttpAuthModule } from "@sunx/auth/http";
+import { defineModule } from "@sunxjs/core";
+import { ErrorFilter, HttpFactory, HttpModule } from "@sunxjs/http";
+import { AuthModule } from "@sunxjs/auth";
+import { HttpAuthModule } from "@sunxjs/auth/http";
 import { userAuth, userHttp } from "./auth.ts";
 import { OrdersController } from "./orders.controller.ts";
 
@@ -155,7 +155,7 @@ await app.listen();
 ## 章节导航
 
 - [多账号体系与会话生命周期](./realms-and-sessions) — 详解 `defineAuth`、`AuthModule`、`stateful`/`jwt`/`hybrid-jwt`、双超时滑动续期、多端互斥与踢人 API。
-- [角色权限（RBAC）与资源策略](./rbac-and-policies) — 详解通配符权限规则、`orRole`、`@sunx/cache` 权限缓存与 `definePolicy()`。
+- [角色权限（RBAC）与资源策略](./rbac-and-policies) — 详解通配符权限规则、`orRole`、`@sunxjs/cache` 权限缓存与 `definePolicy()`。
 - [HTTP、Cookie 与 WebSocket 集成](./http-and-websocket) — 详解 5 大装饰器叠加规则、编译期防漏挂校验、签名 Cookie 与 `@OnUpgrade()` 鉴权。
-- [RPC 集成、分布式存储与密码学](./rpc-and-stores) — 详解 `@sunx/auth/rpc`、`RedisAuthStore`/`CacheAuthStore`、`hashPassword` 与 RFC 7519 JWT。
+- [RPC 集成、分布式存储与密码学](./rpc-and-stores) — 详解 `@sunxjs/auth/rpc`、`RedisAuthStore`/`CacheAuthStore`、`hashPassword` 与 RFC 7519 JWT。
 - [审计事件、错误与测试工装](./events-errors-and-testing) — 详解 `AUTH_EVENTS`、`AuthError` 异常体系与虚拟时钟测试。

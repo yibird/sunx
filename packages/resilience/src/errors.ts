@@ -1,7 +1,7 @@
 /** 熔断器状态快照联合类型。 */
 export type CircuitState = "closed" | "open" | "half-open" | "isolated";
 
-/** `@sunx/resilience` 错误基类；调用方应通过 `instanceof` 分支判断。 */
+/** `@sunxjs/resilience` 错误基类；调用方应通过 `instanceof` 分支判断。 */
 export class ResilienceError extends Error {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);

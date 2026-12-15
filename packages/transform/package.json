@@ -1,24 +1,77 @@
 {
-  "name": "@sunx/transform",
-  "module": "./src/index.ts",
+  "name": "@sunxjs/transform",
+  "version": "0.0.1",
+  "description": "Bun plugin for constructor injection in @sunxjs/core",
+  "keywords": [
+    "sunx",
+    "bun",
+    "transform",
+    "di",
+    "oxc",
+    "plugin",
+    "preload"
+  ],
+  "license": "MIT",
+  "author": "zchengfeng",
+  "homepage": "https://github.com/yibird/sunx#readme",
+  "bugs": {
+    "url": "https://github.com/yibird/sunx/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yibird/sunx.git",
+    "directory": "packages/transform"
+  },
   "type": "module",
+  "sideEffects": [
+    "./dist/preload.js"
+  ],
+  "engines": {
+    "bun": ">=1.4.4"
+  },
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "exports": {
-    ".": "./src/index.ts",
-    "./preload": "./src/preload.ts"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./preload": {
+      "types": "./dist/preload.d.ts",
+      "default": "./dist/preload.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
   },
   "scripts": {
     "typecheck": "bun check",
-    "test": "bun test ./test"
+    "test": "bun test ./test",
+    "test:coverage": "bun test --coverage ./test"
   },
-  "description": "Bun plugin for constructor injection in @sunx/core",
-  "devDependencies": {
-    "@types/bun": "latest"
+  "dependencies": {
+    "oxc-parser": "^0.162.0"
   },
   "peerDependencies": {
     "@types/bun": ">=1.4.3",
     "typescript": ">=5.0.0"
   },
-  "dependencies": {
-    "oxc-parser": "^0.162.0"
+  "peerDependenciesMeta": {
+    "@types/bun": {
+      "optional": true
+    },
+    "typescript": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@sunxjs/core": "workspace:*",
+    "@types/bun": "latest"
   }
 }

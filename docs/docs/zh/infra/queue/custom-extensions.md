@@ -1,12 +1,12 @@
 # 自定义驱动、拦截器与契约测试
 
-`@sunx/queue` 把运行时的每一个关键横切点都抽象成了极简、类型完备的接口，方便你按业务需求无缝扩展：
+`@sunxjs/queue` 把运行时的每一个关键横切点都抽象成了极简、类型完备的接口，方便你按业务需求无缝扩展：
 
 1. **`QueueInterceptor`**：全局入队与消费拦截器（上下文透传、租户恢复、链路追踪）。
 2. **`QueueDriver`**：接入任意底层存储或消息中间件（SQLite、PostgreSQL、SQS、NATS 等）。
 3. **`QueueSerializer`**：自定义负载编码、体积限制、压缩或 Schema 校验。
 4. **`QueueObserver` & `QueueClock`**：指标与告警观测，以及 0ms 确定性单元测试时钟。
-5. **`@sunx/queue/testing`**：官方驱动契约测试套件，依据 `capabilities` 自动验证你的自定义驱动。
+5. **`@sunxjs/queue/testing`**：官方驱动契约测试套件，依据 `capabilities` 自动验证你的自定义驱动。
 
 ---
 
@@ -39,7 +39,7 @@ export interface QueueInterceptor {
 ```ts
 // tenant-interceptor.ts — 运行命令：bun run tenant-interceptor.ts
 import { AsyncLocalStorage } from "node:async_hooks";
-import { createQueueManager, type QueueInterceptor } from "@sunx/queue";
+import { createQueueManager, type QueueInterceptor } from "@sunxjs/queue";
 
 interface TenantContext {
   readonly tenantId: string;
@@ -104,12 +104,12 @@ console.log("Verified restored tenantId:", observedTenant?.tenantId); // "tenant
 
 ### 内置生态：一行接入全链路追踪（`queueTraceInterceptor`）
 
-如果你同时使用 [`@sunx/logger`](/ops/logger) 与 [`@sunx/observability`](/ops/observability)，无需手写追踪头透传——直接挂载 `@sunx/logger/queue` 提供的 `queueTraceInterceptor()`，即可自动把 HTTP 链路的 W3C `traceparent` 与 `x-request-id` 透传到后台 Worker 日志（并自动生成当前消费节点的 `spanId`）：
+如果你同时使用 [`@sunxjs/logger`](/ops/logger) 与 [`@sunxjs/observability`](/ops/observability)，无需手写追踪头透传——直接挂载 `@sunxjs/logger/queue` 提供的 `queueTraceInterceptor()`，即可自动把 HTTP 链路的 W3C `traceparent` 与 `x-request-id` 透传到后台 Worker 日志（并自动生成当前消费节点的 `spanId`）：
 
 ```ts
-import { QueueModule } from "@sunx/queue";
-import { queueLoggingObserver, queueTraceInterceptor } from "@sunx/logger/queue";
-import { queueTelemetry } from "@sunx/observability";
+import { QueueModule } from "@sunxjs/queue";
+import { queueLoggingObserver, queueTraceInterceptor } from "@sunxjs/logger/queue";
+import { queueTelemetry } from "@sunxjs/observability";
 
 export const queueModule = QueueModule.forRoot({
   driver: redisDriver,
@@ -181,7 +181,7 @@ import {
   type QueueDriverCapabilities,
   type QueueStats,
   type QueueTimerHandle,
-} from "@sunx/queue";
+} from "@sunxjs/queue";
 
 export interface SqliteQueueDriverOptions {
   /** SQLite 文件路径，默认 `":memory:"`（生产可传如 `"./data/jobs.sqlite"`）。 */
@@ -711,7 +711,7 @@ import {
   JsonQueueSerializer,
   QueueSerializationError,
   type QueueSerializer,
-} from "@sunx/queue";
+} from "@sunxjs/queue";
 
 const GZIP_PREFIX = "gz:";
 
@@ -779,7 +779,7 @@ export class BoundedCompressedSerializer implements QueueSerializer {
 `QueueObserver.record(observation: QueueObservation)` 会接收 7 种冻结观测事件：`enqueued`、`started`、`completed`、`retrying`、`failed`、`deadLettered`、`timedOut`。同步与异步异常均由运行时完全隔离：
 
 ```ts
-import type { QueueObservation, QueueObserver } from "@sunx/queue";
+import type { QueueObservation, QueueObserver } from "@sunxjs/queue";
 
 export class QueueAlertObserver implements QueueObserver {
   readonly completedByQueue = new Map<string, number>();
@@ -807,7 +807,7 @@ export class QueueAlertObserver implements QueueObserver {
 
 ```ts
 // fake-queue-clock.ts
-import type { QueueClock, QueueTimerHandle } from "@sunx/queue";
+import type { QueueClock, QueueTimerHandle } from "@sunxjs/queue";
 
 const TIMER_ID = Symbol("fake-timer-id");
 
@@ -902,7 +902,7 @@ async function flushMicrotasks(rounds = 20): Promise<void> {
 ```ts
 // retry-clock.test.ts
 import { expect, test } from "bun:test";
-import { createQueueManager, MemoryQueueDriver } from "@sunx/queue";
+import { createQueueManager, MemoryQueueDriver } from "@sunxjs/queue";
 import { FakeQueueClock } from "./fake-queue-clock.ts";
 
 test("60s delayed job with exponential retry runs deterministically in 0ms", async () => {
@@ -939,9 +939,9 @@ test("60s delayed job with exponential retry runs deterministically in 0ms", asy
 
 ---
 
-## 5. 官方驱动契约测试套件（`@sunx/queue/testing`）
+## 5. 官方驱动契约测试套件（`@sunxjs/queue/testing`）
 
-只要你的自定义驱动通过了 `verifyQueueDriverContract(driver, options?)`，就可以确信它与 `@sunx/queue` 全部内置驱动遵循完全一致的语义契约。
+只要你的自定义驱动通过了 `verifyQueueDriverContract(driver, options?)`，就可以确信它与 `@sunxjs/queue` 全部内置驱动遵循完全一致的语义契约。
 
 ### 自动适配能力矩阵的 9 项契约验证
 
@@ -974,8 +974,8 @@ test("60s delayed job with exponential retry runs deterministically in 0ms", asy
 ```ts
 // sqlite-queue-driver.test.ts — 运行命令：bun test sqlite-queue-driver.test.ts
 import { test } from "bun:test";
-import { MemoryQueueDriver } from "@sunx/queue";
-import { verifyQueueDriverContract } from "@sunx/queue/testing";
+import { MemoryQueueDriver } from "@sunxjs/queue";
+import { verifyQueueDriverContract } from "@sunxjs/queue/testing";
 import { FakeQueueClock } from "./fake-queue-clock.ts";
 import { SqliteQueueDriver } from "./sqlite-queue-driver.ts";
 

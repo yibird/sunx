@@ -17,7 +17,7 @@ export interface TestRpcClientOptions extends Omit<RpcClientOptions, "baseUrl" |
 /**
  * 创建零端口、纯内存直连的端到端类型安全测试客户端：
  * - 传入 `RpcServer`：直调 `server.fetch(request)`；
- * - 传入 `@sunx/http` 的 `HttpApp`：直调 `app.inject(request)`，完整走通 HTTP 全局中间件、CORS、日志、追踪与 RPC 管线！
+ * - 传入 `@sunxjs/http` 的 `HttpApp`：直调 `app.inject(request)`，完整走通 HTTP 全局中间件、CORS、日志、追踪与 RPC 管线！
  */
 export function createTestRpcClient<TRouter extends RpcRouter<any>>(
   target: RpcTestTarget<TRouter>,
@@ -50,7 +50,7 @@ function assertEq<T>(caseName: string, actual: T, expected: T): void {
 }
 
 /**
- * 验证自定义 `RpcCodec` 实现的通用契约套件（子路径 `@sunx/rpc/testing`）：
+ * 验证自定义 `RpcCodec` 实现的通用契约套件（子路径 `@sunxjs/rpc/testing`）：
  * 校验元数据、对象/数组/数字/布尔/空值/Unicode 往返一致性、嵌套结构以及非法负载报错行为。
  */
 export function verifyRpcCodecContract(codec: RpcCodec): void {

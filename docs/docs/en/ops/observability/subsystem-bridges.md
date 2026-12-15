@@ -4,7 +4,7 @@ title: 7 Subsystem Bridges
 
 # 7 Subsystem Bridges
 
-`@sunx/observability` provides ready-to-use bridges for **7 Sunx subsystems**. Every bridge enforces **low-cardinality labels**, **zero PII**, and **out-of-band fault isolation (`safeTelemetry`)**.
+`@sunxjs/observability` provides ready-to-use bridges for **7 Sunx subsystems**. Every bridge enforces **low-cardinality labels**, **zero PII**, and **out-of-band fault isolation (`safeTelemetry`)**.
 
 ## Metric Quick-Reference
 
@@ -20,13 +20,13 @@ title: 7 Subsystem Bridges
 
 ---
 
-## 1. HTTP (`@sunx/observability/http`)
+## 1. HTTP (`@sunxjs/observability/http`)
 
 Mount `httpTelemetry()` as the **outermost** global middleware so it covers all downstream middleware, handlers, `ErrorFilter`s, and 404s:
 
 ```ts
-import { HttpFactory } from "@sunx/http";
-import { httpTelemetry } from "@sunx/observability/http";
+import { HttpFactory } from "@sunxjs/http";
+import { httpTelemetry } from "@sunxjs/observability/http";
 
 const app = await HttpFactory.create(AppModule);
 
@@ -48,13 +48,13 @@ Key guarantees:
 
 ---
 
-## 2. RPC (`@sunx/observability/rpc`)
+## 2. RPC (`@sunxjs/observability/rpc`)
 
-Implements `RpcObserver` for both native TypeScript RPC and `@sunx/rpc/connect` (Connect / gRPC-Web):
+Implements `RpcObserver` for both native TypeScript RPC and `@sunxjs/rpc/connect` (Connect / gRPC-Web):
 
 ```ts
-import { RpcModule } from "@sunx/rpc";
-import { rpcTelemetry } from "@sunx/observability/rpc";
+import { RpcModule } from "@sunxjs/rpc";
+import { rpcTelemetry } from "@sunxjs/observability/rpc";
 
 const rpcModule = RpcModule.forRoot({
   router: appRouter,
@@ -72,11 +72,11 @@ const rpcModule = RpcModule.forRoot({
 
 ---
 
-## 3. Cache (`@sunx/observability/cache`)
+## 3. Cache (`@sunxjs/observability/cache`)
 
 ```ts
-import { CacheModule } from "@sunx/cache";
-import { cacheTelemetry } from "@sunx/observability/cache";
+import { CacheModule } from "@sunxjs/cache";
+import { cacheTelemetry } from "@sunxjs/observability/cache";
 
 const cacheModule = CacheModule.forRoot({
   namespace: "orders",
@@ -91,11 +91,11 @@ const cacheModule = CacheModule.forRoot({
 
 ---
 
-## 4. Storage (`@sunx/observability/storage`)
+## 4. Storage (`@sunxjs/observability/storage`)
 
 ```ts
-import { LocalStorageDriver, StorageModule } from "@sunx/storage";
-import { storageTelemetry } from "@sunx/observability/storage";
+import { LocalStorageDriver, StorageModule } from "@sunxjs/storage";
+import { storageTelemetry } from "@sunxjs/observability/storage";
 
 const storageModule = StorageModule.forRoot({
   default: "receipts",
@@ -115,7 +115,7 @@ const storageModule = StorageModule.forRoot({
 
 ---
 
-## 5. Queue (`@sunx/observability/queue`)
+## 5. Queue (`@sunxjs/observability/queue`)
 
 Two complementary options:
 
@@ -123,8 +123,8 @@ Two complementary options:
 - `queueEventsTelemetry(app.events, telemetry, opts?)`: Subscribes to all 9 `QUEUE_EVENTS` on `EventBus` (including `queue.worker.lifecycle`) and returns an idempotent `uninstall()` function.
 
 ```ts
-import { MemoryQueueDriver, QueueModule } from "@sunx/queue";
-import { queueEventsTelemetry, queueTelemetry } from "@sunx/observability/queue";
+import { MemoryQueueDriver, QueueModule } from "@sunxjs/queue";
+import { queueEventsTelemetry, queueTelemetry } from "@sunxjs/observability/queue";
 
 // Option A (Recommended): QueueObserver with automatic error.type extraction
 const queueModule = QueueModule.forRoot({
@@ -151,10 +151,10 @@ Binding both `queueTelemetry()` and `queueEventsTelemetry()` to the same backend
 
 ---
 
-## 6. Schedule (`@sunx/observability/schedule`)
+## 6. Schedule (`@sunxjs/observability/schedule`)
 
 ```ts
-import { scheduleTelemetry } from "@sunx/observability/schedule";
+import { scheduleTelemetry } from "@sunxjs/observability/schedule";
 
 const uninstallScheduleMetrics = scheduleTelemetry(app.events, telemetry);
 ```
@@ -163,11 +163,11 @@ const uninstallScheduleMetrics = scheduleTelemetry(app.events, telemetry);
 
 ---
 
-## 7. Email (`@sunx/observability/email`)
+## 7. Email (`@sunxjs/observability/email`)
 
 ```ts
-import { EmailModule, MemoryEmailTransport } from "@sunx/email";
-import { emailTelemetry } from "@sunx/observability/email";
+import { EmailModule, MemoryEmailTransport } from "@sunxjs/email";
+import { emailTelemetry } from "@sunxjs/observability/email";
 
 const emailModule = EmailModule.forRoot({
   from: "no-reply@acme.dev",
@@ -189,4 +189,4 @@ const emailModule = EmailModule.forRoot({
 ## Next Steps
 
 - [Prometheus & /metrics Endpoint](./prometheus) — Expose all 7 subsystems on `/metrics` with zero external dependencies.
-- [OpenTelemetry & Custom Backends](./opentelemetry-and-custom) — Add distributed tracing and correlate logs with `@sunx/logger`.
+- [OpenTelemetry & Custom Backends](./opentelemetry-and-custom) — Add distributed tracing and correlate logs with `@sunxjs/logger`.

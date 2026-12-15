@@ -4,7 +4,7 @@ import * as httpApi from "../src/http.ts";
 import * as queueApi from "../src/queue.ts";
 import * as testingApi from "../src/testing/contracts.ts";
 
-describe("@sunx/logger public API contract", () => {
+describe("@sunxjs/logger public API contract", () => {
   it("exports exact expected runtime symbols from root entry without default export", () => {
     expect("default" in rootApi).toBe(false);
     expect(Object.keys(rootApi).sort()).toEqual(

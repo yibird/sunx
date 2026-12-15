@@ -3,7 +3,7 @@ import * as rootApi from "../index.ts";
 import * as redisApi from "../src/stores/redis.ts";
 import * as testingApi from "../src/testing/contracts.ts";
 
-describe("@sunx/idempotency public API contract", () => {
+describe("@sunxjs/idempotency public API contract", () => {
   it("exports exact expected runtime symbols from root entry without default export", () => {
     expect("default" in rootApi).toBe(false);
     expect(Object.keys(rootApi).sort()).toEqual(

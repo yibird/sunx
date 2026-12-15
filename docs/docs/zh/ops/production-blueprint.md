@@ -2,12 +2,12 @@
 
 本篇通过一个完整的 **订单与支付平台（`order-payment-api`）** 工程蓝图，把 Sunx 的核心能力与全部生产级包串成一套可直接落地的模块化架构：
 
-- **配置管理**：`@sunx/core` `loadConfig()` + 环境变量覆盖 + Zod（Standard Schema v1）强校验
-- **结构化日志与链路追踪**：`@sunx/logger`（开发 Pretty / 生产 NDJSON + 轮转文件 + 敏感字段脱敏）+ `AsyncLocalStorage` + `httpLogging` + `queueTraceInterceptor` + `emailTraceHook`
-- **指标与追踪**：`@sunx/observability`（Prometheus `/metrics` + 6 大子系统桥接 + 可无缝切换 OpenTelemetry）
-- **接口与任务双层幂等**：`@sunx/idempotency`（`@Idempotent` HTTP 防重与重放 + Worker 内 `IdempotencyService.execute()` 精确一次收据归档发信）
-- **入站与出站双层弹性保护**：`@sunx/resilience`（`httpRateLimit` + `httpResilience` + `@RateLimit`/`@Bulkhead`/`@CircuitBreaker` + 出站支付网关 `ResilienceRegistry` 管线 + `RetryBudget`）
-- **全套基础设施**：`@sunx/http`、`@sunx/openapi`、`@sunx/cache`、`@sunx/queue`、`@sunx/storage`、`@sunx/email`、共享 `Bun.RedisClient`、K8s `/livez` & `/readyz` 与优雅停机
+- **配置管理**：`@sunxjs/core` `loadConfig()` + 环境变量覆盖 + Zod（Standard Schema v1）强校验
+- **结构化日志与链路追踪**：`@sunxjs/logger`（开发 Pretty / 生产 NDJSON + 轮转文件 + 敏感字段脱敏）+ `AsyncLocalStorage` + `httpLogging` + `queueTraceInterceptor` + `emailTraceHook`
+- **指标与追踪**：`@sunxjs/observability`（Prometheus `/metrics` + 6 大子系统桥接 + 可无缝切换 OpenTelemetry）
+- **接口与任务双层幂等**：`@sunxjs/idempotency`（`@Idempotent` HTTP 防重与重放 + Worker 内 `IdempotencyService.execute()` 精确一次收据归档发信）
+- **入站与出站双层弹性保护**：`@sunxjs/resilience`（`httpRateLimit` + `httpResilience` + `@RateLimit`/`@Bulkhead`/`@CircuitBreaker` + 出站支付网关 `ResilienceRegistry` 管线 + `RetryBudget`）
+- **全套基础设施**：`@sunxjs/http`、`@sunxjs/openapi`、`@sunxjs/cache`、`@sunxjs/queue`、`@sunxjs/storage`、`@sunxjs/email`、共享 `Bun.RedisClient`、K8s `/livez` & `/readyz` 与优雅停机
 - **零端口端到端测试**：`app.inject()` + `createTestLogger()`
 
 ## 工程目录与架构流转
@@ -55,11 +55,11 @@ POST /api/v1/orders (Idempotency-Key: ord-req-001, traceparent: 00-...)
 
 ## 1. 配置加载与校验（`src/config.ts`）
 
-使用 `@sunx/core` 内置的 `loadConfig()`，支持从配置文件加载并叠加 `APP_` 前缀环境变量（自动类型转换），最终由 Zod Schema 做严格启动期校验（失败即快速退出，不带病启动）：
+使用 `@sunxjs/core` 内置的 `loadConfig()`，支持从配置文件加载并叠加 `APP_` 前缀环境变量（自动类型转换），最终由 Zod Schema 做严格启动期校验（失败即快速退出，不带病启动）：
 
 ```ts
 // src/config.ts
-import { loadConfig, type LoadedConfig } from "@sunx/core";
+import { loadConfig, type LoadedConfig } from "@sunxjs/core";
 import { z } from "zod";
 
 export const appConfigSchema = z.object({
@@ -143,11 +143,11 @@ import {
   jsonFormat,
   prettyFormat,
   type StructuredLogger,
-} from "@sunx/logger";
+} from "@sunxjs/logger";
 import {
   createPrometheusTelemetry,
   type PrometheusTelemetry,
-} from "@sunx/observability/prometheus";
+} from "@sunxjs/observability/prometheus";
 import type { AppConfig } from "./config.ts";
 
 export interface ObservabilityRuntime {
@@ -232,11 +232,11 @@ export function createObservabilityRuntime(
 
 ## 3. 路由 Schema 与领域模型（`src/orders/schemas.ts`）
 
-请求校验 Schema 同时是运行期校验与 `@sunx/openapi` 文档生成的唯一真相源：
+请求校验 Schema 同时是运行期校验与 `@sunxjs/openapi` 文档生成的唯一真相源：
 
 ```ts
 // src/orders/schemas.ts
-import { defineRouteSchemas } from "@sunx/http";
+import { defineRouteSchemas } from "@sunxjs/http";
 import { z } from "zod";
 
 export const CreateOrderBodySchema = z.object({
@@ -296,11 +296,11 @@ export interface OrderReceiptJob {
 
 ```ts
 // src/orders/service.ts
-import { Cache } from "@sunx/cache";
-import { createToken, Injectable, LOGGER, packageLogger, type Logger } from "@sunx/core";
-import { NotFoundError } from "@sunx/http";
-import { QueueManager } from "@sunx/queue";
-import { ResilienceRegistry } from "@sunx/resilience";
+import { Cache } from "@sunxjs/cache";
+import { createToken, Injectable, LOGGER, packageLogger, type Logger } from "@sunxjs/core";
+import { NotFoundError } from "@sunxjs/http";
+import { QueueManager } from "@sunxjs/queue";
+import { ResilienceRegistry } from "@sunxjs/resilience";
 import type { CreateOrderInput, OrderReceiptJob, OrderSummary } from "./schemas.ts";
 
 /** 可替换的支付网关客户端抽象，便于生产 HTTP 调用与单测零网络替身注入。 */
@@ -342,7 +342,7 @@ export class OrdersService {
       orderId,
       sku: input.sku,
       amountCents: input.amountCents,
-      cardToken: input.cardToken, // 将被 @sunx/logger 自动脱敏为 "[REDACTED]"
+      cardToken: input.cardToken, // 将被 @sunxjs/logger 自动脱敏为 "[REDACTED]"
     });
 
     // 1. 通过命名弹性管线调用外部支付网关（retry + RetryBudget -> circuitBreaker -> bulkhead -> timeout）
@@ -438,15 +438,15 @@ export class OrdersService {
 
 ## 5. 异步收据 Worker（`src/orders/processor.ts`）
 
-消费 `"receipts"` 队列时，`queueTraceInterceptor()` 已自动还原上游 HTTP 请求的 `traceId` 并生成当前消费节点的新 `spanId`；内部通过 `IdempotencyService.execute()` 确保即便任务因重试重复投递，收据归档（`@sunx/storage`）与邮件发送（`@sunx/email` + `emailTraceHook()`）也只会执行一次：
+消费 `"receipts"` 队列时，`queueTraceInterceptor()` 已自动还原上游 HTTP 请求的 `traceId` 并生成当前消费节点的新 `spanId`；内部通过 `IdempotencyService.execute()` 确保即便任务因重试重复投递，收据归档（`@sunxjs/storage`）与邮件发送（`@sunxjs/email` + `emailTraceHook()`）也只会执行一次：
 
 ```ts
 // src/orders/processor.ts
-import { Injectable, LOGGER, packageLogger, type Logger } from "@sunx/core";
-import { Mailer } from "@sunx/email";
-import { IdempotencyService } from "@sunx/idempotency";
-import { Process, Processor, type JobContext } from "@sunx/queue";
-import { Storage } from "@sunx/storage";
+import { Injectable, LOGGER, packageLogger, type Logger } from "@sunxjs/core";
+import { Mailer } from "@sunxjs/email";
+import { IdempotencyService } from "@sunxjs/idempotency";
+import { Process, Processor, type JobContext } from "@sunxjs/queue";
+import { Storage } from "@sunxjs/storage";
 import type { OrderReceiptJob } from "./schemas.ts";
 
 @Injectable(IdempotencyService, Storage, Mailer, LOGGER)
@@ -516,11 +516,11 @@ export class OrderReceiptProcessor {
 
 ```ts
 // src/orders/controller.ts
-import { Injectable } from "@sunx/core";
-import { Controller, Get, Post, type Input } from "@sunx/http";
-import { getIdempotencyContext, Idempotent } from "@sunx/idempotency";
-import { ApiDoc, ApiResponse } from "@sunx/openapi";
-import { Bulkhead, CircuitBreaker, RateLimit, Timeout } from "@sunx/resilience/http";
+import { Injectable } from "@sunxjs/core";
+import { Controller, Get, Post, type Input } from "@sunxjs/http";
+import { getIdempotencyContext, Idempotent } from "@sunxjs/idempotency";
+import { ApiDoc, ApiResponse } from "@sunxjs/openapi";
+import { Bulkhead, CircuitBreaker, RateLimit, Timeout } from "@sunxjs/resilience/http";
 import {
   createOrderSchemas,
   getOrderSchemas,
@@ -593,14 +593,14 @@ export class OrdersController {
 
 ```ts
 // src/main.ts
-import { CacheModule } from "@sunx/cache";
-import { defineModule } from "@sunx/core";
+import { CacheModule } from "@sunxjs/cache";
+import { defineModule } from "@sunxjs/core";
 import {
   EmailModule,
   escapeHtml,
   LogEmailTransport,
   type EmailTransport,
-} from "@sunx/email";
+} from "@sunxjs/email";
 import {
   cors,
   healthCheck,
@@ -609,36 +609,36 @@ import {
   securityHeaders,
   type HttpApp,
   type HttpContext,
-} from "@sunx/http";
+} from "@sunxjs/http";
 import {
   IdempotencyMiddleware,
   IdempotencyModule,
   MemoryIdempotencyStore,
   RedisIdempotencyStore,
   type IdempotencyStore,
-} from "@sunx/idempotency";
+} from "@sunxjs/idempotency";
 import {
   emailTraceHook,
   LoggerModule,
   type StructuredLogger,
-} from "@sunx/logger";
-import { httpLogging } from "@sunx/logger/http";
-import { queueTraceInterceptor } from "@sunx/logger/queue";
-import { cacheTelemetry } from "@sunx/observability/cache";
-import { emailTelemetry } from "@sunx/observability/email";
-import { httpTelemetry } from "@sunx/observability/http";
-import { type PrometheusTelemetry } from "@sunx/observability/prometheus";
-import { queueTelemetry } from "@sunx/observability/queue";
-import { storageTelemetry } from "@sunx/observability/storage";
-import { OpenApiModule } from "@sunx/openapi";
-import { ScalarRenderer } from "@sunx/openapi/scalar";
+} from "@sunxjs/logger";
+import { httpLogging } from "@sunxjs/logger/http";
+import { queueTraceInterceptor } from "@sunxjs/logger/queue";
+import { cacheTelemetry } from "@sunxjs/observability/cache";
+import { emailTelemetry } from "@sunxjs/observability/email";
+import { httpTelemetry } from "@sunxjs/observability/http";
+import { type PrometheusTelemetry } from "@sunxjs/observability/prometheus";
+import { queueTelemetry } from "@sunxjs/observability/queue";
+import { storageTelemetry } from "@sunxjs/observability/storage";
+import { OpenApiModule } from "@sunxjs/openapi";
+import { ScalarRenderer } from "@sunxjs/openapi/scalar";
 import {
   MemoryQueueDriver,
   QueueManager,
   QueueModule,
   type QueueDriver,
-} from "@sunx/queue";
-import { RedisQueueDriver } from "@sunx/queue/redis";
+} from "@sunxjs/queue";
+import { RedisQueueDriver } from "@sunxjs/queue/redis";
 import {
   bulkhead,
   circuitBreaker,
@@ -649,15 +649,15 @@ import {
   retry,
   RetryBudget,
   timeout,
-} from "@sunx/resilience";
-import { httpRateLimit, httpResilience } from "@sunx/resilience/http";
-import { RedisRateLimitStore } from "@sunx/resilience/redis";
+} from "@sunxjs/resilience";
+import { httpRateLimit, httpResilience } from "@sunxjs/resilience/http";
+import { RedisRateLimitStore } from "@sunxjs/resilience/redis";
 import {
   LocalStorageDriver,
   Storage,
   StorageModule,
   type StorageDriver,
-} from "@sunx/storage";
+} from "@sunxjs/storage";
 import { loadAppConfig, type AppConfig } from "./config.ts";
 import { createObservabilityRuntime } from "./observability.ts";
 import { OrdersController } from "./orders/controller.ts";
@@ -751,7 +751,7 @@ export async function createOrderPlatformApp(
     minRetriesPerSecond: 10,
   });
 
-  // 组装基础设施动态模块（单实例复用，严格遵循 @sunx/core 显式模块可见性）
+  // 组装基础设施动态模块（单实例复用，严格遵循 @sunxjs/core 显式模块可见性）
   const loggerModule = LoggerModule.forRoot(logger);
   const cacheModule = CacheModule.forRoot({
     namespace: "orders",
@@ -974,14 +974,14 @@ if (import.meta.main) {
 
 ## 8. 端到端测试（`test/orders.e2e.test.ts`）
 
-使用 `@sunx/http` 的零端口 `app.inject()` 与 `@sunx/logger/testing` 的 `createTestLogger()`，无需启动 Redis 或绑定 TCP 端口，即可在几十毫秒内验证**幂等重放、SHA-256 指纹防篡改、跨 HTTP → Queue → Email 全链路 `traceId` 一致性、敏感字段脱敏、健康检查与 Prometheus 指标导出**：
+使用 `@sunxjs/http` 的零端口 `app.inject()` 与 `@sunxjs/logger/testing` 的 `createTestLogger()`，无需启动 Redis 或绑定 TCP 端口，即可在几十毫秒内验证**幂等重放、SHA-256 指纹防篡改、跨 HTTP → Queue → Email 全链路 `traceId` 一致性、敏感字段脱敏、健康检查与 Prometheus 指标导出**：
 
 ```ts
 // test/orders.e2e.test.ts
 import { describe, expect, it } from "bun:test";
-import { MemoryEmailTransport } from "@sunx/email";
-import { createTestLogger } from "@sunx/logger/testing";
-import { MemoryStorageDriver } from "@sunx/storage";
+import { MemoryEmailTransport } from "@sunxjs/email";
+import { createTestLogger } from "@sunxjs/logger/testing";
+import { MemoryStorageDriver } from "@sunxjs/storage";
 import { createOrderPlatformApp } from "../src/main.ts";
 
 describe("Order & Payment Platform E2E", () => {

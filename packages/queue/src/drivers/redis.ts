@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { createLogger, type Logger } from "@sunx/core";
+import { createLogger, type Logger } from "@sunxjs/core";
 import {
   systemQueueClock,
   type DriverConsumeOptions,
@@ -642,7 +642,7 @@ export class RedisQueueDriver implements QueueDriver {
     if (options.logger !== undefined) {
       if (!isObjectLike(options.logger) || typeof options.logger.error !== "function") {
         throw new QueueConfigurationError(
-          "RedisQueueDriver logger must implement the @sunx/core Logger interface.",
+          "RedisQueueDriver logger must implement the @sunxjs/core Logger interface.",
         );
       }
       this.#logger = options.logger;

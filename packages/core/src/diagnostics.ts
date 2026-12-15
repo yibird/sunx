@@ -1,4 +1,4 @@
-// @sunx/transform-ignore
+// @sunxjs/transform-ignore
 import type { ProviderScope } from "./contracts.ts";
 import type { ApplicationState } from "./application.ts";
 

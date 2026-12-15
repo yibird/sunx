@@ -1,4 +1,4 @@
-// @sunx/transform-ignore
+// @sunxjs/transform-ignore
 import {
   createToken,
   defineModule,
@@ -6,10 +6,10 @@ import {
   MODULES,
   packageLogger,
   readModuleDefinition,
-} from "@sunx/core";
-import type { AsyncModuleConfig, DynamicModule, InjectionToken, Logger } from "@sunx/core";
-import type { ModuleInput, ModuleRegistry, ProviderDependency, ProviderLike } from "@sunx/core";
-import type { ResolvedDependencies } from "@sunx/core";
+} from "@sunxjs/core";
+import type { AsyncModuleConfig, DynamicModule, InjectionToken, Logger } from "@sunxjs/core";
+import type { ModuleInput, ModuleRegistry, ProviderDependency, ProviderLike } from "@sunxjs/core";
+import type { ResolvedDependencies } from "@sunxjs/core";
 import { HttpDefinitionError, type ErrorFilterClass } from "./errors.ts";
 import { getControllerMetadata } from "./routing.ts";
 import { HttpServer, type HttpServerSettings } from "./server.ts";

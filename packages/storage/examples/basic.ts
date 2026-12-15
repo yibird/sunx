@@ -1,14 +1,14 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { createApp, createLogger, defineModule, Injectable } from "@sunx/core";
+import { createApp, createLogger, defineModule, Injectable } from "@sunxjs/core";
 import {
   LocalStorageDriver,
   MemoryStorageDriver,
   Storage,
   StorageManager,
   StorageModule,
-} from "@sunx/storage";
+} from "@sunxjs/storage";
 
 @Injectable(Storage, StorageManager)
 class DocumentService {

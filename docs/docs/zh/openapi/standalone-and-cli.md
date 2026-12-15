@@ -1,13 +1,13 @@
 # 无服务器生成、YAML 导出与 CLI
 
-`@sunx/openapi` 可以在**不创建 DI 容器、不启动 HTTP 服务器、也不加载 `@sunx/transform` preload** 的条件下直接导出静态 OpenAPI JSON / YAML 文件，非常适合 CI 流水线生成客户端 SDK 或检测 API 契约破坏性变更。
+`@sunxjs/openapi` 可以在**不创建 DI 容器、不启动 HTTP 服务器、也不加载 `@sunxjs/transform` preload** 的条件下直接导出静态 OpenAPI JSON / YAML 文件，非常适合 CI 流水线生成客户端 SDK 或检测 API 契约破坏性变更。
 
 ---
 
 ## 1. 编程式离线生成（`generateDocument` / `generateDocumentAsync` / `toYaml`）
 
 ```ts
-import { generateDocument, generateDocumentAsync, toYaml } from "@sunx/openapi";
+import { generateDocument, generateDocumentAsync, toYaml } from "@sunxjs/openapi";
 import { UsersModule } from "./modules/users/module.ts";
 import { OrdersModule } from "./modules/orders/module.ts";
 import { ExternalGatewayDocs } from "./external-docs.ts";
@@ -49,7 +49,7 @@ await Bun.write("dist/openapi.yaml", toYaml(document));
 配置文件默认读取具名导出 `openapi` 或 `default`（也支持导出同步/异步工厂函数返回配置对象）：
 
 ```ts
-import type { GenerateDocumentOptions } from "@sunx/openapi";
+import type { GenerateDocumentOptions } from "@sunxjs/openapi";
 import { OrdersModule, UsersModule } from "./modules/index.ts";
 
 export const openapi = {

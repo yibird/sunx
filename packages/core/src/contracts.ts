@@ -24,7 +24,7 @@ export type ResolvedToken<TToken extends InjectionToken> =
         ? Value
         : unknown;
 /**
- * 供 `@sunx/transform` 静态识别的 Token 注入标记类型；运行时完全擦除。
+ * 供 `@sunxjs/transform` 静态识别的 Token 注入标记类型；运行时完全擦除。
  * 在构造函数参数中写 `logger: Injected<typeof LOGGER>` 即可获得完整类型推导且无需实验性装饰器。
  */
 export type Injected<TToken extends InjectionToken> = ResolvedToken<TToken>;

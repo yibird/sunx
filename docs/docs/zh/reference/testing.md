@@ -12,7 +12,7 @@ Sunx 从内核设计之初就把**零端口、零外部依赖、毫秒级确定�
 
 ```ts
 import { describe, expect, test } from "bun:test";
-import { createApp, createToken, defineModule, Injectable } from "@sunx/core";
+import { createApp, createToken, defineModule, Injectable } from "@sunxjs/core";
 
 interface PaymentGateway {
   charge(amountCents: number): Promise<{ readonly receiptId: string }>;
@@ -81,8 +81,8 @@ describe("CheckoutService", () => {
 
 ```ts
 import { describe, expect, test } from "bun:test";
-import { defineModule, Injectable } from "@sunx/core";
-import { Controller, Get, HttpFactory, HttpModule, Post, type Input } from "@sunx/http";
+import { defineModule, Injectable } from "@sunxjs/core";
+import { Controller, Get, HttpFactory, HttpModule, Post, type Input } from "@sunxjs/http";
 import { z } from "zod";
 
 const createOrderSchema = {
@@ -158,14 +158,14 @@ describe("Orders API", () => {
 
 ## 3. 结构化日志断言
 
-`@sunx/logger/testing` 导出的 `createTestLogger()` 会创建一个默认 `level: "debug"`、扁平 `jsonFormat()` 且挂载 `MemoryTransport` 的日志组合，让你在零磁盘/控制台 I/O 下精确断言 `event`、`package`、`traceId`、`error` 以及脱敏效果：
+`@sunxjs/logger/testing` 导出的 `createTestLogger()` 会创建一个默认 `level: "debug"`、扁平 `jsonFormat()` 且挂载 `MemoryTransport` 的日志组合，让你在零磁盘/控制台 I/O 下精确断言 `event`、`package`、`traceId`、`error` 以及脱敏效果：
 
 ```ts
 import { expect, test } from "bun:test";
-import { defineModule, Injectable } from "@sunx/core";
-import { Controller, Get, HttpFactory, HttpModule } from "@sunx/http";
-import { httpLogging } from "@sunx/logger/http";
-import { createTestLogger } from "@sunx/logger/testing";
+import { defineModule, Injectable } from "@sunxjs/core";
+import { Controller, Get, HttpFactory, HttpModule } from "@sunxjs/http";
+import { httpLogging } from "@sunxjs/logger/http";
+import { createTestLogger } from "@sunxjs/logger/testing";
 
 @Injectable()
 @Controller("/ping")
@@ -220,13 +220,13 @@ Sunx 每个基础设施包都内置了零外部依赖、支持**可注入虚拟�
 
 | 包 | 内存替身 | 关键测试能力与检查方法 |
 |---|---|---|
-| `@sunx/cache` | `MemoryStore` | 支持自定义单调时钟 `clock`（0ms 验证 TTL 过期）、`maxEntries` 淘汰测试、暴露 `size` / `evictions` / `expirations` |
-| `@sunx/storage` | `MemoryStorageDriver` | 零磁盘 I/O，支持 `maxBytes`/`maxObjects` 容量限制测试、可选 `presign` 回调，暴露 `size` / `objectCount` / `usedBytes` |
-| `@sunx/queue` | `MemoryQueueDriver` | 支持注入虚拟 `clock` 实现 0ms 确定性延迟与重试推进，完整支持优先级、去重、DLQ、`getJob`、`getStats` |
-| `@sunx/email` | `MemoryEmailTransport` | 不可变发件箱快照：`outbox`、`size`、`last()`、`findByRecipient(addr)`、`clear()`，关闭后保留 `outbox` 便于关停断言 |
-| `@sunx/idempotency` | `MemoryIdempotencyStore` & `createFakeRedisClient()`（`/testing`） | `MemoryIdempotencyStore` 支持虚拟 `clock` 与 `size`；`createFakeRedisClient()` 仿真 Bun/ioredis 客户端、PX TTL、全部 4 个幂等 Lua 脚本及 `failNext(err)` 故障注入 |
-| `@sunx/resilience` | `MemoryRateLimitStore` | 支持注入 `clock` 验证滑动窗口与令牌桶恢复，提供 `size`、`reset(key)`、`clear()` |
-| `@sunx/logger` | `MemoryTransport` & `createTestLogger()`（`/testing`） | 零 I/O 捕获 `entry` 与格式化文本行，提供 `findByEvent()`、`findByLevel()`、`clear()` |
+| `@sunxjs/cache` | `MemoryStore` | 支持自定义单调时钟 `clock`（0ms 验证 TTL 过期）、`maxEntries` 淘汰测试、暴露 `size` / `evictions` / `expirations` |
+| `@sunxjs/storage` | `MemoryStorageDriver` | 零磁盘 I/O，支持 `maxBytes`/`maxObjects` 容量限制测试、可选 `presign` 回调，暴露 `size` / `objectCount` / `usedBytes` |
+| `@sunxjs/queue` | `MemoryQueueDriver` | 支持注入虚拟 `clock` 实现 0ms 确定性延迟与重试推进，完整支持优先级、去重、DLQ、`getJob`、`getStats` |
+| `@sunxjs/email` | `MemoryEmailTransport` | 不可变发件箱快照：`outbox`、`size`、`last()`、`findByRecipient(addr)`、`clear()`，关闭后保留 `outbox` 便于关停断言 |
+| `@sunxjs/idempotency` | `MemoryIdempotencyStore` & `createFakeRedisClient()`（`/testing`） | `MemoryIdempotencyStore` 支持虚拟 `clock` 与 `size`；`createFakeRedisClient()` 仿真 Bun/ioredis 客户端、PX TTL、全部 4 个幂等 Lua 脚本及 `failNext(err)` 故障注入 |
+| `@sunxjs/resilience` | `MemoryRateLimitStore` | 支持注入 `clock` 验证滑动窗口与令牌桶恢复，提供 `size`、`reset(key)`、`clear()` |
+| `@sunxjs/logger` | `MemoryTransport` & `createTestLogger()`（`/testing`） | 零 I/O 捕获 `entry` 与格式化文本行，提供 `findByEvent()`、`findByLevel()`、`clear()` |
 
 ## 5. 自定义驱动与传输器的 `/testing` 契约套件
 
@@ -236,15 +236,15 @@ Sunx 每个基础设施包都内置了零外部依赖、支持**可注入虚拟�
 
 | 导入路径 | 导出函数 | 运行方式 | 验证的核心契约 |
 |---|---|---|---|
-| `@sunx/logger/testing` | `verifyLogTransportContract(name, createFixture)` | 自动注册 `bun:test` `describe/it` | 多级别写入、`flush()` 送达、`error` 序列化、幂等 `close()` |
-| `@sunx/cache/testing` | `verifyCacheStoreContract(store, opts?)` | 框架无关 `async` 函数（在 `test()` 中 `await`） | 缺失语义、读写删、TTL 过期、`delByPattern`、可选 `keys()` 与 `close()` |
-| `@sunx/cache/testing` | `verifyCacheNotifierContract(notifier, opts?)` | 框架无关 `async` 函数 | 订阅、发布、取消订阅、可选 `onReconnect` 与 `close()` |
-| `@sunx/storage/testing` | `verifyStorageDriverContract(driver, opts?)` | 框架无关 `async` 函数 | 缺失语义、文本/二进制/JSON/流/0 字节写入、Range 读取、原生 `copy`、前缀/分隔符/游标分页 `list`、`deleteMany`、可选 `presign` 与 `close()` |
-| `@sunx/queue/testing` | `verifyQueueDriverContract(driver, opts?)` | 框架无关 `async` 函数 | 入队/消费/ack、失败重试/nack、按 `capabilities` 诚实验证延迟/优先级/去重/查询移除/死信重放与清空/统计、支持 `advanceClock` |
-| `@sunx/email/testing` | `verifyEmailTransportContract(transport, opts?)` | 框架无关 `async` 函数 | 单封发送（text/html/headers/tags/idempotencyKey）、多收件人（to/cc/bcc/replyTo）、文本与内联 `cid` 附件、可选 `sendBatch`、`verify` 与幂等 `close()` |
-| `@sunx/idempotency/testing` | `verifyIdempotencyStoreContract({ name, createStore, verifyClose? })` | 自动注册 `bun:test` `describe/it` | 原子 `acquire`、`lockToken` 栅栏保护（`extend`/`release`/`complete`）、虚拟时钟 TTL 过期、显式 `delete`、关闭后拒写 `IdempotencyClosedError` |
-| `@sunx/resilience/testing` | `verifyRateLimitStoreContract(name, factory)` | 自动注册 `bun:test` `describe/it` | 滑动窗口与令牌桶双算法、Key 隔离、权重 `cost > 1`、虚拟时钟恢复、`reset()` 与幂等 `close()` |
-| `@sunx/openapi/testing` | `verifyDocsRendererContract(renderer, opts?)` | 框架无关 `async` 函数 | `page()` 返回完整 HTML、已知静态资源返回 200 `Response`、未知资源返回 404 `Response`（附 `DOCS_CONTRACT_DOCUMENT`） |
+| `@sunxjs/logger/testing` | `verifyLogTransportContract(name, createFixture)` | 自动注册 `bun:test` `describe/it` | 多级别写入、`flush()` 送达、`error` 序列化、幂等 `close()` |
+| `@sunxjs/cache/testing` | `verifyCacheStoreContract(store, opts?)` | 框架无关 `async` 函数（在 `test()` 中 `await`） | 缺失语义、读写删、TTL 过期、`delByPattern`、可选 `keys()` 与 `close()` |
+| `@sunxjs/cache/testing` | `verifyCacheNotifierContract(notifier, opts?)` | 框架无关 `async` 函数 | 订阅、发布、取消订阅、可选 `onReconnect` 与 `close()` |
+| `@sunxjs/storage/testing` | `verifyStorageDriverContract(driver, opts?)` | 框架无关 `async` 函数 | 缺失语义、文本/二进制/JSON/流/0 字节写入、Range 读取、原生 `copy`、前缀/分隔符/游标分页 `list`、`deleteMany`、可选 `presign` 与 `close()` |
+| `@sunxjs/queue/testing` | `verifyQueueDriverContract(driver, opts?)` | 框架无关 `async` 函数 | 入队/消费/ack、失败重试/nack、按 `capabilities` 诚实验证延迟/优先级/去重/查询移除/死信重放与清空/统计、支持 `advanceClock` |
+| `@sunxjs/email/testing` | `verifyEmailTransportContract(transport, opts?)` | 框架无关 `async` 函数 | 单封发送（text/html/headers/tags/idempotencyKey）、多收件人（to/cc/bcc/replyTo）、文本与内联 `cid` 附件、可选 `sendBatch`、`verify` 与幂等 `close()` |
+| `@sunxjs/idempotency/testing` | `verifyIdempotencyStoreContract({ name, createStore, verifyClose? })` | 自动注册 `bun:test` `describe/it` | 原子 `acquire`、`lockToken` 栅栏保护（`extend`/`release`/`complete`）、虚拟时钟 TTL 过期、显式 `delete`、关闭后拒写 `IdempotencyClosedError` |
+| `@sunxjs/resilience/testing` | `verifyRateLimitStoreContract(name, factory)` | 自动注册 `bun:test` `describe/it` | 滑动窗口与令牌桶双算法、Key 隔离、权重 `cost > 1`、虚拟时钟恢复、`reset()` 与幂等 `close()` |
+| `@sunxjs/openapi/testing` | `verifyDocsRendererContract(renderer, opts?)` | 框架无关 `async` 函数 | `page()` 返回完整 HTML、已知静态资源返回 200 `Response`、未知资源返回 404 `Response`（附 `DOCS_CONTRACT_DOCUMENT`） |
 
 ### 运行示例
 
@@ -252,11 +252,11 @@ Sunx 每个基础设施包都内置了零外部依赖、支持**可注入虚拟�
 
 ```ts
 import { test } from "bun:test";
-import { verifyStorageDriverContract } from "@sunx/storage/testing";
-import { verifyCacheStoreContract } from "@sunx/cache/testing";
-import { verifyQueueDriverContract } from "@sunx/queue/testing";
-import { verifyEmailTransportContract } from "@sunx/email/testing";
-import { verifyDocsRendererContract } from "@sunx/openapi/testing";
+import { verifyStorageDriverContract } from "@sunxjs/storage/testing";
+import { verifyCacheStoreContract } from "@sunxjs/cache/testing";
+import { verifyQueueDriverContract } from "@sunxjs/queue/testing";
+import { verifyEmailTransportContract } from "@sunxjs/email/testing";
+import { verifyDocsRendererContract } from "@sunxjs/openapi/testing";
 import { MyOssStorageDriver } from "./oss-driver.ts";
 import { MyRedisCacheStore } from "./redis-cache-store.ts";
 
@@ -275,9 +275,9 @@ test("MyRedisCacheStore conforms to CacheStore contract", async () => {
 **模式 B：内建 `bun:test` 套件注册函数**（适用于 `logger` / `idempotency` / `resilience`）：
 
 ```ts
-import { verifyLogTransportContract } from "@sunx/logger/testing";
-import { verifyIdempotencyStoreContract } from "@sunx/idempotency/testing";
-import { verifyRateLimitStoreContract } from "@sunx/resilience/testing";
+import { verifyLogTransportContract } from "@sunxjs/logger/testing";
+import { verifyIdempotencyStoreContract } from "@sunxjs/idempotency/testing";
+import { verifyRateLimitStoreContract } from "@sunxjs/resilience/testing";
 import { MyCustomIdempotencyStore } from "./my-idempotency-store.ts";
 import { MyCustomRateLimitStore } from "./my-rate-limit-store.ts";
 
@@ -309,13 +309,13 @@ verifyLogTransportContract("MyCustomTransport", async () => {
 });
 ```
 
-## 6. Bun 覆盖率与 `@sunx/transform/preload` 注意事项
+## 6. Bun 覆盖率与 `@sunxjs/transform/preload` 注意事项
 
-如果你同时启用了 `@sunx/transform/preload` 与 `bun test --coverage`，需要注意一个容易导致**函数覆盖率莫名偏低**的细节：
+如果你同时启用了 `@sunxjs/transform/preload` 与 `bun test --coverage`，需要注意一个容易导致**函数覆盖率莫名偏低**的细节：
 
-:::warning 为什么覆盖率脚本不要加载 `@sunx/transform/preload`？
+:::warning 为什么覆盖率脚本不要加载 `@sunxjs/transform/preload`？
 
-`@sunx/transform` 在模块加载期会为每个源码文件中的**顶层具名类**追加一个惰性依赖元数据工厂函数（挂载在 `Symbol.for("sunx:deps")` 上），用于按需提供构造函数依赖描述符。
+`@sunxjs/transform` 在模块加载期会为每个源码文件中的**顶层具名类**追加一个惰性依赖元数据工厂函数（挂载在 `Symbol.for("sunx:deps")` 上），用于按需提供构造函数依赖描述符。
 
 对于工具类、错误类、DTO 或从未被注册为 DI Class Provider 的类，这些由插件注入的元数据函数在运行期间永远不会被调用；而 Bun 的按文件函数覆盖率统计会把这些注入函数计为“未执行函数”，从而拉低真实业务代码的函数覆盖率。
 
@@ -323,12 +323,12 @@ verifyLogTransportContract("MyCustomTransport", async () => {
 
 ### 推荐的测试脚本拆分方案
 
-参考 Sunx 仓库自身（如 `@sunx/http`）的实践，将**集成测试**与**覆盖率收集**拆为两条脚本：
+参考 Sunx 仓库自身（如 `@sunxjs/http`）的实践，将**集成测试**与**覆盖率收集**拆为两条脚本：
 
 ```json
 {
   "scripts": {
-    "test": "bun test --preload @sunx/transform/preload ./test",
+    "test": "bun test --preload @sunxjs/transform/preload ./test",
     "test:coverage": "bun test --coverage ./test"
   }
 }
@@ -337,5 +337,5 @@ verifyLogTransportContract("MyCustomTransport", async () => {
 并在测试设计上遵循以下实践：
 
 1. **核心业务逻辑与基础设施单元测试**：使用显式 `@Injectable(...)`、`static inject = [...]` 或 Factory Provider，这样在不加载 Transform preload 的 `test:coverage` 运行中也能全部通过，获得准确的行覆盖率与函数覆盖率（Sunx 自身要求各包行/函数覆盖率均达到 `≥ 90%`，报告输出至 `coverage/lcov.info`）。
-2. **装饰器 / 零注解自动推断集成测试**：放在 `bun test --preload @sunx/transform/preload` 中验证真实的构造函数类型分析与 `Injected<typeof TOKEN>` 注入行为。
-3. **避免在 `bunfig.toml` 全局强绑 `[test] preload`**：如果在 `bunfig.toml` 中写入了 `[test] preload = ["@sunx/transform/preload"]`，则运行 `bun test --coverage` 时也会自动带上 preload；建议改用 `package.json` 脚本按需传 `--preload`，或在 CI 中为覆盖率命令指定独立的 `--config`。
+2. **装饰器 / 零注解自动推断集成测试**：放在 `bun test --preload @sunxjs/transform/preload` 中验证真实的构造函数类型分析与 `Injected<typeof TOKEN>` 注入行为。
+3. **避免在 `bunfig.toml` 全局强绑 `[test] preload`**：如果在 `bunfig.toml` 中写入了 `[test] preload = ["@sunxjs/transform/preload"]`，则运行 `bun test --coverage` 时也会自动带上 preload；建议改用 `package.json` 脚本按需传 `--preload`，或在 CI 中为覆盖率命令指定独立的 `--config`。

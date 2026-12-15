@@ -8,7 +8,7 @@ import {
   type ModuleRef,
   type ModuleRegistry,
   type ProviderLike,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import {
   getProcessMethodMetadata,
   getProcessorMetadata,
@@ -177,7 +177,7 @@ export async function discoverProcessors(
       });
     }
   } else {
-    // 1. 显式 processors 条目（复用 @sunx/core indexClassProviderModules 推断归属模块）
+    // 1. 显式 processors 条目（复用 @sunxjs/core indexClassProviderModules 推断归属模块）
     if (options.processors && options.processors.length > 0) {
       const classModules = indexClassProviderModules(classProviders);
       const pairCtors = new Map<ModuleInput, Map<InjectionToken, Function>>();

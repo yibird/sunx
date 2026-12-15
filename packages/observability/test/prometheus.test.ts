@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import { createCache } from "@sunx/cache";
-import { createLogger, defineModule } from "@sunx/core";
-import { createMailer, MemoryEmailTransport } from "@sunx/email";
-import { defineController, HttpFactory, HttpModule } from "@sunx/http";
+import { createCache } from "@sunxjs/cache";
+import { createLogger, defineModule } from "@sunxjs/core";
+import { createMailer, MemoryEmailTransport } from "@sunxjs/email";
+import { defineController, HttpFactory, HttpModule } from "@sunxjs/http";
 import { cacheTelemetry, emailTelemetry, httpTelemetry } from "../index.ts";
 import {
   createPrometheusTelemetry,

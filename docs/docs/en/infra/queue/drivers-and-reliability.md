@@ -6,14 +6,14 @@ Shipping a background queue to production comes down to three engineering fundam
 
 Message brokers have fundamentally different data models — Redis Streams are append-only logs without priority preemption, and AMQP 0-9-1 cannot look up or remove an arbitrary job by ID.
 
-`@sunx/queue` enforces **Honest Capabilities**: every `QueueDriver` exposes a frozen `capabilities: QueueDriverCapabilities` object. Requesting any feature where `capabilities.<cap> === false` (such as passing `priority` on `RedisQueueDriver`, or calling `getJob()` / passing `jobId` on `RabbitMQQueueDriver`) **immediately throws `QueueCapabilityError`** instead of silently ignoring or faking behavior.
+`@sunxjs/queue` enforces **Honest Capabilities**: every `QueueDriver` exposes a frozen `capabilities: QueueDriverCapabilities` object. Requesting any feature where `capabilities.<cap> === false` (such as passing `priority` on `RedisQueueDriver`, or calling `getJob()` / passing `jobId` on `RabbitMQQueueDriver`) **immediately throws `QueueCapabilityError`** instead of silently ignoring or faking behavior.
 
 | Driver | Import Subpath | Third-Party Deps | `delay` | `priority` | `deduplication` | `jobLookup` | `deadLetter` | `stats` | `nativeRetry` | Best For |
 |---|---|---|---|---|---|---|---|---|---|---|
-| `MemoryQueueDriver` | `@sunx/queue` | None | Yes | Yes | Yes | Yes | Yes | Yes | No (managed) | Local dev, single-node scripts, 0ms deterministic unit tests with a virtual clock |
-| `RedisQueueDriver` | `@sunx/queue/redis` | None (Bun 1.4+ native `Bun.RedisClient`) | Yes (ZSET + Lua) | **No** (honest) | Yes (`SET NX PX`) | Yes (Hash) | Yes (DLQ Stream) | Yes | No (managed) | Zero-dependency lightweight distributed queues on Redis / Valkey |
-| `BullMQQueueDriver` | `@sunx/queue/bullmq` | Optional `bullmq >=5.0.0` | Yes | Yes | Yes | Yes | Yes (failed replay) | Yes | **Yes** (atomic Lua retry) | Priority queues + existing Redis/BullMQ ecosystem & dashboards |
-| `RabbitMQQueueDriver` | `@sunx/queue/rabbitmq` | Optional `amqplib >=0.10.0` | Opt-in (`x-delayed-message` / `ttl-dlx`) | Opt-in (`maxPriority > 0`) | **No** (honest) | **No** (honest) | Yes (DLX + DLQ) | Yes | No (managed) | Existing AMQP 0-9-1 brokers needing Exchange/RoutingKey routing & protocol backpressure |
+| `MemoryQueueDriver` | `@sunxjs/queue` | None | Yes | Yes | Yes | Yes | Yes | Yes | No (managed) | Local dev, single-node scripts, 0ms deterministic unit tests with a virtual clock |
+| `RedisQueueDriver` | `@sunxjs/queue/redis` | None (Bun 1.4+ native `Bun.RedisClient`) | Yes (ZSET + Lua) | **No** (honest) | Yes (`SET NX PX`) | Yes (Hash) | Yes (DLQ Stream) | Yes | No (managed) | Zero-dependency lightweight distributed queues on Redis / Valkey |
+| `BullMQQueueDriver` | `@sunxjs/queue/bullmq` | Optional `bullmq >=5.0.0` | Yes | Yes | Yes | Yes | Yes (failed replay) | Yes | **Yes** (atomic Lua retry) | Priority queues + existing Redis/BullMQ ecosystem & dashboards |
+| `RabbitMQQueueDriver` | `@sunxjs/queue/rabbitmq` | Optional `amqplib >=0.10.0` | Opt-in (`x-delayed-message` / `ttl-dlx`) | Opt-in (`maxPriority > 0`) | **No** (honest) | **No** (honest) | Yes (DLX + DLQ) | Yes | No (managed) | Existing AMQP 0-9-1 brokers needing Exchange/RoutingKey routing & protocol backpressure |
 
 ### `QueueDriverCapabilities` Breakdown
 
@@ -29,7 +29,7 @@ Message brokers have fundamentally different data models — Redis Streams are a
 
 ## Production Driver Configurations
 
-### 1. `RedisQueueDriver` (`@sunx/queue/redis`, Zero Third-Party Deps)
+### 1. `RedisQueueDriver` (`@sunxjs/queue/redis`, Zero Third-Party Deps)
 
 Built directly on Bun 1.4+'s native `Bun.RedisClient` and Redis Streams Consumer Groups — no `ioredis` or `node-redis` required. Under the hood it provides:
 
@@ -44,7 +44,7 @@ Built directly on Bun 1.4+'s native `Bun.RedisClient` and Redis Streams Consumer
   - `maxDeadLetters` (default `10_000`): Caps `{prefix}:{queue}:dlq` using `XADD ... MAXLEN ~ <maxDeadLetters>`.
 
 ```ts
-import { RedisQueueDriver } from "@sunx/queue/redis";
+import { RedisQueueDriver } from "@sunxjs/queue/redis";
 
 // Option A: Driver creates and owns its internal Bun.RedisClient (driver.ownsClient === true)
 const redisDriver = new RedisQueueDriver({
@@ -72,12 +72,12 @@ const sharedDriver = new RedisQueueDriver({
 // sharedDriver.close() never closes sharedRedis
 ```
 
-### 2. `BullMQQueueDriver` (`@sunx/queue/bullmq`, Optional Peer `bullmq >=5`)
+### 2. `BullMQQueueDriver` (`@sunxjs/queue/bullmq`, Optional Peer `bullmq >=5`)
 
 Pick `BullMQQueueDriver` when you need **priority ordering** or already operate BullMQ / BullBoard tooling. `bullmq` is lazy-loaded only on first use. Because it declares `nativeRetry: true`, BullMQ's atomic Redis Lua engine handles retry scheduling and lock renewal without double-retrying, and `UnrecoverableJobError` is automatically bridged to BullMQ's `UnrecoverableError` / `discard()`.
 
 ```ts
-import { BullMQQueueDriver } from "@sunx/queue/bullmq";
+import { BullMQQueueDriver } from "@sunxjs/queue/bullmq";
 
 const bullDriver = new BullMQQueueDriver({
   connection: {
@@ -95,7 +95,7 @@ const bullDriver = new BullMQQueueDriver({
 });
 ```
 
-### 3. `RabbitMQQueueDriver` (`@sunx/queue/rabbitmq`, Optional Peer `amqplib >=0.10`)
+### 3. `RabbitMQQueueDriver` (`@sunxjs/queue/rabbitmq`, Optional Peer `amqplib >=0.10`)
 
 Built for AMQP 0-9-1 infrastructure. Delay and priority are opt-in so you never rely on unconfigured broker plugins by accident:
 
@@ -107,7 +107,7 @@ Built for AMQP 0-9-1 infrastructure. Delay and priority are opt-in so you never 
 - Use `EnqueueOptions.driverOptions` (`RabbitMQEnqueueDriverOptions`: `{ exchange, routingKey, headers, persistent }`) as an AMQP routing escape hatch.
 
 ```ts
-import { RabbitMQQueueDriver } from "@sunx/queue/rabbitmq";
+import { RabbitMQQueueDriver } from "@sunxjs/queue/rabbitmq";
 
 const rabbitDriver = new RabbitMQQueueDriver({
   url: process.env.AMQP_URL!,
@@ -161,10 +161,10 @@ Sunx strictly separates **externally supplied** vs **internally created** resour
 - `type: "exponential"`: waits `min(delayMs * 2^(attempt - 1), maxDelayMs)` after 1-based failure `attempt`.
 - `jitter: true`: adds `[0%, +25%]` random jitter on top of the capped delay to spread out concurrent retries and avoid thundering herds.
 
-The pure helper `calculateBackoffDelay(attempt, backoff, random?)` is exported directly from `@sunx/queue`:
+The pure helper `calculateBackoffDelay(attempt, backoff, random?)` is exported directly from `@sunxjs/queue`:
 
 ```ts
-import { calculateBackoffDelay, type QueueBackoffOptions } from "@sunx/queue";
+import { calculateBackoffDelay, type QueueBackoffOptions } from "@sunxjs/queue";
 
 const backoff: QueueBackoffOptions = {
   type: "exponential",
@@ -196,7 +196,7 @@ import {
   Processor,
   UnrecoverableJobError,
   type JobContext,
-} from "@sunx/queue";
+} from "@sunxjs/queue";
 
 @Processor("billing", {
   maxAttempts: 5,
@@ -292,7 +292,7 @@ await billing.resume();                 // Resumes consumption
 
 ## Domain Events (`QUEUE_EVENTS`)
 
-`QueueManager` publishes 9 frozen domain events to `@sunx/core`'s `EVENT_BUS` (both sync and async listener exceptions are completely fault-isolated):
+`QueueManager` publishes 9 frozen domain events to `@sunxjs/core`'s `EVENT_BUS` (both sync and async listener exceptions are completely fault-isolated):
 
 | Constant | Event Name | Payload Type (`QueueEventPayloadMap`) | Key Fields |
 |---|---|---|---|
@@ -308,7 +308,7 @@ await billing.resume();                 // Resumes consumption
 
 ## Graceful Shutdown & In-Flight Draining
 
-`QueueManager` hooks cleanly into the `@sunx/core` lifecycle:
+`QueueManager` hooks cleanly into the `@sunxjs/core` lifecycle:
 
 1. `onApplicationBootstrap`: Discovers and validates all `@Processor` / `@Process` routes (fails fast on duplicate routes before consuming anything).
 2. `onApplicationReady`: Starts all worker subscriptions when `autoStart !== false` and `mode === "all"` (rolls back started subscriptions if any queue fails to start).
@@ -330,7 +330,7 @@ await queueManager.stop({ timeout: 30_000, abortRunning: false });
 
 ## Error Hierarchy (`QueueError`)
 
-All `@sunx/queue` errors extend `QueueError`. Always branch on `instanceof` and typed fields rather than matching message text:
+All `@sunxjs/queue` errors extend `QueueError`. Always branch on `instanceof` and typed fields rather than matching message text:
 
 | Error Class | Extra Properties | Typical Cause |
 |---|---|---|
@@ -347,4 +347,4 @@ All `@sunx/queue` errors extend `QueueError`. Always branch on `instanceof` and 
 
 ## Next Steps
 
-- [Custom Drivers, Interceptors & Contracts](./custom-extensions): Write cross-cutting context interceptors, build a durable SQLite queue driver, customize serialization and observers, test retries in 0ms with a fake clock, and validate drivers with `@sunx/queue/testing`.
+- [Custom Drivers, Interceptors & Contracts](./custom-extensions): Write cross-cutting context interceptors, build a durable SQLite queue driver, customize serialization and observers, test retries in 0ms with a fake clock, and validate drivers with `@sunxjs/queue/testing`.

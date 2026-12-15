@@ -4,12 +4,12 @@
 
 ## 1. Metrics, Tracing & `RPC_EVENTS`
 
-Wire `@sunx/observability/rpc` in one line to export low-cardinality RPC metrics and server spans to Prometheus or OpenTelemetry:
+Wire `@sunxjs/observability/rpc` in one line to export low-cardinality RPC metrics and server spans to Prometheus or OpenTelemetry:
 
 ```ts
-import { createPrometheusTelemetry } from "@sunx/observability/prometheus";
-import { rpcTelemetry } from "@sunx/observability/rpc";
-import { RpcModule } from "@sunx/rpc";
+import { createPrometheusTelemetry } from "@sunxjs/observability/prometheus";
+import { rpcTelemetry } from "@sunxjs/observability/rpc";
+import { RpcModule } from "@sunxjs/rpc";
 import { appRouter } from "./router.ts";
 
 const telemetry = createPrometheusTelemetry({ prefix: "myapp" });
@@ -28,7 +28,7 @@ export const rpcModule = RpcModule.forRoot({
 | `rpc.server.duration` | Histogram (ms) | Same as above | Call or stream duration distribution |
 | `rpc.server.stream.chunks` | Counter | Same as above | Total emitted stream chunks |
 
-`RpcModule` and `ConnectModule` also publish 6 frozen `RPC_EVENTS` on `@sunx/core` `EVENT_BUS`:
+`RpcModule` and `ConnectModule` also publish 6 frozen `RPC_EVENTS` on `@sunxjs/core` `EVENT_BUS`:
 `rpc.call.started`, `rpc.call.completed`, `rpc.call.failed`, `rpc.stream.started`, `rpc.stream.completed`, `rpc.stream.failed`.
 
 ---
@@ -38,7 +38,7 @@ export const rpcModule = RpcModule.forRoot({
 Implement the 4-member `RpcCodec` interface to preserve `Date`, `BigInt`, `Map`, or custom binary encodings:
 
 ```ts
-import { RpcCodecError, type RpcCodec } from "@sunx/rpc";
+import { RpcCodecError, type RpcCodec } from "@sunxjs/rpc";
 
 export class DateAwareJsonCodec implements RpcCodec {
   readonly name = "date-json";
@@ -61,11 +61,11 @@ export class DateAwareJsonCodec implements RpcCodec {
 
 ---
 
-## 3. Zero-Port Integration & Contract Testing (`@sunx/rpc/testing`)
+## 3. Zero-Port Integration & Contract Testing (`@sunxjs/rpc/testing`)
 
 ```ts
 import { expect, test } from "bun:test";
-import { createTestRpcClient, verifyRpcCodecContract } from "@sunx/rpc/testing";
+import { createTestRpcClient, verifyRpcCodecContract } from "@sunxjs/rpc/testing";
 import { DateAwareJsonCodec } from "./date-codec.ts";
 import type { AppRouter } from "./router.ts";
 

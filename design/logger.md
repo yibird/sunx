@@ -1,4 +1,4 @@
-# `@sunx/logger` 模块设计说明
+# `@sunxjs/logger` 模块设计说明
 
 > 本文定义 `packages/logger` 的架构定位、管线设计、字段契约、脱敏机制、传输器与轮转语义、异步上下文追踪以及 HTTP / Queue 子路径桥接契约。
 
@@ -6,14 +6,14 @@
 
 ## 1. 定位与边界
 
-- `@sunx/core` 仅维护极简 `Logger` 契约、`LOGGER` Token 与 `createLogger()` 控制台兜底实现。
-- `@sunx/logger` 是面向生产环境的结构化日志实现，直接实现 `@sunx/core` 的 `Logger` 接口：将其传入 `createApp(root, { logger })` 或 `HttpFactory.create(root, { logger })` 即可零侵入接管全框架 11 个包的结构化日志。
-- 核心入口 `@sunx/logger` 保持**零第三方运行时依赖**（仅使用 Bun / Web / Node 标准能力 `node:async_hooks`、`node:fs`、`node:path`、`crypto`）。
-- 跨模块集成采用与 `@sunx/observability` 一致的**可选子路径导出**：
-  - `@sunx/logger`：核心日志管线、`AsyncLocalStorage` 上下文、W3C `traceparent` 编解码、内置脱敏/序列化/过滤、扁平 `jsonFormat`、`prettyFormat`、`ConsoleTransport`、`FileTransport`、`StreamTransport`、`MemoryTransport`、`LoggerModule`。
-  - `@sunx/logger/http`（可选 peer `@sunx/http`）：HTTP 请求追踪与结构化访问日志中间件 `httpLogging()`、`getRequestTrace()`、`getRequestLogger()`。
-  - `@sunx/logger/queue`（可选 peer `@sunx/queue`）：任务链路透传 `injectQueueTraceHeaders()`、`withJobLogContext()`、`runJobWithLogContext()`、`queueLoggingObserver()`。
-  - `@sunx/logger/testing`：`createTestLogger()` 与 `verifyLogTransportContract()` 传输器契约测试套件。
+- `@sunxjs/core` 仅维护极简 `Logger` 契约、`LOGGER` Token 与 `createLogger()` 控制台兜底实现。
+- `@sunxjs/logger` 是面向生产环境的结构化日志实现，直接实现 `@sunxjs/core` 的 `Logger` 接口：将其传入 `createApp(root, { logger })` 或 `HttpFactory.create(root, { logger })` 即可零侵入接管全框架 11 个包的结构化日志。
+- 核心入口 `@sunxjs/logger` 保持**零第三方运行时依赖**（仅使用 Bun / Web / Node 标准能力 `node:async_hooks`、`node:fs`、`node:path`、`crypto`）。
+- 跨模块集成采用与 `@sunxjs/observability` 一致的**可选子路径导出**：
+  - `@sunxjs/logger`：核心日志管线、`AsyncLocalStorage` 上下文、W3C `traceparent` 编解码、内置脱敏/序列化/过滤、扁平 `jsonFormat`、`prettyFormat`、`ConsoleTransport`、`FileTransport`、`StreamTransport`、`MemoryTransport`、`LoggerModule`。
+  - `@sunxjs/logger/http`（可选 peer `@sunxjs/http`）：HTTP 请求追踪与结构化访问日志中间件 `httpLogging()`、`getRequestTrace()`、`getRequestLogger()`。
+  - `@sunxjs/logger/queue`（可选 peer `@sunxjs/queue`）：任务链路透传 `injectQueueTraceHeaders()`、`withJobLogContext()`、`runJobWithLogContext()`、`queueLoggingObserver()`。
+  - `@sunxjs/logger/testing`：`createTestLogger()` 与 `verifyLogTransportContract()` 传输器契约测试套件。
 
 ---
 
@@ -74,7 +74,7 @@ Level Gate ─▶ Context Assembly ─▶ Serializers ─▶ Filters ─▶ Mask
 
 - **内置 `AsyncLocalStorage`**：`runWithLogContext(fields, fn)` 创建隔离的浅拷贝子上下文；`updateLogContext(fields)` 支持在鉴权等中间件内原地追加 `userId`/`tenantId`，全链路单例 Service、Cache、Storage、Email 无需透传 `logger` 参数即可自动附带上下文。
 - **W3C `traceparent` 编解码**：严格遵循 W3C Trace Context Level 1（校验版本、拒绝全 0 `traceId`/`spanId`，保留未来版本扩展字段）。
-- **与 `@sunx/observability` 协同**：推荐中间件顺序为 `httpTelemetry` → `httpLogging` → 业务中间件。当外层 `httpTelemetry` 已通过 OTel `withSpan` 激活 Span 且 Logger 配置了 OTel `contextProvider`（或 `httpLogging` 配置了 `resolveTrace`）时，`httpLogging` 自动复用外层 `traceId`/`spanId`，确保日志、指标与分布式链路 100% 对齐。
+- **与 `@sunxjs/observability` 协同**：推荐中间件顺序为 `httpTelemetry` → `httpLogging` → 业务中间件。当外层 `httpTelemetry` 已通过 OTel `withSpan` 激活 Span 且 Logger 配置了 OTel `contextProvider`（或 `httpLogging` 配置了 `resolveTrace`）时，`httpLogging` 自动复用外层 `traceId`/`spanId`，确保日志、指标与分布式链路 100% 对齐。
 - **优雅关闭**：`StructuredLogger` 实现 `flush()`、`close()` 与 `[Symbol.asyncDispose]()`。建议先 `await app.close()` 再 `await logger.close()`；`LoggerModule.forRoot(logger)` 在 `onApplicationShutdown` 仅执行非破坏性 `flush()`，确保关闭与销毁阶段的日志不丢失。
 
 ---

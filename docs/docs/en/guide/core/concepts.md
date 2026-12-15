@@ -45,7 +45,7 @@ In Sunx, each class declares **what it needs**, and the container constructs and
 
 ```ts
 // demo-di.ts — run with: bun run demo-di.ts
-import { createApp, defineModule, Injectable } from "@sunx/core";
+import { createApp, defineModule, Injectable } from "@sunxjs/core";
 
 @Injectable()
 class TaxCalculator {
@@ -102,7 +102,7 @@ Use `createToken<Type>("name")` to create a unique, type-safe key.
 
 ```ts
 // demo-token.ts — run with: bun run demo-token.ts
-import { createApp, createToken, defineModule, Injectable } from "@sunx/core";
+import { createApp, createToken, defineModule, Injectable } from "@sunxjs/core";
 
 interface CacheClient {
   get(key: string): string | undefined;
@@ -160,7 +160,7 @@ Sunx enforces two simple rules:
 
 ```ts
 // demo-module.ts — run with: bun run demo-module.ts
-import { createApp, defineModule, Injectable } from "@sunx/core";
+import { createApp, defineModule, Injectable } from "@sunxjs/core";
 
 // --- Users Module ---
 @Injectable()
@@ -234,7 +234,7 @@ Sunx catches this "captive dependency" at `app.init()` with `ScopeViolationError
 
 ```ts
 // demo-scope.ts — run with: bun run demo-scope.ts
-import { createApp, defineModule, Injectable } from "@sunx/core";
+import { createApp, defineModule, Injectable } from "@sunxjs/core";
 
 @Injectable()
 class RequestTx {
@@ -265,7 +265,7 @@ const AppModule = defineModule({
 const app = createApp(AppModule);
 await app.init();
 
-// Each request gets its own isolated scope (@sunx/http handles this automatically)
+// Each request gets its own isolated scope (@sunxjs/http handles this automatically)
 for (const orderId of ["ord_1", "ord_2"]) {
   await using scope = app.createScope("request");
   const handler = await scope.resolve(CheckoutHandler);
@@ -311,7 +311,7 @@ import {
   type OnApplicationShutdown,
   type OnModuleDestroy,
   type OnModuleInit,
-} from "@sunx/core";
+} from "@sunxjs/core";
 
 @Injectable()
 class DatabasePool implements OnModuleInit, OnModuleDestroy {
@@ -364,7 +364,7 @@ Every module can inject these four built-in tokens without importing anything ex
 | Built-in Token | Resolves To | Common Use |
 |---|---|---|
 | `Config` / `AppConfig` | `Config<T>` | Type-safe reads from config files & env vars (`config.values.http.port` / `config.get("http.port")`) |
-| `LOGGER` | `Logger` | Structured logging (automatically upgraded when you pass `@sunx/logger`) |
+| `LOGGER` | `Logger` | Structured logging (automatically upgraded when you pass `@sunxjs/logger`) |
 | `EVENT_BUS` | `EventBus` | In-process domain events (e.g. `order.created`) |
 | `APPLICATION_LIFECYCLE` | `ApplicationLifecycle` | Subscribe to `onReady()` or read the shutdown `signal` |
 
@@ -378,9 +378,9 @@ Across Sunx (`HttpModule`, `CacheModule`, `QueueModule`, `StorageModule`, `Email
 ### Comparison: `forRoot` vs `forRootAsync`
 
 ```ts
-import { defineModule } from "@sunx/core";
-import { CacheModule } from "@sunx/cache";
-import { HttpModule } from "@sunx/http";
+import { defineModule } from "@sunxjs/core";
+import { CacheModule } from "@sunxjs/cache";
+import { HttpModule } from "@sunxjs/http";
 import { AppConfig } from "./config.ts";
 
 // Static configuration — concise for prototypes and tests

@@ -2,7 +2,7 @@
 
 小项目怎么摆文件都能跑起来，但当后端增长到 20 个以上业务域、多个开发者并行提交时，**目录结构决定了架构边界能否长期守住**。
 
-Sunx 推荐**按业务特性划分模块（Feature-First）**，而不是按技术角色平铺目录（Layer-First），并借助 `@sunx/core` 的编译期可见性规则，把团队口头约定变成无法绕过的编译期强约束。
+Sunx 推荐**按业务特性划分模块（Feature-First）**，而不是按技术角色平铺目录（Layer-First），并借助 `@sunxjs/core` 的编译期可见性规则，把团队口头约定变成无法绕过的编译期强约束。
 
 ## 按特性划分模块的依据
 
@@ -47,7 +47,7 @@ my-sunx-service/
 ├── test/
 │   ├── helpers/                    # 测试夹具与 Mock Provider 工厂
 │   └── orders.e2e.test.ts          # app.inject() 端到端集成测试
-├── bunfig.toml                     # 可选：@sunx/transform/preload 配置
+├── bunfig.toml                     # 可选：@sunxjs/transform/preload 配置
 └── package.json
 ```
 
@@ -58,7 +58,7 @@ my-sunx-service/
 | 组件类型 | 归属位置 | 是否放入 `exports` | 说明 |
 |---|---|---|---|
 | **Repository / DAO** | 特性模块私有 | **否** | 绝不跨模块直接访问别人的数据表或存储实现 |
-| **Controller / WebSocket 端点** | 特性模块私有 | **否** | `@sunx/http` 通过内部模块注册表自动发现，无需对外导出 |
+| **Controller / WebSocket 端点** | 特性模块私有 | **否** | `@sunxjs/http` 通过内部模块注册表自动发现，无需对外导出 |
 | **Domain Service / Port** | 特性模块公开契约 | **是** | 其他模块只能通过你导出的 Service 或类型化 Token 与你协作 |
 | **Shared Infra Module** | `src/infra/` | **是** | 统一管理外部连接生命周期与 `forRootAsync` 装配，按需导出抽象客户端 |
 
@@ -75,7 +75,7 @@ OrdersController ──▶ OrdersService ──▶ OrderRepository ──▶ DB_
 
 如果发现 `OrdersModule` 导入了 `BillingModule`，而 `BillingModule` 又需要导入 `OrdersModule`，说明两个域之间存在耦合过紧的共享逻辑或异步流程。常见解法有两种：
 1. **抽取下沉模块**：把共享查询或基础领域模型提取到独立的底层模块。
-2. **事件或队列解耦**：改用进程内 [`EVENT_BUS`](/guide/core/event-bus) 或持久化 [`@sunx/queue`](/infra/queue) 发布领域事件，将同步双向依赖转为单向异步通知。
+2. **事件或队列解耦**：改用进程内 [`EVENT_BUS`](/guide/core/event-bus) 或持久化 [`@sunxjs/queue`](/infra/queue) 发布领域事件，将同步双向依赖转为单向异步通知。
 
 :::
 
@@ -87,7 +87,7 @@ OrdersController ──▶ OrdersService ──▶ OrderRepository ──▶ DB_
 
 ```ts
 // src/modules/orders/module.ts
-import { defineModule } from "@sunx/core";
+import { defineModule } from "@sunxjs/core";
 import { InfraModule } from "../../infra/infra.module.ts";
 import { InventoryModule } from "../inventory/module.ts";
 import { OrdersController } from "./controller.ts";
@@ -108,8 +108,8 @@ export const OrdersModule = defineModule({
 
 ```ts
 // src/app.module.ts
-import { defineModule } from "@sunx/core";
-import { HttpModule } from "@sunx/http";
+import { defineModule } from "@sunxjs/core";
+import { HttpModule } from "@sunxjs/http";
 import { AppConfig } from "./config/schema.ts";
 import { InfraModule } from "./infra/infra.module.ts";
 import { InventoryModule } from "./modules/inventory/module.ts";
@@ -147,15 +147,15 @@ export const RootModule = defineModule({
 
 ```ts
 // src/app.ts
-import type { Config, ConfigLoadOptions, Logger, ProviderLike } from "@sunx/core";
+import type { Config, ConfigLoadOptions, Logger, ProviderLike } from "@sunxjs/core";
 import {
   cors,
   healthCheck,
   HttpFactory,
   securityHeaders,
   type HttpApp,
-} from "@sunx/http";
-import { httpLogging } from "@sunx/logger/http";
+} from "@sunxjs/http";
+import { httpLogging } from "@sunxjs/logger/http";
 import { RootModule } from "./app.module.ts";
 import { AppConfig } from "./config/schema.ts";
 
@@ -195,8 +195,8 @@ export async function buildApp(options: BuildAppOptions): Promise<HttpApp> {
 
 ```ts
 // src/main.ts
-import { loadConfig } from "@sunx/core";
-import { createStructuredLogger, jsonFormat, prettyFormat } from "@sunx/logger";
+import { loadConfig } from "@sunxjs/core";
+import { createStructuredLogger, jsonFormat, prettyFormat } from "@sunxjs/logger";
 import { buildApp } from "./app.ts";
 import { AppConfig, appConfigSchema } from "./config/schema.ts";
 

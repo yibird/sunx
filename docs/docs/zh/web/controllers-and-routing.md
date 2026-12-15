@@ -1,12 +1,12 @@
 # 控制器、路由与响应
 
-在 `@sunx/http` 中，Controller 是普通的 `@sunx/core` class Provider：你可以像其他服务一样通过构造函数注入依赖，同时使用装饰器（或无装饰器的 `defineController`）声明路由元数据。
+在 `@sunxjs/http` 中，Controller 是普通的 `@sunxjs/core` class Provider：你可以像其他服务一样通过构造函数注入依赖，同时使用装饰器（或无装饰器的 `defineController`）声明路由元数据。
 
 ## 声明控制器与路由
 
 ### 路由装饰器
 
-`@sunx/http` 提供完整的标准 HTTP 方法装饰器：
+`@sunxjs/http` 提供完整的标准 HTTP 方法装饰器：
 
 - `@Controller(prefix?)` / `@Controller(options)` / `@Controller(prefix, options)`：声明控制器前缀、局部中间件与端点排除规则（详见下方 [`@Controller` 属性与端点排除](#controller-属性与端点排除)）。
 - `@Get(path?, schemas?)`
@@ -27,7 +27,7 @@ import {
   Post,
   Put,
   type Input,
-} from "@sunx/http";
+} from "@sunxjs/http";
 
 @Controller("/users")
 export class UsersController {
@@ -82,7 +82,7 @@ export class UsersController {
 | `prefix` | `string` | `"/"` | Controller 路由前缀（如 `"/users"`，自动归一化；不可与 `path` 同时指定） |
 | `path` | `string` | `undefined` | `prefix` 的等价别名，便于与 `defineController({ path })` 保持一致（不可与 `prefix` 同时指定） |
 | `middleware` | `readonly MiddlewareInput[]` | `undefined` | 仅作用于当前 Controller 全部路由的局部中间件，与类级 `@Middleware(...)` 等价，支持纯函数、实例对象与 DI Token |
-| `excludes` | `readonly ControllerExcludeRule[]` | `[]` | 需要排除的端点列表；匹配的端点**不会注册为 HTTP 路由**，也不会出现在 `describeController()` 与 `@sunx/openapi` 文档中 |
+| `excludes` | `readonly ControllerExcludeRule[]` | `[]` | 需要排除的端点列表；匹配的端点**不会注册为 HTTP 路由**，也不会出现在 `describeController()` 与 `@sunxjs/openapi` 文档中 |
 
 #### `excludes` 端点匹配规则（`ControllerExcludeRule`）
 
@@ -95,12 +95,12 @@ export class UsersController {
 
 :::tip 适用场景：继承通用基类 Controller 与按环境关闭端点
 
-`@sunx/http` 在路由发现阶段会自动沿原型链扫描基类的路由方法、类级 `@SetMetadata` 与 `@Middleware`（子类声明优先覆盖基类）。结合 `excludes`，你可以复用通用 CRUD 基类并按业务需要屏蔽危险端点，或按特性开关禁用整个调试 Controller（即使所有端点均被排除也不会报错）：
+`@sunxjs/http` 在路由发现阶段会自动沿原型链扫描基类的路由方法、类级 `@SetMetadata` 与 `@Middleware`（子类声明优先覆盖基类）。结合 `excludes`，你可以复用通用 CRUD 基类并按业务需要屏蔽危险端点，或按特性开关禁用整个调试 Controller（即使所有端点均被排除也不会报错）：
 
 :::
 
 ```ts
-import { Controller, Delete, Get, Post, Put, type Input } from "@sunx/http";
+import { Controller, Delete, Get, Post, Put, type Input } from "@sunxjs/http";
 
 abstract class BaseCrudController {
   @Get("/")
@@ -167,7 +167,7 @@ export class InternalController {
 如果不想在路由方法上使用装饰器，可以使用 `defineController()`，它写入与 `@Controller` / `@Get` 完全一致的路由元数据，同样支持类级与路由级局部中间件以及 `excludes` 端点排除：
 
 ```ts
-import { defineController, type Input } from "@sunx/http";
+import { defineController, type Input } from "@sunxjs/http";
 
 class ArticlesController {
   list() {
@@ -211,14 +211,14 @@ HttpModule.forRoot({
 
 :::info 前缀作用域提示
 
-- 全局 `prefix` 作用于所有已发现的 HTTP Controller 路由，也会被 `@sunx/openapi` 对齐（见 [OpenAPI 文档](/openapi)）。
+- 全局 `prefix` 作用于所有已发现的 HTTP Controller 路由，也会被 `@sunxjs/openapi` 对齐（见 [OpenAPI 文档](/openapi)）。
 - 内置中间件 `healthCheck()` 的 `/livez` 与 `/readyz` 是直接在全局中间件层拦截原始请求路径，不受 `prefix` 影响，因此 K8s 探针始终可访问根路径 `/livez` 与 `/readyz`。
 
 :::
 
 ## 路由发现模式
 
-`@sunx/http` 提供三种清晰的 Controller / WebSocket 端点发现策略，均要求目标模块已进入应用依赖图（由根模块直接/间接导入，或列入 `HttpModuleOptions.imports`），但 **Controller 本身不需要被模块 `exports`**。
+`@sunxjs/http` 提供三种清晰的 Controller / WebSocket 端点发现策略，均要求目标模块已进入应用依赖图（由根模块直接/间接导入，或列入 `HttpModuleOptions.imports`），但 **Controller 本身不需要被模块 `exports`**。
 
 ### 1. 默认全应用自动发现（推荐）
 
@@ -354,7 +354,7 @@ async generateReport(input: Input<{}, "/reports/:id">) {
 在路由装饰器第二个参数中声明 `status` 与 `responseHeaders`（启动期预归一化，避免每请求重复创建 `Headers`）：
 
 ```ts
-import { Controller, Get, HttpStatus, Post, type Input } from "@sunx/http";
+import { Controller, Get, HttpStatus, Post, type Input } from "@sunxjs/http";
 
 @Controller("/jobs")
 export class JobsController {

@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { afterEach, expect, test } from "bun:test";
 import type { BunRequest, ServerWebSocket } from "bun";
-import { createLogger, defineModule, type ModuleRef } from "@sunx/core";
+import { createLogger, defineModule, type ModuleRef } from "@sunxjs/core";
 import { z } from "zod";
 import {
   BadRequestError,

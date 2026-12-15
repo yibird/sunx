@@ -1,12 +1,12 @@
 # Controllers, Routing & Responses
 
-In `@sunx/http`, a Controller is a standard `@sunx/core` class Provider: it receives dependencies through constructor injection just like any service, while declaring route metadata via decorators or the decorator-free `defineController()` helper.
+In `@sunxjs/http`, a Controller is a standard `@sunxjs/core` class Provider: it receives dependencies through constructor injection just like any service, while declaring route metadata via decorators or the decorator-free `defineController()` helper.
 
 ## Declaring Controllers and Routes
 
 ### Route Decorators
 
-`@sunx/http` exports decorators for all standard HTTP verbs:
+`@sunxjs/http` exports decorators for all standard HTTP verbs:
 
 - `@Controller(prefix?)` / `@Controller(options)` / `@Controller(prefix, options)`: Declares the controller path prefix, controller-level middleware, and excluded endpoints (see [`@Controller` Options & Excluding Endpoints](#controller-options--excluding-endpoints)).
 - `@Get(path?, schemas?)`
@@ -27,7 +27,7 @@ import {
   Post,
   Put,
   type Input,
-} from "@sunx/http";
+} from "@sunxjs/http";
 
 @Controller("/users")
 export class UsersController {
@@ -82,7 +82,7 @@ export class UsersController {
 | `prefix` | `string` | `"/"` | Controller route prefix (e.g. `"/users"`, auto-normalized; cannot be combined with `path`) |
 | `path` | `string` | `undefined` | Alias for `prefix` matching `defineController({ path })` (cannot be combined with `prefix`) |
 | `middleware` | `readonly MiddlewareInput[]` | `undefined` | Controller-level middleware applied to all routes on this controller (equivalent to class-level `@Middleware(...)`) |
-| `excludes` | `readonly ControllerExcludeRule[]` | `[]` | Endpoints to exclude — excluded routes are **neither registered as HTTP routes nor exposed** by `describeController()` / `@sunx/openapi` |
+| `excludes` | `readonly ControllerExcludeRule[]` | `[]` | Endpoints to exclude — excluded routes are **neither registered as HTTP routes nor exposed** by `describeController()` / `@sunxjs/openapi` |
 
 #### `excludes` Matching Rules (`ControllerExcludeRule`)
 
@@ -100,7 +100,7 @@ Route discovery walks the prototype chain, inheriting route handlers as well as 
 :::
 
 ```ts
-import { Controller, Delete, Get, Post, Put, type Input } from "@sunx/http";
+import { Controller, Delete, Get, Post, Put, type Input } from "@sunxjs/http";
 
 abstract class BaseCrudController {
   @Get("/")
@@ -167,7 +167,7 @@ Route path composition follows deterministic rules:
 If you prefer not to use method decorators, `defineController()` writes the exact same metadata as `@Controller` / `@Get` and also supports controller-level and route-level middleware as well as `excludes`:
 
 ```ts
-import { defineController, type Input } from "@sunx/http";
+import { defineController, type Input } from "@sunxjs/http";
 
 class ArticlesController {
   list() {
@@ -211,14 +211,14 @@ HttpModule.forRoot({
 
 :::info Prefix Scope Notes
 
-- Global `prefix` applies to all discovered HTTP controller routes and aligns with `@sunx/openapi` (see [OpenAPI](/en/openapi)).
+- Global `prefix` applies to all discovered HTTP controller routes and aligns with `@sunxjs/openapi` (see [OpenAPI](/en/openapi)).
 - Built-in `healthCheck()` probes (`/livez` and `/readyz`) intercept raw request pathnames at the global middleware layer and are not prefixed, keeping Kubernetes probe URLs clean at the root.
 
 :::
 
 ## Route Discovery Modes
 
-`@sunx/http` supports three discovery modes. In all modes, the declaring module must be part of the application graph (imported by the root module or listed in `HttpModuleOptions.imports`), and **controllers do not need to be in `exports`**.
+`@sunxjs/http` supports three discovery modes. In all modes, the declaring module must be part of the application graph (imported by the root module or listed in `HttpModuleOptions.imports`), and **controllers do not need to be in `exports`**.
 
 ### 1. App-Wide Auto-Discovery (Default)
 
@@ -353,7 +353,7 @@ Handlers can return plain values, a `Response`, or call the response helpers on 
 Set `status` and `responseHeaders` in the second argument of any route decorator (headers are pre-normalized once at startup to avoid per-request `Headers` allocations):
 
 ```ts
-import { Controller, Get, HttpStatus, Post, type Input } from "@sunx/http";
+import { Controller, Get, HttpStatus, Post, type Input } from "@sunxjs/http";
 
 @Controller("/jobs")
 export class JobsController {

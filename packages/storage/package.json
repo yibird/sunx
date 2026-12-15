@@ -1,25 +1,62 @@
 {
-  "name": "@sunx/storage",
-  "module": "./index.ts",
+  "name": "@sunxjs/storage",
+  "version": "0.0.1",
+  "description": "@sunxjs/core integrated object and file storage with memory, local filesystem, and S3 drivers",
+  "keywords": [
+    "sunx",
+    "bun",
+    "storage",
+    "s3",
+    "filesystem",
+    "object-storage"
+  ],
+  "license": "MIT",
+  "author": "zchengfeng",
+  "homepage": "https://github.com/yibird/sunx#readme",
+  "bugs": {
+    "url": "https://github.com/yibird/sunx/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yibird/sunx.git",
+    "directory": "packages/storage"
+  },
   "type": "module",
-  "description": "@sunx/core integrated object and file storage with memory, local filesystem, and S3 drivers",
+  "sideEffects": false,
+  "engines": {
+    "bun": ">=1.4.4"
+  },
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/src/testing/contracts.d.ts",
+      "default": "./dist/src/testing/contracts.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "typecheck": "bun check",
     "test": "bun test ./test",
     "test:coverage": "bun test --coverage ./test",
     "example": "bun examples/basic.ts"
   },
-  "exports": {
-    ".": "./index.ts",
-    "./testing": "./src/testing/contracts.ts"
-  },
   "dependencies": {
-    "@sunx/core": "workspace:*"
+    "@sunxjs/core": "workspace:*"
   },
   "devDependencies": {
     "@types/bun": "latest"
-  },
-  "peerDependencies": {
-    "typescript": "^7"
   }
 }

@@ -1,11 +1,11 @@
 import { afterEach, expect, test } from "bun:test";
 import type { BunRequest } from "bun";
-import { defineModule } from "@sunx/core";
+import { defineModule } from "@sunxjs/core";
 import { Type } from "@sinclair/typebox";
 import { type as ark } from "arktype";
 import * as v from "valibot";
 import { z } from "zod";
-import { typebox } from "@sunx/http/typebox";
+import { typebox } from "../src/validation/typebox.ts";
 import {
   Controller,
   createSchemaAdapter,

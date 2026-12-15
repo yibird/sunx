@@ -1,15 +1,55 @@
 {
-  "name": "@sunx/idempotency",
-  "module": "./index.ts",
+  "name": "@sunxjs/idempotency",
+  "version": "0.0.1",
+  "description": "Zero-dependency HTTP and programmatic idempotency for @sunxjs/core and @sunxjs/http with @Idempotent decorator, reusable Bun RedisClient store, fencing tokens, payload fingerprinting, and response replay",
+  "keywords": [
+    "sunx",
+    "bun",
+    "idempotency",
+    "redis",
+    "http",
+    "reliability"
+  ],
+  "license": "MIT",
+  "author": "zchengfeng",
+  "homepage": "https://github.com/yibird/sunx#readme",
+  "bugs": {
+    "url": "https://github.com/yibird/sunx/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yibird/sunx.git",
+    "directory": "packages/idempotency"
+  },
   "type": "module",
-  "description": "Zero-dependency HTTP and programmatic idempotency for @sunx/core and @sunx/http with @Idempotent decorator, reusable Bun RedisClient store, fencing tokens, payload fingerprinting, and response replay",
+  "sideEffects": false,
   "engines": {
     "bun": ">=1.4.4"
   },
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "exports": {
-    ".": "./index.ts",
-    "./redis": "./src/stores/redis.ts",
-    "./testing": "./src/testing/contracts.ts"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./redis": {
+      "types": "./dist/src/stores/redis.d.ts",
+      "default": "./dist/src/stores/redis.js"
+    },
+    "./testing": {
+      "types": "./dist/src/testing/contracts.d.ts",
+      "default": "./dist/src/testing/contracts.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
   },
   "scripts": {
     "typecheck": "bun check",
@@ -18,13 +58,10 @@
     "example": "bun examples/basic.ts"
   },
   "dependencies": {
-    "@sunx/core": "workspace:*",
-    "@sunx/http": "workspace:*"
+    "@sunxjs/core": "workspace:*",
+    "@sunxjs/http": "workspace:*"
   },
   "devDependencies": {
     "@types/bun": "latest"
-  },
-  "peerDependencies": {
-    "typescript": "^7"
   }
 }

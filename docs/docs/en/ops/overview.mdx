@@ -8,18 +8,18 @@ Sunx packages its entire production reliability and observability stack into **4
 
 | Pillar | Package | Core Problem Solved | Key Capabilities |
 |---|---|---|---|
-| **Structured Logging** | [`@sunx/logger`](/en/ops/logger) | Machine-searchable logs, PII masking, automatic cross-async trace correlation | Flat NDJSON, `prettyFormat()`, rotating `FileTransport`, `AsyncLocalStorage`, W3C `traceparent` propagators |
-| **Metrics & Tracing** | [`@sunx/observability`](/en/ops/observability) | Golden signals (RED), distributed spans, Prometheus scraping & OTel bridging | 6 subsystem bridges, zero-dep OpenTelemetry adapter, zero-dep Prometheus `/metrics` exporter |
-| **Idempotency** | [`@sunx/idempotency`](/en/ops/idempotency) | Duplicate-safe payments/orders/webhooks, concurrent lock control, response replay | `@Idempotent`, `IdempotencyMiddleware`, Redis Lua fencing tokens, programmatic `IdempotencyService` |
-| **Resilience Policies** | [`@sunx/resilience`](/en/ops/resilience) | Rate limiting, circuit breaking, bulkheads, backoff retries, timeouts, fallback & hedging | 7 core policies, `compose()` / `pipeline()`, `ResilienceRegistry`, `@sunx/resilience/http`, `RedisRateLimitStore` |
+| **Structured Logging** | [`@sunxjs/logger`](/en/ops/logger) | Machine-searchable logs, PII masking, automatic cross-async trace correlation | Flat NDJSON, `prettyFormat()`, rotating `FileTransport`, `AsyncLocalStorage`, W3C `traceparent` propagators |
+| **Metrics & Tracing** | [`@sunxjs/observability`](/en/ops/observability) | Golden signals (RED), distributed spans, Prometheus scraping & OTel bridging | 6 subsystem bridges, zero-dep OpenTelemetry adapter, zero-dep Prometheus `/metrics` exporter |
+| **Idempotency** | [`@sunxjs/idempotency`](/en/ops/idempotency) | Duplicate-safe payments/orders/webhooks, concurrent lock control, response replay | `@Idempotent`, `IdempotencyMiddleware`, Redis Lua fencing tokens, programmatic `IdempotencyService` |
+| **Resilience Policies** | [`@sunxjs/resilience`](/en/ops/resilience) | Rate limiting, circuit breaking, bulkheads, backoff retries, timeouts, fallback & hedging | 7 core policies, `compose()` / `pipeline()`, `ResilienceRegistry`, `@sunxjs/resilience/http`, `RedisRateLimitStore` |
 
 ## How the Four Pillars Fit Together
 
 In a production Sunx service, logging, metrics, tracing, idempotency, and resilience interlock along two cohesive loops:
 
 1. **The Observability Loop (Logs + Metrics + Traces)**:
-   - At the HTTP edge, `httpTelemetry()` from `@sunx/observability/http` extracts incoming W3C `traceparent` headers and activates a server span.
-   - Immediately inside it, `httpLogging()` from `@sunx/logger/http` reads the active span's `traceId` and `spanId` (via `createOtelLogContextProvider(trace)`) and binds them into `AsyncLocalStorage`.
+   - At the HTTP edge, `httpTelemetry()` from `@sunxjs/observability/http` extracts incoming W3C `traceparent` headers and activates a server span.
+   - Immediately inside it, `httpLogging()` from `@sunxjs/logger/http` reads the active span's `traceId` and `spanId` (via `createOtelLogContextProvider(trace)`) and binds them into `AsyncLocalStorage`.
    - Every downstream log line, cache lookup, queue job enqueue, background worker execution, scheduled run, and outbound email automatically inherits the same `traceId` — letting a single trace ID connect metric alerts, distributed traces, and structured logs.
 2. **The Reliability Loop (Inbound Protection + Idempotency + Outbound Resilience)**:
    - **Inbound shedding**: `httpResilience()` / `httpRateLimit()` shed bursts and abusive clients at the perimeter (`429` / `503`) before touching downstream stores.
@@ -28,7 +28,7 @@ In a production Sunx service, logging, metrics, tracing, idempotency, and resili
 
 ## Golden Middleware Ordering Diagram
 
-In `@sunx/http`, global middleware executes outside-in in registration order, while `ErrorFilter` wraps the innermost validation and controller handler (and errors thrown by middleware are also mapped into standard JSON HTTP responses).
+In `@sunxjs/http`, global middleware executes outside-in in registration order, while `ErrorFilter` wraps the innermost validation and controller handler (and errors thrown by middleware are also mapped into standard JSON HTTP responses).
 
 Following this **Golden Middleware Order** ensures Kubernetes probes are never rate-limited, error responses still receive CORS/security headers and structured access logs, and rate limiting sheds load before Redis idempotency locks or body hashing run:
 
@@ -95,15 +95,15 @@ All four packages adhere to [Errors, Events & Logs](/en/reference/conventions):
 
 | Package | Base Error Class | Event Constant |
 |---|---|---|
-| `@sunx/logger` | `LoggerError` | — (logging core) |
-| `@sunx/observability` | Side-channel isolated (`safeTelemetry()`, never throws into app) | — (consumes subsystem events) |
-| `@sunx/idempotency` | `IdempotencyError` | `IDEMPOTENCY_EVENTS` |
-| `@sunx/resilience` | `ResilienceError` | `RESILIENCE_EVENTS` |
+| `@sunxjs/logger` | `LoggerError` | — (logging core) |
+| `@sunxjs/observability` | Side-channel isolated (`safeTelemetry()`, never throws into app) | — (consumes subsystem events) |
+| `@sunxjs/idempotency` | `IdempotencyError` | `IDEMPOTENCY_EVENTS` |
+| `@sunxjs/resilience` | `ResilienceError` | `RESILIENCE_EVENTS` |
 
 ## Where to Go Next
 
-- [Structured Logging (`@sunx/logger`)](/en/ops/logger) — 7-stage deterministic pipeline, redaction & cycle guards, rotating file transport, and cross-module trace propagation.
-- [Metrics & Tracing (`@sunx/observability`)](/en/ops/observability) — Minimal `Telemetry` contract, all 6 subsystem bridges, OpenTelemetry wiring, and Prometheus `/metrics`.
-- [Idempotency (`@sunx/idempotency`)](/en/ops/idempotency) — `@Idempotent`, Redis Lua fencing tokens, SHA-256 request fingerprinting, and queue worker idempotency.
-- [Resilience Policies (`@sunx/resilience`)](/en/ops/resilience) — All 7 core policies, outer-to-inner composition, HTTP inbound decorators, and distributed Redis rate limiting.
+- [Structured Logging (`@sunxjs/logger`)](/en/ops/logger) — 7-stage deterministic pipeline, redaction & cycle guards, rotating file transport, and cross-module trace propagation.
+- [Metrics & Tracing (`@sunxjs/observability`)](/en/ops/observability) — Minimal `Telemetry` contract, all 6 subsystem bridges, OpenTelemetry wiring, and Prometheus `/metrics`.
+- [Idempotency (`@sunxjs/idempotency`)](/en/ops/idempotency) — `@Idempotent`, Redis Lua fencing tokens, SHA-256 request fingerprinting, and queue worker idempotency.
+- [Resilience Policies (`@sunxjs/resilience`)](/en/ops/resilience) — All 7 core policies, outer-to-inner composition, HTTP inbound decorators, and distributed Redis rate limiting.
 - [Production Service Blueprint](/en/ops/production-blueprint) — A complete, realistic **Order & Payment Platform** uniting configuration, logging, metrics, idempotency, resilience, cache, queue, storage, email, OpenAPI, graceful shutdown, and end-to-end tests.

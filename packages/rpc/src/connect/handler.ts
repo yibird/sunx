@@ -6,7 +6,7 @@ import {
   type OnApplicationShutdown,
   type OnModuleDestroy,
   type ScopeContext,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import {
   readLimitedBytes,
   type RpcCallContext,
@@ -152,11 +152,11 @@ export interface ConnectServerOptions {
   readonly observer?: RpcObserver;
   /** 可选多观测器列表。 */
   readonly observers?: readonly RpcObserver[];
-  /** 可选 `@sunx/core` Logger。 */
+  /** 可选 `@sunxjs/core` Logger。 */
   readonly logger?: Logger;
-  /** 可选 `@sunx/core` EventBus。 */
+  /** 可选 `@sunxjs/core` EventBus。 */
   readonly events?: EventBus<RpcEventPayloadMap> | EventBus;
-  /** 可选 `@sunx/core` ModuleRef（用于按需创建每请求 `ScopeContext`）。 */
+  /** 可选 `@sunxjs/core` ModuleRef（用于按需创建每请求 `ScopeContext`）。 */
   readonly moduleRef?: ModuleRef;
   /** 停机排空超时时间（毫秒），默认 `10_000`。 */
   readonly shutdownTimeoutMs?: number;
@@ -382,7 +382,7 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
     return Object.freeze([...unique]);
   }
 
-  /** 返回可直接挂载到 `@sunx/http` 的 `HttpMiddleware`（非 Connect 路径自动交还 `next()`）。 */
+  /** 返回可直接挂载到 `@sunxjs/http` 的 `HttpMiddleware`（非 Connect 路径自动交还 `next()`）。 */
   middleware(): RpcHttpMiddleware {
     return {
       handle: async (
@@ -793,7 +793,7 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
           return ownedScope;
         }
         if (externalScope) return externalScope;
-        throw new RpcConfigurationError("No @sunx/core ModuleRef attached to ConnectServer.");
+        throw new RpcConfigurationError("No @sunxjs/core ModuleRef attached to ConnectServer.");
       },
     });
 
@@ -919,7 +919,7 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
       getScope: () => {
         if (!ownedScope) {
           if (!this.#moduleRef) {
-            throw new RpcConfigurationError("No @sunx/core ModuleRef attached to ConnectServer.");
+            throw new RpcConfigurationError("No @sunxjs/core ModuleRef attached to ConnectServer.");
           }
           ownedScope = this.#moduleRef.createScope("request");
         }
@@ -1140,7 +1140,7 @@ export function createConnectServer(options: ConnectServerOptions): ConnectServe
   return new ConnectServer(options);
 }
 
-/** 一步创建挂载到 `@sunx/http` 中间件链的 Connect / gRPC-Web 中间件（与 `dunx` 的 `ConnectMiddleware` 体验一致）。 */
+/** 一步创建挂载到 `@sunxjs/http` 中间件链的 Connect / gRPC-Web 中间件（与 `dunx` 的 `ConnectMiddleware` 体验一致）。 */
 export function connectMiddleware(
   optionsOrServer: ConnectServer | ConnectServerOptions,
 ): RpcHttpMiddleware {

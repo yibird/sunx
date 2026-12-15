@@ -4,7 +4,7 @@ title: Custom Extensions & Contracts
 
 # Custom Extensions & Contracts
 
-Every stage of `@sunx/logger` is built around tiny, orthogonal TypeScript contracts. Whether you want to batch-ship NDJSON to Loki, Vector, or ClickHouse, sample noisy 2xx access logs, render `logfmt`, or project custom domain entities, you can plug directly into the pipeline without forking the logger.
+Every stage of `@sunxjs/logger` is built around tiny, orthogonal TypeScript contracts. Whether you want to batch-ship NDJSON to Loki, Vector, or ClickHouse, sample noisy 2xx access logs, render `logfmt`, or project custom domain entities, you can plug directly into the pipeline without forking the logger.
 
 | Extension Point | Exact Type Signature | Pipeline Stage | Common Use Cases |
 |---|---|---|---|
@@ -13,7 +13,7 @@ Every stage of `@sunx/logger` is built around tiny, orthogonal TypeScript contra
 | `LogFormat` | `(entry: LogEntry) => string` | Stage 6 | `logfmt`, Syslog, CloudEvents, or custom compliance wire formats |
 | `LogSerializer` | `(value: unknown) => unknown` | Stage 3 | Project domain entities (`Order`, `User`) or customize `error` serialization |
 | `LogContextProvider` | `() => LogContext \| undefined` | Stage 2 | Bridge OpenTelemetry spans, inject live release channels or region metadata |
-| `@sunx/logger/testing` | `createTestLogger()`, `verifyLogTransportContract()` | Unit / Contract Tests | Assert structured events & redaction, verify custom `LogTransport` compliance |
+| `@sunxjs/logger/testing` | `createTestLogger()`, `verifyLogTransportContract()` | Unit / Contract Tests | Assert structured events & redaction, verify custom `LogTransport` compliance |
 
 ---
 
@@ -44,14 +44,14 @@ A production-ready transport should follow four rules:
 `BatchHttpLogTransport` buffers flat NDJSON lines and `POST`s them in batches to Vector, Loki, or an HTTP ingestion gateway. It supports injectable `fetch` for offline unit testing, serialized draining, backpressure tracking, and idempotent shutdown:
 
 ```ts
-import type { LogLevel } from "@sunx/core";
+import type { LogLevel } from "@sunxjs/core";
 import {
   LoggerConfigurationError,
   LoggerTransportError,
   type LogEntry,
   type LogFormat,
   type LogTransport,
-} from "@sunx/logger";
+} from "@sunxjs/logger";
 
 export type FetchLike = (
   input: string | URL | Request,
@@ -236,7 +236,7 @@ In high-QPS services, healthy `200 OK` access logs dominate storage costs. This 
 - **10%** of fast `2xx`/`3xx` `http.request.completed` entries, tagging kept records with `sampled: true` and `sampleRate` so downstream dashboards can extrapolate true request counts.
 
 ```ts
-import type { LogEntry, LogFilter } from "@sunx/logger";
+import type { LogEntry, LogFilter } from "@sunxjs/logger";
 
 export interface AccessSamplerOptions {
   /** Sampling ratio (0–1) for fast 2xx/3xx access logs, default `0.1` (10%). */
@@ -307,7 +307,7 @@ import {
   type CollisionStrategy,
   type LogEntry,
   type LogFormat,
-} from "@sunx/logger";
+} from "@sunxjs/logger";
 
 function formatLogfmtValue(value: unknown): string {
   if (typeof value === "string") {
@@ -350,7 +350,7 @@ import {
   serializeRequest,
   serializeResponse,
   type LogSerializer,
-} from "@sunx/logger";
+} from "@sunxjs/logger";
 
 interface OrderEntity {
   id: string;
@@ -396,10 +396,10 @@ logger.info("Order settled", { event: "order.settled", order: fullOrderEntity })
 
 `LogContextProvider` has signature `() => LogContext | undefined`. It runs in Stage 2 only after an entry passes the Level Gate, takes precedence over `base` and `AsyncLocalStorage`, and holds **authoritative priority** for `traceId`, `spanId`, and `requestId`.
 
-Alongside `createOtelLogContextProvider(trace)` from `@sunx/observability/otel`, you can write custom providers for live release channels, deployment regions, or external tracing libraries:
+Alongside `createOtelLogContextProvider(trace)` from `@sunxjs/observability/otel`, you can write custom providers for live release channels, deployment regions, or external tracing libraries:
 
 ```ts
-import { createStructuredLogger, type LogContextProvider } from "@sunx/logger";
+import { createStructuredLogger, type LogContextProvider } from "@sunxjs/logger";
 
 let activeReleaseChannel = "stable";
 
@@ -415,9 +415,9 @@ const logger = createStructuredLogger({
 
 ---
 
-## 4. Official Testing Helpers (`@sunx/logger/testing`)
+## 4. Official Testing Helpers (`@sunxjs/logger/testing`)
 
-`@sunx/logger/testing` exports two zero-boilerplate helpers built for `bun test`:
+`@sunxjs/logger/testing` exports two zero-boilerplate helpers built for `bun test`:
 
 ### 4.1 `createTestLogger()` for Unit & Integration Tests
 
@@ -425,7 +425,7 @@ const logger = createStructuredLogger({
 
 ```ts
 import { describe, expect, test } from "bun:test";
-import { createTestLogger } from "@sunx/logger/testing";
+import { createTestLogger } from "@sunxjs/logger/testing";
 import { createHttpAccessSamplerFilter } from "./access-sampler";
 
 describe("structured logging behavior", () => {
@@ -489,7 +489,7 @@ Run the official `verifyLogTransportContract(suiteName, createFixture)` suite ag
 Here is the contract test verifying our `BatchHttpLogTransport`:
 
 ```ts
-import { verifyLogTransportContract } from "@sunx/logger/testing";
+import { verifyLogTransportContract } from "@sunxjs/logger/testing";
 import { BatchHttpLogTransport } from "./batch-http-transport";
 
 verifyLogTransportContract("BatchHttpLogTransport", () => {
@@ -519,7 +519,7 @@ verifyLogTransportContract("BatchHttpLogTransport", () => {
 
 ## 5. Error Hierarchy (`LoggerError`)
 
-All `@sunx/logger` errors inherit from `LoggerError` and preserve the underlying `cause`:
+All `@sunxjs/logger` errors inherit from `LoggerError` and preserve the underlying `cause`:
 
 | Error Class | Extra Properties | When Thrown |
 |---|---|---|

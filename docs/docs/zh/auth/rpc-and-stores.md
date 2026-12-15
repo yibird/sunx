@@ -1,17 +1,17 @@
 # RPC 集成、分布式存储与密码学原语
 
-本章覆盖 `@sunx/auth/rpc` 的 RPC 过程鉴权、生产级分布式会话存储（`RedisAuthStore` / `CacheAuthStore`），以及 `@sunx/auth` 内置的零第三方依赖密码学原语。
+本章覆盖 `@sunxjs/auth/rpc` 的 RPC 过程鉴权、生产级分布式会话存储（`RedisAuthStore` / `CacheAuthStore`），以及 `@sunxjs/auth` 内置的零第三方依赖密码学原语。
 
 ---
 
-## 1. `@sunx/rpc` 集成（`@sunx/auth/rpc`）
+## 1. `@sunxjs/rpc` 集成（`@sunxjs/auth/rpc`）
 
 使用 `createRpcAuth(userAuth)` 为 RPC 过程提供编译期强类型的 `meta()` / `publicMeta()` 与统一洋葱拦截器（同时保护 `query`、`mutation` 与 `stream` 过程）：
 
 ```ts
-import { createRpcServer, defineProcedure, defineRpcRouter } from "@sunx/rpc";
-import { getCurrentSession } from "@sunx/auth";
-import { createRpcAuth } from "@sunx/auth/rpc";
+import { createRpcServer, defineProcedure, defineRpcRouter } from "@sunxjs/rpc";
+import { getCurrentSession } from "@sunxjs/auth";
+import { createRpcAuth } from "@sunxjs/auth/rpc";
 import { userAuth } from "./auth.ts";
 
 // 绑定账号体系与提取选项
@@ -56,13 +56,13 @@ export const rpcServer = createRpcServer({
 
 ## 2. 分布式会话存储（`RedisAuthStore` / `CacheAuthStore` / `MemoryAuthStore`）
 
-### 方式一：生产集群推荐——`RedisAuthStore`（`@sunx/auth/redis`）
+### 方式一：生产集群推荐——`RedisAuthStore`（`@sunxjs/auth/redis`）
 
 零第三方依赖，直接复用 Bun 原生 `Bun.RedisClient` 或 `ioredis` 连接。会话写入与主体活跃集合（`SET`）索引维护全部通过原子 Lua 脚本（`SET_SESSION_LUA` / `DELETE_SESSION_LUA`）执行，绝不使用阻塞式 `KEYS` 命令：
 
 ```ts
-import { AuthModule } from "@sunx/auth";
-import { RedisAuthStore } from "@sunx/auth/redis";
+import { AuthModule } from "@sunxjs/auth";
+import { RedisAuthStore } from "@sunxjs/auth/redis";
 
 // 场景 A：复用应用已有的共享 Redis 连接（ownsClient 默认 false，AuthService 关闭时不会误关共享连接）
 const sharedRedis = new Bun.RedisClient(process.env.REDIS_URL);
@@ -84,12 +84,12 @@ export const authMod = AuthModule.forRoot({
 });
 ```
 
-### 方式二：复用 `@sunx/cache`（`CacheAuthStore`）
+### 方式二：复用 `@sunxjs/cache`（`CacheAuthStore`）
 
-若应用已经接入 `@sunx/cache`（例如多级 L1/L2 缓存），可直接从 `@sunx/auth` 根入口导入 `CacheAuthStore` 适配，内置单节点并发索引写互斥：
+若应用已经接入 `@sunxjs/cache`（例如多级 L1/L2 缓存），可直接从 `@sunxjs/auth` 根入口导入 `CacheAuthStore` 适配，内置单节点并发索引写互斥：
 
 ```ts
-import { CacheAuthStore } from "@sunx/auth";
+import { CacheAuthStore } from "@sunxjs/auth";
 
 const store = new CacheAuthStore({
   cache: appCache,           // 兼容 Cache 与 ScopedCache
@@ -106,12 +106,12 @@ const store = new CacheAuthStore({
 
 ## 3. 零第三方依赖密码学原语
 
-以下工具均从 `@sunx/auth` 根入口直接导出，无需安装 `bcrypt`、`jsonwebtoken` 或 `jose`：
+以下工具均从 `@sunxjs/auth` 根入口直接导出，无需安装 `bcrypt`、`jsonwebtoken` 或 `jose`：
 
 ### 密码哈希（基于 `Bun.password`）
 
 ```ts
-import { hashPassword, verifyPassword, needsPasswordRehash } from "@sunx/auth";
+import { hashPassword, verifyPassword, needsPasswordRehash } from "@sunxjs/auth";
 
 // 默认使用 OWASP 推荐的 argon2id，并内置 maxPasswordBytes=1024 防超大载荷 DoS
 const hash = await hashPassword(plainPassword, {
@@ -133,7 +133,7 @@ if (valid && needsPasswordRehash(hash, { algorithm: "argon2id", memoryCost: 6553
 ### RFC 7519 JWT 签发与验签（支持 `kid` 密钥轮换与非对称算法）
 
 ```ts
-import { signJwt, verifyJwt, decodeJwtHeader } from "@sunx/auth";
+import { signJwt, verifyJwt, decodeJwtHeader } from "@sunxjs/auth";
 
 // 1. 对称 HMAC（HS256 / HS384 / HS512）+ kid 密钥环平滑轮换
 const token = await signJwt(

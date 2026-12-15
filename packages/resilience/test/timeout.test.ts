@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createEventBus, createLogger } from "@sunx/core";
+import { createEventBus, createLogger } from "@sunxjs/core";
 import {
   RESILIENCE_EVENTS,
   ResilienceConfigurationError,

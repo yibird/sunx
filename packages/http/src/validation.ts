@@ -1,4 +1,4 @@
-// @sunx/transform-ignore
+// @sunxjs/transform-ignore
 import type { BunRequest } from "bun";
 import { HttpDefinitionError, HttpError, HttpStatus, HttpValidationError } from "./errors.ts";
 import type { HttpStatusCode } from "./errors.ts";
@@ -134,7 +134,7 @@ export function assertRouteSchemas(schemas: RouteSchemas | undefined): void {
   for (const s of SOURCES) {
     if (schemas[s] !== undefined && !isStandardSchema(schemas[s]) && !isSchemaAdapter(schemas[s])) {
       throw new HttpDefinitionError(
-        `Route input "${s}" must be a Standard Schema v1 compatible schema or a @sunx/http SchemaAdapter.`,
+        `Route input "${s}" must be a Standard Schema v1 compatible schema or a @sunxjs/http SchemaAdapter.`,
       );
     }
   }

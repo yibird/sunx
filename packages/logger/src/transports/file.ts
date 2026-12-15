@@ -1,6 +1,6 @@
 import { mkdir, open, readdir, rename, stat, unlink, type FileHandle } from "node:fs/promises";
 import { basename, dirname, extname, join, resolve } from "node:path";
-import type { LogLevel } from "@sunx/core";
+import type { LogLevel } from "@sunxjs/core";
 import { LoggerConfigurationError, LoggerTransportError } from "../errors.ts";
 import { assertLogLevel } from "../levels.ts";
 import type { LogEntry, LogFormat, LogTransport } from "../types.ts";

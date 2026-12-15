@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { createToken, defineModule, Injectable } from "@sunx/core";
+import { createToken, defineModule, Injectable } from "@sunxjs/core";
 import {
   Controller,
   createSchemaAdapter,
@@ -11,7 +11,7 @@ import {
   Sse,
   type HttpContext,
   type Input,
-} from "@sunx/http";
+} from "@sunxjs/http";
 import {
   getIdempotencyContext,
   IdempotencyMiddleware,
@@ -39,7 +39,7 @@ const orderBodySchema = createSchemaAdapter<{ readonly item: string; readonly am
   },
 );
 
-describe("@sunx/idempotency HTTP integration", () => {
+describe("@sunxjs/idempotency HTTP integration", () => {
   it("rejects protected routes before listening when their middleware is missing", async () => {
     @Injectable()
     @Controller("/orders")
@@ -621,7 +621,7 @@ describe("@sunx/idempotency HTTP integration", () => {
       expect(lost.status).toBe(503);
       expect(lostRuns).toBe(1);
 
-      // 存储键按路由模板聚合（`ctx.path` 在 @sunx/http 中即路由模板，而非具体请求路径）
+      // 存储键按路由模板聚合（`ctx.path` 在 @sunxjs/http 中即路由模板，而非具体请求路径）
       const pay1 = await fetch(`${base}/v2/orders/1/pay`, { method: "POST" });
       expect(pay1.status).toBe(201);
       const sameResource = await fetch(`${base}/v2/orders/1/pay`, { method: "POST" });

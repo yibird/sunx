@@ -9,7 +9,7 @@ import {
   type InjectionToken,
   type Logger,
   type ResolvedDependencies,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import { ResilienceConfigurationError } from "./errors.ts";
 import { isRecord } from "./internal/utils.ts";
 import { ResilienceRegistry, type ResilienceRegistryOptions } from "./registry.ts";
@@ -51,7 +51,7 @@ const registryProvider = {
 };
 
 /**
- * 将 `ResilienceRegistry` 作为普通 `@sunx/core` Provider 注册的动态模块：
+ * 将 `ResilienceRegistry` 作为普通 `@sunxjs/core` Provider 注册的动态模块：
  * 自动注入 Core `LOGGER`（单次包装 `packageLogger(logger, "resilience")`）与 `EVENT_BUS`，
  * 并接入 Core 停机生命周期自动释放所有受管策略与存储资源。
  */

@@ -1,13 +1,13 @@
-# `@sunx/queue`
+# `@sunxjs/queue`
 
-`@sunx/core` 集成的可靠后台任务队列（Background Job Queue）。核心包零第三方运行时依赖，通过诚实的 `capabilities` 能力矩阵统一接入 **Memory**、**Redis Streams（Bun 原生）**、**BullMQ** 与 **RabbitMQ** 四种驱动。
+`@sunxjs/core` 集成的可靠后台任务队列（Background Job Queue）。核心包零第三方运行时依赖，通过诚实的 `capabilities` 能力矩阵统一接入 **Memory**、**Redis Streams（Bun 原生）**、**BullMQ** 与 **RabbitMQ** 四种驱动。
 
 ## 安装
 
 核心包与内置 Memory / Bun 原生 Redis 驱动无需额外第三方依赖：
 
 ```bash
-bun add @sunx/core @sunx/queue
+bun add @sunxjs/core @sunxjs/queue
 ```
 
 按需安装可选生产驱动 peer 依赖：
@@ -24,24 +24,24 @@ bun add rabbitmq-client
 
 | 驱动 | 导入子路径 | 第三方依赖 | `delay` | `priority` | `deduplication` | `jobLookup` | `deadLetter` | `stats` | 重试模式 | 适用场景 |
 |---|---|---|---|---|---|---|---|---|---|---|
-| `MemoryQueueDriver` | `@sunx/queue` | 无 | 是 | 是 | 是 | 是 | 是 | 是 | 托管重试 | 本地开发、单机脚本、0ms 确定性单测 |
-| `RedisQueueDriver` | `@sunx/queue/redis` | 无（Bun 1.4+ 原生 `Bun.RedisClient`） | 是（ZSET + Lua） | 否（诚实声明） | 是（`SET NX PX`） | 是（Hash） | 是（DLQ Stream） | 是 | 托管重试 | 零依赖直连 Redis / Valkey 的轻量分布式队列 |
-| `BullMQQueueDriver` | `@sunx/queue/bullmq` | 可选 `bullmq >=5` | 是 | 是 | 是 | 是 | 是（failed 重放） | 是 | 原生重试（`nativeRetry: true`） | 已有 Redis + BullMQ 生态、需要完善任务状态机与控制台 |
-| `RabbitMQQueueDriver` | `@sunx/queue/rabbitmq` | 可选 `rabbitmq-client >=4.0` | 可选（`x-delayed-message` / `ttl-dlx`） | 可选（`maxPriority > 0`） | 否（诚实声明） | 否（诚实声明） | 是（DLX + DLQ） | 是 | 托管重试 | 已有 AMQP Broker、需要自动重连、Publisher Confirms 与 Exchange/RoutingKey 逃生口 |
+| `MemoryQueueDriver` | `@sunxjs/queue` | 无 | 是 | 是 | 是 | 是 | 是 | 是 | 托管重试 | 本地开发、单机脚本、0ms 确定性单测 |
+| `RedisQueueDriver` | `@sunxjs/queue/redis` | 无（Bun 1.4+ 原生 `Bun.RedisClient`） | 是（ZSET + Lua） | 否（诚实声明） | 是（`SET NX PX`） | 是（Hash） | 是（DLQ Stream） | 是 | 托管重试 | 零依赖直连 Redis / Valkey 的轻量分布式队列 |
+| `BullMQQueueDriver` | `@sunxjs/queue/bullmq` | 可选 `bullmq >=5` | 是 | 是 | 是 | 是 | 是（failed 重放） | 是 | 原生重试（`nativeRetry: true`） | 已有 Redis + BullMQ 生态、需要完善任务状态机与控制台 |
+| `RabbitMQQueueDriver` | `@sunxjs/queue/rabbitmq` | 可选 `rabbitmq-client >=4.0` | 可选（`x-delayed-message` / `ttl-dlx`） | 可选（`maxPriority > 0`） | 否（诚实声明） | 否（诚实声明） | 是（DLX + DLQ） | 是 | 托管重试 | 已有 AMQP Broker、需要自动重连、Publisher Confirms 与 Exchange/RoutingKey 逃生口 |
 
 > **诚实能力原则**：在 `capabilities.<cap> === false` 的驱动上请求对应能力（例如在默认 RabbitMQ 上设置 `delayMs > 0` 或调用 `getJob()`，或在 Redis Stream 驱动上设置 `priority`）会立即抛出 `QueueCapabilityError`，绝不静默降级或伪造语义。
 
-## 快速上手（集成 `@sunx/core`）
+## 快速上手（集成 `@sunxjs/core`）
 
 ```ts
-import { createApp, defineModule, Injectable } from "@sunx/core";
+import { createApp, defineModule, Injectable } from "@sunxjs/core";
 import {
   Process,
   Processor,
   QueueManager,
   QueueModule,
   type JobContext,
-} from "@sunx/queue";
+} from "@sunxjs/queue";
 
 interface WelcomeEmail {
   readonly userId: string;
@@ -126,15 +126,15 @@ Redis Streams 升级时，应先排空旧 worker 的在途任务和消费组待�
 
 ```ts
 // 1. Bun 原生 Redis Streams（零第三方依赖）
-import { RedisQueueDriver } from "@sunx/queue/redis";
+import { RedisQueueDriver } from "@sunxjs/queue/redis";
 const redisDriver = new RedisQueueDriver({ url: "redis://127.0.0.1:6379" });
 
 // 2. BullMQ（可选 peer）
-import { BullMQQueueDriver } from "@sunx/queue/bullmq";
+import { BullMQQueueDriver } from "@sunxjs/queue/bullmq";
 const bullDriver = new BullMQQueueDriver({ connection: { host: "127.0.0.1", port: 6379 } });
 
 // 3. RabbitMQ（可选 peer）
-import { RabbitMQQueueDriver } from "@sunx/queue/rabbitmq";
+import { RabbitMQQueueDriver } from "@sunxjs/queue/rabbitmq";
 const rabbitDriver = new RabbitMQQueueDriver({
   url: "amqp://guest:guest@127.0.0.1:5672",
   delayStrategy: "x-delayed-message",
@@ -145,7 +145,7 @@ const rabbitDriver = new RabbitMQQueueDriver({
 ### 6. 自定义驱动契约测试
 
 ```ts
-import { verifyQueueDriverContract } from "@sunx/queue/testing";
+import { verifyQueueDriverContract } from "@sunxjs/queue/testing";
 
 await verifyQueueDriverContract(myDriver, { close: true });
 ```

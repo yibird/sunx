@@ -1,25 +1,58 @@
 {
-  "name": "@sunx/schedule",
-  "module": "./index.ts",
+  "name": "@sunxjs/schedule",
+  "version": "0.0.1",
+  "description": "@sunxjs/core integrated in-process scheduler with cron, interval and one-shot tasks",
+  "keywords": [
+    "sunx",
+    "bun",
+    "schedule",
+    "cron",
+    "interval",
+    "jobs"
+  ],
+  "license": "MIT",
+  "author": "zchengfeng",
+  "homepage": "https://github.com/yibird/sunx#readme",
+  "bugs": {
+    "url": "https://github.com/yibird/sunx/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yibird/sunx.git",
+    "directory": "packages/schedule"
+  },
   "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "bun": ">=1.4.4"
+  },
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "typecheck": "bun check",
     "test": "bun test ./test",
     "test:coverage": "bun test --coverage ./test",
     "example": "bun examples/basic.ts"
   },
+  "dependencies": {
+    "@sunxjs/core": "workspace:*"
+  },
   "devDependencies": {
     "@types/bun": "latest"
-  },
-  "peerDependencies": {
-    "typescript": "^7"
-  },
-  "description": "@sunx/core integrated in-process scheduler with cron, interval and one-shot tasks",
-  "exports": "./index.ts",
-  "engines": {
-    "bun": ">=1.4.4"
-  },
-  "dependencies": {
-    "@sunx/core": "workspace:*"
   }
 }

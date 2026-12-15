@@ -1,4 +1,4 @@
-import { createLogger, packageLogger, type LogContext, type Logger } from "@sunx/core";
+import { createLogger, packageLogger, type LogContext, type Logger } from "@sunxjs/core";
 import type { EmailSendResult, EmailTransport, NormalizedEmailMessage } from "../contracts.ts";
 import { EmailConfigurationError, EmailTransportError } from "../errors.ts";
 import { collectRecipientAddresses } from "../normalize.ts";
@@ -16,7 +16,7 @@ export interface LogEmailTransportOptions {
 }
 
 /**
- * 开发期日志邮件传输器：将发送摘要通过 `@sunx/core` `Logger` 以结构化事件 `email.log.sent` 输出，
+ * 开发期日志邮件传输器：将发送摘要通过 `@sunxjs/core` `Logger` 以结构化事件 `email.log.sent` 输出，
  * 默认不打印完整 HTML/文本正文以避免日志泄露敏感信息。
  */
 export class LogEmailTransport implements EmailTransport {

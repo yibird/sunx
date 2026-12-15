@@ -269,7 +269,7 @@ interface RabbitConsumerRuntime {
 const decoder = new TextDecoder();
 
 /**
- * RabbitMQ（AMQP 0-9-1）队列驱动适配器（子路径 `@sunx/queue/rabbitmq`，可选 peer `rabbitmq-client >=4.0.0`）。
+ * RabbitMQ（AMQP 0-9-1）队列驱动适配器（子路径 `@sunxjs/queue/rabbitmq`，可选 peer `rabbitmq-client >=4.0.0`）。
  *
  * 相比传统底层客户端，直接利用 `rabbitmq-client` 的原生生产级能力：
  * - 自动断线重连（指数退避）、拓扑自动重建与消费者自动重订阅；

@@ -1,9 +1,9 @@
-# HTTP, Cookies & WebSocket (`@sunx/auth/http`)
+# HTTP, Cookies & WebSocket (`@sunxjs/auth/http`)
 
 ## 1. Typed Realm Toolkit (`createHttpAuth`)
 
 ```ts
-import { createHttpAuth } from "@sunx/auth/http";
+import { createHttpAuth } from "@sunxjs/auth/http";
 import { userAuth, adminAuth } from "./auth.ts";
 
 export const userHttp = createHttpAuth(userAuth, {

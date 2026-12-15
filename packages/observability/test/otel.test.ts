@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { expect, test } from "bun:test";
-import { createLogger, defineModule } from "@sunx/core";
-import { defineController, HttpFactory, HttpModule } from "@sunx/http";
+import { createLogger, defineModule } from "@sunxjs/core";
+import { defineController, HttpFactory, HttpModule } from "@sunxjs/http";
 import { httpTelemetry, type TelemetryAttributes } from "../index.ts";
 import {
   createOtelLogContextProvider,

@@ -1,4 +1,4 @@
-import type { AsyncModuleConfig, InjectionToken, Logger } from "@sunx/core";
+import type { AsyncModuleConfig, InjectionToken, Logger } from "@sunxjs/core";
 import type {
   CacheNotifier,
   CacheObserver,

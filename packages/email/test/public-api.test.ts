@@ -17,7 +17,7 @@ const RUNTIME_EXPORTS = [
   "escapeHtml",
 ].sort();
 
-test("@sunx/email runtime public API is fixed with no default export", () => {
+test("@sunxjs/email runtime public API is fixed with no default export", () => {
   expect(Object.keys(email).sort()).toEqual(RUNTIME_EXPORTS);
   expect((email as Record<string, unknown>).default).toBeUndefined();
   expect(typeof email.Mailer.prototype[Symbol.asyncDispose]).toBe("function");

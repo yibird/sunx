@@ -14,11 +14,11 @@ Wildcards are interpreted **only on granted permissions**, never expanding wildc
 | `"**:read"` | `"system:secret:read"` | `true` | `**` matches 1+ segments |
 | `"order:read"` | `"order:*"` | **`false`** | Concrete grant never satisfies wildcard requirement |
 
-## 2. Caching Roles/Permissions with `@sunx/cache`
+## 2. Caching Roles/Permissions with `@sunxjs/cache`
 
 ```ts
-import { createCache } from "@sunx/cache";
-import { createAuthService } from "@sunx/auth";
+import { createCache } from "@sunxjs/cache";
+import { createAuthService } from "@sunxjs/auth";
 import { userAuth } from "./auth.ts";
 
 const cache = await createCache({ namespace: "authz" });
@@ -36,7 +36,7 @@ await auth.invalidateAuthorizationCache("u-100");
 ## 3. Role, Permission & Resource Policy Checks
 
 ```ts
-import { definePolicy } from "@sunx/auth";
+import { definePolicy } from "@sunxjs/auth";
 import type { UserSession } from "./auth.ts";
 
 // 1) Role & permission checks with `mode: "all" | "any"` and `orRole` fallback

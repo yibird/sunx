@@ -1,6 +1,6 @@
 # Server-Sent Events（`@Sse`）
 
-Server-Sent Events（SSE）是服务端到客户端的单向事件流。`@sunx/http` 通过 `@Sse` 声明 SSE 路由，并提供以下能力：
+Server-Sent Events（SSE）是服务端到客户端的单向事件流。`@sunxjs/http` 通过 `@Sse` 声明 SSE 路由，并提供以下能力：
 
 - 复用 HTTP 路由的中间件、输入校验（`params` / `query` / `headers`）与 `responseHeaders`；
 - 自动豁免普通 HTTP 请求超时；
@@ -20,7 +20,7 @@ Server-Sent Events（SSE）是服务端到客户端的单向事件流。`@sunx/h
 生成器在每次 `yield` 时产生一个事件帧；客户端断开、流被主动关闭或服务器排空时，框架调用 `iterator.return()` 结束生成器。
 
 ```ts
-import { Controller, Sse, defineRouteSchemas, type Input, type SseEvent } from "@sunx/http";
+import { Controller, Sse, defineRouteSchemas, type Input, type SseEvent } from "@sunxjs/http";
 import { z } from "zod";
 
 const streamSchema = defineRouteSchemas({
@@ -62,7 +62,7 @@ export class EventsController {
 订阅事件总线、Redis Pub/Sub 或需要自定义心跳间隔时，可直接构造 `SseStream`，或显式调用 `SseStream.from(iterable, options)`。
 
 ```ts
-import { Controller, Sse, SseStream, type Input } from "@sunx/http";
+import { Controller, Sse, SseStream, type Input } from "@sunxjs/http";
 
 @Controller("/notifications")
 export class NotificationsController {

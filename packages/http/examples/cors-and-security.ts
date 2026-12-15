@@ -1,4 +1,4 @@
-import { defineModule } from "@sunx/core";
+import { defineModule } from "@sunxjs/core";
 import {
   bodyLimit,
   Controller,
@@ -14,7 +14,7 @@ import {
   securityHeaders,
   Middleware,
   type HttpContext,
-} from "@sunx/http";
+} from "@sunxjs/http";
 
 @Controller("/api")
 class ApiController {

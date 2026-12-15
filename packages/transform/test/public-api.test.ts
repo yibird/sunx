@@ -2,11 +2,11 @@ import { describe, expect, test } from "bun:test";
 import pkg from "../package.json";
 import * as rootApi from "../src/index.ts";
 
-describe("@sunx/transform public API", () => {
+describe("@sunxjs/transform public API", () => {
   test("package.json exports are fixed", () => {
     expect(pkg.exports).toEqual({
-      ".": "./src/index.ts",
-      "./preload": "./src/preload.ts",
+      ".": { types: "./dist/index.d.ts", default: "./dist/index.js" },
+      "./preload": { types: "./dist/preload.d.ts", default: "./dist/preload.js" },
     });
   });
 

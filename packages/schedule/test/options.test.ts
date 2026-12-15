@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Module } from "@sunx/core";
+import { Module } from "@sunxjs/core";
 import {
   assertAbortRunningOptions,
   assertIntervalMilliseconds,

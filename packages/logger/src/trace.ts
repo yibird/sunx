@@ -1,4 +1,4 @@
-import type { LogContext } from "@sunx/core";
+import type { LogContext } from "@sunxjs/core";
 import { getLogContext } from "./context.ts";
 import type { TraceContext } from "./types.ts";
 
@@ -145,7 +145,7 @@ export function createTraceContext(incomingHeader?: string | null): TraceContext
 
 /**
  * 从当前活跃日志上下文（或显式传入的上下文）构造 W3C `traceparent` 请求头，
- * 便于向外部 `fetch()` 或 `@sunx/queue` 任务透传分布式链路上下文。
+ * 便于向外部 `fetch()` 或 `@sunxjs/queue` 任务透传分布式链路上下文。
  * 若上下文不含合法的 `traceId` 与 `spanId`，返回 `undefined`。
  */
 export function createTraceparentHeader(context?: LogContext): string | undefined {

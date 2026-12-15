@@ -4,7 +4,7 @@ title: HTTP 入站防护与路由装饰器
 
 # HTTP 入站防护与路由装饰器
 
-`@sunx/resilience/http` 提供 **2 个全局中间件**、**5 个声明式装饰器**与 **1 个标准错误映射函数**，自动把 HTTP 请求的 `ctx.signal` 联动到所有弹性策略，并按路由 `WeakMap` 缓存编译后的组合管线（运行时零重复组装开销）。
+`@sunxjs/resilience/http` 提供 **2 个全局中间件**、**5 个声明式装饰器**与 **1 个标准错误映射函数**，自动把 HTTP 请求的 `ctx.signal` 联动到所有弹性策略，并按路由 `WeakMap` 缓存编译后的组合管线（运行时零重复组装开销）。
 
 ---
 
@@ -18,7 +18,7 @@ title: HTTP 入站防护与路由装饰器
 | `@RateLimit(options)` | `RateLimiterOptions \| RateLimiterPolicy` | 为路由声明独立或共享的限流规则 |
 | `@CircuitBreaker(options)` | `CircuitBreakerOptions \| CircuitBreakerPolicy` | 为路由声明熔断器 |
 | `@Bulkhead(options)` | `BulkheadPolicyOptions \| BulkheadPolicy` | 为路由声明并发舱壁限制 |
-| `@Timeout(options)` | `number \| TimeoutPolicyOptions \| TimeoutPolicy` | 为路由声明弹性超时（与 `@sunx/http` 内置 `timeoutMs` 互补） |
+| `@Timeout(options)` | `number \| TimeoutPolicyOptions \| TimeoutPolicy` | 为路由声明弹性超时（与 `@sunxjs/http` 内置 `timeoutMs` 互补） |
 
 当同一路由同时配置全局策略与多个装饰器时，`httpResilience()` 自动按**由外向内**固定顺序组合并缓存：
 
@@ -52,7 +52,7 @@ title: HTTP 入站防护与路由装饰器
 
 ### 2. 标准错误映射：`resilienceErrorToHttp(error, headerStyle?)`
 
-`httpResilience()` 与 `httpRateLimit()` 内部均调用 `resilienceErrorToHttp()` 将弹性异常映射为标准 `@sunx/http` `HttpError`（非弹性错误返回 `undefined`，可在自定义 `ErrorFilter` 中复用）：
+`httpResilience()` 与 `httpRateLimit()` 内部均调用 `resilienceErrorToHttp()` 将弹性异常映射为标准 `@sunxjs/http` `HttpError`（非弹性错误返回 `undefined`，可在自定义 `ErrorFilter` 中复用）：
 
 | 弹性错误类 | HTTP 状态码 | 自动附加响应头 |
 |---|---|---|
@@ -67,8 +67,8 @@ title: HTTP 入站防护与路由装饰器
 ## 四、完整示例：HTTP Controller 装饰器 + 全局中间件
 
 ```ts
-import { defineModule, Injectable } from "@sunx/core";
-import { Controller, Get, HttpFactory, HttpModule, Post } from "@sunx/http";
+import { defineModule, Injectable } from "@sunxjs/core";
+import { Controller, Get, HttpFactory, HttpModule, Post } from "@sunxjs/http";
 import {
   bulkhead,
   pipeline,
@@ -76,7 +76,7 @@ import {
   ResilienceModule,
   ResilienceRegistry,
   timeout,
-} from "@sunx/resilience";
+} from "@sunxjs/resilience";
 import {
   Bulkhead,
   CircuitBreaker,
@@ -85,7 +85,7 @@ import {
   RateLimit,
   Timeout,
   UseResilience,
-} from "@sunx/resilience/http";
+} from "@sunxjs/resilience/http";
 
 // 1. 在 ResilienceModule 中注册可复用的命名策略（自动接入 EventBus / Logger）
 const resilienceModule = ResilienceModule.forRoot({

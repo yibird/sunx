@@ -1,4 +1,4 @@
-import type { HttpContext } from "@sunx/http";
+import type { HttpContext } from "@sunxjs/http";
 import type { SerializedHttpResponse } from "./contracts.ts";
 import { IdempotencyKeyError } from "./errors.ts";
 
@@ -122,7 +122,7 @@ export async function readBodyBounded(
 /**
  * 计算确定性 HTTP 请求 SHA-256 指纹：
  * - 覆盖方法、路径、排序后的查询参数、Content-Type 与克隆后的原始请求体；
- * - 仅读取 `ctx.req.clone()`，绝不消费原始 `ctx.req`，兼容 `@sunx/http` 输入校验与处理器读取。
+ * - 仅读取 `ctx.req.clone()`，绝不消费原始 `ctx.req`，兼容 `@sunxjs/http` 输入校验与处理器读取。
  */
 export async function computeRequestFingerprint(
   ctx: HttpContext,

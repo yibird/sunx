@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import type { BunRequest } from "bun";
-import { defineModule } from "@sunx/core";
+import { defineModule } from "@sunxjs/core";
 import {
   Controller,
   CookieJar,

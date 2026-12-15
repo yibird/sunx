@@ -1,5 +1,12 @@
-import { defineModule, Injectable, LOGGER, type Logger } from "@sunx/core";
-import { Controller, ErrorFilter, Get, HttpError, HttpStatus, type HttpContext } from "@sunx/http";
+import { defineModule, Injectable, LOGGER, type Logger } from "@sunxjs/core";
+import {
+  Controller,
+  ErrorFilter,
+  Get,
+  HttpError,
+  HttpStatus,
+  type HttpContext,
+} from "@sunxjs/http";
 import { serveExample } from "./_shared.ts";
 
 class DomainError extends Error {

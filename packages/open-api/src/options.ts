@@ -6,8 +6,8 @@ import {
   type ModuleDefinition,
   type ModuleInput,
   type ResolvedDependencies,
-} from "@sunx/core";
-import { controllersFromModules, type ControllerEntry } from "@sunx/http";
+} from "@sunxjs/core";
+import { controllersFromModules, type ControllerEntry } from "@sunxjs/http";
 import { OpenApiDefinitionError } from "./errors.ts";
 import type { DocsRenderer } from "./renderer.ts";
 import type {
@@ -51,7 +51,7 @@ export interface OpenApiOptions extends DocumentInfo {
   readonly recursive?: boolean;
 
   /**
-   * 未显式提供 `controllers` 与 `modules` 时，是否通过 `@sunx/core` 的 `MODULES` 自动发现
+   * 未显式提供 `controllers` 与 `modules` 时，是否通过 `@sunxjs/core` 的 `MODULES` 自动发现
    * 应用图中的全部 `@Controller`（自动排除文档 Controller）；默认 `true`。
    */
   readonly autoDiscover?: boolean;
@@ -79,11 +79,11 @@ export interface OpenApiAsyncResult extends DocumentInfo {
   readonly prefix?: string;
 }
 
-/** 将 `inject` Token 元组映射为工厂参数类型；直接复用 `@sunx/core` 的 `ResolvedDependencies`。 */
+/** 将 `inject` Token 元组映射为工厂参数类型；直接复用 `@sunxjs/core` 的 `ResolvedDependencies`。 */
 export type ResolvedDeps<D extends readonly InjectionToken[]> = ResolvedDependencies<D>;
 
 /**
- * 异步配置（复用 `@sunx/core` 的 `AsyncModuleConfig`）。挂载路径、Controller、modules 与 Renderer
+ * 异步配置（复用 `@sunxjs/core` 的 `AsyncModuleConfig`）。挂载路径、Controller、modules 与 Renderer
  * 必须在接线期确定；文档信息、贡献者、安全配置、authorize 与可选 prefix 可以来自容器。
  */
 export interface OpenApiAsyncOptions<
@@ -407,7 +407,7 @@ export const normalizeRoutePrefix = (value: unknown): string | undefined => {
   return collapsed === "" ? undefined : collapsed;
 };
 
-/** 合并全局路由前缀与单条路由路径，语义与 `@sunx/http` 的 `joinRoutePath` 一致。 */
+/** 合并全局路由前缀与单条路由路径，语义与 `@sunxjs/http` 的 `joinRoutePath` 一致。 */
 export const joinRoutePrefix = (prefix: string | undefined, path: string): string => {
   if (prefix === undefined) return path;
   const right = path === "" || path === "/" ? "" : path.startsWith("/") ? path : `/${path}`;
@@ -424,7 +424,7 @@ const normalizeBooleanOption = (value: unknown, field: string, fallback: boolean
   return value;
 };
 
-/** 规范化文档/JSON 挂载路径：折叠连续斜杠并移除尾部斜杠，与 `@sunx/http` 的 `joinRoutePath` 保持一致。 */
+/** 规范化文档/JSON 挂载路径：折叠连续斜杠并移除尾部斜杠，与 `@sunxjs/http` 的 `joinRoutePath` 保持一致。 */
 const normalizeMount = (value: string, field: string): string => {
   if (typeof value !== "string" || value === "") {
     throw new OpenApiDefinitionError(`${field} must be a non-empty string.`);

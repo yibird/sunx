@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { defineModule, Injectable, type Disposable } from "@sunx/core";
-import { Controller, cors, Get, HttpFactory, HttpModule } from "@sunx/http";
+import { defineModule, Injectable, type Disposable } from "@sunxjs/core";
+import { Controller, cors, Get, HttpFactory, HttpModule } from "@sunxjs/http";
 import { defineProcedure, defineRpcRouter, RpcMiddleware, RpcModule, RpcServer } from "../index.ts";
 import { ConnectMiddleware, ConnectModule, defineConnectService } from "../src/connect/index.ts";
 import { createTestRpcClient } from "../src/testing/contracts.ts";
 
-describe("@sunx/rpc integration with @sunx/core DI & @sunx/http", () => {
+describe("@sunxjs/rpc integration with @sunxjs/core DI & @sunxjs/http", () => {
   test("coexists with REST @Controller, shared CORS middleware, scoped DI disposal, and Connect on one HttpApp", async () => {
     let disposedCount = 0;
 

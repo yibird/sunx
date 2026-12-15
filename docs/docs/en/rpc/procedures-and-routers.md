@@ -1,6 +1,6 @@
 # Procedures & Routers
 
-Every RPC endpoint in `@sunx/rpc` is constructed with the immutable `defineProcedure` builder and organized into nested namespaces with `defineRpcRouter`.
+Every RPC endpoint in `@sunxjs/rpc` is constructed with the immutable `defineProcedure` builder and organized into nested namespaces with `defineRpcRouter`.
 
 ---
 
@@ -32,7 +32,7 @@ Every RPC endpoint in `@sunx/rpc` is constructed with the immutable `defineProce
 
 ```ts
 import { z } from "zod";
-import { defineProcedure, defineRpcRouter, type RpcInterceptor } from "@sunx/rpc";
+import { defineProcedure, defineRpcRouter, type RpcInterceptor } from "@sunxjs/rpc";
 
 const timingInterceptor: RpcInterceptor = async (ctx, next) => {
   const startedAt = performance.now();
@@ -71,7 +71,7 @@ export const adminUsersRouter = defineRpcRouter({
 ### Example 2: Plain Function Validator & Server Streaming
 
 ```ts
-import { defineProcedure, RPC_CODES, RpcError } from "@sunx/rpc";
+import { defineProcedure, RPC_CODES, RpcError } from "@sunxjs/rpc";
 
 // Zero-dependency validator function
 function parseJobId(raw: unknown): { readonly jobId: string } {
@@ -98,7 +98,7 @@ export const watchJob = defineProcedure
 ## 3. Router Composition (`defineRpcRouter` / `mergeRpcRouters`)
 
 ```ts
-import { defineRpcRouter, mergeRpcRouters } from "@sunx/rpc";
+import { defineRpcRouter, mergeRpcRouters } from "@sunxjs/rpc";
 import { usersRouter } from "./modules/users/router.ts";
 import { ordersRouter } from "./modules/orders/router.ts";
 import { billingRouter } from "./modules/billing/router.ts";

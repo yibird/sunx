@@ -4,7 +4,7 @@ import {
   type Application,
   type DynamicModule,
   type ModuleDefinition,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import {
   HttpModule,
   HttpServer,

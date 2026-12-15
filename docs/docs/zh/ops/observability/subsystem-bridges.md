@@ -4,7 +4,7 @@ title: 7 大子系统桥接详解
 
 # 7 大子系统桥接详解
 
-`@sunx/observability` 为 Sunx 生态的 **7 大子系统** 提供了开箱即用的观测桥接器。所有桥接器均强制遵循**低基数**、**零 PII 隐私泄露**与**旁路故障隔离（`safeTelemetry`）**三条红线。
+`@sunxjs/observability` 为 Sunx 生态的 **7 大子系统** 提供了开箱即用的观测桥接器。所有桥接器均强制遵循**低基数**、**零 PII 隐私泄露**与**旁路故障隔离（`safeTelemetry`）**三条红线。
 
 ## 全局指标速查表
 
@@ -20,13 +20,13 @@ title: 7 大子系统桥接详解
 
 ---
 
-## 一、HTTP 桥接（`@sunx/observability/http`）
+## 一、HTTP 桥接（`@sunxjs/observability/http`）
 
 将 `httpTelemetry()` 挂载在全局中间件链**最外层**，以覆盖后续中间件、路由处理器、`ErrorFilter` 与未匹配 404：
 
 ```ts
-import { HttpFactory } from "@sunx/http";
-import { httpTelemetry } from "@sunx/observability/http";
+import { HttpFactory } from "@sunxjs/http";
+import { httpTelemetry } from "@sunxjs/observability/http";
 
 const app = await HttpFactory.create(AppModule);
 
@@ -50,13 +50,13 @@ app.use(
 
 ---
 
-## 二、RPC 桥接（`@sunx/observability/rpc`）
+## 二、RPC 桥接（`@sunxjs/observability/rpc`）
 
-实现 `@sunx/rpc` 的 `RpcObserver` 契约，同时覆盖原生 TypeScript RPC 与 `@sunx/rpc/connect`（Connect / gRPC-Web）：
+实现 `@sunxjs/rpc` 的 `RpcObserver` 契约，同时覆盖原生 TypeScript RPC 与 `@sunxjs/rpc/connect`（Connect / gRPC-Web）：
 
 ```ts
-import { RpcModule } from "@sunx/rpc";
-import { rpcTelemetry } from "@sunx/observability/rpc";
+import { RpcModule } from "@sunxjs/rpc";
+import { rpcTelemetry } from "@sunxjs/observability/rpc";
 
 const rpcModule = RpcModule.forRoot({
   router: appRouter,
@@ -74,13 +74,13 @@ const rpcModule = RpcModule.forRoot({
 
 ---
 
-## 三、Cache 桥接（`@sunx/observability/cache`）
+## 三、Cache 桥接（`@sunxjs/observability/cache`）
 
-实现 `@sunx/cache` 的 `CacheObserver` 契约，直接传入 `CacheModule.forRoot()` 或 `createCache()`：
+实现 `@sunxjs/cache` 的 `CacheObserver` 契约，直接传入 `CacheModule.forRoot()` 或 `createCache()`：
 
 ```ts
-import { CacheModule } from "@sunx/cache";
-import { cacheTelemetry } from "@sunx/observability/cache";
+import { CacheModule } from "@sunxjs/cache";
+import { cacheTelemetry } from "@sunxjs/observability/cache";
 
 const cacheModule = CacheModule.forRoot({
   namespace: "orders",
@@ -96,13 +96,13 @@ const cacheModule = CacheModule.forRoot({
 
 ---
 
-## 四、Storage 桥接（`@sunx/observability/storage`）
+## 四、Storage 桥接（`@sunxjs/observability/storage`）
 
-实现 `@sunx/storage` 的 `StorageObserver` 契约，同时支持单磁盘与多磁盘配置：
+实现 `@sunxjs/storage` 的 `StorageObserver` 契约，同时支持单磁盘与多磁盘配置：
 
 ```ts
-import { LocalStorageDriver, StorageModule } from "@sunx/storage";
-import { storageTelemetry } from "@sunx/observability/storage";
+import { LocalStorageDriver, StorageModule } from "@sunxjs/storage";
+import { storageTelemetry } from "@sunxjs/observability/storage";
 
 const storageModule = StorageModule.forRoot({
   default: "receipts",
@@ -123,7 +123,7 @@ const storageModule = StorageModule.forRoot({
 
 ---
 
-## 五、Queue 桥接（`@sunx/observability/queue`）
+## 五、Queue 桥接（`@sunxjs/observability/queue`）
 
 提供两种互补接入方式：
 
@@ -131,8 +131,8 @@ const storageModule = StorageModule.forRoot({
 - `queueEventsTelemetry(app.events, telemetry, opts?)`：订阅 `EventBus` 全部 9 类 `QUEUE_EVENTS`，额外覆盖 Worker 启停生命周期 `queue.worker.lifecycle`，返回幂等 `uninstall()` 函数。
 
 ```ts
-import { MemoryQueueDriver, QueueModule } from "@sunx/queue";
-import { queueEventsTelemetry, queueTelemetry } from "@sunx/observability/queue";
+import { MemoryQueueDriver, QueueModule } from "@sunxjs/queue";
+import { queueEventsTelemetry, queueTelemetry } from "@sunxjs/observability/queue";
 
 // 方式一（推荐）：QueueObserver 接入，自动提取 error.type
 const queueModule = QueueModule.forRoot({
@@ -161,12 +161,12 @@ const uninstallQueueMetrics = queueEventsTelemetry(app.events, telemetry, {
 
 ---
 
-## 六、Schedule 桥接（`@sunx/observability/schedule`）
+## 六、Schedule 桥接（`@sunxjs/observability/schedule`）
 
-通过 Core `EventBus` 订阅 `@sunx/schedule` 发布的运行与生命周期事件，返回严格幂等的 `uninstall()` 卸载函数：
+通过 Core `EventBus` 订阅 `@sunxjs/schedule` 发布的运行与生命周期事件，返回严格幂等的 `uninstall()` 卸载函数：
 
 ```ts
-import { scheduleTelemetry } from "@sunx/observability/schedule";
+import { scheduleTelemetry } from "@sunxjs/observability/schedule";
 
 const uninstallScheduleMetrics = scheduleTelemetry(app.events, telemetry);
 ```
@@ -176,13 +176,13 @@ const uninstallScheduleMetrics = scheduleTelemetry(app.events, telemetry);
 
 ---
 
-## 七、Email 桥接（`@sunx/observability/email`）
+## 七、Email 桥接（`@sunxjs/observability/email`）
 
-实现 `@sunx/email` 的 `EmailObserver` 契约，并可配合 `onBeforeSend` 向出站邮件头注入 W3C `traceparent`：
+实现 `@sunxjs/email` 的 `EmailObserver` 契约，并可配合 `onBeforeSend` 向出站邮件头注入 W3C `traceparent`：
 
 ```ts
-import { EmailModule, MemoryEmailTransport } from "@sunx/email";
-import { emailTelemetry } from "@sunx/observability/email";
+import { EmailModule, MemoryEmailTransport } from "@sunxjs/email";
+import { emailTelemetry } from "@sunxjs/observability/email";
 
 const emailModule = EmailModule.forRoot({
   from: "no-reply@acme.dev",
@@ -205,4 +205,4 @@ const emailModule = EmailModule.forRoot({
 ## 下一步
 
 - [Prometheus 导出与 `/metrics` 端点](./prometheus) —— 将上述 7 大子系统的指标通过零依赖 `/metrics` 接口暴露给 Prometheus / Grafana。
-- [OpenTelemetry 适配与自定义后端](./opentelemetry-and-custom) —— 接入分布式追踪与 `@sunx/logger` 零分裂关联。
+- [OpenTelemetry 适配与自定义后端](./opentelemetry-and-custom) —— 接入分布式追踪与 `@sunxjs/logger` 零分裂关联。

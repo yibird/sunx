@@ -6,7 +6,7 @@
 - **替换默认内存存储**：用磁盘持久化存储（例如 Bun 原生 `bun:sqlite`）替代 `MemoryStore`，实现进程重启不丢失热数据的自定义本地缓存。
 - **封装领域强类型缓存**：把零散的字符串 Key 拼接、空值防穿透、Schema 校验或按标签（Tag）批量失效，收口到可注入的自定义业务缓存类中。
 
-本节通过 **4 个可直接运行的完整 Demo**，演示如何在 `@sunx/cache` 与 `@sunx/core` 之上优雅构建各类自定义缓存。
+本节通过 **4 个可直接运行的完整 Demo**，演示如何在 `@sunxjs/cache` 与 `@sunxjs/core` 之上优雅构建各类自定义缓存。
 
 :::tip 需要对接 Redis、Pub/Sub 或自定义压缩序列化器？
 
@@ -18,7 +18,7 @@
 
 ## 1. 自定义多实例缓存（多 Token + 独立策略）
 
-`CacheModule.forRoot()` 默认向容器注册单个全局 `Cache` 类 Token。当你需要在同一个应用中维护**多套不同拓扑、不同 `namespace` 或不同 TTL 策略的缓存**时，推荐直接使用 `@sunx/core` 的 `createToken<Cache>()` 配合 `createCache()` 封装一个共享缓存基础设施模块。
+`CacheModule.forRoot()` 默认向容器注册单个全局 `Cache` 类 Token。当你需要在同一个应用中维护**多套不同拓扑、不同 `namespace` 或不同 TTL 策略的缓存**时，推荐直接使用 `@sunxjs/core` 的 `createToken<Cache>()` 配合 `createCache()` 封装一个共享缓存基础设施模块。
 
 因为 `Cache` 实例本身实现了 `onApplicationShutdown()`、`onModuleDestroy()` 与 `dispose()`，通过 `useFactory` 注册到 Core 容器后，**所有自定义缓存实例都会在 `app.close()` 或启动失败回滚时自动优雅关闭**，无需手动管理生命周期。
 
@@ -32,8 +32,8 @@ import {
   Injectable,
   LOGGER,
   type Logger,
-} from "@sunx/core";
-import { Cache, createCache, MemoryStore, type CacheStore } from "@sunx/cache";
+} from "@sunxjs/core";
+import { Cache, createCache, MemoryStore, type CacheStore } from "@sunxjs/cache";
 
 // 1. 定义业务语义清晰的类型化 Token
 export const PRODUCT_CACHE = createToken<Cache>("cache:product");
@@ -180,7 +180,7 @@ import {
   type CacheStoreSetEntry,
   type CacheStoreSetOptions,
   type CacheStoreValueWithTtl,
-} from "@sunx/cache";
+} from "@sunxjs/cache";
 
 /** 将 Sunx Glob（* 与 ?）线性转换为精确正则表达式（无需依赖 SQL LIKE 转义细节） */
 function globToRegExp(pattern: string): RegExp {
@@ -323,7 +323,7 @@ console.log(await cache.get("sku:1001"));
 
 :::tip 用官方契约测试一键验证你的自定义存储
 
-把 `new SqliteCacheStore(":memory:")` 传给 `@sunx/cache/testing` 的 `verifyCacheStoreContract(store, { close: true })`，即可自动验证读写、TTL 过期、`-1`/`0` 语义、Glob 批量删、`keys()` 与幂等关闭是否 100% 合规。
+把 `new SqliteCacheStore(":memory:")` 传给 `@sunxjs/cache/testing` 的 `verifyCacheStoreContract(store, { close: true })`，即可自动验证读写、TTL 过期、`-1`/`0` 语义、Glob 批量删、`keys()` 与幂等关闭是否 100% 合规。
 
 :::
 
@@ -334,7 +334,7 @@ console.log(await cache.get("sku:1001"));
 在业务代码里到处手写 ``cache.get<User>(`user:${id}`)`` 容易出现三类线上问题：
 
 1. **Key 拼写漂移**：一处写 `user:1`，删缓存时却写成 `users:1`，导致脏数据一直滞留。
-2. **缓存穿透（Cache Penetration）**：恶意请求大量不存在的 ID，`factory()` 返回 `undefined`（`@sunx/cache` 默认不缓存 `undefined`），每次请求都直接打穿到数据库。
+2. **缓存穿透（Cache Penetration）**：恶意请求大量不存在的 ID，`factory()` 返回 `undefined`（`@sunxjs/cache` 默认不缓存 `undefined`），每次请求都直接打穿到数据库。
 3. **缺少统一类型约束**：读与写的泛型 `T` 全靠人工对齐。
 
 通过在 `Cache` 之上封装一个轻量的**自定义强类型领域缓存基类**，即可一次性解决上述全部痛点：
@@ -342,7 +342,7 @@ console.log(await cache.get("sku:1001"));
 ### 完整示例：`TypedCache<T>`（带短 TTL 空值防穿透）
 
 ```ts
-import { Cache } from "@sunx/cache";
+import { Cache } from "@sunxjs/cache";
 
 const NEGATIVE_SENTINEL = { __sunxNullCache: true } as const;
 type CachedBox<T> = T | typeof NEGATIVE_SENTINEL;
@@ -435,8 +435,8 @@ export class TypedCache<T> {
 接入业务模块时，可直接把领域缓存类注册为普通 Provider：
 
 ```ts
-import { defineModule, Injectable } from "@sunx/core";
-import { Cache, CacheModule } from "@sunx/cache";
+import { defineModule, Injectable } from "@sunxjs/core";
+import { Cache, CacheModule } from "@sunxjs/cache";
 
 interface UserProfile {
   readonly id: string;
@@ -477,7 +477,7 @@ export const UsersCacheModule = defineModule({
 ### 完整示例：`TaggedCache`
 
 ```ts
-import { Cache, createCache } from "@sunx/cache";
+import { Cache, createCache } from "@sunxjs/cache";
 
 export class TaggedCache {
   readonly #cache: Cache;
@@ -563,5 +563,5 @@ console.log(await loadSku()); // { id: "book-42", version: 2 }（自动回源拿
 
 ## 下一步
 
-- [自定义驱动与契约测试](./custom-extensions) — 学习如何实现生产级 `RedisCacheStore`、`RedisPubSubCacheNotifier`、`CompressedJsonSerializer` 并用 `@sunx/cache/testing` 验证合规性。
+- [自定义驱动与契约测试](./custom-extensions) — 学习如何实现生产级 `RedisCacheStore`、`RedisPubSubCacheNotifier`、`CompressedJsonSerializer` 并用 `@sunxjs/cache/testing` 验证合规性。
 - [多级一致性与生产配置](./multi-tier) — 深入理解 L1 + L2 写路径防脏写、代际保护与故障降级策略。

@@ -1,8 +1,8 @@
-# @sunx/openapi 设计文档
+# @sunxjs/openapi 设计文档
 
 > 版本：1.0
 > 状态：设计稿
-> 包名：`@sunx/openapi`
+> 包名：`@sunxjs/openapi`
 > 运行时基线：Bun 1.4.4
 > 调研对象：`@dunx/openapi@3.10.3`（`d:/workspace/web/dunx/packages/openapi`）
 > 目标：从 Sunx 路由已有的校验 Schema 生成 OpenAPI 3.1 / 3.2 文档，并提供可插拔的文档 UI（Scalar、Swagger UI 或自定义 Renderer）
@@ -11,7 +11,7 @@
 
 ## 1. 摘要
 
-`@sunx/openapi` 不重新描述 API。它读取 `@sunx/http` 在启动前就能拿到的路由与校验信息，生成 OpenAPI 3.1 文档，并把文档通过一个普通的 Controller 暴露出去。
+`@sunxjs/openapi` 不重新描述 API。它读取 `@sunxjs/http` 在启动前就能拿到的路由与校验信息，生成 OpenAPI 3.1 文档，并把文档通过一个普通的 Controller 暴露出去。
 
 核心取舍：
 
@@ -19,7 +19,7 @@
 2. **响应侧不假装有运行时信息**。成功状态取自 `RouteSchemas.status`，响应体只在显式声明 `@ApiResponse` 时记录；绝不按请求校验响应。
 3. **生成是同步的、一次性的**。不依赖容器、不依赖服务器启动、不加载任何渲染器依赖；警告在 `app.init()` 前后即可读取。
 4. **Controller 列表显式传入**。Sunx 没有也不应该有"扫描全图 Controller"的第二套注册机制；把同一份 `controllers` 常量同时交给 `HttpModule` 和 `OpenApiModule`，是当前架构下成本最低、漂移最少的方案。
-5. **Renderer 是可选层**。默认只提供 `/openapi.json`；只有导入 `@sunx/openapi/scalar` 或 `@sunx/openapi/swagger` 子路径（自托管时再安装对应 peer）才会产生 HTML 页面。每个 Renderer 都支持"自托管资源"和"CDN 资源"两种模式，分别覆盖生产安全与零安装试用。
+5. **Renderer 是可选层**。默认只提供 `/openapi.json`；只有导入 `@sunxjs/openapi/scalar` 或 `@sunxjs/openapi/swagger` 子路径（自托管时再安装对应 peer）才会产生 HTML 页面。每个 Renderer 都支持"自托管资源"和"CDN 资源"两种模式，分别覆盖生产安全与零安装试用。
 6. **文档路由也是普通路由**。它被显式注册、被全局中间件包裹、可以用 `authorize` 统一保护，并通过元数据从生成的文档中排除。
 
 本文详细分析 dunx/openapi 的设计、可借鉴点和 Sunx 不适用的部分，并给出公共 API、生成规则、Renderer 契约、HTTP 改动、使用成本、测试策略与实施阶段。
@@ -104,7 +104,7 @@ dunx/openapi 是一个约 7.2k 行（含测试）的独立包，主要能力：
    dunx 的文档 Controller 用 path thunk 延迟读取挂载路径；Sunx 的 `@Get` 只接受字符串。把路径做成异步无法在类定义时求值。Sunx 的配置应当在模块接线时确定，v1 不引入异步配置。
 
 3. **只支持 zod 的 Schema 转换**
-   dunx 需要动态加载 zod，其他 vendor 一律宽松。Sunx 的 `@sunx/http` 已经把 Standard JSON Schema 当作标准能力：`~standard.jsonSchema.input({ target: 'draft-2020-12' })` 是同步的、与厂商无关的。再写一套 zod 专用逻辑既重复又增加可选依赖。
+   dunx 需要动态加载 zod，其他 vendor 一律宽松。Sunx 的 `@sunxjs/http` 已经把 Standard JSON Schema 当作标准能力：`~standard.jsonSchema.input({ target: 'draft-2020-12' })` 是同步的、与厂商无关的。再写一套 zod 专用逻辑既重复又增加可选依赖。
 
 4. **`@Public` / `@Roles` 推断安全信息**
    这依赖 dunx 自带的认证模块。Sunx 尚无认证包；凭空读取不存在的元数据只会制造错误文档。v1 只提供显式的 `authorize` 和日后可扩展的文档组件，不做安全推断。
@@ -140,7 +140,7 @@ dunx/openapi 是一个约 7.2k 行（含测试）的独立包，主要能力：
 
 ### 3.1 目标
 
-- 从 `@sunx/http` 的路由元数据生成 OpenAPI 3.1 文档。
+- 从 `@sunxjs/http` 的路由元数据生成 OpenAPI 3.1 文档。
 - 请求参数与请求体优先使用路由已有校验 Schema 的 JSON Schema 投影。
 - 文档生成同步、无容器、无服务器、无渲染器依赖。
 - 提供 `/openapi.json`；文档页面由可选 Renderer 提供。
@@ -184,7 +184,7 @@ P2 已补充：`forRootAsync`、tag groups、OpenAPI 3.2、显式安全方案、
 | 现有事实 | 对 OpenAPI 的影响 |
 |---|---|
 | Controller 通过 `HttpModuleOptions.controllers` 显式注册 | OpenAPI 必须拿到同一份 `ControllerEntry` 列表，不能扫描 |
-| `discoverController` 是 `@sunx/http` 内部实现 | 需要新增公开、只读的 `describeController` |
+| `discoverController` 是 `@sunxjs/http` 内部实现 | 需要新增公开、只读的 `describeController` |
 | `RouteInfo` 已暴露 method/path/controller/handler/module/metadata/sse/jsonSchema | 文档生成直接消费它，无需读取原始 Schema |
 | `RouteInfo` 没有成功状态码 | 新增可选 `status`，取自 `RouteSchemas.status` |
 | `RouteInfo.jsonSchema` 只包含成功转换的源 | 新增可选 `jsonSchemaMissing`，区分"未声明 Schema"与"声明但无法转换" |
@@ -205,7 +205,7 @@ P2 已补充：`forRootAsync`、tag groups、OpenAPI 3.2、显式安全方案、
 ```text
 ControllerEntry[]
       │
-      │  @sunx/http 新增的 describeController()（只读元数据，不实例化）
+      │  @sunxjs/http 新增的 describeController()（只读元数据，不实例化）
       ▼
 RouteInfo[]  ───────────────────────────────────────────────┐
       │                                                      │
@@ -324,7 +324,7 @@ export function forRoot(options: OpenApiOptions): OpenApiSetup {
 | 首次请求 `/docs` | 调用 Renderer 生成 HTML；解析自托管资产（若选择 package 模式）；缓存页面的 Promise |
 | 后续请求 | 直接使用缓存；资产按 allow-list 从磁盘读取 |
 
-生成阶段不需要 `HttpServer`、不需要容器、不需要 `@sunx/transform` preload，也不会执行任何 Controller 构造函数或 handler。
+生成阶段不需要 `HttpServer`、不需要容器、不需要 `@sunxjs/transform` preload，也不会执行任何 Controller 构造函数或 handler。
 
 ---
 
@@ -387,9 +387,9 @@ packages/
 依赖关系：
 
 ```text
-@sunx/openapi
-  ├── @sunx/core
-  ├── @sunx/http
+@sunxjs/openapi
+  ├── @sunxjs/core
+  ├── @sunxjs/http
   └── Bun Runtime
 
 可选 peer（仅在挂载对应 Renderer 时需要）
@@ -428,8 +428,8 @@ peer 元数据：
     "swagger-ui-dist": { "optional": true }
   },
   "dependencies": {
-    "@sunx/core": "workspace:*",
-    "@sunx/http": "workspace:*"
+    "@sunxjs/core": "workspace:*",
+    "@sunxjs/http": "workspace:*"
   }
 }
 ```
@@ -445,9 +445,9 @@ peer 元数据：
 **只提供 JSON：**
 
 ```ts
-import { createApp } from "@sunx/core";
-import { HttpModule } from "@sunx/http";
-import { OpenApiModule } from "@sunx/openapi";
+import { createApp } from "@sunxjs/core";
+import { HttpModule } from "@sunxjs/http";
+import { OpenApiModule } from "@sunxjs/openapi";
 
 const controllers = [
   { controller: UsersController, module: usersModule },
@@ -478,7 +478,7 @@ await app.start();
 **Scalar 页面（零安装 CDN 模式）：**
 
 ```ts
-import { ScalarRenderer } from "@sunx/openapi/scalar";
+import { ScalarRenderer } from "@sunxjs/openapi/scalar";
 
 const openApi = OpenApiModule.forRoot({
   title: "Payments",
@@ -495,7 +495,7 @@ const openApi = OpenApiModule.forRoot({
 **Swagger UI 页面（自托管）：**
 
 ```ts
-import { SwaggerRenderer } from "@sunx/openapi/swagger";
+import { SwaggerRenderer } from "@sunxjs/openapi/swagger";
 
 const openApi = OpenApiModule.forRoot({
   title: "Payments",
@@ -516,7 +516,7 @@ bun add @scalar/api-reference
 **无服务器生成文件：**
 
 ```ts
-import { generateDocument } from "@sunx/openapi";
+import { generateDocument } from "@sunxjs/openapi";
 
 const { document, warnings } = generateDocument({
   title: "Payments",
@@ -531,7 +531,7 @@ await Bun.write("openapi.json", JSON.stringify(document, null, 2));
 ### 6.2 配置
 
 ```ts
-import type { ControllerEntry } from "@sunx/http";
+import type { ControllerEntry } from "@sunxjs/http";
 
 /** 与 @Controller 装饰器接受的目标一致；文档化只支持类 token。 */
 export type ControllerClass = abstract new (...args: never[]) => object;
@@ -602,7 +602,7 @@ export interface OpenApiOptions {
 
 ### 6.3 装饰器
 
-所有文档装饰器都基于 `@sunx/http` 的 `createMetadataKey` + `SetMetadata`，不新增元数据通道。
+所有文档装饰器都基于 `@sunxjs/http` 的 `createMetadataKey` + `SetMetadata`，不新增元数据通道。
 
 #### `@ApiDoc`
 
@@ -628,7 +628,7 @@ class UsersController {
 
 - 类级 `tags` + 方法级 `summary` 是最常见的组合，不应该因为方法上写了 `@ApiDoc` 就丢掉类级标签。
 - 实现方式：类和方法的文档元数据写入两个不同的键（`API_DOC_CLASS`、`API_DOC_METHOD`）。`RouteInfo.metadata` 会同时保留两个键，读取时再按字段合并。
-- 这不要求修改 `@sunx/http` 的元数据合并规则。
+- 这不要求修改 `@sunxjs/http` 的元数据合并规则。
 
 #### `@ApiHidden`
 
@@ -688,7 +688,7 @@ export const ApiResponse = (responses: ApiResponsesMeta) => /* class/method 装�
 #### `isOpenApiDocsRoute`
 
 ```ts
-import { isOpenApiDocsRoute } from "@sunx/openapi";
+import { isOpenApiDocsRoute } from "@sunxjs/openapi";
 
 class AuthMiddleware implements HttpMiddleware {
   async handle(ctx: HttpContext, next: HttpNext) {
@@ -911,7 +911,7 @@ const validationErrorSchema: JsonSchema = {
 };
 ```
 
-- 与 `@sunx/http` 的默认错误映射一致：`{ statusCode, message, details: { issues } }`。
+- 与 `@sunxjs/http` 的默认错误映射一致：`{ statusCode, message, details: { issues } }`。
 - 声明了 Schema 但 JSON Schema 不可用时，仍然记录 400，因为运行时确实会校验。
 - 用户通过 `@ApiResponse` 声明 400 时，用户定义优先；自动 400 不重复添加。
 - 其他框架错误（401/403/409/500 等）不自动记录；避免给每条路由堆噪声。用户可在 `@ApiResponse` 中显式声明。
@@ -966,7 +966,7 @@ Unresolved $ref(s) in the generated document: #/components/schemas/Missing
 
 ### 8.1 Standard JSON Schema 是唯一入口
 
-`@sunx/http` 已经在 `inputJsonSchemaReport` 中完成了：
+`@sunxjs/http` 已经在 `inputJsonSchemaReport` 中完成了：
 
 - SchemaAdapter：读取 `adapter.jsonSchema`。
 - Standard Schema：调用 `schema["~standard"].jsonSchema.input({ target: "draft-2020-12" })`。
@@ -974,7 +974,7 @@ Unresolved $ref(s) in the generated document: #/components/schemas/Missing
 
 说明：SchemaAdapter 的 `jsonSchema` 可能由验证器按其他 JSON Schema draft 生成。OpenAPI 3.1 使用 2020-12；常见关键字兼容，但生成器只做 `$schema`/`$defs`/`$ref` 层面的归一化，不承诺把任意 draft 转成 2020-12。
 
-因此 `@sunx/openapi` **不需要知道 zod / Valibot / ArkType 的厂商名，也不需要动态导入任何验证器**。它只消费 `RouteInfo.jsonSchema`。这是相对 dunx 最大的成本下降：
+因此 `@sunxjs/openapi` **不需要知道 zod / Valibot / ArkType 的厂商名，也不需要动态导入任何验证器**。它只消费 `RouteInfo.jsonSchema`。这是相对 dunx 最大的成本下降：
 
 | 方面 | dunx | Sunx |
 |---|---|---|
@@ -1165,7 +1165,7 @@ export class PackageAssets {
 - 解析失败的错误消息包含具体安装命令，例如：
 
 ```text
-@scalar/api-reference did not resolve from @sunx/openapi.
+@scalar/api-reference did not resolve from @sunxjs/openapi.
 It is an optional peer dependency: bun add @scalar/api-reference
 ```
 
@@ -1197,7 +1197,7 @@ export type RendererAssets =
 ### 9.5 ScalarRenderer
 
 ```ts
-import { ScalarRenderer } from "@sunx/openapi/scalar";
+import { ScalarRenderer } from "@sunxjs/openapi/scalar";
 
 new ScalarRenderer({
   assets: "package",          // 或 "cdn"
@@ -1222,7 +1222,7 @@ new ScalarRenderer({
 ### 9.6 SwaggerRenderer
 
 ```ts
-import { SwaggerRenderer } from "@sunx/openapi/swagger";
+import { SwaggerRenderer } from "@sunxjs/openapi/swagger";
 
 new SwaggerRenderer({
   assets: "package",          // 或 "cdn"
@@ -1259,7 +1259,7 @@ import {
   PackageAssets,
   renderShell,
   readDocument,
-} from "@sunx/openapi";
+} from "@sunxjs/openapi";
 
 const ASSETS: AssetPackage = {
   name: "my-explorer",
@@ -1306,7 +1306,7 @@ export class MyRenderer implements DocsRenderer {
 - v1 只注册 `GET` 路由；不为文档路由额外声明 `HEAD`。是否由 Bun 处理 HEAD 由 Bun 路由行为决定，文档不依赖这一点。
 - 有 renderer 和没有 renderer 是两种 Controller 形态：JSON-only 不声明页面和资产路由，而不是让它们返回 404。每种形态直接构建完整类，不使用继承（Sunx 的路由发现只读取自有原型方法，类元数据也不沿继承链合并）。
 - 文档路由会经过 `HttpModuleOptions.middleware` 配置的全局中间件；`openApi.controllers` 返回的条目默认不带 Controller 级中间件。需要时用户可以自行展开该条目并补 `middleware`。这是 Sunx 统一的请求链路，不绕开。
-- 文档 Controller 的构造参数由 Provider 的显式 `inject` 提供，因此不依赖 `@sunx/transform` preload。文档 Controller 的 Provider 使用 `eager: false`，未注册为 HTTP Controller 时不会被实例化。
+- 文档 Controller 的构造参数由 Provider 的显式 `inject` 提供，因此不依赖 `@sunxjs/transform` preload。文档 Controller 的 Provider 使用 `eager: false`，未注册为 HTTP Controller 时不会被实例化。
 
 实现形态示意：
 
@@ -1438,7 +1438,7 @@ const openApi = OpenApiModule.forRoot({
 最小接入是 3 处新增：`OpenApiModule.forRoot(...)`、`...openApi.controllers`、`openApi.module`。这是显式注册的代价，换取的是：
 
 - 不需要容器或服务器就能生成文档；
-- 不需要修改 `@sunx/http` 的 Controller 注册模型；
+- 不需要修改 `@sunxjs/http` 的 Controller 注册模型；
 - 不引入模块图扫描；
 - 可以在 CI 中直接生成 `openapi.json`。
 
@@ -1454,8 +1454,8 @@ const openApi = OpenApiModule.forRoot({
 - 核心包不引入任何第三方运行时依赖。
 - 验证器不是依赖：使用 Standard JSON Schema，不需要安装 zod。
 - Renderer peer 是可选的，并且按子路径隔离：
-  - 只导入 `@sunx/openapi` → 不加载任何 UI；
-  - 只导入 `@sunx/openapi/scalar` → 不加载 Swagger；
+  - 只导入 `@sunxjs/openapi` → 不加载任何 UI；
+  - 只导入 `@sunxjs/openapi/scalar` → 不加载 Swagger；
   - 没有页面请求 → 不解析 peer 文件。
 - CDN 模式为零安装路径，但需要网络；生产环境应优先自托管。
 - 不把 Scalar 加入仓库开发依赖，避免贡献者被 276 MB 的安装拖慢；用通用资产测试覆盖。
@@ -1463,7 +1463,7 @@ const openApi = OpenApiModule.forRoot({
 ### 11.3 运行成本
 
 - 生成：一次，`O(路由数 × Schema 大小)`；发生在模块接线段，不在请求路径。
-- `@sunx/http` 在路由发现时也会调用 Standard JSON Schema 转换一次；总成本是两次同步转换，无外部 I/O。
+- `@sunxjs/http` 在路由发现时也会调用 Standard JSON Schema 转换一次；总成本是两次同步转换，无外部 I/O。
 - JSON 请求：读取缓存字符串 + ETag 比较，接近零成本。
 - 页面请求：首次渲染 + 解析资产；之后返回缓存 HTML。
 - 资产请求：`Bun.file` 读取 + 固定响应头；immutable 缓存把大部分请求留在浏览器。
@@ -1494,14 +1494,14 @@ Sunx 与 Fastify 的共同点是"校验用的 Schema 就是文档源"；不同�
 
 ---
 
-## 12. 对 `@sunx/http` 的最小改动
+## 12. 对 `@sunxjs/http` 的最小改动
 
 OpenAPI 需要三处只读能力。全部是增量，不改变运行时语义。
 
 ### 12.1 新增 `describeController`
 
 ```ts
-// @sunx/http
+// @sunxjs/http
 
 export interface DescribeControllerOptions {
   /** 用于诊断的模块名；不参与依赖解析。 */
@@ -1587,7 +1587,7 @@ export interface RouteInfo {
 - 不为 OpenAPI 增加全局前缀、版本化、`@Public`/`@Roles` 或认证元数据。
 - 不改变 `HttpServer` 的启动顺序、路由表或错误映射。
 - 不导出内部 `discoverController` 或 handler。
-- 不把 OpenAPI 依赖引入 `@sunx/http`。
+- 不把 OpenAPI 依赖引入 `@sunxjs/http`。
 
 ---
 
@@ -1632,7 +1632,7 @@ export interface RouteInfo {
 
 ### 13.4 覆盖率与脚本
 
-- 与 `@sunx/http` 一致，行/函数覆盖率目标 ≥ 90%。
+- 与 `@sunxjs/http` 一致，行/函数覆盖率目标 ≥ 90%。
 - 根脚本增加：
 
 ```json
@@ -1648,7 +1648,7 @@ export interface RouteInfo {
 ```
 
 - 测试不访问网络；CDN 只做字符串断言。
-- 测试不依赖 `@sunx/transform` preload；文档生成不执行构造函数。如果某个集成测试通过构造函数注入控制器，再单独加 preload。
+- 测试不依赖 `@sunxjs/transform` preload；文档生成不执行构造函数。如果某个集成测试通过构造函数注入控制器，再单独加 preload。
 
 ---
 
@@ -1656,8 +1656,8 @@ export interface RouteInfo {
 
 ### P0：可用的文档与页面
 
-- `@sunx/http`：`describeController`、`RouteInfo.status`、`RouteInfo.jsonSchemaMissing`。
-- `@sunx/openapi`：
+- `@sunxjs/http`：`describeController`、`RouteInfo.status`、`RouteInfo.jsonSchemaMissing`。
+- `@sunxjs/openapi`：
   - 配置与路径校验；
   - `OpenApiModule.forRoot` 返回 `{ module, controllers }`；
   - 同步 `generateDocument`；
@@ -1701,11 +1701,11 @@ export interface RouteInfo {
 
 ## 15. 第一版验收标准
 
-1. 只安装 `@sunx/openapi` 时，`/openapi.json` 可用，且不会加载 Scalar / Swagger。
+1. 只安装 `@sunxjs/openapi` 时，`/openapi.json` 可用，且不会加载 Scalar / Swagger。
 2. 传入的每条非隐藏路由都出现在文档中；对同一份 controllers，method/path 与 `HttpServer.routes` 一致（测试断言）。
 3. `:id`、`/*` 路径参数正确转换；query 参数按属性展开。
 4. `body` / `query` / `params` 的 JSON Schema 来自路由校验声明，不要求额外注解。
-5. 声明了 Schema 的路由自动带有 400 `ValidationError`，结构与 `@sunx/http` 默认错误体一致。
+5. 声明了 Schema 的路由自动带有 400 `ValidationError`，结构与 `@sunxjs/http` 默认错误体一致。
 6. `RouteSchemas.status` 正确反映为成功响应状态；204 无 content。
 7. `@ApiDoc` 类/方法按字段合并；`@ApiHidden` 正确排除；文档路由自身不可见。
 8. `@ApiResponse` 可声明状态码、描述、Standard Schema 或 JSON Schema；使用 output 方向；非法状态码报错。
@@ -1795,13 +1795,13 @@ export interface RouteInfo {
 
 实现时必须遵守：
 
-1. 先阅读 `@sunx/core` 与 `@sunx/http` 的实际 API，不假设不存在的模块扫描、全局模块、路由版本化或认证元数据。
-2. 只按本文档约定的三处增量修改 `@sunx/http`；不得顺手重构 HTTP 包。
+1. 先阅读 `@sunxjs/core` 与 `@sunxjs/http` 的实际 API，不假设不存在的模块扫描、全局模块、路由版本化或认证元数据。
+2. 只按本文档约定的三处增量修改 `@sunxjs/http`；不得顺手重构 HTTP 包。
 3. 不引入第二套 DI、元数据、路由发现或生命周期系统；文档元数据使用 `createMetadataKey` + `SetMetadata`。
 4. `OpenApiModule` 只消费显式 `controllers`，不扫描 `MODULES` 或模块图。
 5. 文档生成必须同步、纯函数式；不得在生成中执行 Controller 构造函数、handler 或任何 I/O。
 6. 请求路径中不得做 Schema 转换；JSON 和页面必须缓存。
-7. 顶层 `@sunx/openapi` 不得导入 Renderer 子路径或 peer 包；peer 只在页面/资产请求时解析。
+7. 顶层 `@sunxjs/openapi` 不得导入 Renderer 子路径或 peer 包；peer 只在页面/资产请求时解析。
 8. 默认不得访问 CDN；CDN 必须由用户显式选择。
 9. 不得使用 `eval`、`Function` 或任意字符串代码；不实现 `RawJs`。
 10. 不得在 HTML 中直接拼接未转义的标题、URL、Schema、warning 或自定义 CSS；至少转义 `<` 和 HTML 文本。
@@ -1895,7 +1895,7 @@ OpenApiModule.forRootAsync({
 ### 19.4 验证
 
 - 新增 `async.test.ts`、`spec.test.ts`、`contributors.test.ts`、`yaml.test.ts`、`cli.test.ts`。
-- `@sunx/openapi` 测试数 75，覆盖率约 98.8%（functions / lines）。
+- `@sunxjs/openapi` 测试数 75，覆盖率约 98.8%（functions / lines）。
 - 根 `typecheck`、`test`、`test:coverage`、`build` 全部通过。
 
 ---

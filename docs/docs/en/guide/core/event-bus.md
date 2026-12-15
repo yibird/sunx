@@ -1,6 +1,6 @@
 # EventBus
 
-As a modular codebase grows, a single domain action (such as capturing a payment) often needs to trigger audit logs, local cache invalidation, and metrics without forcing `OrderService` to import half a dozen downstream modules. `@sunx/core` provides a zero-dependency in-process `EventBus` and built-in `EVENT_BUS` token to keep cross-module collaboration cleanly decoupled.
+As a modular codebase grows, a single domain action (such as capturing a payment) often needs to trigger audit logs, local cache invalidation, and metrics without forcing `OrderService` to import half a dozen downstream modules. `@sunxjs/core` provides a zero-dependency in-process `EventBus` and built-in `EVENT_BUS` token to keep cross-module collaboration cleanly decoupled.
 
 ## Built-In `EVENT_BUS` & Typed `createEventBus()`
 
@@ -20,7 +20,7 @@ import {
   Injectable,
   type EventBus,
   type OnModuleInit,
-} from "@sunx/core";
+} from "@sunxjs/core";
 
 export interface OrderEvents {
   "order.payment.captured": {
@@ -84,11 +84,11 @@ export const OrderEventsModule = defineModule({
 
 ## Subscribing to Framework Events
 
-Infrastructure packages such as `@sunx/schedule`, `@sunx/queue`, and `@sunx/idempotency` publish frozen fact payloads to the application `EVENT_BUS`. Subscribe using exported event constants:
+Infrastructure packages such as `@sunxjs/schedule`, `@sunxjs/queue`, and `@sunxjs/idempotency` publish frozen fact payloads to the application `EVENT_BUS`. Subscribe using exported event constants:
 
 ```ts
-import { createApp } from "@sunx/core";
-import { QUEUE_EVENTS } from "@sunx/queue";
+import { createApp } from "@sunxjs/core";
+import { QUEUE_EVENTS } from "@sunxjs/queue";
 import { RootModule } from "./app.module.ts";
 
 const app = createApp(RootModule);
@@ -97,11 +97,11 @@ app.events.on(QUEUE_EVENTS.JobDeadLettered, (payload) => {
 });
 ```
 
-## When to Use `EventBus` vs. `@sunx/queue`
+## When to Use `EventBus` vs. `@sunxjs/queue`
 
 The decision comes down to one crisp question: **if the process receives `SIGKILL` right now, does losing this event break business correctness?**
 
-| Dimension | `@sunx/core` `EventBus` | `@sunx/queue` Task Queue |
+| Dimension | `@sunxjs/core` `EventBus` | `@sunxjs/queue` Task Queue |
 |---|---|---|
 | **Delivery scope** | In-process memory only | Cross-process / distributed workers (Redis Streams, BullMQ, RabbitMQ) |
 | **Durability & crash recovery** | None (lost on restart) | Durable; resumes automatically after restarts |
@@ -111,7 +111,7 @@ The decision comes down to one crisp question: **if the process receives `SIGKIL
 
 :::tip Rule of Thumb
 
-Use **`EventBus`** for ephemeral in-process notifications you can afford to lose during a deploy or crash. Use [**`@sunx/queue`**](/en/infra/queue) for any business task that must survive restarts, retry on failure, or scale across worker replicas.
+Use **`EventBus`** for ephemeral in-process notifications you can afford to lose during a deploy or crash. Use [**`@sunxjs/queue`**](/en/infra/queue) for any business task that must survive restarts, retry on failure, or scale across worker replicas.
 
 :::
 

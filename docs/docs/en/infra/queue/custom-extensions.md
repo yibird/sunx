@@ -1,12 +1,12 @@
 # Custom Drivers, Interceptors & Contracts
 
-Every cross-cutting seam in `@sunx/queue` is exposed as a small, strongly typed contract so you can adapt the runtime to any infrastructure or compliance requirement:
+Every cross-cutting seam in `@sunxjs/queue` is exposed as a small, strongly typed contract so you can adapt the runtime to any infrastructure or compliance requirement:
 
 1. **`QueueInterceptor`**: Global enqueue and execution hooks (context propagation, multi-tenant restore, distributed tracing).
 2. **`QueueDriver`**: Plug in any backing store or broker (SQLite, PostgreSQL, AWS SQS, NATS JetStream, etc.).
 3. **`QueueSerializer`**: Enforce payload size bounds, transparent compression, or schema validation.
 4. **`QueueObserver` & `QueueClock`**: Custom metrics/alerting hooks and 0ms deterministic unit tests.
-5. **`@sunx/queue/testing`**: The official capability-aware contract test suite for validating custom drivers.
+5. **`@sunxjs/queue/testing`**: The official capability-aware contract test suite for validating custom drivers.
 
 ---
 
@@ -39,7 +39,7 @@ In multi-tenant backends, HTTP requests carry tenant identity in an `AsyncLocalS
 ```ts
 // tenant-interceptor.ts — run with: bun run tenant-interceptor.ts
 import { AsyncLocalStorage } from "node:async_hooks";
-import { createQueueManager, type QueueInterceptor } from "@sunx/queue";
+import { createQueueManager, type QueueInterceptor } from "@sunxjs/queue";
 
 interface TenantContext {
   readonly tenantId: string;
@@ -104,12 +104,12 @@ console.log("Verified restored tenantId:", observedTenant?.tenantId); // "tenant
 
 ### Built-in Ecosystem: One-Line Trace Propagation (`queueTraceInterceptor`)
 
-When using [`@sunx/logger`](/en/ops/logger) and [`@sunx/observability`](/en/ops/observability), mount `queueTraceInterceptor()` from `@sunx/logger/queue` to automatically propagate W3C `traceparent` and `x-request-id` headers from HTTP handlers into background worker logs (creating a fresh child `spanId` per job attempt):
+When using [`@sunxjs/logger`](/en/ops/logger) and [`@sunxjs/observability`](/en/ops/observability), mount `queueTraceInterceptor()` from `@sunxjs/logger/queue` to automatically propagate W3C `traceparent` and `x-request-id` headers from HTTP handlers into background worker logs (creating a fresh child `spanId` per job attempt):
 
 ```ts
-import { QueueModule } from "@sunx/queue";
-import { queueLoggingObserver, queueTraceInterceptor } from "@sunx/logger/queue";
-import { queueTelemetry } from "@sunx/observability";
+import { QueueModule } from "@sunxjs/queue";
+import { queueLoggingObserver, queueTraceInterceptor } from "@sunxjs/logger/queue";
+import { queueTelemetry } from "@sunxjs/observability";
 
 export const queueModule = QueueModule.forRoot({
   driver: redisDriver,
@@ -157,7 +157,7 @@ Only declare `nativeRetry: true` when the underlying engine **itself increments 
 
 ### Complete Example: Durable `SqliteQueueDriver` (`bun:sqlite`)
 
-Below is a realistic local persistent driver powered by `bun:sqlite` in WAL mode. It supports `delay`, `deduplication`, `jobLookup`, `deadLetter`, `stats`, and transactional `enqueueBatch()`, **honestly declares `priority: false`** (throwing `QueueCapabilityError` if `priority` is passed), and passes the official `@sunx/queue/testing` contract suite shown at the end of this page:
+Below is a realistic local persistent driver powered by `bun:sqlite` in WAL mode. It supports `delay`, `deduplication`, `jobLookup`, `deadLetter`, `stats`, and transactional `enqueueBatch()`, **honestly declares `priority: false`** (throwing `QueueCapabilityError` if `priority` is passed), and passes the official `@sunxjs/queue/testing` contract suite shown at the end of this page:
 
 ```ts
 // sqlite-queue-driver.ts
@@ -181,7 +181,7 @@ import {
   type QueueDriverCapabilities,
   type QueueStats,
   type QueueTimerHandle,
-} from "@sunx/queue";
+} from "@sunxjs/queue";
 
 export interface SqliteQueueDriverOptions {
   /** SQLite path, defaults to `":memory:"` (pass e.g. `"./data/jobs.sqlite"` in production). */
@@ -711,7 +711,7 @@ import {
   JsonQueueSerializer,
   QueueSerializationError,
   type QueueSerializer,
-} from "@sunx/queue";
+} from "@sunxjs/queue";
 
 const GZIP_PREFIX = "gz:";
 
@@ -780,7 +780,7 @@ export class BoundedCompressedSerializer implements QueueSerializer {
 `QueueObserver.record(observation: QueueObservation)` receives all 7 frozen observation kinds (`enqueued`, `started`, `completed`, `retrying`, `failed`, `deadLettered`, `timedOut`). Sync and async errors are fully isolated by the runtime:
 
 ```ts
-import type { QueueObservation, QueueObserver } from "@sunx/queue";
+import type { QueueObservation, QueueObserver } from "@sunxjs/queue";
 
 export class QueueAlertObserver implements QueueObserver {
   readonly completedByQueue = new Map<string, number>();
@@ -808,7 +808,7 @@ Instead of waiting on real `Bun.sleep()` calls to test a 60-second delayed job o
 
 ```ts
 // fake-queue-clock.ts
-import type { QueueClock, QueueTimerHandle } from "@sunx/queue";
+import type { QueueClock, QueueTimerHandle } from "@sunxjs/queue";
 
 const TIMER_ID = Symbol("fake-timer-id");
 
@@ -903,7 +903,7 @@ Test a 60-second delayed job plus a 5-second exponential retry in **0ms** with `
 ```ts
 // retry-clock.test.ts
 import { expect, test } from "bun:test";
-import { createQueueManager, MemoryQueueDriver } from "@sunx/queue";
+import { createQueueManager, MemoryQueueDriver } from "@sunxjs/queue";
 import { FakeQueueClock } from "./fake-queue-clock.ts";
 
 test("60s delayed job with exponential retry runs deterministically in 0ms", async () => {
@@ -940,7 +940,7 @@ test("60s delayed job with exponential retry runs deterministically in 0ms", asy
 
 ---
 
-## 5. Official Driver Contract Test Suite (`@sunx/queue/testing`)
+## 5. Official Driver Contract Test Suite (`@sunxjs/queue/testing`)
 
 Passing `verifyQueueDriverContract(driver, options?)` guarantees your custom `QueueDriver` obeys the exact same behavioral semantics as every built-in driver.
 
@@ -975,8 +975,8 @@ Passing `verifyQueueDriverContract(driver, options?)` guarantees your custom `Qu
 ```ts
 // sqlite-queue-driver.test.ts — run with: bun test sqlite-queue-driver.test.ts
 import { test } from "bun:test";
-import { MemoryQueueDriver } from "@sunx/queue";
-import { verifyQueueDriverContract } from "@sunx/queue/testing";
+import { MemoryQueueDriver } from "@sunxjs/queue";
+import { verifyQueueDriverContract } from "@sunxjs/queue/testing";
 import { FakeQueueClock } from "./fake-queue-clock.ts";
 import { SqliteQueueDriver } from "./sqlite-queue-driver.ts";
 

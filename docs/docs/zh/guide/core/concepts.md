@@ -45,7 +45,7 @@ const orderService = new OrderService(userRepo, emailClient);
 
 ```ts
 // demo-di.ts — 运行命令：bun run demo-di.ts
-import { createApp, defineModule, Injectable } from "@sunx/core";
+import { createApp, defineModule, Injectable } from "@sunxjs/core";
 
 @Injectable()
 class TaxCalculator {
@@ -102,7 +102,7 @@ await app.close();
 
 ```ts
 // demo-token.ts — 运行命令：bun run demo-token.ts
-import { createApp, createToken, defineModule, Injectable } from "@sunx/core";
+import { createApp, createToken, defineModule, Injectable } from "@sunxjs/core";
 
 interface CacheClient {
   get(key: string): string | undefined;
@@ -160,7 +160,7 @@ Sunx 的规则非常干净：
 
 ```ts
 // demo-module.ts — 运行命令：bun run demo-module.ts
-import { createApp, defineModule, Injectable } from "@sunx/core";
+import { createApp, defineModule, Injectable } from "@sunxjs/core";
 
 // --- 用户模块 ---
 @Injectable()
@@ -235,7 +235,7 @@ Sunx 在 `app.init()` 启动期会直接拦截这种危险依赖（抛出 `Scope
 
 ```ts
 // demo-scope.ts — 运行命令：bun run demo-scope.ts
-import { createApp, defineModule, Injectable } from "@sunx/core";
+import { createApp, defineModule, Injectable } from "@sunxjs/core";
 
 @Injectable()
 class RequestTx {
@@ -266,7 +266,7 @@ const AppModule = defineModule({
 const app = createApp(AppModule);
 await app.init();
 
-// 模拟两个并发 HTTP 请求各自拥有独立作用域（@sunx/http 会自动为你创建并销毁请求作用域）
+// 模拟两个并发 HTTP 请求各自拥有独立作用域（@sunxjs/http 会自动为你创建并销毁请求作用域）
 for (const orderId of ["ord_1", "ord_2"]) {
   await using scope = app.createScope("request");
   const handler = await scope.resolve(CheckoutHandler);
@@ -312,7 +312,7 @@ import {
   type OnApplicationShutdown,
   type OnModuleDestroy,
   type OnModuleInit,
-} from "@sunx/core";
+} from "@sunxjs/core";
 
 @Injectable()
 class DatabasePool implements OnModuleInit, OnModuleDestroy {
@@ -365,7 +365,7 @@ await app.close();
 | 内置 Token | 拿到什么 | 常见用途 |
 |---|---|---|
 | `Config` / `AppConfig` | `Config<T>` | 强类型读取配置文件与环境变量（`config.values.http.port` / `config.get("http.port")`） |
-| `LOGGER` | `Logger` | 输出结构化日志（传入 `@sunx/logger` 后自动全框架生效） |
+| `LOGGER` | `Logger` | 输出结构化日志（传入 `@sunxjs/logger` 后自动全框架生效） |
 | `EVENT_BUS` | `EventBus` | 进程内发布/订阅领域事件（如 `order.created`） |
 | `APPLICATION_LIFECYCLE` | `ApplicationLifecycle` | 监听 `onReady()` 或获取停机取消信号 `signal` |
 
@@ -379,9 +379,9 @@ await app.close();
 ### 对比：`forRoot` 与 `forRootAsync`
 
 ```ts
-import { defineModule } from "@sunx/core";
-import { CacheModule } from "@sunx/cache";
-import { HttpModule } from "@sunx/http";
+import { defineModule } from "@sunxjs/core";
+import { CacheModule } from "@sunxjs/cache";
+import { HttpModule } from "@sunxjs/http";
 import { AppConfig } from "./config.ts";
 
 // 方式 1：静态配置 —— 直接写死参数，最省事

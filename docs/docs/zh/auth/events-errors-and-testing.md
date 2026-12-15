@@ -1,6 +1,6 @@
 # 审计事件、错误与测试工装
 
-本章提供 `@sunx/auth` 的完整领域异常体系、Core `EventBus` 审计事件订阅示例，以及零样板的虚拟时钟测试与自定义存储契约验收工具。
+本章提供 `@sunxjs/auth` 的完整领域异常体系、Core `EventBus` 审计事件订阅示例，以及零样板的虚拟时钟测试与自定义存储契约验收工具。
 
 ---
 
@@ -27,16 +27,16 @@
 
 ## 2. EventBus 审计事件（`AUTH_EVENTS`）
 
-`AuthService` 会自动向 `@sunx/core` `EVENT_BUS` 发布 8 类冻结事件（**所有负载均不包含明文令牌**，且监听器异常完全隔离）：
+`AuthService` 会自动向 `@sunxjs/core` `EVENT_BUS` 发布 8 类冻结事件（**所有负载均不包含明文令牌**，且监听器异常完全隔离）：
 
 ```ts
-import { EVENT_BUS, Injectable, type EventBus } from "@sunx/core";
+import { EVENT_BUS, Injectable, type EventBus } from "@sunxjs/core";
 import {
   AUTH_EVENTS,
   type AuthAuthzDeniedEvent,
   type AuthSessionKickedEvent,
   type AuthSessionLoggedInEvent,
-} from "@sunx/auth";
+} from "@sunxjs/auth";
 
 @Injectable(EVENT_BUS)
 export class SecurityAuditSubscriber {
@@ -69,7 +69,7 @@ export class SecurityAuditSubscriber {
 
 ---
 
-## 3. 确定性测试与存储契约验收（`@sunx/auth/testing`）
+## 3. 确定性测试与存储契约验收（`@sunxjs/auth/testing`）
 
 ### 示例 1：使用 `createTestAuth` 虚拟时钟测试过期、滑动续期与顶人下线
 
@@ -77,8 +77,8 @@ export class SecurityAuditSubscriber {
 
 ```ts
 import { expect, test } from "bun:test";
-import { AuthUnauthenticatedError } from "@sunx/auth";
-import { createTestAuth } from "@sunx/auth/testing";
+import { AuthUnauthenticatedError } from "@sunxjs/auth";
+import { createTestAuth } from "@sunxjs/auth/testing";
 import { userAuth } from "./auth.ts";
 
 test("sliding activeTimeout renewal and inactive expiration", async () => {
@@ -116,8 +116,8 @@ test("sliding activeTimeout renewal and inactive expiration", async () => {
 
 ```ts
 import { test } from "bun:test";
-import { RedisAuthStore } from "@sunx/auth/redis";
-import { createFakeRedisAuthClient, verifyAuthStoreContract } from "@sunx/auth/testing";
+import { RedisAuthStore } from "@sunxjs/auth/redis";
+import { createFakeRedisAuthClient, verifyAuthStoreContract } from "@sunxjs/auth/testing";
 
 test("RedisAuthStore satisfies complete AuthStore contract without live Redis", async () => {
   // 一键验证会话 CRUD、realm 隔离、排序、墓碑转换、索引清理与 TTL 过期

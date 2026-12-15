@@ -4,15 +4,15 @@ title: Architecture & Quick Start
 
 import { QueueJobLifecycleFlow } from '../../../../components/flows/SunxFlows';
 
-# Job Queue (`@sunx/queue`)
+# Job Queue (`@sunxjs/queue`)
 
-`@sunx/queue` is a reliable background job queue tightly integrated with `@sunx/core`. Its core package has **zero third-party runtime dependencies**, unifies **Memory**, **Redis Streams (Bun native)**, **BullMQ**, and **RabbitMQ** behind an honest `capabilities` matrix, and gives every job clean DI scoping, cooperative cancellation, backoff retries, and dead-letter handling.
+`@sunxjs/queue` is a reliable background job queue tightly integrated with `@sunxjs/core`. Its core package has **zero third-party runtime dependencies**, unifies **Memory**, **Redis Streams (Bun native)**, **BullMQ**, and **RabbitMQ** behind an honest `capabilities` matrix, and gives every job clean DI scoping, cooperative cancellation, backoff retries, and dead-letter handling.
 
-Whether you need to offload slow work (emails, invoice generation, webhook delivery, media processing) from HTTP handlers or run distributed multi-node workers with delayed jobs, deduplication, and DLQ replay, `@sunx/queue` keeps your application code portable across drivers.
+Whether you need to offload slow work (emails, invoice generation, webhook delivery, media processing) from HTTP handlers or run distributed multi-node workers with delayed jobs, deduplication, and DLQ replay, `@sunxjs/queue` keeps your application code portable across drivers.
 
 ## Architecture at a Glance
 
-Think of `@sunx/queue` as a clean producer-to-consumer pipeline:
+Think of `@sunxjs/queue` as a clean producer-to-consumer pipeline:
 
 <QueueJobLifecycleFlow lang="en" />
 
@@ -31,39 +31,39 @@ Key building blocks:
 The core package, `MemoryQueueDriver`, and the Bun-native `RedisQueueDriver` require **zero third-party dependencies**:
 
 ```bash
-bun add @sunx/core @sunx/queue
+bun add @sunxjs/core @sunxjs/queue
 ```
 
 Install optional production peer dependencies only when using those adapters:
 
 ```bash
-# When using @sunx/queue/bullmq
+# When using @sunxjs/queue/bullmq
 bun add bullmq
 
-# When using @sunx/queue/rabbitmq
+# When using @sunxjs/queue/rabbitmq
 bun add amqplib
 ```
 
-`@sunx/queue` ships 5 clean subpath exports so cold starts stay lean:
+`@sunxjs/queue` ships 5 clean subpath exports so cold starts stay lean:
 
 | Subpath | Key Exports | Third-Party Deps | Purpose |
 |---|---|---|---|
-| `@sunx/queue` | `QueueModule`, `QueueManager`, `Queue`, `createQueueManager`, `Processor`, `Process`, `MemoryQueueDriver`, `JsonQueueSerializer`, `SystemQueueClock`, `systemQueueClock`, `calculateBackoffDelay`, `QUEUE_EVENTS`, error classes & contracts | None | Core runtime, decorators, memory driver, backoff utilities & extension interfaces |
-| `@sunx/queue/redis` | `RedisQueueDriver`, `RedisQueueDriverOptions`, `RedisQueueClient`, `PROMOTE_DELAYED_LUA`, `START_JOB_LUA`, `ACK_JOB_LUA` | None (Bun 1.4+ native `Bun.RedisClient`) | Zero-dependency distributed queue on Redis / Valkey Streams |
-| `@sunx/queue/bullmq` | `BullMQQueueDriver`, `BullMQQueueDriverOptions`, `BullMQModuleLike`, etc. | Optional `bullmq >=5.0.0` | Existing BullMQ ecosystem with priority queues and native Lua retries |
-| `@sunx/queue/rabbitmq` | `RabbitMQQueueDriver`, `RabbitMQQueueDriverOptions`, `RabbitMQEnqueueDriverOptions`, `RabbitMQDelayStrategy`, etc. | Optional `amqplib >=0.10.0` | Standard AMQP 0-9-1 broker adapter with DLX & routing escape hatches |
-| `@sunx/queue/testing` | `verifyQueueDriverContract`, `QueueDriverContractOptions` | None | Official capability-aware contract test suite for any `QueueDriver` |
+| `@sunxjs/queue` | `QueueModule`, `QueueManager`, `Queue`, `createQueueManager`, `Processor`, `Process`, `MemoryQueueDriver`, `JsonQueueSerializer`, `SystemQueueClock`, `systemQueueClock`, `calculateBackoffDelay`, `QUEUE_EVENTS`, error classes & contracts | None | Core runtime, decorators, memory driver, backoff utilities & extension interfaces |
+| `@sunxjs/queue/redis` | `RedisQueueDriver`, `RedisQueueDriverOptions`, `RedisQueueClient`, `PROMOTE_DELAYED_LUA`, `START_JOB_LUA`, `ACK_JOB_LUA` | None (Bun 1.4+ native `Bun.RedisClient`) | Zero-dependency distributed queue on Redis / Valkey Streams |
+| `@sunxjs/queue/bullmq` | `BullMQQueueDriver`, `BullMQQueueDriverOptions`, `BullMQModuleLike`, etc. | Optional `bullmq >=5.0.0` | Existing BullMQ ecosystem with priority queues and native Lua retries |
+| `@sunxjs/queue/rabbitmq` | `RabbitMQQueueDriver`, `RabbitMQQueueDriverOptions`, `RabbitMQEnqueueDriverOptions`, `RabbitMQDelayStrategy`, etc. | Optional `amqplib >=0.10.0` | Standard AMQP 0-9-1 broker adapter with DLX & routing escape hatches |
+| `@sunxjs/queue/testing` | `verifyQueueDriverContract`, `QueueDriverContractOptions` | None | Official capability-aware contract test suite for any `QueueDriver` |
 
 ## Module Wiring & Standalone Factory
 
-`@sunx/queue` supports both `@sunx/core` DI dynamic modules (`forRoot` / `forRootAsync`) and a containerless factory (`createQueueManager`).
+`@sunxjs/queue` supports both `@sunxjs/core` DI dynamic modules (`forRoot` / `forRootAsync`) and a containerless factory (`createQueueManager`).
 
 ### 1. Synchronous Wiring: `QueueModule.forRoot()`
 
 Ideal for local development, tests, or statically known options (omitting `driver` automatically creates and owns a `MemoryQueueDriver`):
 
 ```ts
-import { QueueModule } from "@sunx/queue";
+import { QueueModule } from "@sunxjs/queue";
 
 const queueModule = QueueModule.forRoot({
   mode: "all",
@@ -82,9 +82,9 @@ const queueModule = QueueModule.forRoot({
 In production, load connection strings and observability hooks from typed `AppConfig` (or base `Config` / other modules). `forRootAsync()` validates outer structure (`useFactory`, `inject`, `imports`) immediately at call time and normalizes resolved options fail-closed:
 
 ```ts
-import { QueueModule } from "@sunx/queue";
-import { RedisQueueDriver } from "@sunx/queue/redis";
-import { queueTraceInterceptor } from "@sunx/logger/queue";
+import { QueueModule } from "@sunxjs/queue";
+import { RedisQueueDriver } from "@sunxjs/queue/redis";
+import { queueTraceInterceptor } from "@sunxjs/logger/queue";
 import { AppConfig } from "./config.ts";
 
 const queueModule = QueueModule.forRootAsync({
@@ -118,7 +118,7 @@ Sunx avoids implicit global modules. Call `QueueModule.forRoot()` or `QueueModul
 For CLI scripts, one-off migrations, or minimal services without a DI container, use `createQueueManager()` (supports standard `await using` async disposal):
 
 ```ts
-import { createQueueManager } from "@sunx/queue";
+import { createQueueManager } from "@sunxjs/queue";
 
 await using manager = createQueueManager({
   defaults: { maxAttempts: 3, backoff: { type: "fixed", delayMs: 100 } },
@@ -170,7 +170,7 @@ import {
   EVENT_BUS,
   Injectable,
   type EventBus,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import {
   Process,
   Processor,
@@ -179,7 +179,7 @@ import {
   QueueModule,
   type JobContext,
   type QueueJobCompletedEvent,
-} from "@sunx/queue";
+} from "@sunxjs/queue";
 
 interface ReceiptJob {
   readonly orderId: string;
@@ -351,7 +351,7 @@ await app.close();
 
 ## Processor Discovery & Functional Workers
 
-`@sunx/queue` supports four composable consumer registration strategies:
+`@sunxjs/queue` supports four composable consumer registration strategies:
 
 1. **App-wide auto-discovery (default)**: When neither `processors` nor `modules` is provided, `onApplicationBootstrap` scans the entire application graph for `@Processor`-decorated class providers.
 2. **Module-scoped discovery**: Pass `modules: [notificationModule]` to scan only selected modules (`defineModule`, `@Module` classes, or dynamic modules).
@@ -437,4 +437,4 @@ If you need to finish warmup checks after `app.start()` before pulling jobs, set
 ## Next Steps
 
 - [Drivers, Retries & DLQ](./drivers-and-reliability): Compare all 4 drivers via the honest capability matrix, configure Redis Streams / BullMQ / RabbitMQ in production, tune backoff & `UnrecoverableJobError`, operate dead-letter queues, and inspect all `QUEUE_EVENTS` and `QueueError` subclasses.
-- [Custom Drivers, Interceptors & Contracts](./custom-extensions): Master all 5 extension points — build a `TenantContextInterceptor`, write a durable `SqliteQueueDriver`, customize serializers and observers, test delayed retries in 0ms with `FakeQueueClock`, and verify custom drivers with `@sunx/queue/testing`.
+- [Custom Drivers, Interceptors & Contracts](./custom-extensions): Master all 5 extension points — build a `TenantContextInterceptor`, write a durable `SqliteQueueDriver`, customize serializers and observers, test delayed retries in 0ms with `FakeQueueClock`, and verify custom drivers with `@sunxjs/queue/testing`.

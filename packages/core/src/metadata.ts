@@ -1,4 +1,4 @@
-// @sunx/transform-ignore
+// @sunxjs/transform-ignore
 import { DEPENDENCIES_METADATA, type InjectionToken } from "./contracts.ts";
 import { DependencyMetadataError } from "./error.ts";
 import { NO_DECORATOR_DEPENDENCIES } from "./injectable.ts";
@@ -49,7 +49,7 @@ export function readClassDependencies(
   const read: unknown = Object.getOwnPropertyDescriptor(type, DEPENDENCIES_METADATA)?.value;
   if (typeof read !== "function") {
     throw fail(
-      "No own constructor metadata. Enable @sunx/transform/preload (including for tests), transform the package at build time, declare `static inject = [...]` / use @Injectable, or use a Factory Provider with explicit inject tokens.",
+      "No own constructor metadata. Enable @sunxjs/transform/preload (including for tests), transform the package at build time, declare `static inject = [...]` / use @Injectable, or use a Factory Provider with explicit inject tokens.",
     );
   }
 

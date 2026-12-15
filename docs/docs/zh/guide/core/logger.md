@@ -1,11 +1,11 @@
 # 日志系统 (Logger)
 
-日志是每个后端服务最基础的横切能力。`@sunx/core` 将 `Logger` 定义为**全框架唯一日志出口**并内置为全局可见的 `LOGGER` Token——任何模块、任何基础设施包都不直接调用裸 `console`，也不强制绑定某一个具体日志库。
+日志是每个后端服务最基础的横切能力。`@sunxjs/core` 将 `Logger` 定义为**全框架唯一日志出口**并内置为全局可见的 `LOGGER` Token——任何模块、任何基础设施包都不直接调用裸 `console`，也不强制绑定某一个具体日志库。
 
 - **零依赖开箱即用**：内置基于 `console` 的 `createLogger()`，支持级别过滤、结构化上下文字段与零堆分配的快速路径。
 - **模块 / 包级上下文隔离**：通过 `logger.child(ctx)` 与 `packageLogger(logger, pkg)` 自动附着稳定的 `package` 与业务上下文。
 - **旁路绝对安全**：日志记录属于旁路观测能力，任何自定义 Logger 或 `child()` 抛出的异常都必须被隔离，绝不影响业务主流程。
-- **一键平滑升级生产日志**：在启动入口把 `createLogger()` 替换为 [`@sunx/logger`](/ops/logger) 的 `createStructuredLogger()`，全应用及全部 13 个 Sunx 包即刻获得扁平 JSON、敏感字段脱敏、文件轮转与 `AsyncLocalStorage` 全链路 `traceId` 关联，业务代码一行不改。
+- **一键平滑升级生产日志**：在启动入口把 `createLogger()` 替换为 [`@sunxjs/logger`](/ops/logger) 的 `createStructuredLogger()`，全应用及全部 13 个 Sunx 包即刻获得扁平 JSON、敏感字段脱敏、文件轮转与 `AsyncLocalStorage` 全链路 `traceId` 关联，业务代码一行不改。
 
 ## `LOGGER` Token 与 `Logger` 接口
 
@@ -28,7 +28,7 @@ export interface Logger {
 注意 `error()` 的签名约定：**原始错误对象始终作为第 2 个参数传入**，以便底层日志器完整保留错误名、堆栈与 `cause` 链，切勿手动把 `error` 序列化塞进第 3 个 `context` 对象里：
 
 ```ts
-import { Injectable, LOGGER, type Logger } from "@sunx/core";
+import { Injectable, LOGGER, type Logger } from "@sunxjs/core";
 
 @Injectable(LOGGER)
 export class OrderService {
@@ -71,7 +71,7 @@ export class OrderService {
 如果不传 `ApplicationOptions.logger`，`createApp()` 会自动使用默认级别为 `"info"` 的 `createLogger()`。你可以在应用启动时按环境设置级别或替换输出端：
 
 ```ts
-import { createApp, createLogger } from "@sunx/core";
+import { createApp, createLogger } from "@sunxjs/core";
 import { RootModule } from "./app.module.ts";
 
 const logger = createLogger({
@@ -113,7 +113,7 @@ const testLogger = createLogger({
 - **`packageLogger(logger, packageName)`**：专为框架集成包与公共库提供的安全包装辅助函数。它等价于 `logger.child({ package: packageName })`，但额外捕获自定义 Logger 实现 `child()` 时可能抛出的异常，异常时自动回退返回原 `logger` 实例，保证日志初始化永不阻断业务启动。
 
 ```ts
-import { packageLogger, type Logger } from "@sunx/core";
+import { packageLogger, type Logger } from "@sunxjs/core";
 
 export function createPaymentClient(logger: Logger) {
   const log = packageLogger(logger, "payments");
@@ -133,15 +133,15 @@ Sunx 跨包约定要求每条结构化日志都附带稳定的点分 `event` 字
 
 ## 与 Core 诊断的自动桥接
 
-当 `logger.level === "debug"` 时，`@sunx/core` 会自动将容器状态迁移、模块编译、实例创建/销毁等诊断事实通过 `app.logger.debug()` 输出；当 `logger.level !== "silent"` 时，生命周期钩子失败会自动通过 `app.logger.error()` 记录，无需额外配置。
+当 `logger.level === "debug"` 时，`@sunxjs/core` 会自动将容器状态迁移、模块编译、实例创建/销毁等诊断事实通过 `app.logger.debug()` 输出；当 `logger.level !== "silent"` 时，生命周期钩子失败会自动通过 `app.logger.error()` 记录，无需额外配置。
 
-## 升级到生产级 `@sunx/logger`
+## 升级到生产级 `@sunxjs/logger`
 
-`@sunx/core` 自带的 `createLogger()` 定位为轻量零开销默认实现，不负责 JSON 格式化、字段脱敏、磁盘轮转或分布式追踪。在生产环境中，只需引入 [`@sunx/logger`](/ops/logger) 并把 `StructuredLogger` 传给应用入口，即可无缝接管全部 `LOGGER` 注入点：
+`@sunxjs/core` 自带的 `createLogger()` 定位为轻量零开销默认实现，不负责 JSON 格式化、字段脱敏、磁盘轮转或分布式追踪。在生产环境中，只需引入 [`@sunxjs/logger`](/ops/logger) 并把 `StructuredLogger` 传给应用入口，即可无缝接管全部 `LOGGER` 注入点：
 
 ```ts
-import { HttpFactory } from "@sunx/http";
-import { createStructuredLogger, ConsoleTransport, FileTransport } from "@sunx/logger";
+import { HttpFactory } from "@sunxjs/http";
+import { createStructuredLogger, ConsoleTransport, FileTransport } from "@sunxjs/logger";
 import { RootModule } from "./app.module.ts";
 
 const logger = createStructuredLogger({
@@ -160,4 +160,4 @@ const app = await HttpFactory.create(RootModule, { logger });
 ## 下一步
 
 - 学习进程内类型化事件总线解耦：[事件总线 (EventBus)](/guide/core/event-bus)
-- 探索生产级 JSON 格式化、脱敏、轮转与 `traceparent` 追踪：[结构化日志 (@sunx/logger)](/ops/logger)
+- 探索生产级 JSON 格式化、脱敏、轮转与 `traceparent` 追踪：[结构化日志 (@sunxjs/logger)](/ops/logger)

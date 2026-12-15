@@ -1,6 +1,6 @@
 # 过程定义与路由组织
 
-在 `@sunx/rpc` 中，每个远程接口都由不可变构建器 `defineProcedure` 定义，再通过 `defineRpcRouter` 组织为树状命名空间。服务端启动时会自动将路由树预展平为 O(1) 查找表。
+在 `@sunxjs/rpc` 中，每个远程接口都由不可变构建器 `defineProcedure` 定义，再通过 `defineRpcRouter` 组织为树状命名空间。服务端启动时会自动将路由树预展平为 O(1) 查找表。
 
 ---
 
@@ -34,7 +34,7 @@
 
 ```ts
 import { z } from "zod";
-import { defineProcedure, defineRpcRouter, type RpcInterceptor } from "@sunx/rpc";
+import { defineProcedure, defineRpcRouter, type RpcInterceptor } from "@sunxjs/rpc";
 
 // 定义可复用的过程级审计拦截器
 const auditLog: RpcInterceptor = async (ctx, next) => {
@@ -79,7 +79,7 @@ export const adminUsersRouter = defineRpcRouter({
 如果项目不想引入 Zod，`.input()` 也直接接受纯校验函数（校验失败直接抛错即可）：
 
 ```ts
-import { defineProcedure, RPC_CODES, RpcError } from "@sunx/rpc";
+import { defineProcedure, RPC_CODES, RpcError } from "@sunxjs/rpc";
 
 interface PageInput {
   readonly page: number;
@@ -110,7 +110,7 @@ export const listOrders = defineProcedure
 
 ```ts
 import { z } from "zod";
-import { defineProcedure } from "@sunx/rpc";
+import { defineProcedure } from "@sunxjs/rpc";
 
 export const watchTaskProgress = defineProcedure
   .input(z.object({ taskId: z.string() }))
@@ -138,7 +138,7 @@ export const watchTaskProgress = defineProcedure
 大型项目通常按业务域拆分多个子路由，最后在根部组合：
 
 ```ts
-import { defineRpcRouter, mergeRpcRouters } from "@sunx/rpc";
+import { defineRpcRouter, mergeRpcRouters } from "@sunxjs/rpc";
 import { usersRouter } from "./modules/users/router.ts";
 import { ordersRouter } from "./modules/orders/router.ts";
 import { billingRouter } from "./modules/billing/router.ts";

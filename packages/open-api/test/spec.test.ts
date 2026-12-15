@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { defineModule } from "@sunx/core";
-import { Controller, Get } from "@sunx/http";
+import { defineModule } from "@sunxjs/core";
+import { Controller, Get } from "@sunxjs/http";
 import { ApiDoc, ApiSecurity, generateDocument, type OpenApiControllerEntry } from "../index.ts";
 
 @ApiDoc({ tags: ["Users"] })

@@ -28,7 +28,7 @@ const binaryGreetingCodec: ConnectMessageCodec<{ name?: string; message?: string
   },
 };
 
-describe("@sunx/rpc/connect (Connect & gRPC-Web protocols)", () => {
+describe("@sunxjs/rpc/connect (Connect & gRPC-Web protocols)", () => {
   const greeterService = defineConnectService({
     typeName: "acme.greeter.v1.GreeterService",
     methods: {

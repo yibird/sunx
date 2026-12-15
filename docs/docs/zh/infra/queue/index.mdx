@@ -4,15 +4,15 @@ title: 架构与快速开始
 
 import { QueueJobLifecycleFlow } from '../../../../components/flows/SunxFlows';
 
-# 任务队列（`@sunx/queue`）
+# 任务队列（`@sunxjs/queue`）
 
-`@sunx/queue` 是与 `@sunx/core` 深度集成的可靠后台任务队列（Background Job Queue）。核心包**零第三方运行时依赖**，用一套统一 API 屏蔽底层存储差异，同时通过“诚实能力矩阵”接入 **Memory**、**Redis Streams（Bun 原生）**、**BullMQ** 与 **RabbitMQ** 四种驱动。
+`@sunxjs/queue` 是与 `@sunxjs/core` 深度集成的可靠后台任务队列（Background Job Queue）。核心包**零第三方运行时依赖**，用一套统一 API 屏蔽底层存储差异，同时通过“诚实能力矩阵”接入 **Memory**、**Redis Streams（Bun 原生）**、**BullMQ** 与 **RabbitMQ** 四种驱动。
 
-无论你需要把耗时操作（发邮件、生成账单、异步 Webhook、视频转码）从 HTTP 请求链路中剥离，还是需要在多节点集群下实现失败重试、延迟投递、任务去重与死信回放，`@sunx/queue` 都能以极低的接入成本提供生产级保障。
+无论你需要把耗时操作（发邮件、生成账单、异步 Webhook、视频转码）从 HTTP 请求链路中剥离，还是需要在多节点集群下实现失败重试、延迟投递、任务去重与死信回放，`@sunxjs/queue` 都能以极低的接入成本提供生产级保障。
 
 ## 核心架构一览
 
-可以把 `@sunx/queue` 的运行时想象成一条职责清晰的生产—消费流水线：
+可以把 `@sunxjs/queue` 的运行时想象成一条职责清晰的生产—消费流水线：
 
 <QueueJobLifecycleFlow lang="zh" />
 
@@ -31,39 +31,39 @@ import { QueueJobLifecycleFlow } from '../../../../components/flows/SunxFlows';
 核心包、`MemoryQueueDriver` 以及基于 Bun 1.4+ 原生 `Bun.RedisClient` 的 `RedisQueueDriver` 均**无需安装任何第三方依赖**：
 
 ```bash
-bun add @sunx/core @sunx/queue
+bun add @sunxjs/core @sunxjs/queue
 ```
 
 仅在使用 BullMQ 或 RabbitMQ 适配器时按需安装对应的可选 peer 依赖：
 
 ```bash
-# 使用 @sunx/queue/bullmq 时
+# 使用 @sunxjs/queue/bullmq 时
 bun add bullmq
 
-# 使用 @sunx/queue/rabbitmq 时
+# 使用 @sunxjs/queue/rabbitmq 时
 bun add amqplib
 ```
 
-`@sunx/queue` 提供 5 个正交子路径导出，按需引入，保持冷启动轻量：
+`@sunxjs/queue` 提供 5 个正交子路径导出，按需引入，保持冷启动轻量：
 
 | 子路径 | 主要导出 | 第三方依赖 | 用途 |
 |---|---|---|---|
-| `@sunx/queue` | `QueueModule`、`QueueManager`、`Queue`、`createQueueManager`、`Processor`、`Process`、`MemoryQueueDriver`、`JsonQueueSerializer`、`SystemQueueClock`、`systemQueueClock`、`calculateBackoffDelay`、`QUEUE_EVENTS`、所有错误类与契约类型 | 无 | 核心运行时、装饰器、内存驱动、退避工具与扩展接口 |
-| `@sunx/queue/redis` | `RedisQueueDriver`、`RedisQueueDriverOptions`、`RedisQueueClient`、`PROMOTE_DELAYED_LUA`、`START_JOB_LUA`、`ACK_JOB_LUA` | 无（Bun 1.4+ 原生 `Bun.RedisClient`） | 零依赖 Redis / Valkey Streams 分布式队列驱动 |
-| `@sunx/queue/bullmq` | `BullMQQueueDriver`、`BullMQQueueDriverOptions`、`BullMQModuleLike` 等兼容类型 | 可选 `bullmq >=5.0.0` | 接入已有 BullMQ 生态（支持原生优先级与 Lua 原子重试） |
-| `@sunx/queue/rabbitmq` | `RabbitMQQueueDriver`、`RabbitMQQueueDriverOptions`、`RabbitMQEnqueueDriverOptions`、`RabbitMQDelayStrategy` 等 | 可选 `amqplib >=0.10.0` | 接入标准 AMQP 0-9-1 Broker（支持 DLX 与路由逃生口） |
-| `@sunx/queue/testing` | `verifyQueueDriverContract`、`QueueDriverContractOptions` | 无 | 内置与第三方 `QueueDriver` 的官方契约测试套件 |
+| `@sunxjs/queue` | `QueueModule`、`QueueManager`、`Queue`、`createQueueManager`、`Processor`、`Process`、`MemoryQueueDriver`、`JsonQueueSerializer`、`SystemQueueClock`、`systemQueueClock`、`calculateBackoffDelay`、`QUEUE_EVENTS`、所有错误类与契约类型 | 无 | 核心运行时、装饰器、内存驱动、退避工具与扩展接口 |
+| `@sunxjs/queue/redis` | `RedisQueueDriver`、`RedisQueueDriverOptions`、`RedisQueueClient`、`PROMOTE_DELAYED_LUA`、`START_JOB_LUA`、`ACK_JOB_LUA` | 无（Bun 1.4+ 原生 `Bun.RedisClient`） | 零依赖 Redis / Valkey Streams 分布式队列驱动 |
+| `@sunxjs/queue/bullmq` | `BullMQQueueDriver`、`BullMQQueueDriverOptions`、`BullMQModuleLike` 等兼容类型 | 可选 `bullmq >=5.0.0` | 接入已有 BullMQ 生态（支持原生优先级与 Lua 原子重试） |
+| `@sunxjs/queue/rabbitmq` | `RabbitMQQueueDriver`、`RabbitMQQueueDriverOptions`、`RabbitMQEnqueueDriverOptions`、`RabbitMQDelayStrategy` 等 | 可选 `amqplib >=0.10.0` | 接入标准 AMQP 0-9-1 Broker（支持 DLX 与路由逃生口） |
+| `@sunxjs/queue/testing` | `verifyQueueDriverContract`、`QueueDriverContractOptions` | 无 | 内置与第三方 `QueueDriver` 的官方契约测试套件 |
 
 ## 模块接线与独立工厂
 
-`@sunx/queue` 同时支持 **DI 动态模块**（同步与异步）与 **无容器独立工厂** 三种接入方式。
+`@sunxjs/queue` 同时支持 **DI 动态模块**（同步与异步）与 **无容器独立工厂** 三种接入方式。
 
 ### 1. 同步接线：`QueueModule.forRoot()`
 
 适合配置已知或在单测、本地开发中快速启用（省略 `driver` 时自动创建并托管一个 `MemoryQueueDriver`）：
 
 ```ts
-import { QueueModule } from "@sunx/queue";
+import { QueueModule } from "@sunxjs/queue";
 
 const queueModule = QueueModule.forRoot({
   mode: "all",
@@ -82,9 +82,9 @@ const queueModule = QueueModule.forRoot({
 生产环境通常从强类型 `AppConfig`（或 `Config` / 其他模块）动态读取连接串与观测组件。`forRootAsync()` 会在调用期立即校验 `useFactory` / `inject` / `imports` 结构，并在工厂返回后立刻校验选项（Fail-Closed）：
 
 ```ts
-import { QueueModule } from "@sunx/queue";
-import { RedisQueueDriver } from "@sunx/queue/redis";
-import { queueTraceInterceptor } from "@sunx/logger/queue";
+import { QueueModule } from "@sunxjs/queue";
+import { RedisQueueDriver } from "@sunxjs/queue/redis";
+import { queueTraceInterceptor } from "@sunxjs/logger/queue";
 import { AppConfig } from "./config.ts";
 
 const queueModule = QueueModule.forRootAsync({
@@ -118,7 +118,7 @@ Sunx 遵循显式模块边界：一个应用只需调用一次 `QueueModule.forR
 在 CLI 脚本、迁移任务或极简服务中，可以直接使用 `createQueueManager()`（支持标准 `await using` 异步释放协议）：
 
 ```ts
-import { createQueueManager } from "@sunx/queue";
+import { createQueueManager } from "@sunxjs/queue";
 
 await using manager = createQueueManager({
   defaults: { maxAttempts: 3, backoff: { type: "fixed", delayMs: 100 } },
@@ -170,7 +170,7 @@ import {
   EVENT_BUS,
   Injectable,
   type EventBus,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import {
   Process,
   Processor,
@@ -179,7 +179,7 @@ import {
   QueueModule,
   type JobContext,
   type QueueJobCompletedEvent,
-} from "@sunx/queue";
+} from "@sunxjs/queue";
 
 interface ReceiptJob {
   readonly orderId: string;
@@ -351,7 +351,7 @@ await app.close();
 
 ## 处理器发现策略与函数式 Worker
 
-`@sunx/queue` 提供四种可自由组合的消费者注册方式：
+`@sunxjs/queue` 提供四种可自由组合的消费者注册方式：
 
 1. **全应用图自动发现（默认）**：未传 `processors` 与 `modules` 时，管理器在 `onApplicationBootstrap` 自动扫描应用图中全部带 `@Processor` 装饰器的 class Provider。
 2. **模块级限定发现**：传入 `modules: [notificationModule]`，仅扫描指定业务模块（支持 `defineModule`、`@Module` 类与动态模块）。
@@ -437,4 +437,4 @@ const workerQueueModule = QueueModule.forRoot({
 ## 下一步
 
 - [驱动选型、重试与死信队列](./drivers-and-reliability)：深入了解 4 种内置驱动的诚实能力矩阵、Redis Streams / BullMQ / RabbitMQ 生产配置、退避抖动、`UnrecoverableJobError`、死信运维、领域事件与错误体系。
-- [自定义驱动、拦截器与契约测试](./custom-extensions)：学习 5 大扩展契约——编写 `TenantContextInterceptor`、基于 `bun:sqlite` 实现持久化自定义驱动、定制序列化器与观测器、用 `FakeQueueClock` 实现 0ms 确定性单测并通过 `@sunx/queue/testing` 一键验证驱动契约。
+- [自定义驱动、拦截器与契约测试](./custom-extensions)：学习 5 大扩展契约——编写 `TenantContextInterceptor`、基于 `bun:sqlite` 实现持久化自定义驱动、定制序列化器与观测器、用 `FakeQueueClock` 实现 0ms 确定性单测并通过 `@sunxjs/queue/testing` 一键验证驱动契约。

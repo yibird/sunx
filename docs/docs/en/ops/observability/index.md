@@ -4,11 +4,11 @@ title: Architecture, Contract & Quick Start
 
 # Architecture, Contract & Quick Start
 
-`@sunx/observability` provides **zero-third-party-runtime-dependency** observability infrastructure across the Sunx ecosystem: a minimal `Telemetry` contract, ready-to-use bridges for **7 subsystems** (HTTP, RPC, Cache, Storage, Queue, Schedule, Email), plus a built-in **Prometheus 0.0.4 exporter** and **OpenTelemetry adapter**.
+`@sunxjs/observability` provides **zero-third-party-runtime-dependency** observability infrastructure across the Sunx ecosystem: a minimal `Telemetry` contract, ready-to-use bridges for **7 subsystems** (HTTP, RPC, Cache, Storage, Queue, Schedule, Email), plus a built-in **Prometheus 0.0.4 exporter** and **OpenTelemetry adapter**.
 
 Its design principles are intentionally disciplined:
 
-- **Zero core pollution**: No metrics or tracing hooks are injected into `@sunx/core`; when unused, runtime overhead is zero.
+- **Zero core pollution**: No metrics or tracing hooks are injected into `@sunxjs/core`; when unused, runtime overhead is zero.
 - **Zero SDK lock-in**: Application code targets the `Telemetry` interface rather than a specific Prometheus or OpenTelemetry SDK version.
 - **Low-cardinality & fail-safe**: Every built-in bridge enforces low-cardinality, zero-PII attributes and isolates telemetry failures via `safeTelemetry()`.
 
@@ -76,18 +76,18 @@ export interface Telemetry {
 
 - **`safeTelemetry(fn)`**: Wraps telemetry callbacks so both synchronous throws and rejected `Promise`s are silently absorbed without ever disrupting business logic.
 - **`composeTelemetry(...sinks)`**: Fans out to multiple backends (e.g. Prometheus `/metrics` + OpenTelemetry Collector) with per-sink fault isolation.
-- **`ObservabilityModule` & `TELEMETRY`**: Registers a `Telemetry` instance into `@sunx/core` DI (`forRoot` / `forRootAsync`) so services can inject `TELEMETRY` for custom domain metrics.
+- **`ObservabilityModule` & `TELEMETRY`**: Registers a `Telemetry` instance into `@sunxjs/core` DI (`forRoot` / `forRootAsync`) so services can inject `TELEMETRY` for custom domain metrics.
 
 ```ts
-import { defineModule, Injectable } from "@sunx/core";
+import { defineModule, Injectable } from "@sunxjs/core";
 import {
   composeTelemetry,
   ObservabilityModule,
   safeTelemetry,
   TELEMETRY,
   type Telemetry,
-} from "@sunx/observability";
-import { createPrometheusTelemetry } from "@sunx/observability/prometheus";
+} from "@sunxjs/observability";
+import { createPrometheusTelemetry } from "@sunxjs/observability/prometheus";
 
 const prometheus = createPrometheusTelemetry({
   prefix: "orders_api",
@@ -121,23 +121,23 @@ export const AppModule = defineModule({
 ## 3. Installation & Subpath Exports
 
 ```bash
-bun add @sunx/observability
+bun add @sunxjs/observability
 ```
 
 Prefer subpath imports in production so unused sibling packages are never pulled in:
 
 | Subpath | Exports | Purpose |
 |---|---|---|
-| `@sunx/observability` | `safeTelemetry`, `composeTelemetry`, `ObservabilityModule`, `TELEMETRY`, and all bridges | Root entry & DI module |
-| `@sunx/observability/http` | `httpTelemetry` | `@sunx/http` middleware (spans, W3C propagation, RED metrics) |
-| `@sunx/observability/rpc` | `rpcTelemetry` | `@sunx/rpc` (including Connect / gRPC-Web) `RpcObserver` bridge |
-| `@sunx/observability/cache` | `cacheTelemetry` | `@sunx/cache` `CacheObserver` bridge |
-| `@sunx/observability/storage` | `storageTelemetry` | `@sunx/storage` `StorageObserver` bridge |
-| `@sunx/observability/queue` | `queueTelemetry`, `queueEventsTelemetry` | `@sunx/queue` `QueueObserver` & `EventBus` bridge |
-| `@sunx/observability/schedule` | `scheduleTelemetry` | `@sunx/schedule` `EventBus` bridge |
-| `@sunx/observability/email` | `emailTelemetry` | `@sunx/email` zero-PII `EmailObserver` bridge |
-| `@sunx/observability/prometheus` | `createPrometheusTelemetry`, `DEFAULT_PROMETHEUS_BUCKETS`, `PROMETHEUS_CONTENT_TYPE` | Zero-dependency Prometheus 0.0.4 registry & `/metrics` handler |
-| `@sunx/observability/otel` | `createOtelTelemetry`, `createOtelLogContextProvider` | Duck-typed OpenTelemetry adapter & `@sunx/logger` trace correlator |
+| `@sunxjs/observability` | `safeTelemetry`, `composeTelemetry`, `ObservabilityModule`, `TELEMETRY`, and all bridges | Root entry & DI module |
+| `@sunxjs/observability/http` | `httpTelemetry` | `@sunxjs/http` middleware (spans, W3C propagation, RED metrics) |
+| `@sunxjs/observability/rpc` | `rpcTelemetry` | `@sunxjs/rpc` (including Connect / gRPC-Web) `RpcObserver` bridge |
+| `@sunxjs/observability/cache` | `cacheTelemetry` | `@sunxjs/cache` `CacheObserver` bridge |
+| `@sunxjs/observability/storage` | `storageTelemetry` | `@sunxjs/storage` `StorageObserver` bridge |
+| `@sunxjs/observability/queue` | `queueTelemetry`, `queueEventsTelemetry` | `@sunxjs/queue` `QueueObserver` & `EventBus` bridge |
+| `@sunxjs/observability/schedule` | `scheduleTelemetry` | `@sunxjs/schedule` `EventBus` bridge |
+| `@sunxjs/observability/email` | `emailTelemetry` | `@sunxjs/email` zero-PII `EmailObserver` bridge |
+| `@sunxjs/observability/prometheus` | `createPrometheusTelemetry`, `DEFAULT_PROMETHEUS_BUCKETS`, `PROMETHEUS_CONTENT_TYPE` | Zero-dependency Prometheus 0.0.4 registry & `/metrics` handler |
+| `@sunxjs/observability/otel` | `createOtelTelemetry`, `createOtelLogContextProvider` | Duck-typed OpenTelemetry adapter & `@sunxjs/logger` trace correlator |
 
 ---
 
@@ -145,4 +145,4 @@ Prefer subpath imports in production so unused sibling packages are never pulled
 
 - [7 Subsystem Bridges](./subsystem-bridges) — Metric names, low-cardinality labels, and wiring demos for HTTP, RPC, Cache, Storage, Queue, Schedule, and Email.
 - [Prometheus & /metrics Endpoint](./prometheus) — Expose `/metrics`, tune histogram buckets, enforce `maxSeries`, and query with PromQL.
-- [OpenTelemetry & Custom Backends](./opentelemetry-and-custom) — Wire OTel tracing with `@sunx/logger`, compose multi-sink telemetry, or build StatsD / in-memory adapters.
+- [OpenTelemetry & Custom Backends](./opentelemetry-and-custom) — Wire OTel tracing with `@sunxjs/logger`, compose multi-sink telemetry, or build StatsD / in-memory adapters.

@@ -29,7 +29,7 @@ const RUNTIME_EXPORTS = [
   "systemQueueClock",
 ].sort();
 
-test("@sunx/queue root runtime public API is fixed and isolated from optional drivers", () => {
+test("@sunxjs/queue root runtime public API is fixed and isolated from optional drivers", () => {
   expect(Object.keys(queue).sort()).toEqual(RUNTIME_EXPORTS);
   expect((queue as Record<string, unknown>).default).toBeUndefined();
   expect((queue as Record<string, unknown>).RedisQueueDriver).toBeUndefined();
@@ -39,7 +39,7 @@ test("@sunx/queue root runtime public API is fixed and isolated from optional dr
   expect(typeof queue.QueueManager.prototype[Symbol.asyncDispose]).toBe("function");
 });
 
-test("@sunx/queue/redis exposes RedisQueueDriver and atomic Lua script constants", async () => {
+test("@sunxjs/queue/redis exposes RedisQueueDriver and atomic Lua script constants", async () => {
   const redisEntry = await import("../src/drivers/redis.ts");
   expect(typeof redisEntry.RedisQueueDriver).toBe("function");
   expect(typeof redisEntry.PROMOTE_DELAYED_LUA).toBe("string");

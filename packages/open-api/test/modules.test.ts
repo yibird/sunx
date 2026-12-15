@@ -6,8 +6,8 @@ import {
   Injectable,
   Module,
   type Application,
-} from "@sunx/core";
-import { Controller, Get, HttpModule, HttpServer, type HttpContext } from "@sunx/http";
+} from "@sunxjs/core";
+import { Controller, Get, HttpModule, HttpServer, type HttpContext } from "@sunxjs/http";
 import { OpenApiModule, type OpenApiDocument } from "../index.ts";
 
 const apps: Application[] = [];

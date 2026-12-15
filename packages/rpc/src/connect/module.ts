@@ -13,7 +13,7 @@ import {
   type ModuleRegistry,
   type ProviderDependency,
   type ResolvedDependencies,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import { RpcConfigurationError } from "../errors.ts";
 import type { RpcHttpContextLike, RpcHttpMiddleware } from "../server.ts";
 import { ConnectServer, type ConnectServerOptions } from "./handler.ts";
@@ -69,7 +69,7 @@ function createConnectServerProvider(ownerModule: () => DynamicModule) {
 }
 
 /**
- * 将 Connect & gRPC-Web 服务注册到 `@sunx/core` DI 容器：
+ * 将 Connect & gRPC-Web 服务注册到 `@sunxjs/core` DI 容器：
  * - 自动注入 Core `LOGGER`、`EVENT_BUS`、`MODULES`；
  * - 导出 `ConnectServer` 与可直接传入 `HttpModule.forRoot({ middleware: [ConnectMiddleware] })` 的 `ConnectMiddleware`；
  * - 停机时自动排空活跃调用与流。

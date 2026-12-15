@@ -1,7 +1,7 @@
 import type { CircuitState } from "./errors.ts";
 
 /**
- * `@sunx/resilience` 通过 Core `EventBus` 发布的稳定事件名。
+ * `@sunxjs/resilience` 通过 Core `EventBus` 发布的稳定事件名。
  * 遵循 `<domain>.<subject>.<action>`（过去时）跨包命名规范。
  */
 export const RESILIENCE_EVENTS = Object.freeze({
@@ -19,7 +19,7 @@ export const RESILIENCE_EVENTS = Object.freeze({
   HedgeSpawned: "resilience.hedge.spawned",
 } as const);
 
-/** `@sunx/resilience` 事件名联合类型。 */
+/** `@sunxjs/resilience` 事件名联合类型。 */
 export type ResilienceEventName = (typeof RESILIENCE_EVENTS)[keyof typeof RESILIENCE_EVENTS];
 
 export interface ResilienceTimeoutEvent {

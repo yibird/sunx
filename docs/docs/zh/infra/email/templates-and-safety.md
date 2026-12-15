@@ -4,13 +4,13 @@ title: 模板系统、安全防护与异步削峰
 
 # 模板系统、安全防护与异步削峰
 
-把一封邮件发出去很简单，难的是在真实生产环境里**不出安全事故、不误发给真实客户、不被大附件打爆内存、不拖慢在线接口响应**。这一章聚焦 `@sunx/email` 的四大生产级防线：类型化模板与 XSS 防护、内置安全护栏、精准指数退避重试，以及与 `@sunx/queue` 联动的异步削峰发信。
+把一封邮件发出去很简单，难的是在真实生产环境里**不出安全事故、不误发给真实客户、不被大附件打爆内存、不拖慢在线接口响应**。这一章聚焦 `@sunxjs/email` 的四大生产级防线：类型化模板与 XSS 防护、内置安全护栏、精准指数退避重试，以及与 `@sunxjs/queue` 联动的异步削峰发信。
 
 ---
 
 ## 1. 类型化模板系统与 XSS 防护
 
-`@sunx/email` 不绑定任何重型模板引擎，而是把模板抽象为一个极简的同步或异步渲染函数 `EmailTemplateRenderer<T>`：
+`@sunxjs/email` 不绑定任何重型模板引擎，而是把模板抽象为一个极简的同步或异步渲染函数 `EmailTemplateRenderer<T>`：
 
 ```ts
 export interface EmailTemplateOutput {
@@ -36,7 +36,7 @@ export type EmailTemplateRenderer<T = any> = (
 
 ### 使用 `escapeHtml()` 防范 HTML 注入 / XSS
 
-手写模板字符串拼接 HTML 时，只要任何用户输入（用户名、评论、订单备注、链接参数）未做转义，就会引入 HTML 注入或钓鱼链接风险。`@sunx/email` 内置导出了 `escapeHtml(value)`（底层直接复用 Bun 原生 SIMD 加速的 `Bun.escapeHTML`，对 `&`、`<`、`>`、`"`、`'` 执行转义）。
+手写模板字符串拼接 HTML 时，只要任何用户输入（用户名、评论、订单备注、链接参数）未做转义，就会引入 HTML 注入或钓鱼链接风险。`@sunxjs/email` 内置导出了 `escapeHtml(value)`（底层直接复用 Bun 原生 SIMD 加速的 `Bun.escapeHTML`，对 `&`、`<`、`>`、`"`、`'` 执行转义）。
 
 ### 完整示例：可复用 HTML 布局模板与 React Email 适配
 
@@ -49,7 +49,7 @@ import {
   escapeHtml,
   MemoryEmailTransport,
   type EmailTemplateRenderer,
-} from "@sunx/email";
+} from "@sunxjs/email";
 
 // 1. 通用品牌 HTML 布局壳（零外部依赖，所有动态插值均经过 escapeHtml）
 function renderBrandLayout(params: {
@@ -132,7 +132,7 @@ console.log("HTML 已安全转义:", memory.last()?.message.html?.includes("&lt;
 
 ```ts
 import { render } from "@react-email/render";
-import type { EmailTemplateRenderer } from "@sunx/email";
+import type { EmailTemplateRenderer } from "@sunxjs/email";
 import { WelcomeEmail, type WelcomeEmailProps } from "./emails/welcome.tsx";
 
 export const reactWelcomeTemplate: EmailTemplateRenderer<WelcomeEmailProps> = async (data) => {
@@ -162,7 +162,7 @@ export const reactWelcomeTemplate: EmailTemplateRenderer<WelcomeEmailProps> = as
 
 ### 2.1 严格 CRLF / NUL 邮件头注入防护（`EmailValidationError`）
 
-攻击者常通过表单传入包含 `\r\nBcc: victim@evil.com` 的主题、显示名或自定义头来实施 **Email Header Injection**。`@sunx/email` 对所有结构化字段强制执行注入扫描：
+攻击者常通过表单传入包含 `\r\nBcc: victim@evil.com` 的主题、显示名或自定义头来实施 **Email Header Injection**。`@sunxjs/email` 对所有结构化字段强制执行注入扫描：
 
 - 发件人 / 收件人地址与显示名：`from`、`to`、`cc`、`bcc`、`replyTo`（支持纯邮箱、`"显示名 <addr>"`、`{ name?, address }`，校验本地部分、域名标签与 TLD）
 - 邮件主题：`subject`（非空，禁止 `\r`、`\n`、`\0`）
@@ -260,19 +260,19 @@ const waitMs = jitter
 
 ---
 
-## 4. 生产集成示例：搭配 `@sunx/queue` 实现异步削峰、重试与死信重放
+## 4. 生产集成示例：搭配 `@sunxjs/queue` 实现异步削峰、重试与死信重放
 
-在线 HTTP 接口不应该让用户干等第三方邮件 API 或 SMTP 握手。推荐做法是：**接口层只负责把发信任务入队（毫秒级返回），由 `@sunx/queue` 消费者调用 `Mailer` 异步发送**。
+在线 HTTP 接口不应该让用户干等第三方邮件 API 或 SMTP 握手。推荐做法是：**接口层只负责把发信任务入队（毫秒级返回），由 `@sunxjs/queue` 消费者调用 `Mailer` 异步发送**。
 
 更关键的一点是**精准区分“临时故障”与“永久故障”**：
-- 面对 `EmailTransportError` 且 `error.retryable === true`（如 429 限流、503 抖动），直接原样抛给队列，让 `@sunx/queue` 按指数退避跨重启重试；
+- 面对 `EmailTransportError` 且 `error.retryable === true`（如 429 限流、503 抖动），直接原样抛给队列，让 `@sunxjs/queue` 按指数退避跨重启重试；
 - 面对 `EmailValidationError`、`EmailTemplateError` 或 `retryable === false` 的 `EmailTransportError`（如收件人域名非法、模板缺失、永久退信），包装为 `UnrecoverableJobError` 抛出，跳过无意义的队列重试、**直接送入死信队列（DLQ）**等待人工排查或修复后重放。
 
 下面的完整 Demo 可以直接运行（`bun run demo-email-queue.ts`）：
 
 ```ts
 // demo-email-queue.ts — 运行命令：bun run demo-email-queue.ts
-import { createApp, defineModule, Injectable } from "@sunx/core";
+import { createApp, defineModule, Injectable } from "@sunxjs/core";
 import {
   EmailError,
   EmailModule,
@@ -282,7 +282,7 @@ import {
   escapeHtml,
   Mailer,
   MemoryEmailTransport,
-} from "@sunx/email";
+} from "@sunxjs/email";
 import {
   MemoryQueueDriver,
   Process,
@@ -291,7 +291,7 @@ import {
   QueueModule,
   UnrecoverableJobError,
   type JobContext,
-} from "@sunx/queue";
+} from "@sunxjs/queue";
 
 interface WelcomeMailJob {
   readonly userId: string;
@@ -345,7 +345,7 @@ class EmailQueueProcessor {
         );
       }
 
-      // 临时性传输故障（retryable === true）：交给 @sunx/queue 做长周期退避重试
+      // 临时性传输故障（retryable === true）：交给 @sunxjs/queue 做长周期退避重试
       throw error;
     }
   }
@@ -420,7 +420,7 @@ try {
 
 :::warning 避免双层重试乘法放大
 
-当 `@sunx/email` 运行在 `@sunx/queue` 消费者内部时，建议将 `Mailer` 自身的 `retry.maxAttempts` 设为 `1`（默认）或最多 `2`，把长周期指数退避统一交给 [`@sunx/queue`](/infra/queue) 管理。否则若队列重试 5 次、Mailer 内部又重试 4 次，单条故障任务会被放大为 20 次请求并长时间占用 Worker 并发槽位。
+当 `@sunxjs/email` 运行在 `@sunxjs/queue` 消费者内部时，建议将 `Mailer` 自身的 `retry.maxAttempts` 设为 `1`（默认）或最多 `2`，把长周期指数退避统一交给 [`@sunxjs/queue`](/infra/queue) 管理。否则若队列重试 5 次、Mailer 内部又重试 4 次，单条故障任务会被放大为 20 次请求并长时间占用 Worker 并发槽位。
 
 :::
 
@@ -432,7 +432,7 @@ try {
 
 | 错误类 | 附加属性 | 典型触发场景 | 建议处理策略 |
 |---|---|---|---|
-| `EmailError` | `cause?` | 邮件模块所有错误的基类 | 兜底捕获所有 `@sunx/email` 错误 |
+| `EmailError` | `cause?` | 邮件模块所有错误的基类 | 兜底捕获所有 `@sunxjs/email` 错误 |
 | `EmailConfigurationError` | `cause?` | 配置选项非法、默认 `from`/`replyTo`/`headers`/`overrideTo` 格式非法、重试参数非法、或使用 SMTP 时未安装可选 peer `nodemailer` | 启动期即修复配置或安装依赖，绝不重试 |
 | `EmailValidationError` | `cause?` | 地址非法、检测到 CRLF/NUL 头注入、缺少 `from`/`to`/`subject`/正文、Base64 附件非法，或超出 `maxAttachments`/`maxTotalAttachmentBytes` | 校验用户输入；在队列中标记为 `UnrecoverableJobError` 直送 DLQ |
 | `EmailTransportError` | `transport`、`retryable`、`statusCode?`、`cause?` | 底层 HTTP / SMTP / 自定义传输失败、超时或请求被取消 | 仅当 `error.retryable === true` 时重试；`false` 时直接告警或送入 DLQ |
@@ -444,5 +444,5 @@ try {
 
 ## 下一步
 
-- [自定义传输器、钩子与契约测试](./custom-extensions) — 编写你自己的第三方 HTTP 传输器、多通道故障转移包装器、`onBeforeSend` / `EmailObserver` / `EmailClock` 扩展，并使用 `@sunx/email/testing` 验证契约合规性。
+- [自定义传输器、钩子与契约测试](./custom-extensions) — 编写你自己的第三方 HTTP 传输器、多通道故障转移包装器、`onBeforeSend` / `EmailObserver` / `EmailClock` 扩展，并使用 `@sunxjs/email/testing` 验证契约合规性。
 - 返回 [架构与快速上手](./)

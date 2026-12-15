@@ -6,7 +6,7 @@ import { CircuitBreakerFlow } from '../../../../components/flows/SunxFlows';
 
 # The 7 Resilience Policies
 
-This chapter walks through all 7 built-in policies in `@sunx/resilience` one by one — explaining what each policy solves, how its key parameters work, and giving you a concise, runnable demo. Every policy works standalone or composed inside `pipeline()` and `ResilienceRegistry`.
+This chapter walks through all 7 built-in policies in `@sunxjs/resilience` one by one — explaining what each policy solves, how its key parameters work, and giving you a concise, runnable demo. Every policy works standalone or composed inside `pipeline()` and `ResilienceRegistry`.
 
 ---
 
@@ -18,7 +18,7 @@ This chapter walks through all 7 built-in policies in `@sunx/resilience` one by 
 
 Before configuring a limiter, understand how the three classic algorithms compare:
 
-| Algorithm | How It Works | Supported in `@sunx/resilience` |
+| Algorithm | How It Works | Supported in `@sunxjs/resilience` |
 |---|---|---|
 | **Fixed Window** | Splits time into rigid buckets (e.g., reset every minute). Simple, but suffers from the classic **2× boundary burst**: a client sends 100 requests at `00:59` and 100 more at `01:01`, slipping 200 requests through in 2 seconds. | **Intentionally omitted** (avoids boundary spikes) |
 | **Smooth Sliding Window (`"sliding-window"`, default)** | Tracks only the previous and current window counts and estimates rolling load as `prev * weight + curr`. Eliminates 2× boundary bursts in `O(1)` memory. | **Built-in default** |
@@ -36,7 +36,7 @@ Before configuring a limiter, understand how the three classic algorithms compar
 
 ```ts
 // rate-limiter-demo.ts — run with: bun run rate-limiter-demo.ts
-import { rateLimiter, RateLimitExceededError } from "@sunx/resilience";
+import { rateLimiter, RateLimitExceededError } from "@sunxjs/resilience";
 
 // 1) Smooth sliding window: max 2 login attempts per IP per minute, reject immediately
 const loginLimiter = rateLimiter({
@@ -89,7 +89,7 @@ await llmLimiter.dispose();
 
 <CircuitBreakerFlow lang="en" />
 
-Beyond the automatic 3-state loop (`closed` → `open` → `half-open` → `closed`), `@sunx/resilience` also supports a 4th **operator-controlled `isolated`** state:
+Beyond the automatic 3-state loop (`closed` → `open` → `half-open` → `closed`), `@sunxjs/resilience` also supports a 4th **operator-controlled `isolated`** state:
 
 - **Two tripping modes (usable individually or together)**:
   - **Consecutive failures**: `failureThreshold` (defaults to `5` when no rate rule is configured).
@@ -105,7 +105,7 @@ Beyond the automatic 3-state loop (`closed` → `open` → `half-open` → `clos
 
 ```ts
 // circuit-breaker-demo.ts — run with: bun run circuit-breaker-demo.ts
-import { circuitBreaker, CircuitOpenError } from "@sunx/resilience";
+import { circuitBreaker, CircuitOpenError } from "@sunxjs/resilience";
 
 class BusinessValidationError extends Error {}
 
@@ -166,7 +166,7 @@ Without concurrency isolation, a single sluggish "export PDF report" endpoint ca
 
 ```ts
 // bulkhead-demo.ts — run with: bun run bulkhead-demo.ts
-import { bulkhead, BulkheadRejectedError } from "@sunx/resilience";
+import { bulkhead, BulkheadRejectedError } from "@sunxjs/resilience";
 
 const reportBulkhead = bulkhead({
   name: "report-export",
@@ -221,7 +221,7 @@ reportBulkhead.dispose();
 
 ```ts
 // retry-demo.ts — run with: bun run retry-demo.ts
-import { retry, RetryBudget } from "@sunx/resilience";
+import { retry, RetryBudget } from "@sunxjs/resilience";
 
 // Allow retries up to 20% of normal requests over 10s (minimum floor: 10 retries/sec)
 const paymentRetryBudget = new RetryBudget({
@@ -290,7 +290,7 @@ When defaults suffice, pass a plain millisecond number: `timeout(3_000)` is equi
 
 ```ts
 // timeout-demo.ts — run with: bun run timeout-demo.ts
-import { ResilienceTimeoutError, timeout } from "@sunx/resilience";
+import { ResilienceTimeoutError, timeout } from "@sunxjs/resilience";
 
 // Cooperative timeout: aborts signal and waits for rollback before throwing
 const dbTxTimeout = timeout({
@@ -345,7 +345,7 @@ try {
 
 ```ts
 // fallback-demo.ts — run with: bun run fallback-demo.ts
-import { CircuitOpenError, fallback, ResilienceTimeoutError } from "@sunx/resilience";
+import { CircuitOpenError, fallback, ResilienceTimeoutError } from "@sunxjs/resilience";
 
 interface FxQuote {
   readonly pair: string;
@@ -405,7 +405,7 @@ Inspired by Google's *The Tail at Scale*:
 
 ```ts
 // hedge-demo.ts — run with: bun run hedge-demo.ts
-import { hedge } from "@sunx/resilience";
+import { hedge } from "@sunxjs/resilience";
 
 const catalogHedge = hedge({
   name: "catalog-read-hedge",

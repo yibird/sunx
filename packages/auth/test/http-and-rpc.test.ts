@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { defineModule, Injectable } from "@sunx/core";
+import { defineModule, Injectable } from "@sunxjs/core";
 import {
   Controller,
   CookieJar,
@@ -10,8 +10,14 @@ import {
   Post,
   type HttpContext,
   type UpgradeContext,
-} from "@sunx/http";
-import { createRpcServer, defineProcedure, defineRpcRouter, RPC_CODES, RpcError } from "@sunx/rpc";
+} from "@sunxjs/http";
+import {
+  createRpcServer,
+  defineProcedure,
+  defineRpcRouter,
+  RPC_CODES,
+  RpcError,
+} from "@sunxjs/rpc";
 import {
   AuthConfigurationError,
   AuthModule,
@@ -24,7 +30,7 @@ import { createHttpAuth, HttpAuthMiddleware, HttpAuthModule, RequireAuth } from 
 import { createRpcAuth } from "../src/rpc.ts";
 import { createTestAuth } from "../src/testing/contracts.ts";
 
-describe("@sunx/auth/http and @sunx/auth/rpc integration", () => {
+describe("@sunxjs/auth/http and @sunxjs/auth/rpc integration", () => {
   const userAuth = defineAuth({
     realm: "user",
     roles: ["member", "admin"] as const,
@@ -372,7 +378,7 @@ describe("@sunx/auth/http and @sunx/auth/rpc integration", () => {
     await wsHarness.service.close();
   });
 
-  it("enforces @sunx/auth/rpc interceptor across public, unary, and streaming procedures", async () => {
+  it("enforces @sunxjs/auth/rpc interceptor across public, unary, and streaming procedures", async () => {
     const rpcHarness = createTestAuth({
       auth: userAuth,
       resolveRoles: (id) => (id === "u-admin" ? ["admin"] : ["member"]),

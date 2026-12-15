@@ -1,4 +1,4 @@
-import { Controller, Get, type HttpContext } from "@sunx/http";
+import { Controller, Get, type HttpContext } from "@sunxjs/http";
 import { ApiHidden, OpenApiDocs } from "./decorators.ts";
 import { OpenApiExplorer } from "./explorer.ts";
 import type { DocsRenderer } from "./renderer.ts";
@@ -16,7 +16,7 @@ export interface DocsControllerConfig {
  * 再声明页面与资产路由。两种形态各自是一个完整类，不使用继承：
  * Sunx 的路由发现只读取自有原型方法，类级元数据也不沿继承链合并。
  *
- * 构造参数由 Provider 的显式 inject 提供，因此不需要 @sunx/transform preload。
+ * 构造参数由 Provider 的显式 inject 提供，因此不需要 @sunxjs/transform preload。
  */
 export const buildDocsController = (config: DocsControllerConfig): DocsControllerClass => {
   if (config.renderer === undefined) {

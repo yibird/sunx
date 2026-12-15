@@ -117,7 +117,7 @@ export class PackageAssets {
       manifestPath = Bun.resolveSync(`${pkg.name}/package.json`, import.meta.dir);
     } catch {
       throw new OpenApiError(
-        `${pkg.name} did not resolve from @sunx/openapi. It is an optional peer dependency: ` +
+        `${pkg.name} did not resolve from @sunxjs/openapi. It is an optional peer dependency: ` +
           `bun add ${pkg.name}`,
       );
     }

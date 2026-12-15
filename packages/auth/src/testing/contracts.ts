@@ -244,7 +244,7 @@ export function createFakeRedisAuthClient(clock: AuthClock = systemAuthClock): F
 }
 
 /**
- * 验证任意自定义 `AuthStore` 实现是否满足 `@sunx/auth` 完整存储契约：
+ * 验证任意自定义 `AuthStore` 实现是否满足 `@sunxjs/auth` 完整存储契约：
  * - 会话读写与深拷贝隔离
  * - 主体在线会话列表与按 `createdAt` 升序排列
  * - 墓碑转换（`kicked`/`replaced` 移出在线列表但仍可通过 `getSession` 校验）

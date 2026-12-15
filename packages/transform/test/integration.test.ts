@@ -1,14 +1,14 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { Config, createApp, defineModule, LOGGER } from "@sunx/core";
-import { createTransformPlugin, transformSource } from "@sunx/transform";
+import { Config, createApp, defineModule, LOGGER } from "@sunxjs/core";
+import { createTransformPlugin, transformSource } from "@sunxjs/transform";
 
 test("a fresh Bun process loads the public preload and injects through module exports", () => {
-  const root = join(import.meta.dir, "../../..");
+  const pkgRoot = join(import.meta.dir, "..");
   const run = Bun.spawnSync(
-    [process.execPath, "--preload", "@sunx/transform/preload", "./packages/core/examples/main.ts"],
-    { cwd: root },
+    [process.execPath, "--preload", "@sunxjs/transform/preload", "../core/examples/main.ts"],
+    { cwd: pkgRoot },
   );
   expect(run.stderr.toString()).toBe("");
   expect(run.exitCode).toBe(0);
@@ -35,8 +35,8 @@ test("Core consumes the built JavaScript without a runtime plugin", async () => 
   }
 });
 
-test("Injected<typeof TOKEN> and namespace class references wire end-to-end with @sunx/core", async () => {
-  const coreEntry = pathToFileURL(join(import.meta.dir, "../../core/index.ts")).href;
+test("Injected<typeof TOKEN> and namespace class references wire end-to-end with @sunxjs/core", async () => {
+  const coreEntry = pathToFileURL(require.resolve("@sunxjs/core")).href;
   const repoSource = transformSource(
     `export class UserRepository { readonly ok = true; }`,
     "repo.ts",

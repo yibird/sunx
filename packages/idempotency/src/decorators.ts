@@ -4,7 +4,7 @@ import {
   type HttpContext,
   type HttpMiddleware,
   type RouteInfo,
-} from "@sunx/http";
+} from "@sunxjs/http";
 import type {
   IdempotencyConflictStrategy,
   IdempotencyFailureMode,
@@ -268,7 +268,7 @@ export function SkipIdempotency() {
 }
 
 /**
- * 从 `@sunx/http` 的 `RouteInfo` 读取合并后的 `@Idempotent` 配置。
+ * 从 `@sunxjs/http` 的 `RouteInfo` 读取合并后的 `@Idempotent` 配置。
  * - 若端点未声明 `@Idempotent` 或标注了 `@SkipIdempotency()`，返回 `undefined`；
  * - 方法级选项按字段覆盖类级选项。
  */

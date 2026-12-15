@@ -1,4 +1,4 @@
-import type { LogLevel } from "@sunx/core";
+import type { LogLevel } from "@sunxjs/core";
 import { LoggerConfigurationError } from "./errors.ts";
 
 /** 可实际输出的日志级别（不含关闭输出的 `silent`）。 */

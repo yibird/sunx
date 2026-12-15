@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { BunRequest } from "bun";
-import { defineModule, type ModuleRef } from "@sunx/core";
+import { defineModule, type ModuleRef } from "@sunxjs/core";
 import { Controller, Get, HttpDefinitionError, HttpServer } from "../../index.ts";
 import { RequestContext } from "../../src/context.ts";
 import {

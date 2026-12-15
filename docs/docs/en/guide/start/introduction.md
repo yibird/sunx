@@ -20,7 +20,7 @@ Sunx bridges that gap: **strict, compile-time-verified modular architecture at B
 Sunx never requires a global reflection polyfill or `emitDecoratorMetadata`. Dependency metadata follows two explicit, inspectable paths:
 
 - **Runtime-explicit declarations**: standard `@Injectable(...)` class decorators, `static inject = [...]`, or provider-level `inject` arrays — works with zero build tooling.
-- **Optional build-time AST analysis**: enable [`@sunx/transform`](/en/guide/core/transform) (powered by OXC) at load time or in `Bun.build` to extract constructor parameters and `Injected<typeof TOKEN>` annotations ahead of time. Production bundles carry zero reflection library or AST parser overhead.
+- **Optional build-time AST analysis**: enable [`@sunxjs/transform`](/en/guide/core/transform) (powered by OXC) at load time or in `Bun.build` to extract constructor parameters and `Injected<typeof TOKEN>` annotations ahead of time. Production bundles carry zero reflection library or AST parser overhead.
 
 ### 2. Zero `experimentalDecorators`
 
@@ -28,11 +28,11 @@ Sunx never requires a global reflection polyfill or `emitDecoratorMetadata`. Dep
 
 ### 3. Zero JavaScript Router
 
-`@sunx/http` does not build another regex or radix-tree router in userland JavaScript. At startup, it compiles `@Controller` classes and route methods **directly onto Bun's native `Bun.serve` route table**, layering on Standard Schema validation, typed middleware pipelines, graceful draining, and zero-port `app.inject()` testing.
+`@sunxjs/http` does not build another regex or radix-tree router in userland JavaScript. At startup, it compiles `@Controller` classes and route methods **directly onto Bun's native `Bun.serve` route table**, layering on Standard Schema validation, typed middleware pipelines, graceful draining, and zero-port `app.inject()` testing.
 
 :::tip Performance as an architectural consequence
 
-By compiling the dependency graph ahead of time, caching monomorphic instance slots, and compiling routes straight onto `Bun.serve`, `@sunx/core` achieves 200M+ ops/s on hot singleton gets while keeping HTTP request paths lean. See [Framework Benchmarks](/en/reference/benchmarks) and [Performance & Tuning](/en/reference/performance) for full numbers.
+By compiling the dependency graph ahead of time, caching monomorphic instance slots, and compiling routes straight onto `Bun.serve`, `@sunxjs/core` achieves 200M+ ops/s on hot singleton gets while keeping HTTP request paths lean. See [Framework Benchmarks](/en/reference/benchmarks) and [Performance & Tuning](/en/reference/performance) for full numbers.
 
 :::
 
@@ -48,16 +48,16 @@ Sunx organizes its ecosystem into **13 focused, composable packages**. The micro
                                       │ Explicit exports & typed DI tokens only
 +-----------------------------------------------------------------------------+
 |                    Transport & API Layer (Web & Contracts)                   |
-|        @sunx/http (HTTP/SSE/WS)       |     @sunx/openapi (OpenAPI 3.1/3.2) |
+|        @sunxjs/http (HTTP/SSE/WS)       |     @sunxjs/openapi (OpenAPI 3.1/3.2) |
 +-----------------------------------------------------------------------------+
 |                 Data & Async Infrastructure Layer (Infra)                    |
-|  @sunx/cache  |  @sunx/storage  |  @sunx/queue  |  @sunx/schedule  | @sunx/email
+|  @sunxjs/cache  |  @sunxjs/storage  |  @sunxjs/queue  |  @sunxjs/schedule  | @sunxjs/email
 +-----------------------------------------------------------------------------+
 |              Observability & Reliability Layer (Ops & Resilience)            |
-|  @sunx/logger | @sunx/observability | @sunx/idempotency |  @sunx/resilience |
+|  @sunxjs/logger | @sunxjs/observability | @sunxjs/idempotency |  @sunxjs/resilience |
 +-----------------------------------------------------------------------------+
 |                           Microkernel Layer (Core)                           |
-|   @sunx/core (Module/DI/Scope/Lifecycle/Config/EventBus) | @sunx/transform  |
+|   @sunxjs/core (Module/DI/Scope/Lifecycle/Config/EventBus) | @sunxjs/transform  |
 +-----------------------------------------------------------------------------+
 |                       Runtime Foundation (Bun Native)                        |
 |           Bun.serve  |  Bun.YAML  |  Bun.S3  |  Bun.redis  |  Web APIs      |
@@ -68,19 +68,19 @@ Sunx organizes its ecosystem into **13 focused, composable packages**. The micro
 
 | Layer | Package | Primary Responsibility | Guide |
 |---|---|---|---|
-| Microkernel | `@sunx/core` | Module boundaries, compiled DI, scopes, 6-phase lifecycle, multi-env config, EventBus, graph diagnostics | [Core Concepts](/en/guide/core/concepts) |
-| Microkernel | `@sunx/transform` | Optional OXC AST plugin for constructor & `Injected<typeof TOKEN>` build-time metadata | [Build-Time DI (Transform)](/en/guide/core/transform) |
-| Transport | `@sunx/http` | Native `Bun.serve` routing, Standard Schema validation, middleware, CORS/rate-limit/health, SSE/WS, `app.inject()` | [HTTP Overview](/en/web/overview) |
-| Transport | `@sunx/openapi` | App-wide route/schema discovery generating OpenAPI 3.1/3.2 specs and Scalar/Swagger renderers | [OpenAPI](/en/openapi) |
-| Infrastructure | `@sunx/cache` | Memory & remote stores, O(1) eviction, L1+L2 multi-level cache, invalidation pub/sub, Singleflight | [Multi-Level Cache](/en/infra/cache) |
-| Infrastructure | `@sunx/storage` | Unified object/file storage: Memory, atomic LocalFs, Bun-native S3, multi-disk registry | [Object Storage](/en/infra/storage) |
-| Infrastructure | `@sunx/queue` | Durable background queues: Memory, Bun-native Redis Streams, BullMQ/RabbitMQ, retries & DLQ | [Task Queues](/en/infra/queue) |
-| Infrastructure | `@sunx/schedule` | Auto-discovered Cron/Interval/Once jobs, dynamic scheduling, timeout & cooperative cancellation | [Scheduled Jobs](/en/infra/schedule) |
-| Infrastructure | `@sunx/email` | Unified email delivery: Memory/Log/Resend/Webhook/SMTP, templates, CRLF protection | [Email Delivery](/en/infra/email) |
-| Ops & Reliability | `@sunx/logger` | Flat JSON/Pretty formatting, reserved-field collision protection, redaction, rotation, ALS trace correlation | [Structured Logging](/en/ops/logger) |
-| Ops & Reliability | `@sunx/observability` | Zero-dep metrics/tracing bridge, OpenTelemetry adapters, Prometheus `/metrics` export | [Metrics & Tracing](/en/ops/observability) |
-| Ops & Reliability | `@sunx/idempotency` | `@Idempotent` decorator, Redis atomic Lua + fencing tokens, request fingerprinting & lock wait | [Idempotency](/en/ops/idempotency) |
-| Ops & Reliability | `@sunx/resilience` | Timeout, Retry, CircuitBreaker, Bulkhead, RateLimiter, Fallback, Hedge policies & HTTP guards | [Resilience Policies](/en/ops/resilience) |
+| Microkernel | `@sunxjs/core` | Module boundaries, compiled DI, scopes, 6-phase lifecycle, multi-env config, EventBus, graph diagnostics | [Core Concepts](/en/guide/core/concepts) |
+| Microkernel | `@sunxjs/transform` | Optional OXC AST plugin for constructor & `Injected<typeof TOKEN>` build-time metadata | [Build-Time DI (Transform)](/en/guide/core/transform) |
+| Transport | `@sunxjs/http` | Native `Bun.serve` routing, Standard Schema validation, middleware, CORS/rate-limit/health, SSE/WS, `app.inject()` | [HTTP Overview](/en/web/overview) |
+| Transport | `@sunxjs/openapi` | App-wide route/schema discovery generating OpenAPI 3.1/3.2 specs and Scalar/Swagger renderers | [OpenAPI](/en/openapi) |
+| Infrastructure | `@sunxjs/cache` | Memory & remote stores, O(1) eviction, L1+L2 multi-level cache, invalidation pub/sub, Singleflight | [Multi-Level Cache](/en/infra/cache) |
+| Infrastructure | `@sunxjs/storage` | Unified object/file storage: Memory, atomic LocalFs, Bun-native S3, multi-disk registry | [Object Storage](/en/infra/storage) |
+| Infrastructure | `@sunxjs/queue` | Durable background queues: Memory, Bun-native Redis Streams, BullMQ/RabbitMQ, retries & DLQ | [Task Queues](/en/infra/queue) |
+| Infrastructure | `@sunxjs/schedule` | Auto-discovered Cron/Interval/Once jobs, dynamic scheduling, timeout & cooperative cancellation | [Scheduled Jobs](/en/infra/schedule) |
+| Infrastructure | `@sunxjs/email` | Unified email delivery: Memory/Log/Resend/Webhook/SMTP, templates, CRLF protection | [Email Delivery](/en/infra/email) |
+| Ops & Reliability | `@sunxjs/logger` | Flat JSON/Pretty formatting, reserved-field collision protection, redaction, rotation, ALS trace correlation | [Structured Logging](/en/ops/logger) |
+| Ops & Reliability | `@sunxjs/observability` | Zero-dep metrics/tracing bridge, OpenTelemetry adapters, Prometheus `/metrics` export | [Metrics & Tracing](/en/ops/observability) |
+| Ops & Reliability | `@sunxjs/idempotency` | `@Idempotent` decorator, Redis atomic Lua + fencing tokens, request fingerprinting & lock wait | [Idempotency](/en/ops/idempotency) |
+| Ops & Reliability | `@sunxjs/resilience` | Timeout, Retry, CircuitBreaker, Bulkhead, RateLimiter, Fallback, Hedge policies & HTTP guards | [Resilience Policies](/en/ops/resilience) |
 
 ## Production-First Guarantees
 

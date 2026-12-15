@@ -1,0 +1,25 @@
+name: Feature Request
+description: Suggest a feature or improvement for @sunxjs/*
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: input
+    id: package
+    attributes:
+      label: Target package(s)
+      placeholder: "@sunxjs/core, @sunxjs/http, ..."
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement
+      description: What problem are you trying to solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed API / Solution
+    validations:
+      required: true

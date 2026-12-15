@@ -1,28 +1,28 @@
-# @sunx/transform
+# @sunxjs/transform
 
-用 OXC 分析 TypeScript 构造函数，将依赖记录在类上供 `@sunx/core` 读取。无需装饰器或 `reflect-metadata`。插件只在加载或构建源码时运行，Core 不引入 OXC。
+用 OXC 分析 TypeScript 构造函数，将依赖记录在类上供 `@sunxjs/core` 读取。无需装饰器或 `reflect-metadata`。插件只在加载或构建源码时运行，Core 不引入 OXC。
 
 ## 加载源码或测试
 
-从仓库根目录运行下面的命令；在其他应用里请先声明 `@sunx/transform` 为开发依赖。
+从仓库根目录运行下面的命令；在其他应用里请先声明 `@sunxjs/transform` 为开发依赖。
 
 ```sh
 bun install --frozen-lockfile
-bun --preload @sunx/transform/preload ./packages/core/examples/main.ts
+bun --preload @sunxjs/transform/preload ./packages/core/examples/main.ts
 ```
 
 也可以在应用的 `bunfig.toml` 中配置。`bun test` 的 preload 单独配置：
 
 ```toml
-preload = ["@sunx/transform/preload"]
+preload = ["@sunxjs/transform/preload"]
 [test]
-preload = ["@sunx/transform/preload"]
+preload = ["@sunxjs/transform/preload"]
 ```
 
 ## 构建时转换
 
 ```ts
-import { createTransformPlugin } from "@sunx/transform";
+import { createTransformPlugin } from "@sunxjs/transform";
 
 await Bun.build({
   entrypoints: ["./src/main.ts"],

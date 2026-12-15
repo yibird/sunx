@@ -2,7 +2,7 @@
 
 Almost any directory layout works for a 3-endpoint prototype. Once a backend grows to 20+ domain modules and multiple engineers shipping in parallel, however, **directory structure determines whether architectural boundaries survive contact with reality**.
 
-Sunx recommends a **feature-first modular layout** rather than a flat layer-first layout — and backs that layout with `@sunx/core`'s compile-time visibility checks so team conventions become enforceable guarantees.
+Sunx recommends a **feature-first modular layout** rather than a flat layer-first layout — and backs that layout with `@sunxjs/core`'s compile-time visibility checks so team conventions become enforceable guarantees.
 
 ## Rationale for Feature-First Layout
 
@@ -12,7 +12,7 @@ When a codebase is grouped purely by technical role (`src/controllers/`, `src/se
 - Any service can silently `import` another domain's repository, turning the dependency graph into an entangled mesh.
 - Extracting or deleting a retired business domain requires hunting down hidden cross-imports across the entire repo.
 
-In a **feature-first layout**, each domain owns a cohesive folder and publishes only its explicit contract via `exports`. If another module tries to inject a private repository, `@sunx/core` fails immediately during `app.init()` with `ProviderNotExportedError`.
+In a **feature-first layout**, each domain owns a cohesive folder and publishes only its explicit contract via `exports`. If another module tries to inject a private repository, `@sunxjs/core` fails immediately during `app.init()` with `ProviderNotExportedError`.
 
 ## Recommended Directory Layout
 
@@ -45,7 +45,7 @@ my-sunx-service/
 ├── test/
 │   ├── helpers/                    # Shared fixtures & override factories
 │   └── orders.e2e.test.ts          # Zero-port app.inject() integration tests
-├── bunfig.toml                     # Optional: @sunx/transform/preload setup
+├── bunfig.toml                     # Optional: @sunxjs/transform/preload setup
 └── package.json
 ```
 
@@ -56,7 +56,7 @@ Keep boundaries sharp by following four simple rules:
 | Component | Location | Listed in `exports`? | Rationale |
 |---|---|---|---|
 | **Repository / DAO** | Feature module internal | **No** | Prevents other domains from bypassing your invariants and querying your tables directly |
-| **Controller / WebSocket endpoint** | Feature module internal | **No** | `@sunx/http` discovers them through the internal module registry without exporting them |
+| **Controller / WebSocket endpoint** | Feature module internal | **No** | `@sunxjs/http` discovers them through the internal module registry without exporting them |
 | **Domain Service / Port** | Feature module public API | **Yes** | The sole entry point other feature modules use to collaborate with your domain |
 | **Shared Infra Module** | `src/infra/` | **Yes** | Centralizes external client lifecycle and `forRootAsync` configuration |
 
@@ -73,7 +73,7 @@ OrdersController ──▶ OrdersService ──▶ OrderRepository ──▶ DB_
 
 If `OrdersModule` imports `BillingModule` and `BillingModule` wants to import `OrdersModule`, treat it as an architectural signal rather than fighting the container:
 1. **Extract a lower-level module** for shared domain queries or read models.
-2. **Decouple with events or queues**: emit in-process domain facts over [`EVENT_BUS`](/en/guide/core/event-bus) or durable jobs via [`@sunx/queue`](/en/infra/queue) to break bidirectional coupling.
+2. **Decouple with events or queues**: emit in-process domain facts over [`EVENT_BUS`](/en/guide/core/event-bus) or durable jobs via [`@sunxjs/queue`](/en/infra/queue) to break bidirectional coupling.
 
 :::
 
@@ -85,7 +85,7 @@ If `OrdersModule` imports `BillingModule` and `BillingModule` wants to import `O
 
 ```ts
 // src/modules/orders/module.ts
-import { defineModule } from "@sunx/core";
+import { defineModule } from "@sunxjs/core";
 import { InfraModule } from "../../infra/infra.module.ts";
 import { InventoryModule } from "../inventory/module.ts";
 import { OrdersController } from "./controller.ts";
@@ -106,8 +106,8 @@ Keep `RootModule` focused strictly on assembly — no business logic, just wirin
 
 ```ts
 // src/app.module.ts
-import { defineModule } from "@sunx/core";
-import { HttpModule } from "@sunx/http";
+import { defineModule } from "@sunxjs/core";
+import { HttpModule } from "@sunxjs/http";
 import { AppConfig } from "./config/schema.ts";
 import { InfraModule } from "./infra/infra.module.ts";
 import { InventoryModule } from "./modules/inventory/module.ts";
@@ -145,15 +145,15 @@ Splitting app creation (`src/app.ts`) from process lifecycle management (`src/ma
 
 ```ts
 // src/app.ts
-import type { Config, ConfigLoadOptions, Logger, ProviderLike } from "@sunx/core";
+import type { Config, ConfigLoadOptions, Logger, ProviderLike } from "@sunxjs/core";
 import {
   cors,
   healthCheck,
   HttpFactory,
   securityHeaders,
   type HttpApp,
-} from "@sunx/http";
-import { httpLogging } from "@sunx/logger/http";
+} from "@sunxjs/http";
+import { httpLogging } from "@sunxjs/logger/http";
 import { RootModule } from "./app.module.ts";
 import { AppConfig } from "./config/schema.ts";
 
@@ -193,8 +193,8 @@ Now wire config loading, structured logging, graceful shutdown, and startup fail
 
 ```ts
 // src/main.ts
-import { loadConfig } from "@sunx/core";
-import { createStructuredLogger, jsonFormat, prettyFormat } from "@sunx/logger";
+import { loadConfig } from "@sunxjs/core";
+import { createStructuredLogger, jsonFormat, prettyFormat } from "@sunxjs/logger";
 import { buildApp } from "./app.ts";
 import { AppConfig, appConfigSchema } from "./config/schema.ts";
 
@@ -248,7 +248,7 @@ try {
 This follows Sunx's **explicit resource ownership** model:
 
 1. Because you created `logger` before `HttpFactory.create()`, your process owns its lifetime — not the container.
-2. At the end of `app.close()`, `@sunx/core` non-destructively calls `logger.flush?.()` and **never closes an external logger**, ensuring late teardown errors or shutdown timeouts are still recorded.
+2. At the end of `app.close()`, `@sunxjs/core` non-destructively calls `logger.flush?.()` and **never closes an external logger**, ensuring late teardown errors or shutdown timeouts are still recorded.
 3. Passing `onAfterClose: () => logger.close()` to `app.enableShutdownHooks(...)` guarantees that every shutdown log is written first, and that file handles and buffered transports close cleanly once — whether triggered by `SIGINT`/`SIGTERM` or an explicit `await app.close()`.
 
 :::

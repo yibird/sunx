@@ -23,7 +23,7 @@ export type FakeRedisClient = RedisIdempotencyClient & {
   clear(): void;
 };
 
-/** 创建支持 `@sunx/idempotency` Lua 脚本与 PX TTL 的内存仿真 Redis 客户端。 */
+/** 创建支持 `@sunxjs/idempotency` Lua 脚本与 PX TTL 的内存仿真 Redis 客户端。 */
 export function createFakeRedisClient(
   options: {
     readonly clock?: IdempotencyClock;

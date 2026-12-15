@@ -4,13 +4,13 @@ title: Templates, Safety & Async Queues
 
 # Templates, Safety & Async Queues
 
-Sending a single email is trivial; keeping email delivery **safe from injection attacks, incapable of emailing real customers from staging, bounded against huge attachments, and decoupled from API request latency** is what separates prototypes from production systems. This chapter covers `@sunx/email`'s four production guardrails: typed templates with XSS defense, built-in safety rails, selective exponential retry, and async queue delivery with `@sunx/queue`.
+Sending a single email is trivial; keeping email delivery **safe from injection attacks, incapable of emailing real customers from staging, bounded against huge attachments, and decoupled from API request latency** is what separates prototypes from production systems. This chapter covers `@sunxjs/email`'s four production guardrails: typed templates with XSS defense, built-in safety rails, selective exponential retry, and async queue delivery with `@sunxjs/queue`.
 
 ---
 
 ## 1. Typed Template Registry & XSS Defense
 
-`@sunx/email` does not lock you into a heavy template engine. A template is simply a typed synchronous or asynchronous renderer function (`EmailTemplateRenderer<T>`):
+`@sunxjs/email` does not lock you into a heavy template engine. A template is simply a typed synchronous or asynchronous renderer function (`EmailTemplateRenderer<T>`):
 
 ```ts
 export interface EmailTemplateOutput {
@@ -36,7 +36,7 @@ export type EmailTemplateRenderer<T = any> = (
 
 ### Preventing HTML Injection / XSS with `escapeHtml()`
 
-Whenever you interpolate user-controlled values (display names, comments, order notes, URL parameters) into HTML strings, unescaped content opens HTML injection and phishing vectors. `@sunx/email` exports `escapeHtml(value)` — backed directly by Bun's native SIMD-accelerated `Bun.escapeHTML` — escaping `&`, `<`, `>`, `"`, and `'`.
+Whenever you interpolate user-controlled values (display names, comments, order notes, URL parameters) into HTML strings, unescaped content opens HTML injection and phishing vectors. `@sunxjs/email` exports `escapeHtml(value)` — backed directly by Bun's native SIMD-accelerated `Bun.escapeHTML` — escaping `&`, `<`, `>`, `"`, and `'`.
 
 ### Complete Example: Reusable HTML Layout Templates + Adapting React Email
 
@@ -49,7 +49,7 @@ import {
   escapeHtml,
   MemoryEmailTransport,
   type EmailTemplateRenderer,
-} from "@sunx/email";
+} from "@sunxjs/email";
 
 // 1. Reusable branded HTML layout shell (zero external deps, all interpolations escaped)
 function renderBrandLayout(params: {
@@ -132,7 +132,7 @@ If your team builds emails with **React Email** (`@react-email/render`), bridge 
 
 ```ts
 import { render } from "@react-email/render";
-import type { EmailTemplateRenderer } from "@sunx/email";
+import type { EmailTemplateRenderer } from "@sunxjs/email";
 import { WelcomeEmail, type WelcomeEmailProps } from "./emails/welcome.tsx";
 
 export const reactWelcomeTemplate: EmailTemplateRenderer<WelcomeEmailProps> = async (data) => {
@@ -162,7 +162,7 @@ Before any message reaches an `EmailTransport`, `Mailer` enforces non-bypassable
 
 ### 2.1 Strict CRLF / NUL Header-Injection Defense (`EmailValidationError`)
 
-Attackers routinely inject `\r\nBcc: victim@evil.com` through contact forms, display names, or custom headers to execute **Email Header Injection**. `@sunx/email` scans every structured field before delivery:
+Attackers routinely inject `\r\nBcc: victim@evil.com` through contact forms, display names, or custom headers to execute **Email Header Injection**. `@sunxjs/email` scans every structured field before delivery:
 
 - Sender & recipient addresses and display names: `from`, `to`, `cc`, `bcc`, `replyTo` (validates local part, domain labels, and TLD across bare strings, `"Name <addr>"`, and `{ name?, address }`)
 - Subject: `subject` (non-empty, rejects `\r`, `\n`, `\0`)
@@ -260,19 +260,19 @@ Everything else **fails immediately without retrying**:
 
 ---
 
-## 4. Production Example: Pairing `@sunx/email` with `@sunx/queue` for Async Delivery, Retries & DLQ
+## 4. Production Example: Pairing `@sunxjs/email` with `@sunxjs/queue` for Async Delivery, Retries & DLQ
 
-Online HTTP handlers should never block waiting on upstream SMTP or third-party mail APIs. Instead, **enqueue the job in milliseconds and let `@sunx/queue` workers send through `Mailer` asynchronously**.
+Online HTTP handlers should never block waiting on upstream SMTP or third-party mail APIs. Instead, **enqueue the job in milliseconds and let `@sunxjs/queue` workers send through `Mailer` asynchronously**.
 
 Equally important is **distinguishing permanent vs. transient errors inside the worker**:
-- Transient `EmailTransportError` (`error.retryable === true`, e.g., `429` or `503`): rethrow so `@sunx/queue` handles durable exponential backoff across restarts.
+- Transient `EmailTransportError` (`error.retryable === true`, e.g., `429` or `503`): rethrow so `@sunxjs/queue` handles durable exponential backoff across restarts.
 - Permanent failures (`EmailValidationError`, `EmailTemplateError`, or `EmailTransportError` with `!error.retryable`): wrap in `UnrecoverableJobError` to skip futile retries and route straight to the **Dead-Letter Queue (DLQ)** for inspection or replay.
 
 Save and run this end-to-end demo (`bun run demo-email-queue.ts`):
 
 ```ts
 // demo-email-queue.ts — run with: bun run demo-email-queue.ts
-import { createApp, defineModule, Injectable } from "@sunx/core";
+import { createApp, defineModule, Injectable } from "@sunxjs/core";
 import {
   EmailError,
   EmailModule,
@@ -282,7 +282,7 @@ import {
   escapeHtml,
   Mailer,
   MemoryEmailTransport,
-} from "@sunx/email";
+} from "@sunxjs/email";
 import {
   MemoryQueueDriver,
   Process,
@@ -291,7 +291,7 @@ import {
   QueueModule,
   UnrecoverableJobError,
   type JobContext,
-} from "@sunx/queue";
+} from "@sunxjs/queue";
 
 interface WelcomeMailJob {
   readonly userId: string;
@@ -345,7 +345,7 @@ class EmailQueueProcessor {
         );
       }
 
-      // Transient transport failure (retryable === true): let @sunx/queue back off and retry
+      // Transient transport failure (retryable === true): let @sunxjs/queue back off and retry
       throw error;
     }
   }
@@ -356,7 +356,7 @@ const emailModule = EmailModule.forRoot({
   transport: memoryMail,
   ownsTransport: true,
   from: { name: "Sunx Team", address: "no-reply@example.com" },
-  // Keep Mailer retries at 1 (or 2) when backed by @sunx/queue to avoid retry multiplication
+  // Keep Mailer retries at 1 (or 2) when backed by @sunxjs/queue to avoid retry multiplication
   retry: { maxAttempts: 1 },
   templates: {
     welcome: (data: { readonly name: string }) => ({
@@ -420,7 +420,7 @@ try {
 
 :::warning Avoid Nested Retry Multiplication
 
-When running `@sunx/email` inside `@sunx/queue` workers, keep `Mailer`'s own `retry.maxAttempts` at `1` (the default) or at most `2`, and delegate long-horizon backoff to [`@sunx/queue`](/en/infra/queue). Combining 5 queue attempts with 4 inner `Mailer` attempts multiplies every outage into 20 requests and ties up worker concurrency slots.
+When running `@sunxjs/email` inside `@sunxjs/queue` workers, keep `Mailer`'s own `retry.maxAttempts` at `1` (the default) or at most `2`, and delegate long-horizon backoff to [`@sunxjs/queue`](/en/infra/queue). Combining 5 queue attempts with 4 inner `Mailer` attempts multiplies every outage into 20 requests and ties up worker concurrency slots.
 
 :::
 
@@ -432,7 +432,7 @@ Branch on `error instanceof ...` and structured properties rather than matching 
 
 | Error Class | Extra Properties | Typical Cause | Recommended Handling |
 |---|---|---|---|
-| `EmailError` | `cause?` | Base class for all `@sunx/email` errors | Catch-all guard for email subsystem failures |
+| `EmailError` | `cause?` | Base class for all `@sunxjs/email` errors | Catch-all guard for email subsystem failures |
 | `EmailConfigurationError` | `cause?` | Invalid options, invalid default `from`/`replyTo`/`headers`/`overrideTo`, bad retry params, or missing optional peer `nodemailer` | Fix startup configuration or install peer dep; never retry |
 | `EmailValidationError` | `cause?` | Invalid address, CRLF/NUL header injection, missing `from`/`to`/`subject`/body, bad Base64 attachment, or exceeding `maxAttachments`/`maxTotalAttachmentBytes` | Reject invalid user input; wrap in `UnrecoverableJobError` inside queues |
 | `EmailTransportError` | `transport`, `retryable`, `statusCode?`, `cause?` | Underlying HTTP, SMTP, or custom transport failure, timeout, or caller abort | Retry only when `error.retryable === true`; alert or dead-letter when `false` |
@@ -444,5 +444,5 @@ Branch on `error instanceof ...` and structured properties rather than matching 
 
 ## Next Steps
 
-- [Custom Transports, Hooks & Contracts](./custom-extensions) — Build a custom third-party HTTP transport (Postmark), a multi-channel failover wrapper, `onBeforeSend` / `EmailObserver` / `EmailClock` extensions, and verify compliance with `@sunx/email/testing`.
+- [Custom Transports, Hooks & Contracts](./custom-extensions) — Build a custom third-party HTTP transport (Postmark), a multi-channel failover wrapper, `onBeforeSend` / `EmailObserver` / `EmailClock` extensions, and verify compliance with `@sunxjs/email/testing`.
 - Back to [Architecture & Quick Start](./)

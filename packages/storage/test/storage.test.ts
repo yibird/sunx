@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { createApp, createToken, defineModule, type Application, type Logger } from "@sunx/core";
+import { createApp, createToken, defineModule, type Application, type Logger } from "@sunxjs/core";
 import {
   createStorage,
   createStorageManager,

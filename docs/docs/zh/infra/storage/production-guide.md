@@ -30,9 +30,9 @@ title: 流式传输、安全与多磁盘
 ### 生产示例：HTTP 206 视频 / 大文件断点续传端点
 
 ```ts
-import { Injectable } from "@sunx/core";
-import { Controller, Get, NotFoundError, type Input } from "@sunx/http";
-import { Storage } from "@sunx/storage";
+import { Injectable } from "@sunxjs/core";
+import { Controller, Get, NotFoundError, type Input } from "@sunxjs/http";
+import { Storage } from "@sunxjs/storage";
 
 @Injectable(Storage)
 @Controller("/media")
@@ -116,12 +116,12 @@ export class MediaStreamController {
 
 :::
 
-### 生产示例：`@sunx/http` Multipart 流式上传与下载
+### 生产示例：`@sunxjs/http` Multipart 流式上传与下载
 
-结合 [`@sunx/http`](/web/validation) 的 `limits`（上传文件数、单文件体积与 MIME 白名单）和 `Storage` 的 `maxObjectSize` + `scope()`，可将上传的 `File.stream()` 直接流式写入存储驱动：
+结合 [`@sunxjs/http`](/web/validation) 的 `limits`（上传文件数、单文件体积与 MIME 白名单）和 `Storage` 的 `maxObjectSize` + `scope()`，可将上传的 `File.stream()` 直接流式写入存储驱动：
 
 ```ts
-import { Injectable } from "@sunx/core";
+import { Injectable } from "@sunxjs/core";
 import {
   BadRequestError,
   Controller,
@@ -131,8 +131,8 @@ import {
   createSchemaAdapter,
   defineRouteSchemas,
   type Input,
-} from "@sunx/http";
-import { Storage, StorageManager, StorageSizeLimitError } from "@sunx/storage";
+} from "@sunxjs/http";
+import { Storage, StorageManager, StorageSizeLimitError } from "@sunxjs/storage";
 
 const uploadSchema = defineRouteSchemas({
   params: createSchemaAdapter<{ tenantId: string }>((raw) => {
@@ -249,7 +249,7 @@ export class FileUploadController {
 ### 常见云厂商配置示例
 
 ```ts
-import { S3StorageDriver } from "@sunx/storage";
+import { S3StorageDriver } from "@sunxjs/storage";
 
 // 1. Cloudflare R2（推荐生产调优参数）
 export const r2Driver = new S3StorageDriver({
@@ -296,12 +296,12 @@ export const ossDriver = new S3StorageDriver({
 
 :::
 
-### 预签名 URL 直传与限时下载（完整 `@sunx/http` Controller 示例）
+### 预签名 URL 直传与限时下载（完整 `@sunxjs/http` Controller 示例）
 
 对于数十 MB 以上的图片、视频或附件，最佳实践是让后端签发短时效预签名 URL，由浏览器/App **直接 `PUT` 到对象存储**，彻底解放应用服务器带宽与内存：
 
 ```ts
-import { Injectable } from "@sunx/core";
+import { Injectable } from "@sunxjs/core";
 import {
   Controller,
   Get,
@@ -310,8 +310,8 @@ import {
   createSchemaAdapter,
   defineRouteSchemas,
   type Input,
-} from "@sunx/http";
-import { Storage, StorageManager } from "@sunx/storage";
+} from "@sunxjs/http";
+import { Storage, StorageManager } from "@sunxjs/storage";
 
 const presignUploadSchema = defineRouteSchemas({
   body: createSchemaAdapter<{ filename: string; contentType: string }>((raw) => {
@@ -419,7 +419,7 @@ for await (const obj of storage.listAll({ prefix: "invoices/2026/", limit: 500 }
 
 ### 资源所有权与生命周期规则
 
-`Storage` 与 `StorageManager` 均实现了 `@sunx/core` 的 `OnApplicationShutdown`、`OnModuleDestroy`、`Disposable`（`dispose()`）以及标准 `AsyncDisposable`（`[Symbol.asyncDispose]()`），所有关闭入口均保持**幂等**：
+`Storage` 与 `StorageManager` 均实现了 `@sunxjs/core` 的 `OnApplicationShutdown`、`OnModuleDestroy`、`Disposable`（`dispose()`）以及标准 `AsyncDisposable`（`[Symbol.asyncDispose]()`），所有关闭入口均保持**幂等**：
 
 | 场景 | `ownsDriver` / 所有权规则 | 调用 `close()` 时的行为 |
 |---|---|---|

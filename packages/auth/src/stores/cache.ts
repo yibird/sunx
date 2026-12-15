@@ -1,4 +1,4 @@
-import type { Disposable } from "@sunx/core";
+import type { Disposable } from "@sunxjs/core";
 import {
   systemAuthClock,
   type AuthCacheLike,
@@ -9,7 +9,7 @@ import {
 import { AuthClosedError, AuthConfigurationError, AuthStoreError } from "../errors.ts";
 
 export interface CacheAuthStoreOptions {
-  /** 鸭子类型缓存实例（直接兼容 `@sunx/cache` 的 `Cache` 与 `ScopedCache`）。 */
+  /** 鸭子类型缓存实例（直接兼容 `@sunxjs/cache` 的 `Cache` 与 `ScopedCache`）。 */
   readonly cache: AuthCacheLike;
   /** 是否在 `store.close()` 时关闭底层缓存；默认 `false`（外部共享缓存遵循严格所有权边界）。 */
   readonly ownsCache?: boolean;
@@ -32,7 +32,7 @@ function assertPrefix(value: unknown): string {
 }
 
 /**
- * 将 `@sunx/cache` 的 `Cache` / `ScopedCache` 或任意 `AuthCacheLike` 适配为 `AuthStore`。
+ * 将 `@sunxjs/cache` 的 `Cache` / `ScopedCache` 或任意 `AuthCacheLike` 适配为 `AuthStore`。
  * 对同一 `(realm, subjectId)` 的索引更新内置进程内异步互斥，防止并发登录导致索引丢项。
  */
 export class CacheAuthStore implements AuthStore, Disposable, AsyncDisposable {

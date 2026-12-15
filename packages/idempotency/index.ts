@@ -1,5 +1,5 @@
 /**
- * `@sunx/idempotency` 公共包根入口（零第三方运行时依赖）。
+ * `@sunxjs/idempotency` 公共包根入口（零第三方运行时依赖）。
  */
 
 // 核心错误体系

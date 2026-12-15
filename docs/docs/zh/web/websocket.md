@@ -4,7 +4,7 @@
 
 > 旧名称 `@Gateway` 仍作为别名导出，行为完全一致，但已标记为弃用；新代码请使用 `@WebSocket`。
 >
-> 装饰器与运行时全局 `WebSocket` 类同名。若同一文件既声明服务端端点、又需要 `new WebSocket(...)` 连接客户端，请使用别名导入：`import { WebSocket as WebSocketEndpoint } from "@sunx/http"`。
+> 装饰器与运行时全局 `WebSocket` 类同名。若同一文件既声明服务端端点、又需要 `new WebSocket(...)` 连接客户端，请使用别名导入：`import { WebSocket as WebSocketEndpoint } from "@sunxjs/http"`。
 
 每个连接拥有独立的 `SocketContext`：`data`（握手阶段透传的只读数据）、`state`、`signal` 与模块作用域。连接关闭后，框架中止 `ctx.signal` 并释放 `ctx.scope`。
 
@@ -46,7 +46,7 @@ import {
   type SocketContext,
   type UpgradeContext,
   type UpgradeResult,
-} from "@sunx/http";
+} from "@sunxjs/http";
 
 // 类型化连接级状态键
 const JOINED_AT = createStateKey<number>("ws:joinedAt");
@@ -155,7 +155,7 @@ export class ChatGateway {
 `HttpModule` 默认导出 `HttpServer`，任何 HTTP Controller、队列消费者或定时任务都可注入它，向已订阅主题的 WebSocket 客户端推送消息：
 
 ```ts
-import { Controller, HttpServer, Post, defineRouteSchemas, type Input } from "@sunx/http";
+import { Controller, HttpServer, Post, defineRouteSchemas, type Input } from "@sunxjs/http";
 import { z } from "zod";
 
 const announceSchema = defineRouteSchemas({

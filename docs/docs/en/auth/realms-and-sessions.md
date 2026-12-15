@@ -5,7 +5,7 @@
 Declare separate realms (`userAuth`, `adminAuth`) to isolate store keys, DI tokens, HTTP/RPC session slots, and TypeScript types even when both tables share identical IDs:
 
 ```ts
-import { defineAuth, type AuthServiceOf, type SessionOf } from "@sunx/auth";
+import { defineAuth, type AuthServiceOf, type SessionOf } from "@sunxjs/auth";
 
 export const userAuth = defineAuth({
   realm: "user",

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { CacheKeyError, CacheStoreError, createCache, type CacheObservation } from "@sunx/cache";
+import { CacheKeyError, CacheStoreError, createCache, type CacheObservation } from "@sunxjs/cache";
 import { cacheTelemetry, type Telemetry, type TelemetryAttributes } from "../index.ts";
 
 function records() {
@@ -193,7 +193,7 @@ test("cacheTelemetry supports partial Telemetry and isolates sync/async adapter 
   }
 });
 
-test("cacheTelemetry integrates with real @sunx/cache createCache() and getOrSet()", async () => {
+test("cacheTelemetry integrates with real @sunxjs/cache createCache() and getOrSet()", async () => {
   const { telemetry, counters, histograms } = records();
   const cache = await createCache({
     namespace: "orders",

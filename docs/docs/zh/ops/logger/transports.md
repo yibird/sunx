@@ -4,7 +4,7 @@ title: 传输器与日志轮转
 
 # 传输器与日志轮转
 
-`@sunx/logger` 内置 4 种开箱即用的传输器（`LogTransport`）。每个传输器都可以独立配置 `name`、`level` 与 `format`——也就是说，**同一个 Logger 实例可以一边往本地终端打彩色 `debug`，一边把全量 `info+` 扁平 JSON 写入轮转文件，再把 `error` 单独分流到告警文件**。
+`@sunxjs/logger` 内置 4 种开箱即用的传输器（`LogTransport`）。每个传输器都可以独立配置 `name`、`level` 与 `format`——也就是说，**同一个 Logger 实例可以一边往本地终端打彩色 `debug`，一边把全量 `info+` 扁平 JSON 写入轮转文件，再把 `error` 单独分流到告警文件**。
 
 | 传输器 | 输出目标 | 默认 `name` | 是否异步刷盘 | 典型场景 |
 |---|---|---|---|---|
@@ -33,7 +33,7 @@ title: 传输器与日志轮转
 ### 示例：本地开发彩色排版，生产容器自动切扁平 NDJSON
 
 ```ts
-import { ConsoleTransport, createStructuredLogger, jsonFormat, prettyFormat } from "@sunx/logger";
+import { ConsoleTransport, createStructuredLogger, jsonFormat, prettyFormat } from "@sunxjs/logger";
 
 const isProd = Bun.env.NODE_ENV === "production";
 
@@ -97,7 +97,7 @@ import {
   FileTransport,
   jsonFormat,
   parseByteSize,
-} from "@sunx/logger";
+} from "@sunxjs/logger";
 
 // 多个传输器共享同一个 jsonFormat 实例引用，Stage 6 只会序列化一次并复用结果！
 const sharedJson = jsonFormat();
@@ -166,7 +166,7 @@ console.log("Dropped count:", appFile.droppedCount);
 | `ownsStream` | `boolean` | `false` | 设为 `true` 时在 `close()` 中关闭底层流；默认 `false` 避免误关共享流（如 `process.stdout`） |
 
 ```ts
-import { StreamTransport, jsonFormat } from "@sunx/logger";
+import { StreamTransport, jsonFormat } from "@sunxjs/logger";
 
 const streamTransport = new StreamTransport({
   name: "gzip-pipe",
@@ -197,7 +197,7 @@ const streamTransport = new StreamTransport({
 | `clear()` | `() => void` | 清空内存缓冲 |
 
 ```ts
-import { createStructuredLogger, MemoryTransport } from "@sunx/logger";
+import { createStructuredLogger, MemoryTransport } from "@sunxjs/logger";
 
 // 仅保留最近 500 条日志，防止内存无限增长
 const ringBuffer = new MemoryTransport({ maxEntries: 500 });

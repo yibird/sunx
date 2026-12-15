@@ -7,7 +7,7 @@ import {
   LifecycleError,
   Module,
   type Application,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import {
   createScheduler,
   Cron,

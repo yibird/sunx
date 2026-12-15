@@ -1,10 +1,10 @@
 # RPC, Distributed Stores & Cryptography
 
-## 1. `@sunx/rpc` Integration (`@sunx/auth/rpc`)
+## 1. `@sunxjs/rpc` Integration (`@sunxjs/auth/rpc`)
 
 ```ts
-import { createRpcServer, defineProcedure, defineRpcRouter } from "@sunx/rpc";
-import { createRpcAuth } from "@sunx/auth/rpc";
+import { createRpcServer, defineProcedure, defineRpcRouter } from "@sunxjs/rpc";
+import { createRpcAuth } from "@sunxjs/auth/rpc";
 import { userAuth } from "./auth.ts";
 
 const userRpc = createRpcAuth(userAuth);
@@ -27,14 +27,14 @@ const rpcServer = createRpcServer({
 ## 2. Distributed Stores (`RedisAuthStore` & `CacheAuthStore`)
 
 ```ts
-import { AuthModule, CacheAuthStore } from "@sunx/auth";
-import { RedisAuthStore } from "@sunx/auth/redis";
+import { AuthModule, CacheAuthStore } from "@sunxjs/auth";
+import { RedisAuthStore } from "@sunxjs/auth/redis";
 
 // Reuse shared Bun.RedisClient (ownsClient defaults to false; uses atomic Lua scripts, never KEYS)
 const sharedRedis = new Bun.RedisClient(process.env.REDIS_URL);
 const redisStore = new RedisAuthStore({ client: sharedRedis, keyPrefix: "myapp:auth" });
 
-// Or adapt an existing @sunx/cache instance
+// Or adapt an existing @sunxjs/cache instance
 const cacheStore = new CacheAuthStore({ cache: appCache, keyPrefix: "myapp:auth" });
 
 AuthModule.forRoot({
@@ -54,7 +54,7 @@ import {
   signJwt,
   verifyJwt,
   generateOpaqueToken,
-} from "@sunx/auth";
+} from "@sunxjs/auth";
 
 // Bun.password (argon2id default + maxPasswordBytes=1024 DoS guard)
 const hash = await hashPassword("S3cur3-P@ss!");

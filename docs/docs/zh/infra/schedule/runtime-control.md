@@ -28,7 +28,7 @@ title: 动态调度、并发控制与取消
 ### 动态注册定义的三种形态（`ScheduleDefinition`）
 
 ```ts
-import { Scheduler } from "@sunx/schedule";
+import { Scheduler } from "@sunxjs/schedule";
 
 const scheduler = app.get(Scheduler);
 
@@ -74,7 +74,7 @@ scheduler.add(
 
 ### 一次性任务（`Once`）的有界防泄漏与 `autoRemoveCompletedOnce`
 
-动态创建大量 `once` 延迟任务时，如果长期保留已完成条目，注册表最终会撞上 `maxSchedules`（默认 `10_000`）并造成闭包内存泄漏。`@sunx/schedule` 内置了三层保护：
+动态创建大量 `once` 延迟任务时，如果长期保留已完成条目，注册表最终会撞上 `maxSchedules`（默认 `10_000`）并造成闭包内存泄漏。`@sunxjs/schedule` 内置了三层保护：
 
 1. **终态立即释放闭包引用**：`once` 任务进入 `completed` 或 `failed` 终态且所有在途执行落定后，调度器立刻清除其 `task` 函数引用，避免闭包捕获的大对象无法被 GC 回收。
 2. **到达容量上限时 FIFO 自动淘汰**：默认保留终态统计快照便于通过 `get()` / `list()` 观测；当条目总数触及 `maxSchedules` 时，调度器会按完成先后顺序（FIFO）自动淘汰最早的已完成动态 `once` 条目并发布 `schedule.removed` 事件。
@@ -88,11 +88,11 @@ scheduler.add(
 
 ## 完整示例：SaaS 多租户动态报表调度控制器
 
-下面的完整示例展示如何在 `@sunx/http` 控制器中把 `Scheduler` 暴露为运维与租户配置 API：支持动态创建、暂停、恢复、手动试跑、移除租户报表计划，并直接读取冻结快照 `ScheduleSnapshot` 与运行统计 `ScheduleStats`。
+下面的完整示例展示如何在 `@sunxjs/http` 控制器中把 `Scheduler` 暴露为运维与租户配置 API：支持动态创建、暂停、恢复、手动试跑、移除租户报表计划，并直接读取冻结快照 `ScheduleSnapshot` 与运行统计 `ScheduleStats`。
 
 ```ts
 // demo-tenant-schedules.ts — 运行命令：bun run demo-tenant-schedules.ts
-import { defineModule, Injectable } from "@sunx/core";
+import { defineModule, Injectable } from "@sunxjs/core";
 import {
   BadRequestError,
   ConflictError,
@@ -104,7 +104,7 @@ import {
   NotFoundError,
   Post,
   type Input,
-} from "@sunx/http";
+} from "@sunxjs/http";
 import {
   DuplicateScheduleError,
   ScheduleDefinitionError,
@@ -112,7 +112,7 @@ import {
   ScheduleNotFoundError,
   Scheduler,
   type ScheduleSnapshot,
-} from "@sunx/schedule";
+} from "@sunxjs/schedule";
 
 interface CreateReportScheduleBody {
   readonly reportId: string;
@@ -320,22 +320,22 @@ try {
 
 ## 重叠策略与并发控制
 
-当上一次执行尚未结束、下一次定时触发已经到达时，`@sunx/schedule` 仅提供两种有界且可预测的策略：
+当上一次执行尚未结束、下一次定时触发已经到达时，`@sunxjs/schedule` 仅提供两种有界且可预测的策略：
 
 | 策略 | 配置方式 | 并发上限 | 超限时的行为 | 统计与事件 |
 |---|---|---|---|---|
 | **跳过重叠（默认）** | `overlap: "skip"` | 固定为 `1`（显式传 `maxConcurrent > 1` 会抛出 `ScheduleDefinitionError`） | 直接跳过本次触发，**不排队、不补发** | `stats.skipped++`，发布 `schedule.skipped`（`reason: "overlap"`） |
 | **有界并发** | `overlap: "allow"` + `maxConcurrent: N` | 最多允许 `N` 个实例同时运行（默认 `1`） | 达到 `N` 个活动执行后跳过新触发 | `stats.skipped++`，发布 `schedule.skipped`（`reason: "max-concurrency"`） |
 
-:::warning 为什么 `@sunx/schedule` 刻意不提供 `"queue"` 排队策略？
+:::warning 为什么 `@sunxjs/schedule` 刻意不提供 `"queue"` 排队策略？
 
-在进程内把来不及消费的定时触发无限堆积到内存队列中，一旦下游出现慢查询或抖动，内存会在几分钟内雪崩（OOM），而且进程重启后所有堆积的 tick 都会瞬间丢失。如果业务要求**“每一次触发都必须被顺序排队执行、绝不丢弃”**，请让定时任务将事件投递给 [`@sunx/queue`](/infra/queue)，由外部持久化队列承担背压、重试与死信保护。
+在进程内把来不及消费的定时触发无限堆积到内存队列中，一旦下游出现慢查询或抖动，内存会在几分钟内雪崩（OOM），而且进程重启后所有堆积的 tick 都会瞬间丢失。如果业务要求**“每一次触发都必须被顺序排队执行、绝不丢弃”**，请让定时任务将事件投递给 [`@sunxjs/queue`](/infra/queue)，由外部持久化队列承担背压、重试与死信保护。
 
 :::
 
 ## 超时控制与协作式取消（`AbortSignal`）
 
-JavaScript / TypeScript 无法从外部强行终止正在运行的异步函数。`@sunx/schedule` 通过标准的 `context.signal`（`AbortSignal`）提供清晰的协作式取消协议：
+JavaScript / TypeScript 无法从外部强行终止正在运行的异步函数。`@sunxjs/schedule` 通过标准的 `context.signal`（`AbortSignal`）提供清晰的协作式取消协议：
 
 ### 超时后的精确语义
 
@@ -352,7 +352,7 @@ JavaScript / TypeScript 无法从外部强行终止正在运行的异步函数�
 - **暂停 / 移除 / 停机中止**（`abortRunning: true`）：`ctx.signal.reason` 为标准 `DOMException("Schedule execution aborted.", "AbortError")`。
 
 ```ts
-import { ScheduleTimeoutError, type ScheduleTaskContext } from "@sunx/schedule";
+import { ScheduleTimeoutError, type ScheduleTaskContext } from "@sunxjs/schedule";
 
 async function syncInventoryBatch(ctx: ScheduleTaskContext): Promise<void> {
   const pages = [1, 2, 3, 4, 5];
@@ -394,7 +394,7 @@ async function syncInventoryBatch(ctx: ScheduleTaskContext): Promise<void> {
 ```ts
 const scheduleModule = ScheduleModule.forRoot({
   shutdown: {
-    timeout: 8_000,      // 应小于 @sunx/core 的 closeTimeout，留出停机缓冲余量
+    timeout: 8_000,      // 应小于 @sunxjs/core 的 closeTimeout，留出停机缓冲余量
     abortRunning: true,  // 默认 true；若希望等待任务自然跑完而不主动取消，可设为 false
   },
 });

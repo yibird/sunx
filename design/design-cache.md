@@ -1,4 +1,4 @@
-# @sunx/cache 设计文档
+# @sunxjs/cache 设计文档
 
 > 版本：1.0\
 > 状态：设计稿\
@@ -6,7 +6,7 @@
 
 ## 1. 项目目标
 
-`@sunx/cache` 提供统一的缓存 API，屏蔽本地缓存、远程 KV
+`@sunxjs/cache` 提供统一的缓存 API，屏蔽本地缓存、远程 KV
 缓存以及不同缓存产品之间的差异。业务代码只依赖 `Cache`，不直接依赖
 Redis、内存缓存或具体客户端。
 
@@ -21,7 +21,7 @@ Redis、内存缓存或具体客户端。
 -   提供 L1/L2 缓存失效传播，降低多实例部署中的数据陈旧风险。
 -   支持 TTL、序列化、命名空间、并发回源合并、容量限制和生命周期管理。
 -   核心包不强制依赖 Redis 客户端或其他第三方缓存产品。
--   与 `@sunx/core` 的 DI 和应用生命周期集成。
+-   与 `@sunxjs/core` 的 DI 和应用生命周期集成。
 
 非目标：
 
@@ -86,7 +86,7 @@ packages/
         └── index.ts
 ```
 
-### 3.1 `@sunx/cache`
+### 3.1 `@sunxjs/cache`
 
 负责：
 
@@ -98,7 +98,7 @@ packages/
 -   Singleflight。
 -   缓存失效消息协议。
 -   错误类型和生命周期。
--   与 `@sunx/core` 的模块注册集成（若 Core Module API 已稳定）。
+-   与 `@sunxjs/core` 的模块注册集成（若 Core Module API 已稳定）。
 
 不负责：
 
@@ -110,13 +110,13 @@ packages/
 
 ### 3.2 Redis 适配器包
 
-`@sunx/cache-redis` 负责基于用户提供的 Redis 客户端实现 Store 和
+`@sunxjs/cache-redis` 负责基于用户提供的 Redis 客户端实现 Store 和
 Notifier。不得强制创建独立 Redis
 连接；默认使用用户传入的客户端。若适配器创建连接，必须明确资源所有权及关闭行为。
 
 ### 3.3 Bun Redis 适配器包
 
-`@sunx/cache-bun-redis` 负责适配 Bun 原生 Redis 能力。API 以实际 Bun
+`@sunxjs/cache-bun-redis` 负责适配 Bun 原生 Redis 能力。API 以实际 Bun
 版本提供的 Redis Client 能力为准，不得假定所有 Redis
 命令、集群能力或订阅能力均可用。能力不足时应明确报告不支持，不得静默模拟。
 
@@ -790,12 +790,12 @@ TTL。建议明确：
 -   `clear` 和 `delByPattern` 的 namespace 范围必须确定。
 -   不支持的能力在初始化时尽早报错。
 
-## 13. 与 `@sunx/core` 集成
+## 13. 与 `@sunxjs/core` 集成
 
 目标使用体验：
 
 ``` ts
-import { Cache } from '@sunx/cache';
+import { Cache } from '@sunxjs/cache';
 
 export class UserService {
   constructor(
@@ -833,7 +833,7 @@ CacheModule.forRoot({
 });
 ```
 
-注意：此 API 是设计示意，必须与 `@sunx/core` 最终 Module/Provider API
+注意：此 API 是设计示意，必须与 `@sunxjs/core` 最终 Module/Provider API
 对齐，不要为了 Cache 单独发明一套 DI 注册语法。
 
 生命周期：
@@ -1043,9 +1043,9 @@ CacheModule.forRoot({
 
   决策                结论
   ------------------- -------------------------------------
-  核心包名称          `@sunx/cache`
-  远程 Redis 适配器   `@sunx/cache-redis`
-  Bun Redis 适配器    `@sunx/cache-bun-redis`
+  核心包名称          `@sunxjs/cache`
+  远程 Redis 适配器   `@sunxjs/cache-redis`
+  Bun Redis 适配器    `@sunxjs/cache-bun-redis`
   统一业务入口        `Cache`
   存储抽象            `CacheStore`
   通知抽象            `CacheNotifier`
@@ -1062,6 +1062,6 @@ CacheModule.forRoot({
   严格一致性          第一版不承诺
   资源释放            仅释放模块拥有的资源
 
-**最终定位：`@sunx/cache`
+**最终定位：`@sunxjs/cache`
 是一套可组合、可扩展、支持多级缓存和跨实例失效传播的缓存基础设施，而不是对某个
 Redis 客户端的简单封装。**

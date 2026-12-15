@@ -1,4 +1,4 @@
-import { SetMetadata } from "@sunx/http";
+import { SetMetadata } from "@sunxjs/http";
 import {
   API_DOC_CLASS,
   API_DOC_METHOD,

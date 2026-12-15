@@ -129,7 +129,7 @@ function extractWebhookResultId(parsed: unknown, response: Response): string {
 }
 
 /**
- * 通用 HTTP Webhook 邮件传输器（子路径 `@sunx/email/webhook`，零第三方依赖）。
+ * 通用 HTTP Webhook 邮件传输器（子路径 `@sunxjs/email/webhook`，零第三方依赖）。
  * 适用于自建邮件网关、Mailpit 或企业通知服务；支持自定义静态头、动态签名钩子、
  * Base64 附件序列化与 429/5xx/超时可重试错误分类。
  */

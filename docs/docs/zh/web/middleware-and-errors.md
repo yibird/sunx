@@ -1,6 +1,6 @@
 # 中间件、状态与错误处理
 
-`@sunx/http` 的中间件采用经典的洋葱模型（`async (ctx, next) => Response`），所有中间件在启动期一次性折叠为单条执行链。结合类型化状态键、7 个零依赖内置生产中间件、9 个语义化 HTTP 错误类以及可依赖注入的 `ErrorFilter`，即可构建完整的横切能力层。
+`@sunxjs/http` 的中间件采用经典的洋葱模型（`async (ctx, next) => Response`），所有中间件在启动期一次性折叠为单条执行链。结合类型化状态键、7 个零依赖内置生产中间件、9 个语义化 HTTP 错误类以及可依赖注入的 `ErrorFilter`，即可构建完整的横切能力层。
 
 ## 4 种 `MiddlewareInput` 注册形态
 
@@ -14,7 +14,7 @@
 | 4. 完整条目 | `{ middleware: Token, module?: ModuleInput }` | 来自工厂/`useValue`/alias Provider，或多模块声明同名 token 时显式指定所属模块 |
 
 ```ts
-import { Injectable, LOGGER, createToken, defineModule, type Logger } from "@sunx/core";
+import { Injectable, LOGGER, createToken, defineModule, type Logger } from "@sunxjs/core";
 import {
   HttpModule,
   UnauthorizedError,
@@ -22,7 +22,7 @@ import {
   type HttpContext,
   type HttpMiddleware,
   type HttpNext,
-} from "@sunx/http";
+} from "@sunxjs/http";
 
 // 1. 纯函数中间件
 const timingMiddleware = async (ctx: HttpContext, next: HttpNext) => {
@@ -112,7 +112,7 @@ await app.listen(3000);
 `@Middleware` 可直接装饰 `@Controller` 类或路由方法，**不会关闭全应用自动发现**。即使在同一目标上堆叠多个 `@Middleware`，框架也会按照代码从上到下的视觉顺序执行：
 
 ```ts
-import { Controller, Get, Post, Middleware, type Input } from "@sunx/http";
+import { Controller, Get, Post, Middleware, type Input } from "@sunxjs/http";
 
 @Middleware(requireAuth)
 @Controller("/billing")
@@ -148,7 +148,7 @@ import {
   type HttpContext,
   type HttpNext,
   type Input,
-} from "@sunx/http";
+} from "@sunxjs/http";
 
 interface AuthUser {
   readonly id: string;
@@ -188,7 +188,7 @@ import {
   createMetadataKey,
   type HttpContext,
   type HttpNext,
-} from "@sunx/http";
+} from "@sunxjs/http";
 
 const ROLES = createMetadataKey<readonly string[]>("app:roles");
 
@@ -213,7 +213,7 @@ export class AdminController {
 
 ## 7 个零依赖内置生产中间件
 
-`@sunx/http` 内置 7 个高频生产中间件，全部零第三方依赖，直接返回 `HttpMiddleware` 实例对象，可传入 `HttpModuleOptions.middleware`、`app.use()` 或 `@Middleware()`。
+`@sunxjs/http` 内置 7 个高频生产中间件，全部零第三方依赖，直接返回 `HttpMiddleware` 实例对象，可传入 `HttpModuleOptions.middleware`、`app.use()` 或 `@Middleware()`。
 
 ### 1. `cors(options?)`
 
@@ -294,7 +294,7 @@ securityHeaders({
 
 ### 4. `rateLimit(options)`
 
-固定窗口限流中间件，默认内置**有界内存存储**（自动 `.unref()` 周期清理过期桶，达到 `maxEntries` 上限时淘汰最早条目防 OOM），同时通过 `RateLimitStore` 协议支持对接 Redis 或 `@sunx/cache` 实现分布式限流。
+固定窗口限流中间件，默认内置**有界内存存储**（自动 `.unref()` 周期清理过期桶，达到 `maxEntries` 上限时淘汰最早条目防 OOM），同时通过 `RateLimitStore` 协议支持对接 Redis 或 `@sunxjs/cache` 实现分布式限流。
 
 | 选项 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
@@ -310,7 +310,7 @@ securityHeaders({
 超限时抛出 `TooManyRequestsError`（`429`），自动附带 `Retry-After` 与 `RateLimit-*` 头：
 
 ```ts
-import { rateLimit, type RateLimitStore } from "@sunx/http";
+import { rateLimit, type RateLimitStore } from "@sunxjs/http";
 
 // 分布式自定义存储示例（对接 Redis 原子 INCR + PEXPIRE）
 const redisRateLimitStore: RateLimitStore = {
@@ -391,10 +391,10 @@ healthCheck({
 
 ### `HttpStatus` 与 `HttpStatusText`
 
-`@sunx/http` 导出完整的 IANA 标准状态码常量 `HttpStatus` 与对应 RFC Reason Phrase 映射表 `HttpStatusText`（其中 413 保留 `CONTENT_TOO_LARGE` / `PAYLOAD_TOO_LARGE`，422 保留 `UNPROCESSABLE_CONTENT` / `UNPROCESSABLE_ENTITY`）：
+`@sunxjs/http` 导出完整的 IANA 标准状态码常量 `HttpStatus` 与对应 RFC Reason Phrase 映射表 `HttpStatusText`（其中 413 保留 `CONTENT_TOO_LARGE` / `PAYLOAD_TOO_LARGE`，422 保留 `UNPROCESSABLE_CONTENT` / `UNPROCESSABLE_ENTITY`）：
 
 ```ts
-import { HttpError, HttpStatus, HttpStatusText } from "@sunx/http";
+import { HttpError, HttpStatus, HttpStatusText } from "@sunxjs/http";
 
 throw new HttpError(HttpStatus.PAYMENT_REQUIRED, "Subscription expired", {
   code: "BILLING_REQUIRED",
@@ -419,9 +419,9 @@ throw new HttpError(HttpStatus.PAYMENT_REQUIRED, "Subscription expired", {
 | `InternalServerError` | `500` | `false` | 服务端内部异常（向客户端隐藏原始细节，仅服务端日志保留） |
 | `ServiceUnavailableError` | `503` | `true` | 下游依赖熔断或服务维护中 |
 
-:::info `@sunx/http` 异常体系
+:::info `@sunxjs/http` 异常体系
 
-`@sunx/http` 通过强类型异常类区分运行时错误与启动期定义错误：
+`@sunxjs/http` 通过强类型异常类区分运行时错误与启动期定义错误：
 - `HttpError`（含 9 个状态码快捷子类）：携带 `status`、`expose`、`details`、`headers` 以及可选的业务自定义 `code?: string`
 - `HttpValidationError`：继承自 `HttpError`（`status: 400`），携带裁剪后的 `issues` 列表
 - `HttpDefinitionError`：路由冲突、非法 Cookie 安全前缀或模块装配定义错误
@@ -433,7 +433,7 @@ throw new HttpError(HttpStatus.PAYMENT_REQUIRED, "Subscription expired", {
 
 ## 自定义可注入 `ErrorFilter`
 
-`@sunx/http` 的错误处理只有一个统一扩展点：继承 `ErrorFilter` 并重写 `handleError(error, ctx)`。
+`@sunxjs/http` 的错误处理只有一个统一扩展点：继承 `ErrorFilter` 并重写 `handleError(error, ctx)`。
 
 默认 `ErrorFilter` 行为如下：
 1. 若抛出的是 `Response` 实例，直接原样返回；
@@ -448,14 +448,14 @@ throw new HttpError(HttpStatus.PAYMENT_REQUIRED, "Subscription expired", {
 由于 `ErrorFilter` 位于中间件链最内层终端内，你可以将自定义过滤器注册为普通 class Provider，注入 `LOGGER` 或其他服务，在其中统一把业务 `DomainError` 转换为 HTTP 响应——此时外层的日志中间件、OpenTelemetry Span、CORS 头与 `CookieJar` 全部照常生效：
 
 ```ts
-import { Injectable, LOGGER, defineModule, type Logger } from "@sunx/core";
+import { Injectable, LOGGER, defineModule, type Logger } from "@sunxjs/core";
 import {
   ErrorFilter,
   HttpModule,
   HttpStatus,
   HttpValidationError,
   type HttpContext,
-} from "@sunx/http";
+} from "@sunxjs/http";
 
 export class DomainError extends Error {
   constructor(

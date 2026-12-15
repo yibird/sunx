@@ -1,4 +1,4 @@
-// @sunx/transform-ignore
+// @sunxjs/transform-ignore
 import { ConfigError } from "../error.ts";
 import { Config, type ConfigConstructor } from "./config.ts";
 

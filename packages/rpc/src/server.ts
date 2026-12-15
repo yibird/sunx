@@ -6,7 +6,7 @@ import {
   type OnApplicationShutdown,
   type OnModuleDestroy,
   type ScopeContext,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import { createRpcClient, type RpcClient, type RpcClientOptions } from "./client.ts";
 import { defaultJsonRpcCodec, type RpcCodec } from "./codec.ts";
 import {
@@ -54,7 +54,7 @@ const DEFAULT_PREFIX = "/rpc";
 const DEFAULT_MAX_BODY_BYTES = 1024 * 1024; // 1 MiB
 const DEFAULT_SHUTDOWN_TIMEOUT_MS = 10_000;
 const EMPTY_SCOPE_ERROR =
-  "No @sunx/core ModuleRef is attached to this standalone RpcServer; use RpcModule.forRoot() or pass moduleRef to access ctx.scope.";
+  "No @sunxjs/core ModuleRef is attached to this standalone RpcServer; use RpcModule.forRoot() or pass moduleRef to access ctx.scope.";
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
@@ -81,17 +81,17 @@ export interface RpcServerOptions<TRouter extends RpcRouter<any> = RpcRouter<any
   readonly observer?: RpcObserver;
   /** 可选多观测器列表（与 `observer` 合并执行，彼此异常隔离）。 */
   readonly observers?: readonly RpcObserver[];
-  /** 可选 `@sunx/core` Logger（由 `RpcModule` 自动注入）。 */
+  /** 可选 `@sunxjs/core` Logger（由 `RpcModule` 自动注入）。 */
   readonly logger?: Logger;
-  /** 可选 `@sunx/core` EventBus（由 `RpcModule` 自动注入；支持通用 `EventBus` 或窄化 `EventBus<RpcEventPayloadMap>`）。 */
+  /** 可选 `@sunxjs/core` EventBus（由 `RpcModule` 自动注入；支持通用 `EventBus` 或窄化 `EventBus<RpcEventPayloadMap>`）。 */
   readonly events?: EventBus<RpcEventPayloadMap> | EventBus;
-  /** 可选 `@sunx/core` ModuleRef，用于按需创建每请求 `ScopeContext`。 */
+  /** 可选 `@sunxjs/core` ModuleRef，用于按需创建每请求 `ScopeContext`。 */
   readonly moduleRef?: ModuleRef;
   /** 优雅停机等待在途调用与活跃流收敛的上限（毫秒），默认 `10_000`。 */
   readonly shutdownTimeoutMs?: number;
 }
 
-/** 供 `@sunx/http` 鸭子类型兼容的中间件接口（零硬依赖 `@sunx/http`）。 */
+/** 供 `@sunxjs/http` 鸭子类型兼容的中间件接口（零硬依赖 `@sunxjs/http`）。 */
 export interface RpcHttpContextLike {
   readonly req: Request;
   readonly request?: Request;
@@ -174,9 +174,9 @@ function safeLog(fn: () => void): void {
 }
 
 /**
- * `@sunx/rpc` 核心服务端：
- * - 支持独立 `server.fetch(request)`、挂载 `@sunx/http` `server.middleware()` 与进程内直调 `server.call()`；
- * - 实现 `@sunx/core` `OnApplicationShutdown` / `OnModuleDestroy` / `Symbol.asyncDispose`，停机时自动排空活跃调用与流。
+ * `@sunxjs/rpc` 核心服务端：
+ * - 支持独立 `server.fetch(request)`、挂载 `@sunxjs/http` `server.middleware()` 与进程内直调 `server.call()`；
+ * - 实现 `@sunxjs/core` `OnApplicationShutdown` / `OnModuleDestroy` / `Symbol.asyncDispose`，停机时自动排空活跃调用与流。
  */
 export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
   implements OnApplicationShutdown, OnModuleDestroy
@@ -282,7 +282,7 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
     return rest;
   }
 
-  /** 返回可直接挂载到 `@sunx/http`（`app.use()` 或 `HttpModule.forRoot({ middleware })`）的中间件。 */
+  /** 返回可直接挂载到 `@sunxjs/http`（`app.use()` 或 `HttpModule.forRoot({ middleware })`）的中间件。 */
   middleware(): RpcHttpMiddleware {
     return {
       handle: async (
@@ -989,7 +989,7 @@ export function createRpcServer<TRouter extends RpcRouter<any>>(
   return new RpcServer(options);
 }
 
-/** 将 `RpcServer` 包装为 `@sunx/http` 中间件的便捷函数。 */
+/** 将 `RpcServer` 包装为 `@sunxjs/http` 中间件的便捷函数。 */
 export function rpcMiddleware(server: RpcServer<any>): RpcHttpMiddleware {
   return server.middleware();
 }

@@ -1,6 +1,6 @@
 # Cookies & Signed Cookies
 
-`@sunx/http` exposes a zero-dependency `CookieJar` on every request via `ctx.cookies` (`input.cookies` inside route handlers). It handles lazy RFC 6265 request `Cookie` parsing, browser security validation, HMAC-SHA256 signing with zero-downtime key rotation, and deferred `Set-Cookie` emission.
+`@sunxjs/http` exposes a zero-dependency `CookieJar` on every request via `ctx.cookies` (`input.cookies` inside route handlers). It handles lazy RFC 6265 request `Cookie` parsing, browser security validation, HMAC-SHA256 signing with zero-downtime key rotation, and deferred `Set-Cookie` emission.
 
 ## How It Works: Lazy Parsing & Deferred Commit
 
@@ -27,7 +27,7 @@
 - **First-value-wins** (RFC 6265 §5.4): When duplicate cookie names appear in the `Cookie` header, the first occurrence (typically the most specific path) takes precedence.
 
 ```ts
-import { Controller, Get, type Input } from "@sunx/http";
+import { Controller, Get, type Input } from "@sunxjs/http";
 
 @Controller("/preferences")
 export class PreferencesController {
@@ -74,7 +74,7 @@ Pending entries are keyed by `name + path + domain`:
 - Cookies sharing the same `name` across different `path` or `domain` values coexist safely in the **same response**, enabling clean migrations:
 
 ```ts
-import { Controller, Post, type Input } from "@sunx/http";
+import { Controller, Post, type Input } from "@sunxjs/http";
 
 @Controller("/auth")
 export class AuthController {
@@ -134,8 +134,8 @@ Three-step rotation workflow:
 3. Deploy `[SECRET_V2]` to retire `SECRET_V1`.
 
 ```ts
-import { Injectable } from "@sunx/core";
-import { Controller, Get, Post, UnauthorizedError, type CookieSecret, type Input } from "@sunx/http";
+import { Injectable } from "@sunxjs/core";
+import { Controller, Get, Post, UnauthorizedError, type CookieSecret, type Input } from "@sunxjs/http";
 import { AppConfig } from "./config.ts";
 
 @Injectable(AppConfig)
@@ -180,7 +180,7 @@ When authenticating browser clients with cookies (especially across subdomains o
 3. **Enable `csrf()` middleware**: Combine Fetch Metadata (`Sec-Fetch-Site`), `Origin`/`Referer` validation, and optional stateless double-submit cookies (`doubleSubmit: true`) to block cross-site state-changing requests (see [Middleware, State & Errors](/en/web/middleware-and-errors#2-csrfoptions)).
 
 ```ts
-import { HttpModule, cors, csrf, securityHeaders } from "@sunx/http";
+import { HttpModule, cors, csrf, securityHeaders } from "@sunxjs/http";
 
 const http = HttpModule.forRoot({
   middleware: [
@@ -217,7 +217,7 @@ Test cookie issuance and verification without binding a TCP port by inspecting `
 
 ```ts
 import { describe, expect, test } from "bun:test";
-import { HttpFactory } from "@sunx/http";
+import { HttpFactory } from "@sunxjs/http";
 
 describe("Auth cookies", () => {
   test("issues and verifies signed cookie", async () => {

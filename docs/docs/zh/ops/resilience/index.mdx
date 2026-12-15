@@ -4,11 +4,11 @@ title: 核心概念与外到内组合管线
 
 import { ResiliencePipelineFlow } from '../../../../components/flows/SunxFlows';
 
-# 弹性保护策略（`@sunx/resilience`）
+# 弹性保护策略（`@sunxjs/resilience`）
 
-在真实生产环境中，外部支付网关会突然超时、合作方 API 会触发限流、某个下游数据库可能因为慢查询拖垮整个连接池。`@sunx/resilience` 是 Sunx 内置的**零第三方运行时依赖**弹性保护基础设施，帮你用清晰、可组合的策略挡住故障扩散，而不是把雪崩暴露成大面积 `500`。
+在真实生产环境中，外部支付网关会突然超时、合作方 API 会触发限流、某个下游数据库可能因为慢查询拖垮整个连接池。`@sunxjs/resilience` 是 Sunx 内置的**零第三方运行时依赖**弹性保护基础设施，帮你用清晰、可组合的策略挡住故障扩散，而不是把雪崩暴露成大面积 `500`。
 
-它提供 **7 大核心策略**、由外向内嵌套的组合管线（`compose()` / `pipeline()`）、接入应用停机生命周期的 `ResilienceRegistry` / `ResilienceModule`，以及按需加载的 **HTTP 入站保护**（`@sunx/resilience/http`）、**分布式 Redis 限流**（`@sunx/resilience/redis`）与**限流存储契约测试**（`@sunx/resilience/testing`）。
+它提供 **7 大核心策略**、由外向内嵌套的组合管线（`compose()` / `pipeline()`）、接入应用停机生命周期的 `ResilienceRegistry` / `ResilienceModule`，以及按需加载的 **HTTP 入站保护**（`@sunxjs/resilience/http`）、**分布式 Redis 限流**（`@sunxjs/resilience/redis`）与**限流存储契约测试**（`@sunxjs/resilience/testing`）。
 
 所有内部定时器均调用 `.unref?.()`，并在结束时确定性清理 `AbortSignal` 监听，绝不阻塞进程优雅退出或造成内存泄漏。
 
@@ -37,17 +37,17 @@ import { ResiliencePipelineFlow } from '../../../../components/flows/SunxFlows';
 核心包与基于 Bun 原生 `Bun.RedisClient` 的分布式限流存储均无需安装任何第三方依赖：
 
 ```bash
-bun add @sunx/core @sunx/resilience
+bun add @sunxjs/core @sunxjs/resilience
 ```
 
-`@sunx/resilience` 按职责拆分为 4 个正交导出入口，按需引入，保持冷启动轻量：
+`@sunxjs/resilience` 按职责拆分为 4 个正交导出入口，按需引入，保持冷启动轻量：
 
 | 导出路径 | 主要内容 | 可选 Peer |
 |---|---|---|
-| `@sunx/resilience` | 7 大核心策略、`RetryBudget`、`compose()` / `pipeline()`、`MemoryRateLimitStore`、`ResilienceRegistry`、`ResilienceModule`、`ResilienceError` 系列、`RESILIENCE_EVENTS` | 无（仅依赖 `@sunx/core`） |
-| `@sunx/resilience/http` | `httpResilience()`、`httpRateLimit()`、`resilienceErrorToHttp()`、`defaultHttpRateLimitKey()`、`@UseResilience`、`@RateLimit`、`@CircuitBreaker`、`@Bulkhead`、`@Timeout` | `@sunx/http` |
-| `@sunx/resilience/redis` | `RedisRateLimitStore`、`SLIDING_WINDOW_LUA`、`TOKEN_BUCKET_LUA` | 无（Bun 1.4.4+ 原生 `Bun.RedisClient`） |
-| `@sunx/resilience/testing` | `verifyRateLimitStoreContract()` 官方限流存储契约测试套件 | 无 |
+| `@sunxjs/resilience` | 7 大核心策略、`RetryBudget`、`compose()` / `pipeline()`、`MemoryRateLimitStore`、`ResilienceRegistry`、`ResilienceModule`、`ResilienceError` 系列、`RESILIENCE_EVENTS` | 无（仅依赖 `@sunxjs/core`） |
+| `@sunxjs/resilience/http` | `httpResilience()`、`httpRateLimit()`、`resilienceErrorToHttp()`、`defaultHttpRateLimitKey()`、`@UseResilience`、`@RateLimit`、`@CircuitBreaker`、`@Bulkhead`、`@Timeout` | `@sunxjs/http` |
+| `@sunxjs/resilience/redis` | `RedisRateLimitStore`、`SLIDING_WINDOW_LUA`、`TOKEN_BUCKET_LUA` | 无（Bun 1.4.4+ 原生 `Bun.RedisClient`） |
+| `@sunxjs/resilience/testing` | `verifyRateLimitStoreContract()` 官方限流存储契约测试套件 | 无 |
 
 ## 统一执行契约：`ResiliencePolicy`
 
@@ -60,7 +60,7 @@ bun add @sunx/core @sunx/resilience
 
 ## 由外向内组合管线的必要性
 
-单个策略只能防住一类故障；生产环境的出站调用通常需要把多个策略叠在一起。在 `@sunx/resilience` 中，`compose(...policies)` 和 `pipeline(name).use(...).build()` 严格按参数**从左到右（由外向内）**逐层包裹：
+单个策略只能防住一类故障；生产环境的出站调用通常需要把多个策略叠在一起。在 `@sunxjs/resilience` 中，`compose(...policies)` 和 `pipeline(name).use(...).build()` 严格按参数**从左到右（由外向内）**逐层包裹：
 
 <ResiliencePipelineFlow lang="zh" />
 
@@ -92,7 +92,7 @@ import {
   rateLimiter,
   retry,
   timeout,
-} from "@sunx/resilience";
+} from "@sunxjs/resilience";
 
 // 写法 1：命名流式构建器（生产推荐）
 const paymentPipeline = pipeline("payment-gateway")
@@ -178,7 +178,7 @@ import {
   EVENT_BUS,
   Injectable,
   type EventBus,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import {
   bulkhead,
   circuitBreaker,
@@ -190,7 +190,7 @@ import {
   retry,
   timeout,
   type ResilienceEventPayloadMap,
-} from "@sunx/resilience";
+} from "@sunxjs/resilience";
 
 const resilienceModule = ResilienceModule.forRoot({
   policies: {
@@ -285,7 +285,7 @@ import {
   ResilienceModule,
   retry,
   timeout,
-} from "@sunx/resilience";
+} from "@sunxjs/resilience";
 import { AppConfig } from "./config.ts";
 
 export const resilienceModule = ResilienceModule.forRootAsync({

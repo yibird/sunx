@@ -9,7 +9,7 @@
 - 每个包定义清晰的领域异常基类及语义化子类（如 `AppError` → `ProviderNotFoundError`、`CacheError` → `CacheStoreError`、`AuthError` → `AuthUnauthenticatedError`）；`name` 保持类名（`this.name = new.target.name`），消息只用于人类诊断。
 - **不维护全仓库集中式错误码段登记体系**：业务与框架代码统一使用 `instanceof` 判断异常类，在监控指标/日志聚合场景读取 `error.name`（对应 OpenTelemetry `error.type`）或异常自带的领域结构化字段（如 `reason`、`rpcCode`、`status`、`operation`、`phase`），不要匹配 `message`。
 - 异常类发布后**不无故重命名或改变语义**；底层原因放在 `cause`；聚合错误使用标准 `AggregateError`。
-- 协议规范级状态码（如 `@sunx/rpc` 的 Connect/gRPC `RPC_CODES` / `rpcCode`）和 HTTP 状态码属于通信协议语义，按协议规范保留。
+- 协议规范级状态码（如 `@sunxjs/rpc` 的 Connect/gRPC `RPC_CODES` / `rpcCode`）和 HTTP 状态码属于通信协议语义，按协议规范保留。
 - 业务自定义错误若需要对外暴露业务错误码，可在 `HttpError` 构造时显式传入可选 `code?: string`（默认 `undefined`，框架不注入内置编号）。
 
 ## 2. 事件名
@@ -28,13 +28,13 @@
 
 | 包 | 常量 | 事件 |
 |---|---|---|
-| `@sunx/core`（诊断） | 无（诊断 `type`） | `application.state.changed`、`module.compiled`、`provider.instance.created`、`lifecycle.hook.failed` |
-| `@sunx/schedule` | `SCHEDULE_EVENTS` | 见包 README |
-| `@sunx/queue` | `QUEUE_EVENTS` | `queue.job.*`、`queue.worker.*`（见 `design/queue.md`） |
-| `@sunx/idempotency` | `IDEMPOTENCY_EVENTS` | `idempotency.record.*`、`idempotency.store.*`（见 `design/idempotency.md`） |
-| `@sunx/resilience` | `RESILIENCE_EVENTS` | `resilience.timeout.*`、`resilience.retry.*`、`resilience.circuit.*`、`resilience.bulkhead.*`、`resilience.rateLimit.*`、`resilience.fallback.*`、`resilience.hedge.*`（见 `design/resilience.md`） |
-| `@sunx/rpc` | `RPC_EVENTS` | `rpc.call.*`、`rpc.stream.*`（见 `design/rpc.md`） |
-| `@sunx/auth` | `AUTH_EVENTS` | `auth.session.*`、`auth.token.*`、`auth.authz.*`、`auth.store.*` |
+| `@sunxjs/core`（诊断） | 无（诊断 `type`） | `application.state.changed`、`module.compiled`、`provider.instance.created`、`lifecycle.hook.failed` |
+| `@sunxjs/schedule` | `SCHEDULE_EVENTS` | 见包 README |
+| `@sunxjs/queue` | `QUEUE_EVENTS` | `queue.job.*`、`queue.worker.*`（见 `design/queue.md`） |
+| `@sunxjs/idempotency` | `IDEMPOTENCY_EVENTS` | `idempotency.record.*`、`idempotency.store.*`（见 `design/idempotency.md`） |
+| `@sunxjs/resilience` | `RESILIENCE_EVENTS` | `resilience.timeout.*`、`resilience.retry.*`、`resilience.circuit.*`、`resilience.bulkhead.*`、`resilience.rateLimit.*`、`resilience.fallback.*`、`resilience.hedge.*`（见 `design/resilience.md`） |
+| `@sunxjs/rpc` | `RPC_EVENTS` | `rpc.call.*`、`rpc.stream.*`（见 `design/rpc.md`） |
+| `@sunxjs/auth` | `AUTH_EVENTS` | `auth.session.*`、`auth.token.*`、`auth.authz.*`、`auth.store.*` |
 
 Core 诊断事件的 `type` 使用同一命名规则；诊断不是 EventBus 事件，但字段约定相同。
 

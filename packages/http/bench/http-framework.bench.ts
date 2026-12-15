@@ -94,7 +94,7 @@ interface Framework {
 
 const frameworks: Framework[] = [
   { key: "native", label: "Bun.serve", file: "native.ts", args: [], version: `Bun ${Bun.version}` },
-  { key: "sunx", label: "@sunx/http", file: "sunx.ts", args: [], version: "workspace" },
+  { key: "sunx", label: "@sunxjs/http", file: "sunx.ts", args: [], version: "workspace" },
   { key: "dunx", label: "@dunx/http", file: "dunx.ts", args: [], version: PINNED["@dunx/http"] },
   { key: "elysia", label: "ElysiaJS", file: "elysia.ts", args: [], version: PINNED.elysia },
   { key: "hono", label: "Hono", file: "hono.ts", args: [], version: PINNED.hono },
@@ -602,8 +602,8 @@ const meta = {
     httpVersion: "HTTP/1.1 keep-alive",
   },
   versions: {
-    "@sunx/http": "workspace (pre-1.0)",
-    "@sunx/core": "workspace (pre-1.0)",
+    "@sunxjs/http": "workspace (pre-1.0)",
+    "@sunxjs/core": "workspace (pre-1.0)",
     ...PINNED,
     bun: Bun.version,
     oha: ohaVersion.trim(),
@@ -746,7 +746,7 @@ function renderMarkdown(meta: {
     "| Framework | Startup | Shutdown | DI | Middleware | Default logging |",
     "|---|---|---|---|---|---|",
     "| Bun.serve | `Bun.serve({ routes, fetch })` | `server.stop(false)` on SIGTERM | 无 | 手工组合 3 层包装 | 无 |",
-    "| @sunx/http | `createApp().init()/start()`，`HttpModule` bootstrap 构建路由表 | `app.stop()` drain + `app.close()` | Core 模块/构造注入 | `HttpMiddleware`，Controller 级 3 层 | 应用 Logger 默认 silent；启动一条 info |",
+    "| @sunxjs/http | `createApp().init()/start()`，`HttpModule` bootstrap 构建路由表 | `app.stop()` drain + `app.close()` | Core 模块/构造注入 | `HttpMiddleware`，Controller 级 3 层 | 应用 Logger 默认 silent；启动一条 info |",
     "| @dunx/http | `HttpFactory.create()` 编译 DI/路由，`listen(0)` | `app.shutdown()` | @dunx/core DI | `Middleware`，模块级 3 层 | 评测关闭 requestLogging/bootLogging |",
     "| NestJS (Express) | `NestFactory.create()` + `app.listen(0)` | `app.close()` | Nest 模块/Controller DI | `MiddlewareConsumer.apply`，仅 /mw 三层 | `logger: false` |",
     "| ElysiaJS 2 RC | `new Elysia()` 链式注册，`listen({ port, hostname })` | `app.stop()` | 无容器（插件/装饰器） | 路由级 `afterHandle` ×3，非 next 风格 | 无 |",

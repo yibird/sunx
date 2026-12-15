@@ -1,8 +1,8 @@
-# @sunx/schedule 设计文档
+# @sunxjs/schedule 设计文档
 
 > 版本：1.0
 > 状态：第一版已实现（P0/P1；P2 能力未实现）
-> 包名：`@sunx/schedule`
+> 包名：`@sunxjs/schedule`
 > 运行时基线：Bun 1.4.4（已在本仓库环境验证 `Bun.cron`、`Bun.cron.parse` 与 `tz`）
 > 调研对象：`@dunx/infra@3.10.6` 的 `@dunx/infra/schedule` 子路径
 
@@ -10,7 +10,7 @@
 
 ## 1. 摘要
 
-`@sunx/schedule` 是 `@sunx/core` 的进程内任务调度模块，负责按 Cron、固定间隔或一次性延迟触发任务。它只解决“什么时候触发”，不解决“如何可靠地完成任务”。需要持久化、重试、跨实例单次执行的任务应交给 Queue。
+`@sunxjs/schedule` 是 `@sunxjs/core` 的进程内任务调度模块，负责按 Cron、固定间隔或一次性延迟触发任务。它只解决“什么时候触发”，不解决“如何可靠地完成任务”。需要持久化、重试、跨实例单次执行的任务应交给 Queue。
 
 本设计先分析 dunx 的 schedule 子模块：
 
@@ -328,22 +328,22 @@ packages/
 依赖关系：
 
 ```text
-@sunx/schedule
-  ├── @sunx/core
+@sunxjs/schedule
+  ├── @sunxjs/core
   └── Bun Runtime
 
 业务模块
-  └── @sunx/schedule
+  └── @sunxjs/schedule
 
 未来可选（文档示例，不是核心依赖）
-  └── @sunx/queue
+  └── @sunxjs/queue
 ```
 
 约束：
 
-- 核心包只依赖 `@sunx/core`，不依赖 HTTP、Cache、Queue、Redis、数据库。
+- 核心包只依赖 `@sunxjs/core`，不依赖 HTTP、Cache、Queue、Redis、数据库。
 - 不引入第三方 Cron 库或时区库；Cron 使用 Bun 原生能力，时区校验使用 `Intl` 与 `Bun.cron.parse`。
-- `@sunx/core` 不反向依赖 Schedule。
+- `@sunxjs/core` 不反向依赖 Schedule。
 - `package.json` 建议声明 `engines.bun >= "1.4.4"`，与已验证的 `Bun.cron` 时区行为一致。
 - 实施时需把 `packages/schedule` 加入根 `workspaces`、`typecheck`、`test`、`test:coverage` 和 `build` 脚本。
 
@@ -354,13 +354,13 @@ packages/
 ### 5.1 快速使用
 
 ```ts
-import { createApp, defineModule } from "@sunx/core";
+import { createApp, defineModule } from "@sunxjs/core";
 import {
   Cron,
   ScheduleModule,
   Scheduler,
   type ScheduleTaskContext,
-} from "@sunx/schedule";
+} from "@sunxjs/schedule";
 
 export class ReportService {
   @Cron("0 3 * * *", {
@@ -471,7 +471,7 @@ export type CronExpression =
 
 规则：
 
-- 使用标准 TC39 方法装饰器，与 `@sunx/http` 的写法一致；不依赖 `reflect-metadata`。
+- 使用标准 TC39 方法装饰器，与 `@sunxjs/http` 的写法一致；不依赖 `reflect-metadata`。
 - 只允许字符串方法名；拒绝 Symbol、私有方法和静态方法。
 - 一个方法只能声明一个调度；重复使用 `@Cron` / `@Interval` / `@Once` 时在装饰阶段报错。
 - 装饰器只写入元数据，不创建 Timer，不执行任务。
@@ -750,7 +750,7 @@ export interface ScheduleRunResult {
 ### 5.7 模块配置
 
 ```ts
-import type { InjectionToken, Logger, ModuleDefinition } from "@sunx/core";
+import type { InjectionToken, Logger, ModuleDefinition } from "@sunxjs/core";
 
 export interface ScheduledProvider {
   /** 包含调度方法的 Provider Token。 */
@@ -1122,7 +1122,7 @@ ScheduleModule.forRoot({
 
 ### 8.2 元数据与原型链发现
 
-- 装饰器把元数据写入 `WeakMap<Function, ScheduleMetadata>`，与 `@sunx/http` 保持相同的轻量方式。
+- 装饰器把元数据写入 `WeakMap<Function, ScheduleMetadata>`，与 `@sunxjs/http` 保持相同的轻量方式。
 - 发现过程从 Provider 实例的原型链开始，逐层读取自有方法：
   - 子类覆盖的同名方法优先；
   - 如果子类覆盖了父类方法但没有声明调度，父类标记不生效；
@@ -1425,7 +1425,7 @@ schedule.timeout_ms
 
 若需要可靠触发、持久化、重试、跨实例单次执行：
 
-- 将触发转换为 `@sunx/queue` 的 Job；
+- 将触发转换为 `@sunxjs/queue` 的 Job；
 - 由 Queue 提供持久化、重试、去重和 Worker；
 - 不要让 Schedule 逐渐演变成内存任务平台。
 
@@ -1622,7 +1622,7 @@ P2 之前不得引入分布式锁、持久化执行表或重试引擎。
 
 实现时必须遵守：
 
-1. 先阅读 `@sunx/core` 的现有 Module、DI、Lifecycle、Logger、EventBus、ModuleRegistry API；不要凭空假设。
+1. 先阅读 `@sunxjs/core` 的现有 Module、DI、Lifecycle、Logger、EventBus、ModuleRegistry API；不要凭空假设。
 2. 不引入第二套 DI、元数据扫描或生命周期系统。
 3. 不使用全局 Provider 自动扫描；按显式 `schedules` 条目注册。
 4. 装饰器只写元数据，不启动 Timer、不执行任务。

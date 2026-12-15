@@ -1,4 +1,4 @@
-import { Controller, describeController, Get, Post } from "@sunx/http";
+import { Controller, describeController, Get, Post } from "@sunxjs/http";
 
 @Controller("/items")
 class ItemsController {

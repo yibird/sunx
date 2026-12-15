@@ -1,4 +1,4 @@
-# @sunx/observability 兼容性说明
+# @sunxjs/observability 兼容性说明
 
 **状态：pre-1.0。当前不承诺 semver。** 本文定义可观测性桥接包与零依赖适配器的公共契约、指标与属性语义及明确不包含的能力。
 
@@ -6,26 +6,26 @@
 
 受兼容性保护的公共入口为：
 
-- 包根入口 `@sunx/observability`（`packages/observability/index.ts`）
+- 包根入口 `@sunxjs/observability`（`packages/observability/index.ts`）
 - 子路径入口：
-  - `@sunx/observability/http`（`packages/observability/src/http.ts`）
-  - `@sunx/observability/cache`（`packages/observability/src/cache.ts`）
-  - `@sunx/observability/schedule`（`packages/observability/src/schedule.ts`）
-  - `@sunx/observability/storage`（`packages/observability/src/storage.ts`）
-  - `@sunx/observability/queue`（`packages/observability/src/queue.ts`）
-  - `@sunx/observability/email`（`packages/observability/src/email.ts`）
-  - `@sunx/observability/otel`（`packages/observability/src/otel.ts`）
-  - `@sunx/observability/prometheus`（`packages/observability/src/prometheus.ts`）
+  - `@sunxjs/observability/http`（`packages/observability/src/http.ts`）
+  - `@sunxjs/observability/cache`（`packages/observability/src/cache.ts`）
+  - `@sunxjs/observability/schedule`（`packages/observability/src/schedule.ts`）
+  - `@sunxjs/observability/storage`（`packages/observability/src/storage.ts`）
+  - `@sunxjs/observability/queue`（`packages/observability/src/queue.ts`）
+  - `@sunxjs/observability/email`（`packages/observability/src/email.ts`）
+  - `@sunxjs/observability/otel`（`packages/observability/src/otel.ts`）
+  - `@sunxjs/observability/prometheus`（`packages/observability/src/prometheus.ts`）
 
 除上述声明的 `exports` 子路径外，其他 `src/` 深路径（例如 `src/telemetry.ts` 中的内部工具）均不属于稳定契约。公共运行时导出由 `test/public-api.test.ts` 固定：
 
 - 根入口：`safeTelemetry`、`httpTelemetry`、`cacheTelemetry`、`scheduleTelemetry`、`storageTelemetry`、`queueTelemetry`、`queueEventsTelemetry`、`emailTelemetry`；
 - 子路径专用适配器：
-  - `@sunx/observability/otel`：`createOtelTelemetry`、`createOtelLogContextProvider`；
-  - `@sunx/observability/prometheus`：`createPrometheusTelemetry`、`DEFAULT_PROMETHEUS_BUCKETS`、`PROMETHEUS_CONTENT_TYPE`；
+  - `@sunxjs/observability/otel`：`createOtelTelemetry`、`createOtelLogContextProvider`；
+  - `@sunxjs/observability/prometheus`：`createPrometheusTelemetry`、`DEFAULT_PROMETHEUS_BUCKETS`、`PROMETHEUS_CONTENT_TYPE`；
 - 公共类型包含 `Telemetry`、`TelemetrySpan`、`TelemetrySpanKind`、`TelemetryStartSpanOptions`、`TelemetryAttributes`、`TelemetryAttributeValue`、`HttpTelemetryOptions`、`CacheTelemetryOptions`、`StorageTelemetryOptions`、`QueueTelemetryOptions`、`EmailTelemetryOptions`、`OtelTelemetryOptions`、`OtelLogTraceContext`（及相关 `Otel*Like` 结构化接口）、`PrometheusTelemetryOptions`、`PrometheusTelemetry`。
 
-新增、删除或重命名公共导出必须同步更新 `test/public-api.test.ts` 与本文档。使用子路径导入可避免按根入口一次性加载未使用的兄弟包（例如仅导入 `@sunx/observability/http` 时不会加载 `@sunx/schedule` 或 `@sunx/email`）。
+新增、删除或重命名公共导出必须同步更新 `test/public-api.test.ts` 与本文档。使用子路径导入可避免按根入口一次性加载未使用的兄弟包（例如仅导入 `@sunxjs/observability/http` 时不会加载 `@sunxjs/schedule` 或 `@sunxjs/email`）。
 
 ## Telemetry 契约与异常隔离
 
@@ -52,15 +52,15 @@
   - `http.response.status_code`：返回 `Response`、抛出 `HttpError` 或以 `HttpError` 原因中止时写入；
   - `http.response.outcome`：`success`（<400）、`client_error`（4xx）、`server_error`（5xx）、`error`（非 `HttpError` 异常）、`timeout`（`HttpError(408/504)` 或 `TimeoutError` 中止）、`aborted`（其他信号中止）。
 - `options.ignore?.(ctx)` 返回 `true` 时跳过观测直接透传 `next()`；回调自身抛错会被隔离并按不忽略处理。
-- 优先使用 `@sunx/http` 被动式 `ctx.onAbort(listener)` 订阅超时/取消事件（快路径绝不提前触发 `ctx.signal` 实例化 `AbortController`）；在缺少 `onAbort` 的精简 Mock 上下文中自动回退到 `ctx.signal` 监听，并在 `finally` 中清理订阅。
+- 优先使用 `@sunxjs/http` 被动式 `ctx.onAbort(listener)` 订阅超时/取消事件（快路径绝不提前触发 `ctx.signal` 实例化 `AbortController`）；在缺少 `onAbort` 的精简 Mock 上下文中自动回退到 `ctx.signal` 监听，并在 `finally` 中清理订阅。
 - 可选 `telemetry.withSpan?.(span, run)` 用于在异步上下文中激活当前 Span（例如 OpenTelemetry `context.with`）。
 
 ## Cache 桥接（`cacheTelemetry`）
 
 - 指标：`cache.operations`、`cache.errors`、`cache.operation.duration`（毫秒，忽略负数与非有限值）。
 - 属性：`cache.operation`、`cache.outcome`；可通过第二参数 `options?: CacheTelemetryOptions` 附加 `namespace`（映射为 `cache.namespace`，空字符串忽略）与自定义低基数 `attributes`（内置 `cache.*` 与 `error.type` 不被覆盖）。
-- 当 `observation.outcome === "error"` 且 `observation.error` 为异常对象（如 `@sunx/cache` 的 `CacheError` 子类 `CacheStoreError`）时，`cache.errors` 自动附加 `error.type` 属性。
-- 不记录业务 Key，且保持零运行时导入 `@sunx/cache` 值模块（仅类型依赖）。
+- 当 `observation.outcome === "error"` 且 `observation.error` 为异常对象（如 `@sunxjs/cache` 的 `CacheError` 子类 `CacheStoreError`）时，`cache.errors` 自动附加 `error.type` 属性。
+- 不记录业务 Key，且保持零运行时导入 `@sunxjs/cache` 值模块（仅类型依赖）。
 
 ## Schedule 桥接（`scheduleTelemetry`）
 
@@ -72,10 +72,10 @@
 
 ## Storage 桥接（`storageTelemetry`）
 
-- 实现 `@sunx/storage` 的 `StorageObserver` 契约，且保持零运行时导入 `@sunx/storage` 值模块（仅类型依赖）。
+- 实现 `@sunxjs/storage` 的 `StorageObserver` 契约，且保持零运行时导入 `@sunxjs/storage` 值模块（仅类型依赖）。
 - 指标：`storage.operations`、`storage.errors`、`storage.operation.duration`（毫秒，忽略负数与非有限值）、`storage.operation.bytes`（字节，仅在观测携带非负有限 `bytes` 时记录）。
 - 属性：`storage.operation`、`storage.driver`（缺失或空字符串降级为 `"<unknown>"`）、`storage.outcome`（`success` / `miss` / `error`）；可通过第二参数 `options?: StorageTelemetryOptions` 附加 `disk`（映射为 `storage.disk`，空字符串忽略）与自定义低基数 `attributes`（内置 `storage.*` 与 `error.type` 不被覆盖）。
-- 当 `observation.outcome === "error"` 且 `observation.error` 为异常对象（如 `@sunx/storage` 的 `StorageError` 子类 `StorageNotFoundError`）时，`storage.errors` 自动附加 `error.type` 属性。
+- 当 `observation.outcome === "error"` 且 `observation.error` 为异常对象（如 `@sunxjs/storage` 的 `StorageError` 子类 `StorageNotFoundError`）时，`storage.errors` 自动附加 `error.type` 属性。
 - 绝不记录原始对象 Key。
 
 ## Queue 桥接（`queueTelemetry` / `queueEventsTelemetry`）
@@ -93,7 +93,7 @@
 
 ## Email 桥接（`emailTelemetry`）
 
-- 实现 `@sunx/email` 的 `EmailObserver` 契约，且保持零运行时导入 `@sunx/email` 值模块（仅类型依赖）。
+- 实现 `@sunxjs/email` 的 `EmailObserver` 契约，且保持零运行时导入 `@sunxjs/email` 值模块（仅类型依赖）。
 - 指标：
   - `email.operations`（Counter）：所有邮件操作（`send` / `sendBatch` / `verify` / `close`）均递增；
   - `email.errors`（Counter）：仅在 `outcome === "error"` 时递增；
@@ -102,7 +102,7 @@
 - 属性：`email.operation`、`email.outcome`，按需附加 `email.transport`（优先非空 `options.transport`，否则取观测对象上的非空 `transport`）、`email.template`（优先观测对象上的非空 `template`，否则取非空 `options.template`）、`error.type`（失败且错误对象为异常类实例，如 `EmailTransportError`）以及自定义低基数 `attributes`（内置 `email.*` 与 `error.type` 优先级更高）。
 - 严格禁止将收件人/发件人邮箱地址、主题或正文等 PII 写入任何指标标签；所有遥测回调均由 `safeTelemetry()` 隔离。
 
-## OpenTelemetry 适配器（`@sunx/observability/otel`）
+## OpenTelemetry 适配器（`@sunxjs/observability/otel`）
 
 - 零第三方运行时依赖：通过结构化 TypeScript 接口接收调用方注入的 `@opentelemetry/api` 实例（`tracer`、`meter`、`context`、`trace`、`propagation`、`SpanStatusCode`），未安装 `@opentelemetry/api` 时不会导致导入或构建失败。
 - `createOtelTelemetry(options?)` 按传入组件按需暴露 `Telemetry` 方法：
@@ -110,9 +110,9 @@
   - `withSpan`：通过 `trace.setSpan` 与 `context.with` 激活当前 Span，优先基于关联的 `parentContext` 保留上游 `baggage` 等上下文；
   - `extractContext` / `injectContext`：内置大小写不敏感 Web `Headers` getter 以及支持 `Headers` 和 `Record<string, string>` 的 setter；
   - `counter` / `histogram`：按指标名缓存底层 OTel Instrument。
-- `createOtelLogContextProvider(traceApi)`：返回可直接接入 `@sunx/logger` `contextProviders` 的函数，存在有效活跃 Span 时返回 `{ traceId, spanId }`，过滤全零无效上下文并隔离异常。
+- `createOtelLogContextProvider(traceApi)`：返回可直接接入 `@sunxjs/logger` `contextProviders` 的函数，存在有效活跃 Span 时返回 `{ traceId, spanId }`，过滤全零无效上下文并隔离异常。
 
-## Prometheus 适配器（`@sunx/observability/prometheus`）
+## Prometheus 适配器（`@sunxjs/observability/prometheus`）
 
 - 零第三方运行时依赖的内存指标注册表与 Prometheus text exposition 0.0.4 渲染器。
 - `createPrometheusTelemetry(options?)` 返回扩展 `Telemetry` 的 `PrometheusTelemetry`（提供 `counter`、`histogram`、`render()`、`reset()`、`createHandler()`）：

@@ -1,4 +1,4 @@
-import { createApp, createLogger, defineModule, Injectable } from "@sunx/core";
+import { createApp, createLogger, defineModule, Injectable } from "@sunxjs/core";
 import {
   Cron,
   Interval,
@@ -6,7 +6,7 @@ import {
   ScheduleModule,
   Scheduler,
   type ScheduleTaskContext,
-} from "@sunx/schedule";
+} from "@sunxjs/schedule";
 
 @Injectable()
 class MailService {

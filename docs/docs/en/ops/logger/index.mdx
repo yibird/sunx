@@ -6,7 +6,7 @@ import { LoggerPipelineFlow } from '../../../../components/flows/SunxFlows';
 
 # Core Concepts & 7-Stage Pipeline
 
-`@sunx/logger` is a **zero-third-party-runtime-dependency** production structured logger built for `@sunx/core` and Bun. Because `StructuredLogger` directly implements `@sunx/core`'s `Logger` interface, passing it once to `createApp(root, { logger })` or `HttpFactory.create(root, { logger })` upgrades logging across every Sunx package (HTTP, Cache, Storage, Queue, Schedule, Email, Idempotency, Resilience, and OpenAPI) with zero intrusive code changes.
+`@sunxjs/logger` is a **zero-third-party-runtime-dependency** production structured logger built for `@sunxjs/core` and Bun. Because `StructuredLogger` directly implements `@sunxjs/core`'s `Logger` interface, passing it once to `createApp(root, { logger })` or `HttpFactory.create(root, { logger })` upgrades logging across every Sunx package (HTTP, Cache, Storage, Queue, Schedule, Email, Idempotency, Resilience, and OpenAPI) with zero intrusive code changes.
 
 ---
 
@@ -31,17 +31,17 @@ That looks fine on a single laptop, but once your service runs across multiple p
 ## Installation & Entry Points
 
 ```bash
-bun add @sunx/core @sunx/logger
+bun add @sunxjs/core @sunxjs/logger
 ```
 
-`@sunx/logger` exposes 4 compatibility-protected entry points without pulling unused sibling packages into the root bundle:
+`@sunxjs/logger` exposes 4 compatibility-protected entry points without pulling unused sibling packages into the root bundle:
 
 | Entry Point | Key Exports | Optional Peer |
 |---|---|---|
-| `@sunx/logger` | `createStructuredLogger`, `isStructuredLogger`, `LoggerModule`, `STRUCTURED_LOGGER`, `jsonFormat`, `prettyFormat`, `buildFlatRecord`, `safeJsonStringify`, 4 built-in transports, `DEFAULT_MASK_FIELDS`, `createSanitizer`, `serializeError` / `serializeRequest` / `serializeResponse`, `runWithLogContext` / `updateLogContext` / `getLogContext`, W3C `traceparent` helpers, `scheduleTraceWrapper`, `emailTraceHook`, `RESERVED_LOG_FIELDS`, error classes | None (`@sunx/core` only) |
-| `@sunx/logger/http` | `httpLogging()`, `getRequestTrace()`, `getRequestLogger()` (plus ALS & `traceparent` re-exports) | `@sunx/http` |
-| `@sunx/logger/queue` | `queueTraceInterceptor()`, `injectQueueTraceHeaders()`, `runJobWithLogContext()`, `withJobLogContext()`, `queueLoggingObserver()` | `@sunx/queue` |
-| `@sunx/logger/testing` | `createTestLogger()`, `verifyLogTransportContract()` | None |
+| `@sunxjs/logger` | `createStructuredLogger`, `isStructuredLogger`, `LoggerModule`, `STRUCTURED_LOGGER`, `jsonFormat`, `prettyFormat`, `buildFlatRecord`, `safeJsonStringify`, 4 built-in transports, `DEFAULT_MASK_FIELDS`, `createSanitizer`, `serializeError` / `serializeRequest` / `serializeResponse`, `runWithLogContext` / `updateLogContext` / `getLogContext`, W3C `traceparent` helpers, `scheduleTraceWrapper`, `emailTraceHook`, `RESERVED_LOG_FIELDS`, error classes | None (`@sunxjs/core` only) |
+| `@sunxjs/logger/http` | `httpLogging()`, `getRequestTrace()`, `getRequestLogger()` (plus ALS & `traceparent` re-exports) | `@sunxjs/http` |
+| `@sunxjs/logger/queue` | `queueTraceInterceptor()`, `injectQueueTraceHeaders()`, `runJobWithLogContext()`, `withJobLogContext()`, `queueLoggingObserver()` | `@sunxjs/queue` |
+| `@sunxjs/logger/testing` | `createTestLogger()`, `verifyLogTransportContract()` | None |
 
 ---
 
@@ -104,7 +104,7 @@ Reading raw JSON lines during local development gets tiring fast. `prettyFormat(
 Configuration options:
 
 ```ts
-import { jsonFormat, prettyFormat } from "@sunx/logger";
+import { jsonFormat, prettyFormat } from "@sunxjs/logger";
 
 // Production: flat NDJSON
 const prodFormat = jsonFormat({
@@ -134,7 +134,7 @@ Consider a very common production hazard: your endpoint receives a third-party w
 
 If you log it with `logger.info("Webhook received", payload)`, a naive logger that simply spreads objects together will overwrite your real `level` with `"vip"`, replace your ISO `timestamp` with a number, clobber your `message`, and wipe out your real `requestId` — instantly breaking dashboards, alerts, and trace lookups.
 
-`@sunx/logger` protects **9 reserved top-level fields** (exported as `RESERVED_LOG_FIELDS`):
+`@sunxjs/logger` protects **9 reserved top-level fields** (exported as `RESERVED_LOG_FIELDS`):
 
 `timestamp`, `level`, `message`, `event`, `package`, `traceId`, `spanId`, `requestId`, `error`
 
@@ -155,7 +155,7 @@ import {
   jsonFormat,
   MemoryTransport,
   runWithLogContext,
-} from "@sunx/logger";
+} from "@sunxjs/logger";
 
 const webhookPayload = {
   level: "vip",
@@ -226,7 +226,7 @@ import {
   createStructuredLogger,
   jsonFormat,
   prettyFormat,
-} from "@sunx/logger";
+} from "@sunxjs/logger";
 
 const isProd = Bun.env.NODE_ENV === "production";
 
@@ -261,7 +261,7 @@ logger.setPackageLevel("queue", undefined);
 logger.setLevel("warn");
 ```
 
-### 2. Wiring into `@sunx/core` / `@sunx/http` & `LoggerModule`
+### 2. Wiring into `@sunxjs/core` / `@sunxjs/http` & `LoggerModule`
 
 Pass the same pre-created `logger` to both `HttpFactory.create(..., { logger })` (or `createApp(..., { logger })`) and `LoggerModule.forRoot(logger)` to get two benefits at once:
 
@@ -274,9 +274,9 @@ import {
   Injectable,
   LOGGER,
   type Logger,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import { AppConfig } from "./config.ts";
-import { HttpFactory, HttpModule } from "@sunx/http";
+import { HttpFactory, HttpModule } from "@sunxjs/http";
 import {
   ConsoleTransport,
   createStructuredLogger,
@@ -285,7 +285,7 @@ import {
   LoggerModule,
   STRUCTURED_LOGGER,
   type StructuredLogger,
-} from "@sunx/logger";
+} from "@sunxjs/logger";
 
 // Inject lightweight Core LOGGER for normal logs; inject STRUCTURED_LOGGER when tuning levels or flushing
 @Injectable(LOGGER, STRUCTURED_LOGGER)

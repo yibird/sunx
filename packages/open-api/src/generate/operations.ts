@@ -4,7 +4,7 @@ import {
   type HttpSchema,
   type RouteInfo,
   type SchemaSource,
-} from "@sunx/http";
+} from "@sunxjs/http";
 import { OpenApiDefinitionError } from "../errors.ts";
 import { apiDocFor, apiResponsesFor, securityFor, type ApiDocMeta } from "../metadata.ts";
 import type {
@@ -21,7 +21,7 @@ import type { Warnings } from "./warnings.ts";
 /** 请求输入校验失败（400）的共享错误模型组件名。 */
 export const VALIDATION_ERROR = "ValidationError";
 
-/** `@sunx/http` 抛出 `HttpValidationError` 时对应的标准 400 响应体 JSON Schema。 */
+/** `@sunxjs/http` 抛出 `HttpValidationError` 时对应的标准 400 响应体 JSON Schema。 */
 const VALIDATION_ERROR_SCHEMA: JsonSchema = Object.freeze({
   type: "object",
   description:
@@ -157,7 +157,7 @@ const permissive = (reason: string): JsonSchema => ({
 
 /**
  * 识别 Standard Schema v1 对象或函数（如 ArkType 的 Schema 即为可调用函数，
- * 与 `@sunx/http/src/validation/schema.ts` 的 `isStandardSchema` 判定保持一致）。
+ * 与 `@sunxjs/http/src/validation/schema.ts` 的 `isStandardSchema` 判定保持一致）。
  */
 const hasStandardJsonSchema = (
   value: unknown,
@@ -179,7 +179,7 @@ const hasStandardJsonSchema = (
   );
 };
 
-/** 识别 `@sunx/http` 的 `SchemaAdapter`（同时兼容对象与函数形态）。 */
+/** 识别 `@sunxjs/http` 的 `SchemaAdapter`（同时兼容对象与函数形态）。 */
 const hasAdapterJsonSchema = (value: unknown): value is { readonly jsonSchema?: JsonSchema } =>
   value !== null &&
   (typeof value === "object" || typeof value === "function") &&

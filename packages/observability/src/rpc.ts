@@ -1,4 +1,4 @@
-import type { RpcObserver } from "@sunx/rpc";
+import type { RpcObserver } from "@sunxjs/rpc";
 import {
   errorTypeOf,
   safeTelemetry,
@@ -27,7 +27,7 @@ function isPositiveFinite(value: unknown): value is number {
 }
 
 /**
- * 将 `@sunx/rpc`（含 TypeScript RPC 与 `@sunx/rpc/connect`）的 `RpcObserver` 转发至 Metrics：
+ * 将 `@sunxjs/rpc`（含 TypeScript RPC 与 `@sunxjs/rpc/connect`）的 `RpcObserver` 转发至 Metrics：
  * 遵循低基数原则，只记录过程名、协议、类型、标准协议状态码与异常类名，绝不记录业务请求参数或响应体；
  * 所有适配器同步异常与异步拒绝均由 `safeTelemetry()` 隔离。
  *

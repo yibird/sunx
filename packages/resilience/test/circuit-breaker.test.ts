@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createEventBus } from "@sunx/core";
+import { createEventBus } from "@sunxjs/core";
 import {
   circuitBreaker,
   CircuitBreakerPolicy,

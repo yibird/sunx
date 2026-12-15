@@ -4,7 +4,7 @@ title: 自定义扩展与契约测试
 
 # 自定义扩展与契约测试
 
-`@sunx/logger` 把整条日志管线的 5 个关键环节都设计成了极简、零耦合的函数或接口契约。无论你是想把日志批量推送到 Loki / Vector / ClickHouse，按比例采样高频 2xx 访问日志，还是输出 `logfmt` 格式、提取自定义业务对象摘要，都不需要魔改框架源码。
+`@sunxjs/logger` 把整条日志管线的 5 个关键环节都设计成了极简、零耦合的函数或接口契约。无论你是想把日志批量推送到 Loki / Vector / ClickHouse，按比例采样高频 2xx 访问日志，还是输出 `logfmt` 格式、提取自定义业务对象摘要，都不需要魔改框架源码。
 
 | 扩展点 | 精确类型签名 | 所处管线阶段 | 典型用途 |
 |---|---|---|---|
@@ -13,7 +13,7 @@ title: 自定义扩展与契约测试
 | `LogFormat` | `(entry: LogEntry) => string` | Stage 6 | 输出 `logfmt`、Syslog、CloudEvents 等自定义文本格式 |
 | `LogSerializer` | `(value: unknown) => unknown` | Stage 3 | 投影自定义领域对象（如 `Order`、`User`）或定制 `error` 字段 |
 | `LogContextProvider` | `() => LogContext \| undefined` | Stage 2 | 桥接 OpenTelemetry Span、动态注入集群区域或灰度标记 |
-| `@sunx/logger/testing` | `createTestLogger()`、`verifyLogTransportContract()` | 单元/契约测试 | 断言结构化事件与脱敏，验证自定义 `LogTransport` 合规性 |
+| `@sunxjs/logger/testing` | `createTestLogger()`、`verifyLogTransportContract()` | 单元/契约测试 | 断言结构化事件与脱敏，验证自定义 `LogTransport` 合规性 |
 
 ---
 
@@ -44,14 +44,14 @@ export interface LogTransport {
 下面的 `BatchHttpLogTransport` 将扁平 NDJSON 日志在内存中按批缓冲，并通过 HTTP `POST` 发送给 Vector / Loki / 自建日志网关，支持可注入 `fetch`（便于离线测试）、并发串行化刷盘与完整异常隔离：
 
 ```ts
-import type { LogLevel } from "@sunx/core";
+import type { LogLevel } from "@sunxjs/core";
 import {
   LoggerConfigurationError,
   LoggerTransportError,
   type LogEntry,
   type LogFormat,
   type LogTransport,
-} from "@sunx/logger";
+} from "@sunxjs/logger";
 
 export type FetchLike = (
   input: string | URL | Request,
@@ -236,7 +236,7 @@ export type LogFilter = (entry: LogEntry) => LogEntry | undefined;
 - 其余快速 2xx / 3xx 的 `http.request.completed` 日志：仅按 **10%** 采样放行，并打上 `sampled: true` 标记方便下游按权重还原真实 QPS。
 
 ```ts
-import type { LogEntry, LogFilter } from "@sunx/logger";
+import type { LogEntry, LogFilter } from "@sunxjs/logger";
 
 export interface AccessSamplerOptions {
   /** 快速 2xx/3xx 访问日志的采样率（0–1），默认 `0.1`（10%）。 */
@@ -307,7 +307,7 @@ import {
   type CollisionStrategy,
   type LogEntry,
   type LogFormat,
-} from "@sunx/logger";
+} from "@sunxjs/logger";
 
 function formatLogfmtValue(value: unknown): string {
   if (typeof value === "string") {
@@ -350,7 +350,7 @@ import {
   serializeRequest,
   serializeResponse,
   type LogSerializer,
-} from "@sunx/logger";
+} from "@sunxjs/logger";
 
 interface OrderEntity {
   id: string;
@@ -396,10 +396,10 @@ logger.info("Order settled", { event: "order.settled", order: fullOrderEntity })
 
 `LogContextProvider` 的签名是 `() => LogContext | undefined`，每次真正通过 Level Gate 后在 Stage 2 自动调用，返回值与上下文合并时的优先级高于 `base` 和 `AsyncLocalStorage`；并且它返回的 `traceId` / `spanId` / `requestId` 具备**最高权威优先级**。
 
-除了开箱即用的 `createOtelLogContextProvider(trace)`（来自 `@sunx/observability/otel`），你也可以编写自定义提供器，例如动态注入当前金丝雀发布通道或读取外部追踪上下文：
+除了开箱即用的 `createOtelLogContextProvider(trace)`（来自 `@sunxjs/observability/otel`），你也可以编写自定义提供器，例如动态注入当前金丝雀发布通道或读取外部追踪上下文：
 
 ```ts
-import { createStructuredLogger, type LogContextProvider } from "@sunx/logger";
+import { createStructuredLogger, type LogContextProvider } from "@sunxjs/logger";
 
 let activeReleaseChannel = "stable";
 
@@ -415,9 +415,9 @@ const logger = createStructuredLogger({
 
 ---
 
-## 四、官方测试工具（`@sunx/logger/testing`）
+## 四、官方测试工具（`@sunxjs/logger/testing`）
 
-`@sunx/logger/testing` 专门提供两个零配置的测试工具，直接配合 `bun test` 使用：
+`@sunxjs/logger/testing` 专门提供两个零配置的测试工具，直接配合 `bun test` 使用：
 
 ### 1. `createTestLogger()`：单元测试与集成测试断言
 
@@ -425,7 +425,7 @@ const logger = createStructuredLogger({
 
 ```ts
 import { describe, expect, test } from "bun:test";
-import { createTestLogger } from "@sunx/logger/testing";
+import { createTestLogger } from "@sunxjs/logger/testing";
 import { createHttpAccessSamplerFilter } from "./access-sampler";
 
 describe("structured logging behavior", () => {
@@ -489,7 +489,7 @@ describe("structured logging behavior", () => {
 下面直接用它验证上面实现的 `BatchHttpLogTransport`：
 
 ```ts
-import { verifyLogTransportContract } from "@sunx/logger/testing";
+import { verifyLogTransportContract } from "@sunxjs/logger/testing";
 import { BatchHttpLogTransport } from "./batch-http-transport";
 
 verifyLogTransportContract("BatchHttpLogTransport", () => {
@@ -519,7 +519,7 @@ verifyLogTransportContract("BatchHttpLogTransport", () => {
 
 ## 五、错误体系（`LoggerError`）
 
-`@sunx/logger` 的所有错误类均继承自 `LoggerError` 并保留底层 `cause`：
+`@sunxjs/logger` 的所有错误类均继承自 `LoggerError` 并保留底层 `cause`：
 
 | 错误类 | 附加属性 | 触发场景 |
 |---|---|---|

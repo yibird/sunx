@@ -1,8 +1,8 @@
-// @sunx/transform-ignore
+// @sunxjs/transform-ignore
 import type { BunRequest, Server, ServerWebSocket } from "bun";
-import { findClassProviderModules, indexClassProviderModules } from "@sunx/core";
-import type { ClassProviderDescriptor, InjectionToken, Logger, ModuleInput } from "@sunx/core";
-import type { ModuleRef, ModuleRegistry } from "@sunx/core";
+import { findClassProviderModules, indexClassProviderModules } from "@sunxjs/core";
+import type { ClassProviderDescriptor, InjectionToken, Logger, ModuleInput } from "@sunxjs/core";
+import type { ModuleRef, ModuleRegistry } from "@sunxjs/core";
 import {
   compileTrustedProxies,
   createHandlerInput,

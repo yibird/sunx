@@ -6,13 +6,13 @@ import { ScheduleOverlapFlow } from '../../../../components/flows/SunxFlows';
 
 # 架构与快速开始
 
-`@sunx/schedule` 是基于 `@sunx/core` 与 Bun 1.4.4+ 原生 `Bun.cron` 打造的进程内任务调度基础设施，**零第三方运行时依赖**。它提供声明式 `@Cron` / `@Interval` / `@Once` 方法装饰器、全应用图自动发现、动态运行时注册、IANA 时区解析、重叠并发控制、基于 `AbortSignal` 的协作式超时取消、执行包装钩子（`wrapExecution`）与优雅停机排空。
+`@sunxjs/schedule` 是基于 `@sunxjs/core` 与 Bun 1.4.4+ 原生 `Bun.cron` 打造的进程内任务调度基础设施，**零第三方运行时依赖**。它提供声明式 `@Cron` / `@Interval` / `@Once` 方法装饰器、全应用图自动发现、动态运行时注册、IANA 时区解析、重叠并发控制、基于 `AbortSignal` 的协作式超时取消、执行包装钩子（`wrapExecution`）与优雅停机排空。
 
 ## 职责边界：触发器而非任务队列
 
-在接入之前，先用一句话厘清 `@sunx/schedule` 的定位：**它只负责“当前进程内何时触发”，不负责“跨进程可靠地完成任务”。**
+在接入之前，先用一句话厘清 `@sunxjs/schedule` 的定位：**它只负责“当前进程内何时触发”，不负责“跨进程可靠地完成任务”。**
 
-| 能力维度 | `@sunx/schedule`（进程内触发） | 搭配 [`@sunx/queue`](/infra/queue)（可靠执行） |
+| 能力维度 | `@sunxjs/schedule`（进程内触发） | 搭配 [`@sunxjs/queue`](/infra/queue)（可靠执行） |
 |---|---|---|
 | 典型场景 | 热点缓存预热、本地指标汇总、进程心跳、触发下游队列 | 财务结算、账单扣款、邮件群发、必须落库且不能丢的定时作业 |
 | 持久化与重启补偿 | 不持久化计划，不补偿重启期间错过的触发 | 作业持久化至 Redis / BullMQ / RabbitMQ，崩溃后由其他节点接管 |
@@ -23,25 +23,25 @@ import { ScheduleOverlapFlow } from '../../../../components/flows/SunxFlows';
 
 :::warning 清晰的可靠性边界
 
-`@sunx/schedule` **刻意不内置**计划持久化、错过补发（backfill）、失败重试、分布式选主或跨节点锁。凡是涉及**资金、账单、单次执行保证或需要失败自动重试**的生产任务，请采用 **Schedule 定时触发 → `@sunx/queue` 幂等入队** 的标准组合架构（详见 [扩展集成与分布式实战](./extensions-and-patterns)）。
+`@sunxjs/schedule` **刻意不内置**计划持久化、错过补发（backfill）、失败重试、分布式选主或跨节点锁。凡是涉及**资金、账单、单次执行保证或需要失败自动重试**的生产任务，请采用 **Schedule 定时触发 → `@sunxjs/queue` 幂等入队** 的标准组合架构（详见 [扩展集成与分布式实战](./extensions-and-patterns)）。
 
 :::
 
 ## 安装
 
 ```bash
-bun add @sunx/core @sunx/schedule
+bun add @sunxjs/core @sunxjs/schedule
 ```
 
 :::info 运行时版本要求
 
-使用非 `"UTC"` 的 IANA 时区（如 `"Asia/Shanghai"`、`"America/New_York"`）时，需要 **Bun >= 1.4.4**，以确保原生 `Bun.cron` / `Bun.cron.parse` 的 `tz` 选项真正生效。`@sunx/schedule` 会在配置校验期自动探测当前 Bun 运行时；若检测到旧版 Bun 忽略时区参数，会立刻抛出 `ScheduleConfigurationError` / `ScheduleDefinitionError`，绝不静默退化为 UTC。
+使用非 `"UTC"` 的 IANA 时区（如 `"Asia/Shanghai"`、`"America/New_York"`）时，需要 **Bun >= 1.4.4**，以确保原生 `Bun.cron` / `Bun.cron.parse` 的 `tz` 选项真正生效。`@sunxjs/schedule` 会在配置校验期自动探测当前 Bun 运行时；若检测到旧版 Bun 忽略时区参数，会立刻抛出 `ScheduleConfigurationError` / `ScheduleDefinitionError`，绝不静默退化为 UTC。
 
 :::
 
 ## 三种声明式装饰器
 
-`@sunx/schedule` 提供三个标准 TC39 方法装饰器与命名表达式常量 `CronExpression`，**无需额外的类级装饰器**——任何由 Core 容器管理的 **Singleton** class Provider 只要包含被装饰的公开实例方法，即可被自动发现。
+`@sunxjs/schedule` 提供三个标准 TC39 方法装饰器与命名表达式常量 `CronExpression`，**无需额外的类级装饰器**——任何由 Core 容器管理的 **Singleton** class Provider 只要包含被装饰的公开实例方法，即可被自动发现。
 
 | 装饰器 | 底层机制 | 参数范围与说明 | 典型用途 |
 |---|---|---|---|
@@ -94,7 +94,7 @@ bun add @sunx/core @sunx/schedule
 每个应用只需调用一次 `ScheduleModule.forRoot()`（或 `forRootAsync()`），并将**同一个返回的 `DynamicModule` 引用**导入根模块以及需要注入 `Scheduler` 的业务模块（详见 [模块边界与依赖注入](/guide/core/modules-and-di)）。
 
 ```ts
-import { ScheduleModule } from "@sunx/schedule";
+import { ScheduleModule } from "@sunxjs/schedule";
 
 // 模式 1：默认全图自动发现（未传 modules / schedules 且 autoDiscover !== false）
 // 自动扫描整个应用依赖图中所有带 @Cron / @Interval / @Once 的 Singleton class Provider
@@ -141,7 +141,7 @@ const dynamicOnlyMode = ScheduleModule.forRoot({
 需要从强类型 `AppConfig`（或 `Config` / 其他异步 Provider）读取时区、超时、日志与包装器配置时，使用 `ScheduleModule.forRootAsync()`：
 
 ```ts
-import { ScheduleModule } from "@sunx/schedule";
+import { ScheduleModule } from "@sunxjs/schedule";
 import { AppConfig } from "./config.ts";
 
 export const scheduleModule = ScheduleModule.forRootAsync({
@@ -182,11 +182,11 @@ export const scheduleModule = ScheduleModule.forRootAsync({
 
 ### 4. 脱离容器使用：`createScheduler()`
 
-在 CLI 工具、后台脚本或无需 `@sunx/core` 依赖注入容器的场景中，可直接调用 `createScheduler(options?)`（支持全部 `ScheduleModuleOptions` 并额外接受可选的 `events?: EventBus`），配合 TypeScript `await using` 离开作用域自动优雅停机并释放句柄：
+在 CLI 工具、后台脚本或无需 `@sunxjs/core` 依赖注入容器的场景中，可直接调用 `createScheduler(options?)`（支持全部 `ScheduleModuleOptions` 并额外接受可选的 `events?: EventBus`），配合 TypeScript `await using` 离开作用域自动优雅停机并释放句柄：
 
 ```ts
 // standalone-scheduler.ts — 运行命令：bun run standalone-scheduler.ts
-import { createScheduler } from "@sunx/schedule";
+import { createScheduler } from "@sunxjs/schedule";
 
 await using scheduler = createScheduler({
   timezone: "UTC",
@@ -212,7 +212,7 @@ await Bun.sleep(2_500);
 
 ```ts
 // demo-billing-schedule.ts — 运行命令：bun run demo-billing-schedule.ts
-import { createApp, defineModule, Injectable } from "@sunx/core";
+import { createApp, defineModule, Injectable } from "@sunxjs/core";
 import {
   Cron,
   CronExpression,
@@ -221,7 +221,7 @@ import {
   ScheduleModule,
   Scheduler,
   type ScheduleTaskContext,
-} from "@sunx/schedule";
+} from "@sunxjs/schedule";
 
 @Injectable()
 class BillingService {

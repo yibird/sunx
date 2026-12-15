@@ -4,7 +4,7 @@ title: Custom Drivers & Extensions
 
 # Custom Drivers & Extensions
 
-`@sunx/storage` stays easy to extend because its `StorageDriver` contract is intentionally minimal: a driver only persists, reads, deletes, and lists physical keys, while the `Storage` facade takes care of key validation, namespace sandboxing, streaming size caps, copy/batch-delete fallbacks, error wrapping, and telemetry.
+`@sunxjs/storage` stays easy to extend because its `StorageDriver` contract is intentionally minimal: a driver only persists, reads, deletes, and lists physical keys, while the `Storage` facade takes care of key validation, namespace sandboxing, streaming size caps, copy/batch-delete fallbacks, error wrapping, and telemetry.
 
 This chapter walks through **4 complete runnable demos**: building a driver from scratch, decorating any existing driver with transparent AES-GCM encryption, writing custom observers and key utilities, and validating drivers with the official contract test suite.
 
@@ -55,7 +55,7 @@ import {
   type StoragePresignOptions,
   type StoragePutOptions,
   type StorageReadResult,
-} from "@sunx/storage";
+} from "@sunxjs/storage";
 
 export interface SqliteStorageDriverOptions {
   /** SQLite file path; defaults to `":memory:"` */
@@ -400,7 +400,7 @@ import {
   type StorageObjectMetadata,
   type StoragePutOptions,
   type StorageReadResult,
-} from "@sunx/storage";
+} from "@sunxjs/storage";
 
 const MAGIC = new Uint8Array([0x53, 0x58, 0x45, 0x31]); // "SXE1"
 const IV_LENGTH = 12;
@@ -592,7 +592,7 @@ export class EncryptedStorageDriver implements StorageDriver {
 Drop it right into `createStorage()` or `StorageModule.forRoot()`:
 
 ```ts
-import { createStorage, S3StorageDriver } from "@sunx/storage";
+import { createStorage, S3StorageDriver } from "@sunxjs/storage";
 import { EncryptedStorageDriver } from "./encrypted-storage-driver.ts";
 
 const secretKey = Buffer.from(process.env.STORAGE_ENCRYPTION_KEY_HEX!, "hex"); // 32 bytes
@@ -623,7 +623,7 @@ import {
   MemoryStorageDriver,
   type StorageObservation,
   type StorageObserver,
-} from "@sunx/storage";
+} from "@sunxjs/storage";
 
 class LatencyAndThroughputObserver implements StorageObserver {
   readonly stats = new Map<string, { count: number; misses: number; errors: number; bytes: number; totalMs: number }>();
@@ -643,7 +643,7 @@ class LatencyAndThroughputObserver implements StorageObserver {
 const metricsObserver = new LatencyAndThroughputObserver();
 const storage = createStorage({
   driver: new MemoryStorageDriver(),
-  // Can be combined alongside storageTelemetry(telemetry, { disk: "uploads" }) from @sunx/observability
+  // Can be combined alongside storageTelemetry(telemetry, { disk: "uploads" }) from @sunxjs/observability
   observers: [metricsObserver],
   ownsDriver: true,
 });
@@ -658,7 +658,7 @@ await storage.close();
 
 ### Exported Key Normalization & MIME Helpers
 
-When writing custom drivers, CDN signers, or access guards, reuse the five pure helper functions exported from `@sunx/storage` so your key rules match the facade identically:
+When writing custom drivers, CDN signers, or access guards, reuse the five pure helper functions exported from `@sunxjs/storage` so your key rules match the facade identically:
 
 ```ts
 import {
@@ -667,7 +667,7 @@ import {
   normalizeStorageKey,
   normalizeStoragePrefix,
   stripStoragePrefix,
-} from "@sunx/storage";
+} from "@sunxjs/storage";
 
 // 1. Normalize a single object key (strips one leading "/" by default; blocks "..", "\\", control chars)
 const key = normalizeStorageKey("/avatars/u-42.webp"); // "avatars/u-42.webp"
@@ -691,9 +691,9 @@ console.log(inferContentType("archive/raw")); // undefined
 
 ---
 
-## Example 4: Official Driver Contract Test Suite (`@sunx/storage/testing`)
+## Example 4: Official Driver Contract Test Suite (`@sunxjs/storage/testing`)
 
-`verifyStorageDriverContract()` from `@sunx/storage/testing` is test-runner agnostic and verifies **10 core contract areas** for any `StorageDriver`:
+`verifyStorageDriverContract()` from `@sunxjs/storage/testing` is test-runner agnostic and verifies **10 core contract areas** for any `StorageDriver`:
 
 1. Missing-object semantics (`get` / `stat` return `undefined`, `exists` / `delete` return `false`)
 2. Text write, metadata, and overwrite behavior
@@ -709,8 +709,8 @@ console.log(inferContentType("archive/raw")); // undefined
 ```ts
 // storage-drivers.test.ts — Run with: bun test storage-drivers.test.ts
 import { describe, test } from "bun:test";
-import { MemoryStorageDriver } from "@sunx/storage";
-import { verifyStorageDriverContract } from "@sunx/storage/testing";
+import { MemoryStorageDriver } from "@sunxjs/storage";
+import { verifyStorageDriverContract } from "@sunxjs/storage/testing";
 import { SqliteStorageDriver } from "./sqlite-storage-driver.ts";
 import { EncryptedStorageDriver } from "./encrypted-storage-driver.ts";
 

@@ -4,11 +4,11 @@ title: Core Concepts & Pipeline Composition
 
 import { ResiliencePipelineFlow } from '../../../../components/flows/SunxFlows';
 
-# Resilience Policies (`@sunx/resilience`)
+# Resilience Policies (`@sunxjs/resilience`)
 
-In production, payment gateways stall, partner APIs enforce strict quotas, and a single slow dependency can drain your entire connection pool. `@sunx/resilience` is Sunx's **zero-third-party-runtime-dependency** fault-tolerance library — built to contain failures cleanly rather than letting one unhealthy upstream cascade into widespread `500` errors.
+In production, payment gateways stall, partner APIs enforce strict quotas, and a single slow dependency can drain your entire connection pool. `@sunxjs/resilience` is Sunx's **zero-third-party-runtime-dependency** fault-tolerance library — built to contain failures cleanly rather than letting one unhealthy upstream cascade into widespread `500` errors.
 
-It provides **7 composable core policies**, outside-in pipelines (`compose()` / `pipeline()`), lifecycle-managed `ResilienceRegistry` and `ResilienceModule`, plus optional subpaths for **HTTP inbound guards** (`@sunx/resilience/http`), **distributed Redis rate limiting** (`@sunx/resilience/redis`), and **rate-limit store contract testing** (`@sunx/resilience/testing`).
+It provides **7 composable core policies**, outside-in pipelines (`compose()` / `pipeline()`), lifecycle-managed `ResilienceRegistry` and `ResilienceModule`, plus optional subpaths for **HTTP inbound guards** (`@sunxjs/resilience/http`), **distributed Redis rate limiting** (`@sunxjs/resilience/redis`), and **rate-limit store contract testing** (`@sunxjs/resilience/testing`).
 
 All internal timers call `.unref?.()` and deterministically clean up `AbortSignal` listeners so policies never block graceful shutdown or leak memory.
 
@@ -37,17 +37,17 @@ If you are new to resilience engineering, skip the jargon — match each policy 
 The core package and the Bun-native Redis rate-limit store require **zero third-party runtime dependencies**:
 
 ```bash
-bun add @sunx/core @sunx/resilience
+bun add @sunxjs/core @sunxjs/resilience
 ```
 
-`@sunx/resilience` exposes 4 focused subpaths so cold starts stay lean:
+`@sunxjs/resilience` exposes 4 focused subpaths so cold starts stay lean:
 
 | Subpath | Key Exports | Optional Peer |
 |---|---|---|
-| `@sunx/resilience` | All 7 core policies, `RetryBudget`, `compose()` / `pipeline()`, `MemoryRateLimitStore`, `ResilienceRegistry`, `ResilienceModule`, `ResilienceError` hierarchy, `RESILIENCE_EVENTS` | None (`@sunx/core` only) |
-| `@sunx/resilience/http` | `httpResilience()`, `httpRateLimit()`, `resilienceErrorToHttp()`, `defaultHttpRateLimitKey()`, `@UseResilience`, `@RateLimit`, `@CircuitBreaker`, `@Bulkhead`, `@Timeout` | `@sunx/http` |
-| `@sunx/resilience/redis` | `RedisRateLimitStore`, `SLIDING_WINDOW_LUA`, `TOKEN_BUCKET_LUA` | None (Bun 1.4.4+ native `Bun.RedisClient`) |
-| `@sunx/resilience/testing` | `verifyRateLimitStoreContract()` store conformance suite | None |
+| `@sunxjs/resilience` | All 7 core policies, `RetryBudget`, `compose()` / `pipeline()`, `MemoryRateLimitStore`, `ResilienceRegistry`, `ResilienceModule`, `ResilienceError` hierarchy, `RESILIENCE_EVENTS` | None (`@sunxjs/core` only) |
+| `@sunxjs/resilience/http` | `httpResilience()`, `httpRateLimit()`, `resilienceErrorToHttp()`, `defaultHttpRateLimitKey()`, `@UseResilience`, `@RateLimit`, `@CircuitBreaker`, `@Bulkhead`, `@Timeout` | `@sunxjs/http` |
+| `@sunxjs/resilience/redis` | `RedisRateLimitStore`, `SLIDING_WINDOW_LUA`, `TOKEN_BUCKET_LUA` | None (Bun 1.4.4+ native `Bun.RedisClient`) |
+| `@sunxjs/resilience/testing` | `verifyRateLimitStoreContract()` store conformance suite | None |
 
 ## The Uniform `ResiliencePolicy` Contract
 
@@ -60,7 +60,7 @@ All 7 built-in policies and every composed pipeline implement the same minimal `
 
 ## The Necessity of Outside-In Pipeline Ordering
 
-A single policy protects against one failure mode; real outbound calls layer several together. In `@sunx/resilience`, `compose(...policies)` and `pipeline(name).use(...).build()` wrap policies **from left to right (outermost to innermost)**:
+A single policy protects against one failure mode; real outbound calls layer several together. In `@sunxjs/resilience`, `compose(...policies)` and `pipeline(name).use(...).build()` wrap policies **from left to right (outermost to innermost)**:
 
 <ResiliencePipelineFlow lang="en" />
 
@@ -92,7 +92,7 @@ import {
   rateLimiter,
   retry,
   timeout,
-} from "@sunx/resilience";
+} from "@sunxjs/resilience";
 
 // Option 1: Named fluent builder (recommended for production)
 const paymentPipeline = pipeline("payment-gateway")
@@ -176,7 +176,7 @@ import {
   EVENT_BUS,
   Injectable,
   type EventBus,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import {
   bulkhead,
   circuitBreaker,
@@ -188,7 +188,7 @@ import {
   retry,
   timeout,
   type ResilienceEventPayloadMap,
-} from "@sunx/resilience";
+} from "@sunxjs/resilience";
 
 const resilienceModule = ResilienceModule.forRoot({
   policies: {
@@ -283,7 +283,7 @@ import {
   ResilienceModule,
   retry,
   timeout,
-} from "@sunx/resilience";
+} from "@sunxjs/resilience";
 import { AppConfig } from "./config.ts";
 
 export const resilienceModule = ResilienceModule.forRootAsync({

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { HttpContext, RouteInfo } from "@sunx/http";
+import type { HttpContext, RouteInfo } from "@sunxjs/http";
 import {
   buildStorageKey,
   computeRequestFingerprint,

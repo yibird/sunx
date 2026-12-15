@@ -12,7 +12,7 @@ import {
   type OnApplicationShutdown,
   type OnModuleDestroy,
   type ScopeContext,
-} from "@sunx/core";
+} from "@sunxjs/core";
 import { calculateBackoffDelay } from "./backoff.ts";
 import { executeJob } from "./execution.ts";
 import type {
@@ -104,7 +104,7 @@ function createStandaloneJobScope(): ScopeContext {
     kind: "job",
     async resolve<T>(token: InjectionToken<T>): Promise<T> {
       throw new QueueConfigurationError(
-        `Cannot resolve token "${tokenName(token)}" from a standalone job scope without @sunx/core ModuleRef.`,
+        `Cannot resolve token "${tokenName(token)}" from a standalone job scope without @sunxjs/core ModuleRef.`,
       );
     },
     dispose,
