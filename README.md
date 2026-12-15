@@ -1,41 +1,47 @@
-# Sunx
+<div align="center">
+  <a href="https://yibird.github.io/sunx/en/" target="_blank" rel="noopener noreferrer">
+    <img src="./docs/docs/public/logo.svg" alt="Sunx Logo" width="88" height="88" />
+  </a>
+  <h1>Sunx</h1>
+  <p>Modular Backend Infrastructure at Bun Speed (<code>@sunxjs/*</code>)</p>
+  <p>
+    <strong>English</strong> | <a href="./README.zh-CN.md">简体中文</a> 
+  </p>
+  <p>
+    <a href="https://github.com/yibird/sunx/actions/workflows/ci.yml"><img src="https://github.com/yibird/sunx/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+    <a href="https://github.com/yibird/sunx/actions/workflows/docs.yml"><img src="https://github.com/yibird/sunx/actions/workflows/docs.yml/badge.svg" alt="Docs" /></a>
+    <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
+  </p>
+</div>
 
-<p>
-  <strong>简体中文</strong> | <a href="./README.en.md">English</a>
-</p>
+Explicit module boundaries, zero-reflection constructor dependency injection, deterministic lifecycle hooks, HTTP/SSE/WebSocket, dual-mode RPC, authentication & RBAC, multi-level cache, object storage, job queues, task scheduling, email, structured logging, observability, idempotency, resilience policies, and OpenAPI generation.
 
-[![CI](https://github.com/yibird/sunx/actions/workflows/ci.yml/badge.svg)](https://github.com/yibird/sunx/actions/workflows/ci.yml)
-[![Docs](https://github.com/yibird/sunx/actions/workflows/docs.yml/badge.svg)](https://github.com/yibird/sunx/actions/workflows/docs.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+- Docs: <a href="https://yibird.github.io/sunx/en/" target="_blank" rel="noopener noreferrer">https://yibird.github.io/sunx/en/</a>
+- Governance: [CONTRIBUTING.md](./CONTRIBUTING.md) · [CHANGELOG.md](./CHANGELOG.md) · [SECURITY.md](./SECURITY.md)
 
-基于 Bun + TypeScript 的模块化应用基础设施：显式模块边界、构造函数依赖注入、生命周期、HTTP/SSE/WebSocket、RPC、认证授权、缓存、对象存储、任务队列、定时调度、邮件、日志、可观测性、幂等、弹性保护与 OpenAPI 文档。核心包零第三方运行时依赖，npm 发布作用域为 `@sunxjs/*`。
+## Packages
 
-- 在线文档：https://yibird.github.io/sunx/（中英文双语，源码位于 [docs/](docs/)）
-- 贡献指南：[CONTRIBUTING.md](./CONTRIBUTING.md) · 变更日志：[CHANGELOG.md](./CHANGELOG.md) · 安全策略：[SECURITY.md](./SECURITY.md)
-
-## 包
-
-| 包 | 作用 |
+| Package | Description |
 |---|---|
-| `@sunxjs/core` | Module/DI、12-Factor 配置（env/optional/schema）、`Injected<typeof TOKEN>`、事件、生命周期、作用域 |
-| `@sunxjs/transform` | 可选构建插件：从构造函数与 `Injected<typeof TOKEN>` 自动生成依赖元数据 |
-| `@sunxjs/http` | Controller、路由、全局前缀、`@Middleware`、`app.use`/`app.inject`、CORS/安全头/限流/健康检查、校验、SSE、WebSocket |
-| `@sunxjs/cache` | Memory/远程 Store、O(1) 满容淘汰、L1 快读、多级缓存、失效通知、Singleflight、批量操作 |
-| `@sunxjs/schedule` | Cron/Interval/Once、全应用自动发现、动态调度、超时与协作取消、`wrapExecution` 钩子 |
-| `@sunxjs/openapi` | 直接 `imports: [OpenApiModule.forRoot(...)]`、全应用自动发现、多 Content-Type OpenAPI 3.1/3.2 文档 |
-| `@sunxjs/observability` | 零依赖 Metrics/Tracing 桥接：HTTP/Cache/Schedule/Storage/Queue/Email + OTel 适配器 + Prometheus 文本导出 |
-| `@sunxjs/storage` | 统一对象/文件存储：Memory、LocalFs（原子写/低 syscall）、Bun 原生 S3、多磁盘管理 |
-| `@sunxjs/queue` | 可靠后台任务队列：Memory、Bun 原生 Redis Streams（EVALSHA/有界内存）、BullMQ/RabbitMQ、重试/DLQ/拦截器 |
-| `@sunxjs/email` | 统一邮件发送：Memory、Log、Resend、Webhook、可选 SMTP（nodemailer）、模板、CRLF 防护与 `onBeforeSend` |
-| `@sunxjs/logger` | 生产级结构化日志：扁平 JSON（保留字段冲突保护）、Pretty、脱敏、轮转 File/Console/Stream/Memory、ALS 上下文与 HTTP/Queue/Schedule/Email 链路透传 |
-| `@sunxjs/idempotency` | 接口与业务幂等：`@Idempotent` 装饰器、自定义 Key、可复用 Redis 连接（原子 Lua + 栅栏令牌）、指纹校验、并发等待与响应重放 |
-| `@sunxjs/resilience` | 弹性保护基础设施：Timeout、Retry（退避/抖动/RetryBudget）、CircuitBreaker、Bulkhead、RateLimiter（Memory & Redis 原子 Lua）、Fallback、Hedge、策略管线与 HTTP 装饰器/中间件 |
-| `@sunxjs/rpc` | 双模式 RPC：零依赖端到端类型安全 TS RPC（Unary + SSE 流式）与 Connect / gRPC-Web 协议支持（`@sunxjs/rpc/connect`） |
-| `@sunxjs/auth` | 零依赖认证与授权：多 Realm 会话（Stateful / JWT / Hybrid-JWT）、并发设备控制与踢下线、通配符 RBAC/策略、Bun 原生密码与 HTTP/RPC/Redis 集成 |
+| `@sunxjs/core` | Module/DI container, 12-Factor config (`env`/profiles/schema), `Injected<typeof TOKEN>`, event bus, lifecycle, scopes |
+| `@sunxjs/transform` | Optional Bun preload/build plugin generating constructor dependency metadata from TypeScript types via OXC |
+| `@sunxjs/http` | High-performance Bun-native HTTP server: controllers, Segment Trie + native route table, `@Middleware`, `app.use`/`app.inject`, CORS/security/rate-limit/health/CSRF/ETag, validation, SSE, WebSockets |
+| `@sunxjs/cache` | Memory & remote stores, O(1) LRU eviction, L1 fast path, multi-level cache, invalidation notifier, singleflight, batch ops |
+| `@sunxjs/schedule` | Cron/Interval/Once tasks, app-wide autodiscovery, dynamic control, timeouts, cooperative cancellation, `wrapExecution` hooks |
+| `@sunxjs/openapi` | `OpenApiModule.forRoot(...)`, route autodiscovery, multi-content-type OpenAPI 3.1/3.2 generation, Scalar/Swagger renderers, `sunx-openapi` CLI |
+| `@sunxjs/observability` | Zero-dependency metrics & tracing bridges for HTTP/RPC/Cache/Schedule/Storage/Queue/Email + OTel & Prometheus adapters |
+| `@sunxjs/storage` | Unified object/file storage: Memory, LocalFs (atomic writes / low syscalls), Bun-native S3, multi-disk manager |
+| `@sunxjs/queue` | Reliable background job queues: Memory, Bun-native Redis Streams (`EVALSHA` / bounded retention), BullMQ, RabbitMQ, retries, DLQ, interceptors |
+| `@sunxjs/email` | Unified mailer: Memory, Log, Resend, Webhook, optional SMTP (`nodemailer`), templates, CRLF protection, `onBeforeSend` |
+| `@sunxjs/logger` | Production structured logger: flat JSON (reserved-field safe), Pretty, redaction, rotating File/Console/Stream/Memory transports, ALS context, HTTP/Queue/Schedule/Email trace propagation |
+| `@sunxjs/idempotency` | HTTP & programmatic idempotency: `@Idempotent`, custom keys, Memory & Redis (atomic Lua + fencing tokens), payload fingerprinting, response replay |
+| `@sunxjs/resilience` | Resilience policies: Timeout, Retry (backoff/jitter/budget), CircuitBreaker, Bulkhead, RateLimiter (Memory & Redis Lua), Fallback, Hedge, composable pipelines & HTTP middleware |
+| `@sunxjs/rpc` | Dual-mode RPC: zero-dependency end-to-end type-safe TypeScript RPC (Unary + SSE streaming) plus Connect / gRPC-Web (`@sunxjs/rpc/connect`) |
+| `@sunxjs/auth` | Zero-dependency auth & authz: multi-realm sessions (Stateful / JWT / Hybrid-JWT), device concurrency & kickout, wildcard RBAC & policies, Bun-native crypto, HTTP/RPC/Redis adapters |
 
-全部 15 个核心与基础设施包均已提供完整实现、类型契约、构建产物与高覆盖率测试。
+All 15 core and infrastructure packages ship with full ESM + `.d.ts` builds, public API compatibility contracts, and test suites.
 
-## 快速开始
+## Quick Start
 
 ```ts
 import { createLogger, defineModule, Injectable } from "@sunxjs/core";
@@ -68,30 +74,27 @@ class UsersController {
   }
 }
 
-// class Provider 的零依赖类也要显式声明空依赖（或使用 Transform preload）。
+// Zero-dependency class providers still declare empty deps (or enable Transform preload).
 const users = defineModule({
   providers: [UserRepository, UserService, UsersController],
 });
 
-const http = HttpModule.forRoot();       // 自动发现所有 @Controller / @WebSocket
+const http = HttpModule.forRoot(); // Auto-discovers all @Controller / @WebSocket classes
 
 const root = defineModule({
   name: "Root",
   imports: [users, http],
 });
 
-// 创建并初始化；显式安装信号处理并开始监听。
 const app = await HttpFactory.create(root, { logger: createLogger() });
 app.enableShutdownHooks();
 const server = await app.listen(3000);
 console.log(server.url);
 ```
 
-`HttpFactory.create()` 返回 `HttpApp`：它本身就是 Core `Application`，额外提供 `listen(port?)`、`enableShutdownHooks()`、`drain()` 与 `server`。`listen()` 返回附加 `app`、幂等 `close()` 的 `HttpServer` 实例。需要单次调用时仍可使用 `serve()`（内部就是 `create()` + `listen()`）。
+`HttpFactory.create()` returns an `HttpApp` (a Core `Application` with `listen(port?)`, `enableShutdownHooks()`, `drain()`, and `server`). For a one-liner startup, use `serve()` (internally `create()` + `listen()`).
 
-这个例子没有使用 `@sunxjs/transform`：`@Injectable(...)` / `static inject = [...]` 在运行时直接声明构造依赖。无参类也必须声明空依赖。
-
-如果希望省略注解，可启用 Transform preload：
+The snippet above works without `@sunxjs/transform` by declaring dependencies at runtime via `@Injectable(...)` or `static inject = [...]`. To omit annotations and infer constructor dependencies from TypeScript types, enable the Transform preload plugin:
 
 ```toml
 # bunfig.toml
@@ -108,74 +111,70 @@ class UserService {
 }
 ```
 
-Transform 不分析接口、泛型或子类继承；无法推断时不会阻断模块加载，只在该类真正作为 Class Provider 时报告错误。详细规则见 `packages/transform/README.md`。
+See [packages/transform/README.md](packages/transform/README.md) for transform inference rules and fallback behavior.
 
-## 模块注册约定
+## Module Registration Conventions
 
-- 模块可以写成 `defineModule({...})` 普通定义，或 `@Module({ imports?, providers?, exports? }) class FeatureModule {}`；类名即模块名，可混用、互相导入和整体 re-export。
-- 基础设施包统一提供 `forRoot()` / `forRootAsync()`；过渡别名 `CacheModule.register()` 已移除，请改用 `forRoot()`。
-- `forRootAsync({ imports, inject, useFactory })` 从容器异步读取选项，工厂返回值在 `init()` 阶段校验。
-- HTTP 默认自动发现应用图中所有 `@Controller` / `@WebSocket`；`modules: [roleModule, userModule]` 可把扫描限制在指定模块，显式 `controllers` / `gateways` 进入精确模式。Middleware 可以直传 token，module 可从唯一 class Provider 推断。
-- `ScheduleModule` 支持 bare provider token、省略 module 推断，以及 `modules: [jobsModule]` 扫描带调度装饰器的 class Provider。
-- `defineModule` 的 `name` 可选，仅用于日志、路由描述和诊断；模块身份由定义对象或 `@Module` 类引用决定。
+- Declare modules via `defineModule({...})` or `@Module({ imports?, providers?, exports? }) class FeatureModule {}`; both styles compose, import, and re-export interchangeably.
+- Infrastructure packages uniformly expose `forRoot()` and `forRootAsync({ imports, inject, useFactory })`.
+- `@sunxjs/http` discovers all `@Controller` / `@WebSocket` providers across the application graph by default; pass `modules: [...]` to scope scanning or explicit `controllers` / `gateways` for exact mode.
+- `ScheduleModule` supports bare provider tokens, module inference from unique class providers, and `modules: [...]` scanning.
+- `defineModule`'s `name` is optional and used only for logging, route metadata, and diagnostics; module identity is reference-based.
 
-## 生命周期
+## Lifecycle
 
 ```ts
-await app.init();     // 编译依赖图、创建 eager Singleton、onModuleInit
-await app.start();    // onApplicationBootstrap → onApplicationReady → APPLICATION_LIFECYCLE ready
+await app.init();  // Compile dependency graph, instantiate eager Singletons, onModuleInit
+await app.start(); // onApplicationBootstrap -> onApplicationReady -> APPLICATION_LIFECYCLE ready
 // ...
-await app.stop();     // onApplicationShutdown（逆序）
-await app.close();    // scope dispose、onModuleDestroy、dispose、清理事件订阅
+await app.stop();  // onApplicationShutdown (reverse order)
+await app.close(); // Dispose open scopes, onModuleDestroy, dispose(), clear event listeners
 ```
 
-`APPLICATION_LIFECYCLE` 提供应用级 `signal` 与 `onReady()`；`app.events` 是应用级事件总线；`app.config` 是只读配置读取器。异常类、事件名与日志字段的跨包约定见 [design/conventions.md](design/conventions.md)。
+`APPLICATION_LIFECYCLE` exposes the app-level `signal` and `onReady()`; `app.events` provides the typed event bus; `app.config` provides a read-only config reader. Cross-package conventions for error classes, events, and log fields live in [design/conventions.md](design/conventions.md).
 
-## 示例
+## Examples
 
-- HTTP：[packages/http/examples/README.md](packages/http/examples/README.md)
-- Cache：[packages/cache/examples/basic.ts](packages/cache/examples/basic.ts)
-- Schedule：[packages/schedule/examples/basic.ts](packages/schedule/examples/basic.ts)
-- OpenAPI：[packages/open-api/examples/basic.ts](packages/open-api/examples/basic.ts)
-- Observability：[packages/observability/README.md](packages/observability/README.md)
-- Storage：[packages/storage/examples/basic.ts](packages/storage/examples/basic.ts)
-- Queue：[packages/queue/examples/basic.ts](packages/queue/examples/basic.ts)
-- Email：[packages/email/examples/basic.ts](packages/email/examples/basic.ts)
-- Resilience：[packages/resilience/examples/basic.ts](packages/resilience/examples/basic.ts)
-- Idempotency：[packages/idempotency/examples/basic.ts](packages/idempotency/examples/basic.ts)
-- RPC：[packages/rpc/examples/basic.ts](packages/rpc/examples/basic.ts)
-- Auth：[packages/auth/README.md](packages/auth/README.md)
-- Core：[packages/core/examples/main.ts](packages/core/examples/main.ts)
+- HTTP: [packages/http/examples/README.md](packages/http/examples/README.md)
+- Cache: [packages/cache/examples/basic.ts](packages/cache/examples/basic.ts)
+- Schedule: [packages/schedule/examples/basic.ts](packages/schedule/examples/basic.ts)
+- OpenAPI: [packages/open-api/examples/basic.ts](packages/open-api/examples/basic.ts)
+- Observability: [packages/observability/README.md](packages/observability/README.md)
+- Storage: [packages/storage/examples/basic.ts](packages/storage/examples/basic.ts)
+- Queue: [packages/queue/examples/basic.ts](packages/queue/examples/basic.ts)
+- Email: [packages/email/examples/basic.ts](packages/email/examples/basic.ts)
+- Resilience: [packages/resilience/examples/basic.ts](packages/resilience/examples/basic.ts)
+- Idempotency: [packages/idempotency/examples/basic.ts](packages/idempotency/examples/basic.ts)
+- RPC: [packages/rpc/examples/basic.ts](packages/rpc/examples/basic.ts)
+- Auth: [packages/auth/README.md](packages/auth/README.md)
+- Core: [packages/core/examples/main.ts](packages/core/examples/main.ts)
 
-HTTP 示例按路由、中间件、校验、错误、Cookie、SSE、WebSocket、Scope、超时、发现机制等场景拆分。
+## Development & Engineering
 
-## 开发与工程化
-
-仓库使用 **Bun**（运行/测试/类型检查/打包）+ **Vite+**（`vp fmt` / `vp lint` / `vp check` / `vp staged`，配置位于 [vite.config.ts](vite.config.ts)）+ **commitlint + cz-git / czg**（[commitlint.config.ts](commitlint.config.ts)）+ **simple-git-hooks**：
+The workspace uses **Bun** (runtime, tests, `bun check`), **Vite+** (`vp fmt` / `vp lint` / `vp check` / `vp staged` in [vite.config.ts](vite.config.ts)), **commitlint + cz-git / czg** ([commitlint.config.ts](commitlint.config.ts)), **Changesets**, **publint**, and **simple-git-hooks**:
 
 ```sh
-bun install              # 安装依赖并自动配置 simple-git-hooks（若已是 Git 仓库）
-bun run hooks:install    # 初始化 Git 后手动安装 pre-commit / commit-msg / pre-push 钩子
-bun run fmt              # Vite+ (Oxfmt) 格式化代码
-bun run fmt:check        # Vite+ (Oxfmt) 校验代码格式
-bun run lint             # Vite+ (Oxlint) 静态代码检查
-bun run lint:fix         # Vite+ (Oxlint) 自动修复可安全修复的 Lint 问题
-bun run vp:check         # Vite+ 一键执行格式 + Lint 检查
-bun run vp:check:fix     # Vite+ 一键自动修复格式 + Lint
-bun run commit           # 使用 cz-git (czg) 交互式生成规范 Commit
-bun run typecheck        # 全部 15 个包及配置文件 TypeScript 类型检查（bun check）
-bun run test             # 运行全部 15 个包测试套件
-bun run test:coverage    # 运行覆盖率统计
-bun run build            # 拓扑并行构建全部 15 个包（1:1 ESM .js + .d.ts）
-bun run pack:check       # 打包校验、严格 publint 与外部消费端冒烟测试
-bun run docs:dev         # 本地启动中英文 Rspress 文档站
-bun run docs:build       # 构建中英文文档站
-bun run changeset        # 记录发版变更集（Changesets 统一版本组）
-bun run release:dry-run  # 拓扑序模拟发布全部 15 个 @sunxjs/* 包
-bun run verify           # 一键执行完整本地 CI 门禁（build + vp:check + typecheck + docs:typecheck + test + pack:check）
+bun install              # Install dependencies and set up Git hooks
+bun run hooks:install    # Re-install pre-commit / commit-msg / pre-push hooks
+bun run fmt              # Format files with Vite+ (Oxfmt)
+bun run fmt:check        # Check formatting
+bun run lint             # Lint with Vite+ (Oxlint)
+bun run lint:fix         # Auto-fix lint issues
+bun run vp:check         # Run format + lint check
+bun run commit           # Interactive Conventional Commit prompt (cz-git)
+bun run typecheck        # Typecheck all 15 packages and root scripts
+bun run test             # Run test suites across all 15 packages
+bun run test:coverage    # Run coverage across all 15 packages
+bun run build            # Build all 15 packages (1:1 ESM .js + .d.ts) in topological waves
+bun run pack:check       # Pack tarballs, run strict publint, and run external consumer smoke test
+bun run docs:dev         # Start bilingual Rspress docs site locally
+bun run docs:build       # Build bilingual Rspress docs site
+bun run changeset        # Record a changeset for the fixed @sunxjs/* version group
+bun run release:dry-run  # Dry-run topological bun publish for all 15 packages
+bun run verify           # Full local CI gate (build + vp:check + typecheck + docs:typecheck + test + pack:check)
 ```
 
-单独运行模块测试：
+Run a single package's tests:
 
 ```sh
 bun --cwd packages/http test
