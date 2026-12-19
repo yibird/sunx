@@ -1,0 +1,69 @@
+// Module & options
+export { DrizzleModule } from "./src/module.ts";
+export type {
+  DrizzleCommonOptions,
+  DrizzleConnectionInput,
+  DrizzleModuleAsyncOptions,
+  DrizzleModuleFactoryOptions,
+  DrizzleModuleOptions,
+  DrizzleOptionsFactory,
+} from "./src/module.ts";
+
+// Tokens
+export {
+  DEFAULT_DRIZZLE_NAME,
+  getDrizzleToken,
+  getDrizzleTransactionHostToken,
+} from "./src/tokens.ts";
+
+// DI & Transaction decorators
+export { InjectDrizzle, InjectTransactionHost, Transactional } from "./src/di-decorators.ts";
+
+// Transaction host & helpers
+export {
+  DrizzleTransactionHost,
+  bunSqlOf,
+  installSqliteSyncTransactionGuard,
+  transactionAware,
+} from "./src/transaction.ts";
+export type {
+  AfterCommitCallback,
+  DrizzleTransactionOptions,
+  DrizzleTransactionalOptions,
+  DrizzleTxConfig,
+} from "./src/transaction.ts";
+
+// SQLite turn coordinator
+export { SqliteTurnCoordinator, getSqliteTurnCoordinator } from "./src/sqlite-turns.ts";
+
+// Health check & testing helpers
+export { drizzleCheck } from "./src/health.ts";
+export { drizzleInMemory } from "./src/testing.ts";
+export type { DrizzleInMemoryDatabase, DrizzleInMemoryOptions } from "./src/testing.ts";
+
+// Errors & events
+export {
+  AcquireTimeoutError,
+  DrizzleClosedError,
+  DrizzleConfigurationError,
+  DrizzleDatabaseNotFoundError,
+  DrizzleError,
+  DrizzleTransactionError,
+  NoTransactionError,
+  TransactionFinishedError,
+  classifySqlError,
+} from "./src/errors.ts";
+export type { SqlErrorKind } from "./src/errors.ts";
+
+export { DRIZZLE_EVENTS } from "./src/events.ts";
+export type {
+  DrizzleDatabaseClosedEvent,
+  DrizzleDatabaseConnectedEvent,
+  DrizzleEventName,
+  DrizzleEventPayloadMap,
+  DrizzleTransactionAfterCommitFailedEvent,
+  DrizzleTransactionCommittedEvent,
+  DrizzleTransactionRolledBackEvent,
+  DrizzleTransactionStartedEvent,
+  TransactionPropagation,
+} from "./src/events.ts";

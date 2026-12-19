@@ -22,7 +22,8 @@
     "packages/idempotency",
     "packages/resilience",
     "packages/rpc",
-    "packages/auth"
+    "packages/auth",
+    "packages/drizzle"
   ],
   "scripts": {
     "prepare": "simple-git-hooks",

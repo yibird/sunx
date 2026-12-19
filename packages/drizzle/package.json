@@ -1,0 +1,73 @@
+{
+  "name": "@sunxjs/drizzle",
+  "version": "0.0.1",
+  "description": "Drizzle ORM 1.0 integration for @sunxjs/core and Bun native drivers (bun-sql & bun-sqlite), with shared @sunxjs/sql pools, AsyncLocalStorage transactions, @Transactional(), and SQLite turn serialization",
+  "keywords": [
+    "sunx",
+    "bun",
+    "drizzle",
+    "drizzle-orm",
+    "orm",
+    "database",
+    "sql",
+    "sqlite",
+    "postgres",
+    "mysql",
+    "transactions"
+  ],
+  "license": "MIT",
+  "author": "zchengfeng",
+  "homepage": "https://github.com/yibird/sunx#readme",
+  "bugs": {
+    "url": "https://github.com/yibird/sunx/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yibird/sunx.git",
+    "directory": "packages/drizzle"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "bun": ">=1.5.0"
+  },
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "typecheck": "bun check",
+    "test": "bun test ./test",
+    "test:coverage": "bun test --coverage ./test"
+  },
+  "dependencies": {
+    "@sunxjs/core": "workspace:*"
+  },
+  "peerDependencies": {
+    "@sunxjs/sql": "workspace:*",
+    "drizzle-orm": "1.0.0-rc.6 || ^1.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@sunxjs/sql": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@sunxjs/sql": "workspace:*",
+    "@types/bun": "^1.5.0",
+    "drizzle-orm": "1.0.0-rc.6"
+  }
+}
