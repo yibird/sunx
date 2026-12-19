@@ -10,6 +10,7 @@ Sunx groups database clients and caching under **Data**. Every module shares the
 
 | Use Case | Package | Highlights |
 |---|---|---|
+| Raw SQL, maximum speed, zero dependencies | [`@sunxjs/sql`](./sql) | Exposes the real `Bun.SQL` client (`instanceof SQL`), startup `SELECT 1` verification, health checks, named connections, sanitized query tracing, and `unwrapSql` / `bindSqlHandle` |
 | Hot-key caching, thundering-herd coalescing, L1/L2 consistency | [`@sunxjs/cache`](./cache) | Zero-dependency `MemoryStore` (O(1) LRU), Singleflight coalescing, cross-node invalidation, and pluggable remote stores |
 
 ## Shared Lifecycle & Observability
