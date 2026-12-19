@@ -7,14 +7,14 @@ Sunx follows a **microkernel + orthogonal infrastructure packages** architecture
 | Package | Responsibility & Guide | Subpath Exports | Runtime Dependencies | Optional Peer Dependencies / CLI |
 |---|---|---|---|---|
 | `@sunxjs/core` | Module boundaries, AOT DI, multi-env config, `EventBus`, lifecycle, scopes, base `Logger` ([Core Concepts](/en/guide/core/concepts)) | `.` | **None (zero deps)** | — |
-| `@sunxjs/transform` | Optional Bun build/preload plugin: static constructor & `Injected<typeof TOKEN>` analysis ([Transform](/en/guide/core/transform)) | `.`, `./preload` | `oxc-parser` (build/preload only; install as `devDependencies`) | `@types/bun >= 1.4.3`, `typescript >= 5.0.0` |
+| `@sunxjs/transform` | Optional Bun build/preload plugin: static constructor & `Injected<typeof TOKEN>` analysis ([Transform](/en/guide/core/transform)) | `.`, `./preload` | `oxc-parser` (build/preload only; install as `devDependencies`) | `@types/bun >= 1.5.0`, `typescript >= 5.0.0` |
 | `@sunxjs/http` | Native `Bun.serve` routing, controllers, middleware, validation, SSE, WebSocket, `app.inject()` ([HTTP Overview](/en/web/overview)) | `.`, `./typebox` | `@sunxjs/core` | `@sinclair/typebox >= 0.34.0` (optional) |
 | `@sunxjs/rpc` | Dual-mode RPC: zero-dep end-to-end type-safe TS RPC (Unary + SSE streaming) & Connect / gRPC-Web ([RPC](/en/rpc)) | `.`, `./connect`, `./testing` | `@sunxjs/core` | `@sunxjs/http` (optional), `@connectrpc/connect >= 2.0.0` (optional), `@bufbuild/protobuf >= 2.0.0` (optional) |
 | `@sunxjs/openapi` | Full-app route auto-discovery, OpenAPI 3.1/3.2 generation, Scalar / Swagger UI renderers ([OpenAPI](/en/openapi)) | `.`, `./scalar`, `./swagger`, `./testing` | `@sunxjs/core`, `@sunxjs/http` | `@scalar/api-reference ^1.68.0` (optional), `swagger-ui-dist ^5.32.14` (optional); CLI: `sunx-openapi` |
 | `@sunxjs/auth` | Multi-realm isolation, Stateful/JWT/Hybrid-JWT, dual TTL + sliding renewal, multi-device concurrency/kickout, wildcard RBAC + policies, Bun-native crypto ([Auth](/en/auth)) | `.`, `./http`, `./rpc`, `./redis`, `./testing` | `@sunxjs/core` | `@sunxjs/http` (optional), `@sunxjs/rpc` (optional), `@sunxjs/cache` (optional) |
 | `@sunxjs/logger` | Flat JSON / Pretty structured logging, redaction, rotating file transport, `AsyncLocalStorage` & W3C trace correlation ([Structured Logging](/en/ops/logger)) | `.`, `./http`, `./queue`, `./testing` | `@sunxjs/core` | `@sunxjs/http` (optional), `@sunxjs/queue` (optional) |
 | `@sunxjs/observability` | Metrics/Tracing bridges for 7 subsystems, duck-typed OTel adapter, Prometheus 0.0.4 exporter ([Metrics & Tracing](/en/ops/observability)) | `.`, `./http`, `./rpc`, `./cache`, `./schedule`, `./storage`, `./queue`, `./email`, `./otel`, `./prometheus` | `@sunxjs/core`, `@sunxjs/http`, `@sunxjs/rpc`, `@sunxjs/cache`, `@sunxjs/schedule`, `@sunxjs/storage`, `@sunxjs/queue`, `@sunxjs/email` | Zero third-party deps (OTel adapter duck-types `@opentelemetry/api`) |
-| `@sunxjs/cache` | Multi-level L1/L2 caching, O(1) LRU `MemoryStore`, Singleflight, generational invalidation, batch ops ([Multi-Level Cache](/en/infra/cache)) | `.`, `./testing` | `@sunxjs/core` | — |
+| `@sunxjs/cache` | Multi-level L1/L2 caching, O(1) LRU `MemoryStore`, Singleflight, generational invalidation, batch ops ([Caching](/en/data/cache)) | `.`, `./testing` | `@sunxjs/core` | — |
 | `@sunxjs/storage` | Unified object/file storage: Memory, LocalFs (atomic writes & symlink guard), Bun-native S3, multi-disk manager ([Object Storage](/en/infra/storage)) | `.`, `./testing` | `@sunxjs/core` | — |
 | `@sunxjs/queue` | Reliable job queues: Memory, Bun-native Redis Streams (Lua/EVALSHA), BullMQ, RabbitMQ, DLQ ([Job Queue](/en/infra/queue)) | `.`, `./redis`, `./bullmq`, `./rabbitmq`, `./testing` | `@sunxjs/core` | `bullmq >= 5.0.0` (optional), `amqplib >= 0.10.0` (optional) |
 | `@sunxjs/schedule` | In-process Cron / Interval / Once scheduler, auto-discovery, cooperative timeout cancellation, `wrapExecution` ([Scheduling](/en/infra/schedule)) | `.` | `@sunxjs/core` | — |
@@ -24,7 +24,7 @@ Sunx follows a **microkernel + orthogonal infrastructure packages** architecture
 
 :::tip Runtime Baseline
 
-All packages target the **Bun runtime** and build directly on native `Bun.serve`, `Bun.YAML`, `Bun.file`, `Bun.S3Client`, `Bun.RedisClient`, and `Bun.cron`. Production deployments should run **Bun `>= 1.4.4`** (explicitly declared in `engines` for `@sunxjs/schedule`, `@sunxjs/queue`, `@sunxjs/idempotency`, and `@sunxjs/resilience`). The TypeScript peer baseline is `^7` (`@sunxjs/transform` supports `>= 5.0.0`).
+All packages target the **Bun runtime** and build directly on native `Bun.serve`, `Bun.YAML`, `Bun.file`, `Bun.S3Client`, `Bun.RedisClient`, and `Bun.cron`. Production deployments should run **Bun `>= 1.5.0`** (explicitly declared in `engines` for all 15 `@sunxjs/*` packages).
 
 :::
 

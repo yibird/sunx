@@ -11,7 +11,7 @@
 
 Sunx 面向 Bun 运行时构建，请先确认本地环境满足以下要求：
 
-- **Bun `1.4.4+`**（执行 `bun --version` 检查）
+- **Bun `1.5.0+`**（执行 `bun --version` 检查）
 - **TypeScript 5+**（无需 `experimentalDecorators` 或 `emitDecoratorMetadata`）
 
 :::info 关于装饰器配置

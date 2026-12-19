@@ -1,0 +1,32 @@
+[
+  { "type": "file", "name": "overview", "label": "总览" },
+  {
+    "type": "dir",
+    "name": "logger",
+    "label": "结构化日志",
+    "collapsible": true,
+    "collapsed": true
+  },
+  {
+    "type": "dir",
+    "name": "observability",
+    "label": "指标与追踪",
+    "collapsible": true,
+    "collapsed": true
+  },
+  {
+    "type": "dir",
+    "name": "idempotency",
+    "label": "幂等",
+    "collapsible": true,
+    "collapsed": true
+  },
+  {
+    "type": "dir",
+    "name": "resilience",
+    "label": "弹性保护",
+    "collapsible": true,
+    "collapsed": true
+  },
+  { "type": "file", "name": "production-blueprint", "label": "生产实战蓝图" }
+]

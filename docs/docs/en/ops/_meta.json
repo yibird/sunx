@@ -1,0 +1,32 @@
+[
+  { "type": "file", "name": "overview", "label": "Overview" },
+  {
+    "type": "dir",
+    "name": "logger",
+    "label": "Structured Logging",
+    "collapsible": true,
+    "collapsed": true
+  },
+  {
+    "type": "dir",
+    "name": "observability",
+    "label": "Metrics & Tracing",
+    "collapsible": true,
+    "collapsed": true
+  },
+  {
+    "type": "dir",
+    "name": "idempotency",
+    "label": "Idempotency",
+    "collapsible": true,
+    "collapsed": true
+  },
+  {
+    "type": "dir",
+    "name": "resilience",
+    "label": "Resilience",
+    "collapsible": true,
+    "collapsed": true
+  },
+  { "type": "file", "name": "production-blueprint", "label": "Production Blueprint" }
+]

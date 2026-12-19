@@ -1,0 +1,10 @@
+[
+  { "type": "file", "name": "index", "label": "Overview" },
+  {
+    "type": "dir",
+    "name": "cache",
+    "label": "Caching",
+    "collapsible": true,
+    "collapsed": true
+  }
+]

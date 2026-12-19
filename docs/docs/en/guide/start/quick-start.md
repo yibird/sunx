@@ -9,7 +9,7 @@ In this tutorial, you will build a clean, production-shaped mini **Orders API** 
 
 ## Prerequisites
 
-- **Bun `1.4.4+`** (verify with `bun --version`)
+- **Bun `1.5.0+`** (verify with `bun --version`)
 - **TypeScript 5+** (no `experimentalDecorators` or `emitDecoratorMetadata` required)
 
 :::info Standard TC39 decorators only

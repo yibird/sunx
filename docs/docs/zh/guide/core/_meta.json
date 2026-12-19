@@ -22,21 +22,21 @@
   {
     "type": "file",
     "name": "logger",
-    "label": "日志系统 (Logger)"
+    "label": "日志系统"
   },
   {
     "type": "file",
     "name": "event-bus",
-    "label": "事件总线 (EventBus)"
+    "label": "事件总线"
   },
   {
     "type": "file",
     "name": "diagnostics",
-    "label": "依赖诊断与错误体系"
+    "label": "诊断与错误"
   },
   {
     "type": "file",
     "name": "transform",
-    "label": "自动依赖注入 (Transform)"
+    "label": "自动依赖注入"
   }
 ]

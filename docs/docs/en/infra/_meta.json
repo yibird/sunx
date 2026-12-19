@@ -1,0 +1,31 @@
+[
+  { "type": "file", "name": "overview", "label": "Overview" },
+  {
+    "type": "dir",
+    "name": "storage",
+    "label": "Storage",
+    "collapsible": true,
+    "collapsed": true
+  },
+  {
+    "type": "dir",
+    "name": "queue",
+    "label": "Queue",
+    "collapsible": true,
+    "collapsed": true
+  },
+  {
+    "type": "dir",
+    "name": "schedule",
+    "label": "Schedule",
+    "collapsible": true,
+    "collapsed": true
+  },
+  {
+    "type": "dir",
+    "name": "email",
+    "label": "Email",
+    "collapsible": true,
+    "collapsed": true
+  }
+]

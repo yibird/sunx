@@ -6,7 +6,7 @@ import { ScheduleOverlapFlow } from '../../../../components/flows/SunxFlows';
 
 # Architecture & Quick Start
 
-`@sunxjs/schedule` is a **zero-dependency** in-process task scheduler built on `@sunxjs/core` and Bun 1.4.4+ native `Bun.cron`. It provides declarative `@Cron`, `@Interval`, and `@Once` method decorators with app-wide auto-discovery, dynamic runtime registration, IANA timezone resolution, bounded overlap/concurrency controls, cooperative `AbortSignal` timeouts, an execution wrapper hook (`wrapExecution`), and graceful shutdown draining.
+`@sunxjs/schedule` is a **zero-dependency** in-process task scheduler built on `@sunxjs/core` and Bun 1.5.0+ native `Bun.cron`. It provides declarative `@Cron`, `@Interval`, and `@Once` method decorators with app-wide auto-discovery, dynamic runtime registration, IANA timezone resolution, bounded overlap/concurrency controls, cooperative `AbortSignal` timeouts, an execution wrapper hook (`wrapExecution`), and graceful shutdown draining.
 
 ## Responsibility Boundary: Triggering vs. Durable Execution
 
@@ -35,7 +35,7 @@ bun add @sunxjs/core @sunxjs/schedule
 
 :::info Runtime Version Requirement
 
-Using non-`"UTC"` IANA timezones (such as `"Asia/Shanghai"` or `"America/New_York"`) requires **Bun >= 1.4.4**, where native `Bun.cron` and `Bun.cron.parse` honor the `tz` option. `@sunxjs/schedule` probes the runtime during config validation and fails fast with `ScheduleConfigurationError` / `ScheduleDefinitionError` if an older Bun version ignores `tz`, rather than silently falling back to UTC.
+Using non-`"UTC"` IANA timezones (such as `"Asia/Shanghai"` or `"America/New_York"`) requires **Bun >= 1.5.0**, where native `Bun.cron` and `Bun.cron.parse` honor the `tz` option. `@sunxjs/schedule` probes the runtime during config validation and fails fast with `ScheduleConfigurationError` / `ScheduleDefinitionError` if an older Bun version ignores `tz`, rather than silently falling back to UTC.
 
 :::
 

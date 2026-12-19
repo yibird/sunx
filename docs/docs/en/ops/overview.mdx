@@ -79,7 +79,7 @@ EmailModule.forRoot({
 
 ## Shared `Bun.RedisClient` & Strict Ownership Boundaries
 
-Production services frequently combine distributed queues, idempotency locks, and rate limiting. Every Sunx Redis adapter natively accepts Bun 1.4.4+'s `Bun.RedisClient` (as well as `ioredis`-compatible clients) and enforces the **creator owns closing** rule:
+Production services frequently combine distributed queues, idempotency locks, and rate limiting. Every Sunx Redis adapter natively accepts Bun 1.5.0+'s `Bun.RedisClient` (as well as `ioredis`-compatible clients) and enforces the **creator owns closing** rule:
 
 | Component | Reuse Pattern | Default `ownsClient` | Recommended `keyPrefix` |
 |---|---|---|---|

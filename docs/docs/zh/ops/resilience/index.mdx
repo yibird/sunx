@@ -46,7 +46,7 @@ bun add @sunxjs/core @sunxjs/resilience
 |---|---|---|
 | `@sunxjs/resilience` | 7 大核心策略、`RetryBudget`、`compose()` / `pipeline()`、`MemoryRateLimitStore`、`ResilienceRegistry`、`ResilienceModule`、`ResilienceError` 系列、`RESILIENCE_EVENTS` | 无（仅依赖 `@sunxjs/core`） |
 | `@sunxjs/resilience/http` | `httpResilience()`、`httpRateLimit()`、`resilienceErrorToHttp()`、`defaultHttpRateLimitKey()`、`@UseResilience`、`@RateLimit`、`@CircuitBreaker`、`@Bulkhead`、`@Timeout` | `@sunxjs/http` |
-| `@sunxjs/resilience/redis` | `RedisRateLimitStore`、`SLIDING_WINDOW_LUA`、`TOKEN_BUCKET_LUA` | 无（Bun 1.4.4+ 原生 `Bun.RedisClient`） |
+| `@sunxjs/resilience/redis` | `RedisRateLimitStore`、`SLIDING_WINDOW_LUA`、`TOKEN_BUCKET_LUA` | 无（Bun 1.5.0+ 原生 `Bun.RedisClient`） |
 | `@sunxjs/resilience/testing` | `verifyRateLimitStoreContract()` 官方限流存储契约测试套件 | 无 |
 
 ## 统一执行契约：`ResiliencePolicy`

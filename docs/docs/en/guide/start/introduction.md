@@ -72,7 +72,7 @@ Sunx organizes its ecosystem into **13 focused, composable packages**. The micro
 | Microkernel | `@sunxjs/transform` | Optional OXC AST plugin for constructor & `Injected<typeof TOKEN>` build-time metadata | [Build-Time DI (Transform)](/en/guide/core/transform) |
 | Transport | `@sunxjs/http` | Native `Bun.serve` routing, Standard Schema validation, middleware, CORS/rate-limit/health, SSE/WS, `app.inject()` | [HTTP Overview](/en/web/overview) |
 | Transport | `@sunxjs/openapi` | App-wide route/schema discovery generating OpenAPI 3.1/3.2 specs and Scalar/Swagger renderers | [OpenAPI](/en/openapi) |
-| Infrastructure | `@sunxjs/cache` | Memory & remote stores, O(1) eviction, L1+L2 multi-level cache, invalidation pub/sub, Singleflight | [Multi-Level Cache](/en/infra/cache) |
+| Data | `@sunxjs/cache` | Memory & remote stores, O(1) eviction, L1+L2 multi-level cache, invalidation pub/sub, Singleflight | [Caching](/en/data/cache) |
 | Infrastructure | `@sunxjs/storage` | Unified object/file storage: Memory, atomic LocalFs, Bun-native S3, multi-disk registry | [Object Storage](/en/infra/storage) |
 | Infrastructure | `@sunxjs/queue` | Durable background queues: Memory, Bun-native Redis Streams, BullMQ/RabbitMQ, retries & DLQ | [Task Queues](/en/infra/queue) |
 | Infrastructure | `@sunxjs/schedule` | Auto-discovered Cron/Interval/Once jobs, dynamic scheduling, timeout & cooperative cancellation | [Scheduled Jobs](/en/infra/schedule) |

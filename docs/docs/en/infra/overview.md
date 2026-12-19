@@ -6,7 +6,7 @@ Sunx splits core backend infrastructure into five orthogonal packages with **zer
 
 | Use Case | Package | Third-Party Runtime Deps | Base Error Class | Built-in / Official Adapters | Contract Suite |
 |---|---|---|---|---|---|
-| Hot-key caching, thundering-herd coalescing, multi-node L1/L2 eventual consistency | [`@sunxjs/cache`](/en/infra/cache) | None | `CacheError` | `MemoryStore`; pluggable `CacheStore` / `CacheNotifier` | `@sunxjs/cache/testing` |
+| Hot-key caching, thundering-herd coalescing, multi-node L1/L2 eventual consistency | [`@sunxjs/cache`](/en/data/cache) | None | `CacheError` | `MemoryStore`; pluggable `CacheStore` / `CacheNotifier` | `@sunxjs/cache/testing` |
 | Avatars, report exports, streaming uploads, presigned URLs | [`@sunxjs/storage`](/en/infra/storage) | None (native `Bun.file` / `Bun.S3Client`) | `StorageError` | `MemoryStorageDriver`, `LocalStorageDriver`, `S3StorageDriver` | `@sunxjs/storage/testing` |
 | Async load leveling, retries with backoff, delayed jobs, DLQ replay | [`@sunxjs/queue`](/en/infra/queue) | Core none; optional peers `bullmq` / `amqplib` | `QueueError` | `MemoryQueueDriver`, `/redis` (native `Bun.RedisClient`), `/bullmq`, `/rabbitmq` | `@sunxjs/queue/testing` |
 | In-process Cron, fixed interval, and one-shot delayed triggers | [`@sunxjs/schedule`](/en/infra/schedule) | None (native `Bun.cron`) | `ScheduleError` | In-process engine (pair with `@sunxjs/queue` for durable execution) | — (no pluggable driver) |
@@ -186,7 +186,7 @@ See [Error, Event & Log Conventions](/en/reference/conventions) and [Testing & C
 
 ## Next Steps
 
-- [Multi-Level Cache (`@sunxjs/cache`)](/en/infra/cache) — L1/L2 architecture, Singleflight coalescing, and Redis production adapter.
+- [Multi-Level Cache (`@sunxjs/cache`)](/en/data/cache) — L1/L2 architecture, Singleflight coalescing, and Redis production adapter.
 - [Object Storage (`@sunxjs/storage`)](/en/infra/storage) — Multi-disk management, local symlink protection, and native `Bun.S3Client` streaming uploads.
 - [Job Queue (`@sunxjs/queue`)](/en/infra/queue) — Four-driver comparison, honest capability matrix, DLQ replay, and trace propagation.
 - [Task Scheduling (`@sunxjs/schedule`)](/en/infra/schedule) — Declarative & dynamic scheduling, overlap policies, and cooperative cancellation.

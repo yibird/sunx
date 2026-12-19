@@ -79,7 +79,7 @@ EmailModule.forRoot({
 
 ## 共享 Redis 连接与严格所有权边界
 
-生产服务往往同时使用分布式队列、分布式幂等锁与分布式限流。Sunx 的所有 Redis 适配器均直接兼容 Bun 1.4.4+ 原生 `Bun.RedisClient`（以及 `ioredis` 风格客户端），并严格遵守**谁创建、谁关闭**的所有权边界：
+生产服务往往同时使用分布式队列、分布式幂等锁与分布式限流。Sunx 的所有 Redis 适配器均直接兼容 Bun 1.5.0+ 原生 `Bun.RedisClient`（以及 `ioredis` 风格客户端），并严格遵守**谁创建、谁关闭**的所有权边界：
 
 | 组件 | 复用外部客户端写法 | 默认 `ownsClient` | 推荐 `keyPrefix` |
 |---|---|---|---|

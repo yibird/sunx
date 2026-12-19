@@ -6,7 +6,7 @@ import { ScheduleOverlapFlow } from '../../../../components/flows/SunxFlows';
 
 # 架构与快速开始
 
-`@sunxjs/schedule` 是基于 `@sunxjs/core` 与 Bun 1.4.4+ 原生 `Bun.cron` 打造的进程内任务调度基础设施，**零第三方运行时依赖**。它提供声明式 `@Cron` / `@Interval` / `@Once` 方法装饰器、全应用图自动发现、动态运行时注册、IANA 时区解析、重叠并发控制、基于 `AbortSignal` 的协作式超时取消、执行包装钩子（`wrapExecution`）与优雅停机排空。
+`@sunxjs/schedule` 是基于 `@sunxjs/core` 与 Bun 1.5.0+ 原生 `Bun.cron` 打造的进程内任务调度基础设施，**零第三方运行时依赖**。它提供声明式 `@Cron` / `@Interval` / `@Once` 方法装饰器、全应用图自动发现、动态运行时注册、IANA 时区解析、重叠并发控制、基于 `AbortSignal` 的协作式超时取消、执行包装钩子（`wrapExecution`）与优雅停机排空。
 
 ## 职责边界：触发器而非任务队列
 
@@ -35,7 +35,7 @@ bun add @sunxjs/core @sunxjs/schedule
 
 :::info 运行时版本要求
 
-使用非 `"UTC"` 的 IANA 时区（如 `"Asia/Shanghai"`、`"America/New_York"`）时，需要 **Bun >= 1.4.4**，以确保原生 `Bun.cron` / `Bun.cron.parse` 的 `tz` 选项真正生效。`@sunxjs/schedule` 会在配置校验期自动探测当前 Bun 运行时；若检测到旧版 Bun 忽略时区参数，会立刻抛出 `ScheduleConfigurationError` / `ScheduleDefinitionError`，绝不静默退化为 UTC。
+使用非 `"UTC"` 的 IANA 时区（如 `"Asia/Shanghai"`、`"America/New_York"`）时，需要 **Bun >= 1.5.0**，以确保原生 `Bun.cron` / `Bun.cron.parse` 的 `tz` 选项真正生效。`@sunxjs/schedule` 会在配置校验期自动探测当前 Bun 运行时；若检测到旧版 Bun 忽略时区参数，会立刻抛出 `ScheduleConfigurationError` / `ScheduleDefinitionError`，绝不静默退化为 UTC。
 
 :::
 

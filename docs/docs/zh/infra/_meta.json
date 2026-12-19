@@ -1,0 +1,31 @@
+[
+  { "type": "file", "name": "overview", "label": "总览" },
+  {
+    "type": "dir",
+    "name": "storage",
+    "label": "对象存储",
+    "collapsible": true,
+    "collapsed": true
+  },
+  {
+    "type": "dir",
+    "name": "queue",
+    "label": "任务队列",
+    "collapsible": true,
+    "collapsed": true
+  },
+  {
+    "type": "dir",
+    "name": "schedule",
+    "label": "定时调度",
+    "collapsible": true,
+    "collapsed": true
+  },
+  {
+    "type": "dir",
+    "name": "email",
+    "label": "邮件发送",
+    "collapsible": true,
+    "collapsed": true
+  }
+]

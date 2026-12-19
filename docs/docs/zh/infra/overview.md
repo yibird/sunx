@@ -6,7 +6,7 @@ Sunx 将常用的后端基础设施拆分为 5 个正交、核心零第三方运
 
 | 业务需求 | 推荐包 | 第三方运行时依赖 | 错误基类 | 内置 / 官方适配器 | 适配器契约测试 |
 |---|---|---|---|---|---|
-| 热点数据缓存、防击穿回源、多节点 L1/L2 最终一致 | [`@sunxjs/cache`](/infra/cache) | 零依赖 | `CacheError` | `MemoryStore`；可插拔 `CacheStore` / `CacheNotifier` | `@sunxjs/cache/testing` |
+| 热点数据缓存、防击穿回源、多节点 L1/L2 最终一致 | [`@sunxjs/cache`](/data/cache) | 零依赖 | `CacheError` | `MemoryStore`；可插拔 `CacheStore` / `CacheNotifier` | `@sunxjs/cache/testing` |
 | 用户头像、导出报表、私有文件流式读写与预签名直传 | [`@sunxjs/storage`](/infra/storage) | 零依赖（原生 `Bun.file` / `Bun.S3Client`） | `StorageError` | `MemoryStorageDriver`、`LocalStorageDriver`、`S3StorageDriver` | `@sunxjs/storage/testing` |
 | 异步削峰、失败重试退避、延迟投递、死信重放 | [`@sunxjs/queue`](/infra/queue) | 核心零依赖；可选 peer `bullmq` / `amqplib` | `QueueError` | `MemoryQueueDriver`、`/redis`（原生 `Bun.RedisClient`）、`/bullmq`、`/rabbitmq` | `@sunxjs/queue/testing` |
 | 进程内 Cron / 固定间隔 / 一次性延迟触发 | [`@sunxjs/schedule`](/infra/schedule) | 零依赖（原生 `Bun.cron`） | `ScheduleError` | 进程内引擎（触发可靠性交给 `@sunxjs/queue`） | —（无外部驱动） |
@@ -186,7 +186,7 @@ await using mailer = createMailer({ from: "bot@example.com" });
 
 ## 下一步
 
-- [多级缓存 (`@sunxjs/cache`)](/infra/cache) — 深入 L1/L2 架构、Singleflight 防击穿与 Redis 生产适配器。
+- [多级缓存 (`@sunxjs/cache`)](/data/cache) — 深入 L1/L2 架构、Singleflight 防击穿与 Redis 生产适配器。
 - [对象存储 (`@sunxjs/storage`)](/infra/storage) — 多磁盘管理、本地软链防逃逸与原生 `Bun.S3Client` 流式上传。
 - [任务队列 (`@sunxjs/queue`)](/infra/queue) — 四大驱动选型、诚实能力矩阵、死信重放与全链路追踪。
 - [定时调度 (`@sunxjs/schedule`)](/infra/schedule) — 声明式与动态调度、并发策略与协作式超时取消。

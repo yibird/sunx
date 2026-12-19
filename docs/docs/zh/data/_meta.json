@@ -1,0 +1,10 @@
+[
+  { "type": "file", "name": "index", "label": "总览" },
+  {
+    "type": "dir",
+    "name": "cache",
+    "label": "多级缓存",
+    "collapsible": true,
+    "collapsed": true
+  }
+]

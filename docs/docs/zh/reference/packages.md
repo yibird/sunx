@@ -7,14 +7,14 @@ Sunx 采用**微内核 + 正交基础设施包**架构，共包含 **15 个独�
 | 包 | 核心职责与文档 | 子路径导出 | 运行时依赖 | 可选 Peer 依赖 / CLI |
 |---|---|---|---|---|
 | `@sunxjs/core` | 模块边界、编译期 DI、多环境配置、`EventBus`、生命周期、作用域与基础 `Logger`（[核心概念](/guide/core/concepts)） | `.` | **无（零依赖）** | — |
-| `@sunxjs/transform` | 可选 Bun 构建/预加载插件：静态分析构造函数与 `Injected<typeof TOKEN>`（[Transform](/guide/core/transform)） | `.`、`./preload` | `oxc-parser`（仅构建/预加载期，建议安装为 `devDependencies`） | `@types/bun >= 1.4.3`、`typescript >= 5.0.0` |
+| `@sunxjs/transform` | 可选 Bun 构建/预加载插件：静态分析构造函数与 `Injected<typeof TOKEN>`（[Transform](/guide/core/transform)） | `.`、`./preload` | `oxc-parser`（仅构建/预加载期，建议安装为 `devDependencies`） | `@types/bun >= 1.5.0`、`typescript >= 5.0.0` |
 | `@sunxjs/http` | 原生 `Bun.serve` 路由、Controller、中间件、校验、SSE、WebSocket、`app.inject()`（[HTTP 总览](/web/overview)） | `.`、`./typebox` | `@sunxjs/core` | `@sinclair/typebox >= 0.34.0`（可选） |
 | `@sunxjs/rpc` | 双模式 RPC：零依赖端到端类型安全 TS RPC（Unary + SSE 流式）与 Connect / gRPC-Web 协议支持（[RPC](/rpc)） | `.`、`./connect`、`./testing` | `@sunxjs/core` | `@sunxjs/http`（可选）、`@connectrpc/connect >= 2.0.0`（可选）、`@bufbuild/protobuf >= 2.0.0`（可选） |
 | `@sunxjs/openapi` | 全应用路由自动发现、OpenAPI 3.1/3.2 文档生成、Scalar / Swagger UI 渲染（[OpenAPI](/openapi)） | `.`、`./scalar`、`./swagger`、`./testing` | `@sunxjs/core`、`@sunxjs/http` | `@scalar/api-reference ^1.68.0`（可选）、`swagger-ui-dist ^5.32.14`（可选）；CLI：`sunx-openapi` |
 | `@sunxjs/auth` | 多账号体系隔离、Stateful/JWT/Hybrid-JWT、双超时滑动续期、多端顶人/踢人、通配符 RBAC 与资源 Policy、Bun 密码学原语（[认证与鉴权](/auth)） | `.`、`./http`、`./rpc`、`./redis`、`./testing` | `@sunxjs/core` | `@sunxjs/http`（可选）、`@sunxjs/rpc`（可选）、`@sunxjs/cache`（可选） |
 | `@sunxjs/logger` | 扁平 JSON / Pretty 结构化日志、脱敏、轮转文件传输、`AsyncLocalStorage` 与 W3C 链路透传（[结构化日志](/ops/logger)） | `.`、`./http`、`./queue`、`./testing` | `@sunxjs/core` | `@sunxjs/http`（可选）、`@sunxjs/queue`（可选） |
 | `@sunxjs/observability` | 7 大子系统 Metrics/Tracing 桥接、鸭子类型 OTel 适配与 Prometheus 0.0.4 导出（[指标与追踪](/ops/observability)） | `.`、`./http`、`./rpc`、`./cache`、`./schedule`、`./storage`、`./queue`、`./email`、`./otel`、`./prometheus` | `@sunxjs/core`、`@sunxjs/http`、`@sunxjs/rpc`、`@sunxjs/cache`、`@sunxjs/schedule`、`@sunxjs/storage`、`@sunxjs/queue`、`@sunxjs/email` | 无第三方依赖（OTel 适配器按接口鸭子类型对接 `@opentelemetry/api`） |
-| `@sunxjs/cache` | L1/L2 多级缓存、O(1) LRU `MemoryStore`、Singleflight、代际失效与批量读写（[多级缓存](/infra/cache)） | `.`、`./testing` | `@sunxjs/core` | — |
+| `@sunxjs/cache` | L1/L2 多级缓存、O(1) LRU `MemoryStore`、Singleflight、代际失效与批量读写（[多级缓存](/data/cache)） | `.`、`./testing` | `@sunxjs/core` | — |
 | `@sunxjs/storage` | 统一对象/文件存储：Memory、LocalFs（原子写/软链防护）、Bun 原生 S3、多磁盘管理（[对象存储](/infra/storage)） | `.`、`./testing` | `@sunxjs/core` | — |
 | `@sunxjs/queue` | 后台任务队列：Memory、Bun 原生 Redis Streams（Lua/EVALSHA）、BullMQ、RabbitMQ、DLQ（[任务队列](/infra/queue)） | `.`、`./redis`、`./bullmq`、`./rabbitmq`、`./testing` | `@sunxjs/core` | `bullmq >= 5.0.0`（可选）、`amqplib >= 0.10.0`（可选） |
 | `@sunxjs/schedule` | 进程内 Cron / Interval / Once 调度器、自动发现、超时协作取消与 `wrapExecution`（[定时调度](/infra/schedule)） | `.` | `@sunxjs/core` | — |
@@ -24,7 +24,7 @@ Sunx 采用**微内核 + 正交基础设施包**架构，共包含 **15 个独�
 
 :::tip 运行时基线
 
-全部包面向 **Bun 运行时**，基础能力依赖 `Bun.serve`、`Bun.YAML`、`Bun.file`、`Bun.S3Client`、`Bun.RedisClient` 与 `Bun.cron`；生产环境推荐使用 **Bun `>= 1.4.4`**（`@sunxjs/schedule`、`@sunxjs/queue`、`@sunxjs/idempotency`、`@sunxjs/resilience` 在 `engines` 中显式声明 `bun >= 1.4.4`），TypeScript peer 基线为 `^7`（`@sunxjs/transform` 兼容 `>= 5.0.0`）。
+全部包面向 **Bun 运行时**，基础能力依赖 `Bun.serve`、`Bun.YAML`、`Bun.file`、`Bun.S3Client`、`Bun.RedisClient` 与 `Bun.cron`；生产环境要求 **Bun `>= 1.5.0`**（全部 15 个 `@sunxjs/*` 包均在 `engines` 中显式声明 `bun >= 1.5.0`）。
 
 :::
 
