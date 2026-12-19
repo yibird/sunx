@@ -78,6 +78,7 @@ export default defineConfig({
       "rpc",
       "openapi",
       "auth",
+      "prisma",
       "cache",
       "storage",
       "sql",

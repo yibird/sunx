@@ -1,6 +1,7 @@
 [
   { "type": "file", "name": "index", "label": "总览" },
   { "type": "file", "name": "sql", "label": "SQL" },
+  { "type": "file", "name": "prisma", "label": "Prisma" },
   {
     "type": "dir",
     "name": "cache",
