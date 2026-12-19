@@ -169,7 +169,7 @@ describe("TimeoutPolicy", () => {
     expect(childAborted).toBe(true);
   });
 
-  test("validates configuration options", () => {
+  test("validates configuration options", async () => {
     expect(() => new TimeoutPolicy(null as never)).toThrow(ResilienceConfigurationError);
     expect(() => timeout(0)).toThrow(ResilienceConfigurationError);
     expect(() => timeout(-10)).toThrow(ResilienceConfigurationError);
@@ -179,6 +179,6 @@ describe("TimeoutPolicy", () => {
     expect(() => timeout({ timeoutMs: 10, onTimeout: "bad" as never })).toThrow(
       ResilienceConfigurationError,
     );
-    expect(timeout(50).execute(null as never)).rejects.toThrow(ResilienceConfigurationError);
+    await expect(timeout(50).execute(null as never)).rejects.toThrow(ResilienceConfigurationError);
   });
 });

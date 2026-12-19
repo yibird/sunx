@@ -104,8 +104,7 @@ function measure(
   let sink: unknown;
 
   for (let i = 0; i < Math.min(2_000, ops); i++) {
-    sink = baselineFn();
-    sink = optimizedFn();
+    sink = [baselineFn(), optimizedFn()];
   }
 
   for (let r = 0; r < rounds; r++) {

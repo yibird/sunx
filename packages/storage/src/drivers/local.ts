@@ -165,8 +165,7 @@ export class LocalStorageDriver implements StorageDriver {
   readonly #cleanupEmptyDirs: boolean;
   readonly #ensureRoot: boolean;
   readonly #presign:
-    | ((key: string, options?: StoragePresignOptions) => string | Promise<string>)
-    | undefined;
+    ((key: string, options?: StoragePresignOptions) => string | Promise<string>) | undefined;
   readonly #fs: LocalDriverFsOps;
   #realRoot: string | undefined;
 

@@ -60,8 +60,7 @@ export interface StandardSchemaV1<Input = unknown, Output = Input> {
 
 /** 配置校验器：支持 Standard Schema v1 对象或同步/异步校验函数。 */
 export type ConfigSchema<Output = unknown> =
-  | StandardSchemaV1<unknown, Output>
-  | ((value: unknown) => Output | void | Promise<Output | void>);
+  StandardSchemaV1<unknown, Output> | ((value: unknown) => Output | void | Promise<Output | void>);
 
 export interface ConfigLoadOptions<
   T extends object = Record<string, unknown>,

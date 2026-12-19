@@ -95,7 +95,7 @@ describe("MemoryRateLimitStore eviction & smoothing", () => {
 
 describe("RateLimiterPolicy", () => {
   test("reject mode throws RateLimitExceededError and emits event", async () => {
-    let now = 1000;
+    const now = 1000;
     const eventBus = createEventBus();
     const events: unknown[] = [];
     eventBus.on(RESILIENCE_EVENTS.RateLimitRejected, (p) => {

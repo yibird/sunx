@@ -30,15 +30,7 @@ export class CacheKeyError extends CacheError {
 export class CacheStoreError extends CacheError {
   constructor(
     readonly operation:
-      | "get"
-      | "set"
-      | "del"
-      | "has"
-      | "getTtl"
-      | "delByPattern"
-      | "keys"
-      | "clear"
-      | "close",
+      "get" | "set" | "del" | "has" | "getTtl" | "delByPattern" | "keys" | "clear" | "close",
     readonly store: string,
     options?: ErrorOptions,
   ) {

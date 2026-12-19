@@ -145,7 +145,7 @@ describe("@sunxjs/http v1", () => {
 
     @Controller("/demo")
     class DemoController {
-      constructor(private readonly middleware: Middleware) {}
+      constructor(readonly middleware: Middleware) {}
 
       @Get("/")
       async index(ctx: HttpContext) {

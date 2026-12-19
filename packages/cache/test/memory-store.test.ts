@@ -203,7 +203,7 @@ test("MemoryStore rejects invalid configuration and values", async () => {
 
 test("MemoryStore skips clock and sweep for eternal entries at capacity (O(1) eviction)", async () => {
   let clockCalls = 0;
-  let now = 0;
+  const now = 0;
   const store = new MemoryStore({
     maxEntries: 2_000,
     clock: () => {

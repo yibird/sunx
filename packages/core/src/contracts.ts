@@ -142,10 +142,7 @@ export interface AliasProvider<T = unknown> {
 
 /** 支持注册的所有对象形态 Provider 联合类型。 */
 export type Provider<T = unknown> =
-  | ClassProvider<T>
-  | ValueProvider<T>
-  | FactoryProvider<T>
-  | AliasProvider<T>;
+  ClassProvider<T> | ValueProvider<T> | FactoryProvider<T> | AliasProvider<T>;
 
 /** 模块 `providers` 数组中允许的条目：完整 Provider 定义对象或简写类构造器。 */
 export type ProviderLike = Provider | Constructor;

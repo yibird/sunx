@@ -87,7 +87,7 @@ class Consumer {
     const _r: unknown = raw;
     // @ts-expect-error Injected<typeof COUNT> 解析为 number，不能赋给 string。
     const _bad: string = count;
-    void [_l, _c, _ac, _n, _s, _p, _r, _bad];
+    void [_l, _c, _ac, _n, _s, _p, _r, _bad, RAW_SYMBOL];
   }
 }
 type ResolvedCount = ResolvedToken<typeof COUNT>;

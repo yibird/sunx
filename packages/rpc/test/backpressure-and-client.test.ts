@@ -152,8 +152,8 @@ describe("@sunxjs/rpc client stream timeout", () => {
     });
 
   test("reports Timeout consistently before response headers arrive", async () => {
-    const router = buildRouter(() => undefined);
-    const client = createRpcClient<typeof router>({
+    const _router = buildRouter(() => undefined);
+    const client = createRpcClient<typeof _router>({
       baseUrl: "http://local/rpc",
       timeoutMs: 20,
       fetch: (req) =>

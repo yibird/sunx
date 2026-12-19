@@ -631,7 +631,7 @@ test("notifier returning non-function from subscribe() or onReconnect() fails an
 });
 
 test("L2 hit uses single-RPC getWithTtl when supported by remote store", async () => {
-  let now = 0;
+  const now = 0;
   const local = new MemoryStore({ clock: () => now });
   const remoteInner = new MemoryStore({ clock: () => now });
   const counts = { get: 0, getTtl: 0, getWithTtl: 0 };

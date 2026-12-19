@@ -15,7 +15,7 @@
 
 ## 运行时与依赖约束
 
-- 运行时基线为 Bun 1.4.4+（依赖原生 `fetch`、`Bun.escapeHTML`、`crypto.randomUUID` 与 `AbortController`）。
+- 运行时基线为 Bun 1.5.0+（依赖原生 `fetch`、`Bun.escapeHTML`、`crypto.randomUUID` 与 `AbortController`）。
 - 仅依赖 `@sunxjs/core`；`nodemailer` 为 `@sunxjs/email/smtp` 的可选 `peerDependencies`，采用延迟动态导入，未安装时不影响其他子路径使用。
 
 ## 校验、安全与重定向语义

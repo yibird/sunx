@@ -157,17 +157,16 @@ HTTP 示例按路由、中间件、校验、错误、Cookie、SSE、WebSocket、
 
 ## 开发与工程化
 
-仓库使用 **Bun**（运行/测试/类型检查/打包）+ **Vite+**（`vp fmt` / `vp lint` / `vp check` / `vp staged`，配置位于 [vite.config.ts](vite.config.ts)）+ **commitlint + cz-git / czg**（[commitlint.config.ts](commitlint.config.ts)）+ **simple-git-hooks**：
+仓库使用 **Bun >= 1.5.0**（运行/测试/类型检查/打包，以及在 [bunfig.toml](bunfig.toml) 中配置的内置 `bun fmt` / `bun lint`）+ **commitlint + cz-git / czg**（[commitlint.config.ts](commitlint.config.ts)）+ **Changesets** + **publint** + **simple-git-hooks**：
 
 ```sh
 bun install              # 安装依赖并自动配置 simple-git-hooks（若已是 Git 仓库）
 bun run hooks:install    # 初始化 Git 后手动安装 pre-commit / commit-msg / pre-push 钩子
-bun run fmt              # Vite+ (Oxfmt) 格式化代码
-bun run fmt:check        # Vite+ (Oxfmt) 校验代码格式
-bun run lint             # Vite+ (Oxlint) 静态代码检查
-bun run lint:fix         # Vite+ (Oxlint) 自动修复可安全修复的 Lint 问题
-bun run vp:check         # Vite+ 一键执行格式 + Lint 检查
-bun run vp:check:fix     # Vite+ 一键自动修复格式 + Lint
+bun run fmt              # 使用 Bun 内置格式化工具（bun fmt）
+bun run fmt:check        # 校验代码格式（bun fmt --check）
+bun run lint             # 使用 Bun 内置检查工具（bun lint）
+bun run lint:fix         # 自动修复可安全修复的 Lint 问题（bun lint --fix）
+bun run lint:check       # 严格 Lint 检查（0 警告）
 bun run commit           # 使用 cz-git (czg) 交互式生成规范 Commit
 bun run typecheck        # 全部 15 个包及配置文件 TypeScript 类型检查（bun check）
 bun run test             # 运行全部 15 个包测试套件
@@ -178,7 +177,7 @@ bun run docs:dev         # 本地启动中英文 Rspress 文档站
 bun run docs:build       # 构建中英文文档站
 bun run changeset        # 记录发版变更集（Changesets 统一版本组）
 bun run release:dry-run  # 拓扑序模拟发布全部 15 个 @sunxjs/* 包
-bun run verify           # 一键执行完整本地 CI 门禁（build + vp:check + typecheck + docs:typecheck + test + pack:check）
+bun run verify           # 一键执行完整本地 CI 门禁（build + fmt:check + lint:check + typecheck + docs:typecheck + test + pack:check）
 ```
 
 单独运行模块测试：

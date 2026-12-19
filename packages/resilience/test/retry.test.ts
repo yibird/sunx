@@ -255,11 +255,11 @@ describe("RetryPolicy", () => {
     expect(await resultBudgeted.execute(() => "stale-503")).toBe("stale-503");
   });
 
-  test("validates configuration", () => {
+  test("validates configuration", async () => {
     expect(() => new RetryPolicy(null as never)).toThrow(ResilienceConfigurationError);
     expect(() => retry({ maxAttempts: 0 })).toThrow(ResilienceConfigurationError);
     expect(() => retry({ backoff: "cubic" as never })).toThrow(ResilienceConfigurationError);
     expect(() => retry({ jitter: "random" as never })).toThrow(ResilienceConfigurationError);
-    expect(retry().execute(null as never)).rejects.toThrow(ResilienceConfigurationError);
+    await expect(retry().execute(null as never)).rejects.toThrow(ResilienceConfigurationError);
   });
 });

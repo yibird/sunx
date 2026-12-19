@@ -15,7 +15,7 @@
 
 ## 运行时与依赖约束
 
-- 运行时基线为 Bun 1.4.4+（原生 `Bun.CryptoHasher`、`Bun.escapeHTML`、`Bun.deepEquals` 等）。
+- 运行时基线为 Bun 1.5.0+（原生 `Bun.CryptoHasher`、`Bun.escapeHTML`、`Bun.deepEquals` 等）。
 - 仅依赖 `@sunxjs/core` 与 `@sunxjs/http`；`@scalar/api-reference` 与 `swagger-ui-dist` 均为可选 peer dependency，仅在选用 `"package"` 自托管资源模式时需要安装。
 - 不依赖 `@sunxjs/transform` preload，也不要求在无容器生成/CLI 场景下启动 HTTP 服务器或创建 DI 容器。
 

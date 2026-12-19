@@ -215,7 +215,7 @@ export function normalizeCacheOptions(options: CacheOptions<unknown> = {}): Norm
     throw new CacheConfigurationError("Cache options must be a plain object.");
   }
 
-  let namespace = "";
+  let namespace: string;
   try {
     // 显式区分 `undefined` 与 `null`/非字符串，防止 `null ?? ""` 静默吞掉非法配置。
     namespace = assertNamespace(options.namespace === undefined ? "" : options.namespace);

@@ -90,8 +90,7 @@ export interface ConnectServerStreamMethodDefinition<TReq = any, TRes = any> {
 }
 
 export type ConnectMethodDefinition =
-  | ConnectUnaryMethodDefinition<any, any>
-  | ConnectServerStreamMethodDefinition<any, any>;
+  ConnectUnaryMethodDefinition<any, any> | ConnectServerStreamMethodDefinition<any, any>;
 
 /** 声明一个 Connect / gRPC-Web 服务（支持 `acme.user.v1.UserService` 完整 Protobuf 命名空间）。 */
 export interface ConnectServiceDefinition<

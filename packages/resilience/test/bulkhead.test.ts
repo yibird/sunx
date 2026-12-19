@@ -128,13 +128,13 @@ describe("BulkheadPolicy", () => {
     expect(await running).toBe("done");
   });
 
-  test("validates configuration", () => {
+  test("validates configuration", async () => {
     expect(() => new BulkheadPolicy(null as never)).toThrow(ResilienceConfigurationError);
     expect(() => bulkhead({ maxConcurrent: 0 })).toThrow(ResilienceConfigurationError);
     expect(() => bulkhead({ maxConcurrent: 1, maxQueue: -1 })).toThrow(
       ResilienceConfigurationError,
     );
-    expect(bulkhead({ maxConcurrent: 1 }).execute(null as never)).rejects.toThrow(
+    await expect(bulkhead({ maxConcurrent: 1 }).execute(null as never)).rejects.toThrow(
       ResilienceConfigurationError,
     );
   });

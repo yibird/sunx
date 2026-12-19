@@ -81,12 +81,7 @@ export interface CacheSetOptions {
 
 /** 缓存值序列化器契约；支持同步或异步实现。 */
 export type JsonValue =
-  | null
-  | boolean
-  | number
-  | string
-  | readonly JsonValue[]
-  | { readonly [key: string]: JsonValue };
+  null | boolean | number | string | readonly JsonValue[] | { readonly [key: string]: JsonValue };
 
 /** 按已知属性检查 DTO，不要求业务接口额外声明字符串索引签名。 */
 export type JsonData<T> = T extends JsonValue

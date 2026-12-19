@@ -4,7 +4,7 @@ Thanks for your interest in contributing to Sunx!
 
 ## Prerequisites
 
-- [Bun](https://bun.sh) `>= 1.4.4`
+- [Bun](https://bun.sh) `>= 1.5.0`
 - Git
 
 ## Local Setup
@@ -17,20 +17,21 @@ bun install --cwd docs
 bun run build
 ```
 
-`bun install` automatically installs Git hooks via `simple-git-hooks` (`pre-commit`: `vp staged`, `commit-msg`: `commitlint`, `pre-push`: `build + vp:check + typecheck`).
+`bun install` automatically installs Git hooks via `simple-git-hooks` (`pre-commit`: `bun run staged` running `bun lint --staged --fix && bun fmt --staged`, `commit-msg`: `commitlint`, `pre-push`: `build + fmt:check + lint:check + typecheck`).
 
 ## Common Commands
 
 | Command | Purpose |
 | --- | --- |
-| `bun run build` | Build ESM `.js` (with `--splitting`) and `.d.ts` declarations for all packages in topological order |
-| `bun run vp:check` | Run Oxfmt format check and Oxlint lint check |
-| `bun run fmt` | Auto-format workspace files |
+| `bun run build` | Build ESM `.js` (with declarations `.d.ts`) for all packages in topological order |
+| `bun run fmt:check` / `bun run lint:check` | Run built-in `bun fmt --check` and `bun lint --max-warnings 0` |
+| `bun run fmt` | Auto-format workspace files with built-in `bun fmt` |
+| `bun run lint` | Lint workspace files with built-in `bun lint` |
 | `bun run typecheck` | Typecheck all packages and root scripts |
 | `bun run test` | Run unit, integration, and property test suites across all packages |
 | `bun run pack:check` | Pack all tarballs, run strict `publint`, and run an external consumer install/typecheck/runtime smoke test |
 | `bun run docs:dev` / `bun run docs:build` | Preview or build the bilingual Rspress documentation site |
-| `bun run verify` | Run the full pre-PR verification gate (`build` + `vp:check` + `typecheck` + `docs:typecheck` + `test` + `pack:check`) |
+| `bun run verify` | Run the full pre-PR verification gate (`build` + `fmt:check` + `lint:check` + `typecheck` + `docs:typecheck` + `test` + `pack:check`) |
 
 ## Commit Convention & Changesets
 

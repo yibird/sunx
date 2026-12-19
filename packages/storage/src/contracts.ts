@@ -4,12 +4,7 @@
 
 /** 支持写入的对象负载类型。 */
 export type StorageData =
-  | string
-  | Uint8Array
-  | ArrayBuffer
-  | ArrayBufferView
-  | Blob
-  | ReadableStream<Uint8Array>;
+  string | Uint8Array | ArrayBuffer | ArrayBufferView | Blob | ReadableStream<Uint8Array>;
 
 /** 对象存储访问控制列表（与 S3 ACL 语义一致）。 */
 export type StorageAcl =

@@ -125,8 +125,7 @@ export interface ScopedCache<Value = JsonValue> {
   ): Promise<void>;
   mset<T>(
     entries:
-      | readonly (readonly [string, Writable<Value, T>])[]
-      | ReadonlyMap<string, Writable<Value, T>>,
+      readonly (readonly [string, Writable<Value, T>])[] | ReadonlyMap<string, Writable<Value, T>>,
     options?: CacheSetOptions,
   ): Promise<void>;
   del(key: string): Promise<boolean>;
@@ -513,8 +512,7 @@ export class Cache<Value = JsonValue>
   ): Promise<void>;
   mset<T>(
     entries:
-      | readonly (readonly [string, Writable<Value, T>])[]
-      | ReadonlyMap<string, Writable<Value, T>>,
+      readonly (readonly [string, Writable<Value, T>])[] | ReadonlyMap<string, Writable<Value, T>>,
     options?: CacheSetOptions,
   ): Promise<void>;
   mset<T>(

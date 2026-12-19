@@ -14,7 +14,7 @@
 
 ## 运行时与资源所有权约定
 
-- 运行时基线为 Bun 1.4.4+。
+- 运行时基线为 Bun 1.5.0+。
 - 所有内部定时器（超时、退避休眠、排队超时、对冲延时）均调用 `.unref?.()`，避免阻塞进程优雅退出；并严格清理 `AbortSignal` 监听器，避免内存泄漏。
 - `RateLimiterPolicy` 默认只关闭自身创建的内存存储；外部注入的 `store` 除非显式传入 `ownsStore: true`，否则不由策略关闭。
 - `RedisRateLimitStore` 外部注入 `client` 时默认 `ownsClient: false`，关闭 store 时绝不关闭共享 Redis 连接；仅在内部按 `url` 创建 `Bun.RedisClient` 时托管关闭。

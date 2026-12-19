@@ -91,8 +91,7 @@ export class RpcModule {
     if (typeof options !== "object" || options === null || Array.isArray(options)) {
       throw new RpcConfigurationError("RpcModule.forRoot() options must be a plain object.");
     }
-    let dynamicModule!: DynamicModule;
-    dynamicModule = {
+    const dynamicModule: DynamicModule = {
       module: RPC_BASE_MODULE,
       rootToken: RpcServer,
       imports: [...(options.imports ?? [])],
@@ -121,8 +120,7 @@ export class RpcModule {
     if (options.inject !== undefined && !Array.isArray(options.inject)) {
       throw new RpcConfigurationError("RpcModule.forRootAsync() inject must be an array.");
     }
-    let dynamicModule!: DynamicModule;
-    dynamicModule = {
+    const dynamicModule: DynamicModule = {
       module: RPC_BASE_MODULE,
       rootToken: RpcServer,
       imports: [...(options.imports ?? [])],

@@ -25,8 +25,7 @@ export interface LoggerModuleOptions {
 
 /** `LoggerModule.forRootAsync()` 工厂允许返回的已有 `StructuredLogger` 实例或配置对象。 */
 export type LoggerModuleAsyncResult =
-  | StructuredLogger
-  | (StructuredLoggerOptions & LoggerModuleOptions);
+  StructuredLogger | (StructuredLoggerOptions & LoggerModuleOptions);
 
 /** `LoggerModule.forRootAsync()` 异步配置；`imports` 用于声明工厂依赖所在的模块。 */
 export type LoggerModuleAsyncOptions<D extends readonly ProviderDependency[] = readonly []> =

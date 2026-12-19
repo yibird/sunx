@@ -34,8 +34,7 @@ export class Singleflight {
 
     const parentFlights = this.#activeFlights.getStore();
     const currentFlights = new Set<Promise<unknown>>(parentFlights);
-    let task!: Promise<T>;
-    task = Promise.resolve()
+    const task: Promise<T> = Promise.resolve()
       .then(() => this.#activeFlights.run(currentFlights, factory))
       .finally(() => {
         // 只有当前 Map 中仍是本任务时才删除，避免误删 forget() 后新建的继任任务。

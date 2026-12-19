@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { HttpDefinitionError } from "../../src/errors.ts";
 import { SseStream } from "../../src/realtime.ts";
 

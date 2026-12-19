@@ -53,10 +53,7 @@ import type { ReadonlyMetadataMap, RouteInfo, UpgradeContext, UpgradeDecision } 
 import { assertRouteSchemas, validateRouteInput } from "./validation.ts";
 
 export type TrustedProxiesOption =
-  | boolean
-  | number
-  | readonly string[]
-  | ((remoteAddress: string, request: Request) => boolean);
+  boolean | number | readonly string[] | ((remoteAddress: string, request: Request) => boolean);
 
 export interface HttpServerSettings {
   readonly port?: number;

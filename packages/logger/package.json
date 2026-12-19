@@ -24,7 +24,7 @@
   "type": "module",
   "sideEffects": false,
   "engines": {
-    "bun": ">=1.4.4"
+    "bun": ">=1.5.0"
   },
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -80,6 +80,6 @@
     "@sunxjs/http": "workspace:*",
     "@sunxjs/queue": "workspace:*",
     "@sunxjs/schedule": "workspace:*",
-    "@types/bun": "latest"
+    "@types/bun": "^1.5.0"
   }
 }

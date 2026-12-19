@@ -27,7 +27,7 @@
     "./dist/preload.js"
   ],
   "engines": {
-    "bun": ">=1.4.4"
+    "bun": ">=1.5.0"
   },
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -56,10 +56,10 @@
     "test:coverage": "bun test --coverage ./test"
   },
   "dependencies": {
-    "oxc-parser": "^0.162.0"
+    "oxc-parser": "^0.163.0"
   },
   "peerDependencies": {
-    "@types/bun": ">=1.4.3",
+    "@types/bun": ">=1.5.0",
     "typescript": ">=5.0.0"
   },
   "peerDependenciesMeta": {
@@ -72,6 +72,6 @@
   },
   "devDependencies": {
     "@sunxjs/core": "workspace:*",
-    "@types/bun": "latest"
+    "@types/bun": "^1.5.0"
   }
 }

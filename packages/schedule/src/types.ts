@@ -81,9 +81,7 @@ export interface OnceScheduleDefinition extends Omit<
 
 /** 动态注册支持的调度定义联合类型。 */
 export type ScheduleDefinition =
-  | CronScheduleDefinition
-  | IntervalScheduleDefinition
-  | OnceScheduleDefinition;
+  CronScheduleDefinition | IntervalScheduleDefinition | OnceScheduleDefinition;
 
 /** 规范化后的调度定义公共字段（所有默认值均已合并）。 */
 export interface NormalizedScheduleBase {
@@ -154,12 +152,7 @@ export type SchedulerState = "idle" | "running" | "stopping" | "stopped";
 
 /** 单个调度条目的对外状态；判断是否正在执行请读取 `stats.activeRuns > 0`。 */
 export type ScheduleStatus =
-  | "registered"
-  | "scheduled"
-  | "paused"
-  | "completed"
-  | "failed"
-  | "stopped";
+  "registered" | "scheduled" | "paused" | "completed" | "failed" | "stopped";
 
 /** 可序列化的结构化错误信息。 */
 export interface ScheduleErrorInfo {

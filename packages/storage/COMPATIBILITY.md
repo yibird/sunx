@@ -10,7 +10,7 @@
 
 ## 运行时与依赖约束
 
-- 运行时基线为 Bun 1.4.4+（依赖原生 `Bun.file`、`Bun.write`、`Bun.S3Client` 与 `Bun.CryptoHasher`）。
+- 运行时基线为 Bun 1.5.0+（依赖原生 `Bun.file`、`Bun.write`、`Bun.S3Client` 与 `Bun.CryptoHasher`）。
 - 仅依赖 `@sunxjs/core`，不引入任何第三方运行时依赖。
 
 ## Key 与前缀语义

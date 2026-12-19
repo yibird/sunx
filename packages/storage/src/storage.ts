@@ -212,7 +212,7 @@ function normalizeStorageConfig(
     "defaultPresignExpiresInSeconds",
   );
 
-  let prefix = "";
+  let prefix: string;
   try {
     prefix = normalizeStoragePrefix(options.prefix, { maxKeyLength, allowLeadingSlash });
   } catch (cause) {

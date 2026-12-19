@@ -34,7 +34,6 @@ if (mode === "typecheck") {
     [
       process.execPath,
       "check",
-      "vite.config.ts",
       "commitlint.config.ts",
       "scripts/build.ts",
       "scripts/run-workspaces.ts",

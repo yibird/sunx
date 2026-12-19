@@ -60,8 +60,7 @@ export class MemoryStorageDriver implements StorageDriver {
   readonly #maxBytes: number | undefined;
   readonly #maxObjects: number | undefined;
   readonly #presign:
-    | ((key: string, options?: StoragePresignOptions) => string | Promise<string>)
-    | undefined;
+    ((key: string, options?: StoragePresignOptions) => string | Promise<string>) | undefined;
   readonly #entries = new Map<string, StoredEntry>();
   #usedBytes = 0;
 

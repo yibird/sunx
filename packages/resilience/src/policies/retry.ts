@@ -289,8 +289,7 @@ export class RetryPolicy implements ResiliencePolicy {
   readonly #shouldRetry: (error: unknown, attempt: number) => boolean;
   readonly #shouldRetryResult: ((result: unknown, attempt: number) => boolean) | undefined;
   readonly #retryAfter:
-    | ((error: unknown, result: unknown, attempt: number) => number | undefined)
-    | undefined;
+    ((error: unknown, result: unknown, attempt: number) => number | undefined) | undefined;
   readonly #budget: RetryBudget | undefined;
   readonly #onRetry: ((info: RetryAttemptInfo) => void | Promise<void>) | undefined;
   readonly #emitter: ResilienceEmitter;

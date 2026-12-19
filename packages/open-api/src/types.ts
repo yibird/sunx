@@ -170,9 +170,7 @@ export abstract class DocumentSource {
 
 /** 外部文档贡献者形态：静态片段、结构化 `DocumentSource` 或同步/异步函数。 */
 export type DocumentContributor =
-  | DocumentFragment
-  | DocumentSource
-  | (() => DocumentFragment | Promise<DocumentFragment>);
+  DocumentFragment | DocumentSource | (() => DocumentFragment | Promise<DocumentFragment>);
 
 /** 生成文档所需的稳定元信息；与挂载路径、渲染器配置解耦。 */
 export interface DocumentInfo {

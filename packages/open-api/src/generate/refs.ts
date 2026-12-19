@@ -48,8 +48,7 @@ export const componentNameOf = (ref: string): string | undefined => {
 };
 
 export type JsonPointerResolution =
-  | { readonly found: true; readonly value: unknown }
-  | { readonly found: false };
+  { readonly found: true; readonly value: unknown } | { readonly found: false };
 
 /** 按 RFC 6901 在目标文档/对象上解析以 `#/` 开头的 JSON Pointer（仅检查自有属性，避免原型链污染）。 */
 export const resolveJsonPointer = (root: unknown, ref: string): JsonPointerResolution => {

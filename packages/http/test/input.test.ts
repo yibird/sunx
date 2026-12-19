@@ -27,10 +27,10 @@ const CreateUser: StandardSchemaV1<unknown, { name: string; age: number }> = {
   },
 };
 
-const Query = defineRouteSchemas({ query: NumberId, body: CreateUser });
+const _Query = defineRouteSchemas({ query: NumberId, body: CreateUser });
 const Params = defineRouteSchemas({ params: NumberId });
 
-type Typed = Input<typeof Query, "/users/:id">;
+type Typed = Input<typeof _Query, "/users/:id">;
 type Raw = Input<{}, "/users/:id/posts/:postId">;
 
 type _Query = Assert<Typed["query"] extends number ? true : false>;

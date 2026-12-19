@@ -1,11 +1,6 @@
 /** 认证失败（401）的精确业务原因，便于前端按场景提示用户。 */
 export type AuthUnauthenticatedReason =
-  | "not_logged_in"
-  | "invalid_token"
-  | "expired"
-  | "inactive"
-  | "kicked"
-  | "replaced";
+  "not_logged_in" | "invalid_token" | "expired" | "inactive" | "kicked" | "replaced";
 
 /** 鉴权拒绝（403）的精确原因。 */
 export type AuthForbiddenReason = "missing_role" | "missing_permission" | "policy_denied";

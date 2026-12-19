@@ -1,5 +1,85 @@
-# Bun test runner configuration (formatting & linting are managed by Vite+ in vite.config.ts).
+# Bun runtime, test runner, formatter (`bun fmt`), and linter (`bun lint`) configuration.
 # Docs: https://bun.com/docs/runtime/bunfig
 
 [test]
 timeout = 10000
+
+[fmt]
+ignorePatterns = [
+  "**/node_modules/**",
+  "**/dist/**",
+  "docs/doc_build/**",
+  "docs/.rspress/**",
+  "coverage/**",
+  ".cache/**",
+  "bun.lock",
+  "**/*.md",
+  "**/*.mdx",
+]
+printWidth = 100
+tabWidth = 2
+useTabs = false
+semi = true
+singleQuote = false
+trailingComma = "all"
+arrowParens = "always"
+proseWrap = "preserve"
+endOfLine = "lf"
+sortPackageJson = false
+
+[lint]
+typeAware = false
+ignorePatterns = [
+  "**/node_modules/**",
+  "**/dist/**",
+  "docs/doc_build/**",
+  "docs/.rspress/**",
+  "coverage/**",
+  ".cache/**",
+  "bun.lock",
+  "docs/docs/**",
+]
+
+[lint.categories]
+correctness = "error"
+
+[lint.rules]
+"no-debugger" = "error"
+"no-var" = "error"
+"no-eval" = "error"
+"eqeqeq" = ["error", "smart"]
+"no-control-regex" = "off"
+"unicorn/no-new-array" = "off"
+"unicorn/no-useless-spread" = "off"
+"@typescript-eslint/no-explicit-any" = "off"
+"@typescript-eslint/no-unsafe-function-type" = "off"
+"@typescript-eslint/no-empty-object-type" = "off"
+"typescript/ban-ts-comment" = [
+  "error",
+  { ts-ignore = true, ts-expect-error = "allow-with-description" },
+]
+
+[[lint.overrides]]
+files = ["packages/*/index.ts", "packages/*/src/**/*.ts"]
+[lint.overrides.rules]
+"no-console" = "error"
+
+[[lint.overrides]]
+files = [
+  "packages/core/src/logger.ts",
+  "packages/logger/src/transports/console.ts",
+  "packages/open-api/src/cli.ts",
+]
+[lint.overrides.rules]
+"no-console" = "off"
+
+[[lint.overrides]]
+files = [
+  "packages/*/test/**/*.ts",
+  "packages/*/examples/**/*.{ts,tsx}",
+  "packages/*/bench/**/*.ts",
+  "scripts/**/*.ts",
+]
+[lint.overrides.rules]
+"no-console" = "off"
+"unicorn/no-thenable" = "off"

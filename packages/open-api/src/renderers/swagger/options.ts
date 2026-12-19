@@ -5,14 +5,7 @@ import { assertJsonSerializableOption } from "../assets.ts";
 export type SwaggerDocExpansion = "list" | "full" | "none";
 export type SwaggerModelRendering = "example" | "model";
 export type SwaggerSubmitMethod =
-  | "get"
-  | "put"
-  | "post"
-  | "delete"
-  | "options"
-  | "head"
-  | "patch"
-  | "trace";
+  "get" | "put" | "post" | "delete" | "options" | "head" | "patch" | "trace";
 
 export interface SwaggerRendererOptions {
   /** 资源来源；默认 package。 */

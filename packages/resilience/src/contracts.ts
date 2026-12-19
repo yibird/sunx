@@ -64,14 +64,7 @@ export interface ResiliencePolicy<TExtraReturn = never> {
 
 /** 旁路观测事件类型。 */
 export type ResilienceObservationOutcome =
-  | "success"
-  | "failure"
-  | "timeout"
-  | "retry"
-  | "rejected"
-  | "fallback"
-  | "hedge"
-  | "state-change";
+  "success" | "failure" | "timeout" | "retry" | "rejected" | "fallback" | "hedge" | "state-change";
 
 /** 传给 `ResilienceObserver` 的结构化观测快照。 */
 export interface ResilienceObservation {

@@ -31,7 +31,7 @@ export function timezoneProblem(zone: unknown): string | undefined {
     return `"${zone}" is not a valid IANA time zone.`;
   }
   if (zone !== "UTC" && !supportsTimezone()) {
-    return `this Bun (${Bun.version}) ignores Bun.cron's timezone option; use UTC or upgrade to Bun >= 1.4.4.`;
+    return `this Bun (${Bun.version}) ignores Bun.cron's timezone option; use UTC or upgrade to Bun >= 1.5.0.`;
   }
   return undefined;
 }

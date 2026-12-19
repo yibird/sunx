@@ -994,8 +994,7 @@ test("covers queue facade validation, sequential batch fallback, driver error wr
 
   // 2. 驱动无 enqueueBatch 时自动回退逐条入队 + 所有驱动方法异常统一包装为 QueueDriverError + 损坏 payload 进 DLQ
   let deliveredCallback:
-    | ((d: Parameters<Parameters<QueueDriver["consume"]>[1]>[0]) => Promise<void>)
-    | undefined;
+    ((d: Parameters<Parameters<QueueDriver["consume"]>[1]>[0]) => Promise<void>) | undefined;
   let nackCalled = false;
   let failOps = false;
 

@@ -57,8 +57,7 @@ interface ModuleClassMetadata {
 function moduleClassDefinition(value: unknown): ModuleDefinition | undefined {
   if (typeof value !== "function") return undefined;
   const metadata = Object.getOwnPropertyDescriptor(value, MODULE_METADATA)?.value as
-    | Partial<ModuleClassMetadata>
-    | undefined;
+    Partial<ModuleClassMetadata> | undefined;
   return metadata?.version === 1 && metadata.definition ? metadata.definition : undefined;
 }
 

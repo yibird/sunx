@@ -15,7 +15,7 @@
 
 ## 运行时与依赖约束
 
-- 运行时基线为 Bun 1.4.4+（基于原生 `Bun.cron`、`Bun.nanoseconds`、`crypto.randomUUID` 与 `AbortController`）。
+- 运行时基线为 Bun 1.5.0+（基于原生 `Bun.cron`、`Bun.nanoseconds`、`crypto.randomUUID` 与 `AbortController`）。
 - 仅依赖 `@sunxjs/core`，零第三方依赖。
 
 ## 自动发现与模块注册

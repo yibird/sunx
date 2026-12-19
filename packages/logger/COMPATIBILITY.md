@@ -14,7 +14,7 @@
 
 ## 运行时与依赖约束
 
-- 运行时基线为 Bun 1.4.4+（依赖 `node:async_hooks`、`node:fs/promises`、`crypto.getRandomValues` 与 `Bun.randomUUIDv7`）。
+- 运行时基线为 Bun 1.5.0+（依赖 `node:async_hooks`、`node:fs/promises`、`crypto.getRandomValues` 与 `Bun.randomUUIDv7`）。
 - 仅依赖 `@sunxjs/core`；`@sunxjs/http` 与 `@sunxjs/queue` 仅作为对应子路径的可选 `peerDependencies`。
 
 ## 字段保护、脱敏与旁路隔离语义

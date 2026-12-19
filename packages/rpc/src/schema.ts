@@ -32,8 +32,7 @@ export type RpcValidatorFn<Output = unknown> = (value: unknown) => Output | Prom
 
 /** RPC 过程支持的输入/输出 Schema 类型：Standard Schema v1 或纯校验函数。 */
 export type RpcSchema<Input = unknown, Output = Input> =
-  | StandardSchemaV1<Input, Output>
-  | RpcValidatorFn<Output>;
+  StandardSchemaV1<Input, Output> | RpcValidatorFn<Output>;
 
 /** 推导 RPC 过程输入类型（客户端传入类型）。 */
 export type InferRpcInput<S> =

@@ -369,7 +369,7 @@ describe("@sunxjs/idempotency HTTP integration", () => {
   it("supports class-level @Idempotent, @SkipIdempotency, concurrent reject/wait, lock-only, oversized response, SSE, and store failure modes", async () => {
     const fakeRedis = createFakeRedisClient({ mode: "bun" });
     let slowRelease!: () => void;
-    let slowGate = new Promise<void>((resolve) => {
+    const slowGate = new Promise<void>((resolve) => {
       slowRelease = resolve;
     });
     let slowRuns = 0;

@@ -13,7 +13,7 @@
 
 ## Checklist
 
-- [ ] `bun run verify` passes locally (`build`, `vp:check`, `typecheck`, `docs:typecheck`, `test`, `pack:check`)
+- [ ] `bun run verify` passes locally (`build`, `fmt:check`, `lint:check`, `typecheck`, `docs:typecheck`, `test`, `pack:check`)
 - [ ] Public API / `COMPATIBILITY.md` updated if exported symbols changed
 - [ ] Bilingual docs (`docs/docs/zh` & `docs/docs/en`) updated if user-facing behavior changed
 - [ ] Added a changeset (`bun run changeset`) for publishable package changes

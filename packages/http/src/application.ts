@@ -99,6 +99,7 @@ export class HttpFactory {
       listening = undefined;
       const pendingStart = starting;
       let run: Promise<void> | undefined;
+      // eslint-disable-next-line prefer-const -- self-referenced after await inside IIFE
       run = (async () => {
         removeSignals();
         if (pendingStart) await pendingStart;
@@ -171,6 +172,7 @@ export class HttpFactory {
       );
       starting = settled;
       let cur: Promise<ListeningHttpServer<C, E>> | undefined;
+      // eslint-disable-next-line prefer-const -- self-referenced after await inside IIFE
       cur = (async () => {
         try {
           await startP;

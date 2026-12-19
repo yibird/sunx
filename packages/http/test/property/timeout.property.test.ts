@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { defineModule } from "@sunxjs/core";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Controller, Get, HttpServer, type HttpContext } from "../../index.ts";
 import { createHttpApp, localMetadata } from "../support.ts";
 

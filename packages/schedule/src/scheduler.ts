@@ -950,7 +950,7 @@ export class Scheduler
     }
 
     let output: unknown;
-    let asyncOutput = false;
+    let asyncOutput: boolean;
     try {
       output = task(context);
       asyncOutput = isThenable(output);

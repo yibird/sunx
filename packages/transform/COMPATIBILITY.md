@@ -18,5 +18,5 @@ Deep imports under `src/` are internal and unsupported.
 ## Runtime & Peer Baseline
 
 - Bun runtime (`Bun.plugin` / `Bun.build` plugin API)
-- Optional peer dependencies: `@types/bun >= 1.4.3`, `typescript >= 5.0.0`
+- Optional peer dependencies: `@types/bun >= 1.5.0`, `typescript >= 5.0.0`
 - Build/preload-only runtime dependency: `oxc-parser` (intended to be installed under `devDependencies`)

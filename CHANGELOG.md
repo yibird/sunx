@@ -4,6 +4,13 @@ All notable changes to the `@sunxjs/*` packages will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and all `@sunxjs/*` packages follow [Semantic Versioning](https://semver.org/) under a fixed version group managed by Changesets.
 
+## [Unreleased]
+
+### Changed
+
+- Require Bun `>= 1.5.0` across workspace and all `@sunxjs/*` packages (`engines.bun`, `@types/bun` peer constraint, and CI/release workflows).
+- Replace `vite-plus` with Bun 1.5 built-in `bun fmt` and `bun lint` configured in `bunfig.toml`.
+
 ## [0.0.1] - 2026-12-15
 
 ### Added

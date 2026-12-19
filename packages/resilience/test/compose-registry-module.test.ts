@@ -32,7 +32,7 @@ import {
 describe("compose() & pipeline()", () => {
   test("executes outer-to-inner (fallback -> retry -> circuitBreaker -> timeout) preserving attempt and AbortSignal", async () => {
     const order: string[] = [];
-    let attemptSeen: number[] = [];
+    const attemptSeen: number[] = [];
 
     const pipe = pipeline("payment-api")
       .use(

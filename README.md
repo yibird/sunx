@@ -151,16 +151,16 @@ await app.close(); // Dispose open scopes, onModuleDestroy, dispose(), clear eve
 
 ## Development & Engineering
 
-The workspace uses **Bun** (runtime, tests, `bun check`), **Vite+** (`vp fmt` / `vp lint` / `vp check` / `vp staged` in [vite.config.ts](vite.config.ts)), **commitlint + cz-git / czg** ([commitlint.config.ts](commitlint.config.ts)), **Changesets**, **publint**, and **simple-git-hooks**:
+The workspace uses **Bun >= 1.5.0** (runtime, tests, `bun check`, built-in `bun fmt` / `bun lint` configured in [bunfig.toml](bunfig.toml)), **commitlint + cz-git / czg** ([commitlint.config.ts](commitlint.config.ts)), **Changesets**, **publint**, and **simple-git-hooks**:
 
 ```sh
 bun install              # Install dependencies and set up Git hooks
 bun run hooks:install    # Re-install pre-commit / commit-msg / pre-push hooks
-bun run fmt              # Format files with Vite+ (Oxfmt)
-bun run fmt:check        # Check formatting
-bun run lint             # Lint with Vite+ (Oxlint)
-bun run lint:fix         # Auto-fix lint issues
-bun run vp:check         # Run format + lint check
+bun run fmt              # Format files with built-in bun fmt
+bun run fmt:check        # Check formatting (bun fmt --check)
+bun run lint             # Lint with built-in bun lint
+bun run lint:fix         # Auto-fix lint issues (bun lint --fix)
+bun run lint:check       # Run lint check with zero warnings allowed
 bun run commit           # Interactive Conventional Commit prompt (cz-git)
 bun run typecheck        # Typecheck all 15 packages and root scripts
 bun run test             # Run test suites across all 15 packages
@@ -171,7 +171,7 @@ bun run docs:dev         # Start bilingual Rspress docs site locally
 bun run docs:build       # Build bilingual Rspress docs site
 bun run changeset        # Record a changeset for the fixed @sunxjs/* version group
 bun run release:dry-run  # Dry-run topological bun publish for all 15 packages
-bun run verify           # Full local CI gate (build + vp:check + typecheck + docs:typecheck + test + pack:check)
+bun run verify           # Full local CI gate (build + fmt:check + lint:check + typecheck + docs:typecheck + test + pack:check)
 ```
 
 Run a single package's tests:

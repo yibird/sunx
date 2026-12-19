@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { BunRequest } from "bun";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { RequestContext } from "../../src/context.ts";
 import { composeMiddleware } from "../../src/middleware.ts";
 import type { HttpMiddleware } from "../../src/types.ts";

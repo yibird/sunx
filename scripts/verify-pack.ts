@@ -230,6 +230,7 @@ import { createPrometheusTelemetry, ObservabilityModule } from "@sunxjs/observab
 import { httpTelemetry } from "@sunxjs/observability/http";
 import { OpenApiModule } from "@sunxjs/openapi";
 import { defineProcedure, defineRpcRouter } from "@sunxjs/rpc";
+import { Sql, SqlModule, unwrapSql } from "@sunxjs/sql";
 import { createTransformPlugin } from "@sunxjs/transform";
 
 // Verify subpath singleton identity (--splitting): @sunxjs/auth and @sunxjs/auth/http must share ALS & AuthError
@@ -293,12 +294,14 @@ const http = HttpModule.forRoot({
   middleware: [httpTelemetry(telemetry), { middleware: smokeHttp.middlewareToken, module: httpAuthMod }],
 });
 
+const sqlMod = SqlModule.forRoot({ adapter: "sqlite", filename: ":memory:" });
 const app = await HttpFactory.create({
   name: "ConsumerSmoke",
   imports: [
     authMod,
     httpAuthMod,
     feature,
+    sqlMod,
     CacheModule.forRoot(),
     LoggerModule.forRoot({ level: "silent" }),
     ObservabilityModule.forRoot(telemetry),
@@ -306,6 +309,12 @@ const app = await HttpFactory.create({
     http,
   ],
 });
+
+const db = app.get(Sql);
+const [pingRow] = await db<{ ok: number }[]>\`SELECT 1 AS ok\`;
+if (pingRow?.ok !== 1 || !unwrapSql(db)) {
+  throw new Error(\`SQL smoke failed: \${JSON.stringify(pingRow)}\`);
+}
 
 const ok = await app.inject({ method: "GET", path: "/api/hi/sunxjs" });
 if (ok.status !== 200) throw new Error(\`Expected 200, got \${ok.status}\`);
@@ -338,7 +347,7 @@ if (!router || typeof createTransformPlugin !== "function" || !AuthError) {
 }
 
 await app.close();
-console.log("Consumer runtime smoke passed: HTTP + Transform preload + Auth(ALS) + Cache + Logger + Observability + OpenAPI + RPC");
+console.log("Consumer runtime smoke passed: HTTP + Transform preload + Auth(ALS) + Cache + SQL + Logger + Observability + OpenAPI + RPC");
 `,
   );
 
@@ -381,7 +390,7 @@ console.log("Consumer runtime smoke passed: HTTP + Transform preload + Auth(ALS)
   console.log("  ✓ Packed sunx-openapi CLI --help passed");
 
   console.log(
-    "\nAll 15 packages passed tarball audit, publint, and external consumer verification!",
+    `\nAll ${rootPkg.workspaces.length} packages passed tarball audit, publint, and external consumer verification!`,
   );
 } finally {
   rmSync(tempRoot, { recursive: true, force: true });

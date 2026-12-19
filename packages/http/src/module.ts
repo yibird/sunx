@@ -48,10 +48,7 @@ export interface GatewayEntry {
 export type ControllerInput = InjectionToken<object> | ControllerEntry;
 export type GatewayInput = InjectionToken<object> | GatewayEntry;
 export type MiddlewareInput =
-  | InjectionToken<HttpMiddleware>
-  | MiddlewareEntry
-  | HttpMiddleware
-  | HttpMiddlewareFn;
+  InjectionToken<HttpMiddleware> | MiddlewareEntry | HttpMiddleware | HttpMiddlewareFn;
 export interface HttpShutdownOptions {
   readonly drainDelay?: number;
   readonly timeout?: number;
@@ -129,8 +126,7 @@ function buildModule(
   imports: readonly ModuleInput[] | undefined,
   optionsProvider: ProviderLike,
 ): DynamicModule {
-  let mod!: DynamicModule;
-  mod = {
+  const mod: DynamicModule = {
     module: HTTP_BASE,
     rootToken: HttpServer,
     imports: [...(imports ?? [])],

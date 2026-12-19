@@ -80,10 +80,7 @@ export interface AuthPermissionCacheOptions {
 }
 
 export type GrantedPermissionValue<TPermission extends string> =
-  | TPermission
-  | "*"
-  | `${string}:*`
-  | (string & {});
+  TPermission | "*" | `${string}:*` | (string & {});
 
 export interface AuthServiceOptions<TSchema extends AuthSchema = AuthSchema> {
   /** 绑定的强类型账号体系定义（默认 `DEFAULT_AUTH`，`realm = "default"`）。 */

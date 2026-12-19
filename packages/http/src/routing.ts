@@ -192,8 +192,7 @@ export function joinRoutePath(prefix: string, path: string): string {
 
 const VALID_METHODS = new Set<string>(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
 export type ControllerExcludeRule =
-  | string
-  | { readonly method?: HttpMethod; readonly path: string };
+  string | { readonly method?: HttpMethod; readonly path: string };
 interface ControllerBaseOptions {
   readonly middleware?: readonly MiddlewareInput[];
   readonly excludes?: readonly ControllerExcludeRule[];

@@ -3,6 +3,9 @@
   "module": "index.ts",
   "type": "module",
   "private": true,
+  "engines": {
+    "bun": ">=1.5.0"
+  },
   "workspaces": [
     "packages/core",
     "packages/transform",
@@ -23,13 +26,12 @@
   "scripts": {
     "prepare": "simple-git-hooks",
     "hooks:install": "simple-git-hooks",
-    "fmt": "vp fmt",
-    "fmt:check": "vp fmt --check",
-    "lint": "vp lint",
-    "lint:fix": "vp lint --fix",
-    "vp:check": "vp check",
-    "vp:check:fix": "vp check --fix",
-    "staged": "vp staged",
+    "fmt": "bun fmt",
+    "fmt:check": "bun fmt --check",
+    "lint": "bun lint",
+    "lint:fix": "bun lint --fix",
+    "lint:check": "bun lint --max-warnings 0",
+    "staged": "bun lint --staged --fix && bun fmt --staged",
     "commit": "czg",
     "commitlint": "commitlint",
     "audit": "bun audit",
@@ -48,7 +50,7 @@
     "docs:dev": "bun run --cwd docs dev --host 127.0.0.1",
     "docs:build": "bun run --cwd docs build",
     "docs:preview": "bun run --cwd docs preview",
-    "verify": "bun run build && bun run vp:check && bun run typecheck && bun run docs:typecheck && bun run test && bun run pack:check"
+    "verify": "bun run build && bun run fmt:check && bun run lint:check && bun run typecheck && bun run docs:typecheck && bun run test && bun run pack:check"
   },
   "config": {
     "commitizen": {
@@ -56,20 +58,19 @@
     }
   },
   "simple-git-hooks": {
-    "pre-commit": "bunx vp staged",
+    "pre-commit": "bun run staged",
     "commit-msg": "bunx commitlint --edit ${1}",
-    "pre-push": "bun run build && bun run vp:check && bun run typecheck"
+    "pre-push": "bun run build && bun run fmt:check && bun run lint:check && bun run typecheck"
   },
   "devDependencies": {
-    "@changesets/cli": "^2.29.4",
+    "@changesets/cli": "^3.2.0",
     "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.3.0",
-    "@types/bun": "latest",
+    "@types/bun": "^1.5.0",
     "cz-git": "^1.14.1",
     "czg": "^1.14.1",
-    "publint": "^0.3.12",
+    "publint": "^0.3.25",
     "simple-git-hooks": "^2.14.0",
-    "typescript": "^7.0.2",
-    "vite-plus": "^1.10.0"
+    "typescript": "^7.1.2"
   }
 }

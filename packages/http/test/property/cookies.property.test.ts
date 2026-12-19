@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { BunRequest } from "bun";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { CookieJar } from "../../src/cookies.ts";
 
 const NUM_RUNS = 30;

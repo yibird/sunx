@@ -164,13 +164,7 @@ export interface QueueSerializer {
 
 /** 观测事件分类。 */
 export type QueueObservationKind =
-  | "enqueued"
-  | "started"
-  | "completed"
-  | "retrying"
-  | "failed"
-  | "deadLettered"
-  | "timedOut";
+  "enqueued" | "started" | "completed" | "retrying" | "failed" | "deadLettered" | "timedOut";
 
 /** 传递给 `QueueObserver` 的只读观测记录。 */
 export interface QueueObservation {

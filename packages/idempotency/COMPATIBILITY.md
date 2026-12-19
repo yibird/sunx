@@ -12,7 +12,7 @@
 
 ## 运行时与依赖约束
 
-- 运行时基线为 Bun 1.4.4+（依赖原生 `Bun.RedisClient`、`Bun.CryptoHasher` 与 `Bun.randomUUIDv7`）。
+- 运行时基线为 Bun 1.5.0+（依赖原生 `Bun.RedisClient`、`Bun.CryptoHasher` 与 `Bun.randomUUIDv7`）。
 - 零第三方运行时依赖，仅依赖工作区包 `@sunxjs/core` 与 `@sunxjs/http`。
 
 ## Redis 连接所有权与原子语义

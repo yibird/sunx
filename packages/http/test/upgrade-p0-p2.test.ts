@@ -357,7 +357,6 @@ test("P0.3 SseStream.from handles high-frequency events, sync close inside next(
   expect(highFreq.closed).toBe(true);
 
   // 同步在 iterator.next() 内关闭流 + 延迟拒绝 nextPromise 不能产生未处理拒绝。
-  let streamRef!: SseStream;
   let returned = false;
   const syncClosingIterable: AsyncIterable<SseEvent> = {
     [Symbol.asyncIterator]() {
@@ -373,7 +372,7 @@ test("P0.3 SseStream.from handles high-frequency events, sync close inside next(
       };
     },
   };
-  streamRef = SseStream.from(syncClosingIterable, { heartbeatMs: 0 });
+  const streamRef: SseStream = SseStream.from(syncClosingIterable, { heartbeatMs: 0 });
   await Bun.sleep(15);
   expect(streamRef.closed).toBe(true);
   expect(returned).toBe(true);

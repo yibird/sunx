@@ -9,15 +9,7 @@ import {
 } from "../index.ts";
 
 type StoreMethod =
-  | "get"
-  | "set"
-  | "del"
-  | "has"
-  | "getTtl"
-  | "delByPattern"
-  | "keys"
-  | "clear"
-  | "close";
+  "get" | "set" | "del" | "has" | "getTtl" | "delByPattern" | "keys" | "clear" | "close";
 
 export class TestStore implements CacheStore {
   readonly inner: MemoryStore;

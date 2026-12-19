@@ -120,11 +120,16 @@ export function trackActive(
 ): void {
   activeControllers.add(controller);
   activeWork.add(work);
-  const done = () => {
-    activeControllers.delete(controller);
-    activeWork.delete(work);
-  };
-  work.then(done, done);
+  void work.then(
+    () => {
+      activeControllers.delete(controller);
+      activeWork.delete(work);
+    },
+    () => {
+      activeControllers.delete(controller);
+      activeWork.delete(work);
+    },
+  );
 }
 
 /**

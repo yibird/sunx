@@ -77,7 +77,7 @@ describe("FallbackPolicy", () => {
     expect(() => fallback({ handler: () => 1, shouldFallback: "no" as never })).toThrow(
       ResilienceConfigurationError,
     );
-    expect(shorthand.execute(null as never)).rejects.toThrow(ResilienceConfigurationError);
+    await expect(shorthand.execute(null as never)).rejects.toThrow(ResilienceConfigurationError);
   });
 });
 
@@ -163,6 +163,6 @@ describe("HedgePolicy", () => {
     expect(() => new HedgePolicy(null as never)).toThrow(ResilienceConfigurationError);
     expect(() => hedge({ delayMs: -1 })).toThrow(ResilienceConfigurationError);
     expect(() => hedge({ delayMs: 10, maxHedges: 0 })).toThrow(ResilienceConfigurationError);
-    expect(policy.execute(null as never)).rejects.toThrow(ResilienceConfigurationError);
+    await expect(policy.execute(null as never)).rejects.toThrow(ResilienceConfigurationError);
   });
 });

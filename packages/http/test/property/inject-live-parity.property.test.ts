@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { defineModule } from "@sunxjs/core";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Controller, Get, Post, type HttpContext } from "../../index.ts";
 import { closeApps, localMetadata, startHttp } from "../support.ts";
 
@@ -70,7 +70,9 @@ test("app.inject() and a real TCP listener agree across generated paths and meth
           ...(body === undefined ? {} : { body }),
         });
       } catch (error) {
-        throw new Error(`live fetch failed for ${method} ${path}: ${String(error)}`);
+        throw new Error(`live fetch failed for ${method} ${path}: ${String(error)}`, {
+          cause: error,
+        });
       }
       const [injectBody, liveBody] = await Promise.all([injected.text(), live.text()]);
       expect({

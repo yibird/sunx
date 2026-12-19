@@ -68,8 +68,7 @@ export function resolvePolicyKeyName(nameOrKey: string | PolicyKey<any>): string
  * 或传入接收注册中心共享运行时 hooks（`logger`/`eventBus`/`observers`/`clock`）的工厂函数。
  */
 export type ResiliencePolicyDefinition<P extends ResiliencePolicy<any> = ResiliencePolicy<any>> =
-  | P
-  | ((hooks: ResilienceRuntimeHooks) => P);
+  P | ((hooks: ResilienceRuntimeHooks) => P);
 
 /** `ResilienceRegistry` 构造选项。 */
 export interface ResilienceRegistryOptions extends ResilienceRuntimeHooks {

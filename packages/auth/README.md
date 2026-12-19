@@ -1,6 +1,6 @@
 # `@sunxjs/auth`
 
-Zero-dependency authentication and authorization for `@sunxjs/core` (Bun >= 1.4.4).
+Zero-dependency authentication and authorization for `@sunxjs/core` (Bun >= 1.5.0).
 
 Combines Sa-Token-inspired session lifecycle ergonomics (`login`, `logout`, `kickout`, `replaced`, multi-device concurrency, dual TTL + sliding renewal, multi-realm isolation, wildcard RBAC + `orRole`) with `sunx`'s strict DI discipline, end-to-end TypeScript literal safety, Bun-native & Web Crypto security primitives, and optional protocol/store subpath exports.
 

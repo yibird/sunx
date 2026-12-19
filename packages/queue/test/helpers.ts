@@ -1025,8 +1025,7 @@ export function createFakeBullMQModule(clock?: QueueClock): {
               const isUnrecoverable = err instanceof FakeBullUnrecoverableError || rec.discarded;
               if (!isUnrecoverable && rec.attemptsMade < maxAttempts) {
                 const backoffOpt = rec.opts.backoff as
-                  | { type?: string; delay?: number }
-                  | undefined;
+                  { type?: string; delay?: number } | undefined;
                 const delay = backoffOpt?.delay ?? 0;
                 rec.availableAt = nowFn() + delay;
                 rec.sequence = ++seq;

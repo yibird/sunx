@@ -146,7 +146,7 @@ describe("CircuitBreakerPolicy", () => {
   });
 
   test("sliding window failureRateThreshold and slowCallRateThreshold with minimumCalls", async () => {
-    let now = 10_000;
+    const now = 10_000;
     const cb = circuitBreaker({
       name: "rate-cb",
       failureRateThreshold: 0.5,
@@ -213,7 +213,7 @@ describe("CircuitBreakerPolicy", () => {
     expect(await cb.execute(() => "yes")).toBe("yes");
   });
 
-  test("validates configuration", () => {
+  test("validates configuration", async () => {
     expect(() => new CircuitBreakerPolicy(null as never)).toThrow(ResilienceConfigurationError);
     expect(() => circuitBreaker({ slowCallRateThreshold: 0.5 })).toThrow(
       ResilienceConfigurationError,
@@ -222,6 +222,8 @@ describe("CircuitBreakerPolicy", () => {
     expect(() => circuitBreaker({ failureRateThreshold: 1.5 })).toThrow(
       ResilienceConfigurationError,
     );
-    expect(circuitBreaker().execute(null as never)).rejects.toThrow(ResilienceConfigurationError);
+    await expect(circuitBreaker().execute(null as never)).rejects.toThrow(
+      ResilienceConfigurationError,
+    );
   });
 });
