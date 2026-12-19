@@ -76,6 +76,7 @@ export default defineConfig({
       "transform",
       "http",
       "rpc",
+      "graphql",
       "openapi",
       "auth",
       "cache",

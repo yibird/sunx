@@ -10,6 +10,7 @@ Sunx 采用**微内核 + 正交基础设施包**架构，共包含 **15 个独�
 | `@sunxjs/transform` | 可选 Bun 构建/预加载插件：静态分析构造函数与 `Injected<typeof TOKEN>`（[Transform](/guide/core/transform)） | `.`、`./preload` | `oxc-parser`（仅构建/预加载期，建议安装为 `devDependencies`） | `@types/bun >= 1.5.0`、`typescript >= 5.0.0` |
 | `@sunxjs/http` | 原生 `Bun.serve` 路由、Controller、中间件、校验、SSE、WebSocket、`app.inject()`（[HTTP 总览](/web/overview)） | `.`、`./typebox` | `@sunxjs/core` | `@sinclair/typebox >= 0.34.0`（可选） |
 | `@sunxjs/rpc` | 双模式 RPC：零依赖端到端类型安全 TS RPC（Unary + SSE 流式）与 Connect / gRPC-Web 协议支持（[RPC](/rpc)） | `.`、`./connect`、`./testing` | `@sunxjs/core` | `@sunxjs/http`（可选）、`@connectrpc/connect >= 2.0.0`（可选）、`@bufbuild/protobuf >= 2.0.0`（可选） |
+| `@sunxjs/graphql` | 生产级 GraphQL：Code-First & Schema-First、TC39 Stage 3 装饰器、DataLoader、LRU 文档缓存、深度/复杂度限制、SSE & `graphql-ws`（[GraphQL](/graphql)） | `.` | `@sunxjs/core` | `graphql ^16.8.1 || ^17.0.0`、`graphql-ws`（可选）、`@sunxjs/http`（可选） |
 | `@sunxjs/openapi` | 全应用路由自动发现、OpenAPI 3.1/3.2 文档生成、Scalar / Swagger UI 渲染（[OpenAPI](/openapi)） | `.`、`./scalar`、`./swagger`、`./testing` | `@sunxjs/core`、`@sunxjs/http` | `@scalar/api-reference ^1.68.0`（可选）、`swagger-ui-dist ^5.32.14`（可选）；CLI：`sunx-openapi` |
 | `@sunxjs/auth` | 多账号体系隔离、Stateful/JWT/Hybrid-JWT、双超时滑动续期、多端顶人/踢人、通配符 RBAC 与资源 Policy、Bun 密码学原语（[认证与鉴权](/auth)） | `.`、`./http`、`./rpc`、`./redis`、`./testing` | `@sunxjs/core` | `@sunxjs/http`（可选）、`@sunxjs/rpc`（可选）、`@sunxjs/cache`（可选） |
 | `@sunxjs/logger` | 扁平 JSON / Pretty 结构化日志、脱敏、轮转文件传输、`AsyncLocalStorage` 与 W3C 链路透传（[结构化日志](/ops/logger)） | `.`、`./http`、`./queue`、`./testing` | `@sunxjs/core` | `@sunxjs/http`（可选）、`@sunxjs/queue`（可选） |
@@ -83,6 +84,7 @@ Sunx 通过严格的 `package.json` `exports` 映射控制公共 API 边界。**
 | `@sunxjs/rpc` | `defineProcedure`、`defineRpcRouter`、`mergeRpcRouters`、`RpcServer`、`createRpcServer`、`RpcModule`、`RpcMiddleware`、`rpcMiddleware`、`createRpcClient`、`createRpcStateKey`、`JsonRpcCodec`、`RPC_CODES`、`RPC_EVENTS` 与 `RpcError` 系列 |
 | `@sunxjs/rpc/connect` | `defineConnectService`、`ConnectServer`、`createConnectServer`、`ConnectModule`、`ConnectMiddleware`、`connectMiddleware`、`isNativeGrpcContentType`、`detectConnectProtocol`（内置零依赖 Connect / gRPC-Web 引擎，支持可选 peer `@connectrpc/connect` 与 `@bufbuild/protobuf`） |
 | `@sunxjs/rpc/testing` | `createTestRpcClient()`、`verifyRpcCodecContract()` |
+| `@sunxjs/graphql` | `GraphQLModule`、`GraphQLServer`、`GraphQLSchemaHost`、`GraphQLMiddleware`、`@ObjectType`/`@InputType`/`@InterfaceType`/`@Field`/`@Resolver`/`@Query`/`@Mutation`/`@Subscription`/`@ResolveField`/`@Args`、`PartialType`/`PickType`/`OmitType`/`IntersectionType`、`PubSub`、`defineLoader`、`Loader`、`depthLimit`、`complexityLimit`、`DocumentCache`、`createGraphQLWsHandler`、`GRAPHQL_EVENTS` |
 | `@sunxjs/openapi` | `OpenApiModule`、文档构建器、OpenAPI 装饰器（`@ApiOperation`/`@ApiResponse`/`@ApiTags` 等）、`OpenApiError` 系列 |
 | `@sunxjs/openapi/scalar` | Scalar 交互式文档渲染器（可选依赖 `@scalar/api-reference`） |
 | `@sunxjs/openapi/swagger` | Swagger UI 渲染器（可选依赖 `swagger-ui-dist`） |

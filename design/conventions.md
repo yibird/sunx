@@ -34,6 +34,7 @@
 | `@sunxjs/idempotency` | `IDEMPOTENCY_EVENTS` | `idempotency.record.*`、`idempotency.store.*`（见 `design/idempotency.md`） |
 | `@sunxjs/resilience` | `RESILIENCE_EVENTS` | `resilience.timeout.*`、`resilience.retry.*`、`resilience.circuit.*`、`resilience.bulkhead.*`、`resilience.rateLimit.*`、`resilience.fallback.*`、`resilience.hedge.*`（见 `design/resilience.md`） |
 | `@sunxjs/rpc` | `RPC_EVENTS` | `rpc.call.*`、`rpc.stream.*`（见 `design/rpc.md`） |
+| `@sunxjs/graphql` | `GRAPHQL_EVENTS` | `graphql.schema.*`、`graphql.operation.*`、`graphql.subscription.*` |
 | `@sunxjs/auth` | `AUTH_EVENTS` | `auth.session.*`、`auth.token.*`、`auth.authz.*`、`auth.store.*` |
 
 Core 诊断事件的 `type` 使用同一命名规则；诊断不是 EventBus 事件，但字段约定相同。

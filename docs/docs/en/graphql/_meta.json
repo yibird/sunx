@@ -1,0 +1,6 @@
+[
+  { "type": "file", "name": "index", "label": "Quick Start (Code-First)" },
+  { "type": "file", "name": "schema-first", "label": "Schema-First" },
+  { "type": "file", "name": "subscriptions", "label": "Subscriptions (SSE / WS)" },
+  { "type": "file", "name": "limits-and-loaders", "label": "Loaders, Limits & Errors" }
+]

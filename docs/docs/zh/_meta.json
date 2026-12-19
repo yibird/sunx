@@ -34,6 +34,13 @@
   },
   {
     "type": "dir",
+    "name": "graphql",
+    "label": "GraphQL",
+    "collapsible": true,
+    "collapsed": true
+  },
+  {
+    "type": "dir",
     "name": "openapi",
     "label": "OpenAPI 文档",
     "collapsible": true,
