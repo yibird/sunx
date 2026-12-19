@@ -10,6 +10,7 @@ Sunx 将数据库访问与多级缓存统一收口在 **数据** 章节下。所
 
 | 需求场景 | 推荐模块 | 核心特点 |
 |---|---|---|
+| 实体建模、关系映射、仓储与声明式事务 | [`@sunxjs/typeorm`](./typeorm) | TypeORM 1.x + TC39 Stage 3 实体装饰器适配、`BunSqliteDriver`（`bun:sqlite`）、SQLite 单连接串行化、`autoLoadEntities` 与 `@Transactional()` |
 | 热点缓存、防击穿回源、L1/L2 多级一致性 | [`@sunxjs/cache`](./cache) | 零依赖 `MemoryStore`（O(1) LRU 淘汰）、Singleflight 请求合并、多节点失效通知与可插拔远程存储 |
 
 ## 统一生命周期与可观测约定

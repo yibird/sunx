@@ -72,6 +72,7 @@ Sunx 将全部能力拆分为 **13 个职责单一、可按需组合的包**。�
 | 微内核 | `@sunxjs/transform` | 可选 OXC AST 插件：构造函数与 `Injected<typeof TOKEN>` 无侵入依赖提取 | [编译期无侵入 DI](/guide/core/transform) |
 | 接入层 | `@sunxjs/http` | 原生 `Bun.serve` 路由、Standard Schema 校验、中间件、CORS/限流/健康检查、SSE/WS、`app.inject()` | [HTTP 架构总览](/web/overview) |
 | 接入层 | `@sunxjs/openapi` | 全应用自动发现路由与 Schema，生成 OpenAPI 3.1/3.2 文档与 Scalar/Swagger UI | [OpenAPI 文档](/openapi) |
+| 数据 | `@sunxjs/typeorm` | TypeORM 1.x、TC39 Stage 3 实体装饰器、`BunSqliteDriver`、`@Transactional()` | [TypeORM](/data/typeorm) |
 | 数据 | `@sunxjs/cache` | Memory / 远程 Store、O(1) 淘汰、L1+L2 多级缓存、失效通知与 Singleflight | [多级缓存](/data/cache) |
 | 基础设施 | `@sunxjs/storage` | 统一对象/文件存储：Memory、原子写 LocalFs、Bun 原生 S3 与多磁盘管理 | [对象存储](/infra/storage) |
 | 基础设施 | `@sunxjs/queue` | 可靠后台队列：Memory、Bun 原生 Redis Streams、BullMQ/RabbitMQ、重试与 DLQ | [任务队列](/infra/queue) |

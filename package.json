@@ -21,7 +21,8 @@
     "packages/idempotency",
     "packages/resilience",
     "packages/rpc",
-    "packages/auth"
+    "packages/auth",
+    "packages/typeorm"
   ],
   "scripts": {
     "prepare": "simple-git-hooks",

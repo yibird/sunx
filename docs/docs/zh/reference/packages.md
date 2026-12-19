@@ -14,6 +14,7 @@ Sunx 采用**微内核 + 正交基础设施包**架构，共包含 **15 个独�
 | `@sunxjs/auth` | 多账号体系隔离、Stateful/JWT/Hybrid-JWT、双超时滑动续期、多端顶人/踢人、通配符 RBAC 与资源 Policy、Bun 密码学原语（[认证与鉴权](/auth)） | `.`、`./http`、`./rpc`、`./redis`、`./testing` | `@sunxjs/core` | `@sunxjs/http`（可选）、`@sunxjs/rpc`（可选）、`@sunxjs/cache`（可选） |
 | `@sunxjs/logger` | 扁平 JSON / Pretty 结构化日志、脱敏、轮转文件传输、`AsyncLocalStorage` 与 W3C 链路透传（[结构化日志](/ops/logger)） | `.`、`./http`、`./queue`、`./testing` | `@sunxjs/core` | `@sunxjs/http`（可选）、`@sunxjs/queue`（可选） |
 | `@sunxjs/observability` | 7 大子系统 Metrics/Tracing 桥接、鸭子类型 OTel 适配与 Prometheus 0.0.4 导出（[指标与追踪](/ops/observability)） | `.`、`./http`、`./rpc`、`./cache`、`./schedule`、`./storage`、`./queue`、`./email`、`./otel`、`./prometheus` | `@sunxjs/core`、`@sunxjs/http`、`@sunxjs/rpc`、`@sunxjs/cache`、`@sunxjs/schedule`、`@sunxjs/storage`、`@sunxjs/queue`、`@sunxjs/email` | 无第三方依赖（OTel 适配器按接口鸭子类型对接 `@opentelemetry/api`） |
+| `@sunxjs/typeorm` | TypeORM 1.x 集成、TC39 Stage 3 装饰器、`BunSqliteDriver`、SQLite 串行队列与 `@Transactional()`（[TypeORM](/data/typeorm)） | `.` | `@sunxjs/core` | `typeorm` |
 | `@sunxjs/cache` | L1/L2 多级缓存、O(1) LRU `MemoryStore`、Singleflight、代际失效与批量读写（[多级缓存](/data/cache)） | `.`、`./testing` | `@sunxjs/core` | — |
 | `@sunxjs/storage` | 统一对象/文件存储：Memory、LocalFs（原子写/软链防护）、Bun 原生 S3、多磁盘管理（[对象存储](/infra/storage)） | `.`、`./testing` | `@sunxjs/core` | — |
 | `@sunxjs/queue` | 后台任务队列：Memory、Bun 原生 Redis Streams（Lua/EVALSHA）、BullMQ、RabbitMQ、DLQ（[任务队列](/infra/queue)） | `.`、`./redis`、`./bullmq`、`./rabbitmq`、`./testing` | `@sunxjs/core` | `bullmq >= 5.0.0`（可选）、`amqplib >= 0.10.0`（可选） |

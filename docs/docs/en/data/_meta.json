@@ -1,5 +1,6 @@
 [
   { "type": "file", "name": "index", "label": "Overview" },
+  { "type": "file", "name": "typeorm", "label": "TypeORM" },
   {
     "type": "dir",
     "name": "cache",

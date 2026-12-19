@@ -10,6 +10,7 @@ Sunx groups database clients and caching under **Data**. Every module shares the
 
 | Use Case | Package | Highlights |
 |---|---|---|
+| Entities, relations, repositories & declarative transactions | [`@sunxjs/typeorm`](./typeorm) | TypeORM 1.x with TC39 Stage 3 entity decorators, `BunSqliteDriver` (`bun:sqlite`), SQLite turn serialization, `autoLoadEntities`, and `@Transactional()` |
 | Hot-key caching, thundering-herd coalescing, L1/L2 consistency | [`@sunxjs/cache`](./cache) | Zero-dependency `MemoryStore` (O(1) LRU), Singleflight coalescing, cross-node invalidation, and pluggable remote stores |
 
 ## Shared Lifecycle & Observability

@@ -1,0 +1,63 @@
+{
+  "name": "@sunxjs/typeorm",
+  "version": "0.0.1",
+  "description": "TypeORM integration for @sunxjs/core with TC39 Stage 3 entity decorators, repository injection, AsyncLocalStorage-backed transactions, and a native bun:sqlite driver adapter",
+  "keywords": [
+    "sunx",
+    "bun",
+    "typeorm",
+    "orm",
+    "database",
+    "sqlite",
+    "postgres",
+    "transactions"
+  ],
+  "license": "MIT",
+  "author": "zchengfeng",
+  "homepage": "https://github.com/yibird/sunx#readme",
+  "bugs": {
+    "url": "https://github.com/yibird/sunx/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yibird/sunx.git",
+    "directory": "packages/typeorm"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "bun": ">=1.5.0"
+  },
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "typecheck": "bun check",
+    "test": "bun test ./test",
+    "test:coverage": "bun test --coverage ./test"
+  },
+  "dependencies": {
+    "@sunxjs/core": "workspace:*"
+  },
+  "peerDependencies": {
+    "typeorm": "^1.0.0"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "typeorm": "^1.1.4"
+  }
+}
