@@ -48,7 +48,7 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run }}
           DIST_TAG: ${{ inputs.tag }}
         run: |
-          ARGS="--provenance"
+          ARGS=""
           if [ "$DRY_RUN" = "true" ]; then
             ARGS="$ARGS --dry-run"
           fi
