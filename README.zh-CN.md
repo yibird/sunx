@@ -30,17 +30,23 @@
 | `@sunxjs/cache` | Memory/远程 Store、O(1) 满容淘汰、L1 快读、多级缓存、失效通知、Singleflight、批量操作 |
 | `@sunxjs/schedule` | Cron/Interval/Once、全应用自动发现、动态调度、超时与协作取消、`wrapExecution` 钩子 |
 | `@sunxjs/openapi` | 直接 `imports: [OpenApiModule.forRoot(...)]`、全应用自动发现、多 Content-Type OpenAPI 3.1/3.2 文档 |
-| `@sunxjs/observability` | 零依赖 Metrics/Tracing 桥接：HTTP/Cache/Schedule/Storage/Queue/Email + OTel 适配器 + Prometheus 文本导出 |
+| `@sunxjs/observability` | 零依赖 Metrics/Tracing 桥接：HTTP/RPC/Auth/Cache/Schedule/Storage/Queue/Email/Idempotency/Resilience + OTel 适配器 + Prometheus 文本导出 |
 | `@sunxjs/storage` | 统一对象/文件存储：Memory、LocalFs（原子写/低 syscall）、Bun 原生 S3、多磁盘管理 |
 | `@sunxjs/queue` | 可靠后台任务队列：Memory、Bun 原生 Redis Streams（EVALSHA/有界内存）、BullMQ/RabbitMQ、重试/DLQ/拦截器 |
 | `@sunxjs/email` | 统一邮件发送：Memory、Log、Resend、Webhook、可选 SMTP（nodemailer）、模板、CRLF 防护与 `onBeforeSend` |
 | `@sunxjs/logger` | 生产级结构化日志：扁平 JSON（保留字段冲突保护）、Pretty、脱敏、轮转 File/Console/Stream/Memory、ALS 上下文与 HTTP/Queue/Schedule/Email 链路透传 |
-| `@sunxjs/idempotency` | 接口与业务幂等：`@Idempotent` 装饰器、自定义 Key、可复用 Redis 连接（原子 Lua + 栅栏令牌）、指纹校验、并发等待与响应重放 |
+| `@sunxjs/idempotency` | 接口与业务幂等：`@Idempotent` 装饰器、自定义 Key、Memory 与可复用 Redis 连接（原子 Lua + 栅栏令牌）、指纹校验、并发等待与响应重放 |
 | `@sunxjs/resilience` | 弹性保护基础设施：Timeout、Retry（退避/抖动/RetryBudget）、CircuitBreaker、Bulkhead、RateLimiter（Memory & Redis 原子 Lua）、Fallback、Hedge、策略管线与 HTTP 装饰器/中间件 |
 | `@sunxjs/rpc` | 双模式 RPC：零依赖端到端类型安全 TS RPC（Unary + SSE 流式）与 Connect / gRPC-Web 协议支持（`@sunxjs/rpc/connect`） |
 | `@sunxjs/auth` | 零依赖认证与授权：多 Realm 会话（Stateful / JWT / Hybrid-JWT）、并发设备控制与踢下线、通配符 RBAC/策略、Bun 原生密码与 HTTP/RPC/Redis 集成 |
+| `@sunxjs/graphql` | 生产级 GraphQL：Code-First & Schema-First、TC39 Stage 3 装饰器、DataLoader、LRU 文档缓存、深度/复杂度限制、SSE & `graphql-ws` 订阅 |
+| `@sunxjs/sql` | 原生 `Bun.SQL` 模块：启动校验、健康检查、命名多连接、单遍脱敏查询追踪与 `unwrapSql` / `bindSqlHandle` |
+| `@sunxjs/drizzle` | Drizzle ORM 1.0 集成：Bun 原生驱动、复用 `@sunxjs/sql` 连接池、`DrizzleTransactionHost`、`@Transactional()` 与 `drizzleInMemory()` |
+| `@sunxjs/prisma` | Prisma 8 集成（`@prisma/orm-postgres` / `@prisma/orm-sqlite`）、`PrismaTransactionHost`、`@Transactional()`、错误分类与健康检查 |
+| `@sunxjs/typeorm` | TypeORM 1.x 集成：TC39 Stage 3 实体装饰器、`BunSqliteDriver`、SQLite 串行队列与 `@Transactional()` |
+| `@sunxjs/testing` | 零依赖测试底座：`Test.createTestingModule()`、`overrideModule()`、自动 Mock、零端口 HTTP 客户端、随机端口 `TestServer`、事件录制与虚拟时钟 |
 
-全部 16 个核心、CLI 与基础设施包均已提供完整实现、类型契约、构建产物与高覆盖率测试。
+全部 22 个核心、CLI、协议、数据、测试与基础设施包均已提供完整实现、类型契约、构建产物与高覆盖率测试。
 
 ## 快速开始
 

@@ -1,8 +1,8 @@
 # Package Matrix & Exports
 
-Sunx follows a **microkernel + orthogonal infrastructure packages** architecture across **17 standalone packages**. Aside from the optional build/preload plugin `@sunxjs/transform` (which depends on `oxc-parser` as a devDependency), all **16 other packages have zero third-party runtime dependencies**. Optional ecosystem integrations (TypeBox, ConnectRPC / Protobuf, Scalar, Swagger UI, BullMQ, RabbitMQ, Nodemailer) are isolated behind dedicated subpath exports and optional `peerDependencies`, so unused adapters never enter your dependency graph or bundle.
+Sunx follows a **microkernel + orthogonal infrastructure packages** architecture across **22 standalone packages**. Optional ecosystem integrations (TypeBox, ConnectRPC / Protobuf, GraphQL, Drizzle, Prisma, TypeORM, Scalar, Swagger UI, BullMQ, RabbitMQ, Nodemailer) are isolated behind dedicated subpath exports and optional `peerDependencies`, so unused adapters never enter your dependency graph or bundle.
 
-## 17-Package Matrix
+## 22-Package Matrix
 
 | Package | Responsibility & Guide | Subpath Exports | Runtime Dependencies | Optional Peer Dependencies / CLI |
 |---|---|---|---|---|
@@ -15,7 +15,7 @@ Sunx follows a **microkernel + orthogonal infrastructure packages** architecture
 | `@sunxjs/openapi` | Full-app route auto-discovery, OpenAPI 3.1/3.2 generation, Scalar / Swagger UI renderers ([OpenAPI](/en/openapi)) | `.`, `./scalar`, `./swagger`, `./testing` | `@sunxjs/core`, `@sunxjs/http` | `@scalar/api-reference ^1.68.0` (optional), `swagger-ui-dist ^5.32.14` (optional); CLI: `sunx-openapi` |
 | `@sunxjs/auth` | Multi-realm isolation, Stateful/JWT/Hybrid-JWT, dual TTL + sliding renewal, multi-device concurrency/kickout, wildcard RBAC + policies, Bun-native crypto ([Auth](/en/auth)) | `.`, `./http`, `./rpc`, `./redis`, `./testing` | `@sunxjs/core` | `@sunxjs/http` (optional), `@sunxjs/rpc` (optional), `@sunxjs/cache` (optional) |
 | `@sunxjs/logger` | Flat JSON / Pretty structured logging, redaction, rotating file transport, `AsyncLocalStorage` & W3C trace correlation ([Structured Logging](/en/ops/logger)) | `.`, `./http`, `./queue`, `./testing` | `@sunxjs/core` | `@sunxjs/http` (optional), `@sunxjs/queue` (optional) |
-| `@sunxjs/observability` | Metrics/Tracing bridges for 7 subsystems, duck-typed OTel adapter, Prometheus 0.0.4 exporter ([Metrics & Tracing](/en/ops/observability)) | `.`, `./http`, `./rpc`, `./cache`, `./schedule`, `./storage`, `./queue`, `./email`, `./otel`, `./prometheus` | `@sunxjs/core`, `@sunxjs/http`, `@sunxjs/rpc`, `@sunxjs/cache`, `@sunxjs/schedule`, `@sunxjs/storage`, `@sunxjs/queue`, `@sunxjs/email` | Zero third-party deps (OTel adapter duck-types `@opentelemetry/api`) |
+| `@sunxjs/observability` | Metrics/Tracing bridges for 10 subsystems, duck-typed OTel adapter, Prometheus 0.0.4 exporter ([Metrics & Tracing](/en/ops/observability)) | `.`, `./http`, `./rpc`, `./auth`, `./cache`, `./schedule`, `./storage`, `./queue`, `./email`, `./idempotency`, `./resilience`, `./otel`, `./prometheus` | `@sunxjs/core`, `@sunxjs/http`, `@sunxjs/rpc`, `@sunxjs/auth`, `@sunxjs/cache`, `@sunxjs/schedule`, `@sunxjs/storage`, `@sunxjs/queue`, `@sunxjs/email`, `@sunxjs/idempotency`, `@sunxjs/resilience` | Zero third-party deps (OTel adapter duck-types `@opentelemetry/api`) |
 | `@sunxjs/sql` | Native `Bun.SQL`, startup verification, health checks, named connections, sanitized tracing ([SQL](/en/data/sql)) | `.` | `@sunxjs/core` | — |
 | `@sunxjs/drizzle` | Drizzle ORM 1.0 integration, Bun native drivers, shared `@sunxjs/sql` pools, SQLite turn serialization, `@Transactional()` & `drizzleInMemory()` ([Drizzle](/en/data/drizzle)) | `.` | `@sunxjs/core` | `drizzle-orm` (`1.0.0-rc.6` / `^1.0.0`), `@sunxjs/sql` (optional) |
 | `@sunxjs/prisma` | Prisma 8 (contract-based) integration, lazy `@prisma/orm-postgres` / `@prisma/orm-sqlite` loading, `@Transactional()`, error classification & health checks ([Prisma](/en/data/prisma)) | `.` | `@sunxjs/core` | `@prisma/orm-postgres >= 8.0.0-rc.1` (optional), `@prisma/orm-sqlite >= 8.0.0-rc.1` (optional), `@sunxjs/sql` (optional) |
@@ -31,7 +31,7 @@ Sunx follows a **microkernel + orthogonal infrastructure packages** architecture
 
 :::tip Runtime Baseline
 
-All packages target the **Bun runtime** and build directly on native `Bun.serve`, `Bun.YAML`, `Bun.file`, `Bun.S3Client`, `Bun.RedisClient`, and `Bun.cron`. Production deployments should run **Bun `>= 1.5.0`** (explicitly declared in `engines` for all 15 `@sunxjs/*` packages).
+All packages target the **Bun runtime** and build directly on native `Bun.serve`, `Bun.YAML`, `Bun.file`, `Bun.S3Client`, `Bun.RedisClient`, and `Bun.cron`. Production deployments should run **Bun `>= 1.5.0`** (explicitly declared in `engines` for all 22 `@sunxjs/*` packages).
 
 :::
 

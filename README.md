@@ -30,7 +30,7 @@ Explicit module boundaries, zero-reflection constructor dependency injection, de
 | `@sunxjs/cache` | Memory & remote stores, O(1) LRU eviction, L1 fast path, multi-level cache, invalidation notifier, singleflight, batch ops |
 | `@sunxjs/schedule` | Cron/Interval/Once tasks, app-wide autodiscovery, dynamic control, timeouts, cooperative cancellation, `wrapExecution` hooks |
 | `@sunxjs/openapi` | `OpenApiModule.forRoot(...)`, route autodiscovery, multi-content-type OpenAPI 3.1/3.2 generation, Scalar/Swagger renderers, `sunx-openapi` CLI |
-| `@sunxjs/observability` | Zero-dependency metrics & tracing bridges for HTTP/RPC/Cache/Schedule/Storage/Queue/Email + OTel & Prometheus adapters |
+| `@sunxjs/observability` | Zero-dependency metrics & tracing bridges for HTTP/RPC/Auth/Cache/Schedule/Storage/Queue/Email/Idempotency/Resilience + OTel & Prometheus adapters |
 | `@sunxjs/storage` | Unified object/file storage: Memory, LocalFs (atomic writes / low syscalls), Bun-native S3, multi-disk manager |
 | `@sunxjs/queue` | Reliable background job queues: Memory, Bun-native Redis Streams (`EVALSHA` / bounded retention), BullMQ, RabbitMQ, retries, DLQ, interceptors |
 | `@sunxjs/email` | Unified mailer: Memory, Log, Resend, Webhook, optional SMTP (`nodemailer`), templates, CRLF protection, `onBeforeSend` |
@@ -39,8 +39,14 @@ Explicit module boundaries, zero-reflection constructor dependency injection, de
 | `@sunxjs/resilience` | Resilience policies: Timeout, Retry (backoff/jitter/budget), CircuitBreaker, Bulkhead, RateLimiter (Memory & Redis Lua), Fallback, Hedge, composable pipelines & HTTP middleware |
 | `@sunxjs/rpc` | Dual-mode RPC: zero-dependency end-to-end type-safe TypeScript RPC (Unary + SSE streaming) plus Connect / gRPC-Web (`@sunxjs/rpc/connect`) |
 | `@sunxjs/auth` | Zero-dependency auth & authz: multi-realm sessions (Stateful / JWT / Hybrid-JWT), device concurrency & kickout, wildcard RBAC & policies, Bun-native crypto, HTTP/RPC/Redis adapters |
+| `@sunxjs/graphql` | Production GraphQL: code-first & schema-first, TC39 Stage 3 decorators, DataLoader, LRU document cache, depth/complexity limits, SSE & `graphql-ws` subscriptions |
+| `@sunxjs/sql` | Native `Bun.SQL` client module: startup verification, health checks, named connections, sanitized query tracing, `unwrapSql` / `bindSqlHandle` |
+| `@sunxjs/drizzle` | Drizzle ORM 1.0 integration over `bun-sql/*` & `bun-sqlite`, shared `@sunxjs/sql` pools, `DrizzleTransactionHost`, `@Transactional()` & `drizzleInMemory()` |
+| `@sunxjs/prisma` | Prisma 8 integration (`@prisma/orm-postgres` / `@prisma/orm-sqlite`), `PrismaTransactionHost`, `@Transactional()`, error classification & health checks |
+| `@sunxjs/typeorm` | TypeORM 1.x integration with TC39 Stage 3 entity decorators, `BunSqliteDriver`, SQLite turn serialization & `@Transactional()` |
+| `@sunxjs/testing` | Zero-dependency testing harness: `Test.createTestingModule()`, `overrideModule()`, auto-mocking, zero-port HTTP client, ephemeral `TestServer`, event recorder & virtual clock |
 
-All 16 core, CLI, and infrastructure packages ship with full ESM + `.d.ts` builds, public API compatibility contracts, and test suites.
+All 22 core, CLI, transport, data, testing, and infrastructure packages ship with full ESM + `.d.ts` builds, public API compatibility contracts, and test suites.
 
 ## Quick Start
 

@@ -233,6 +233,7 @@ import { idempotencyTelemetry } from "@sunxjs/observability/idempotency";
 import { resilienceTelemetry } from "@sunxjs/observability/resilience";
 import { OpenApiModule } from "@sunxjs/openapi";
 import { defineProcedure, defineRpcRouter } from "@sunxjs/rpc";
+import { Sql, SqlModule, unwrapSql } from "@sunxjs/sql";
 import { createTestClock, Test } from "@sunxjs/testing";
 import { createTransformPlugin } from "@sunxjs/transform";
 
@@ -297,12 +298,14 @@ const http = HttpModule.forRoot({
   middleware: [httpTelemetry(telemetry), { middleware: smokeHttp.middlewareToken, module: httpAuthMod }],
 });
 
+const sqlMod = SqlModule.forRoot({ adapter: "sqlite", filename: ":memory:" });
 const app = await HttpFactory.create({
   name: "ConsumerSmoke",
   imports: [
     authMod,
     httpAuthMod,
     feature,
+    sqlMod,
     CacheModule.forRoot(),
     LoggerModule.forRoot({ level: "silent" }),
     ObservabilityModule.forRoot(telemetry),
@@ -310,6 +313,12 @@ const app = await HttpFactory.create({
     http,
   ],
 });
+
+const db = app.get(Sql);
+const [pingRow] = await db<{ ok: number }[]>\`SELECT 1 AS ok\`;
+if (pingRow?.ok !== 1 || !unwrapSql(db)) {
+  throw new Error(\`SQL smoke failed: \${JSON.stringify(pingRow)}\`);
+}
 
 const ok = await app.inject({ method: "GET", path: "/api/hi/sunxjs" });
 if (ok.status !== 200) throw new Error(\`Expected 200, got \${ok.status}\`);
@@ -352,7 +361,7 @@ if (
 }
 
 await app.close();
-console.log("Consumer runtime smoke passed: HTTP + Transform preload + Auth(ALS) + Cache + Logger + Observability(all bridges) + OpenAPI + RPC + Testing");
+console.log("Consumer runtime smoke passed: HTTP + Transform preload + Auth(ALS) + Cache + SQL + Logger + Observability(all bridges) + OpenAPI + RPC + Testing");
 `,
   );
 

@@ -1,8 +1,8 @@
 # 包矩阵与导出清单
 
-Sunx 采用**微内核 + 正交基础设施包**架构，共包含 **17 个独立包**。除可选构建期插件 `@sunxjs/transform` 依赖 `oxc-parser` 外，其余 **16 个包均实现零第三方运行时依赖**；任何可选外部生态集成（TypeBox、ConnectRPC / Protobuf、Scalar、Swagger UI、BullMQ、RabbitMQ、Nodemailer）均隔离在独立的子路径导出与可选 `peerDependencies` 中，未引入时不会进入依赖树或构建产物。
+Sunx 采用**微内核 + 正交基础设施包**架构，共包含 **22 个独立包**。除可选构建期插件 `@sunxjs/transform` 依赖 `oxc-parser` 外，其余核心与基础设施包均尽量保持零第三方运行时依赖；任何可选外部生态集成（TypeBox、ConnectRPC / Protobuf、GraphQL、Drizzle、Prisma、TypeORM、Scalar、Swagger UI、BullMQ、RabbitMQ、Nodemailer）均隔离在独立的子路径导出与可选 `peerDependencies` 中，未引入时不会进入依赖树或构建产物。
 
-## 17 包全景矩阵
+## 22 包全景矩阵
 
 | 包 | 核心职责与文档 | 子路径导出 | 运行时依赖 | 可选 Peer 依赖 / CLI |
 |---|---|---|---|---|
@@ -15,7 +15,7 @@ Sunx 采用**微内核 + 正交基础设施包**架构，共包含 **17 个独�
 | `@sunxjs/openapi` | 全应用路由自动发现、OpenAPI 3.1/3.2 文档生成、Scalar / Swagger UI 渲染（[OpenAPI](/openapi)） | `.`、`./scalar`、`./swagger`、`./testing` | `@sunxjs/core`、`@sunxjs/http` | `@scalar/api-reference ^1.68.0`（可选）、`swagger-ui-dist ^5.32.14`（可选）；CLI：`sunx-openapi` |
 | `@sunxjs/auth` | 多账号体系隔离、Stateful/JWT/Hybrid-JWT、双超时滑动续期、多端顶人/踢人、通配符 RBAC 与资源 Policy、Bun 密码学原语（[认证与鉴权](/auth)） | `.`、`./http`、`./rpc`、`./redis`、`./testing` | `@sunxjs/core` | `@sunxjs/http`（可选）、`@sunxjs/rpc`（可选）、`@sunxjs/cache`（可选） |
 | `@sunxjs/logger` | 扁平 JSON / Pretty 结构化日志、脱敏、轮转文件传输、`AsyncLocalStorage` 与 W3C 链路透传（[结构化日志](/ops/logger)） | `.`、`./http`、`./queue`、`./testing` | `@sunxjs/core` | `@sunxjs/http`（可选）、`@sunxjs/queue`（可选） |
-| `@sunxjs/observability` | 7 大子系统 Metrics/Tracing 桥接、鸭子类型 OTel 适配与 Prometheus 0.0.4 导出（[指标与追踪](/ops/observability)） | `.`、`./http`、`./rpc`、`./cache`、`./schedule`、`./storage`、`./queue`、`./email`、`./otel`、`./prometheus` | `@sunxjs/core`、`@sunxjs/http`、`@sunxjs/rpc`、`@sunxjs/cache`、`@sunxjs/schedule`、`@sunxjs/storage`、`@sunxjs/queue`、`@sunxjs/email` | 无第三方依赖（OTel 适配器按接口鸭子类型对接 `@opentelemetry/api`） |
+| `@sunxjs/observability` | 10 大子系统 Metrics/Tracing 桥接、鸭子类型 OTel 适配与 Prometheus 0.0.4 导出（[指标与追踪](/ops/observability)） | `.`、`./http`、`./rpc`、`./auth`、`./cache`、`./schedule`、`./storage`、`./queue`、`./email`、`./idempotency`、`./resilience`、`./otel`、`./prometheus` | `@sunxjs/core`、`@sunxjs/http`、`@sunxjs/rpc`、`@sunxjs/auth`、`@sunxjs/cache`、`@sunxjs/schedule`、`@sunxjs/storage`、`@sunxjs/queue`、`@sunxjs/email`、`@sunxjs/idempotency`、`@sunxjs/resilience` | 无第三方依赖（OTel 适配器按接口鸭子类型对接 `@opentelemetry/api`） |
 | `@sunxjs/sql` | 原生 `Bun.SQL`、连接校验、健康检查、命名多连接、单遍脱敏追踪（[SQL](/data/sql)） | `.` | `@sunxjs/core` | — |
 | `@sunxjs/drizzle` | Drizzle ORM 1.0 集成、Bun 原生驱动、复用 `@sunxjs/sql` 连接池、SQLite 串行队列、`@Transactional()` 与 `drizzleInMemory()`（[Drizzle](/data/drizzle)） | `.` | `@sunxjs/core` | `drizzle-orm`（`1.0.0-rc.6` / `^1.0.0`）、`@sunxjs/sql`（可选） |
 | `@sunxjs/prisma` | Prisma 8（contract-based）集成、`@prisma/orm-postgres` / `@prisma/orm-sqlite` 惰性加载、`@Transactional()`、错误分类与健康检查（[Prisma](/data/prisma)） | `.` | `@sunxjs/core` | `@prisma/orm-postgres >= 8.0.0-rc.1`（可选）、`@prisma/orm-sqlite >= 8.0.0-rc.1`（可选）、`@sunxjs/sql`（可选） |
@@ -31,7 +31,7 @@ Sunx 采用**微内核 + 正交基础设施包**架构，共包含 **17 个独�
 
 :::tip 运行时基线
 
-全部包面向 **Bun 运行时**，基础能力依赖 `Bun.serve`、`Bun.YAML`、`Bun.file`、`Bun.S3Client`、`Bun.RedisClient` 与 `Bun.cron`；生产环境要求 **Bun `>= 1.5.0`**（全部 15 个 `@sunxjs/*` 包均在 `engines` 中显式声明 `bun >= 1.5.0`）。
+全部包面向 **Bun 运行时**，基础能力依赖 `Bun.serve`、`Bun.YAML`、`Bun.file`、`Bun.S3Client`、`Bun.RedisClient` 与 `Bun.cron`；生产环境要求 **Bun `>= 1.5.0`**（全部 22 个 `@sunxjs/*` 包均在 `engines` 中显式声明 `bun >= 1.5.0`）。
 
 :::
 

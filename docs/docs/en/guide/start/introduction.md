@@ -1,6 +1,6 @@
 # Introduction
 
-Sunx is a modular backend infrastructure framework built specifically for **Bun + TypeScript**. It combines **NestJS-style module discipline** with **Dunx's zero-reflection, runtime-native philosophy**, hardened for production workloads across 13 orthogonal packages — spanning dependency injection, native HTTP/SSE/WebSocket, OpenAPI, structured logging, observability, multi-level caching, durable queues, idempotency, and resilience.
+Sunx is a modular backend infrastructure framework built specifically for **Bun + TypeScript**. It combines **NestJS-style module discipline** with **Dunx's zero-reflection, runtime-native philosophy**, hardened for production workloads across 22 orthogonal packages — spanning dependency injection, CLI scaffolding, native HTTP/SSE/WebSocket, RPC, GraphQL, OpenAPI, Auth, SQL/ORMs, structured logging, observability, multi-level caching, durable queues, idempotency, resilience, and testing.
 
 Core packages ship with **zero third-party runtime dependencies**, giving large engineering teams crisp architectural boundaries without surrendering Bun's raw throughput or code transparency.
 
@@ -36,9 +36,9 @@ By compiling the dependency graph ahead of time, caching monomorphic instance sl
 
 :::
 
-## Layered Architecture (14 Orthogonal Packages)
+## Layered Architecture (22 Orthogonal Packages)
 
-Sunx organizes its ecosystem into **14 focused, composable packages**. The microkernel has zero upward dependencies on infrastructure packages, and every integration follows the same `forRoot()` / `forRootAsync()` module contract, typed domain error hierarchy, and explicit disposal semantics.
+Sunx organizes its ecosystem into **22 focused, composable packages**. The microkernel has zero upward dependencies on infrastructure packages, and every integration follows the same `forRoot()` / `forRootAsync()` module contract, typed domain error hierarchy, and explicit disposal semantics.
 
 ```text
 +-----------------------------------------------------------------------------+
