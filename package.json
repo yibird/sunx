@@ -26,7 +26,8 @@
     "packages/testing",
     "packages/cli",
     "packages/drizzle",
-    "packages/prisma"
+    "packages/prisma",
+    "packages/typeorm"
   ],
   "scripts": {
     "prepare": "simple-git-hooks",

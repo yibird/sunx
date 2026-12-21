@@ -75,6 +75,7 @@ Sunx organizes its ecosystem into **14 focused, composable packages**. The micro
 | Data | `@sunxjs/sql` | Native `Bun.SQL`, startup verification, health checks, named connections, sanitized tracing | [SQL](/en/data/sql) |
 | Data | `@sunxjs/drizzle` | Drizzle ORM 1.0, `bun-sql/*` & `bun-sqlite`, shared `@sunxjs/sql`, `DrizzleTransactionHost`, `@Transactional()` | [Drizzle](/en/data/drizzle) |
 | Data | `@sunxjs/prisma` | Prisma 8 (`@prisma/orm-postgres` / `@prisma/orm-sqlite`), `PrismaTransactionHost`, `@Transactional()`, error classification | [Prisma](/en/data/prisma) |
+| Data | `@sunxjs/typeorm` | TypeORM 1.x, TC39 Stage 3 entity decorators, `BunSqliteDriver`, `@Transactional()` | [TypeORM](/en/data/typeorm) |
 | Data | `@sunxjs/cache` | Memory & remote stores, O(1) eviction, L1+L2 multi-level cache, invalidation pub/sub, Singleflight | [Caching](/en/data/cache) |
 | Infrastructure | `@sunxjs/storage` | Unified object/file storage: Memory, atomic LocalFs, Bun-native S3, multi-disk registry | [Object Storage](/en/infra/storage) |
 | Infrastructure | `@sunxjs/queue` | Durable background queues: Memory, Bun-native Redis Streams, BullMQ/RabbitMQ, retries & DLQ | [Task Queues](/en/infra/queue) |

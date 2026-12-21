@@ -38,6 +38,7 @@
 | `@sunxjs/sql` | `SQL_EVENTS` | `sql.connection.*` |
 | `@sunxjs/drizzle` | `DRIZZLE_EVENTS` | `drizzle.database.*`、`drizzle.transaction.*` |
 | `@sunxjs/prisma` | `PRISMA_EVENTS` | `prisma.client.*`、`prisma.transaction.*` |
+| `@sunxjs/typeorm` | `TYPEORM_EVENTS` | `typeorm.dataSource.*`、`typeorm.transaction.*` |
 
 Core 诊断事件的 `type` 使用同一命名规则；诊断不是 EventBus 事件，但字段约定相同。
 

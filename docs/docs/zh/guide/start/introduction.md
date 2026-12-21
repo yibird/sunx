@@ -75,6 +75,7 @@ Sunx 将全部能力拆分为 **14 个职责单一、可按需组合的包**。�
 | 数据 | `@sunxjs/sql` | 原生 `Bun.SQL`、启动校验、健康检查、命名多连接与 SQL 脱敏追踪 | [SQL](/data/sql) |
 | 数据 | `@sunxjs/drizzle` | Drizzle ORM 1.0、`bun-sql/*` & `bun-sqlite`、复用 `@sunxjs/sql`、`DrizzleTransactionHost`、`@Transactional()` | [Drizzle](/data/drizzle) |
 | 数据 | `@sunxjs/prisma` | Prisma 8（`@prisma/orm-postgres` / `@prisma/orm-sqlite`）、`PrismaTransactionHost`、`@Transactional()`、错误分类 | [Prisma](/data/prisma) |
+| 数据 | `@sunxjs/typeorm` | TypeORM 1.x、TC39 Stage 3 实体装饰器、`BunSqliteDriver`、`@Transactional()` | [TypeORM](/data/typeorm) |
 | 数据 | `@sunxjs/cache` | Memory / 远程 Store、O(1) 淘汰、L1+L2 多级缓存、失效通知与 Singleflight | [多级缓存](/data/cache) |
 | 基础设施 | `@sunxjs/storage` | 统一对象/文件存储：Memory、原子写 LocalFs、Bun 原生 S3 与多磁盘管理 | [对象存储](/infra/storage) |
 | 基础设施 | `@sunxjs/queue` | 可靠后台队列：Memory、Bun 原生 Redis Streams、BullMQ/RabbitMQ、重试与 DLQ | [任务队列](/infra/queue) |

@@ -80,6 +80,7 @@ export default defineConfig({
       "auth",
       "drizzle",
       "prisma",
+      "typeorm",
       "cache",
       "storage",
       "sql",

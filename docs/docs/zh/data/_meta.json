@@ -3,6 +3,7 @@
   { "type": "file", "name": "sql", "label": "SQL" },
   { "type": "file", "name": "drizzle", "label": "Drizzle" },
   { "type": "file", "name": "prisma", "label": "Prisma" },
+  { "type": "file", "name": "typeorm", "label": "TypeORM" },
   {
     "type": "dir",
     "name": "cache",
