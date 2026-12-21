@@ -54,6 +54,7 @@
     "release": "bun run scripts/publish.ts",
     "bench:http": "bun run --cwd packages/http bench:http",
     "bench:http:aot": "bun run --cwd packages/http bench:http:aot",
+    "bench:logger": "bun run --cwd packages/logger bench:frameworks",
     "docs:typecheck": "bun check -p docs",
     "docs:dev": "bun run --cwd docs dev --host 127.0.0.1",
     "docs:build": "bun run --cwd docs build",

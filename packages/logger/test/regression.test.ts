@@ -13,6 +13,7 @@ import {
 import { createApp, defineModule, Injectable, LOGGER, type Logger } from "@sunxjs/core";
 import {
   buildFlatRecord,
+  ConsoleTransport,
   createSanitizer,
   createStructuredLogger,
   FileTransport,
@@ -21,6 +22,8 @@ import {
   LoggerModule,
   MemoryTransport,
   parseTraceparent,
+  prettyFormat,
+  runWithLogContext,
   safeJsonStringify,
   serializeError,
   StreamTransport,
@@ -505,5 +508,902 @@ describe("@sunxjs/logger regressions", () => {
       await appA.close();
       await appB.close();
     }
+  });
+
+  it("maintains exact JSON parity between fused direct-write fast path and MemoryTransport pipeline", () => {
+    const fixedTs = "2026-12-21T12:00:00.000Z";
+    const capture = (
+      mode: "stream" | "console" | "memory",
+      opts?: { base?: Record<string, unknown>; mask?: boolean; maxKeys?: number },
+    ) => {
+      const lines: string[] = [];
+      const transport =
+        mode === "stream"
+          ? new StreamTransport({ stream: { write: (c) => lines.push(String(c).trimEnd()) } })
+          : mode === "console"
+            ? new ConsoleTransport({
+                stdout: { write: (c) => lines.push(c.trimEnd()) },
+                stderr: { write: (c) => lines.push(c.trimEnd()) },
+              })
+            : new MemoryTransport();
+
+      const logger = createStructuredLogger({
+        level: "debug",
+        timestamp: () => fixedTs,
+        base: opts?.base,
+        mask: opts?.mask,
+        sanitize: opts?.maxKeys ? { maxKeys: opts.maxKeys } : undefined,
+        format: jsonFormat(),
+        transports: [transport],
+      });
+      return {
+        logger,
+        getLines: () => (transport instanceof MemoryTransport ? transport.lines : lines),
+      };
+    };
+
+    const fixedError = new Error("upstream fail");
+    const runScenario = (mode: "stream" | "console" | "memory") => {
+      const c = capture(mode, { base: { service: "orders", env: "prod" } });
+      const child = c.logger.child({ pkgTag: "billing", region: "cn" });
+
+      // 1. Zero dynamic context
+      child.info("heartbeat");
+      // 2. Flat context + unicode + control chars + surrogate pair + special numbers
+      child.info('pay "ok" \n 中文 🚀', {
+        orderId: "ord_1",
+        amount: 99,
+        negZero: -0,
+        nanVal: Number.NaN,
+        infVal: Number.POSITIVE_INFINITY,
+        ok: true,
+        nil: null,
+        ignored: undefined,
+      });
+      // 3. Static key override (must NOT produce duplicate JSON keys)
+      child.info("override", { service: "payments", region: "us" });
+      // 4. Nested plain object + redaction + skip undefined
+      child.info("nested", {
+        password: "secret-password",
+        meta: { userId: "u_1", retries: 2, apiKey: "k-123", undef: undefined, deep: { a: 1 } },
+      });
+      // 5. Reserved fields & collisions
+      child.warn("reserved", { event: "order.warn", package: "orders" });
+      child.warn("collision", {
+        timestamp: "fake",
+        level: "debug",
+        message: "fake-msg",
+        event: 123 as unknown as string,
+      });
+      // 6. Error serialization via fused fast path
+      child.error("boom", fixedError, { requestId: "req_42" });
+      // 7. ALS trace + disjoint & overlapping callContext
+      runWithLogContext(
+        {
+          traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+          spanId: "00f067aa0ba902b7",
+          tenantId: "t_1",
+        },
+        () => {
+          child.info("als-disjoint", { orderId: "ord_2" });
+          child.info("als-overlap", { tenantId: "t_2", service: "override-svc" });
+          child.info("als-collision", { traceId: "other-trace" });
+        },
+      );
+      // 8. Prototype pollution safety
+      child.info(
+        "proto",
+        JSON.parse('{"__proto__":{"polluted":true},"nested":{"__proto__":{"bad":1},"ok":1}}'),
+      );
+      // 9. Standalone maxKeys overflow
+      const small = capture(mode, { maxKeys: 2 });
+      small.logger.info("overflow", { a: 1, b: 2, c: 3 });
+
+      const allLines = [...c.getLines(), ...small.getLines()];
+      // Verify every single emitted line is valid JSON with zero duplicate top-level keys on override
+      const overrideLine = c.getLines()[2]!;
+      expect((overrideLine.match(/"service":/g) ?? []).length).toBe(1);
+      expect((overrideLine.match(/"region":/g) ?? []).length).toBe(1);
+      expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+      expect(({} as Record<string, unknown>).bad).toBeUndefined();
+      return allLines.map((line) => JSON.parse(line) as Record<string, unknown>);
+    };
+
+    const memParsed = runScenario("memory");
+    const streamParsed = runScenario("stream");
+    const consoleParsed = runScenario("console");
+
+    expect(streamParsed).toEqual(memParsed);
+    expect(consoleParsed).toEqual(memParsed);
+  });
+
+  it("FileTransport slab buffer handles high-volume multi-byte UTF-8, oversized lines, and backpressure recovery", async () => {
+    const dir = await makeTempDir();
+    const logPath = join(dir, "slab.log");
+    const transport = new FileTransport({
+      path: logPath,
+      highWaterMark: 4096,
+      maxBufferBytes: 1024 * 1024,
+      flushIntervalMs: 0,
+    });
+    const entry = {
+      timestamp: "2026-12-21T00:00:00.000Z",
+      level: "info" as const,
+      message: "slab",
+      context: {},
+    };
+
+    const totalLines = 10_000;
+    for (let i = 0; i < totalLines; i++) {
+      if (i === 500) {
+        // Line larger than highWaterMark (4096) & containing multi-byte UTF-8
+        transport.write(`BIG-${"中".repeat(2000)}-${i}`, entry);
+      } else {
+        transport.write(`line-${i}-你好-🚀`, entry);
+      }
+    }
+    await transport.close();
+
+    const text = await readFile(logPath, "utf8");
+    const lines = text.split("\n").filter((l) => l.length > 0);
+    expect(lines.length).toBe(totalLines);
+    expect(lines[0]).toBe("line-0-你好-🚀");
+    expect(lines[500]).toBe(`BIG-${"中".repeat(2000)}-500`);
+    expect(lines[totalLines - 1]).toBe(`line-${totalLines - 1}-你好-🚀`);
+  });
+
+  it("handles re-entrant logging inside a getter without false [Circular] markers and invalidates cached level gate", () => {
+    const lines: string[] = [];
+    const logger = createStructuredLogger({
+      level: "info",
+      transports: [
+        new StreamTransport({ stream: { write: (c) => lines.push(String(c).trimEnd()) } }),
+      ],
+    });
+
+    const shared = { tag: "reentrant" };
+    let reentered = false;
+    const tricky = {
+      get inner() {
+        if (!reentered) {
+          reentered = true;
+          logger.info("inside getter", { shared });
+        }
+        return shared;
+      },
+    };
+    logger.info("outer", { tricky });
+    expect(lines.length).toBe(2);
+    const innerParsed = JSON.parse(lines[0]!) as Record<string, unknown>;
+    const outerParsed = JSON.parse(lines[1]!) as Record<string, unknown>;
+    expect(innerParsed.shared).toEqual({ tag: "reentrant" });
+    expect((outerParsed.tricky as Record<string, unknown>).inner).toEqual({ tag: "reentrant" });
+
+    // Dynamic setLevel / setPackageLevel / close invalidation
+    logger.debug("hidden");
+    expect(lines.length).toBe(2);
+    logger.setPackageLevel("queue", "debug");
+    logger.debug("queue visible", { package: "queue" });
+    expect(lines.length).toBe(3);
+    logger.setLevel("error");
+    logger.info("now hidden");
+    expect(lines.length).toBe(3);
+    logger.setPackageLevel("queue", undefined);
+    logger.debug("queue hidden again", { package: "queue" });
+    expect(lines.length).toBe(3);
+    logger.close();
+    logger.error("closed hidden");
+    expect(lines.length).toBe(3);
+  });
+
+  it("hot-swaps root and existing child methods across setLevel, setPackageLevel, and close", async () => {
+    const lines: string[] = [];
+    const logger = createStructuredLogger({
+      level: "info",
+      transports: [new StreamTransport({ stream: { write: (c) => lines.push(String(c)) } })],
+    });
+    const child = logger.child({ service: "orders" });
+    const initialDebug = logger.debug;
+    const initialChildDebug = child.debug;
+
+    // info 模式下 debug 直接绑定为 noop
+    logger.debug("drop-1");
+    child.debug("drop-2");
+    expect(lines.length).toBe(0);
+
+    // 降级到 debug 后 root 与既有 child 即时恢复输出
+    logger.setLevel("debug");
+    expect(logger.debug).not.toBe(initialDebug);
+    expect(child.debug).not.toBe(initialChildDebug);
+    logger.debug("root-dbg");
+    child.debug("child-dbg");
+    expect(lines.length).toBe(2);
+
+    // 开启 packageLevels 后切换为精确包级门控
+    logger.setLevel("warn");
+    logger.setPackageLevel("queue", "debug");
+    logger.debug("drop-no-pkg");
+    logger.debug("keep-pkg", { package: "queue" });
+    child.debug("keep-child-pkg", { package: "queue" });
+    expect(lines.length).toBe(4);
+
+    // 清除包级覆盖后重新切回 noop
+    logger.setPackageLevel("queue", undefined);
+    expect(logger.debug).toBe(initialDebug);
+    expect(child.debug).toBe(initialChildDebug);
+    logger.debug("drop-after-clear", { package: "queue" });
+    expect(lines.length).toBe(4);
+
+    // close 后全部方法切换为 noop
+    await logger.close();
+    expect(logger.error).toBe(initialDebug);
+    expect(child.error).toBe(initialChildDebug);
+    logger.error("drop-closed");
+    child.error("drop-child-closed");
+    expect(lines.length).toBe(4);
+  });
+
+  it("refreshes tick clock cache across await boundaries and handles direct Error JSON parity & nested reserved keys", async () => {
+    const streamLines: string[] = [];
+    const mem = new MemoryTransport();
+    const streamLogger = createStructuredLogger({
+      level: "debug",
+      format: jsonFormat(),
+      transports: [new StreamTransport({ stream: { write: (c) => streamLines.push(String(c)) } })],
+    });
+    const memLogger = createStructuredLogger({
+      level: "debug",
+      format: jsonFormat(),
+      transports: [mem],
+    });
+
+    // 1. Tick 时钟缓存在 await sleep 后自动失效并更新时间戳
+    streamLogger.info("t1");
+    const ts1 = (JSON.parse(streamLines[0]!) as { timestamp: string }).timestamp;
+    await Bun.sleep(15);
+    streamLogger.info("t2");
+    const ts2 = (JSON.parse(streamLines[1]!) as { timestamp: string }).timestamp;
+    expect(ts2 > ts1).toBe(true);
+
+    // 2. 直接 Error JSON 快速路径与回退路径等价性
+    streamLines.length = 0;
+    mem.clear();
+
+    const plainErr = new Error("plain fail");
+    const codedErr = Object.assign(new Error("coded fail"), { code: "E_TIMEOUT" });
+    const causeErr = new Error("outer", { cause: new Error("inner") });
+    const aggErr = new AggregateError([new Error("a1"), new Error("a2")], "multi");
+    const extraErr = Object.assign(new Error("extra"), { retryable: true, status: 503 });
+    const getterErr = new Error("getter-err");
+    Object.defineProperty(getterErr, "code", {
+      enumerable: true,
+      get() {
+        throw new Error("boom getter");
+      },
+    });
+    const hugeStackErr = new Error("huge-stack");
+    hugeStackErr.stack = "X".repeat(20_000);
+
+    for (const err of [plainErr, codedErr, causeErr, aggErr, extraErr, getterErr, hugeStackErr]) {
+      streamLogger.error("err-case", err);
+      memLogger.error("err-case", err);
+    }
+
+    // 3. 嵌套对象包含顶层保留字段名（message/level/error）且同时包含敏感字段
+    const nestedReserved = {
+      meta: { message: "nested-msg", level: "high", password: "sec", error: "not-top-error" },
+    };
+    streamLogger.info("nested-reserved", nestedReserved);
+    memLogger.info("nested-reserved", nestedReserved);
+
+    expect(streamLines.length).toBe(mem.lines.length);
+    for (let i = 0; i < mem.lines.length; i++) {
+      const sObj = JSON.parse(streamLines[i]!) as Record<string, unknown>;
+      const mObj = JSON.parse(mem.lines[i]!) as Record<string, unknown>;
+      delete sObj.timestamp;
+      delete mObj.timestamp;
+      expect(sObj).toEqual(mObj);
+    }
+    const nestedOut = JSON.parse(streamLines.at(-1)!) as {
+      message: string;
+      level: string;
+      meta: Record<string, unknown>;
+    };
+    expect(nestedOut.message).toBe("nested-reserved");
+    expect(nestedOut.level).toBe("info");
+    expect(nestedOut.meta).toEqual({
+      message: "nested-msg",
+      level: "high",
+      password: "[REDACTED]",
+      error: "not-top-error",
+    });
+  });
+
+  it("logger.template() matches standard logger JSON & LogEntry parity across transports and edge cases", async () => {
+    const fixedTs = () => "2026-12-21T12:00:00.000Z";
+    const fixedError = Object.assign(new Error("tpl boom"), { code: "E_TPL" });
+    const causeError = new Error("tpl outer", { cause: new Error("tpl inner") });
+    const circ: Record<string, unknown> = { ok: true };
+    circ.self = circ;
+
+    const runParity = (mode: "stream" | "console" | "memory" | "pretty") => {
+      const lines: string[] = [];
+      const mem = mode === "memory" ? new MemoryTransport() : undefined;
+      const transport =
+        mode === "stream"
+          ? new StreamTransport({ stream: { write: (c) => lines.push(String(c).trimEnd()) } })
+          : mode === "console"
+            ? new ConsoleTransport({
+                stdout: { write: (c) => lines.push(String(c).trimEnd()) },
+                stderr: { write: (c) => lines.push(String(c).trimEnd()) },
+              })
+            : mode === "pretty"
+              ? new StreamTransport({
+                  stream: { write: (c) => lines.push(String(c).trimEnd()) },
+                })
+              : mem!;
+
+      const logger = createStructuredLogger({
+        level: "debug",
+        timestamp: fixedTs,
+        format: mode === "pretty" ? prettyFormat({ colors: false }) : jsonFormat(),
+        transports: [transport],
+      });
+
+      const getLines = () => (mem ? mem.lines : lines);
+      const reset = () => {
+        if (mem) mem.clear();
+        else lines.length = 0;
+      };
+
+      const child = logger.child({ service: "orders", env: "prod" });
+
+      // 1. Fixed message arities 0, 1, 3, 5, 8
+      const f0 = child.template("info", "fixed-0", [] as const);
+      const f1 = child.template("info", "fixed-1", ["orderId"] as const);
+      const f3 = child.template("info", "fixed-3", ["orderId", "amount", "ok"] as const, {
+        event: "order.paid",
+        component: "billing",
+      });
+      const f5 = child.template("warn", "fixed-5", ["a", "b", "c", "d", "e"] as const);
+      const f8 = child.template("info", "fixed-8", [
+        "k1",
+        "k2",
+        "k3",
+        "k4",
+        "k5",
+        "k6",
+        "k7",
+        "k8",
+      ] as const);
+
+      // 2. Dynamic message arities 0, 3, 5, 8 + error slot
+      const d0 = child.template("debug", [] as const);
+      const d3 = child.template("info", ["orderId", "password", "meta"] as const);
+      const d5 = child.template("warn", ["a", "b", "c", "d", "e"] as const);
+      const d8 = child.template("error", [
+        "k1",
+        "k2",
+        "k3",
+        "k4",
+        "k5",
+        "k6",
+        "k7",
+        "error",
+      ] as const);
+
+      // 3. Emit via templates
+      const emitAll = (useTemplate: boolean) => {
+        if (useTemplate) {
+          f0();
+          f1("ord_1");
+          f3("ord_3", 99.5, true);
+          f3("ord_skip", undefined, false);
+          f5("v1", undefined, 3, null, false);
+          f8(1, 2, 3, 4, 5, 6, 7, 8);
+          d0("dyn-0");
+          d3("dyn-3", "ord_9", "top-secret", { userId: "u_1", password: "nested-secret" });
+          d5("dyn-5", 'escape "quote"\nline', Number.NaN, Number.POSITIVE_INFINITY, 123n, circ);
+          d8("err-8", 1, 2, 3, 4, 5, 6, 7, fixedError);
+          d8("err-cause", 1, 2, 3, 4, 5, 6, 7, causeError);
+          runWithLogContext(
+            {
+              traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+              spanId: "00f067aa0ba902b7",
+              requestId: "req_als",
+              tenantId: "t_als",
+            },
+            () => {
+              f3("ord_als", 10, true);
+              const overlap = child.template("info", "als-overlap", [
+                "tenantId",
+                "service",
+              ] as const);
+              overlap("t_override", "svc_override");
+              const collide = child.template("info", "als-collision", ["traceId"] as const);
+              collide("other-trace");
+            },
+          );
+          const reserved = child.template("info", "reserved-tpl", [
+            "timestamp",
+            "level",
+            "message",
+            "event",
+            "package",
+          ] as const);
+          reserved("fake-ts", "fatal", "fake-msg", "custom.evt", "custom.pkg");
+          const dup = child.template("info", "dup-tpl", ["x", "x"] as const);
+          dup(1, 2);
+          const proto = child.template("info", "proto-tpl", ["__proto__", "safe"] as const);
+          proto({ polluted: true }, "yes");
+        } else {
+          child.info("fixed-0");
+          child.info("fixed-1", { orderId: "ord_1" });
+          child.info("fixed-3", {
+            event: "order.paid",
+            component: "billing",
+            orderId: "ord_3",
+            amount: 99.5,
+            ok: true,
+          });
+          child.info("fixed-3", {
+            event: "order.paid",
+            component: "billing",
+            orderId: "ord_skip",
+            ok: false,
+          });
+          child.warn("fixed-5", { a: "v1", c: 3, d: null, e: false });
+          child.info("fixed-8", { k1: 1, k2: 2, k3: 3, k4: 4, k5: 5, k6: 6, k7: 7, k8: 8 });
+          child.debug("dyn-0");
+          child.info("dyn-3", {
+            orderId: "ord_9",
+            password: "top-secret",
+            meta: { userId: "u_1", password: "nested-secret" },
+          });
+          child.warn("dyn-5", {
+            a: 'escape "quote"\nline',
+            b: Number.NaN,
+            c: Number.POSITIVE_INFINITY,
+            d: 123n,
+            e: circ,
+          });
+          child.error("err-8", fixedError, { k1: 1, k2: 2, k3: 3, k4: 4, k5: 5, k6: 6, k7: 7 });
+          child.error("err-cause", causeError, { k1: 1, k2: 2, k3: 3, k4: 4, k5: 5, k6: 6, k7: 7 });
+          runWithLogContext(
+            {
+              traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+              spanId: "00f067aa0ba902b7",
+              requestId: "req_als",
+              tenantId: "t_als",
+            },
+            () => {
+              child.info("fixed-3", {
+                event: "order.paid",
+                component: "billing",
+                orderId: "ord_als",
+                amount: 10,
+                ok: true,
+              });
+              child.info("als-overlap", { tenantId: "t_override", service: "svc_override" });
+              child.info("als-collision", { traceId: "other-trace" });
+            },
+          );
+          child.info("reserved-tpl", {
+            timestamp: "fake-ts",
+            level: "fatal",
+            message: "fake-msg",
+            event: "custom.evt",
+            package: "custom.pkg",
+          });
+          child.info("dup-tpl", { x: 2 });
+          const protoCtx: Record<string, unknown> = {};
+          Object.defineProperty(protoCtx, "__proto__", {
+            value: { polluted: true },
+            enumerable: true,
+            configurable: true,
+            writable: true,
+          });
+          protoCtx.safe = "yes";
+          child.info("proto-tpl", protoCtx);
+        }
+      };
+
+      emitAll(true);
+      const tplOut = [...getLines()];
+      reset();
+      emitAll(false);
+      const stdOut = [...getLines()];
+
+      expect(tplOut.length).toBe(stdOut.length);
+      if (mode === "pretty") {
+        expect(tplOut).toEqual(stdOut);
+      } else {
+        for (let i = 0; i < stdOut.length; i++) {
+          expect(JSON.parse(tplOut[i]!)).toEqual(JSON.parse(stdOut[i]!));
+        }
+        if (mem) {
+          // Verify MemoryTransport entries also match
+          expect(tplOut.every((l) => l.length > 0)).toBe(true);
+        }
+      }
+      expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    };
+
+    runParity("stream");
+    runParity("console");
+    runParity("memory");
+    runParity("pretty");
+
+    // Verify maxStringLength truncation & maxKeys overflow & FileTransport
+    const dir = await makeTempDir();
+    const filePath = join(dir, "tpl.log");
+    const fileLogger = createStructuredLogger({
+      level: "info",
+      timestamp: fixedTs,
+      sanitize: { maxKeys: 2, maxStringLength: 8 },
+      transports: [new FileTransport({ path: filePath, flushIntervalMs: 0 })],
+    });
+    const tplTrunc = fileLogger.template("info", "trunc", ["s", "b", "c"] as const);
+    tplTrunc("1234567890", 2, 3);
+    await fileLogger.close();
+    const fileObj = JSON.parse((await readFile(filePath, "utf8")).trim()) as Record<
+      string,
+      unknown
+    >;
+    expect(fileObj.s).toBe("12345678...[truncated]");
+    expect(fileObj.b).toBe(2);
+    expect(fileObj.c).toBeUndefined();
+    expect(fileObj["...truncatedKeys"]).toBe(1);
+
+    // Verify filters, serializers, contextProviders, and custom censor/paths mask
+    const specialLines: string[] = [];
+    const specialLogger = createStructuredLogger({
+      level: "debug",
+      timestamp: fixedTs,
+      contextProviders: [() => ({ traceId: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" })],
+      filters: [(e) => (e.message === "drop-me" ? undefined : e)],
+      serializers: { user: (u) => ({ id: (u as { id: string }).id }) },
+      mask: {
+        paths: ["headers.x-api-key"],
+        censor: (_v, _p, k) => `<${k}>`,
+      },
+      transports: [
+        new StreamTransport({ stream: { write: (c) => specialLines.push(String(c).trimEnd()) } }),
+      ],
+    });
+    const tplSpecial = specialLogger.template("info", ["user", "headers", "password"] as const);
+    tplSpecial("drop-me", { id: "u1", extra: "x" }, { "x-api-key": "k1" }, "pw");
+    tplSpecial("keep-me", { id: "u1", extra: "x" }, { "x-api-key": "k1" }, "pw");
+    expect(specialLines.length).toBe(1);
+    const specialObj = JSON.parse(specialLines[0]!) as Record<string, unknown>;
+    expect(specialObj.traceId).toBe("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+    expect(specialObj.user).toEqual({ id: "u1" });
+    expect(specialObj.headers).toEqual({ "x-api-key": "<x-api-key>" });
+    expect(specialObj.password).toBe("<password>");
+  });
+
+  it("logger.template() respects dynamic setLevel, setPackageLevel, close, and config validation", async () => {
+    const lines: string[] = [];
+    const logger = createStructuredLogger({
+      level: "info",
+      transports: [new StreamTransport({ stream: { write: (c) => lines.push(String(c)) } })],
+    });
+    const orders = logger.child({ package: "orders" });
+    const tplInfo = logger.template("info", "root-info", ["n"] as const);
+    const tplDebug = logger.template("debug", "root-debug", ["n"] as const);
+    const tplOrderInfo = orders.template("info", "order-info", ["id"] as const);
+
+    // Initial: info enabled, debug disabled
+    tplDebug(1);
+    tplInfo(2);
+    tplOrderInfo("o1");
+    expect(lines.length).toBe(2);
+
+    // setLevel("warn") disables info template
+    logger.setLevel("warn");
+    tplInfo(3);
+    tplOrderInfo("o2");
+    expect(lines.length).toBe(2);
+
+    // setPackageLevel("orders", "debug") re-enables orders template only
+    logger.setPackageLevel("orders", "debug");
+    tplInfo(4);
+    tplOrderInfo("o3");
+    expect(lines.length).toBe(3);
+
+    // setPackageLevel("orders", "silent") disables orders template
+    logger.setPackageLevel("orders", "silent");
+    tplOrderInfo("o4");
+    expect(lines.length).toBe(3);
+
+    // setLevel("debug") re-enables root debug template
+    logger.setLevel("debug");
+    tplDebug(5);
+    expect(lines.length).toBe(4);
+
+    // close() permanently disables all templates
+    await logger.close();
+    tplDebug(6);
+    tplInfo(7);
+    expect(lines.length).toBe(4);
+
+    // Config validation
+    expect(() => logger.template("silent" as never, "msg", [] as const)).toThrow(
+      LoggerConfigurationError,
+    );
+    expect(() => logger.template("bad" as never, "msg", [] as const)).toThrow(
+      LoggerConfigurationError,
+    );
+    expect(() => logger.template("info", "msg", "not-array" as never)).toThrow(
+      LoggerConfigurationError,
+    );
+    expect(() => logger.template("info", "msg", [123 as never])).toThrow(LoggerConfigurationError);
+
+    // Defensive snapshot: mutating input fields array after compile must not affect template
+    const mem = new MemoryTransport();
+    const snapLogger = createStructuredLogger({ transports: [mem] });
+    const fields = ["a", "b"];
+    const tplSnap = snapLogger.template("info", "snap", fields);
+    fields[0] = "mutated";
+    tplSnap(1, 2);
+    expect(JSON.parse(mem.lines[0]!)).toMatchObject({ a: 1, b: 2 });
+  });
+
+  it("logger.template() supports typed [key, type] field specs, error slots (<= 5), masking, and mismatch safety", async () => {
+    const fixedTs = () => "2026-12-21T12:00:00.000Z";
+    const err = Object.assign(new Error("short-err"), { code: "E_SHORT" });
+
+    const runTyped = (mode: "stream" | "console" | "memory" | "pretty") => {
+      const lines: string[] = [];
+      const mem = mode === "memory" ? new MemoryTransport() : undefined;
+      const transport =
+        mode === "stream"
+          ? new StreamTransport({ stream: { write: (c) => lines.push(String(c).trimEnd()) } })
+          : mode === "console"
+            ? new ConsoleTransport({
+                stdout: { write: (c) => lines.push(String(c).trimEnd()) },
+                stderr: { write: (c) => lines.push(String(c).trimEnd()) },
+              })
+            : mode === "pretty"
+              ? new StreamTransport({ stream: { write: (c) => lines.push(String(c).trimEnd()) } })
+              : mem!;
+      const logger = createStructuredLogger({
+        level: "debug",
+        timestamp: fixedTs,
+        sanitize: { maxStringLength: 10 },
+        format: mode === "pretty" ? prettyFormat({ colors: false }) : jsonFormat(),
+        transports: [transport],
+      });
+
+      const tplTyped = logger.template(
+        "info",
+        "typed-order",
+        [
+          ["orderId", "string"],
+          ["amount", "number"],
+          ["ok", "boolean"],
+          ["password", "string"],
+          ["extra", "unknown"],
+        ] as const,
+        { event: "order.typed" },
+      );
+      const tplErrFirst = logger.template("error", ["error", ["requestId", "string"]] as const);
+      const tplErrSecond = logger.template("error", "err-fixed", [
+        ["code", "number"],
+        "error",
+      ] as const);
+      const tplDyn0 = logger.template("info", [] as const);
+      const tplDyn2 = logger.template("info", [
+        ["a", "string"],
+        ["b", "number"],
+      ] as const);
+
+      tplTyped("ord_1", 99.5, true, "super-secret", { k: 1 });
+      // Runtime type-mismatch safety
+      (tplTyped as (...args: unknown[]) => void)(
+        "too-long-string-12345",
+        Number.NaN,
+        "not-bool",
+        "still-secret",
+        null,
+      );
+      (tplTyped as (...args: unknown[]) => void)(
+        'esc"quote\n',
+        Number.POSITIVE_INFINITY,
+        false,
+        undefined,
+        undefined,
+      );
+      tplErrFirst("req-failed", err, "req_42");
+      tplErrSecond(503, err);
+      tplDyn0("simple-dyn");
+      tplDyn0('quoted"dyn');
+      tplDyn2("dyn-2", "v1", 7);
+
+      const out = mem ? [...mem.lines] : [...lines];
+      if (mem) {
+        const entryErr1 = mem.entries[3]!;
+        expect(entryErr1.error).toBeDefined();
+        expect("error" in entryErr1.context).toBe(false);
+        expect(entryErr1.requestId).toBe("req_42");
+        expect(entryErr1.context).toEqual({});
+
+        const entryErr2 = mem.entries[4]!;
+        expect(entryErr2.error).toBeDefined();
+        expect("error" in entryErr2.context).toBe(false);
+        expect(entryErr2.context).toEqual({ code: 503 });
+      }
+      return out;
+    };
+
+    const streamOut = runTyped("stream");
+    const consoleOut = runTyped("console");
+    const memOut = runTyped("memory");
+    const prettyOut = runTyped("pretty");
+
+    expect(streamOut.length).toBe(8);
+    expect(consoleOut.length).toBe(8);
+    expect(memOut.length).toBe(8);
+    expect(prettyOut.length).toBe(8);
+
+    for (let i = 0; i < streamOut.length; i++) {
+      const sObj = JSON.parse(streamOut[i]!);
+      expect(JSON.parse(consoleOut[i]!)).toEqual(sObj);
+      expect(JSON.parse(memOut[i]!)).toEqual(sObj);
+    }
+
+    const first = JSON.parse(streamOut[0]!) as Record<string, unknown>;
+    expect(first).toEqual({
+      timestamp: fixedTs(),
+      level: "info",
+      message: "typed-order",
+      event: "order.typed",
+      orderId: "ord_1",
+      amount: 99.5,
+      ok: true,
+      password: "[REDACTED]",
+      extra: { k: 1 },
+    });
+
+    const mismatch = JSON.parse(streamOut[1]!) as Record<string, unknown>;
+    expect(mismatch.orderId).toBe("too-long-s...[truncated]");
+    expect(mismatch.amount).toBe("NaN");
+    expect(mismatch.ok).toBe("not-bool");
+    expect(mismatch.password).toBe("[REDACTED]");
+    expect(mismatch.extra).toBeNull();
+
+    // Invalid typed field spec validation
+    const valLogger = createStructuredLogger({ transports: [] });
+    expect(() => valLogger.template("info", "bad", [["a", "invalid"]] as never)).toThrow(
+      LoggerConfigurationError,
+    );
+    expect(() => valLogger.template("info", "bad", [[123, "string"]] as never)).toThrow(
+      LoggerConfigurationError,
+    );
+    expect(() => valLogger.template("info", "bad", [["a", "string", "extra"]] as never)).toThrow(
+      LoggerConfigurationError,
+    );
+  });
+
+  it("logger.template() keeps header slots (event/traceId/spanId/requestId) on fast path with exact collision & ALS parity", () => {
+    const fixedTs = () => "2026-12-21T12:00:00.000Z";
+    const err = Object.assign(new Error("hdr-err"), { code: "E_HDR" });
+
+    const runCase = (mode: "stream" | "console" | "memory") => {
+      const lines: string[] = [];
+      const mem = mode === "memory" ? new MemoryTransport() : undefined;
+      const transport =
+        mode === "stream"
+          ? new StreamTransport({ stream: { write: (c) => lines.push(String(c).trimEnd()) } })
+          : mode === "console"
+            ? new ConsoleTransport({
+                stdout: { write: (c) => lines.push(String(c).trimEnd()) },
+                stderr: { write: (c) => lines.push(String(c).trimEnd()) },
+              })
+            : mem!;
+      const logger = createStructuredLogger({
+        level: "debug",
+        timestamp: fixedTs,
+        transports: [transport],
+      });
+      const childWithEvent = logger.child({ event: "static.event", service: "orders" });
+
+      const tplErrReq = logger.template("error", ["error", ["requestId", "string"]] as const);
+      const tplHeaders = logger.template("info", [
+        ["requestId", "string"],
+        ["orderId", "string"],
+        ["event", "string"],
+        ["traceId", "string"],
+        ["spanId", "string"],
+      ] as const);
+      const tplAlsMix = logger.template("info", [
+        ["event", "string"],
+        ["orderId", "string"],
+      ] as const);
+      const tplOverlapStatic = childWithEvent.template("info", [
+        ["event", "string"],
+        ["orderId", "string"],
+      ] as const);
+
+      const emit = (useTpl: boolean) => {
+        if (useTpl) {
+          tplErrReq("request failed", err, "req_1");
+          tplHeaders("canon", "req_h", "ord_h", "evt.h", "tr_h", "sp_h");
+          // Invalid header values must cleanly fall back to ctx_*
+          (tplHeaders as (...args: unknown[]) => void)(
+            "bad-hdr",
+            "",
+            "ord_bad",
+            42,
+            "tr_ok",
+            undefined,
+          );
+          runWithLogContext({ traceId: "als_tr", spanId: "als_sp", requestId: "als_req" }, () => {
+            // Disjoint header slot + ALS
+            tplAlsMix("als-disjoint", "als.evt", "ord_als");
+            // Overlapping header slot + ALS (authoritative ALS must win!)
+            tplHeaders("als-overlap", "tpl_req", "ord_ov", "evt.ov", undefined, undefined);
+          });
+          tplOverlapStatic("static-overlap", "dyn.event", "ord_st");
+        } else {
+          logger.error("request failed", err, { requestId: "req_1" });
+          logger.info("canon", {
+            event: "evt.h",
+            traceId: "tr_h",
+            spanId: "sp_h",
+            requestId: "req_h",
+            orderId: "ord_h",
+          });
+          logger.info("bad-hdr", {
+            requestId: "",
+            orderId: "ord_bad",
+            event: 42,
+            traceId: "tr_ok",
+          });
+          runWithLogContext({ traceId: "als_tr", spanId: "als_sp", requestId: "als_req" }, () => {
+            logger.info("als-disjoint", { event: "als.evt", orderId: "ord_als" });
+            logger.info("als-overlap", {
+              requestId: "tpl_req",
+              orderId: "ord_ov",
+              event: "evt.ov",
+            });
+          });
+          childWithEvent.info("static-overlap", { event: "dyn.event", orderId: "ord_st" });
+        }
+      };
+
+      emit(true);
+      const tplLines = mem ? [...mem.lines] : [...lines];
+      const tplEntries = mem ? [...mem.entries] : undefined;
+      if (mem) mem.clear();
+      else lines.length = 0;
+      emit(false);
+      const stdLines = mem ? [...mem.lines] : [...lines];
+
+      expect(tplLines.length).toBe(stdLines.length);
+      for (let i = 0; i < stdLines.length; i++) {
+        expect(JSON.parse(tplLines[i]!)).toEqual(JSON.parse(stdLines[i]!));
+      }
+      // Canonical key ordering on line 1 (event before traceId before spanId before requestId before orderId)
+      const canonLine = tplLines[1]!;
+      expect(canonLine.indexOf('"event"')).toBeLessThan(canonLine.indexOf('"traceId"'));
+      expect(canonLine.indexOf('"traceId"')).toBeLessThan(canonLine.indexOf('"spanId"'));
+      expect(canonLine.indexOf('"spanId"')).toBeLessThan(canonLine.indexOf('"requestId"'));
+      expect(canonLine.indexOf('"requestId"')).toBeLessThan(canonLine.indexOf('"orderId"'));
+      // Authoritative ALS wins on line 4
+      const overlapObj = JSON.parse(tplLines[4]!) as Record<string, unknown>;
+      expect(overlapObj.requestId).toBe("als_req");
+      expect(overlapObj.ctx_requestId).toBe("tpl_req");
+      // MemoryTransport entry check for tplErrReq
+      if (tplEntries) {
+        expect(tplEntries[0]!.requestId).toBe("req_1");
+        expect(tplEntries[0]!.error).toBeDefined();
+        expect(tplEntries[0]!.context).toEqual({});
+      }
+    };
+
+    runCase("stream");
+    runCase("console");
+    runCase("memory");
   });
 });

@@ -1,5 +1,11 @@
 import { LoggerConfigurationError } from "./errors.ts";
-import { EMPTY_CONTEXT, setProp } from "./internal.ts";
+import {
+  DEFAULT_JSON_FORMAT_BRAND,
+  EMPTY_CONTEXT,
+  getDefaultJsonPrefixIfMatch,
+  PRE_SERIALIZED_JSON_FIELDS,
+  setProp,
+} from "./internal.ts";
 import type { ActiveLogLevel } from "./levels.ts";
 import {
   RESERVED_LOG_FIELDS,
@@ -101,7 +107,7 @@ export function buildFlatRecord(
     const value = entry.context[key];
     if (value === undefined) continue;
     // 防御式拦截：即使自定义 Filter 在后期往 context 注入了保留字段，也绝不允许覆盖框架顶层字段。
-    if (RESERVED_SET.has(key)) {
+    if (key.length >= 5 && key.length <= 9 && RESERVED_SET.has(key)) {
       if (lateCollisions === undefined) lateCollisions = [];
       lateCollisions.push([key, value]);
       continue;
@@ -151,24 +157,33 @@ export function safeJsonStringify(value: unknown): string {
 }
 
 /**
- * 零逃逸可打印 7-bit ASCII 字符串快速 JSON 引号包装；
- * 仅当包含控制字符、`"`、`\` 或非 ASCII 字符时回退 C++ `JSON.stringify`。
+ * @internal 判断字符串是否无需 JSON 转义（放行合法 BMP Unicode，如中文/拉丁扩展）；
+ * 仅当包含控制字符、`"`、`\` 或 UTF-16 代理项（可能为孤立代理项）时返回 `false`。
  */
-function fastJsonString(str: string): string {
+export function isCleanJsonString(str: string): boolean {
   const len = str.length;
   for (let i = 0; i < len; i++) {
     const c = str.charCodeAt(i);
-    if (c < 0x20 || c > 0x7e || c === 0x22 || c === 0x5c) {
-      return JSON.stringify(str);
+    if (c < 0x20 || c === 0x22 || c === 0x5c || (c >= 0xd800 && c <= 0xdfff)) {
+      return false;
     }
   }
-  return `"${str}"`;
+  return true;
+}
+
+/**
+ * @internal 零逃逸可打印字符串快速 JSON 引号包装；
+ * 仅当包含控制字符、`"`、`\` 或 UTF-16 代理项时回退 C++ `JSON.stringify`。
+ */
+export function fastJsonString(str: string): string {
+  return isCleanJsonString(str) ? `"${str}"` : JSON.stringify(str);
 }
 
 /** 有界属性名 JSON 前缀缓存（`key` -> `,"key":`），消除重复扫描固定业务键名与多余绳索拼接节点。 */
 const SAFE_JSON_KEY_PREFIX = new Map<string, string>();
 
-function fastJsonKeyPrefix(key: string): string {
+/** @internal 获取带缓存的 JSON 字段键前缀（`,"key":`）。 */
+export function fastJsonKeyPrefix(key: string): string {
   const hit = SAFE_JSON_KEY_PREFIX.get(key);
   if (hit !== undefined) return hit;
   const prefix = `,${fastJsonString(key)}:`;
@@ -178,7 +193,8 @@ function fastJsonKeyPrefix(key: string): string {
   return prefix;
 }
 
-function fastJsonValue(value: unknown): string | undefined {
+/** @internal 快速 JSON 值序列化（不含 `undefined`/`function`/`symbol`）。 */
+export function fastJsonValue(value: unknown): string | undefined {
   if (value === null) return "null";
   const t = typeof value;
   if (t === "string") return fastJsonString(value as string);
@@ -198,30 +214,84 @@ export function jsonFormat(options: JsonFormatOptions = {}): LogFormat {
     options.collisionStrategy,
     options.collisionPrefix,
   );
-  return (entry: LogEntry): string => {
+
+  // 单条目自定义时间戳前缀缓存（defaultTimestamp 走全局共享毫秒缓存）。
+  let lastCustomTs = "";
+  let customDebugPrefix = "";
+  let customInfoPrefix = "";
+  let customWarnPrefix = "";
+  let customErrorPrefix = "";
+
+  const getHeaderPrefix = (timestamp: string, level: ActiveLogLevel): string => {
+    const shared = getDefaultJsonPrefixIfMatch(timestamp, level);
+    if (shared !== undefined) return shared;
+    if (timestamp !== lastCustomTs) {
+      lastCustomTs = timestamp;
+      const base = `{"timestamp":${fastJsonString(timestamp)},"level":"`;
+      customDebugPrefix = `${base}debug","message":`;
+      customInfoPrefix = `${base}info","message":`;
+      customWarnPrefix = `${base}warn","message":`;
+      customErrorPrefix = `${base}error","message":`;
+    }
+    if (level === "info") return customInfoPrefix;
+    if (level === "warn") return customWarnPrefix;
+    if (level === "error") return customErrorPrefix;
+    return customDebugPrefix;
+  };
+
+  const formatter: LogFormat = (entry: LogEntry): string => {
     if (entry.collisions !== undefined) {
       return safeJsonStringify(buildFlatRecord(entry, strategy, prefix));
     }
-    let out = `{"timestamp":${fastJsonString(entry.timestamp)},"level":"${entry.level}","message":${fastJsonString(entry.message)}`;
-    if (entry.event !== undefined) out += `,"event":${fastJsonString(entry.event)}`;
-    if (entry.package !== undefined) out += `,"package":${fastJsonString(entry.package)}`;
-    if (entry.traceId !== undefined) out += `,"traceId":${fastJsonString(entry.traceId)}`;
-    if (entry.spanId !== undefined) out += `,"spanId":${fastJsonString(entry.spanId)}`;
-    if (entry.requestId !== undefined) out += `,"requestId":${fastJsonString(entry.requestId)}`;
+    let out = `${getHeaderPrefix(entry.timestamp, entry.level)}${isCleanJsonString(entry.message) ? `"${entry.message}"` : JSON.stringify(entry.message)}`;
+    if (entry.event !== undefined) {
+      out += isCleanJsonString(entry.event)
+        ? `,"event":"${entry.event}"`
+        : `,"event":${JSON.stringify(entry.event)}`;
+    }
+    if (entry.package !== undefined) {
+      out += isCleanJsonString(entry.package)
+        ? `,"package":"${entry.package}"`
+        : `,"package":${JSON.stringify(entry.package)}`;
+    }
+    if (entry.traceId !== undefined) {
+      out += isCleanJsonString(entry.traceId)
+        ? `,"traceId":"${entry.traceId}"`
+        : `,"traceId":${JSON.stringify(entry.traceId)}`;
+    }
+    if (entry.spanId !== undefined) {
+      out += isCleanJsonString(entry.spanId)
+        ? `,"spanId":"${entry.spanId}"`
+        : `,"spanId":${JSON.stringify(entry.spanId)}`;
+    }
+    if (entry.requestId !== undefined) {
+      out += isCleanJsonString(entry.requestId)
+        ? `,"requestId":"${entry.requestId}"`
+        : `,"requestId":${JSON.stringify(entry.requestId)}`;
+    }
 
     const ctx = entry.context;
     if (ctx !== EMPTY_CONTEXT) {
-      const keys = Object.keys(ctx);
-      for (let i = 0; i < keys.length; i++) {
-        const key = keys[i]!;
-        const val = ctx[key];
-        if (val === undefined) continue;
-        if (RESERVED_SET.has(key)) {
-          return safeJsonStringify(buildFlatRecord(entry, strategy, prefix));
-        }
-        const serialized = fastJsonValue(val);
-        if (serialized !== undefined) {
-          out += fastJsonKeyPrefix(key) + serialized;
+      const preSerialized = (ctx as Record<symbol, string | undefined>)[PRE_SERIALIZED_JSON_FIELDS];
+      if (preSerialized !== undefined) {
+        out += preSerialized;
+      } else {
+        for (const key in ctx) {
+          if (!Object.hasOwn(ctx, key)) continue;
+          const val = ctx[key];
+          if (val === undefined) continue;
+          if (key.length >= 5 && key.length <= 9 && RESERVED_SET.has(key)) {
+            return safeJsonStringify(buildFlatRecord(entry, strategy, prefix));
+          }
+          if (typeof val === "string") {
+            const kp = fastJsonKeyPrefix(key);
+            out += isCleanJsonString(val) ? `${kp}"${val}"` : `${kp}${JSON.stringify(val)}`;
+          } else {
+            const serialized = fastJsonValue(val);
+            if (serialized !== undefined) {
+              out += fastJsonKeyPrefix(key) + serialized;
+            }
+          }
         }
       }
     }
@@ -235,6 +305,13 @@ export function jsonFormat(options: JsonFormatOptions = {}): LogFormat {
 
     return `${out}}`;
   };
+
+  Object.defineProperty(formatter, DEFAULT_JSON_FORMAT_BRAND, {
+    value: { strategy, prefix },
+    enumerable: false,
+  });
+
+  return formatter;
 }
 
 const ANSI = {
@@ -358,55 +435,83 @@ export function prettyFormat(options: PrettyFormatOptions = {}): LogFormat {
     ? (code: string, text: string) => `${code}${text}${ANSI.reset}`
     : (_code: string, text: string) => text;
 
+  const levelBadges: Readonly<Record<ActiveLogLevel, string>> = {
+    debug: colorize(`${ANSI.bold}${LEVEL_COLORS.debug}`, LEVEL_LABELS.debug),
+    info: colorize(`${ANSI.bold}${LEVEL_COLORS.info}`, LEVEL_LABELS.info),
+    warn: colorize(`${ANSI.bold}${LEVEL_COLORS.warn}`, LEVEL_LABELS.warn),
+    error: colorize(`${ANSI.bold}${LEVEL_COLORS.error}`, LEVEL_LABELS.error),
+  };
+
+  const keyPrefixCache = new Map<string, string>();
+  const getKeyPrefix = (key: string): string => {
+    const hit = keyPrefixCache.get(key);
+    if (hit !== undefined) return hit;
+    const formatted = ` ${colorize(ANSI.cyan, key)}=`;
+    if (keyPrefixCache.size < 4096) {
+      keyPrefixCache.set(key, formatted);
+    }
+    return formatted;
+  };
+
+  let lastTs = "";
+  let lastTsFormatted = "";
+
   return (entry: LogEntry): string => {
-    const parts: string[] = [];
+    let header = "";
 
     if (timestampFormat === "time") {
-      parts.push(colorize(ANSI.gray, formatShortTime(entry.timestamp)));
+      if (entry.timestamp !== lastTs) {
+        lastTs = entry.timestamp;
+        lastTsFormatted = `${colorize(ANSI.gray, formatShortTime(entry.timestamp))} `;
+      }
+      header = lastTsFormatted;
     } else if (timestampFormat === "iso") {
-      parts.push(colorize(ANSI.gray, entry.timestamp));
+      if (entry.timestamp !== lastTs) {
+        lastTs = entry.timestamp;
+        lastTsFormatted = `${colorize(ANSI.gray, entry.timestamp)} `;
+      }
+      header = lastTsFormatted;
     }
 
-    parts.push(colorize(`${ANSI.bold}${LEVEL_COLORS[entry.level]}`, LEVEL_LABELS[entry.level]));
+    header += levelBadges[entry.level];
 
     if (entry.package) {
-      parts.push(colorize(ANSI.magenta, `[${entry.package}]`));
+      header += ` ${colorize(ANSI.magenta, `[${entry.package}]`)}`;
     }
 
     if (entry.traceId) {
       const displayTrace = fullTraceId ? entry.traceId : entry.traceId.slice(0, 8);
-      parts.push(colorize(ANSI.dim, `[trace:${displayTrace}]`));
+      header += ` ${colorize(ANSI.dim, `[trace:${displayTrace}]`)}`;
     } else if (entry.requestId) {
       const displayReq =
         entry.requestId.length > 12 ? entry.requestId.slice(0, 12) : entry.requestId;
-      parts.push(colorize(ANSI.dim, `[req:${displayReq}]`));
+      header += ` ${colorize(ANSI.dim, `[req:${displayReq}]`)}`;
     }
 
-    parts.push(entry.message);
+    header += ` ${entry.message}`;
 
-    // 展开 event 与剩余业务字段（受同样的保留键冲突保护；无冲突快路径跳过 buildFlatRecord 分配）。
-    const kvPairs: string[] = [];
+    // 展开 event 与剩余业务字段（受同样的保留键冲突保护；单字符串拼接避免 parts[]/kvPairs[] 分配）。
+    let kvOut = "";
     let usedFallback = false;
     if (entry.collisions === undefined) {
       if (entry.event !== undefined) {
-        kvPairs.push(`${colorize(ANSI.cyan, "event")}=${formatInlineValue(entry.event)}`);
+        kvOut += `${getKeyPrefix("event")}${formatInlineValue(entry.event)}`;
       }
       if (entry.requestId !== undefined && entry.traceId) {
-        kvPairs.push(`${colorize(ANSI.cyan, "requestId")}=${formatInlineValue(entry.requestId)}`);
+        kvOut += `${getKeyPrefix("requestId")}${formatInlineValue(entry.requestId)}`;
       }
       const ctx = entry.context;
       if (ctx !== EMPTY_CONTEXT) {
-        const keys = Object.keys(ctx);
-        for (let i = 0; i < keys.length; i++) {
-          const key = keys[i]!;
+        for (const key in ctx) {
+          if (!Object.hasOwn(ctx, key)) continue;
           const val = ctx[key];
           if (val === undefined) continue;
-          if (RESERVED_SET.has(key)) {
-            kvPairs.length = 0;
+          if (key.length >= 5 && key.length <= 9 && RESERVED_SET.has(key)) {
+            kvOut = "";
             usedFallback = true;
             break;
           }
-          kvPairs.push(`${colorize(ANSI.cyan, key)}=${formatInlineValue(val)}`);
+          kvOut += `${getKeyPrefix(key)}${formatInlineValue(val)}`;
         }
       }
     } else {
@@ -415,7 +520,8 @@ export function prettyFormat(options: PrettyFormatOptions = {}): LogFormat {
 
     if (usedFallback) {
       const flat = buildFlatRecord(entry, strategy, prefix);
-      for (const key of Object.keys(flat)) {
+      for (const key in flat) {
+        if (!Object.hasOwn(flat, key)) continue;
         if (
           key === "timestamp" ||
           key === "level" ||
@@ -430,15 +536,14 @@ export function prettyFormat(options: PrettyFormatOptions = {}): LogFormat {
         if (key === "requestId" && !entry.traceId) {
           continue;
         }
-        kvPairs.push(`${colorize(ANSI.cyan, key)}=${formatInlineValue(flat[key])}`);
+        kvOut += `${getKeyPrefix(key)}${formatInlineValue(flat[key])}`;
       }
     }
 
-    if (kvPairs.length > 0) {
-      parts.push(kvPairs.join(" "));
+    if (kvOut.length > 0) {
+      header += kvOut;
     }
 
-    const header = parts.join(" ");
     if (entry.error === undefined) {
       return header;
     }

@@ -57,6 +57,7 @@
   },
   "scripts": {
     "bench": "bun ./bench/logger.bench.ts",
+    "bench:frameworks": "bun run ./bench/logger-framework.bench.ts",
     "typecheck": "bun check",
     "test": "bun test ./test",
     "test:coverage": "bun test --coverage ./test"

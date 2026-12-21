@@ -143,6 +143,26 @@ export interface StructuredLoggerOptions {
   readonly onError?: LoggerErrorHandler;
 }
 
+/** 预编译字段模板可选的静态值类型提示，用于跳过运行期多态 `typeof` 分派。 */
+export type LogTemplateFieldType = "string" | "number" | "boolean" | "unknown";
+
+/** 模板字段规格：支持纯键名（通用类型）或 `[键名, 值类型]` 元组（强类型 + 零多态分派）。 */
+export type LogTemplateFieldSpec = string | readonly [key: string, type: LogTemplateFieldType];
+
+/** 由单个字段规格推导对应的位置参数类型。 */
+export type LogTemplateSlotValue<S> = S extends readonly [string, "string"]
+  ? string | undefined
+  : S extends readonly [string, "number"]
+    ? number | undefined
+    : S extends readonly [string, "boolean"]
+      ? boolean | undefined
+      : unknown;
+
+/** 由模板字段规格元组推导的位置参数元组类型（支持省略尾部或传入 `undefined` 以跳过该字段）。 */
+export type LogTemplateValues<TFields extends readonly LogTemplateFieldSpec[]> = {
+  readonly [K in keyof TFields]?: LogTemplateSlotValue<TFields[K]>;
+};
+
 /**
  * 生产级结构化 Logger，完全兼容 `@sunxjs/core` 的 `Logger` 接口，
  * 并补充动态调级、按包调级、刷盘、优雅关闭与 `AsyncDisposable` 能力。
@@ -154,6 +174,24 @@ export interface StructuredLogger extends Logger {
   readonly closed: boolean;
   /** 返回携带额外静态上下文的子 Logger，共享根实例的动态级别、管线与传输器。 */
   child(context: LogContext): StructuredLogger;
+  /**
+   * 预编译高频固定字段模板（固定消息），返回零临时 `context` 对象分配的位置参数发射器。
+   * 传入 `undefined` 的位置参数会在输出中省略；完整支持动态调级、脱敏、清洗与 ALS 追踪。
+   */
+  template<const TFields extends readonly LogTemplateFieldSpec[]>(
+    level: ActiveLogLevel,
+    message: string,
+    fields: TFields,
+    staticFields?: LogContext,
+  ): (...values: LogTemplateValues<TFields>) => void;
+  /**
+   * 预编译高频固定字段模板（动态消息）：返回函数的首参为 `message`，其余按位置对应 `fields`。
+   */
+  template<const TFields extends readonly LogTemplateFieldSpec[]>(
+    level: ActiveLogLevel,
+    fields: TFields,
+    staticFields?: LogContext,
+  ): (message: string, ...values: LogTemplateValues<TFields>) => void;
   /** 运行时动态修改全局日志级别（对所有已创建的 `child()` 即时生效）。 */
   setLevel(level: LogLevel): void;
   /** 运行时动态修改或清除指定 `package` 的日志级别覆盖。 */

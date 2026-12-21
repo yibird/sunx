@@ -97,6 +97,15 @@ async function main() {
     transports: [sink],
   });
   const child = logger.child({ service: "orders", package: "orders" });
+  const tplFlat3 = child.template("info", "order paid", [
+    ["orderId", "string"],
+    ["amount", "number"],
+    ["ok", "boolean"],
+  ] as const);
+  const tplNested = child.template("info", "auth check", [
+    ["password", "string"],
+    ["meta", "unknown"],
+  ] as const);
   const prettySink = new NullSinkTransport();
   const prettyLogger = createStructuredLogger({
     level: "info",
@@ -219,6 +228,15 @@ async function main() {
       },
     },
     {
+      name: "child.template (flat 3 keys)",
+      kind: "sync",
+      runSync: (n) => {
+        for (let i = 0; i < n; i++) {
+          tplFlat3("ord_123", 99, true);
+        }
+      },
+    },
+    {
       name: "child.info + ALS trace + 3 keys",
       kind: "sync",
       runSync: (n) =>
@@ -236,11 +254,37 @@ async function main() {
         ),
     },
     {
+      name: "child.template + ALS trace + 3 keys",
+      kind: "sync",
+      runSync: (n) =>
+        runWithLogContext(
+          {
+            requestId: "req_123",
+            traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+            spanId: "00f067aa0ba902b7",
+          },
+          () => {
+            for (let i = 0; i < n; i++) {
+              tplFlat3("ord_123", 99, true);
+            }
+          },
+        ),
+    },
+    {
       name: "child.info (masked secret + nested)",
       kind: "sync",
       runSync: (n) => {
         for (let i = 0; i < n; i++) {
           child.info("auth check", { password: "secret", meta: { userId: "u_1", retries: 2 } });
+        }
+      },
+    },
+    {
+      name: "child.template (masked secret + nested)",
+      kind: "sync",
+      runSync: (n) => {
+        for (let i = 0; i < n; i++) {
+          tplNested("secret", { userId: "u_1", retries: 2 });
         }
       },
     },

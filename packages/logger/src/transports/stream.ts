@@ -1,6 +1,12 @@
 import type { LogLevel } from "@sunxjs/core";
 import { LoggerConfigurationError, LoggerTransportError } from "../errors.ts";
-import { assertLogLevel } from "../levels.ts";
+import {
+  INTERNAL_DIRECT_WRITE,
+  INTERNAL_DIRECT_WRITE_RAW,
+  INTERNAL_SYNC_RAW_WRITER,
+  INTERNAL_TRANSPORT_EOL,
+} from "../internal.ts";
+import { assertLogLevel, type ActiveLogLevel } from "../levels.ts";
 import type { LogEntry, LogFormat, LogTransport } from "../types.ts";
 
 const DEFAULT_MAX_BUFFER_BYTES = 16 * 1024 * 1024;
@@ -51,6 +57,8 @@ export class StreamTransport implements LogTransport {
   readonly name: string;
   readonly level?: LogLevel;
   readonly format?: LogFormat;
+  readonly [INTERNAL_TRANSPORT_EOL]: string;
+  readonly [INTERNAL_SYNC_RAW_WRITER]?: (lineWithEol: string, level: ActiveLogLevel) => void;
 
   readonly #webWriter: WritableStreamDefaultWriter<string | Uint8Array> | undefined;
   readonly #nodeStream: NodeWritableLike | undefined;
@@ -73,6 +81,7 @@ export class StreamTransport implements LogTransport {
       options.level === undefined ? undefined : assertLogLevel(options.level, "transport.level");
     this.format = options.format;
     this.#eol = options.eol ?? "\n";
+    this[INTERNAL_TRANSPORT_EOL] = this.#eol;
     this.#ownsStream = options.ownsStream ?? false;
     this.#maxBufferBytes = options.maxBufferBytes ?? DEFAULT_MAX_BUFFER_BYTES;
     if (!Number.isInteger(this.#maxBufferBytes) || this.#maxBufferBytes < 1) {
@@ -86,7 +95,24 @@ export class StreamTransport implements LogTransport {
     if (isWebWritableStream(options.stream)) {
       this.#webWriter = options.stream.getWriter();
     } else if (typeof options.stream.write === "function") {
-      this.#nodeStream = options.stream;
+      const nodeStream = options.stream;
+      this.#nodeStream = nodeStream;
+      const maxBytes = this.#maxBufferBytes;
+      const maxThird = Math.floor(maxBytes / 3);
+      this[INTERNAL_SYNC_RAW_WRITER] = (lineWithEol: string, _level: ActiveLogLevel): void => {
+        if (this.#closed) return;
+        if (lineWithEol.length > maxThird && Buffer.byteLength(lineWithEol, "utf8") > maxBytes) {
+          this.#droppedCount++;
+          this.#reportError(
+            new LoggerTransportError(
+              `StreamTransport buffer limit (${maxBytes} bytes) exceeded; dropping log record.`,
+              { transport: this.name },
+            ),
+          );
+          return;
+        }
+        nodeStream.write(lineWithEol);
+      };
     } else {
       throw new LoggerConfigurationError(
         "StreamTransport stream must implement write() or getWriter().",
@@ -100,14 +126,27 @@ export class StreamTransport implements LogTransport {
   }
 
   write(formatted: string, _entry: LogEntry): void | Promise<void> {
-    if (this.#closed) return;
-    const text = `${formatted}${this.#eol}`;
-    const payload: string | Uint8Array = this.#encoder ? this.#encoder.encode(text) : text;
-    const bytes =
-      typeof payload === "string" ? Buffer.byteLength(payload, "utf8") : payload.byteLength;
+    return this.#writeDirect(formatted, false);
+  }
 
-    if (this.#webWriter) {
-      if (this.#queuedBytes + bytes > this.#maxBufferBytes) {
+  [INTERNAL_DIRECT_WRITE](formatted: string, _level: ActiveLogLevel): void | Promise<void> {
+    return this.#writeDirect(formatted, false);
+  }
+
+  [INTERNAL_DIRECT_WRITE_RAW](lineWithEol: string, _level: ActiveLogLevel): void | Promise<void> {
+    return this.#writeDirect(lineWithEol, true);
+  }
+
+  #writeDirect(input: string, alreadyHasEol: boolean): void | Promise<void> {
+    if (this.#closed) return;
+    const text = alreadyHasEol ? input : `${input}${this.#eol}`;
+
+    if (this.#nodeStream) {
+      // UTF-8 单字符至多 3 字节；数学上保证不超过上限时直接跳过 Buffer.byteLength 扫描。
+      if (
+        text.length * 3 > this.#maxBufferBytes &&
+        Buffer.byteLength(text, "utf8") > this.#maxBufferBytes
+      ) {
         this.#droppedCount++;
         this.#reportError(
           new LoggerTransportError(
@@ -117,18 +156,15 @@ export class StreamTransport implements LogTransport {
         );
         return;
       }
-      this.#queuedBytes += bytes;
-      const writer = this.#webWriter;
-      const writeOp = this.#pendingWrite
-        .then(() => writer.write(payload))
-        .finally(() => {
-          this.#queuedBytes = Math.max(0, this.#queuedBytes - bytes);
-        });
-      this.#pendingWrite = writeOp.catch(() => {});
-      return writeOp;
+      this.#nodeStream.write(text);
+      return;
     }
 
-    if (bytes > this.#maxBufferBytes) {
+    const payload: string | Uint8Array = this.#encoder ? this.#encoder.encode(text) : text;
+    const bytes =
+      typeof payload === "string" ? Buffer.byteLength(payload, "utf8") : payload.byteLength;
+
+    if (this.#queuedBytes + bytes > this.#maxBufferBytes) {
       this.#droppedCount++;
       this.#reportError(
         new LoggerTransportError(
@@ -138,8 +174,15 @@ export class StreamTransport implements LogTransport {
       );
       return;
     }
-
-    this.#nodeStream!.write(payload);
+    this.#queuedBytes += bytes;
+    const writer = this.#webWriter!;
+    const writeOp = this.#pendingWrite
+      .then(() => writer.write(payload))
+      .finally(() => {
+        this.#queuedBytes = Math.max(0, this.#queuedBytes - bytes);
+      });
+    this.#pendingWrite = writeOp.catch(() => {});
+    return writeOp;
   }
 
   #reportError(error: unknown): void {

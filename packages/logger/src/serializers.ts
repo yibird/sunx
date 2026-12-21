@@ -13,6 +13,9 @@ function safeGet(target: object, key: string): unknown {
   }
 }
 
+/** 可重入错误祖先栈：常见单层 Error 序列化零 `WeakSet` 分配。 */
+const ERROR_ANCESTOR_STACK: Error[] = [];
+
 /**
  * 将 `Error`（含 `AggregateError`、嵌套 `cause` 链及 `code`/`status` 等自定义可枚举属性）
  * 序列化为纯数据对象，自动防护循环引用与超深 `cause` 链。
@@ -20,20 +23,21 @@ function safeGet(target: object, key: string): unknown {
  */
 export function serializeError(value: unknown, maxDepth = DEFAULT_MAX_ERROR_DEPTH): unknown {
   if (!(value instanceof Error)) return value;
-  const ancestors = new WeakSet<object>();
-  return serializeErrorInner(value, 0, Math.max(1, maxDepth), ancestors);
+  return serializeErrorInner(value, 0, Math.max(1, maxDepth), ERROR_ANCESTOR_STACK.length);
 }
 
 function serializeErrorInner(
   error: Error,
   depth: number,
   maxDepth: number,
-  ancestors: WeakSet<object>,
+  stackBase: number,
 ): Record<string, unknown> {
-  if (ancestors.has(error)) {
-    return { name: error.name || "Error", message: "[Circular]" };
+  for (let k = stackBase; k < ERROR_ANCESTOR_STACK.length; k++) {
+    if (ERROR_ANCESTOR_STACK[k] === error) {
+      return { name: error.name || "Error", message: "[Circular]" };
+    }
   }
-  ancestors.add(error);
+  ERROR_ANCESTOR_STACK.push(error);
   try {
     const out: Record<string, unknown> = {
       name: typeof error.name === "string" && error.name.length > 0 ? error.name : "Error",
@@ -49,8 +53,9 @@ function serializeErrorInner(
       out.stack = error.stack;
     }
 
-    // 保留 Error 实例上附加的可枚举诊断属性（如 status、retryable、transport、details 等）。
-    for (const key of Object.keys(error)) {
+    // 保留 Error 实例上附加的可枚举诊断属性（避免为常规零自有可枚举键 Error 分配 Object.keys 数组）。
+    for (const key in error) {
+      if (!Object.hasOwn(error, key)) continue;
       if (
         key === "name" ||
         key === "message" ||
@@ -68,7 +73,7 @@ function serializeErrorInner(
           key,
           prop instanceof Error
             ? depth + 1 < maxDepth
-              ? serializeErrorInner(prop, depth + 1, maxDepth, ancestors)
+              ? serializeErrorInner(prop, depth + 1, maxDepth, stackBase)
               : { name: prop.name, message: prop.message }
             : prop,
         );
@@ -82,7 +87,7 @@ function serializeErrorInner(
         if (depth + 1 >= maxDepth) {
           return { name: item.name || "Error", message: item.message };
         }
-        return serializeErrorInner(item, depth + 1, maxDepth, ancestors);
+        return serializeErrorInner(item, depth + 1, maxDepth, stackBase);
       });
     }
 
@@ -92,7 +97,7 @@ function serializeErrorInner(
       if (cause instanceof Error) {
         out.cause =
           depth + 1 < maxDepth
-            ? serializeErrorInner(cause, depth + 1, maxDepth, ancestors)
+            ? serializeErrorInner(cause, depth + 1, maxDepth, stackBase)
             : { name: cause.name || "Error", message: cause.message };
       } else {
         out.cause = cause;
@@ -101,7 +106,7 @@ function serializeErrorInner(
 
     return out;
   } finally {
-    ancestors.delete(error);
+    ERROR_ANCESTOR_STACK.pop();
   }
 }
 

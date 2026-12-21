@@ -126,6 +126,36 @@ const AppModule = defineModule({
 });
 ```
 
+## 高频路径零分配字段模板（`logger.template`）
+
+在每秒数万至数百万次的热路径中，使用 `logger.template(...)` 预编译固定字段模板，避免每次调用构造临时上下文对象、重复遍历键名与查脱敏表（同时完整保留动态调级、脱敏、清洗、`AsyncLocalStorage` 追踪与 `close()` 热切换）：
+
+```ts
+const orderLog = logger.child({ service: "orders" });
+
+// 固定消息 + 强类型位置参数（[key, type] 可跳过运行期 typeof 分派，同时保留脱敏与类型不匹配回退）：
+const logOrderPaid = orderLog.template(
+  "info",
+  "order paid",
+  [
+    ["orderId", "string"],
+    ["amount", "number"],
+    ["ok", "boolean"],
+  ] as const,
+  { event: "order.paid" },
+);
+logOrderPaid("ord_123", 99.5, true);
+logOrderPaid("ord_124", undefined, false); // 传入 undefined 的位置参数会自动省略
+
+// 也支持纯字段名数组（通用类型）：
+const logHttpDone = orderLog.template("info", ["method", "route", "status", "durationMs"] as const, {
+  event: "http.request.completed",
+});
+logHttpDone("GET /orders/42 200", "GET", "/orders/:id", 200, 1.42);
+```
+
+`@sunxjs/logger/http`（`httpLogging()`）与 `@sunxjs/logger/queue`（`queueLoggingObserver()`）内部已自动采用预编译字段模板消除高频请求与任务观测的临时对象分配。
+
 ## 与 OpenTelemetry（`@sunxjs/observability`）协同
 
 ```ts

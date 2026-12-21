@@ -323,10 +323,228 @@ function isLoggerLike(value: unknown): value is Logger {
  * - 优先使用 `@sunxjs/http` 被动 `ctx.onAbort()` 订阅取消事件，避免热路径急切分配 `AbortController`，
  *   并在 `finally` 精确退订；所有日志与钩子异常完全隔离。
  */
+interface HttpLogTemplates {
+  readonly startedDebug: (msg: string, method: string, route: string, path: string) => void;
+  readonly completedDebug: (
+    msg: string,
+    method: string,
+    route: string,
+    path: string,
+    status: number,
+    durationMs: number,
+  ) => void;
+  readonly completedInfo: (
+    msg: string,
+    method: string,
+    route: string,
+    path: string,
+    status: number,
+    durationMs: number,
+  ) => void;
+  readonly completedWarn: (
+    msg: string,
+    method: string,
+    route: string,
+    path: string,
+    status: number,
+    durationMs: number,
+  ) => void;
+  readonly completedError: (
+    msg: string,
+    method: string,
+    route: string,
+    path: string,
+    status: number,
+    durationMs: number,
+  ) => void;
+  readonly failedWarn: (
+    msg: string,
+    method: string,
+    route: string,
+    path: string,
+    status: number,
+    durationMs: number,
+    errorCode?: string,
+  ) => void;
+  readonly failedError: (
+    msg: string,
+    method: string,
+    route: string,
+    path: string,
+    status: number,
+    durationMs: number,
+    error?: unknown,
+  ) => void;
+  readonly abortedWarn: (
+    msg: string,
+    method: string,
+    route: string,
+    path: string,
+    status: number,
+    aborted: boolean,
+    timedOut: boolean,
+    durationMs: number,
+  ) => void;
+  readonly abortedError: (
+    msg: string,
+    method: string,
+    route: string,
+    path: string,
+    status: number,
+    aborted: boolean,
+    timedOut: boolean,
+    durationMs: number,
+    error?: unknown,
+  ) => void;
+}
+
+const HTTP_START_FIELDS = [
+  ["method", "string"],
+  ["route", "string"],
+  ["path", "string"],
+] as const;
+const HTTP_DONE_FIELDS = [
+  ["method", "string"],
+  ["route", "string"],
+  ["path", "string"],
+  ["status", "number"],
+  ["durationMs", "number"],
+] as const;
+const HTTP_FAILED_WARN_FIELDS = [
+  ["method", "string"],
+  ["route", "string"],
+  ["path", "string"],
+  ["status", "number"],
+  ["durationMs", "number"],
+  ["errorCode", "string"],
+] as const;
+const HTTP_FAILED_ERROR_FIELDS = [
+  ["method", "string"],
+  ["route", "string"],
+  ["path", "string"],
+  ["status", "number"],
+  ["durationMs", "number"],
+  "error",
+] as const;
+const HTTP_ABORT_WARN_FIELDS = [
+  ["method", "string"],
+  ["route", "string"],
+  ["path", "string"],
+  ["status", "number"],
+  ["aborted", "boolean"],
+  ["timedOut", "boolean"],
+  ["durationMs", "number"],
+] as const;
+const HTTP_ABORT_ERROR_FIELDS = [
+  ["method", "string"],
+  ["route", "string"],
+  ["path", "string"],
+  ["status", "number"],
+  ["aborted", "boolean"],
+  ["timedOut", "boolean"],
+  ["durationMs", "number"],
+  "error",
+] as const;
+
+function buildHttpLogTemplates(structuredHttpLog: StructuredLogger): HttpLogTemplates {
+  return {
+    startedDebug: structuredHttpLog.template("debug", HTTP_START_FIELDS, {
+      event: "http.request.started",
+    }),
+    completedDebug: structuredHttpLog.template("debug", HTTP_DONE_FIELDS, {
+      event: "http.request.completed",
+    }),
+    completedInfo: structuredHttpLog.template("info", HTTP_DONE_FIELDS, {
+      event: "http.request.completed",
+    }),
+    completedWarn: structuredHttpLog.template("warn", HTTP_DONE_FIELDS, {
+      event: "http.request.completed",
+    }),
+    completedError: structuredHttpLog.template("error", HTTP_DONE_FIELDS, {
+      event: "http.request.completed",
+    }),
+    failedWarn: structuredHttpLog.template("warn", HTTP_FAILED_WARN_FIELDS, {
+      event: "http.request.failed",
+    }),
+    failedError: structuredHttpLog.template("error", HTTP_FAILED_ERROR_FIELDS, {
+      event: "http.request.failed",
+    }),
+    abortedWarn: structuredHttpLog.template("warn", HTTP_ABORT_WARN_FIELDS, {
+      event: "http.request.aborted",
+    }),
+    abortedError: structuredHttpLog.template("error", HTTP_ABORT_ERROR_FIELDS, {
+      event: "http.request.aborted",
+    }),
+  };
+}
+
+function isBundleOutputEnabled(
+  structuredHttpLog: StructuredLogger | undefined,
+  level: ActiveLogLevel,
+): boolean {
+  return structuredHttpLog === undefined || structuredHttpLog.isLevelEnabled(level);
+}
+
+function applyResponseTraceHeaders(
+  response: Response,
+  exposeRequestIdHeader: boolean,
+  requestIdHeader: string,
+  requestId: string,
+  exposeTraceparentHeader: boolean,
+  traceHeader: string,
+  traceparent: string,
+): Response {
+  if (exposeRequestIdHeader && exposeTraceparentHeader) {
+    return attachResponseHeaders(response, requestIdHeader, requestId, traceHeader, traceparent);
+  }
+  if (exposeRequestIdHeader) {
+    return attachResponseHeaders(response, requestIdHeader, requestId);
+  }
+  if (exposeTraceparentHeader) {
+    return attachResponseHeaders(response, traceHeader, traceparent);
+  }
+  return response;
+}
+
+function appendOptionalHttpFields(
+  fields: Record<string, unknown>,
+  ctx: HttpContext,
+  includeQuery: boolean,
+  includeUserAgent: boolean,
+  extraContext: HttpLoggingOptions["extraContext"],
+  response?: Response,
+): Record<string, unknown> {
+  if (includeQuery) {
+    const queryString = ctx.query.toString();
+    if (queryString.length > 0) {
+      fields.query = queryString;
+    }
+  }
+  if (includeUserAgent) {
+    const ua = ctx.headers.get("user-agent");
+    if (ua) fields.userAgent = ua;
+  }
+  if (extraContext) {
+    const extra = safeCall(() => extraContext(ctx, response));
+    if (extra && typeof extra === "object") {
+      const keys = Object.keys(extra);
+      for (let i = 0; i < keys.length; i++) {
+        const key = keys[i]!;
+        const value = extra[key];
+        if (value !== undefined) {
+          setProp(fields, key, value);
+        }
+      }
+    }
+  }
+  return fields;
+}
+
 interface CachedLoggerBundle {
   readonly logger: Logger;
   readonly httpLog: Logger;
   readonly structuredHttpLog: StructuredLogger | undefined;
+  readonly templates: HttpLogTemplates | undefined;
   readonly hasProviders: boolean;
 }
 
@@ -342,10 +560,15 @@ export function httpLogging(
   const pkgName = options.packageName ?? "http";
   const buildBundle = (resolved: Logger): CachedLoggerBundle => {
     const wrapped = packageLogger(resolved, pkgName);
+    const structuredHttpLog = isStructuredLogger(wrapped) ? wrapped : undefined;
     return {
       logger: resolved,
       httpLog: wrapped,
-      structuredHttpLog: isStructuredLogger(wrapped) ? wrapped : undefined,
+      structuredHttpLog,
+      templates:
+        structuredHttpLog !== undefined && typeof structuredHttpLog.template === "function"
+          ? buildHttpLogTemplates(structuredHttpLog)
+          : undefined,
       hasProviders: hasLoggerContextProviders(resolved),
     };
   };
@@ -372,9 +595,7 @@ export function httpLogging(
     next: HttpNext,
     bundle: CachedLoggerBundle,
   ): Promise<Response> => {
-    const { logger, httpLog, structuredHttpLog, hasProviders } = bundle;
-    const isOutputEnabled = (level: ActiveLogLevel): boolean =>
-      structuredHttpLog === undefined || structuredHttpLog.isLevelEnabled(level);
+    const { logger, httpLog, structuredHttpLog, templates, hasProviders } = bundle;
 
     const trace = resolveRequestTrace(
       ctx,
@@ -411,24 +632,17 @@ export function httpLogging(
       !structuredHttpLog.isLevelEnabled("error")
     ) {
       return runWithOwnedLogContext(asyncFields, () =>
-        next().then((res) => {
-          if (exposeRequestIdHeader && exposeTraceparentHeader) {
-            return attachResponseHeaders(
-              res,
-              requestIdHeader,
-              trace.requestId,
-              traceHeader,
-              trace.traceparent,
-            );
-          }
-          if (exposeRequestIdHeader) {
-            return attachResponseHeaders(res, requestIdHeader, trace.requestId);
-          }
-          if (exposeTraceparentHeader) {
-            return attachResponseHeaders(res, traceHeader, trace.traceparent);
-          }
-          return res;
-        }),
+        next().then((res) =>
+          applyResponseTraceHeaders(
+            res,
+            exposeRequestIdHeader,
+            requestIdHeader,
+            trace.requestId,
+            exposeTraceparentHeader,
+            traceHeader,
+            trace.traceparent,
+          ),
+        ),
       );
     }
 
@@ -438,45 +652,32 @@ export function httpLogging(
       const startedAt = performance.now();
       const actualPath = requestPathOf(ctx);
 
-      const appendOptionalFields = (
-        fields: Record<string, unknown>,
-        response?: Response,
-      ): Record<string, unknown> => {
-        if (includeQuery) {
-          const queryString = ctx.query.toString();
-          if (queryString.length > 0) {
-            fields.query = queryString;
+      if (logStart && isBundleOutputEnabled(structuredHttpLog, "debug")) {
+        const msg = `${ctx.method} ${actualPath} started`;
+        if (!hasOptionalFields && templates !== undefined) {
+          try {
+            templates.startedDebug(msg, ctx.method, routeOf(ctx), actualPath);
+          } catch {
+            // 日志输出端异常必须完全隔离。
           }
-        }
-        if (includeUserAgent) {
-          const ua = ctx.headers.get("user-agent");
-          if (ua) fields.userAgent = ua;
-        }
-        if (extraContext) {
-          const extra = safeCall(() => extraContext(ctx, response));
-          if (extra && typeof extra === "object") {
-            const keys = Object.keys(extra);
-            for (let i = 0; i < keys.length; i++) {
-              const key = keys[i]!;
-              const value = extra[key];
-              if (value !== undefined) {
-                setProp(fields, key, value);
-              }
-            }
+        } else {
+          const startFields: Record<string, unknown> = {
+            method: ctx.method,
+            route: routeOf(ctx),
+            path: actualPath,
+            event: "http.request.started",
+          };
+          if (hasOptionalFields) {
+            appendOptionalHttpFields(
+              startFields,
+              ctx,
+              includeQuery,
+              includeUserAgent,
+              extraContext,
+            );
           }
+          writeAtLevel(httpLog, "debug", msg, startFields);
         }
-        return fields;
-      };
-
-      if (logStart && isOutputEnabled("debug")) {
-        const startFields: Record<string, unknown> = {
-          method: ctx.method,
-          route: routeOf(ctx),
-          path: actualPath,
-          event: "http.request.started",
-        };
-        if (hasOptionalFields) appendOptionalFields(startFields);
-        writeAtLevel(httpLog, "debug", `${ctx.method} ${actualPath} started`, startFields);
       }
 
       // 单次结算保护：保证正常响应、抛错与信号中止三条路径中最多输出一条结束日志。
@@ -487,8 +688,40 @@ export function httpLogging(
         const timedOut = isTimeoutReason(reason);
         const status = reason instanceof HttpError ? reason.status : timedOut ? 504 : 499;
         const level: ActiveLogLevel = status >= 500 ? "error" : "warn";
-        if (!isOutputEnabled(level)) return;
+        if (!isBundleOutputEnabled(structuredHttpLog, level)) return;
         const durationMs = Math.round(Math.max(0, performance.now() - startedAt) * 100) / 100;
+        const msg = `${ctx.method} ${actualPath} ${timedOut ? "timed out" : "aborted"}`;
+        if (!hasOptionalFields && templates !== undefined) {
+          try {
+            if (level === "error") {
+              templates.abortedError(
+                msg,
+                ctx.method,
+                routeOf(ctx),
+                actualPath,
+                status,
+                true,
+                timedOut,
+                durationMs,
+                reason,
+              );
+            } else {
+              templates.abortedWarn(
+                msg,
+                ctx.method,
+                routeOf(ctx),
+                actualPath,
+                status,
+                true,
+                timedOut,
+                durationMs,
+              );
+            }
+          } catch {
+            // 日志输出端异常必须完全隔离。
+          }
+          return;
+        }
         const abortFields: Record<string, unknown> = {
           method: ctx.method,
           route: routeOf(ctx),
@@ -499,14 +732,10 @@ export function httpLogging(
           timedOut,
           durationMs,
         };
-        if (hasOptionalFields) appendOptionalFields(abortFields);
-        writeAtLevel(
-          httpLog,
-          level,
-          `${ctx.method} ${actualPath} ${timedOut ? "timed out" : "aborted"}`,
-          abortFields,
-          level === "error" ? reason : undefined,
-        );
+        if (hasOptionalFields) {
+          appendOptionalHttpFields(abortFields, ctx, includeQuery, includeUserAgent, extraContext);
+        }
+        writeAtLevel(httpLog, level, msg, abortFields, level === "error" ? reason : undefined);
       };
 
       // 优先使用被动 ctx.onAbort 避免正常请求分配 AbortController；仅当自定义测试桩缺少 onAbort 时回退 ctx.signal。
@@ -539,20 +768,15 @@ export function httpLogging(
       return nextPromise.then(
         (rawResponse) => {
           detachAbort();
-          let response = rawResponse;
-          if (exposeRequestIdHeader && exposeTraceparentHeader) {
-            response = attachResponseHeaders(
-              response,
-              requestIdHeader,
-              trace.requestId,
-              traceHeader,
-              trace.traceparent,
-            );
-          } else if (exposeRequestIdHeader) {
-            response = attachResponseHeaders(response, requestIdHeader, trace.requestId);
-          } else if (exposeTraceparentHeader) {
-            response = attachResponseHeaders(response, traceHeader, trace.traceparent);
-          }
+          const response = applyResponseTraceHeaders(
+            rawResponse,
+            exposeRequestIdHeader,
+            requestIdHeader,
+            trace.requestId,
+            exposeTraceparentHeader,
+            traceHeader,
+            trace.traceparent,
+          );
 
           if (!finished) {
             finished = true;
@@ -561,18 +785,72 @@ export function httpLogging(
               customLevelForStatus !== undefined
                 ? (safeCall(() => levelForStatus(status)) ?? defaultLevelForStatus(status))
                 : defaultLevelForStatus(status);
-            if (isOutputEnabled(level)) {
+            if (isBundleOutputEnabled(structuredHttpLog, level)) {
               const durationMs = Math.round(Math.max(0, performance.now() - startedAt) * 100) / 100;
-              const doneFields: Record<string, unknown> = {
-                method: ctx.method,
-                route: routeOf(ctx),
-                path: actualPath,
-                event: "http.request.completed",
-                status,
-                durationMs,
-              };
-              if (hasOptionalFields) appendOptionalFields(doneFields, response);
-              writeAtLevel(httpLog, level, `${ctx.method} ${actualPath} ${status}`, doneFields);
+              const msg = `${ctx.method} ${actualPath} ${status}`;
+              if (!hasOptionalFields && templates !== undefined) {
+                try {
+                  if (level === "info") {
+                    templates.completedInfo(
+                      msg,
+                      ctx.method,
+                      routeOf(ctx),
+                      actualPath,
+                      status,
+                      durationMs,
+                    );
+                  } else if (level === "warn") {
+                    templates.completedWarn(
+                      msg,
+                      ctx.method,
+                      routeOf(ctx),
+                      actualPath,
+                      status,
+                      durationMs,
+                    );
+                  } else if (level === "error") {
+                    templates.completedError(
+                      msg,
+                      ctx.method,
+                      routeOf(ctx),
+                      actualPath,
+                      status,
+                      durationMs,
+                    );
+                  } else {
+                    templates.completedDebug(
+                      msg,
+                      ctx.method,
+                      routeOf(ctx),
+                      actualPath,
+                      status,
+                      durationMs,
+                    );
+                  }
+                } catch {
+                  // 日志输出端异常必须完全隔离。
+                }
+              } else {
+                const doneFields: Record<string, unknown> = {
+                  method: ctx.method,
+                  route: routeOf(ctx),
+                  path: actualPath,
+                  event: "http.request.completed",
+                  status,
+                  durationMs,
+                };
+                if (hasOptionalFields) {
+                  appendOptionalHttpFields(
+                    doneFields,
+                    ctx,
+                    includeQuery,
+                    includeUserAgent,
+                    extraContext,
+                    response,
+                  );
+                }
+                writeAtLevel(httpLog, level, msg, doneFields);
+              }
             }
           }
 
@@ -587,27 +865,72 @@ export function httpLogging(
               customLevelForStatus !== undefined
                 ? (safeCall(() => levelForStatus(status)) ?? defaultLevelForStatus(status))
                 : defaultLevelForStatus(status);
-            if (isOutputEnabled(level)) {
+            if (isBundleOutputEnabled(structuredHttpLog, level)) {
               const durationMs = Math.round(Math.max(0, performance.now() - startedAt) * 100) / 100;
-              const errorFields: Record<string, unknown> = {
-                method: ctx.method,
-                route: routeOf(ctx),
-                path: actualPath,
-                event: "http.request.failed",
-                status,
-                durationMs,
-              };
-              if (hasOptionalFields) appendOptionalFields(errorFields);
-              if (error instanceof HttpError && level !== "error" && error.code !== undefined) {
-                errorFields.errorCode = error.code;
+              const msg = `${ctx.method} ${actualPath} failed (${status})`;
+              if (
+                !hasOptionalFields &&
+                templates !== undefined &&
+                (level === "error" || level === "warn")
+              ) {
+                try {
+                  if (level === "error") {
+                    templates.failedError(
+                      msg,
+                      ctx.method,
+                      routeOf(ctx),
+                      actualPath,
+                      status,
+                      durationMs,
+                      error,
+                    );
+                  } else {
+                    const errorCode =
+                      error instanceof HttpError && error.code !== undefined
+                        ? error.code
+                        : undefined;
+                    templates.failedWarn(
+                      msg,
+                      ctx.method,
+                      routeOf(ctx),
+                      actualPath,
+                      status,
+                      durationMs,
+                      errorCode,
+                    );
+                  }
+                } catch {
+                  // 日志输出端异常必须完全隔离。
+                }
+              } else {
+                const errorFields: Record<string, unknown> = {
+                  method: ctx.method,
+                  route: routeOf(ctx),
+                  path: actualPath,
+                  event: "http.request.failed",
+                  status,
+                  durationMs,
+                };
+                if (hasOptionalFields) {
+                  appendOptionalHttpFields(
+                    errorFields,
+                    ctx,
+                    includeQuery,
+                    includeUserAgent,
+                    extraContext,
+                  );
+                }
+                if (error instanceof HttpError && level !== "error" && error.code !== undefined) {
+                  errorFields.errorCode = error.code;
+                }
+                writeAtLevel(
+                  httpLog,
+                  level,
+                  msg,
+                  errorFields,
+                  level === "error" ? error : undefined,
+                );
               }
-              writeAtLevel(
-                httpLog,
-                level,
-                `${ctx.method} ${actualPath} failed (${status})`,
-                errorFields,
-                level === "error" ? error : undefined,
-              );
             }
           }
           throw error;

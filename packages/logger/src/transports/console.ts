@@ -1,4 +1,10 @@
 import type { LogLevel } from "@sunxjs/core";
+import {
+  INTERNAL_DIRECT_WRITE,
+  INTERNAL_DIRECT_WRITE_RAW,
+  INTERNAL_SYNC_RAW_WRITER,
+  INTERNAL_TRANSPORT_EOL,
+} from "../internal.ts";
 import { assertLogLevel, type ActiveLogLevel } from "../levels.ts";
 import type { LogEntry, LogFormat, LogTransport } from "../types.ts";
 
@@ -39,10 +45,11 @@ export class ConsoleTransport implements LogTransport {
   readonly name: string;
   readonly level?: LogLevel;
   readonly format?: LogFormat;
+  readonly [INTERNAL_TRANSPORT_EOL]?: string;
+  readonly [INTERNAL_DIRECT_WRITE_RAW]?: (lineWithEol: string, level: ActiveLogLevel) => void;
+  readonly [INTERNAL_SYNC_RAW_WRITER]?: (lineWithEol: string, level: ActiveLogLevel) => void;
 
-  readonly #stderrLevels: ReadonlySet<ActiveLogLevel>;
-  readonly #stdout: ConsoleWritable | undefined;
-  readonly #stderr: ConsoleWritable | undefined;
+  readonly #targets: Readonly<Record<ActiveLogLevel, ConsoleWritable | undefined>>;
   readonly #console: Pick<Console, "debug" | "info" | "warn" | "error"> | undefined;
   readonly #eol: string;
 
@@ -51,23 +58,57 @@ export class ConsoleTransport implements LogTransport {
     this.level =
       options.level === undefined ? undefined : assertLogLevel(options.level, "transport.level");
     this.format = options.format;
-    this.#stderrLevels = new Set<ActiveLogLevel>(options.stderrLevels ?? ["error"]);
+    const stderrLevels = new Set<ActiveLogLevel>(options.stderrLevels ?? ["error"]);
     this.#eol = options.eol ?? "\n";
     this.#console = options.console;
-    this.#stdout = options.stdout ?? (typeof process !== "undefined" ? process.stdout : undefined);
-    this.#stderr = options.stderr ?? (typeof process !== "undefined" ? process.stderr : undefined);
+    const stdout = options.stdout ?? (typeof process !== "undefined" ? process.stdout : undefined);
+    const stderr = options.stderr ?? (typeof process !== "undefined" ? process.stderr : undefined);
+    this.#targets = {
+      debug: stderrLevels.has("debug") ? stderr : stdout,
+      info: stderrLevels.has("info") ? stderr : stdout,
+      warn: stderrLevels.has("warn") ? stderr : stdout,
+      error: stderrLevels.has("error") ? stderr : stdout,
+    };
+
+    if (!this.#console) {
+      this[INTERNAL_TRANSPORT_EOL] = this.#eol;
+      const tDebug = this.#targets.debug;
+      const tInfo = this.#targets.info;
+      const tWarn = this.#targets.warn;
+      const tError = this.#targets.error;
+      const eolLen = this.#eol.length;
+      const writeRaw = (lineWithEol: string, level: ActiveLogLevel): void => {
+        const target =
+          level === "info" ? tInfo : level === "warn" ? tWarn : level === "error" ? tError : tDebug;
+        if (target !== undefined) {
+          target.write(lineWithEol);
+          return;
+        }
+        console[level](lineWithEol.slice(0, lineWithEol.length - eolLen));
+      };
+      this[INTERNAL_DIRECT_WRITE_RAW] = writeRaw;
+      this[INTERNAL_SYNC_RAW_WRITER] = writeRaw;
+    }
   }
 
   write(formatted: string, entry: LogEntry): void {
+    this.#writeDirect(formatted, entry.level);
+  }
+
+  [INTERNAL_DIRECT_WRITE](formatted: string, level: ActiveLogLevel): void {
+    this.#writeDirect(formatted, level);
+  }
+
+  #writeDirect(formatted: string, level: ActiveLogLevel): void {
     if (this.#console) {
-      this.#console[entry.level](formatted);
+      this.#console[level](formatted);
       return;
     }
-    const target = this.#stderrLevels.has(entry.level) ? this.#stderr : this.#stdout;
+    const target = this.#targets[level];
     if (target) {
       target.write(`${formatted}${this.#eol}`);
       return;
     }
-    console[entry.level](formatted);
+    console[level](formatted);
   }
 }
