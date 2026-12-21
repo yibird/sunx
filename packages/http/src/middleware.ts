@@ -1,5 +1,5 @@
 // @sunxjs/transform-ignore
-import { RequestContext } from "./context.ts";
+import { RequestContext, type PooledChainSlot } from "./context.ts";
 import type { CookieOptions } from "./cookies.ts";
 import { ForbiddenError, HttpDefinitionError, HttpError, TooManyRequestsError } from "./errors.ts";
 import { assertOptionKeys } from "./module.ts";
@@ -8,11 +8,104 @@ import type { HttpContext, HttpMiddleware, HttpNext } from "./types.ts";
 
 export type MiddlewareHandler = (ctx: HttpContext) => Response | Promise<Response>;
 const NEXT_TWICE = "next() called multiple times.";
+const MAX_CHAIN_POOL = 2_048;
 
 function callPromised(fn: MiddlewareHandler, ctx: HttpContext): Promise<Response> {
   try {
     const v = fn(ctx);
     return v instanceof Promise ? v : Promise.resolve(v);
+  } catch (err) {
+    return Promise.reject(err);
+  }
+}
+
+function runUnpooled1(
+  m0: HttpMiddleware,
+  h0: HttpMiddleware["handle"],
+  handler: MiddlewareHandler,
+  ctx: HttpContext,
+): Response | Promise<Response> {
+  let called = false;
+  try {
+    return h0.call(m0, ctx, () => {
+      if (called) return Promise.reject(new Error(NEXT_TWICE));
+      called = true;
+      return callPromised(handler, ctx);
+    });
+  } catch (err) {
+    return Promise.reject(err);
+  }
+}
+
+function runUnpooled2(
+  m0: HttpMiddleware,
+  m1: HttpMiddleware,
+  h0: HttpMiddleware["handle"],
+  h1: HttpMiddleware["handle"],
+  handler: MiddlewareHandler,
+  ctx: HttpContext,
+): Response | Promise<Response> {
+  let mask = 0;
+  const n1: HttpNext = () => {
+    if (mask & 2) return Promise.reject(new Error(NEXT_TWICE));
+    mask |= 2;
+    return callPromised(handler, ctx);
+  };
+  const n0: HttpNext = () => {
+    if (mask & 1) return Promise.reject(new Error(NEXT_TWICE));
+    mask |= 1;
+    try {
+      const v = h1.call(m1, ctx, n1);
+      return v instanceof Promise ? v : Promise.resolve(v);
+    } catch (err) {
+      return Promise.reject(err);
+    }
+  };
+  try {
+    return h0.call(m0, ctx, n0);
+  } catch (err) {
+    return Promise.reject(err);
+  }
+}
+
+function runUnpooled3(
+  m0: HttpMiddleware,
+  m1: HttpMiddleware,
+  m2: HttpMiddleware,
+  h0: HttpMiddleware["handle"],
+  h1: HttpMiddleware["handle"],
+  h2: HttpMiddleware["handle"],
+  handler: MiddlewareHandler,
+  ctx: HttpContext,
+): Response | Promise<Response> {
+  let mask = 0;
+  const n2: HttpNext = () => {
+    if (mask & 4) return Promise.reject(new Error(NEXT_TWICE));
+    mask |= 4;
+    return callPromised(handler, ctx);
+  };
+  const n1: HttpNext = () => {
+    if (mask & 2) return Promise.reject(new Error(NEXT_TWICE));
+    mask |= 2;
+    try {
+      const v = h2.call(m2, ctx, n2);
+      return v instanceof Promise ? v : Promise.resolve(v);
+    } catch (err) {
+      return Promise.reject(err);
+    }
+  };
+  const n0: HttpNext = () => {
+    if (mask & 1) return Promise.reject(new Error(NEXT_TWICE));
+    mask |= 1;
+    try {
+      const v = h1.call(m1, ctx, n1);
+      return v instanceof Promise ? v : Promise.resolve(v);
+    } catch (err) {
+      return Promise.reject(err);
+    }
+  };
+  try {
+    return h0.call(m0, ctx, n0);
   } catch (err) {
     return Promise.reject(err);
   }
@@ -26,82 +119,209 @@ export function composeMiddleware(
   if (len === 0) return handler;
   if (len === 1) {
     const m0 = mw[0]!;
-    return (ctx) => {
-      let called = false;
-      try {
-        return m0.handle(ctx, () => {
-          if (called) return Promise.reject(new Error(NEXT_TWICE));
-          called = true;
-          return callPromised(handler, ctx);
-        });
-      } catch (err) {
-        return Promise.reject(err);
+    const h0 = m0.handle;
+    let freeHead: Chain1Slot | undefined;
+    let poolSize = 0;
+
+    const pushFree = (slot: Chain1Slot): void => {
+      if (poolSize < MAX_CHAIN_POOL) {
+        slot.nextFree = freeHead;
+        freeHead = slot;
+        poolSize++;
       }
+    };
+
+    class Chain1Slot implements PooledChainSlot {
+      ctx: HttpContext | undefined = undefined;
+      called = false;
+      nextFree: Chain1Slot | undefined = undefined;
+      readonly n0: HttpNext;
+      constructor() {
+        this.n0 = () => {
+          if (this.called) return Promise.reject(new Error(NEXT_TWICE));
+          this.called = true;
+          return callPromised(handler, this.ctx!);
+        };
+      }
+      release(): void {
+        const complete = this.called;
+        this.ctx = undefined;
+        this.called = true;
+        if (complete) pushFree(this);
+      }
+    }
+
+    return (ctx) => {
+      if (ctx instanceof RequestContext && ctx._trackIdx !== -2 && ctx._chainSlot === undefined) {
+        let slot = freeHead;
+        if (slot !== undefined) {
+          freeHead = slot.nextFree;
+          slot.nextFree = undefined;
+          poolSize--;
+        } else {
+          slot = new Chain1Slot();
+        }
+        slot.ctx = ctx;
+        slot.called = false;
+        ctx._chainSlot = slot;
+        try {
+          return h0.call(m0, ctx, slot.n0);
+        } catch (err) {
+          return Promise.reject(err);
+        }
+      }
+      return runUnpooled1(m0, h0, handler, ctx);
     };
   }
   if (len === 2) {
     const m0 = mw[0]!,
       m1 = mw[1]!;
+    const h0 = m0.handle,
+      h1 = m1.handle;
+    let freeHead: Chain2Slot | undefined;
+    let poolSize = 0;
+
+    const pushFree = (slot: Chain2Slot): void => {
+      if (poolSize < MAX_CHAIN_POOL) {
+        slot.nextFree = freeHead;
+        freeHead = slot;
+        poolSize++;
+      }
+    };
+
+    class Chain2Slot implements PooledChainSlot {
+      ctx: HttpContext | undefined = undefined;
+      mask = 0;
+      nextFree: Chain2Slot | undefined = undefined;
+      readonly n0: HttpNext;
+      readonly n1: HttpNext;
+      constructor() {
+        this.n1 = () => {
+          if (this.mask & 2) return Promise.reject(new Error(NEXT_TWICE));
+          this.mask |= 2;
+          return callPromised(handler, this.ctx!);
+        };
+        this.n0 = () => {
+          if (this.mask & 1) return Promise.reject(new Error(NEXT_TWICE));
+          this.mask |= 1;
+          try {
+            const v = h1.call(m1, this.ctx!, this.n1);
+            return v instanceof Promise ? v : Promise.resolve(v);
+          } catch (err) {
+            return Promise.reject(err);
+          }
+        };
+      }
+      release(): void {
+        const complete = this.mask === 3;
+        this.ctx = undefined;
+        this.mask = 3;
+        if (complete) pushFree(this);
+      }
+    }
+
     return (ctx) => {
-      let mask = 0;
-      const n1: HttpNext = () => {
-        if (mask & 2) return Promise.reject(new Error(NEXT_TWICE));
-        mask |= 2;
-        return callPromised(handler, ctx);
-      };
-      const n0: HttpNext = () => {
-        if (mask & 1) return Promise.reject(new Error(NEXT_TWICE));
-        mask |= 1;
+      if (ctx instanceof RequestContext && ctx._trackIdx !== -2 && ctx._chainSlot === undefined) {
+        let slot = freeHead;
+        if (slot !== undefined) {
+          freeHead = slot.nextFree;
+          slot.nextFree = undefined;
+          poolSize--;
+        } else {
+          slot = new Chain2Slot();
+        }
+        slot.ctx = ctx;
+        slot.mask = 0;
+        ctx._chainSlot = slot;
         try {
-          const v = m1.handle(ctx, n1);
-          return v instanceof Promise ? v : Promise.resolve(v);
+          return h0.call(m0, ctx, slot.n0);
         } catch (err) {
           return Promise.reject(err);
         }
-      };
-      try {
-        return m0.handle(ctx, n0);
-      } catch (err) {
-        return Promise.reject(err);
       }
+      return runUnpooled2(m0, m1, h0, h1, handler, ctx);
     };
   }
   if (len === 3) {
     const m0 = mw[0]!,
       m1 = mw[1]!,
       m2 = mw[2]!;
-    return (ctx) => {
-      let mask = 0;
-      const n2: HttpNext = () => {
-        if (mask & 4) return Promise.reject(new Error(NEXT_TWICE));
-        mask |= 4;
-        return callPromised(handler, ctx);
-      };
-      const n1: HttpNext = () => {
-        if (mask & 2) return Promise.reject(new Error(NEXT_TWICE));
-        mask |= 2;
-        try {
-          const v = m2.handle(ctx, n2);
-          return v instanceof Promise ? v : Promise.resolve(v);
-        } catch (err) {
-          return Promise.reject(err);
-        }
-      };
-      const n0: HttpNext = () => {
-        if (mask & 1) return Promise.reject(new Error(NEXT_TWICE));
-        mask |= 1;
-        try {
-          const v = m1.handle(ctx, n1);
-          return v instanceof Promise ? v : Promise.resolve(v);
-        } catch (err) {
-          return Promise.reject(err);
-        }
-      };
-      try {
-        return m0.handle(ctx, n0);
-      } catch (err) {
-        return Promise.reject(err);
+    const h0 = m0.handle,
+      h1 = m1.handle,
+      h2 = m2.handle;
+    let freeHead: Chain3Slot | undefined;
+    let poolSize = 0;
+
+    const pushFree = (slot: Chain3Slot): void => {
+      if (poolSize < MAX_CHAIN_POOL) {
+        slot.nextFree = freeHead;
+        freeHead = slot;
+        poolSize++;
       }
+    };
+
+    class Chain3Slot implements PooledChainSlot {
+      ctx: HttpContext | undefined = undefined;
+      mask = 0;
+      nextFree: Chain3Slot | undefined = undefined;
+      readonly n0: HttpNext;
+      readonly n1: HttpNext;
+      readonly n2: HttpNext;
+      constructor() {
+        this.n2 = () => {
+          if (this.mask & 4) return Promise.reject(new Error(NEXT_TWICE));
+          this.mask |= 4;
+          return callPromised(handler, this.ctx!);
+        };
+        this.n1 = () => {
+          if (this.mask & 2) return Promise.reject(new Error(NEXT_TWICE));
+          this.mask |= 2;
+          try {
+            const v = h2.call(m2, this.ctx!, this.n2);
+            return v instanceof Promise ? v : Promise.resolve(v);
+          } catch (err) {
+            return Promise.reject(err);
+          }
+        };
+        this.n0 = () => {
+          if (this.mask & 1) return Promise.reject(new Error(NEXT_TWICE));
+          this.mask |= 1;
+          try {
+            const v = h1.call(m1, this.ctx!, this.n1);
+            return v instanceof Promise ? v : Promise.resolve(v);
+          } catch (err) {
+            return Promise.reject(err);
+          }
+        };
+      }
+      release(): void {
+        const complete = this.mask === 7;
+        this.ctx = undefined;
+        this.mask = 7;
+        if (complete) pushFree(this);
+      }
+    }
+
+    return (ctx) => {
+      if (ctx instanceof RequestContext && ctx._trackIdx !== -2 && ctx._chainSlot === undefined) {
+        let slot = freeHead;
+        if (slot !== undefined) {
+          freeHead = slot.nextFree;
+          slot.nextFree = undefined;
+          poolSize--;
+        } else {
+          slot = new Chain3Slot();
+        }
+        slot.ctx = ctx;
+        slot.mask = 0;
+        ctx._chainSlot = slot;
+        try {
+          return h0.call(m0, ctx, slot.n0);
+        } catch (err) {
+          return Promise.reject(err);
+        }
+      }
+      return runUnpooled3(m0, m1, m2, h0, h1, h2, handler, ctx);
     };
   }
   return (ctx) => {

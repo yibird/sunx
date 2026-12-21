@@ -140,6 +140,10 @@ const EMPTY_SERVER_REF: { current: RequestIpServer | undefined } = Object.freeze
   current: undefined,
 });
 
+export interface PooledChainSlot {
+  release(): void;
+}
+
 export interface LazyRequestTracker {
   readonly aborted: boolean;
   readonly abortReason: unknown;
@@ -214,6 +218,8 @@ export class RequestContext<P = Readonly<Record<string, string>>> implements Htt
    *   >= 0 = counted in-flight AND indexed in tracker active list for abortAll / teardown
    */
   _trackIdx = -2;
+  /** @internal Pooled middleware runner slot released when RequestTracker finishes the request. */
+  _chainSlot: PooledChainSlot | undefined = undefined;
 
   constructor(
     request: BunRequest,
