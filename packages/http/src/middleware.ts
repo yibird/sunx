@@ -170,27 +170,31 @@ export function appliesToRoute(mw: HttpMiddleware, method: string, path: string)
 export function extractPathname(url: string): string {
   const len = url.length;
   if (len === 0) return "/";
-  let start = 0;
   if (url.charCodeAt(0) !== 47) {
-    const scheme = url.indexOf("://");
-    if (scheme !== -1) {
-      let i = scheme + 3;
-      for (; i < len; i++) {
-        const c = url.charCodeAt(i);
-        if (c === 47) {
-          start = i;
-          break;
-        }
-        if (c === 63 || c === 35) return "/";
-      }
-      if (i === len) return "/";
+    let afterScheme = -1;
+    if (url.startsWith("http://")) afterScheme = 7;
+    else if (url.startsWith("https://")) afterScheme = 8;
+    else {
+      const scheme = url.indexOf("://");
+      if (scheme !== -1) afterScheme = scheme + 3;
+    }
+    if (afterScheme !== -1) {
+      const slash = url.indexOf("/", afterScheme);
+      if (slash === -1) return "/";
+      const q = url.indexOf("?", afterScheme);
+      if (q !== -1 && q < slash) return "/";
+      const h = url.indexOf("#", afterScheme);
+      if (h !== -1 && h < slash) return "/";
+      if (q === -1 && h === -1) return url.slice(slash);
+      const end = q === -1 ? h : h === -1 ? q : q < h ? q : h;
+      return url.slice(slash, end);
     }
   }
-  for (let i = start; i < len; i++) {
-    const c = url.charCodeAt(i);
-    if (c === 63 || c === 35) return i === start ? "/" : url.slice(start, i);
-  }
-  return start === 0 ? url : url.slice(start);
+  const q = url.indexOf("?");
+  const h = url.indexOf("#");
+  if (q === -1 && h === -1) return url;
+  const end = q === -1 ? h : h === -1 ? q : q < h ? q : h;
+  return end === 0 ? "/" : url.slice(0, end);
 }
 
 function mutateHeaders(res: Response, apply: (h: Headers) => void): Response {
