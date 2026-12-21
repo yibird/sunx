@@ -16,7 +16,6 @@ import {
   CookieJar,
   createSchemaAdapter,
   defineController,
-  describeController,
   ErrorFilter,
   WebSocket,
   Get,
@@ -38,6 +37,7 @@ import { createHandlerInput, HandlerInput, RequestContext } from "../src/context
 import { isErrorFilterClass } from "../src/errors.ts";
 import { composeMiddleware } from "../src/middleware.ts";
 import {
+  discoverController,
   joinRoutePath,
   normalizePrefix,
   normalizeResult,
@@ -620,7 +620,7 @@ test("normalizePrefix and joinRoutePath collapse redundant slashes and keep root
   expect(joinRoutePath("api//v1/", "//users///")).toBe("/api/v1/users");
 });
 
-test("describeController, defineController, and discoverGateway never invoke prototype getters", () => {
+test("discoverController, defineController, and discoverGateway never invoke prototype getters", () => {
   @Controller("/safe")
   class GetterController {
     get explosive(): string {
@@ -632,38 +632,21 @@ test("describeController, defineController, and discoverGateway never invoke pro
       return "ok";
     }
   }
-  const routes = describeController(GetterController, { moduleName: "Safe" });
-  expect(routes).toHaveLength(1);
-  expect(routes[0]?.path).toBe("/safe/ok");
+  const discovered = discoverController(new GetterController(), {
+    controllerName: "GetterController",
+    moduleName: "Safe",
+  });
+  expect(discovered).toHaveLength(1);
+  expect(discovered[0]?.info.path).toBe("/safe/ok");
 
-  // defineController 可不传第二个 ClassDecoratorContext 参数直接调用，且不触发 getter。
-  class ExplicitWithGetter {
-    get explosive(): string {
-      throw new Error("getter must not be called");
-    }
-
-    ping() {
-      return "pong";
-    }
-  }
-  defineController({
-    path: "/explicit-direct",
-    routes: [{ method: "GET", path: "/ping", handler: "ping" }],
-  })(ExplicitWithGetter);
-  expect(describeController(ExplicitWithGetter)[0]?.path).toBe("/explicit-direct/ping");
-
-  // 将 getter 名当作 handler 传入应报错而不触发 getter。
-  class GetterAsHandler {
-    get explosive(): () => string {
-      throw new Error("getter must not be called");
-    }
-  }
-  expect(() =>
-    defineController({
-      path: "/bad",
-      routes: [{ method: "GET", path: "/", handler: "explosive" }],
-    })(GetterAsHandler),
-  ).toThrow(HttpDefinitionError);
+  const FunctionalCtrl = defineController("/explicit-direct", (r) => {
+    r.get("/ping", () => "pong");
+  });
+  const funcDiscovered = discoverController(new FunctionalCtrl(), {
+    controllerName: FunctionalCtrl.name,
+    moduleName: "Safe",
+  });
+  expect(funcDiscovered[0]?.info.path).toBe("/explicit-direct/ping");
 
   @WebSocket("/ws-safe")
   class GetterGateway {

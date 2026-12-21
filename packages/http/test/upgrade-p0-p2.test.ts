@@ -533,35 +533,36 @@ test("P1.1 & P1.2 supports direct instances, functions, DI tokens, app.use(), @M
   }
   localMetadata(ItemsController);
 
-  @defineController({
-    path: "/explicit",
-    middleware: [
-      (_ctx, next) => {
-        order.push("explicit-class");
-        return next();
-      },
-    ],
-    routes: [
-      {
-        method: "GET",
-        path: "/ping",
-        handler: "ping",
-        middleware: [
-          (_ctx, next) => {
-            order.push("explicit-method");
-            return next();
-          },
-        ],
-      },
-    ],
-  })
-  class ExplicitMwController {
-    ping() {
-      order.push("explicit-handler");
-      return "pong";
-    }
-  }
-  localMetadata(ExplicitMwController);
+  const ExplicitMwController = defineController(
+    {
+      name: "ExplicitMwController",
+      path: "/explicit",
+      middleware: [
+        (_ctx, next) => {
+          order.push("explicit-class");
+          return next();
+        },
+      ],
+    },
+    (r) => {
+      r.get(
+        "/ping",
+        {
+          name: "ping",
+          middleware: [
+            (_ctx, next) => {
+              order.push("explicit-method");
+              return next();
+            },
+          ],
+        },
+        () => {
+          order.push("explicit-handler");
+          return "pong";
+        },
+      );
+    },
+  );
 
   const feature = defineModule({
     name: "ItemsFeature",

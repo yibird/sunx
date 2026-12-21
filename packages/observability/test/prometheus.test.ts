@@ -231,25 +231,15 @@ test("createPrometheusTelemetry integrates with HttpFactory, Cache and Mailer an
     observer: emailTelemetry(prom),
   });
 
-  class DemoController {
-    static readonly inject = [] as const;
-    async ping() {
+  const DemoController = defineController({ name: "DemoController", path: "/" }, (r) => {
+    r.get("/ping", { name: "ping" }, async () => {
       await cache.set("k", "v");
       await cache.get("k");
       await mailer.send({ to: "alice@example.com", subject: "Hi", text: "Hello" });
       return { ok: true };
-    }
-    metrics() {
-      return metricsHandler();
-    }
-  }
-  defineController({
-    path: "/",
-    routes: [
-      { method: "GET", path: "/ping", handler: "ping" },
-      { method: "GET", path: "/metrics", handler: "metrics" },
-    ],
-  })(DemoController);
+    });
+    r.get("/metrics", { name: "metrics" }, () => metricsHandler());
+  });
 
   const feature = defineModule({
     name: "PromIntegrationFeature",

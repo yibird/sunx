@@ -68,6 +68,8 @@ export interface HttpModuleOptions {
   readonly timeout?: number;
   /** 全局默认响应 Schema 运行期策略（`"strip"` | `"validate"` | `"none"`，默认 `"strip"`）。 */
   readonly responseMode?: ResponseSchemaMode;
+  /** 启动监听时是否打印所有已注册路由（含 SSE 与 WebSocket 端点），默认 `true`。 */
+  readonly logRoutes?: boolean;
 }
 export type HttpModuleAsyncOptions<D extends readonly ProviderDependency[] = readonly []> =
   AsyncModuleConfig<Omit<HttpModuleOptions, "imports"> | undefined | void, D>;

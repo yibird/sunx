@@ -1,12 +1,16 @@
 import { afterEach, expect, test } from "bun:test";
-import { createLogger, defineModule } from "@sunxjs/core";
+import { createLogger, defineModule, type LogContext, type Logger } from "@sunxjs/core";
 import {
   Controller,
+  defineController,
   Get,
   HttpDefinitionError,
   HttpFactory,
   HttpModule,
   HttpServer,
+  OnOpen,
+  Sse,
+  WebSocket,
   type ListeningHttpServer,
 } from "../index.ts";
 import { localMetadata } from "./support.ts";
@@ -191,4 +195,141 @@ test("HttpFactory.create closes initialized singletons when factory port option 
   expect(destroyed).toBe(true);
   expect(process.listenerCount("SIGINT")).toBe(sigintBefore);
   expect(process.listenerCount("SIGTERM")).toBe(sigtermBefore);
+});
+
+function createRecordingLogger(): {
+  readonly logger: Logger;
+  readonly entries: Array<{
+    readonly level: string;
+    readonly message: string;
+    readonly context: LogContext;
+  }>;
+} {
+  const entries: Array<{
+    readonly level: string;
+    readonly message: string;
+    readonly context: LogContext;
+  }> = [];
+  const make = (base: LogContext): Logger => ({
+    level: "info",
+    debug: (message, details) =>
+      entries.push({ level: "debug", message, context: { ...base, ...details } }),
+    info: (message, details) =>
+      entries.push({ level: "info", message, context: { ...base, ...details } }),
+    warn: (message, details) =>
+      entries.push({ level: "warn", message, context: { ...base, ...details } }),
+    error: (message, _err, details) =>
+      entries.push({ level: "error", message, context: { ...base, ...details } }),
+    child: (details) => make({ ...base, ...details }),
+  });
+  return { logger: make({}), entries };
+}
+
+test("listen() logs Sunx framework name and registered HTTP/SSE/WS routes by default, and respects logRoutes: false", async () => {
+  @Controller("/users")
+  class UsersStartupCtrl {
+    @Get("/")
+    list() {
+      return [];
+    }
+
+    @Sse("/events")
+    async *events() {
+      yield { data: "tick" };
+    }
+  }
+  localMetadata(UsersStartupCtrl);
+
+  @WebSocket("/ws-chat")
+  class ChatStartupGw {
+    @OnOpen()
+    open() {}
+  }
+  localMetadata(ChatStartupGw);
+
+  const HealthCtrl = defineController("/health", (r) => {
+    r.get(() => ({ ok: true }));
+  });
+
+  const feature = defineModule({
+    name: "StartupLogs",
+    providers: [UsersStartupCtrl, ChatStartupGw, HealthCtrl],
+  });
+
+  // 1. 默认开启 logRoutes：打印每条 HTTP / SSE / WS 路由与包含 "Sunx" 框架名的监听日志
+  const recDefault = createRecordingLogger();
+  const appDefault = await HttpFactory.create(
+    defineModule({
+      name: "RootDefault",
+      imports: [feature, HttpModule.forRoot({ server: { port: 0 } })],
+    }),
+    { logger: recDefault.logger },
+  );
+  const srvDefault = await appDefault.listen();
+  servers.push(srvDefault);
+
+  expect(srvDefault.logRoutes).toBe(true);
+  expect(recDefault.entries.map((e) => e.message)).toEqual([
+    "Mapped GET /users -> UsersStartupCtrl.list",
+    "Mapped SSE /users/events -> UsersStartupCtrl.events",
+    "Mapped GET /health -> HealthController.get",
+    "Mapped WS /ws-chat -> ChatStartupGw",
+    `Sunx HTTP server listening on ${srvDefault.url}`,
+  ]);
+  expect(recDefault.entries.at(-1)?.context).toMatchObject({
+    package: "http",
+    event: "http.server.listening",
+    url: srvDefault.url,
+    routes: 3,
+    gateways: 1,
+  });
+
+  // 2. HttpModule.forRoot({ logRoutes: false })：不打印路由明细，仍打印 Sunx 监听日志
+  const recModuleOff = createRecordingLogger();
+  const appModuleOff = await HttpFactory.create(
+    defineModule({
+      name: "RootModuleOff",
+      imports: [feature, HttpModule.forRoot({ server: { port: 0 }, logRoutes: false })],
+    }),
+    { logger: recModuleOff.logger },
+  );
+  const srvModuleOff = await appModuleOff.listen();
+  servers.push(srvModuleOff);
+
+  expect(srvModuleOff.logRoutes).toBe(false);
+  expect(recModuleOff.entries.map((e) => e.message)).toEqual([
+    `Sunx HTTP server listening on ${srvModuleOff.url}`,
+  ]);
+
+  // 3. HttpFactory.create(..., { logRoutes: false }) 覆盖模块默认配置
+  const recFactoryOff = createRecordingLogger();
+  const appFactoryOff = await HttpFactory.create(
+    defineModule({
+      name: "RootFactoryOff",
+      imports: [feature, HttpModule.forRoot({ server: { port: 0 } })],
+    }),
+    { logger: recFactoryOff.logger, logRoutes: false },
+  );
+  const srvFactoryOff = await appFactoryOff.listen();
+  servers.push(srvFactoryOff);
+
+  expect(srvFactoryOff.logRoutes).toBe(false);
+  expect(recFactoryOff.entries.map((e) => e.message)).toEqual([
+    `Sunx HTTP server listening on ${srvFactoryOff.url}`,
+  ]);
+
+  // 4. logger: false 关闭全部输出，且非法 logRoutes 立即报错
+  const silentApp = await HttpFactory.create(appModule(), { logger: false });
+  expect(silentApp.logger.level).toBe("silent");
+  await silentApp.close();
+
+  await expect(
+    HttpFactory.create({
+      imports: [HttpModule.forRoot({ logRoutes: "no" as never })],
+    }),
+  ).rejects.toThrow(/logRoutes must be a boolean/i);
+
+  await expect(HttpFactory.create(appModule(), { logRoutes: "no" as never })).rejects.toThrow(
+    /logRoutes must be a boolean/i,
+  );
 });

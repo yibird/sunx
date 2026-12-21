@@ -21,16 +21,24 @@ export type { TrustedProxiesOption } from "./src/server.ts";
 
 export { Controller, Delete, Get, Head, Options, Patch, Post, Put, Sse } from "./src/routing.ts";
 export { Middleware, SetMetadata, createMetadataKey, defineController } from "./src/routing.ts";
-export { defineRouteSchemas, describeController } from "./src/routing.ts";
+export { defineRouteSchemas } from "./src/routing.ts";
 export type { ControllerExcludeRule, ControllerOptions } from "./src/routing.ts";
-export type { DescribeControllerOptions, ExplicitControllerDefinition } from "./src/routing.ts";
 export type {
-  ExplicitRoute,
+  ControllerClassDecorator,
+  ControllerRouteBuilder,
+  DefineControllerOptions,
+  DefinedController,
+  ExplicitVerbMethod,
+  FunctionalRouteOptions,
   HttpHandler,
   InferSchemaOutput,
   Input,
+  MetadataEntry,
   RouteContext,
+  RouteMethodDecorator,
   RouteParams,
+  RouteVerbMethod,
+  SseRouteMethod,
 } from "./src/routing.ts";
 
 export { createStateKey } from "./src/context.ts";

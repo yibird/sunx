@@ -12,13 +12,15 @@ import {
 } from "@sunxjs/core";
 import {
   Controller,
+  defineController,
   Get,
   Post,
-  describeController,
   type HttpContext,
   type StandardSchemaV1,
 } from "@sunxjs/http";
 import {
+  ApiDoc,
+  generateDocument,
   isOpenApiDocsRoute,
   OpenApiExplorer,
   OpenApiModule,
@@ -28,6 +30,7 @@ import {
 } from "../index.ts";
 import { run } from "../src/cli.ts";
 import { buildDocsController } from "../src/controller.ts";
+import { readControllerRoutes } from "../src/generate/document.ts";
 import {
   resolveDocumentInfo,
   resolveOpenApiAsyncOptions,
@@ -524,7 +527,7 @@ describe("OpenApiExplorer, DocsController and OpenApiModule without sockets", ()
       jsonPath: "/openapi.json",
       renderer: undefined,
     });
-    const jsonRoutes = describeController(JsonCtrl);
+    const jsonRoutes = readControllerRoutes(JsonCtrl);
     expect(jsonRoutes.map((r) => r.path)).toEqual(["/openapi.json"]);
     expect(jsonRoutes.every((r) => isOpenApiDocsRoute(r))).toBe(true);
     const jsonInstance = new JsonCtrl(explorer) as {
@@ -539,7 +542,7 @@ describe("OpenApiExplorer, DocsController and OpenApiModule without sockets", ()
     ).toBe(200);
 
     const DocsCtrl = buildDocsController({ path: "/docs", jsonPath: "/openapi.json", renderer });
-    const docsRoutes = describeController(DocsCtrl);
+    const docsRoutes = readControllerRoutes(DocsCtrl);
     expect(docsRoutes.map((r) => r.path)).toEqual(["/openapi.json", "/docs", "/docs/*"]);
     expect(docsRoutes.every((r) => isOpenApiDocsRoute(r))).toBe(true);
     const docsInstance = new DocsCtrl(explorer) as {
@@ -778,5 +781,52 @@ describe("CLI run() in-process coverage and flag hardening", () => {
     const relRes = await captureRun(["test/fixtures/cli-entry.ts", "--stdout"]);
     expect(relRes.code).toBe(0);
     expect(relRes.stdout).toContain("CLI API");
+  });
+
+  test("generateDocument and OpenApiModule introspect functional defineController without instantiating dependencies", () => {
+    const REPO = createToken<{ list(): string[] }>("openapi:func-repo");
+    const bodySchema: StandardSchemaV1<unknown, { readonly title: string }> = {
+      "~standard": {
+        version: 1,
+        vendor: "test",
+        validate: (value) => ({ value: value as { readonly title: string } }),
+        jsonSchema: {
+          input: () => ({ type: "object", properties: { title: { type: "string" } } }),
+          output: () => ({ type: "object", properties: { title: { type: "string" } } }),
+        },
+      },
+    };
+
+    const BooksController = defineController(
+      {
+        path: "/books",
+        inject: [REPO],
+        excludes: ["/debug"],
+      },
+      (r, repo) => {
+        r.get(
+          "/",
+          {
+            name: "list",
+            decorators: [ApiDoc({ summary: "List books" })],
+          },
+          () => repo.list(),
+        );
+        r.post("/", { name: "create", body: bodySchema }, (ctx) => ctx.body);
+        r.get("/debug", () => ({ debug: true }));
+      },
+    );
+
+    const { document } = generateDocument({
+      title: "Books API",
+      version: "1.0.0",
+      controllers: [BooksController],
+    });
+    expect(Object.keys(document.paths)).toEqual(["/books"]);
+    expect(document.paths["/books"]?.get?.operationId).toBe("BooksController_list");
+    expect(document.paths["/books"]?.get?.summary).toBe("List books");
+    expect(document.paths["/books"]?.get?.tags).toEqual(["Books"]);
+    expect(document.paths["/books"]?.post?.operationId).toBe("BooksController_create");
+    expect(document.paths["/books"]?.post?.requestBody).toBeDefined();
   });
 });

@@ -1,13 +1,15 @@
 import { afterEach, expect, test } from "bun:test";
-import { defineModule } from "@sunxjs/core";
+import { createToken, defineModule } from "@sunxjs/core";
 import {
   Controller,
   createMetadataKey,
+  createSchemaAdapter,
   defineController,
   Get,
   html,
   HttpDefinitionError,
   json,
+  Middleware,
   noContent,
   redirect,
   SetMetadata,
@@ -78,66 +80,156 @@ test("merges class and method metadata, normalizes paths and exposes request con
   ]);
 });
 
-test("defineController maps explicit routes, options and status codes", async () => {
-  @defineController({
-    path: "/explicit",
-    routes: [
-      { method: "GET", path: "hello", handler: "hello" },
-      {
-        method: "POST",
-        path: "/echo",
-        handler: "echo",
-        schemas: { status: 201, responseHeaders: { "x-route": "explicit" } },
-      },
-      { method: "GET", path: "empty", handler: "empty" },
-    ],
-  })
-  class ExplicitController {
-    hello() {
-      return "plain";
-    }
+test("functional defineController supports zero-dep shorthand, DI inject, schemas, middleware, metadata, decorators and SSE", async () => {
+  const GREETING = createToken<string>("test:greeting");
+  const OPTIONAL_TAG = createToken<string>("test:optional-tag");
+  const ROLE = createMetadataKey<string>("sunx.test:func-role");
 
-    echo() {
-      return { ok: true };
+  const upperBody = createSchemaAdapter<{ readonly msg: string }>((raw) => {
+    const obj = raw as { msg?: unknown } | null;
+    if (!obj || typeof obj.msg !== "string") {
+      return { issues: [{ message: "msg must be string", path: ["msg"] }] };
     }
-
-    empty() {
-      return null;
-    }
-
-    unused() {
-      return "not registered";
-    }
-  }
-  localMetadata(ExplicitController);
-  const feature = defineModule({ name: "Explicit", providers: [ExplicitController] });
-  const { server } = await startHttp({
-    feature,
-    controllers: [{ controller: ExplicitController, module: feature }],
+    return { value: { msg: obj.msg.toUpperCase() } };
   });
 
-  const hello = await fetch(`${server.url!}/explicit/hello`);
-  expect(hello.headers.get("content-type")).toContain("text/plain");
-  expect(await hello.text()).toBe("plain");
+  // 1. 无依赖简写
+  const HealthController = defineController("/health", (r) => {
+    r.get(() => "plain");
+    r.get("/empty", () => null);
+    r.route("POST", "/ping", { status: 202 }, () => ({ pong: true }));
+  });
 
-  const echo = await fetch(`${server.url!}/explicit/echo`, { method: "POST" });
+  // 2. 完整配置 + 依赖注入（含可选依赖）、Schema 推导、中间件、元数据、装饰器复用与 SSE
+  const ExplicitController = defineController(
+    {
+      name: "ExplicitController",
+      path: "/explicit",
+      inject: [GREETING, { token: OPTIONAL_TAG, optional: true }],
+      metadata: [[ROLE, "controller-role"]],
+      decorators: [
+        Middleware(async (_ctx, next) => {
+          const res = await next();
+          res.headers.set("x-ctrl", "1");
+          return res;
+        }),
+      ],
+    },
+    (r, greeting, optionalTag) => {
+      r.get("/hello/:who", { name: "hello" }, (ctx) => ({
+        message: `${greeting}, ${ctx.params.who}`,
+        tag: optionalTag ?? "none",
+        role: ctx.route.metadata.get(ROLE),
+      }));
+
+      r.post(
+        "/echo",
+        {
+          name: "echo",
+          body: upperBody,
+          status: 201,
+          responseHeaders: { "x-route": "explicit" },
+          decorators: [SetMetadata(ROLE, "route-role")],
+        },
+        (ctx) => ({
+          msg: ctx.body.msg,
+          role: ctx.route.metadata.get(ROLE),
+        }),
+      );
+
+      r.sse({ path: "/stream", name: "stream" }, async function* () {
+        yield { data: greeting };
+      });
+    },
+  );
+
+  const feature = defineModule({
+    name: "Explicit",
+    providers: [{ provide: GREETING, useValue: "Hi" }, HealthController, ExplicitController],
+  });
+  const { server } = await startHttp({
+    feature,
+    controllers: [
+      { controller: HealthController, module: feature },
+      { controller: ExplicitController, module: feature },
+    ],
+  });
+
+  const plainRes = await fetch(`${server.url!}/health`);
+  expect(plainRes.headers.get("content-type")).toContain("text/plain");
+  expect(await plainRes.text()).toBe("plain");
+
+  const empty = await fetch(`${server.url!}/health/empty`);
+  expect(empty.status).toBe(204);
+
+  const routeVerb = await fetch(`${server.url!}/health/ping`, { method: "POST" });
+  expect(routeVerb.status).toBe(202);
+  expect(await routeVerb.json()).toEqual({ pong: true });
+
+  const hello = await fetch(`${server.url!}/explicit/hello/Ada`);
+  expect(hello.headers.get("x-ctrl")).toBe("1");
+  expect(await hello.json()).toEqual({
+    message: "Hi, Ada",
+    tag: "none",
+    role: "controller-role",
+  });
+
+  const echo = await fetch(`${server.url!}/explicit/echo`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ msg: "sunx" }),
+  });
   expect(echo.status).toBe(201);
   expect(echo.headers.get("x-route")).toBe("explicit");
-  expect(await echo.json()).toEqual({ ok: true });
+  expect(echo.headers.get("x-ctrl")).toBe("1");
+  expect(await echo.json()).toEqual({ msg: "SUNX", role: "route-role" });
 
-  const empty = await fetch(`${server.url!}/explicit/empty`);
-  expect(empty.status).toBe(204);
-  expect(await empty.text()).toBe("");
-  expect(server.routes.map((route) => route.handler)).toEqual(["hello", "echo", "empty"]);
+  const sseRes = await fetch(`${server.url!}/explicit/stream`);
+  expect(sseRes.headers.get("content-type")).toContain("text/event-stream");
+  expect(await sseRes.text()).toContain("data: Hi");
+
+  expect(
+    server.routes
+      .filter((r) => r.controller === "ExplicitController")
+      .map((route) => route.handler),
+  ).toEqual(["hello", "echo", "stream"]);
 });
 
-test("defineController rejects a missing handler method", () => {
-  class BrokenController {}
+test("defineController validates options, route builders, and empty controllers eagerly", () => {
+  expect(() => defineController("/empty", () => {})).toThrow(HttpDefinitionError);
+  expect(() => defineController({ path: "/a", prefix: "/b" } as never, () => {})).toThrow(
+    HttpDefinitionError,
+  );
+  expect(() => defineController({ unknownKey: true } as never, () => {})).toThrow(
+    HttpDefinitionError,
+  );
+  expect(() => defineController({ name: "" }, (r) => r.get(() => "ok"))).toThrow(
+    HttpDefinitionError,
+  );
+  expect(() => defineController({ inject: [null as never] }, (r) => r.get(() => "ok"))).toThrow(
+    HttpDefinitionError,
+  );
+  expect(() => (defineController as Function)({ path: "/missing-cb" })).toThrow(
+    HttpDefinitionError,
+  );
+  expect(() => defineController("/async", (async () => {}) as unknown as () => void)).toThrow(
+    HttpDefinitionError,
+  );
   expect(() =>
-    defineController({ path: "/", routes: [{ method: "GET", path: "/", handler: "missing" }] })(
-      BrokenController,
-      { kind: "class" } as ClassDecoratorContext,
-    ),
+    defineController("/dup-name", (r) => {
+      r.get("/a", { name: "same" }, () => "a");
+      r.get("/b", { name: "same" }, () => "b");
+    }),
+  ).toThrow(HttpDefinitionError);
+  expect(() =>
+    defineController("/bad-verb", (r) => {
+      r.route("INVALID" as never, "/", () => "x");
+    }),
+  ).toThrow(HttpDefinitionError);
+  expect(() =>
+    defineController("/conflict-path", (r) => {
+      r.get("/a", { path: "/b" }, () => "x");
+    }),
   ).toThrow(HttpDefinitionError);
 });
 
@@ -285,4 +377,40 @@ test("response helpers and every controller result shape", async () => {
   const streamed = await fetch(`${server.url!}/shapes/stream`);
   expect(streamed.headers.get("content-type")).toBe("text/event-stream");
   expect(await streamed.text()).toContain("data: shape");
+});
+
+test("internal OpenAPI introspection symbol reads routes from @Controller and defineController without instantiating", () => {
+  const sym = Symbol.for("sunx:http:describe-controller");
+  const DEP = createToken<{ run(): string }>("test:never-constructed");
+
+  @Controller("/class-ctrl")
+  class ClassCtrl {
+    constructor() {
+      throw new Error("must not construct ClassCtrl");
+    }
+
+    @Get("/:id", { status: 201 })
+    find() {
+      return null;
+    }
+  }
+
+  const FuncCtrl = defineController({ path: "/func-ctrl", inject: [DEP] }, (r, dep) => {
+    r.get("/:id", { name: "find", status: 202 }, () => dep.run());
+  });
+
+  const read = (ctrl: unknown) =>
+    (
+      (ctrl as Record<symbol, Function>)[sym]! as (
+        m?: string,
+      ) => readonly { path: string; status?: number }[]
+    ).call(ctrl, "TestMod");
+
+  const classRoutes = read(ClassCtrl);
+  expect(classRoutes[0]?.path).toBe("/class-ctrl/:id");
+  expect(classRoutes[0]?.status).toBe(201);
+
+  const funcRoutes = read(FuncCtrl);
+  expect(funcRoutes[0]?.path).toBe("/func-ctrl/:id");
+  expect(funcRoutes[0]?.status).toBe(202);
 });

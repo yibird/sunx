@@ -1,5 +1,10 @@
 // @sunxjs/transform-ignore
-import type { InjectionToken } from "@sunxjs/core";
+import type {
+  InjectionToken,
+  OptionalDependency,
+  ProviderDependency,
+  ResolvedDependencies,
+} from "@sunxjs/core";
 import { HttpDefinitionError, HttpError } from "./errors.ts";
 import type { MiddlewareInput } from "./module.ts";
 import { SseStream, type SseEvent } from "./realtime.ts";
@@ -138,6 +143,17 @@ export function validateRouteMiddleware(
 ): void {
   for (const key of route.metadata.keys()) routeValidators.get(key)?.(route, middleware);
 }
+const DESCRIBE_CONTROLLER_METADATA = Symbol.for("sunx:http:describe-controller");
+
+function describeMarkedController(this: Function, moduleName?: string): readonly RouteInfo[] {
+  return Object.freeze(
+    discoverController(Object.create(this.prototype) as object, {
+      controllerName: this.name || "<anonymous>",
+      moduleName: moduleName ?? "<anonymous>",
+    }).map((r) => r.info),
+  );
+}
+
 export function markController(
   target: Function,
   prefix: string,
@@ -146,6 +162,12 @@ export function markController(
   controllers.set(target, {
     prefix: normalizePrefix(prefix),
     excludes: excludes.length === 0 ? EMPTY_EX : Object.freeze([...excludes]),
+  });
+  Object.defineProperty(target, DESCRIBE_CONTROLLER_METADATA, {
+    value: describeMarkedController,
+    enumerable: false,
+    configurable: true,
+    writable: false,
   });
 }
 export function markRoute(target: Function, route: RouteMetadata): void {
@@ -453,57 +475,716 @@ export function Sse(pathOrSchemas: string | RouteSchemas = "/", maybeSchemas?: R
   ): H => registerRoute("GET", path, schemas, true, value, ctx);
 }
 
-export interface ExplicitRoute {
-  readonly method: HttpMethod;
-  readonly schemas?: RouteSchemas;
-  readonly path: string;
-  readonly handler: string;
-  readonly sse?: boolean;
+export type MetadataEntry<T = any> = readonly [key: MetadataKey<T>, value: T];
+export type ControllerClassDecorator = (
+  target: abstract new (...args: never[]) => object,
+  context: ClassDecoratorContext,
+) => unknown;
+export type RouteMethodDecorator = (
+  target: (...args: any[]) => unknown,
+  context: ClassMethodDecoratorContext,
+) => unknown;
+
+interface DefineControllerBaseOptions<D extends readonly ProviderDependency[] = readonly []> {
+  /** 可选控制器名称（用于日志、诊断、`RouteInfo.controller` 与 OpenAPI 默认标签推导）。 */
+  readonly name?: string;
+  /** 依赖注入列表（支持普通 Token 与 `{ token, optional: true }`），按顺序推导回调参数类型。 */
+  readonly inject?: D;
+  /** 控制器级局部中间件。 */
   readonly middleware?: readonly MiddlewareInput[];
-}
-export interface ExplicitControllerDefinition {
-  readonly path: string;
-  readonly routes: readonly ExplicitRoute[];
-  readonly middleware?: readonly MiddlewareInput[];
+  /** 端点排除规则（支持处理器名、相对子路径、`"METHOD /path"` 或 `{ method?, path }`）。 */
   readonly excludes?: readonly ControllerExcludeRule[];
+  /** 控制器级路由元数据键值对列表。 */
+  readonly metadata?: readonly MetadataEntry[];
+  /** 复用的类级装饰器（如 `Public()`、`ApiDoc(...)`、`SetMetadata(...)` 等）。 */
+  readonly decorators?: readonly ControllerClassDecorator[];
 }
 
-export function defineController(def: ExplicitControllerDefinition) {
-  const excludes = compileExcludes(def.excludes);
-  assertMwArray(def.middleware);
-  return <T extends abstract new (...args: never[]) => object>(
-    target: T,
-    _context?: ClassDecoratorContext,
-  ): T => {
-    markController(target, def.path, excludes);
-    if (def.middleware?.length) unshiftMw(classMiddleware, target, def.middleware);
-    for (const r of def.routes) {
-      assertRouteSchemas(r.schemas);
-      let proto: object | null = target.prototype as object;
-      let handler: Function | undefined;
-      while (proto && proto !== Object.prototype) {
-        const desc = Object.getOwnPropertyDescriptor(proto, r.handler);
-        if (desc) {
-          handler = typeof desc.value === "function" ? desc.value : undefined;
-          break;
-        }
-        proto = Object.getPrototypeOf(proto) as object | null;
-      }
-      if (!handler)
-        throw new HttpDefinitionError(
-          `Controller "${target.name}" has no handler method "${r.handler}".`,
-        );
-      if (r.middleware?.length) unshiftMw(methodMiddleware, handler, r.middleware);
-      markRoute(handler, {
-        method: r.method,
-        path: r.path,
-        schemas: r.schemas,
-        sse: r.sse ?? false,
-        handlerName: r.handler,
-      });
+export type DefineControllerOptions<D extends readonly ProviderDependency[] = readonly []> =
+  | (DefineControllerBaseOptions<D> & { readonly path?: string; readonly prefix?: never })
+  | (DefineControllerBaseOptions<D> & { readonly prefix?: string; readonly path?: never });
+
+export interface FunctionalRouteOptions<Path extends string = string> extends RouteSchemas<Path> {
+  /** 可选显式处理器名称（用于 `RouteInfo.handler`、`excludes` 与 OpenAPI `operationId`）。 */
+  readonly name?: string;
+  /** 单路由级局部中间件。 */
+  readonly middleware?: readonly MiddlewareInput[];
+  /** 单路由级元数据键值对列表。 */
+  readonly metadata?: readonly MetadataEntry[];
+  /** 复用的方法级装饰器（如 `Public()`、`Roles(...)`、`ApiDoc(...)`、`RateLimit(...)` 等）。 */
+  readonly decorators?: readonly RouteMethodDecorator[];
+}
+
+export interface RouteVerbMethod {
+  (handler: (input: Input<{}, "/">) => RouteResult | Promise<RouteResult>): ControllerRouteBuilder;
+  <const S extends FunctionalRouteOptions & { readonly path: string }>(
+    options: S,
+    handler: (input: Input<S, S["path"]>) => RouteResult | Promise<RouteResult>,
+  ): ControllerRouteBuilder;
+  <const Path extends string>(
+    path: Path,
+    handler: (input: Input<{}, Path>) => RouteResult | Promise<RouteResult>,
+  ): ControllerRouteBuilder;
+  <const Path extends string, const S extends FunctionalRouteOptions>(
+    path: Path,
+    options: S,
+    handler: (input: Input<S, Path>) => RouteResult | Promise<RouteResult>,
+  ): ControllerRouteBuilder;
+}
+
+export interface SseRouteMethod {
+  (handler: (input: Input<{}, "/">) => SseResult | Promise<SseResult>): ControllerRouteBuilder;
+  <const S extends FunctionalRouteOptions & { readonly path: string }>(
+    options: S,
+    handler: (input: Input<S, S["path"]>) => SseResult | Promise<SseResult>,
+  ): ControllerRouteBuilder;
+  <const Path extends string>(
+    path: Path,
+    handler: (input: Input<{}, Path>) => SseResult | Promise<SseResult>,
+  ): ControllerRouteBuilder;
+  <const Path extends string, const S extends FunctionalRouteOptions>(
+    path: Path,
+    options: S,
+    handler: (input: Input<S, Path>) => SseResult | Promise<SseResult>,
+  ): ControllerRouteBuilder;
+}
+
+export interface ExplicitVerbMethod {
+  (
+    method: HttpMethod,
+    handler: (input: Input<{}, "/">) => RouteResult | Promise<RouteResult>,
+  ): ControllerRouteBuilder;
+  <const S extends FunctionalRouteOptions & { readonly path: string }>(
+    method: HttpMethod,
+    options: S,
+    handler: (input: Input<S, S["path"]>) => RouteResult | Promise<RouteResult>,
+  ): ControllerRouteBuilder;
+  <const Path extends string>(
+    method: HttpMethod,
+    path: Path,
+    handler: (input: Input<{}, Path>) => RouteResult | Promise<RouteResult>,
+  ): ControllerRouteBuilder;
+  <const Path extends string, const S extends FunctionalRouteOptions>(
+    method: HttpMethod,
+    path: Path,
+    options: S,
+    handler: (input: Input<S, Path>) => RouteResult | Promise<RouteResult>,
+  ): ControllerRouteBuilder;
+}
+
+export interface ControllerRouteBuilder {
+  readonly get: RouteVerbMethod;
+  readonly post: RouteVerbMethod;
+  readonly put: RouteVerbMethod;
+  readonly patch: RouteVerbMethod;
+  readonly delete: RouteVerbMethod;
+  readonly head: RouteVerbMethod;
+  readonly options: RouteVerbMethod;
+  readonly sse: SseRouteMethod;
+  readonly route: ExplicitVerbMethod;
+}
+
+export type DefinedController = new (...args: never[]) => object;
+
+const ZERO_ARG_CLASS_METADATA = Symbol.for("sunx:zero-arg-class");
+const INSTANCE_HANDLERS = Symbol("sunx.http.functionalHandlers");
+const DEFINE_CONTROLLER_KEYS = new Set([
+  "name",
+  "path",
+  "prefix",
+  "inject",
+  "middleware",
+  "excludes",
+  "metadata",
+  "decorators",
+]);
+const ROUTE_EXTRA_KEYS = new Set(["name", "middleware", "metadata", "decorators"]);
+
+const isPlainObj = (v: unknown): v is Readonly<Record<string, unknown>> =>
+  v !== null && typeof v === "object" && !Array.isArray(v);
+
+const isValidToken = (v: unknown): v is InjectionToken =>
+  typeof v === "function" || (typeof v === "string" && v.length > 0) || typeof v === "symbol";
+
+const isValidDependency = (v: unknown): v is ProviderDependency => {
+  if (isValidToken(v)) return true;
+  if (!isPlainObj(v)) return false;
+  const opt = v as unknown as Partial<OptionalDependency>;
+  return opt.optional === true && isValidToken(opt.token);
+};
+
+function assertMetadataEntries(entries: unknown, label: string): readonly MetadataEntry[] {
+  if (entries === undefined) return [];
+  if (!Array.isArray(entries)) {
+    throw new HttpDefinitionError(`${label} metadata must be an array of [key, value] entries.`);
+  }
+  for (let i = 0; i < entries.length; i++) {
+    const item = entries[i];
+    if (!Array.isArray(item) || item.length !== 2 || typeof item[0] !== "symbol") {
+      throw new HttpDefinitionError(
+        `${label} metadata[${i}] must be a [MetadataKey, value] tuple.`,
+      );
     }
-    return target;
+  }
+  return entries as readonly MetadataEntry[];
+}
+
+function assertDecoratorList<T extends Function>(list: unknown, label: string): readonly T[] {
+  if (list === undefined) return [];
+  if (!Array.isArray(list) || !list.every((fn) => typeof fn === "function")) {
+    throw new HttpDefinitionError(`${label} decorators must be an array of decorator functions.`);
+  }
+  return list as readonly T[];
+}
+
+function deriveControllerName(prefix: string): string {
+  const words = normalizePrefix(prefix)
+    .split("/")
+    .filter((seg) => seg.length > 0 && !seg.startsWith(":") && seg !== "*")
+    .flatMap((seg) => seg.split(/[^A-Za-z0-9]+/))
+    .filter((part) => part.length > 0)
+    .map((part) => part[0]!.toUpperCase() + part.slice(1));
+  if (words.length === 0) return "FunctionalController";
+  const base = words.join("");
+  return base.endsWith("Controller") ? base : `${base}Controller`;
+}
+
+function deriveRouteBaseName(method: HttpMethod, path: string, sse: boolean): string {
+  const verbPrefix = sse ? "sse" : method.toLowerCase();
+  const segments = normalizePrefix(path)
+    .split("/")
+    .filter((seg) => seg.length > 0);
+  if (segments.length === 0) return verbPrefix;
+  const parts = segments.map((seg) => {
+    if (seg === "*") return "Wildcard";
+    if (seg.startsWith(":")) {
+      const param = seg
+        .slice(1)
+        .split(/[^A-Za-z0-9]+/)
+        .filter((p) => p.length > 0)
+        .map((p) => p[0]!.toUpperCase() + p.slice(1))
+        .join("");
+      return `By${param || "Param"}`;
+    }
+    return seg
+      .split(/[^A-Za-z0-9]+/)
+      .filter((p) => p.length > 0)
+      .map((p) => p[0]!.toUpperCase() + p.slice(1))
+      .join("");
+  });
+  return `${verbPrefix}${parts.join("")}`;
+}
+
+function createDryRunProxy(): unknown {
+  const emptyIter = function* () {};
+  const toPrim = () => "";
+  const toNum = () => 0;
+  const proxy: unknown = new Proxy(function () {}, {
+    get(_target, prop) {
+      if (prop === Symbol.toPrimitive || prop === "toString") return toPrim;
+      if (prop === "valueOf") return toNum;
+      if (prop === Symbol.iterator) return emptyIter;
+      if (prop === "then") return undefined;
+      return proxy;
+    },
+    apply() {
+      return proxy;
+    },
+    construct() {
+      return proxy as object;
+    },
+  });
+  return proxy;
+}
+
+interface RecordedFunctionalRoute {
+  readonly method: HttpMethod;
+  readonly path: string;
+  readonly sse: boolean;
+  readonly explicitName: string | undefined;
+  readonly schemas: RouteSchemas | undefined;
+  readonly middleware: readonly MiddlewareInput[];
+  readonly metadata: readonly MetadataEntry[];
+  readonly decorators: readonly RouteMethodDecorator[];
+  readonly fn: (input?: unknown) => unknown;
+}
+
+function extractRouteSchemas(
+  options: FunctionalRouteOptions | undefined,
+): RouteSchemas | undefined {
+  if (options === undefined) return undefined;
+  let hasSchemaKey = false;
+  const picked: Record<string, unknown> = {};
+  for (const key of Object.keys(options)) {
+    if (ROUTE_EXTRA_KEYS.has(key)) continue;
+    hasSchemaKey = true;
+    picked[key] = (options as Readonly<Record<string, unknown>>)[key];
+  }
+  if (!hasSchemaKey) return undefined;
+  const schemas = picked as RouteSchemas;
+  assertRouteSchemas(schemas);
+  return schemas;
+}
+
+function parseFunctionalRouteArgs(
+  label: string,
+  method: HttpMethod,
+  sse: boolean,
+  args: readonly unknown[],
+): RecordedFunctionalRoute {
+  let path: string;
+  let rawOptions: FunctionalRouteOptions | undefined;
+  let fn: unknown;
+
+  if (args.length === 1) {
+    path = "/";
+    fn = args[0];
+  } else if (args.length === 2) {
+    const first = args[0];
+    fn = args[1];
+    if (typeof first === "string") {
+      path = first;
+    } else if (isPlainObj(first)) {
+      if (typeof first["path"] !== "string") {
+        throw new HttpDefinitionError(
+          `Single-options ${label}(options, handler) requires a string "path" property.`,
+        );
+      }
+      path = first["path"];
+      rawOptions = first as FunctionalRouteOptions;
+    } else {
+      throw new HttpDefinitionError(
+        `${label}() expects (handler), (path, handler), (optionsWithPath, handler), or (path, options, handler).`,
+      );
+    }
+  } else if (args.length === 3) {
+    if (typeof args[0] !== "string") {
+      throw new HttpDefinitionError(`${label}(path, options, handler) requires a string path.`);
+    }
+    if (args[1] !== undefined && !isPlainObj(args[1])) {
+      throw new HttpDefinitionError(`${label}(path, options, handler) options must be an object.`);
+    }
+    path = args[0];
+    rawOptions = args[1] as FunctionalRouteOptions | undefined;
+    fn = args[2];
+    if (rawOptions?.path !== undefined && rawOptions.path !== path) {
+      throw new HttpDefinitionError(
+        `Route path "${path}" conflicts with options.path "${rawOptions.path}".`,
+      );
+    }
+  } else {
+    throw new HttpDefinitionError(
+      `${label}() expects between 1 and 3 arguments, received ${args.length}.`,
+    );
+  }
+
+  if (typeof fn !== "function") {
+    throw new HttpDefinitionError(`${label}() requires a route handler function.`);
+  }
+
+  let explicitName: string | undefined;
+  if (rawOptions?.name !== undefined) {
+    if (typeof rawOptions.name !== "string" || rawOptions.name.trim() === "") {
+      throw new HttpDefinitionError(`${label}() option "name" must be a non-empty string.`);
+    }
+    if (rawOptions.name.trim() === "constructor") {
+      throw new HttpDefinitionError(`${label}() option "name" cannot be "constructor".`);
+    }
+    explicitName = rawOptions.name.trim();
+  }
+  if (rawOptions?.middleware !== undefined && !Array.isArray(rawOptions.middleware)) {
+    throw new HttpDefinitionError(`${label}() option "middleware" must be an array.`);
+  }
+
+  const metadata = assertMetadataEntries(rawOptions?.metadata, `${label}()`);
+  const decorators = assertDecoratorList<RouteMethodDecorator>(
+    rawOptions?.decorators,
+    `${label}()`,
+  );
+  const schemas = extractRouteSchemas(rawOptions);
+
+  return {
+    method,
+    path,
+    sse,
+    explicitName,
+    schemas,
+    middleware: rawOptions?.middleware ?? EMPTY_MW,
+    metadata,
+    decorators,
+    fn: fn as (input?: unknown) => unknown,
   };
+}
+
+function createRouteBuilder(
+  onRoute: (record: RecordedFunctionalRoute) => void,
+): ControllerRouteBuilder {
+  const mkVerb =
+    (method: HttpMethod, sse: boolean, label: string) =>
+    (...args: unknown[]): ControllerRouteBuilder => {
+      onRoute(parseFunctionalRouteArgs(label, method, sse, args));
+      return builder;
+    };
+
+  const builder: ControllerRouteBuilder = Object.freeze({
+    get: mkVerb("GET", false, "r.get") as RouteVerbMethod,
+    post: mkVerb("POST", false, "r.post") as RouteVerbMethod,
+    put: mkVerb("PUT", false, "r.put") as RouteVerbMethod,
+    patch: mkVerb("PATCH", false, "r.patch") as RouteVerbMethod,
+    delete: mkVerb("DELETE", false, "r.delete") as RouteVerbMethod,
+    head: mkVerb("HEAD", false, "r.head") as RouteVerbMethod,
+    options: mkVerb("OPTIONS", false, "r.options") as RouteVerbMethod,
+    sse: mkVerb("GET", true, "r.sse") as SseRouteMethod,
+    route: ((rawMethod: unknown, ...rest: unknown[]): ControllerRouteBuilder => {
+      if (typeof rawMethod !== "string") {
+        throw new HttpDefinitionError("r.route(method, ...) requires a valid HTTP method string.");
+      }
+      const upper = rawMethod.trim().toUpperCase();
+      if (!VALID_METHODS.has(upper)) {
+        throw new HttpDefinitionError(`Invalid HTTP method "${rawMethod}" in r.route().`);
+      }
+      onRoute(parseFunctionalRouteArgs("r.route", upper as HttpMethod, false, rest));
+      return builder;
+    }) as ExplicitVerbMethod,
+  });
+
+  return builder;
+}
+
+/**
+ * 函数式定义 HTTP 控制器，返回值可直接放入模块 `providers`、`HttpModuleOptions.controllers` 与 `OpenApiModule`。
+ *
+ * ```ts
+ * // 1. 无依赖简写
+ * export const HealthController = defineController("/health", (r) => {
+ *   r.get("/", () => ({ ok: true }));
+ * });
+ *
+ * // 2. 带依赖注入与 Schema 校验
+ * export const CatsController = defineController(
+ *   { path: "/cats", inject: [CatsService, LOGGER] },
+ *   (r, catsService, logger) => {
+ *     r.get("/", () => catsService.findAll());
+ *     r.get("/:id", (ctx) => catsService.findOne(ctx.params.id));
+ *   },
+ * );
+ * ```
+ */
+export function defineController(setup: (r: ControllerRouteBuilder) => void): DefinedController;
+export function defineController(
+  prefix: string,
+  setup: (r: ControllerRouteBuilder) => void,
+): DefinedController;
+export function defineController<const D extends readonly ProviderDependency[] = readonly []>(
+  options: DefineControllerOptions<D>,
+  setup: (r: ControllerRouteBuilder, ...dependencies: ResolvedDependencies<D>) => void,
+): DefinedController;
+export function defineController(
+  first:
+    | string
+    | DefineControllerOptions<readonly ProviderDependency[]>
+    | ((r: ControllerRouteBuilder) => void),
+  maybeSetup?: (r: ControllerRouteBuilder, ...deps: any[]) => void,
+): DefinedController {
+  let prefix = "/";
+  let explicitControllerName: string | undefined;
+  let injectDeps: readonly ProviderDependency[] = [];
+  let ctrlMw: readonly MiddlewareInput[] | undefined;
+  let excludes: readonly CompiledExcludeRule[] = EMPTY_EX;
+  let ctrlMeta: readonly MetadataEntry[] = [];
+  let ctrlDecorators: readonly ControllerClassDecorator[] = [];
+  let setup: ((r: ControllerRouteBuilder, ...deps: unknown[]) => unknown) | undefined;
+
+  if (typeof first === "function") {
+    if (maybeSetup !== undefined) {
+      throw new HttpDefinitionError("defineController(setup) does not accept a second argument.");
+    }
+    setup = first as (r: ControllerRouteBuilder, ...deps: unknown[]) => unknown;
+  } else if (typeof first === "string") {
+    prefix = first;
+    setup = maybeSetup;
+  } else if (isPlainObj(first)) {
+    for (const key of Object.keys(first)) {
+      if (!DEFINE_CONTROLLER_KEYS.has(key)) {
+        throw new HttpDefinitionError(`defineController() received unknown option "${key}".`);
+      }
+    }
+    if (first.prefix !== undefined && first.path !== undefined) {
+      throw new HttpDefinitionError(
+        'defineController() options cannot specify both "prefix" and "path".',
+      );
+    }
+    const rawPrefix = first.path ?? first.prefix ?? "/";
+    if (typeof rawPrefix !== "string") {
+      throw new HttpDefinitionError("defineController() prefix/path must be a string.");
+    }
+    prefix = rawPrefix;
+
+    if (first.name !== undefined) {
+      if (typeof first.name !== "string" || first.name.trim() === "") {
+        throw new HttpDefinitionError("defineController() name must be a non-empty string.");
+      }
+      explicitControllerName = first.name.trim();
+    }
+
+    if (first.inject !== undefined) {
+      if (!Array.isArray(first.inject)) {
+        throw new HttpDefinitionError("defineController() inject must be an array.");
+      }
+      for (let i = 0; i < first.inject.length; i++) {
+        if (!Object.hasOwn(first.inject, i) || !isValidDependency(first.inject[i])) {
+          throw new HttpDefinitionError(
+            `defineController() inject[${i}] must be a valid InjectionToken or { token, optional: true }.`,
+          );
+        }
+      }
+      injectDeps = Object.freeze([...first.inject]);
+    }
+
+    const opts = first as DefineControllerOptions<readonly ProviderDependency[]>;
+    assertMwArray(opts.middleware);
+    ctrlMw = opts.middleware;
+    excludes = compileExcludes(opts.excludes);
+    ctrlMeta = assertMetadataEntries(opts.metadata, "defineController()");
+    ctrlDecorators = assertDecoratorList<ControllerClassDecorator>(
+      opts.decorators,
+      "defineController()",
+    );
+    setup = maybeSetup;
+  } else {
+    throw new HttpDefinitionError(
+      "defineController() expects (setup), (prefix, setup), or (options, setup).",
+    );
+  }
+
+  if (typeof setup !== "function") {
+    throw new HttpDefinitionError(
+      'defineController() requires a route builder callback, e.g. defineController("/items", (r) => { r.get("/", () => ...); }). For class controllers, use @Controller().',
+    );
+  }
+
+  const controllerName = explicitControllerName ?? deriveControllerName(prefix);
+  const staticRecords: RecordedFunctionalRoute[] = [];
+  const staticBuilder = createRouteBuilder((record) => {
+    staticRecords.push(record);
+  });
+  const placeholders = injectDeps.length === 0 ? [] : injectDeps.map(() => createDryRunProxy());
+  const setupResult = setup(staticBuilder, ...placeholders);
+  if (
+    setupResult !== null &&
+    (typeof setupResult === "object" || typeof setupResult === "function") &&
+    typeof (setupResult as { then?: unknown }).then === "function"
+  ) {
+    throw new HttpDefinitionError(
+      "defineController() setup callback must be synchronous; put async logic inside route handlers.",
+    );
+  }
+  if (staticRecords.length === 0) {
+    throw new HttpDefinitionError(`Controller "${controllerName}" declares no routes.`);
+  }
+
+  const runSetup = setup;
+  const expectedCount = staticRecords.length;
+
+  let GeneratedController: DefinedController;
+  if (injectDeps.length === 0) {
+    class ZeroDepFunctionalController {}
+    Object.defineProperty(ZeroDepFunctionalController, ZERO_ARG_CLASS_METADATA, {
+      value: true,
+      enumerable: false,
+      configurable: false,
+    });
+    GeneratedController = ZeroDepFunctionalController;
+  } else {
+    class InjectedFunctionalController {
+      static readonly inject = injectDeps;
+      readonly [INSTANCE_HANDLERS]: ReadonlyArray<(input?: unknown) => unknown>;
+
+      constructor(...deps: unknown[]) {
+        const handlers: Array<(input?: unknown) => unknown> = [];
+        const runtimeBuilder = createRouteBuilder((record) => {
+          handlers.push(record.fn);
+        });
+        runSetup(runtimeBuilder, ...deps);
+        if (handlers.length !== expectedCount) {
+          throw new HttpDefinitionError(
+            `Controller "${controllerName}" registered ${handlers.length} route(s) at instantiation, expected ${expectedCount}. Route declarations inside defineController() must be deterministic.`,
+          );
+        }
+        this[INSTANCE_HANDLERS] = handlers;
+      }
+    }
+    GeneratedController = InjectedFunctionalController as unknown as DefinedController;
+  }
+
+  Object.defineProperty(GeneratedController, "name", {
+    value: controllerName,
+    configurable: true,
+  });
+
+  markController(GeneratedController, prefix, excludes);
+
+  // 先按装饰器自下而上语义执行类级 decorators，再写入显式 metadata / middleware（显式配置优先）
+  if (ctrlDecorators.length > 0) {
+    const classCtx = {
+      kind: "class",
+      name: controllerName,
+      addInitializer: () => {},
+    } as unknown as ClassDecoratorContext;
+    for (let i = ctrlDecorators.length - 1; i >= 0; i--) {
+      ctrlDecorators[i]!(GeneratedController, classCtx);
+    }
+  }
+  if (ctrlMeta.length > 0) {
+    let map = classMetadata.get(GeneratedController);
+    if (!map) classMetadata.set(GeneratedController, (map = new Map()));
+    for (const [k, v] of ctrlMeta) map.set(k, v);
+  }
+  if (ctrlMw?.length) {
+    unshiftMw(classMiddleware, GeneratedController, ctrlMw);
+  }
+
+  const usedExplicitNames = new Set<string>();
+  const usedMethodNames = new Set<string>(["constructor"]);
+
+  for (let i = 0; i < staticRecords.length; i++) {
+    const rec = staticRecords[i]!;
+    let handlerName: string;
+    if (rec.explicitName !== undefined) {
+      if (usedExplicitNames.has(rec.explicitName)) {
+        throw new HttpDefinitionError(
+          `Duplicate route handler name "${rec.explicitName}" in controller "${controllerName}".`,
+        );
+      }
+      usedExplicitNames.add(rec.explicitName);
+      if (usedMethodNames.has(rec.explicitName)) {
+        // 若与此前自动推导的方法名撞名，保留显式名作为 handlerName，仅使用内部唯一属性键挂载原型
+        let suffix = 2;
+        while (usedMethodNames.has(`${rec.explicitName}_${suffix}`)) suffix++;
+        const propKey = `${rec.explicitName}_${suffix}`;
+        usedMethodNames.add(propKey);
+        attachFunctionalMethod(
+          GeneratedController,
+          propKey,
+          rec.explicitName,
+          rec,
+          i,
+          injectDeps.length > 0,
+        );
+        continue;
+      }
+      handlerName = rec.explicitName;
+    } else {
+      const fnName =
+        rec.fn.name && rec.fn.name !== "anonymous" && rec.fn.name !== "constructor"
+          ? rec.fn.name
+          : deriveRouteBaseName(rec.method, rec.path, rec.sse);
+      let candidate = fnName;
+      let suffix = 2;
+      while (usedMethodNames.has(candidate)) {
+        candidate = `${fnName}_${suffix}`;
+        suffix++;
+      }
+      handlerName = candidate;
+    }
+
+    usedMethodNames.add(handlerName);
+    attachFunctionalMethod(
+      GeneratedController,
+      handlerName,
+      handlerName,
+      rec,
+      i,
+      injectDeps.length > 0,
+    );
+  }
+
+  return GeneratedController;
+}
+
+function attachFunctionalMethod(
+  ctor: DefinedController,
+  propKey: string,
+  handlerName: string,
+  rec: RecordedFunctionalRoute,
+  index: number,
+  hasInjectedDeps: boolean,
+): void {
+  const zeroArg = canElideContext(rec.fn);
+  let methodFn: Function;
+
+  if (!hasInjectedDeps) {
+    const direct = rec.fn;
+    methodFn = zeroArg
+      ? function () {
+          return direct();
+        }
+      : function (input: unknown) {
+          return direct(input);
+        };
+  } else {
+    methodFn = zeroArg
+      ? function (this: { readonly [INSTANCE_HANDLERS]: ReadonlyArray<() => unknown> }) {
+          return this[INSTANCE_HANDLERS][index]!();
+        }
+      : function (
+          this: { readonly [INSTANCE_HANDLERS]: ReadonlyArray<(inp: unknown) => unknown> },
+          input: unknown,
+        ) {
+          return this[INSTANCE_HANDLERS][index]!(input);
+        };
+  }
+
+  Object.defineProperty(methodFn, "name", { value: handlerName, configurable: true });
+  if (zeroArg) {
+    Object.defineProperty(methodFn, ELIDE_CONTEXT_METADATA, {
+      value: true,
+      enumerable: false,
+      configurable: false,
+    });
+  }
+
+  Object.defineProperty(ctor.prototype, propKey, {
+    value: methodFn,
+    writable: true,
+    enumerable: false,
+    configurable: true,
+  });
+
+  if (rec.decorators.length > 0) {
+    const methodCtx = {
+      kind: "method",
+      name: handlerName,
+      static: false,
+      private: false,
+      access: {
+        has: (obj: object) => propKey in obj,
+        get: (obj: Record<string, unknown>) => obj[propKey],
+      },
+      addInitializer: () => {},
+    } as unknown as ClassMethodDecoratorContext;
+    for (let d = rec.decorators.length - 1; d >= 0; d--) {
+      rec.decorators[d]!(methodFn as (...args: any[]) => unknown, methodCtx);
+    }
+  }
+
+  if (rec.metadata.length > 0) {
+    let map = methodMetadata.get(methodFn);
+    if (!map) methodMetadata.set(methodFn, (map = new Map()));
+    for (const [k, v] of rec.metadata) map.set(k, v);
+  }
+
+  if (rec.middleware.length > 0) {
+    unshiftMw(methodMiddleware, methodFn, rec.middleware);
+  }
+
+  markRoute(methodFn, {
+    method: rec.method,
+    path: rec.path,
+    schemas: rec.schemas,
+    sse: rec.sse,
+    handlerName,
+  });
 }
 
 export interface DiscoveredRoute {
@@ -544,7 +1225,7 @@ export function discoverController(
   const meta = controllers.get(type);
   if (!meta) {
     throw new HttpDefinitionError(
-      `"${options.controllerName}" is registered as a controller but is not decorated with @Controller/defineController.`,
+      `"${options.controllerName}" is registered as a controller but is not decorated with @Controller or created via defineController().`,
     );
   }
   const chain: Function[] = [];
@@ -630,26 +1311,6 @@ export function discoverController(
   if (declared === 0)
     throw new HttpDefinitionError(`Controller "${options.controllerName}" declares no routes.`);
   return discovered;
-}
-
-export interface DescribeControllerOptions {
-  readonly moduleName?: string;
-}
-export function describeController(
-  controller: InjectionToken<object>,
-  options: DescribeControllerOptions = {},
-): readonly RouteInfo[] {
-  if (typeof controller !== "function" || typeof controller.prototype !== "object") {
-    throw new HttpDefinitionError(
-      `describeController() requires a controller class token; "${String(controller)}" is not a class.`,
-    );
-  }
-  return Object.freeze(
-    discoverController(Object.create(controller.prototype) as object, {
-      controllerName: controller.name || "<anonymous>",
-      moduleName: options.moduleName ?? "<anonymous>",
-    }).map((r) => r.info),
-  );
 }
 
 // ---------------------------------------------------------------------------

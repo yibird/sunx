@@ -5,7 +5,6 @@ import {
   createMetadataKey,
   defineController,
   Delete,
-  describeController,
   Get,
   HttpDefinitionError,
   HttpFactory,
@@ -83,13 +82,14 @@ test("@Controller supports options object with prefix/path, middleware, and all 
   }
   localMetadata(ItemsController);
 
-  // describeController (used by OpenAPI) also reflects excludes
-  const described = describeController(ItemsController, { moduleName: "Items" });
-  expect(described.map((r) => `${r.method} ${r.path}`)).toEqual(["GET /items", "GET /items/:id"]);
-
   const feature = defineModule({ name: "Items", providers: [ItemsController] });
   const root = defineModule({ name: "Root", imports: [feature, HttpModule.forRoot()] });
   await using app = await HttpFactory.create(root);
+  await app.server.bootstrap();
+  expect(app.server.routes.map((r) => `${r.method} ${r.path}`)).toEqual([
+    "GET /items",
+    "GET /items/:id",
+  ]);
 
   const listRes = await app.inject("/items");
   expect(listRes.status).toBe(200);
@@ -210,26 +210,16 @@ test("excluding all declared routes is allowed and defineController also support
   }
   localMetadata(DisabledController);
 
-  expect(describeController(DisabledController)).toEqual([]);
-
-  @defineController({
-    path: "/explicit-ex",
-    excludes: ["secret"],
-    routes: [
-      { method: "GET", path: "/public", handler: "pub" },
-      { method: "GET", path: "/secret", handler: "secret" },
-    ],
-  })
-  class ExplicitExController {
-    pub() {
-      return "public";
-    }
-
-    secret() {
-      return "secret";
-    }
-  }
-  localMetadata(ExplicitExController);
+  const ExplicitExController = defineController(
+    {
+      path: "/explicit-ex",
+      excludes: ["secret"],
+    },
+    (r) => {
+      r.get("/public", { name: "pub" }, () => "public");
+      r.get("/secret", { name: "secret" }, () => "secret");
+    },
+  );
 
   const feature = defineModule({
     name: "Disabled",

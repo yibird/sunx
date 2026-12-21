@@ -18,7 +18,7 @@
 - `shutdownHooks: true` 在 create 时立即安装 SIGINT/SIGTERM；`enableShutdownHooks({ signals, onAfterClose })` 或直接传入 `signals` 数组可自定义信号与关闭后收尾钩子。`close()` 会移除监听器并执行一次 `onAfterClose`。
 - `app.inject(input)` / `server.fetch(input)` 支持零端口内存请求分发，未监听时懒编译路由并复用完整路由匹配、中间件、校验与 `ErrorFilter` 管线。
 - Root 必须导入 `HttpModule.forRoot()` / `forRootAsync()`；create/listen 失败时会关闭应用再抛出原始错误。`HttpFactory.create()` 是 `@sunxjs/http` 的唯一标准启动入口。
-- `HttpModule.forRoot({ server: { reusePort } })` 支持布尔值 `reusePort` 并透传给 `Bun.serve`。
+- `HttpModule.forRoot({ server: { reusePort }, logRoutes? })` 支持布尔值 `reusePort` 透传给 `Bun.serve`；启动监听后默认打印每条已注册的 HTTP / SSE / WebSocket 路由（`logRoutes: true`，可在 `HttpModuleOptions.logRoutes` 或 `HttpFactoryOptions.logRoutes` 中设为 `false` 关闭）以及包含 `"Sunx"` 框架名的监听日志（`event: "http.server.listening"`）。`HttpFactory.create()` 在非测试环境且未配置自定义 Logger 时默认启用带 `[Sunx]` 前缀的控制台 Logger（传 `logger: false` 可关闭）。
 - 仍支持手动 `createApp` + `init/start/close`，用于需要完全自定义生命周期控制的场景。
 
 ## 模块接入
@@ -31,7 +31,7 @@
 - `@Middleware(...)` 可同时装饰 `@Controller` 类与路由方法，不关闭自动发现，按「全局 → Controller → 方法」顺序执行；`app.use(...)` / `server.use(...)` 在路由编译前追加全局中间件。
 - 目标模块必须出现在应用依赖图中（根模块直接/间接导入，或写进 `HttpModuleOptions.imports`）。
 - Controller/Gateway 实例通过 `MODULES.module(definition).resolve(...)` 解析，因此必须由该模块提供，**不要求**导出给其他模块；业务代码不应把 `MODULES` 当 Service Locator 使用。
-- Controller 必须使用 `@Controller` 或 `defineController` 并至少声明一条路由；Gateway 必须使用 `@WebSocket` 并至少声明一个事件处理器。缺失、重复或路径冲突属于启动期 `HttpDefinitionError`。
+- Controller 支持类装饰器 `@Controller` 与函数式 `defineController` 两种写法，且必须至少声明一条路由；Gateway 必须使用 `@WebSocket` 并至少声明一个事件处理器。缺失、重复或路径冲突属于启动期 `HttpDefinitionError`。
 
 ## 路由与请求
 
@@ -39,7 +39,7 @@
 - 路由元数据由 `createMetadataKey` / `SetMetadata` 写入；方法级键覆盖类级键，可通过 `ctx.route.metadata` 读取。`ctx.route` 在启动期冻结。
 - 默认成功状态：POST 201，其它 200；`RouteSchemas.status` 可覆盖。`null`/`undefined` 为 204（显式 `status` 时使用该值）。`responseHeaders` 只作用于非 `Response` 结果。
 - 返回值：`Response` 原样；`SseStream` 转为 SSE 响应；字符串为 `text/plain`；对象为 JSON。
-- `defineController({ path, routes })` 与装饰器写入完全相同的元数据；`handler` 必须是原型上的方法。
+- `defineController(optionsOrPrefix, (r, ...deps) => { ... })` 以函数式构建 Controller（支持无依赖简写与 `inject` 依赖推导、`middleware`、`excludes`、`metadata`、`decorators` 与 `r.sse`），返回值可直接放入模块 `providers` 并写入与 `@Controller` 完全一致的路由元数据。
 
 ## 输入校验
 

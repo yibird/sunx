@@ -386,18 +386,13 @@ test("end-to-end Service A -> Service B distributed trace propagation with httpT
     { readonly traceId: string; readonly spanId: string; readonly traceFlags?: string } | undefined
   > = [];
 
-  class ServiceBController {
-    static readonly inject = [] as const;
-    async downstream() {
+  const ServiceBController = defineController({ name: "ServiceBController", path: "/" }, (r) => {
+    r.get("/downstream", { name: "downstream" }, async () => {
       await Bun.sleep(1);
       loggedInServiceB.push(logContextProvider());
       return { ok: true };
-    }
-  }
-  defineController({
-    path: "/",
-    routes: [{ method: "GET", path: "/downstream", handler: "downstream" }],
-  })(ServiceBController);
+    });
+  });
 
   const feature = defineModule({
     name: "ServiceBFeature",

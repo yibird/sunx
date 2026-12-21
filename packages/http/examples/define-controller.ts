@@ -1,32 +1,32 @@
-import { defineModule } from "@sunxjs/core";
-import { defineController, type Input } from "@sunxjs/http";
+import { createToken, defineModule } from "@sunxjs/core";
+import { defineController } from "@sunxjs/http";
 import { serveExample } from "./_shared.ts";
 
-@defineController({
-  path: "/items",
-  routes: [
-    { method: "GET", path: "/", handler: "list" },
-    { method: "GET", path: "/:id", handler: "find" },
-    { method: "POST", path: "/", handler: "create" }, // POST 默认 201
-  ],
-})
-class ItemsController {
-  list() {
-    return [{ id: "1", name: "Ada" }];
-  }
-
-  find(input: Input<{}, "/:id">) {
-    return { id: input.params.id };
-  }
-
-  create() {
-    return { id: "2", name: "Grace" };
-  }
+interface Item {
+  readonly id: string;
+  readonly name: string;
 }
+
+const ITEMS_REPO = createToken<readonly Item[]>("example:items-repo");
+
+const ItemsController = defineController(
+  {
+    path: "/items",
+    inject: [ITEMS_REPO],
+  },
+  (r, items) => {
+    r.get("/", () => items);
+    r.get(
+      "/:id",
+      (ctx) => items.find((item) => item.id === ctx.params.id) ?? { id: ctx.params.id },
+    );
+    r.post("/", () => ({ id: "2", name: "Grace" })); // POST 默认 201
+  },
+);
 
 const feature = defineModule({
   name: "DefineController",
-  providers: [ItemsController],
+  providers: [{ provide: ITEMS_REPO, useValue: [{ id: "1", name: "Ada" }] }, ItemsController],
 });
 
 await serveExample({

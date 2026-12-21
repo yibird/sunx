@@ -1,5 +1,5 @@
 import type { ModuleInput } from "@sunxjs/core";
-import { describeController, type RouteInfo } from "@sunxjs/http";
+import { HttpDefinitionError, type RouteInfo } from "@sunxjs/http";
 import { OpenApiDefinitionError } from "../errors.ts";
 import {
   API_SECURITY_CLASS,
@@ -102,6 +102,31 @@ const moduleLabelOf = (input: ModuleInput | undefined): string => {
   return "<anonymous>";
 };
 
+const DESCRIBE_CONTROLLER_METADATA = Symbol.for("sunx:http:describe-controller");
+
+/** 通过 `@sunxjs/http` 内部符号只读读取 Controller 路由表，不执行构造函数且无需公开 `describeController`。 */
+export const readControllerRoutes = (
+  controller: unknown,
+  moduleName?: string,
+): readonly RouteInfo[] => {
+  if (typeof controller !== "function" || typeof controller.prototype !== "object") {
+    throw new HttpDefinitionError(
+      `Expected a controller class or defineController() result; "${String(controller)}" is not a controller.`,
+    );
+  }
+  const describe = (controller as unknown as Record<symbol, unknown>)[DESCRIBE_CONTROLLER_METADATA];
+  if (typeof describe !== "function") {
+    const name = controller.name || "<anonymous>";
+    throw new HttpDefinitionError(
+      `"${name}" is registered as a controller but is not decorated with @Controller or created via defineController().`,
+    );
+  }
+  return (describe as (this: Function, moduleName?: string) => readonly RouteInfo[]).call(
+    controller,
+    moduleName,
+  );
+};
+
 /**
  * 读取全部 Controller 的路由描述，并在进入文档生成前拒绝完全重复或等价模板冲突的 `method + path`
  * （如 `GET /users/:id` 与 `GET /users/:userId`）。自动跳过 OpenAPI 内置文档路由；
@@ -121,7 +146,7 @@ export const collectRouteInfos = (
 
   for (const entry of controllers) {
     const moduleName = moduleLabelOf(entry.module);
-    for (const rawRoute of describeController(entry.controller, { moduleName })) {
+    for (const rawRoute of readControllerRoutes(entry.controller, moduleName)) {
       if (isOpenApiDocsRoute(rawRoute)) continue;
       const route: RouteInfo =
         normalizedPrefix === undefined

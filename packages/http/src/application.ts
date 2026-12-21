@@ -1,5 +1,5 @@
 // @sunxjs/transform-ignore
-import { ApplicationStateError, Config, createApp } from "@sunxjs/core";
+import { ApplicationStateError, Config, createApp, createLogger } from "@sunxjs/core";
 import type {
   Application,
   ApplicationOptions,
@@ -8,7 +8,9 @@ import type {
   EventBus,
   EventMap,
   InjectionToken,
+  LogContext,
   Logger,
+  LogLevel,
   ModuleInput,
   ModuleRef,
   ScopeContext,
@@ -25,10 +27,14 @@ export interface ShutdownHooksOptions {
 export interface HttpFactoryOptions<
   C extends Config<any> = Config,
   E extends object = EventMap,
-> extends ApplicationOptions<C, E> {
+> extends Omit<ApplicationOptions<C, E>, "logger"> {
   readonly port?: number;
   /** 为 `true` 时在 `HttpFactory.create()` 返回前预编译路由与中间件（不绑定端口），默认 `false`。 */
   readonly autoBootstrap?: boolean;
+  /** 启动监听时是否打印所有已注册路由（覆盖 `HttpModuleOptions.logRoutes`），默认 `true`。 */
+  readonly logRoutes?: boolean;
+  /** 自定义 Logger；传 `false` 关闭输出。未传且非测试环境时默认使用带 `[Sunx]` 前缀的控制台 Logger。 */
+  readonly logger?: Logger | false;
   readonly shutdownHooks?: boolean | ShutdownHooksOptions | readonly NodeJS.Signals[];
 }
 export type ListeningHttpServer<
@@ -52,6 +58,86 @@ export interface HttpApp<
 }
 
 const DEFAULT_SIGNALS: readonly NodeJS.Signals[] = Object.freeze(["SIGINT", "SIGTERM"]);
+const STARTUP_EVENTS = new Set([
+  "http.route.registered",
+  "http.gateway.registered",
+  "http.server.listening",
+]);
+const LOG_LEVELS: Readonly<Record<LogLevel, number>> = {
+  debug: 10,
+  info: 20,
+  warn: 30,
+  error: 40,
+  silent: 100,
+};
+
+function formatClockTime(): string {
+  const d = new Date();
+  const pad = (n: number) => (n < 10 ? `0${n}` : String(n));
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+/**
+ * 未配置 `LoggerModule` 且未显式传入 `options.logger` 时，`HttpFactory` 在非测试环境下提供的默认控制台 Logger：
+ * 输出带 `[Sunx]` 品牌标识的简洁开发终端日志，同时隐藏启动横幅中已在正文展示的冗余结构化字段。
+ */
+function createDefaultSunxHttpLogger(level: LogLevel = "info"): Logger {
+  const sink = createLogger({ level });
+  const threshold = LOG_LEVELS[level];
+  const useColor = Boolean(process.stdout?.isTTY) && !process.env.NO_COLOR;
+  const c = useColor
+    ? (code: string, text: string) => `\x1b[${code}m${text}\x1b[0m`
+    : (_code: string, text: string) => text;
+  const brand = c("1;36", "[Sunx]");
+  const badges = {
+    debug: c("35", "DEBUG"),
+    info: c("32", "INFO "),
+    warn: c("33", "WARN "),
+    error: c("31", "ERROR"),
+  } as const;
+
+  const build = (baseCtx: LogContext): Logger => {
+    const emit = (
+      lvl: "debug" | "info" | "warn" | "error",
+      msg: string,
+      details?: LogContext,
+      err?: unknown,
+    ): void => {
+      if (LOG_LEVELS[lvl] < threshold) return;
+      const merged = details ? { ...baseCtx, ...details } : baseCtx;
+      const pkg = typeof merged.package === "string" ? ` ${c("35", `[${merged.package}]`)}` : "";
+      const time = c("90", formatClockTime());
+      let line = `${brand} ${time} ${badges[lvl]}${pkg} ${msg}`;
+
+      const event = typeof merged.event === "string" ? merged.event : undefined;
+      if (event === undefined || !STARTUP_EVENTS.has(event)) {
+        const extras: string[] = [];
+        for (const key of Object.keys(merged)) {
+          if (key === "package" || key === "event" || merged[key] === undefined) continue;
+          extras.push(`${c("36", key)}=${JSON.stringify(merged[key])}`);
+        }
+        if (extras.length > 0) line += ` ${extras.join(" ")}`;
+      }
+
+      if (lvl === "error") {
+        sink.error(line, err);
+      } else {
+        sink[lvl](line);
+      }
+    };
+
+    return {
+      level,
+      debug: (msg, details) => emit("debug", msg, details),
+      info: (msg, details) => emit("info", msg, details),
+      warn: (msg, details) => emit("warn", msg, details),
+      error: (msg, err, details) => emit("error", msg, details, err),
+      child: (details) => build({ ...baseCtx, ...details }),
+    };
+  };
+
+  return build({});
+}
 
 /**
  * 固定对象形态（Monomorphic Shape）的 HTTP 应用封装类：
@@ -302,6 +388,7 @@ export class HttpFactory {
     assertOptionKeys("HttpFactory.create", options, [
       "port",
       "autoBootstrap",
+      "logRoutes",
       "shutdownHooks",
       "logger",
       "diagnostics",
@@ -312,8 +399,16 @@ export class HttpFactory {
       "moduleOverrides",
       "mocker",
     ]);
-    const { port, autoBootstrap, shutdownHooks, ...appOptions } = options;
-    const coreApp = createApp<C, E>(root, appOptions);
+    const { port, autoBootstrap, logRoutes, shutdownHooks, logger, ...restOptions } = options;
+    const resolvedLogger: Logger =
+      logger === false
+        ? createLogger({ level: "silent" })
+        : logger !== undefined
+          ? logger
+          : process.env.NODE_ENV === "test"
+            ? createLogger({ level: "silent" })
+            : createDefaultSunxHttpLogger("info");
+    const coreApp = createApp<C, E>(root, { ...restOptions, logger: resolvedLogger });
     try {
       await coreApp.init();
     } catch (cause) {
@@ -325,6 +420,7 @@ export class HttpFactory {
     try {
       server = coreApp.get(HttpServer);
       if (port !== undefined) server.setPort(port);
+      if (logRoutes !== undefined) server.setLogRoutes(logRoutes);
     } catch (cause) {
       await coreApp.close().catch(() => undefined);
       if (cause instanceof HttpDefinitionError) throw cause;

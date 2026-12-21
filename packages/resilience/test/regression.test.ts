@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { Controller, describeController, Get, type HttpContext } from "@sunxjs/http";
+import { defineModule } from "@sunxjs/core";
+import { Controller, Get, HttpFactory, HttpModule, type HttpContext } from "@sunxjs/http";
 import {
   bulkhead,
   circuitBreaker,
@@ -137,7 +138,15 @@ describe("@sunxjs/resilience regressions", () => {
       }
     }
 
-    const routes = describeController(ApiController, { moduleName: "Api" });
+    await using app = await HttpFactory.create(
+      defineModule({
+        name: "Api",
+        imports: [HttpModule.forRoot()],
+        providers: [ApiController],
+      }),
+    );
+    await app.server.bootstrap();
+    const routes = app.server.routes;
     const byPath = new Map(routes.map((r) => [r.path, r]));
 
     let keyGenCalls = 0;

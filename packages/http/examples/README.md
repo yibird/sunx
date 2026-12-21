@@ -10,7 +10,7 @@
 bun install
 ```
 
-除 `describe.ts` 外，示例都使用构造函数注入或装饰器元数据，需要 Transform preload。以下命令均从仓库根目录运行：
+除 `define-controller.ts`（纯函数式控制器）外，使用类构造函数注入或装饰器元数据的示例建议开启 Transform preload。以下命令均从仓库根目录运行：
 
 ```sh
 bun --preload @sunxjs/transform/preload packages/http/examples/<file>.ts
@@ -35,10 +35,9 @@ bun --preload @sunxjs/transform/preload packages/http/examples/<file>.ts
 | `websocket.ts` | Gateway upgrade 鉴权、open/message/close | `bun --preload @sunxjs/transform/preload packages/http/examples/websocket.ts` | 用 WebSocket 客户端连接 `ws://localhost:3000/chat?token=demo` |
 | `scope.ts` | 请求作用域与 Scoped Provider | `bun --preload @sunxjs/transform/preload packages/http/examples/scope.ts` | 连续两次 `curl localhost:3000/scope` |
 | `timeout.ts` | 全局超时、路由 `timeoutMs: 0`、abort signal | `bun --preload @sunxjs/transform/preload packages/http/examples/timeout.ts` | `curl -i localhost:3000/timeout/slow` |
-| `define-controller.ts` | 不使用方法装饰器的 `defineController` 写法 | `bun --preload @sunxjs/transform/preload packages/http/examples/define-controller.ts` | `curl localhost:3000/items/1` |
+| `define-controller.ts` | 函数式控制器 `defineController`（含依赖注入与路径参数推导） | `bun packages/http/examples/define-controller.ts` | `curl localhost:3000/items/1` |
 | `metadata.ts` | `createMetadataKey` / `SetMetadata` 与 `ctx.route.metadata` | `bun --preload @sunxjs/transform/preload packages/http/examples/metadata.ts` | `curl localhost:3000/metadata` |
 | `modules.ts` | 以业务模块为单位注册 @Controller/@WebSocket | `bun --preload @sunxjs/transform/preload packages/http/examples/modules.ts` | `curl localhost:3000/discovered` |
-| `describe.ts` | 不启动服务器，读取路由描述 | `bun packages/http/examples/describe.ts` | 直接查看终端输出 |
 
 > `basic.ts` 是唯一完整展开 `createApp` + `HttpModule` 接线的示例；其余示例通过 `_shared.ts` 复用启动/关闭流程。
 

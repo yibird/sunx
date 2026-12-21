@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { defineModule } from "@sunxjs/core";
 import {
   Controller,
-  describeController,
   Get,
   HttpError,
+  HttpFactory,
+  HttpModule,
   HttpStatus,
   type HttpContext,
   type RouteInfo,
@@ -221,7 +223,15 @@ describe("@sunxjs/resilience/http", () => {
       }
     }
 
-    const routes = describeController(OrdersController, { moduleName: "Orders" });
+    await using app = await HttpFactory.create(
+      defineModule({
+        name: "Orders",
+        imports: [HttpModule.forRoot()],
+        providers: [OrdersController],
+      }),
+    );
+    await app.server.bootstrap();
+    const routes = app.server.routes;
     const byPath = new Map(routes.map((r) => [r.path, r]));
 
     const mw = httpResilience({ registry });

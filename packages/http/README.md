@@ -73,7 +73,7 @@ console.log(server.url);          // http://localhost:3000/
 ```
 
 - `HttpFactory.create()` 返回 `HttpApp`，它本身就是 Core `Application`，额外提供 `use(...)`、`inject(...)`、`publish(...)`、`listen(port?)`、`enableShutdownHooks()`、`drain()`、`server`、`[Symbol.asyncDispose]()` 与幂等 `close()`。
-- `listen()` 返回 `HttpServer` 实例（附加 `server.app` 与幂等 `server.close()`）；重复调用返回同一实例。端口优先级：`listen(port)` > `HttpFactory.create({ port })` > `HttpModule` 的 `server.port`。`server.reusePort` 可透传给 `Bun.serve` 开启多进程端口复用。
+- `listen()` 返回 `HttpServer` 实例（附加 `server.app` 与幂等 `server.close()`）；重复调用返回同一实例。启动成功后默认通过 Logger 打印所有已注册的 HTTP / SSE / WebSocket 路由及 `Sunx HTTP server listening on <url>`（可通过 `HttpModule.forRoot({ logRoutes: false })` 或 `HttpFactory.create(root, { logRoutes: false })` 关闭路由打印；传 `logger: false` 可关闭默认控制台输出）。端口优先级：`listen(port)` > `HttpFactory.create({ port })` > `HttpModule` 的 `server.port`。`server.reusePort` 可透传给 `Bun.serve` 开启多进程端口复用。
 - Controller 的声明模块必须进入依赖图（根模块导入，或写进 `HttpModuleOptions.imports`）。Controller 不需要导出给其他模块。
 - `HttpModule.forRoot({ prefix: "/api/v1" })` 可为所有已发现的 HTTP 路由自动拼接全局前缀；无端口单元测试直接调用 `app.inject("/api/v1/users")` 或 `server.fetch(request)`，懒编译路由且不占用 TCP 端口。
 
@@ -105,11 +105,11 @@ class ItemController {
 }
 ```
 
-- `@Controller` 支持 `@Controller(prefix?)`、`@Controller({ prefix?, path?, middleware?, excludes? })` 与 `@Controller(prefix, { middleware?, excludes? })`：`excludes` 支持按处理器方法名（如 `"remove"`）、相对子路径（如 `"/debug"`）、`"METHOD /path"`（如 `"DELETE /:id"`）或 `{ method?, path }` 排除端点（自动同步隐藏于路由表与 `describeController()` / OpenAPI），并支持从基类 Controller 继承路由方法。
+- `@Controller` 支持 `@Controller(prefix?)`、`@Controller({ prefix?, path?, middleware?, excludes? })` 与 `@Controller(prefix, { middleware?, excludes? })`：`excludes` 支持按处理器方法名（如 `"remove"`）、相对子路径（如 `"/debug"`）、`"METHOD /path"`（如 `"DELETE /:id"`）或 `{ method?, path }` 排除端点（自动同步隐藏于路由表与 OpenAPI），并支持从基类 Controller 继承路由方法。
 - 支持 `@Get`、`@Post`、`@Put`、`@Patch`、`@Delete`、`@Head`、`@Options` 与 `@Sse`；前缀 `users` 与 `/users` 等价。
 - 返回值：`Response` 原样；对象 JSON；字符串 `text/plain`；`null`/`undefined` 204；`SseStream` 转为 SSE 响应。
 - 默认成功状态：POST 201，其它 200；在路由声明的 `status` 中覆盖，`timeoutMs` 覆盖全局超时，`responseHeaders` 覆盖响应头。
-- 不使用装饰器时可写 `@defineController({ path, middleware?, excludes?, routes: [{ method, path, handler, schemas? }] })`，元数据与装饰器完全一致。
+- 除类 + 装饰器写法外，还支持函数式定义控制器 `defineController({ path, inject?, middleware?, excludes? }, (r, ...deps) => { r.get("/:id", (ctx) => ...); })`（或无依赖简写 `defineController("/items", (r) => ...)`），返回值可直接放入模块 `providers`，由 `HttpModule` 与 `OpenApiModule` 自动发现。
 
 ## 请求上下文与 Cookie
 
@@ -438,23 +438,6 @@ class AdminController {
 ```
 
 HTTP 包不会替这些能力决定存储、传播或配置方式，避免形成 dunx/http 式的内部耦合。
-
-## 只读路由描述
-
-`describeController()` 读取 Controller 的路由元数据，不实例化 Controller、不调用 handler，也不要求模块已经进入应用依赖图：
-
-```ts
-import { describeController } from "@sunxjs/http";
-
-const routes = describeController(UsersController, { moduleName: "Users" });
-// RouteInfo[]：method、path、controller、handler、module、metadata、sse、
-// jsonSchema、jsonSchemaMissing、status
-```
-
-- 只接受类 token；工厂 / 符号 / 字符串 token 无法可靠读取原型与类元数据。
-- 与 `HttpServer` 使用同一套 `discoverController` 规则，适合 OpenAPI 生成、CLI 和测试工具。
-- `RouteInfo.status` 只记录显式的 `RouteSchemas.status`；实际默认状态用 `defaultStatusFor(route.method)` 计算（POST 201、其它 200；空值 204）。
-- `RouteInfo.jsonSchemaMissing` 列出声明了 Schema、但验证器未提供 JSON Schema 的输入源。
 
 ## 从旧 API 迁移
 

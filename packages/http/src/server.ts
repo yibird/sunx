@@ -781,6 +781,7 @@ export class HttpServer {
   #errorFilter: ErrorFilter;
   readonly #timeout: number;
   readonly #responseMode: ResponseSchemaMode;
+  #logRoutes: boolean;
   readonly #drainDelay: number;
   readonly #shutdownTimeout: number;
   readonly #tracker = new RequestTracker<RequestContext>();
@@ -834,6 +835,7 @@ export class HttpServer {
       "onError",
       "timeout",
       "responseMode",
+      "logRoutes",
     ]);
     if (options.server !== undefined) {
       assertOptionKeys("HttpModule.server", options.server, [
@@ -882,6 +884,9 @@ export class HttpServer {
         'HttpModuleOptions.responseMode must be "strip", "validate", or "none".',
       );
     }
+    if (options.logRoutes !== undefined && typeof options.logRoutes !== "boolean") {
+      throw new HttpDefinitionError("HttpModuleOptions.logRoutes must be a boolean.");
+    }
     const normPrefix = options.prefix ? normalizePrefix(options.prefix) : undefined;
     this.#options = options;
     this.#modules = modules;
@@ -893,6 +898,7 @@ export class HttpServer {
     this.#errorFilter = new ErrorFilter(logger);
     this.#timeout = timeout;
     this.#responseMode = responseMode;
+    this.#logRoutes = options.logRoutes ?? true;
     this.#drainDelay = drainDelay;
     this.#shutdownTimeout = shutdownTimeout;
   }
@@ -914,6 +920,9 @@ export class HttpServer {
 
   get requestedPort(): number {
     return this.#requestedPort;
+  }
+  get logRoutes(): boolean {
+    return this.#logRoutes;
   }
   get state(): HttpServerState {
     return this.#state;
@@ -1050,6 +1059,13 @@ export class HttpServer {
       throw new HttpDefinitionError(`Cannot change the HTTP port in state "${this.#state}".`);
     checkPort(port);
     this.#requestedPort = port;
+  }
+
+  setLogRoutes(enabled: boolean): void {
+    if (this.#state !== "idle")
+      throw new HttpDefinitionError(`Cannot change logRoutes in state "${this.#state}".`);
+    if (typeof enabled !== "boolean") throw new HttpDefinitionError("logRoutes must be a boolean.");
+    this.#logRoutes = enabled;
   }
 
   async onApplicationReady(): Promise<void> {
@@ -1404,11 +1420,31 @@ export class HttpServer {
     this.#serverRef.current = this.#server;
     this.#url = this.#server.url.href;
     this.#port = this.#server.port;
-    this.#logger.info("HTTP server listening", {
+    if (this.#logRoutes) {
+      for (const r of this.#routes) {
+        const verb = r.sse ? "SSE" : r.method;
+        this.#logger.info(`Mapped ${verb} ${r.path} -> ${r.controller}.${r.handler}`, {
+          event: "http.route.registered",
+          method: r.method,
+          path: r.path,
+          controller: r.controller,
+          handler: r.handler,
+          ...(r.sse ? { sse: true } : {}),
+        });
+      }
+      for (const gw of this.#gatewayRuntimes) {
+        this.#logger.info(`Mapped WS ${gw.path} -> ${gw.name}`, {
+          event: "http.gateway.registered",
+          path: gw.path,
+          gateway: gw.name,
+        });
+      }
+    }
+    this.#logger.info(`Sunx HTTP server listening on ${this.#url}`, {
       event: "http.server.listening",
       url: this.#url,
-      routes: this.#routes.map((r) => `${r.method} ${r.path}`),
-      gateways: this.#gatewayRuntimes.map((g) => g.path),
+      routes: this.#routes.length,
+      gateways: this.#gatewayRuntimes.length,
     });
   }
 

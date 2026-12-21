@@ -671,16 +671,9 @@ test("httpTelemetry handles pre-aborted signal and 408 timeout reason cleanly", 
 test("httpTelemetry wires cleanly into @sunxjs/http HttpModule and aligns with ErrorFilter semantics", async () => {
   const { telemetry, spans, counters } = recordingTelemetry();
 
-  class DemoController {
-    static readonly inject = [] as const;
-    health() {
-      return { ok: true };
-    }
-  }
-  defineController({
-    path: "/",
-    routes: [{ method: "GET", path: "/health", handler: "health" }],
-  })(DemoController);
+  const DemoController = defineController({ name: "DemoController", path: "/" }, (r) => {
+    r.get("/health", { name: "health" }, () => ({ ok: true }));
+  });
 
   const TELEMETRY_MW = "test:http-telemetry";
   const middleware = httpTelemetry(telemetry, {
@@ -946,27 +939,15 @@ test("httpTelemetry integrates end-to-end with HttpFactory + app.use + app.injec
     }
   }
 
-  class OrdersController {
-    static readonly inject = [] as const;
-    getUser(ctx: HttpContext<{ id: string }>) {
-      return { id: ctx.params.id };
-    }
-    createOrder() {
+  const OrdersController = defineController({ name: "OrdersController", path: "/" }, (r) => {
+    r.get("/users/:id", { name: "getUser" }, (ctx) => ({ id: ctx.params.id }));
+    r.post("/orders", { name: "createOrder" }, () => {
       throw new DomainUnprocessableError("insufficient balance");
-    }
-    crash() {
+    });
+    r.get("/crash", { name: "crash" }, () => {
       throw new Error("unexpected database failure");
-    }
-  }
-
-  defineController({
-    path: "/",
-    routes: [
-      { method: "GET", path: "/users/:id", handler: "getUser" },
-      { method: "POST", path: "/orders", handler: "createOrder" },
-      { method: "GET", path: "/crash", handler: "crash" },
-    ],
-  })(OrdersController);
+    });
+  });
 
   const feature = defineModule({
     name: "OrdersIntegrationFeature",
