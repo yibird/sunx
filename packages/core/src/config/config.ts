@@ -61,13 +61,14 @@ function readPath(values: object, path: string): unknown {
  *
  * 读取方式：
  * - `config.values.http.timeoutMs` — 直接属性访问（任意嵌套深度，完整 IDE 自动补全）；
- * - `config.get("http.timeoutMs")` — 1~3 段编译期校验路径（非法路径直接报 TS 错误）；
- * - `config.getOrThrow("redis.url")` — 校验值非 `null`/`undefined` 并收窄返回类型，缺失时抛出 `ConfigError`。
+ * - `config.get("http.timeoutMs")` — 1~5 段编译期校验路径（非法路径直接报 TS 错误）；
+ * - `config.getOrThrow("redis.url")` — 校验值非 `null`/`undefined` 并收窄返回类型，缺失时抛出 `ConfigError`；
+ * - `config.select((v) => v.a.b.c.d.e.f)` / `config.selectOrThrow(...)` — 任意深度选择器读取。
  *
  * 注意：路径重载按深度显式展开而非递归条件类型，以避免破坏 `Config<T>` 的类型方差导致 `app.get(Config)` 推导失败。
  */
 export class Config<T extends object = Record<string, unknown>> {
-  /** 完整的只读配置对象，适合直接属性访问、解构或读取超过 3 层的深层嵌套字段。 */
+  /** 完整的只读配置对象，适合直接属性访问、解构或读取超过 5 层的深层嵌套字段。 */
   readonly values: T;
 
   constructor(values: T) {
@@ -78,7 +79,7 @@ export class Config<T extends object = Record<string, unknown>> {
   }
 
   /**
-   * 按顶层键或 1~3 段点分路径读取配置值；路径与返回类型均在编译期按 `T` 校验。
+   * 按顶层键或 1~5 段点分路径读取配置值；路径与返回类型均在编译期按 `T` 校验。
    * 任意中间段为 `null`/`undefined` 时安全返回 `undefined` 且反映在返回类型中。
    */
   get<K extends keyof T>(key: K): T[K];
@@ -95,6 +96,35 @@ export class Config<T extends object = Record<string, unknown>> {
     | NonNullable<NonNullable<T[A]>[B]>[C]
     | UndefinedIfNullish<T[A]>
     | UndefinedIfNullish<NonNullable<T[A]>[B]>;
+  get<
+    A extends Extract<keyof T, string>,
+    B extends Extract<keyof NonNullable<T[A]>, string>,
+    C extends Extract<keyof NonNullable<NonNullable<T[A]>[B]>, string>,
+    D extends Extract<keyof NonNullable<NonNullable<NonNullable<T[A]>[B]>[C]>, string>,
+  >(
+    path: `${A}.${B}.${C}.${D}`,
+  ):
+    | NonNullable<NonNullable<NonNullable<T[A]>[B]>[C]>[D]
+    | UndefinedIfNullish<T[A]>
+    | UndefinedIfNullish<NonNullable<T[A]>[B]>
+    | UndefinedIfNullish<NonNullable<NonNullable<T[A]>[B]>[C]>;
+  get<
+    A extends Extract<keyof T, string>,
+    B extends Extract<keyof NonNullable<T[A]>, string>,
+    C extends Extract<keyof NonNullable<NonNullable<T[A]>[B]>, string>,
+    D extends Extract<keyof NonNullable<NonNullable<NonNullable<T[A]>[B]>[C]>, string>,
+    E extends Extract<
+      keyof NonNullable<NonNullable<NonNullable<NonNullable<T[A]>[B]>[C]>[D]>,
+      string
+    >,
+  >(
+    path: `${A}.${B}.${C}.${D}.${E}`,
+  ):
+    | NonNullable<NonNullable<NonNullable<NonNullable<T[A]>[B]>[C]>[D]>[E]
+    | UndefinedIfNullish<T[A]>
+    | UndefinedIfNullish<NonNullable<T[A]>[B]>
+    | UndefinedIfNullish<NonNullable<NonNullable<T[A]>[B]>[C]>
+    | UndefinedIfNullish<NonNullable<NonNullable<NonNullable<T[A]>[B]>[C]>[D]>;
   get(path: string): unknown {
     return readPath(this.values, path);
   }
@@ -112,11 +142,43 @@ export class Config<T extends object = Record<string, unknown>> {
     B extends Extract<keyof NonNullable<T[A]>, string>,
     C extends Extract<keyof NonNullable<NonNullable<T[A]>[B]>, string>,
   >(path: `${A}.${B}.${C}`): NonNullable<NonNullable<NonNullable<T[A]>[B]>[C]>;
+  getOrThrow<
+    A extends Extract<keyof T, string>,
+    B extends Extract<keyof NonNullable<T[A]>, string>,
+    C extends Extract<keyof NonNullable<NonNullable<T[A]>[B]>, string>,
+    D extends Extract<keyof NonNullable<NonNullable<NonNullable<T[A]>[B]>[C]>, string>,
+  >(path: `${A}.${B}.${C}.${D}`): NonNullable<NonNullable<NonNullable<NonNullable<T[A]>[B]>[C]>[D]>;
+  getOrThrow<
+    A extends Extract<keyof T, string>,
+    B extends Extract<keyof NonNullable<T[A]>, string>,
+    C extends Extract<keyof NonNullable<NonNullable<T[A]>[B]>, string>,
+    D extends Extract<keyof NonNullable<NonNullable<NonNullable<T[A]>[B]>[C]>, string>,
+    E extends Extract<
+      keyof NonNullable<NonNullable<NonNullable<NonNullable<T[A]>[B]>[C]>[D]>,
+      string
+    >,
+  >(
+    path: `${A}.${B}.${C}.${D}.${E}`,
+  ): NonNullable<NonNullable<NonNullable<NonNullable<NonNullable<T[A]>[B]>[C]>[D]>[E]>;
   getOrThrow(path: string): unknown {
     const value = readPath(this.values, path);
     if (value === undefined || value === null) {
       throw new ConfigError(`Missing configuration key "${path}".`);
     }
     return value;
+  }
+
+  /** 使用强类型选择器从 `values` 读取任意深度配置值。 */
+  select<R>(selector: (values: T) => R): R {
+    return selector(this.values);
+  }
+
+  /** 使用强类型选择器读取必填配置值；仅在返回 `undefined` 或 `null` 时抛出 `ConfigError`。 */
+  selectOrThrow<R>(selector: (values: T) => R, label = "<selector>"): NonNullable<R> {
+    const value = selector(this.values);
+    if (value === undefined || value === null) {
+      throw new ConfigError(`Missing configuration value "${label}".`);
+    }
+    return value as NonNullable<R>;
   }
 }

@@ -6,7 +6,18 @@ import { getTokenName } from "../token.ts";
 
 /** Injector 提供给构造期 inject() 的最小能力；scope 由 Injector 内部解释。 */
 export interface InjectionHost {
-  resolveInjected<T>(module: CompiledModule, token: InjectionToken<T>, scope: unknown): T;
+  resolveInjected<T>(
+    module: CompiledModule,
+    token: InjectionToken<T>,
+    scope: unknown,
+    optional?: boolean,
+  ): T | undefined;
+}
+
+/** `inject(token, options)` 的可选配置。 */
+export interface InjectOptions {
+  /** 为 `true` 时，若目标 Token 未注册或未由导入模块导出，则返回 `undefined` 而非抛错。 */
+  readonly optional?: boolean;
 }
 
 const stack: unknown[] = [];
@@ -44,9 +55,19 @@ export function leaveInjection(): void {
  * 显式 `inject` 数组；这里仅适合接口、第三方类等无法在构造参数中表达的 Token。
  */
 export function inject(token: typeof Config): Config;
+export function inject(
+  token: typeof Config,
+  options: { readonly optional: true },
+): Config | undefined;
+export function inject(token: typeof Config, options?: InjectOptions): Config;
 export function inject<T>(token: InjectionToken<T>): T;
-export function inject<T>(token: InjectionToken<T>): T {
+export function inject<T>(
+  token: InjectionToken<T>,
+  options: { readonly optional: true },
+): T | undefined;
+export function inject<T>(token: InjectionToken<T>, options?: InjectOptions): T;
+export function inject<T>(token: InjectionToken<T>, options?: InjectOptions): T | undefined {
   if (!active || host === undefined || module === undefined)
     throw new InjectionContextError(getTokenName(token));
-  return host.resolveInjected(module, token, scope);
+  return host.resolveInjected(module, token, scope, options?.optional === true);
 }

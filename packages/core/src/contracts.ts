@@ -172,6 +172,8 @@ export type ModuleInput = ModuleDefinition | ModuleConstructor;
  */
 export interface ModuleDefinition {
   readonly name?: string;
+  /** 受控全局模块：显式导出的 Token 对应用内所有模块可见（优先级：本地 > 显式导入 > 全局 > Core 内建）。 */
+  readonly global?: boolean;
   readonly imports?: readonly ModuleInput[];
   readonly providers?: readonly ProviderLike[];
   readonly exports?: readonly ModuleExport[];

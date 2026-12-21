@@ -15,6 +15,8 @@ import {
   ApplicationStateError,
   ConfigError,
   LifecycleError,
+  ProviderNotReadyError,
+  ScopeViolationError,
   ShutdownTimeoutError,
 } from "./error.ts";
 import { createEventBus, EVENT_BUS, type EventBus, type EventMap } from "./event.ts";
@@ -176,19 +178,26 @@ export function createApp<C extends Config<any> = Config, E extends object = Eve
         );
       return registryInjector.classProviders();
     },
+    settledSingletons() {
+      if (!registryInjector)
+        throw new ApplicationStateError(
+          "The module registry is not available until the application is compiled.",
+        );
+      return registryInjector.settledSingletons();
+    },
   };
   const suppliedConfig = options.config;
   const providedConfig = isConfigInstance(suppliedConfig) ? suppliedConfig : undefined;
   let configInstance: Config<any> | undefined = providedConfig;
-  // Core 是内核库，默认不向控制台输出；需要日志时传入 createLogger() 或自定义实现。
-  const logger = options.logger ?? createLogger({ level: "silent" });
+  // Core 是内核库，默认不向控制台输出；需要日志时传入 createLogger() 或由 LoggerModule 覆盖 LOGGER。
+  let activeLogger: Logger = options.logger ?? createLogger({ level: "silent" });
   const events =
     options.events ??
     createEventBus<E>({
       onAsyncError(error, eventName) {
-        if (logger.level === "silent") return;
+        if (activeLogger.level === "silent") return;
         try {
-          logger.error(`Async listener for event "${eventName}" failed.`, error, {
+          activeLogger.error(`Async listener for event "${eventName}" failed.`, error, {
             event: "eventBus.listenerFailed",
             eventName,
           });
@@ -213,16 +222,18 @@ export function createApp<C extends Config<any> = Config, E extends object = Eve
   const report = (event: DiagnosticEvent): void => {
     if (event.type === "lifecycle.hook.failed") {
       if (diagnostics) reportDiagnostic(diagnostics, event);
-      if (logger.level !== "silent") logDiagnostic(logger, event);
+      if (activeLogger.level !== "silent") logDiagnostic(activeLogger, event);
       return;
     }
-    if (!diagnostics && logger.level !== "debug") return;
+    if (!diagnostics && activeLogger.level !== "debug") return;
     if (diagnostics) reportDiagnostic(diagnostics, event);
-    if (logger.level === "debug") logDiagnostic(logger, event);
+    if (activeLogger.level === "debug") logDiagnostic(activeLogger, event);
   };
-  // 只要用户传入了 logger 或 diagnostics 就动态读取 logger.level，确保运行时 setLevel() 即时生效。
-  const injectorDiagnostics =
-    diagnostics !== undefined || options.logger !== undefined ? report : undefined;
+  // 只要用户传入了 logger、diagnostics 或注册了自定义 LOGGER Provider，就动态读取 activeLogger.level。
+  let dynamicDiagnostics = diagnostics !== undefined || options.logger !== undefined;
+  const injectorDiagnostics = (event: DiagnosticEvent): void => {
+    if (dynamicDiagnostics) report(event);
+  };
   /**
    * 按注册顺序同步执行全部 `onReady` 回调；若回调期间重入注册新回调，仍按队列顺序执行。
    * 任一回调抛错时立即中止生命周期信号、上报诊断并包装为 `LifecycleError`。
@@ -238,7 +249,7 @@ export function createApp<C extends Config<any> = Config, E extends object = Eve
       ready = true;
     } catch (cause) {
       abortLifecycle();
-      if (injectorDiagnostics) {
+      if (dynamicDiagnostics) {
         report({
           type: "lifecycle.hook.failed",
           hook: "onReady",
@@ -270,7 +281,7 @@ export function createApp<C extends Config<any> = Config, E extends object = Eve
     const from = state;
     state = to;
     active = to === "initialized" || to === "running";
-    if (diagnostics !== undefined || logger.level === "debug") {
+    if (diagnostics !== undefined || activeLogger.level === "debug") {
       report({ type: "application.state.changed", from, to });
     }
   };
@@ -280,7 +291,7 @@ export function createApp<C extends Config<any> = Config, E extends object = Eve
       return state;
     },
     get logger() {
-      return logger;
+      return activeLogger;
     },
     get config(): C {
       if (!configInstance)
@@ -315,7 +326,7 @@ export function createApp<C extends Config<any> = Config, E extends object = Eve
         }
         const configuration = configInstance;
         const builtins: Provider[] = [
-          { provide: LOGGER, useValue: logger },
+          { provide: LOGGER, useValue: activeLogger },
           { provide: EVENT_BUS, useValue: events as unknown as EventBus },
           { provide: Config, useValue: configuration },
           { provide: MODULES, useValue: moduleRegistry },
@@ -331,13 +342,36 @@ export function createApp<C extends Config<any> = Config, E extends object = Eve
           moduleOverrides: options.moduleOverrides,
           mocker: options.mocker,
         }).compile(rootDefinition, builtins);
-        if (diagnostics !== undefined || logger.level === "debug") {
+        const coreModule = graph.modules.find((m) => m.name === "Core" && !m.definition);
+        const builtinLogger = coreModule?.local.get(LOGGER);
+        const rootLoggerProvider = graph.root.visible.get(LOGGER);
+        const hasCustomLoggerProvider =
+          rootLoggerProvider !== undefined &&
+          builtinLogger !== undefined &&
+          rootLoggerProvider !== builtinLogger;
+        if (hasCustomLoggerProvider) dynamicDiagnostics = true;
+        if (diagnostics !== undefined || activeLogger.level === "debug") {
           for (const module of graph.modules)
             report({ type: "module.compiled", module: module.name });
         }
-        created = new Injector(graph, injectorDiagnostics);
+        created = new Injector(graph, dynamicDiagnostics ? injectorDiagnostics : undefined);
         registryInjector = created;
         await created.initSingletons();
+        if (hasCustomLoggerProvider && rootLoggerProvider.scope === "singleton") {
+          try {
+            const resolvedLogger = created.get(LOGGER);
+            if (resolvedLogger && typeof resolvedLogger === "object") {
+              activeLogger = resolvedLogger;
+            }
+          } catch (error) {
+            if (
+              !(error instanceof ProviderNotReadyError) &&
+              !(error instanceof ScopeViolationError)
+            ) {
+              throw error;
+            }
+          }
+        }
         await created.moduleInit();
         injector = created;
         transition("initialized");
@@ -471,10 +505,10 @@ export function createApp<C extends Config<any> = Config, E extends object = Eve
           injector = undefined;
           registryInjector = undefined;
           if (ownsEvents) events.clear();
-          const flush = (logger as { flush?: unknown }).flush;
+          const flush = (activeLogger as { flush?: unknown }).flush;
           if (typeof flush === "function") {
             try {
-              await (flush as () => unknown).call(logger);
+              await (flush as () => unknown).call(activeLogger);
             } catch {
               // Logger 刷盘属于旁路能力，失败不掩盖关闭结果，且绝不关闭外部传入的 Logger。
             }

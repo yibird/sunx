@@ -44,12 +44,45 @@ export function defineModule<const T extends ModuleDefinition>(
 
 /** 跨包识别 `@Module` 装饰器；值是带 version 的冻结元数据。 */
 export const MODULE_METADATA = Symbol.for("sunx:module");
+/** 跨包识别 `@Global()` 受控全局模块装饰器。 */
+export const GLOBAL_MODULE_METADATA = Symbol.for("sunx:module:global");
 
 /** 类模块可声明的字段；模块名直接使用类名，避免类名与 name 字段漂移。 */
 export interface ModuleOptions {
+  /** 受控全局模块：显式导出的 Token 对应用内所有模块可见（优先级：本地 > 显式导入 > 全局 > Core 内建）。 */
+  readonly global?: boolean;
   readonly imports?: readonly ModuleInput[];
   readonly providers?: readonly ProviderLike[];
   readonly exports?: readonly ModuleExport[];
+}
+
+function isGlobalClass(value: unknown): boolean {
+  return (
+    typeof value === "function" &&
+    Object.getOwnPropertyDescriptor(value, GLOBAL_MODULE_METADATA)?.value === true
+  );
+}
+
+/**
+ * 将 `@Module` 类标记为受控全局模块：其显式 `exports` 对应用内所有模块可见。
+ * 可与 `@Module(...)` 任意顺序叠加，亦可被动态模块显式传 `global: false` 覆盖。
+ */
+export function Global(): <T extends ModuleConstructor>(
+  target: T,
+  _context?: ClassDecoratorContext,
+) => T {
+  return <T extends ModuleConstructor>(target: T, _context?: ClassDecoratorContext): T => {
+    if (typeof target !== "function" || !isConstructor(target)) {
+      throw new ModuleDefinitionError("@Global can only decorate a class.");
+    }
+    if (Object.hasOwn(target, GLOBAL_MODULE_METADATA)) return target;
+    Object.defineProperty(target, GLOBAL_MODULE_METADATA, {
+      value: true,
+      enumerable: false,
+      configurable: false,
+    });
+    return target;
+  };
 }
 
 /** 可放入 imports/exports/modules 的模块类；运行时必须由 `@Module` 装饰。 */
@@ -96,6 +129,9 @@ export function Module<const O extends ModuleOptions = {}>(
     throw new ModuleDefinitionError("Module options must be an object.");
   }
   const definition = options as ModuleDefinition;
+  if (definition.global !== undefined && typeof definition.global !== "boolean") {
+    throw new ModuleDefinitionError("Module global option must be a boolean.");
+  }
   for (const field of ["imports", "providers", "exports"] as const) {
     if (definition[field] !== undefined && !Array.isArray(definition[field])) {
       throw new ModuleDefinitionError(`Expected ${field} array in @Module options.`);
@@ -180,13 +216,47 @@ export interface CompiledModule {
   readonly name: string;
   /** 编译该模块所对应的定义对象；内建 Core 模块没有用户定义。 */
   readonly definition?: ModuleInput;
+  /** 是否为受控全局模块（导出对所有模块可见，但不覆盖本地声明与显式导入）。 */
+  readonly global?: boolean;
   readonly local: Map<InjectionToken, CompiledProvider>;
   readonly visible: Map<InjectionToken, CompiledProvider>;
   readonly exported: Map<InjectionToken, CompiledProvider>;
   readonly imports: CompiledModule[];
 }
 
-/** 编译结果。`modules` 与 `order` 按依赖优先排列；`definitions` 用于按定义对象身份取得 ModuleRef。 */
+export class CompiledProviderRecord implements CompiledProvider {
+  readonly dependencies: (CompiledProvider | undefined)[];
+
+  constructor(
+    readonly token: InjectionToken,
+    readonly name: string,
+    readonly module: CompiledModule,
+    readonly inputs: readonly CompiledInput[],
+    public scope: ProviderScope,
+    readonly eager: boolean,
+    readonly strategy: ProviderStrategy,
+    readonly recipe: Recipe,
+  ) {
+    this.dependencies = [];
+  }
+}
+
+export class CompiledModuleRecord implements CompiledModule {
+  readonly local: Map<InjectionToken, CompiledProvider>;
+  readonly visible: Map<InjectionToken, CompiledProvider>;
+  readonly exported: Map<InjectionToken, CompiledProvider>;
+
+  constructor(
+    readonly name: string,
+    readonly definition: ModuleInput | undefined,
+    readonly global: boolean,
+    readonly imports: CompiledModule[],
+  ) {
+    this.local = new Map();
+    this.visible = new Map();
+    this.exported = new Map();
+  }
+}
 export interface CompiledGraph {
   readonly root: CompiledModule;
   readonly modules: readonly CompiledModule[];
@@ -219,6 +289,8 @@ export interface ModuleRegistry {
   module(definition: ModuleInput): ModuleRef;
   /** 按依赖图顺序列出 class Provider（含 lazy/scoped/transient），不创建实例。 */
   classProviders(): readonly ClassProviderDescriptor[];
+  /** 返回当前容器中已落定的 Singleton/Value 对象引用（不会触发 lazy Provider 创建）。 */
+  settledSingletons?(): readonly unknown[];
 }
 
 /** 注入模块注册表的保留 Token；所有模块可见，应用编译完成后可用。 */
@@ -288,12 +360,16 @@ export function tryLookup(
   module: CompiledModule,
   token: InjectionToken,
 ):
-  | { readonly found: true; readonly provider: CompiledProvider }
-  | { readonly found: false; readonly privateOwner?: CompiledModule } {
+  | { readonly found: true; readonly provider: CompiledProvider; readonly privateOwner: undefined }
+  | {
+      readonly found: false;
+      readonly provider: undefined;
+      readonly privateOwner: CompiledModule | undefined;
+    } {
   const provider = module.visible.get(token);
-  if (provider) return { found: true, provider };
+  if (provider) return { found: true, provider, privateOwner: undefined };
   const privateOwner = module.imports.find((m) => m.local.has(token));
-  return privateOwner ? { found: false, privateOwner } : { found: false };
+  return { found: false, provider: undefined, privateOwner };
 }
 
 /** 在模块的可见范围内查找 Provider；导入但未导出的 Token 会得到专门的错误。 */
@@ -476,28 +552,45 @@ export class ModuleCompiler {
         );
       }
     }
+    // 在传播 Core 内建 Token 之前先传播受控全局模块导出，保证优先级：本地 > 显式导入 > 全局 > Core 内建。
+    const globalExports = new Map<InjectionToken, CompiledProvider>();
+    for (const mod of this.moduleOrder) {
+      if (!mod.global) continue;
+      for (const [token, provider] of mod.exported) {
+        const existing = globalExports.get(token);
+        if (existing && existing !== provider) {
+          throw new ModuleDefinitionError(
+            `Ambiguous global token "${getTokenName(token)}" (from ${existing.module.name} and ${mod.name}).`,
+          );
+        }
+        globalExports.set(token, provider);
+      }
+    }
+    if (globalExports.size > 0) {
+      for (const target of this.moduleOrder) {
+        for (const [token, provider] of globalExports) {
+          if (target.local.has(token) || target.visible.has(token)) continue;
+          target.visible.set(token, provider);
+        }
+      }
+    }
     let core: CompiledModule | undefined;
     if (builtins.length || this.mocker !== undefined) {
-      core = {
-        name: "Core",
-        imports: [],
-        local: new Map(),
-        visible: new Map(),
-        exported: new Map(),
-      };
+      const createdCore = new CompiledModuleRecord("Core", undefined, false, []);
       for (const raw of builtins) {
-        const provider = this.compileProvider(raw, core, false);
-        core.local.set(provider.token, provider);
-        core.visible.set(provider.token, provider);
-        core.exported.set(provider.token, provider);
+        const provider = this.compileProvider(raw, createdCore, false);
+        createdCore.local.set(provider.token, provider);
+        createdCore.visible.set(provider.token, provider);
+        createdCore.exported.set(provider.token, provider);
       }
-      this.moduleOrder.push(core);
+      this.moduleOrder.push(createdCore);
       for (const target of this.moduleOrder) {
-        if (target === core) continue;
-        for (const [token, provider] of core.exported) {
+        if (target === createdCore) continue;
+        for (const [token, provider] of createdCore.exported) {
           if (!target.visible.has(token)) target.visible.set(token, provider);
         }
       }
+      core = createdCore;
     }
     const mocker = this.mocker;
     const mockedProviders = this.mockedProviders;
@@ -511,17 +604,16 @@ export class ModuleCompiler {
             if (existing !== undefined) return existing;
             const value = mocker(token);
             if (value === undefined) return undefined;
-            const mocked: CompiledProvider = {
+            const mocked = new CompiledProviderRecord(
               token,
-              name: `Mocker.${getTokenName(token)}`,
-              module: coreModule,
-              inputs: [],
-              dependencies: [],
-              scope: "singleton",
-              eager: true,
-              strategy: "value",
-              recipe: { kind: "value", value },
-            };
+              `Mocker.${getTokenName(token)}`,
+              coreModule,
+              [],
+              "singleton",
+              true,
+              "value",
+              { kind: "value", value },
+            );
             mockedProviders.set(token, mocked);
             coreModule.local.set(token, mocked);
             coreModule.visible.set(token, mocked);
@@ -655,7 +747,7 @@ export class ModuleCompiler {
       modules: [...this.moduleOrder],
       order,
       definitions: this.modules,
-      ...(mockToken ? { mock: mockToken } : {}),
+      mock: mockToken,
     };
   }
 
@@ -721,17 +813,28 @@ export class ModuleCompiler {
     const strategy: ProviderStrategy =
       recipe.kind === "value" ? "value" : recipe.kind === "alias" ? "alias" : scope;
     const name = `${module.name}.${getTokenName(p.provide)}`;
-    return {
-      token: p.provide,
+    return new CompiledProviderRecord(
+      p.provide,
       name,
       module,
       inputs,
-      dependencies: [],
       scope,
       eager,
       strategy,
       recipe,
-    };
+    );
+  }
+
+  private registerProviders(
+    targetModule: CompiledModuleRecord,
+    list: readonly ProviderLike[] | undefined,
+  ): void {
+    if (!list) return;
+    for (const raw of list) {
+      const provider = this.compileProvider(raw, targetModule);
+      targetModule.local.set(provider.token, provider);
+      targetModule.visible.set(provider.token, provider);
+    }
   }
 
   /** 递归访问模块图：校验定义、检测模块循环、合并动态模块字段并建立本地/可见/导出索引。 */
@@ -804,6 +907,14 @@ export class ModuleCompiler {
       throw new ModuleDefinitionError("Module name must be a string.");
     if (baseDefinition?.name !== undefined && typeof baseDefinition.name !== "string")
       throw new ModuleDefinitionError("Dynamic module base name must be a string.");
+    if (definition.global !== undefined && typeof definition.global !== "boolean")
+      throw new ModuleDefinitionError(`Module "${name}" global option must be a boolean.`);
+    if (baseDefinition?.global !== undefined && typeof baseDefinition.global !== "boolean")
+      throw new ModuleDefinitionError(`Dynamic module "${name}" global option must be a boolean.`);
+    const isGlobal =
+      definition.global ??
+      baseDefinition?.global ??
+      (isGlobalClass(def) || (base !== undefined && isGlobalClass(base)));
     for (const field of ["imports", "providers", "exports"] as const) {
       if (definition[field] !== undefined && !Array.isArray(definition[field]))
         throw new ModuleDefinitionError(`Expected ${field} array in module "${name}".`);
@@ -819,34 +930,20 @@ export class ModuleCompiler {
         for (const item of baseDefinition.imports) imports.push(this.visit(item));
       if (definition.imports) for (const item of definition.imports) imports.push(this.visit(item));
 
-      module = {
-        name,
-        definition: def,
-        imports,
-        local: new Map(),
-        visible: new Map(),
-        exported: new Map(),
-      };
-      const register = (list: readonly ProviderLike[] | undefined): void => {
-        if (!list) return;
-        for (const raw of list) {
-          const provider = this.compileProvider(raw, module);
-          module.local.set(provider.token, provider);
-          module.visible.set(provider.token, provider);
-        }
-      };
-      register(baseDefinition?.providers);
-      register(definition.providers);
+      const createdModule = new CompiledModuleRecord(name, def, Boolean(isGlobal), imports);
+      module = createdModule;
+      this.registerProviders(createdModule, baseDefinition?.providers);
+      this.registerProviders(createdModule, definition.providers);
 
       for (const imported of imports) {
         for (const [token, provider] of imported.exported) {
-          if (module.local.has(token)) continue;
-          const visible = module.visible.get(token);
+          if (createdModule.local.has(token)) continue;
+          const visible = createdModule.visible.get(token);
           if (visible && visible !== provider)
             throw new ModuleDefinitionError(
-              `Ambiguous imported token "${getTokenName(token)}" in module "${module.name}" (from ${visible.module.name} and ${imported.name}).`,
+              `Ambiguous imported token "${getTokenName(token)}" in module "${createdModule.name}" (from ${visible.module.name} and ${imported.name}).`,
             );
-          module.visible.set(token, provider);
+          createdModule.visible.set(token, provider);
         }
       }
 
@@ -869,13 +966,13 @@ export class ModuleCompiler {
             );
             if (!target)
               throw new ModuleDefinitionError(
-                `Module "${module.name}" can only re-export a module it imports: ${(entry as { name?: string }).name ?? "<anonymous>"}.`,
+                `Module "${name}" can only re-export a module it imports: ${(entry as { name?: string }).name ?? "<anonymous>"}.`,
               );
             reexportedModules.push(target);
             continue;
           }
           throw new ModuleDefinitionError(
-            `Module "${module.name}" can only export tokens or imported modules.`,
+            `Module "${name}" can only export tokens or imported modules.`,
           );
         }
       };
@@ -885,24 +982,24 @@ export class ModuleCompiler {
       // 先登记显式 Token 导出，以便在整模块再导出冲突时判断该 Token 是否已被本模块显式消歧。
       const explicitSet = new Set<InjectionToken>();
       for (const token of explicitExports) {
-        const provider = module.local.get(token) ?? module.visible.get(token);
+        const provider = createdModule.local.get(token) ?? createdModule.visible.get(token);
         if (!provider)
           throw new ModuleDefinitionError(
-            `Module "${module.name}" can only export tokens registered locally or by an imported module: ${getTokenName(token)}.`,
+            `Module "${createdModule.name}" can only export tokens registered locally or by an imported module: ${getTokenName(token)}.`,
           );
-        module.exported.set(token, provider);
+        createdModule.exported.set(token, provider);
         explicitSet.add(token);
       }
       for (const target of reexportedModules) {
         for (const [token, provider] of target.exported) {
           if (explicitSet.has(token)) continue;
-          const existing = module.exported.get(token);
+          const existing = createdModule.exported.get(token);
           if (existing && existing !== provider) {
             throw new ModuleDefinitionError(
-              `Ambiguous re-exported token "${getTokenName(token)}" in module "${module.name}" (from ${existing.module.name} and ${target.name}); export the token explicitly to disambiguate.`,
+              `Ambiguous re-exported token "${getTokenName(token)}" in module "${createdModule.name}" (from ${existing.module.name} and ${target.name}); export the token explicitly to disambiguate.`,
             );
           }
-          module.exported.set(token, provider);
+          createdModule.exported.set(token, provider);
         }
       }
     } finally {

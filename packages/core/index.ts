@@ -32,6 +32,7 @@ export type {
 
 export {
   findClassProviderModules,
+  Global,
   indexClassProviderModules,
   MODULE_METADATA,
   MODULES,
@@ -48,6 +49,7 @@ export type {
 } from "./src/module.ts";
 export type { ModuleConstructor, ModuleInput } from "./src/contracts.ts";
 export { inject } from "./src/container/inject.ts";
+export type { InjectOptions } from "./src/container/inject.ts";
 export { Injectable } from "./src/injectable.ts";
 
 export { APPLICATION_LIFECYCLE } from "./src/lifecycle.ts";

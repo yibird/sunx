@@ -127,7 +127,8 @@ export function createEventBus<Events extends object = EventMap>(
             entry.active = false;
             firedOnce++;
           }
-          const result = (entry.handler as (payload: unknown) => unknown)(payload);
+          const fn = entry.handler as (payload: unknown) => unknown;
+          const result = fn(payload);
           if (isThenable(result)) {
             result.then(undefined, (error: unknown) => {
               if (!onAsyncError) return;
@@ -155,7 +156,8 @@ export function createEventBus<Events extends object = EventMap>(
             entry.active = false;
             firedOnce++;
           }
-          await (entry.handler as (payload: unknown) => unknown)(payload);
+          const fn = entry.handler as (payload: unknown) => unknown;
+          await fn(payload);
         }
       } finally {
         if (firedOnce > 0) compactInactive(event);

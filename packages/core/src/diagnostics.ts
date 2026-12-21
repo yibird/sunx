@@ -35,6 +35,7 @@ export function reportDiagnostic(sink: DiagnosticSink | undefined, event: Diagno
 export interface ModuleNode {
   readonly name: string;
   readonly imports: readonly string[];
+  readonly global?: boolean;
 }
 
 export interface ProviderNode {

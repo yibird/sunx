@@ -53,12 +53,28 @@ interface InstanceEntry {
   promise: Promise<unknown> | undefined;
 }
 
+class InstanceSlot implements InstanceEntry {
+  state: typeof CREATING | typeof READY;
+  value: unknown;
+  promise: Promise<unknown> | undefined;
+
+  constructor(
+    state: typeof CREATING | typeof READY,
+    value: unknown,
+    promise: Promise<unknown> | undefined,
+  ) {
+    this.state = state;
+    this.value = value;
+    this.promise = promise;
+  }
+}
+
 function readyEntry(value: unknown, promise?: Promise<unknown>): InstanceEntry {
-  return { state: READY, value, promise };
+  return new InstanceSlot(READY, value, promise);
 }
 
 function creatingEntry(): InstanceEntry {
-  return { state: CREATING, value: undefined, promise: undefined };
+  return new InstanceSlot(CREATING, undefined, undefined);
 }
 
 interface InstanceBucket {
@@ -158,6 +174,8 @@ export class Injector {
   >();
   /** 当前同步构造调用栈，用于检测 `inject()` 与同步创建链上的循环依赖。 */
   private readonly syncBuilding: CompiledProvider[] = [];
+  private dynamicEdges: Array<{ readonly from: string; readonly to: string }> | undefined;
+  private dynamicEdgeKeys: Set<string> | undefined;
   private readonly scopes = new Set<RuntimeScope>();
   private readonly disposed = new WeakSet<object>();
   private cachedClassProviders: readonly ClassProviderDescriptor[] | undefined;
@@ -189,6 +207,8 @@ export class Injector {
     for (const cached of this.moduleRefs.values()) cached.tokenEntries.clear();
     this.moduleRefs.clear();
     this.syncBuilding.length = 0;
+    this.dynamicEdges = undefined;
+    this.dynamicEdgeKeys = undefined;
     this.cachedClassProviders = undefined;
   }
 
@@ -454,6 +474,21 @@ export class Injector {
     return this.cachedClassProviders;
   }
 
+  /** 返回当前容器 `appBucket` 中已落定的对象引用（不触发 lazy 创建，去重后冻结）。 */
+  settledSingletons(): readonly unknown[] {
+    if (this.closed)
+      throw new ApplicationStateError(
+        "Cannot inspect settled singletons after the container is closed.",
+      );
+    const seen = new Set<object>();
+    for (const entry of this.appBucket.entries.values()) {
+      if (entry.state === READY && isObject(entry.value)) {
+        seen.add(entry.value);
+      }
+    }
+    return Object.freeze([...seen]);
+  }
+
   async moduleInit(): Promise<void> {
     for (const target of this.initHooks) {
       await this.invoke("onModuleInit", target.instance, target.name);
@@ -522,6 +557,8 @@ export class Injector {
     for (const cached of this.moduleRefs.values()) cached.tokenEntries.clear();
     this.moduleRefs.clear();
     this.syncBuilding.length = 0;
+    this.dynamicEdges = undefined;
+    this.dynamicEdgeKeys = undefined;
     this.cachedClassProviders = undefined;
     if (errors.length)
       throw new AggregateError(errors, "Errors while destroying application resources.");
@@ -546,34 +583,56 @@ export class Injector {
 
   /** 返回深度冻结的依赖图只读快照，防止调用方修改影响诊断结果。 */
   snapshot(): DependencyGraphSnapshot {
-    const kind = (provider: CompiledProvider): ProviderNode["kind"] =>
-      provider.recipe.kind === "create" ? provider.recipe.from : provider.recipe.kind;
+    const edges: Array<{ readonly from: string; readonly to: string }> = [];
+    for (let i = 0; i < this.graph.order.length; i++) {
+      const provider = this.graph.order[i]!;
+      for (let j = 0; j < provider.dependencies.length; j++) {
+        const dependency = provider.dependencies[j];
+        if (dependency) {
+          edges.push(Object.freeze({ from: provider.name, to: dependency.name }));
+        }
+      }
+    }
+    if (this.dynamicEdges !== undefined && this.dynamicEdges.length > 0) {
+      const seen = new Set<string>();
+      for (const edge of edges) {
+        seen.add(`${edge.from}\0${edge.to}`);
+      }
+      for (const edge of this.dynamicEdges) {
+        const key = `${edge.from}\0${edge.to}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          edges.push(Object.freeze({ from: edge.from, to: edge.to }));
+        }
+      }
+    }
+    const modulesSnapshot = new Array(this.graph.modules.length);
+    for (let i = 0; i < this.graph.modules.length; i++) {
+      const mod = this.graph.modules[i]!;
+      const importNames = new Array<string>(mod.imports.length);
+      for (let j = 0; j < mod.imports.length; j++) importNames[j] = mod.imports[j]!.name;
+      modulesSnapshot[i] = Object.freeze({
+        name: mod.name,
+        imports: Object.freeze(importNames),
+        ...(mod.global ? { global: true } : {}),
+      });
+    }
+    const providersSnapshot = new Array<ProviderNode>(this.graph.order.length);
+    for (let i = 0; i < this.graph.order.length; i++) {
+      const provider = this.graph.order[i]!;
+      const providerKind: ProviderNode["kind"] =
+        provider.recipe.kind === "create" ? provider.recipe.from : provider.recipe.kind;
+      providersSnapshot[i] = Object.freeze({
+        token: getTokenName(provider.token),
+        module: provider.module.name,
+        scope: provider.scope,
+        kind: providerKind,
+      });
+    }
     return Object.freeze({
-      modules: Object.freeze(
-        this.graph.modules.map((module) =>
-          Object.freeze({
-            name: module.name,
-            imports: Object.freeze(module.imports.map((imported) => imported.name)),
-          }),
-        ),
-      ),
-      providers: Object.freeze(
-        this.graph.order.map((provider) =>
-          Object.freeze({
-            token: getTokenName(provider.token),
-            module: provider.module.name,
-            scope: provider.scope,
-            kind: kind(provider),
-          }),
-        ),
-      ),
-      edges: Object.freeze(
-        this.graph.order.flatMap((provider) =>
-          provider.dependencies.flatMap((dependency) =>
-            dependency ? [Object.freeze({ from: provider.name, to: dependency.name })] : [],
-          ),
-        ),
-      ),
+      modules: Object.freeze(modulesSnapshot),
+      providers: Object.freeze(providersSnapshot),
+      edges: Object.freeze(edges),
     });
   }
 
@@ -966,10 +1025,16 @@ export class Injector {
     }
   }
 
-  /** @internal 供构造期 inject() 调用；导入但未导出的 Token 会报告 `ProviderNotExportedError`。 */
-  resolveInjected<T>(module: CompiledModule, token: InjectionToken<T>, scope: unknown): T {
+  /** @internal 供构造期 inject() 调用；导入但未导出的 Token 会报告 `ProviderNotExportedError`（`optional: true` 时返回 `undefined`）。 */
+  resolveInjected<T>(
+    module: CompiledModule,
+    token: InjectionToken<T>,
+    scope: unknown,
+    optional = false,
+  ): T | undefined {
     let target = module.visible.get(token);
     if (!target) {
+      if (optional) return undefined;
       const name = getTokenName(token);
       const privateOwner = module.imports.find((m) => m.local.has(token));
       if (privateOwner)
@@ -977,6 +1042,34 @@ export class Injector {
       target = this.graph.mock?.(token);
       if (!target) throw new ProviderNotFoundError(name, module.name);
       module.visible.set(token, target);
+    }
+    if (target.scope === "scoped") {
+      // 从当前同步构造帧向上穿过连续 transient，阻断 Singleton 直接或间接通过 inject() 捕获 Scoped 实例。
+      for (let i = this.syncBuilding.length - 1; i >= 0; i--) {
+        const frame = this.syncBuilding[i]!;
+        if (frame.scope === "singleton") {
+          const path = [...this.syncBuilding.slice(i).map(providerName), target.name];
+          throw new ScopeViolationError(
+            `Singleton provider "${frame.name}" cannot depend on scoped provider "${target.name}". Inject a scope-aware resolver or move the dependent provider to scoped scope.`,
+            path,
+          );
+        }
+        if (frame.scope !== "transient") break;
+      }
+    }
+    const caller = this.syncBuilding[this.syncBuilding.length - 1];
+    if (caller !== undefined) {
+      const edgeKey = `${caller.name}\0${target.name}`;
+      let keys = this.dynamicEdgeKeys;
+      if (keys === undefined) {
+        keys = new Set();
+        this.dynamicEdgeKeys = keys;
+        this.dynamicEdges = [];
+      }
+      if (!keys.has(edgeKey)) {
+        keys.add(edgeKey);
+        this.dynamicEdges!.push({ from: caller.name, to: target.name });
+      }
     }
     return this.loadSync(target, scope as InstanceBucket | undefined) as T;
   }

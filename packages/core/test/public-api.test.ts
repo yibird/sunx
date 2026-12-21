@@ -12,6 +12,7 @@ const RUNTIME_EXPORTS = [
   "DEPENDENCIES_METADATA",
   "DependencyMetadataError",
   "EVENT_BUS",
+  "Global",
   "InjectionContextError",
   "Injectable",
   "LOGGER",
