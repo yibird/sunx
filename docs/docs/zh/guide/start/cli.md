@@ -85,7 +85,8 @@ sunx start --env-file .env.local -- --seed
 
 sunx build                   # 使用 Bun.build 打包至 dist/
 sunx build --minify          # 压缩空白与语法（固定保留类名，避免影响 DI）
-sunx build --compile --minify --bytecode  # 编译单文件可执行程序
+sunx build --aot --trim      # 使用 Bun 1.5 AOT 编译原生机器码单文件可执行程序并裁剪未导出符号
+sunx build --compile --minify --bytecode  # 编译字节码单文件可执行程序
 sunx info                    # 打印 OS、Bun、CLI 及已安装 @sunxjs/* 版本
 ```
 
@@ -110,6 +111,8 @@ export default defineConfig({
     outdir: "dist",
     sourcemap: "linked",
     assets: ["public"],
+    // aot: true,  // Bun 1.5 AOT 原生编译（自动蕴含 compile: true，不可与 bytecode 同时开启）
+    // trim: true, // 编译前剥离未使用的导出符号
   },
 });
 ```

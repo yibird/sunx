@@ -1,8 +1,8 @@
 ---
-title: Architecture, Contract & Quick Start
+title: Overview
 ---
 
-# Architecture, Contract & Quick Start
+# Overview
 
 `@sunxjs/observability` provides **zero-third-party-runtime-dependency** observability infrastructure across the Sunx ecosystem: a minimal `Telemetry` contract, ready-to-use bridges for **7 subsystems** (HTTP, RPC, Cache, Storage, Queue, Schedule, Email), plus a built-in **Prometheus 0.0.4 exporter** and **OpenTelemetry adapter**.
 
@@ -143,6 +143,7 @@ Prefer subpath imports in production so unused sibling packages are never pulled
 
 ## Next Steps
 
-- [7 Subsystem Bridges](./subsystem-bridges) — Metric names, low-cardinality labels, and wiring demos for HTTP, RPC, Cache, Storage, Queue, Schedule, and Email.
-- [Prometheus & /metrics Endpoint](./prometheus) — Expose `/metrics`, tune histogram buckets, enforce `maxSeries`, and query with PromQL.
-- [OpenTelemetry & Custom Backends](./opentelemetry-and-custom) — Wire OTel tracing with `@sunxjs/logger`, compose multi-sink telemetry, or build StatsD / in-memory adapters.
+- [Subsystem Bridges](./subsystem-bridges) — Metric names, low-cardinality labels, and wiring demos for HTTP, RPC, Cache, Storage, Queue, Schedule, and Email.
+- [Prometheus Metrics](./prometheus) — Expose `/metrics`, tune histogram buckets, enforce `maxSeries`, and query with PromQL.
+- [OpenTelemetry Adapter](./opentelemetry) — Wire OTel tracing with `@sunxjs/logger` and compose multi-sink telemetry.
+- [Custom Backend](./custom-backend) — Build StatsD or in-memory test adapters.

@@ -1,397 +1,163 @@
 # Quick Start
 
-In this tutorial, you will build a clean, production-shaped mini **Orders API** from scratch:
-
-- Structure a domain module (`Repository` → `Service` → `Controller`) with `@sunxjs/core`
-- Validate request bodies and route parameters with `@sunxjs/http` and **Zod** (via Standard Schema v1)
-- Wire structured logging and automatic request/trace correlation using `@sunxjs/logger` and `@sunxjs/logger/http`
-- Write fast, **zero-port integration tests** with `app.inject()`
+This guide walks you through building and running your first Sunx HTTP application with `@sunxjs/core` and `@sunxjs/http`, followed by a zero-port end-to-end test.
 
 ## Prerequisites
 
-- **Bun `1.5.0+`** (verify with `bun --version`)
-- **TypeScript 5+** (no `experimentalDecorators` or `emitDecoratorMetadata` required)
+Sunx is built for the Bun runtime. Make sure your environment meets these requirements:
 
-:::info Standard TC39 decorators only
+- **Bun `>= 1.5.0`**: verify with `bun --version`.
+- **TC39 Stage 3 standard decorators**: Sunx uses standard decorators exclusively — **no** `experimentalDecorators`, `emitDecoratorMetadata`, or `reflect-metadata`.
 
-Sunx uses standard Stage 3 decorators. If your `tsconfig.json` enables `"experimentalDecorators": true` or `"emitDecoratorMetadata": true`, remove them or set them to `false`.
+:::info Decorators and tsconfig.json
+
+If your `tsconfig.json` still enables `"experimentalDecorators": true` or `"emitDecoratorMetadata": true`, remove them or set them to `false` to avoid signature mismatches with standard decorators.
 
 :::
 
-## Step 1: Initialize the Project
+## Create a project
 
-**Option A: Scaffold with the CLI (Recommended)**
+### Option 1: Scaffold with the CLI (recommended)
 
 ```bash
-bunx @sunxjs/cli new sunx-orders-demo
-cd sunx-orders-demo
+# Interactively scaffold a Sunx project with layout, scripts, and tests
+bunx @sunxjs/cli new cats-api
+cd cats-api
 bun run dev
 ```
 
-See [CLI Scaffolding](/en/guide/start/cli) for `--transform`, `--template minimal`, and `sunx generate`.
+See [CLI scaffolding](/en/guide/start/cli) for options such as `--template minimal`, `--transform`, and the `sunx generate` command.
 
-**Option B: Manual Setup**
+### Option 2: Manual setup
 
-Create a fresh directory and install the packages you need:
+If you prefer assembling a minimal project from scratch:
 
 ```bash
-mkdir sunx-orders-demo && cd sunx-orders-demo
+mkdir cats-api && cd cats-api
 bun init -y
-bun add @sunxjs/core @sunxjs/http @sunxjs/logger zod
+# Install the core DI kernel and HTTP adapter
+bun add @sunxjs/core @sunxjs/http
 ```
 
-:::tip What about `@sunxjs/transform`?
+## Four core files
 
-This tutorial uses explicit `@Injectable(...)` declarations so everything runs immediately with **zero build or preload config**. Once you're comfortable, check out [Build-Time DI (Transform)](/en/guide/core/transform) to omit `@Injectable(...)` annotations and infer constructor dependencies directly from TypeScript types.
+Below is a minimal runnable Sunx application split into a service, a controller, a root module, and an entry point `src/main.ts`.
 
-:::
+### 1. `src/app.service.ts`
 
-## Step 2: Build the Orders Feature Module
-
-Create `src/orders.module.ts`, moving cleanly from persistence to business logic to HTTP endpoints.
-
-### 1. Domain Model & Repository
-
-Without `@sunxjs/transform`, even zero-argument class providers declare `@Injectable()` explicitly so the container knows the class intentionally has zero constructor dependencies:
+Services hold business logic. Zero-argument classes (including classes that inject dependencies via `inject()`) do **not** require `@Injectable()` and can be registered directly in a module:
 
 ```ts
-// src/orders.module.ts
-import { defineModule, Injectable, LOGGER, type Logger } from "@sunxjs/core";
-import {
-  Controller,
-  defineRouteSchemas,
-  Get,
-  NotFoundError,
-  Post,
-  type Input,
-} from "@sunxjs/http";
-import { z } from "zod";
-
-export interface Order {
-  readonly id: string;
-  readonly sku: string;
-  readonly quantity: number;
-  readonly status: "created";
-  readonly createdAt: string;
-}
-
-// A zero-dependency provider still declares @Injectable() explicitly
-@Injectable()
-class OrderRepository {
-  // In-memory Map stands in for a database; swap in a real repository in production
-  private readonly store = new Map<string, Order>();
-
-  save(order: Order): Order {
-    this.store.set(order.id, order);
-    return order;
-  }
-
-  findAll(): Order[] {
-    return [...this.store.values()];
-  }
-
-  findById(id: string): Order | undefined {
-    return this.store.get(id);
+// src/app.service.ts
+export class AppService {
+  getHello(): string {
+    return "Hello World!";
   }
 }
 ```
 
-### 2. Business Service with Built-In `LOGGER`
+### 2. `src/app.controller.ts`
 
-Built-in runtime DI tokens are automatically visible in every module. Pass them to `@Injectable(...)` in constructor parameter order:
-
-:::info Why is the token `LOGGER` (ALL CAPS) while the parameter type is `Logger` (PascalCase)?
-
-In `@sunxjs/core`, **runtime DI token constants always use `UPPER_SNAKE_CASE`**, while their matching **TypeScript interfaces use `PascalCase`** (interfaces are erased at runtime and cannot be passed as values to `@Injectable(...)`):
-
-- Runtime DI tokens (values): `LOGGER`, `EVENT_BUS`, `APPLICATION_LIFECYCLE` (config class `Config` / `AppConfig` serves as both runtime class token and TypeScript type)
-- TypeScript types (annotations): `Logger`, `EventBus`, `ApplicationLifecycle` (plus `Config` / `AppConfig`)
-
-:::
+Controllers are standard DI providers. You can pull dependencies directly via `inject(AppService)` (no `@Injectable()` and no build-time Transform required), or use constructor injection with `@sunxjs/transform` / `@Injectable(AppService)`:
 
 ```ts
-// src/orders.module.ts (continued)
-// Token order in @Injectable(...) matches constructor parameter order
-@Injectable(OrderRepository, LOGGER)
-export class OrderService {
-  private readonly logger: Logger;
+// src/app.controller.ts
+import { inject } from "@sunxjs/core";
+import { Controller, Get } from "@sunxjs/http";
+import { AppService } from "./app.service.ts";
 
-  constructor(
-    private readonly repo: OrderRepository,
-    logger: Logger,
-  ) {
-    // Derive a child logger so every record carries component=OrderService
-    this.logger = logger.child({ component: "OrderService" });
-  }
+@Controller("/")
+export class AppController {
+  private readonly appService = inject(AppService);
 
-  create(sku: string, quantity: number): Order {
-    const order: Order = {
-      // UUIDv7 is time-ordered, which keeps database indexes compact
-      id: Bun.randomUUIDv7(),
-      sku,
-      quantity,
-      status: "created",
-      createdAt: new Date().toISOString(),
-    };
-    this.repo.save(order);
-    // A stable event name enables log search and metric aggregation
-    this.logger.info("Order created", {
-      event: "order.created",
-      orderId: order.id,
-      sku: order.sku,
-      quantity: order.quantity,
-    });
-    return order;
-  }
-
-  list(): Order[] {
-    return this.repo.findAll();
-  }
-
-  getById(id: string): Order {
-    const order = this.repo.findById(id);
-    if (!order) {
-      throw new NotFoundError(`Order "${id}" not found`, {
-        code: "ORDER_NOT_FOUND",
-      });
-    }
-    return order;
-  }
-}
-```
-
-### 3. Controller with Zod Standard Schema Validation
-
-`@sunxjs/http` natively understands **Standard Schema v1** (Zod, Valibot, ArkType, etc.) with zero adapter boilerplate. Wrapping schemas in `defineRouteSchemas(...)` preserves literal inference so `input.body` and `input.params` are strictly typed:
-
-```ts
-// src/orders.module.ts (continued)
-const createOrderSchema = defineRouteSchemas({
-  body: z.object({
-    sku: z.string().min(1, "sku must not be empty"),
-    quantity: z.number().int().positive("quantity must be a positive integer"),
-  }),
-});
-
-const findOrderSchema = defineRouteSchemas({
-  params: z.object({
-    id: z.string().min(1),
-  }),
-});
-
-// Controllers are ordinary providers; @Controller only adds route metadata
-@Injectable(OrderService)
-@Controller("/orders")
-class OrdersController {
-  constructor(private readonly orders: OrderService) {}
-
-  // Returning a plain object serializes to application/json with status 200
+  // Returning a string is normalized to text/plain; charset=utf-8 with status 200
   @Get("/")
-  list() {
-    return { items: this.orders.list() };
-  }
-
-  @Get("/:id", findOrderSchema)
-  getOne(input: Input<typeof findOrderSchema, "/:id">) {
-    // input.params.id is inferred as string
-    return this.orders.getById(input.params.id);
-  }
-
-  @Post("/", createOrderSchema)
-  create(input: Input<typeof createOrderSchema>) {
-    // POST defaults to 201 Created; input.body is validated & typed
-    return this.orders.create(input.body.sku, input.body.quantity);
+  getHello(): string {
+    return this.appService.getHello();
   }
 }
 ```
 
-### 4. Encapsulate the Module Boundary
+:::tip How `@Controller` classes are registered
 
-Register all three classes in `OrdersModule`, but export **only `OrderService`**. `OrderRepository` remains strictly private to this module:
+In Sunx, controllers live directly in a module's `providers` array. `HttpModule.forRoot()` automatically discovers and compiles classes carrying `@Controller` metadata — no separate `controllers` array is required. See [Controllers](/en/overview/controllers) for full routing details.
 
-```ts
-// src/orders.module.ts (continued)
-export const OrdersModule = defineModule({
-  name: "OrdersModule",
-  // All three classes are providers; controllers need not be exported
-  providers: [OrderRepository, OrderService, OrdersController],
-  // Exporting only the service keeps the repository module-private
-  exports: [OrderService],
-});
-```
+:::
 
-## Step 3: Assemble the Root Module & HTTP App
+### 3. `src/app.module.ts`
 
-Put app composition in `src/app.ts` so both your server entrypoint and integration tests share the exact same setup:
+The root module imports `HttpModule.forRoot()` and registers both the service and controller in `providers`:
 
 ```ts
-// src/app.ts
-import { defineModule, type Logger } from "@sunxjs/core";
-import { HttpFactory, HttpModule, type HttpApp } from "@sunxjs/http";
-import { httpLogging } from "@sunxjs/logger/http";
+// src/app.module.ts
+import { Module } from "@sunxjs/core";
+import { HttpModule } from "@sunxjs/http";
+import { AppController } from "./app.controller.ts";
+import { AppService } from "./app.service.ts";
 
-import { OrdersModule } from "./orders.module.ts";
-
-export const RootModule = defineModule({
-  name: "RootModule",
-  imports: [
-    OrdersModule,
-    // Auto-discovers every @Controller / @WebSocket in the module graph
-    HttpModule.forRoot({
-      prefix: "/api/v1",
-    }),
-  ],
-});
-
-export async function createOrdersApp(logger: Logger): Promise<HttpApp> {
-  const app = await HttpFactory.create(RootModule, {
-    logger,
-    // Outer deadline for application teardown; remaining resources are force-closed on expiry
-    closeTimeout: 10_000,
-  });
-
-  // Mount structured access logging + W3C traceparent & x-request-id correlation
-  app.use(httpLogging(logger));
-
-  return app;
-}
+@Module({
+  // Enable HTTP support with defaults and auto-discover registered controllers
+  imports: [HttpModule.forRoot()],
+  // Services and controllers are registered together as providers
+  providers: [AppService, AppController],
+})
+export class AppModule {}
 ```
 
-## Step 4: Create the Entrypoint & Run the Server
+### 4. `src/main.ts`
 
-Create `src/main.ts` with a production `StructuredLogger`, graceful shutdown hooks, and port listening:
+Sunx uses a single unified bootstrap entry point, `HttpFactory.create()`, to initialize the container before binding a port with `app.listen()`:
 
 ```ts
 // src/main.ts
-import { createStructuredLogger, jsonFormat, prettyFormat } from "@sunxjs/logger";
-import { createOrdersApp } from "./app.ts";
+import { HttpFactory } from "@sunxjs/http";
+import { AppModule } from "./app.module.ts";
 
-const isProd = process.env.NODE_ENV === "production";
-
-const logger = createStructuredLogger({
-  level: isProd ? "info" : "debug",
-  base: { service: "orders-api" },
-  format: isProd ? jsonFormat() : prettyFormat(),
-});
-
-const app = await createOrdersApp(logger);
-
-// Handle SIGINT / SIGTERM; close the external logger only after the app finishes shutting down
-app.enableShutdownHooks({
-  onAfterClose: () => logger.close(),
-});
-
-const port = Number(process.env.PORT ?? 3000);
-const server = await app.listen(port);
-logger.info("Orders API is listening", {
-  event: "app.listening",
-  url: server.url?.toString(),
-});
+// Create and initialize the application (shutdownHooks: true installs SIGINT / SIGTERM handlers)
+const app = await HttpFactory.create(AppModule, { shutdownHooks: true });
+// Before listen(), you can attach global middleware via app.use(...) or run zero-port app.inject(...)
+const server = await app.listen(3000);
+console.log(`Listening on ${server.url}`);
 ```
 
-Start the server:
+## Run the application
+
+Start the server using Bun's built-in file watcher during development:
 
 ```bash
-bun run src/main.ts
+bun --watch src/main.ts
 ```
 
-Exercise the API in a second terminal:
+Open `http://localhost:3000/` to see `Hello World!`.
+
+## Write a zero-port test
+
+With `@sunxjs/testing`, you can exercise the full DI container and HTTP middleware pipeline without binding a TCP port:
 
 ```bash
-# 1. Create an order (returns 201 Created with x-request-id header)
-curl -i -X POST http://localhost:3000/api/v1/orders \
-  -H "content-type: application/json" \
-  -d '{"sku":"BOOK-001","quantity":2}'
-
-# 2. Trigger Zod validation failure (returns 400 Bad Request with normalized issues)
-curl -i -X POST http://localhost:3000/api/v1/orders \
-  -H "content-type: application/json" \
-  -d '{"sku":"","quantity":-3}'
-
-# 3. Query a missing order (returns 404 Not Found with custom code ORDER_NOT_FOUND)
-curl -i http://localhost:3000/api/v1/orders/missing-id
+bun add -d @sunxjs/testing
 ```
-
-Check your server console: notice that `order.created` logged inside `OrderService` and `http.request.completed` logged by `httpLogging` **automatically share the exact same `requestId` and `traceId`** — without ever passing `ctx` down into your service! `@sunxjs/logger/http` propagates trace context transparently via `AsyncLocalStorage`.
-
-## Step 5: Write a Zero-Port Integration Test (`app.inject()`)
-
-Binding real TCP ports in integration tests is slow and prone to port collisions in CI. `app.inject()` dispatches requests in memory through the full middleware, routing, validation, DI, and `ErrorFilter` pipeline — **without opening a socket**.
-
-Create `src/orders.test.ts`:
 
 ```ts
-// src/orders.test.ts
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { createLogger } from "@sunxjs/core";
-import type { HttpApp } from "@sunxjs/http";
-import { createOrdersApp } from "./app.ts";
+// test/app.test.ts
+import { expect, test } from "bun:test";
+import { request, Test } from "@sunxjs/testing";
+import { AppModule } from "../src/app.module.ts";
 
-describe("Orders API", () => {
-  let app: HttpApp;
-
-  beforeAll(async () => {
-    app = await createOrdersApp(createLogger({ level: "silent" }));
-  });
-
-  afterAll(async () => {
-    await app.close();
-  });
-
-  test("POST /api/v1/orders creates an order and GET retrieves it", async () => {
-    const createRes = await app.inject({
-      method: "POST",
-      url: "/api/v1/orders",
-      json: { sku: "KEYB-87", quantity: 1 },
-    });
-
-    expect(createRes.status).toBe(201);
-    expect(createRes.headers.get("x-request-id")).toBeTruthy();
-
-    const created = (await createRes.json()) as { id: string; sku: string; quantity: number };
-    expect(created.sku).toBe("KEYB-87");
-    expect(created.quantity).toBe(1);
-
-    const getRes = await app.inject(`/api/v1/orders/${created.id}`);
-    expect(getRes.status).toBe(200);
-    expect(await getRes.json()).toEqual(created);
-  });
-
-  test("rejects invalid body with 400 validation issues", async () => {
-    const res = await app.inject({
-      method: "POST",
-      url: "/api/v1/orders",
-      json: { sku: "", quantity: 0 },
-    });
-
-    expect(res.status).toBe(400);
-    const body = (await res.json()) as { statusCode: number; details?: { issues: unknown[] } };
-    expect(body.statusCode).toBe(400);
-    expect(body.details?.issues.length).toBeGreaterThanOrEqual(2);
-  });
-
-  test("returns 404 for unknown order id", async () => {
-    const res = await app.inject("/api/v1/orders/does-not-exist");
-    expect(res.status).toBe(404);
-  });
+test("GET / returns Hello World!", async () => {
+  // await using automatically calls app.close() when the test finishes
+  await using app = await Test.createTestingModule({ imports: [AppModule] }).compile();
+  // request(app) dispatches in-memory without opening any socket
+  const res = await request(app).get("/").expect(200);
+  expect(res.text).toBe("Hello World!");
 });
 ```
 
-Run the test suite:
+Run `bun test` to verify. See [Testing & Contract Verification](/en/reference/testing) for `overrideProvider`, virtual clocks, and event recorders.
 
-```bash
-bun test
-```
+## Next steps
 
-:::tip Automatic cleanup with `await using`
-
-Both `HttpApp` and Core `Application` implement `[Symbol.asyncDispose]()`. Inside standalone tests, you can write `await using app = await createOrdersApp(...)` and let JavaScript automatically invoke `app.close()` at block exit.
-
-:::
-
-## Next Steps
-
-- Learn how to organize larger services with strict domain boundaries: [Project Structure & Layering](/en/guide/start/project-structure)
-- Master providers, dynamic modules, visibility rules, and test `overrides`: [Modules & Dependency Injection](/en/guide/core/modules-and-di)
-- Want to drop `@Injectable(...)` boilerplate? Read [Build-Time DI (Transform)](/en/guide/core/transform)
-- Explore routing, middleware, SSE, WebSocket, and OpenAPI: [HTTP Overview](/en/web/overview)
+- [Controllers](/en/overview/controllers): route decorators, input access, response normalization, and `defineController`.
+- [Providers](/en/overview/providers): three dependency declaration modes, typed tokens, and provider recipes.
+- [Modules](/en/overview/modules): encapsulation boundaries, `@Module` vs `defineModule`, and dynamic modules.
+- [Middleware](/en/overview/middleware): onion pipeline, all 4 input forms, typed state, and 7 built-in middlewares.

@@ -43,7 +43,7 @@ const dbModule = SqlModule.forRoot({
   adapter: "sqlite",
   filename: ":memory:",
   verifyConnection: true, // 默认 true，启动期执行 SELECT 1
-  closeTimeout: 5,        // 默认 5 秒，停机时调用 sql.close({ timeout })
+  closeTimeout: 5_000,    // 默认 5000 毫秒，停机时换算为秒并调用 sql.close({ timeout })
 });
 
 const usersModule = defineModule({

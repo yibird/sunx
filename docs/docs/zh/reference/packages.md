@@ -13,11 +13,11 @@ Sunx 采用**微内核 + 正交基础设施包**架构，共包含 **22 个独�
 | `@sunxjs/rpc` | 双模式 RPC：零依赖端到端类型安全 TS RPC（Unary + SSE 流式）与 Connect / gRPC-Web 协议支持（[RPC](/rpc)） | `.`、`./connect`、`./testing` | `@sunxjs/core` | `@sunxjs/http`（可选）、`@connectrpc/connect >= 2.0.0`（可选）、`@bufbuild/protobuf >= 2.0.0`（可选） |
 | `@sunxjs/graphql` | 生产级 GraphQL：Code-First & Schema-First、TC39 Stage 3 装饰器、DataLoader、LRU 文档缓存、深度/复杂度限制、SSE & `graphql-ws`（[GraphQL](/graphql)） | `.` | `@sunxjs/core` | `graphql ^16.8.1 || ^17.0.0`、`graphql-ws`（可选）、`@sunxjs/http`（可选） |
 | `@sunxjs/openapi` | 全应用路由自动发现、OpenAPI 3.1/3.2 文档生成、Scalar / Swagger UI 渲染（[OpenAPI](/openapi)） | `.`、`./scalar`、`./swagger`、`./testing` | `@sunxjs/core`、`@sunxjs/http` | `@scalar/api-reference ^1.68.0`（可选）、`swagger-ui-dist ^5.32.14`（可选）；CLI：`sunx-openapi` |
-| `@sunxjs/auth` | 多账号体系隔离、Stateful/JWT/Hybrid-JWT、双超时滑动续期、多端顶人/踢人、通配符 RBAC 与资源 Policy、Bun 密码学原语（[认证与鉴权](/auth)） | `.`、`./http`、`./rpc`、`./redis`、`./testing` | `@sunxjs/core` | `@sunxjs/http`（可选）、`@sunxjs/rpc`（可选）、`@sunxjs/cache`（可选） |
+| `@sunxjs/auth` | 多账号体系隔离、Stateful/JWT/Hybrid-JWT、双超时滑动续期、多端顶人/踢人、通配符 RBAC 与资源 Policy、Bun 密码学原语（[认证与鉴权](/auth)） | `.`、`./http`、`./rpc`、`./graphql`、`./redis`、`./testing` | `@sunxjs/core` | `@sunxjs/http`（可选）、`@sunxjs/rpc`（可选）、`@sunxjs/graphql`（可选）、`@sunxjs/cache`（可选） |
 | `@sunxjs/logger` | 扁平 JSON / Pretty 结构化日志、脱敏、轮转文件传输、`AsyncLocalStorage` 与 W3C 链路透传（[结构化日志](/ops/logger)） | `.`、`./http`、`./queue`、`./testing` | `@sunxjs/core` | `@sunxjs/http`（可选）、`@sunxjs/queue`（可选） |
-| `@sunxjs/observability` | 10 大子系统 Metrics/Tracing 桥接、鸭子类型 OTel 适配与 Prometheus 0.0.4 导出（[指标与追踪](/ops/observability)） | `.`、`./http`、`./rpc`、`./auth`、`./cache`、`./schedule`、`./storage`、`./queue`、`./email`、`./idempotency`、`./resilience`、`./otel`、`./prometheus` | `@sunxjs/core`、`@sunxjs/http`、`@sunxjs/rpc`、`@sunxjs/auth`、`@sunxjs/cache`、`@sunxjs/schedule`、`@sunxjs/storage`、`@sunxjs/queue`、`@sunxjs/email`、`@sunxjs/idempotency`、`@sunxjs/resilience` | 无第三方依赖（OTel 适配器按接口鸭子类型对接 `@opentelemetry/api`） |
-| `@sunxjs/sql` | 原生 `Bun.SQL`、连接校验、健康检查、命名多连接、单遍脱敏追踪（[SQL](/data/sql)） | `.` | `@sunxjs/core` | — |
-| `@sunxjs/drizzle` | Drizzle ORM 1.0 集成、Bun 原生驱动、复用 `@sunxjs/sql` 连接池、SQLite 串行队列、`@Transactional()` 与 `drizzleInMemory()`（[Drizzle](/data/drizzle)） | `.` | `@sunxjs/core` | `drizzle-orm`（`1.0.0-rc.6` / `^1.0.0`）、`@sunxjs/sql`（可选） |
+| `@sunxjs/observability` | 11 大子系统 Metrics/Tracing 桥接（含自动装配）、鸭子类型 OTel 适配与 Prometheus 0.0.4 导出（[指标与追踪](/ops/observability)） | `.`、`./http`、`./rpc`、`./sql`、`./auth`、`./cache`、`./schedule`、`./storage`、`./queue`、`./email`、`./idempotency`、`./resilience`、`./otel`、`./prometheus` | `@sunxjs/core` | `@sunxjs/http`、`@sunxjs/rpc`、`@sunxjs/sql`、`@sunxjs/auth`、`@sunxjs/cache`、`@sunxjs/schedule`、`@sunxjs/storage`、`@sunxjs/queue`、`@sunxjs/email`、`@sunxjs/idempotency`、`@sunxjs/resilience`（均为可选 peer；OTel 按鸭子类型对接 `@opentelemetry/api`） |
+| `@sunxjs/sql` | 原生 `Bun.SQL`、连接校验、健康检查、命名多连接、单遍脱敏追踪与跨 ORM 共享事务/错误分类原语（[SQL](/data/sql)） | `.` | `@sunxjs/core` | — |
+| `@sunxjs/drizzle` | Drizzle ORM 1.0 集成、Bun 原生驱动、复用 `@sunxjs/sql` 连接池与事务原语、SQLite 串行队列、`@Transactional()` 与 `drizzleInMemory()`（[Drizzle](/data/drizzle)） | `.` | `@sunxjs/core`、`@sunxjs/sql` | `drizzle-orm`（`1.0.0-rc.6` / `^1.0.0`） |
 | `@sunxjs/prisma` | Prisma 8（contract-based）集成、`@prisma/orm-postgres` / `@prisma/orm-sqlite` 惰性加载、`@Transactional()`、错误分类与健康检查（[Prisma](/data/prisma)） | `.` | `@sunxjs/core` | `@prisma/orm-postgres >= 8.0.0-rc.1`（可选）、`@prisma/orm-sqlite >= 8.0.0-rc.1`（可选）、`@sunxjs/sql`（可选） |
 | `@sunxjs/typeorm` | TypeORM 1.x 集成、TC39 Stage 3 装饰器、`BunSqliteDriver`、SQLite 串行队列与 `@Transactional()`（[TypeORM](/data/typeorm)） | `.` | `@sunxjs/core` | `typeorm` |
 | `@sunxjs/cache` | L1/L2 多级缓存、O(1) LRU `MemoryStore`、Singleflight、代际失效与批量读写（[多级缓存](/data/cache)） | `.`、`./testing` | `@sunxjs/core` | — |
@@ -85,7 +85,7 @@ Sunx 通过严格的 `package.json` `exports` 映射控制公共 API 边界。**
 
 | 导入路径 | 主要用途 |
 |---|---|
-| `@sunxjs/http` | `HttpFactory`、`HttpModule`、`HttpServer`、`serve`、路由装饰器（`@Controller`/`@Get`/`@Post` 等）、`@Middleware`、`@WebSocket`、内置中间件（`cors`/`securityHeaders`/`rateLimit`/`healthCheck`）、`ErrorFilter`、`HttpError` 系列 |
+| `@sunxjs/http` | `HttpFactory`、`HttpModule`、`HttpServer`、路由装饰器（`@Controller`/`@Get`/`@Post` 等）、`@Middleware`、`@WebSocket`、内置中间件（`cors`/`securityHeaders`/`rateLimit`/`healthCheck`）、`ErrorFilter`、`HttpError` 系列 |
 | `@sunxjs/http/typebox` | TypeBox Schema 适配器（可选依赖 `@sinclair/typebox`；Zod / Valibot / ArkType 直接通过 Standard Schema v1 接入，无需子路径） |
 | `@sunxjs/rpc` | `defineProcedure`、`defineRpcRouter`、`mergeRpcRouters`、`RpcServer`、`createRpcServer`、`RpcModule`、`RpcMiddleware`、`rpcMiddleware`、`createRpcClient`、`createRpcStateKey`、`JsonRpcCodec`、`RPC_CODES`、`RPC_EVENTS` 与 `RpcError` 系列 |
 | `@sunxjs/rpc/connect` | `defineConnectService`、`ConnectServer`、`createConnectServer`、`ConnectModule`、`ConnectMiddleware`、`connectMiddleware`、`isNativeGrpcContentType`、`detectConnectProtocol`（内置零依赖 Connect / gRPC-Web 引擎，支持可选 peer `@connectrpc/connect` 与 `@bufbuild/protobuf`） |
@@ -98,6 +98,7 @@ Sunx 通过严格的 `package.json` `exports` 映射控制公共 API 边界。**
 | `@sunxjs/auth` | `defineAuth`、`AuthModule`、`AuthService`、`createAuthService`、`definePolicy`、`matchPermission`、`MemoryAuthStore`、`CacheAuthStore`、`hashPassword`/`verifyPassword`/`needsPasswordRehash`、`signJwt`/`verifyJwt`、ALS 上下文、`AUTH_EVENTS`、`AuthError` 系列 |
 | `@sunxjs/auth/http` | `createHttpAuth`、`httpAuth`、`HttpAuthMiddleware`、`HttpAuthModule`、`@Public`/`@RequireAuth`/`@RequireRoles`/`@RequirePermissions`/`@UsePolicy`、签名 Cookie 与 WebSocket 握手鉴权（可选 peer `@sunxjs/http`） |
 | `@sunxjs/auth/rpc` | `createRpcAuth`、`rpcAuth`、`rpcAuthMeta`、`getRpcSession`、`requireRpcSession`、`authErrorToRpc`（可选 peer `@sunxjs/rpc`） |
+| `@sunxjs/auth/graphql` | `createGraphQLAuth`、`authErrorToGraphQL`、`getGraphQLSession`、`requireGraphQLSession`（可选 peer `@sunxjs/graphql`） |
 | `@sunxjs/auth/redis` | `RedisAuthStore`（基于可复用 Bun `RedisClient` + 原子 Lua 脚本） |
 | `@sunxjs/auth/testing` | `createTestAuth()`、`verifyAuthStoreContract()`、`createFakeRedisAuthClient()` |
 
@@ -115,14 +116,18 @@ Sunx 通过严格的 `package.json` `exports` 映射控制公共 API 边界。**
 | `@sunxjs/logger/http` | `httpLogging()` HTTP 请求结构化日志与链路透传中间件（可选 peer `@sunxjs/http`） |
 | `@sunxjs/logger/queue` | `queueTraceInterceptor()` 与 `queueLoggingObserver()`（可选 peer `@sunxjs/queue`） |
 | `@sunxjs/logger/testing` | `createTestLogger()`、`verifyLogTransportContract()` |
-| `@sunxjs/observability` | 聚合导出 `Telemetry` 契约、`safeTelemetry()` 及全部 7 个子系统桥接函数 |
+| `@sunxjs/observability` | 聚合导出 `Telemetry` 契约、`safeTelemetry()`、`ObservabilityModule`（默认 `global: true`、`autoInstrument: true`）及全部 11 个子系统桥接函数 |
 | `@sunxjs/observability/http` | `httpTelemetry()` HTTP 指标与服务端 Span 桥接 |
 | `@sunxjs/observability/rpc` | `rpcTelemetry()` RPC Unary / Streaming 指标与服务端 Span 桥接 |
+| `@sunxjs/observability/sql` | `sqlTelemetry()` SQL 低基数指标与脱敏 `db.statement` Span 桥接 |
+| `@sunxjs/observability/auth` | `authTelemetry()` 认证/鉴权事件指标与 Span 桥接 |
 | `@sunxjs/observability/cache` | `cacheTelemetry()` 缓存命中率、耗时与错误桥接 |
 | `@sunxjs/observability/schedule` | `scheduleTelemetry()` 定时任务执行指标与 Span 桥接 |
 | `@sunxjs/observability/storage` | `storageTelemetry()` 对象存储操作耗时、字节数与 Span 桥接 |
 | `@sunxjs/observability/queue` | `queueTelemetry()` 与 `queueEventsTelemetry()` 队列生产/消费链路桥接 |
 | `@sunxjs/observability/email` | `emailTelemetry()` 邮件发送与批量投递观测桥接 |
+| `@sunxjs/observability/idempotency` | `idempotencyTelemetry()` 幂等命中/重放/冲突指标与 Span 桥接 |
+| `@sunxjs/observability/resilience` | `resilienceTelemetry()` 熔断/重试/限流/舱壁弹性策略指标桥接 |
 | `@sunxjs/observability/otel` | `createOtelTelemetry()`、`createOtelLogContextProvider()`（鸭子类型对接 `@opentelemetry/api`） |
 | `@sunxjs/observability/prometheus` | `createPrometheusTelemetry()`、`PROMETHEUS_CONTENT_TYPE`、`DEFAULT_PROMETHEUS_BUCKETS` |
 

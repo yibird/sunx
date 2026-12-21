@@ -1,11 +1,15 @@
 [
-  "index",
-  { "type": "file", "name": "policies", "label": "7 大弹性策略逐个详解" },
-  { "type": "file", "name": "http-protection", "label": "HTTP 入站防护与路由装饰器" },
-  { "type": "file", "name": "redis-rate-limit", "label": "分布式 Redis 限流存储" },
-  {
-    "type": "file",
-    "name": "events-errors-and-testing",
-    "label": "自定义扩展、事件、错误与契约测试"
-  }
+  { "type": "file", "name": "index", "label": "总览" },
+  { "type": "file", "name": "rate-limiter", "label": "限流" },
+  { "type": "file", "name": "circuit-breaker", "label": "熔断器" },
+  { "type": "file", "name": "bulkhead", "label": "舱壁隔离" },
+  { "type": "file", "name": "retry", "label": "重试与重试预算" },
+  { "type": "file", "name": "timeout", "label": "超时控制" },
+  { "type": "file", "name": "fallback", "label": "降级兜底" },
+  { "type": "file", "name": "hedge", "label": "对冲请求" },
+  { "type": "file", "name": "http-protection", "label": "HTTP 装饰器与中间件" },
+  { "type": "file", "name": "redis-rate-limit", "label": "Redis 分布式限流" },
+  { "type": "file", "name": "custom-extensions", "label": "自定义策略与存储" },
+  { "type": "file", "name": "events-and-errors", "label": "事件与错误" },
+  { "type": "file", "name": "testing", "label": "契约测试" }
 ]

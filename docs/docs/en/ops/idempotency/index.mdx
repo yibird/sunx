@@ -63,7 +63,7 @@ This self-contained example requires no external Redis — it uses the built-in 
 3. **3rd call (same key + modified amount)**: fails SHA-256 fingerprint verification and returns `422 Unprocessable Entity` (`IdempotencyPayloadMismatchError`), keeping `chargeCount === 1`.
 
 ```ts
-import { defineModule, Injectable } from "@sunxjs/core";
+import { defineModule } from "@sunxjs/core";
 import { Controller, HttpFactory, HttpModule, Post, type HttpContext } from "@sunxjs/http";
 import {
   getIdempotencyContext,
@@ -79,7 +79,6 @@ interface ChargeBody {
 
 let chargeCount = 0;
 
-@Injectable()
 @Controller("/payments")
 class PaymentsController {
   @Post("/")
@@ -168,11 +167,9 @@ console.log("3rd:", tampered.status, await tampered.json());
 When most endpoints in a controller are mutations, decorate the controller class with `@Idempotent(...)`, override individual fields on specific methods, and exempt read-only routes with `@SkipIdempotency()`:
 
 ```ts
-import { Injectable } from "@sunxjs/core";
 import { Controller, Get, Post, type HttpContext } from "@sunxjs/http";
 import { Idempotent, SkipIdempotency } from "@sunxjs/idempotency";
 
-@Injectable()
 @Controller("/orders")
 @Idempotent({ keyPrefix: "orders", ttlMs: 24 * 60 * 60 * 1000 })
 export class OrdersController {

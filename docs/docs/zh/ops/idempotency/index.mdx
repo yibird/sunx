@@ -63,7 +63,7 @@ bun add @sunxjs/core @sunxjs/http @sunxjs/idempotency
 3. **第 3 次改金额**（同 Key + 金额从 `9900` 改成 `99900`）：触发 SHA-256 指纹校验失败，返回 `422 Unprocessable Entity`（`IdempotencyPayloadMismatchError`），扣款计数仍为 `1`。
 
 ```ts
-import { defineModule, Injectable } from "@sunxjs/core";
+import { defineModule } from "@sunxjs/core";
 import { Controller, HttpFactory, HttpModule, Post, type HttpContext } from "@sunxjs/http";
 import {
   getIdempotencyContext,
@@ -79,7 +79,6 @@ interface ChargeBody {
 
 let chargeCount = 0;
 
-@Injectable()
 @Controller("/payments")
 class PaymentsController {
   @Post("/")
@@ -168,11 +167,9 @@ console.log("3rd:", tampered.status, await tampered.json());
 如果一个 Controller 里绝大部分都是写接口，可以直接把 `@Idempotent(...)` 挂在 **Controller 类上**，单个方法可以按字段覆盖类级选项，只读查询端点用 `@SkipIdempotency()` 豁免：
 
 ```ts
-import { Injectable } from "@sunxjs/core";
 import { Controller, Get, Post, type HttpContext } from "@sunxjs/http";
 import { Idempotent, SkipIdempotency } from "@sunxjs/idempotency";
 
-@Injectable()
 @Controller("/orders")
 @Idempotent({ keyPrefix: "orders", ttlMs: 24 * 60 * 60 * 1000 })
 export class OrdersController {

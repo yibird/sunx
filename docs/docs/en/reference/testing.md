@@ -258,7 +258,6 @@ const createOrderSchema = {
   body: z.object({ sku: z.string().min(1), qty: z.number().int().positive() }),
 } as const;
 
-@Injectable()
 @Controller("/orders")
 class OrdersController {
   @Post("/", createOrderSchema)
@@ -336,7 +335,6 @@ import { Controller, Get, HttpFactory, HttpModule } from "@sunxjs/http";
 import { httpLogging } from "@sunxjs/logger/http";
 import { createTestLogger } from "@sunxjs/logger/testing";
 
-@Injectable()
 @Controller("/ping")
 class PingController {
   @Get("/")

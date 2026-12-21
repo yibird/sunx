@@ -87,7 +87,7 @@ Because Sunx uses zero `reflect-metadata`, TypeScript erases constructor paramet
 - **Supports required and optional dependencies**: accepts class constructors, tokens (`createToken()`), and `{ token, optional: true }` (resolves to `undefined` when not visible).
 - **Compile-time type checking**: uses `ResolvedDependencies<D>` to verify that the decorator argument list matches the `constructor(...)` parameter types — missing or reordered dependencies fail `tsc`.
 - **Declares dependencies only (does not register)**: you still must list the class inside a module's `providers: [...]` array.
-- **Zero-dependency classes**: writing `@Injectable()` on a class with no constructor arguments (like `TaxCalculator`) explicitly marks its dependency table as empty (`[]`).
+- **Zero-dependency classes**: writing `@Injectable()` on a class with no constructor arguments (like `TaxCalculator`) explicitly marks its dependency table as empty (`[]`). It can also be omitted on provably zero-argument classes (`isProvablyZeroArgClass`).
 
 :::tip Tired of repeating `@Injectable(...)`?
 

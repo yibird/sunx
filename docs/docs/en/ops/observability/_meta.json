@@ -1,6 +1,7 @@
 [
-  "index",
-  { "type": "file", "name": "subsystem-bridges", "label": "7 Subsystem Bridges" },
-  { "type": "file", "name": "prometheus", "label": "Prometheus & /metrics Endpoint" },
-  { "type": "file", "name": "opentelemetry-and-custom", "label": "OpenTelemetry & Custom Backends" }
+  { "type": "file", "name": "index", "label": "Overview" },
+  { "type": "file", "name": "subsystem-bridges", "label": "Subsystem Bridges" },
+  { "type": "file", "name": "prometheus", "label": "Prometheus Metrics" },
+  { "type": "file", "name": "opentelemetry", "label": "OpenTelemetry Adapter" },
+  { "type": "file", "name": "custom-backend", "label": "Custom Backend" }
 ]

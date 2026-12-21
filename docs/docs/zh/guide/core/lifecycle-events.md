@@ -160,8 +160,6 @@ const httpApp = await HttpFactory.create(AppModule, {
 await httpApp.listen();
 ```
 
-此外，`@sunxjs/http` 还提供一步式入口 `serve(AppModule, { port: 3000, signals: true, application: { closeTimeout: 15_000 } })`，内部等价于 `HttpFactory.create()` + `listen()`。
-
 :::tip 启动失败自动回滚
 
 无论使用 `createApp()` 还是 `HttpFactory.create()`，只要 `init()` 或 `start()` 中任意异步工厂、生命周期钩子或 `onReady` 回调抛错，框架都会**同步中止 `APPLICATION_LIFECYCLE.signal`**、清理残留作用域、逆序销毁已创建的单例，并把状态置为 `failed`——同时保留原始根因错误（不会让回滚异常覆盖主错误）。

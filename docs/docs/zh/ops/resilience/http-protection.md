@@ -1,8 +1,8 @@
 ---
-title: HTTP 入站防护与路由装饰器
+title: HTTP 装饰器与中间件
 ---
 
-# HTTP 入站防护与路由装饰器
+# HTTP 装饰器与中间件
 
 `@sunxjs/resilience/http` 提供 **2 个全局中间件**、**5 个声明式装饰器**与 **1 个标准错误映射函数**，自动把 HTTP 请求的 `ctx.signal` 联动到所有弹性策略，并按路由 `WeakMap` 缓存编译后的组合管线（运行时零重复组装开销）。
 
@@ -67,7 +67,7 @@ title: HTTP 入站防护与路由装饰器
 ## 四、完整示例：HTTP Controller 装饰器 + 全局中间件
 
 ```ts
-import { defineModule, Injectable } from "@sunxjs/core";
+import { defineModule } from "@sunxjs/core";
 import { Controller, Get, HttpFactory, HttpModule, Post } from "@sunxjs/http";
 import {
   bulkhead,
@@ -101,7 +101,6 @@ const resilienceModule = ResilienceModule.forRoot({
 });
 
 // 2. 在 Controller 方法上声明弹性装饰器
-@Injectable()
 @Controller("/orders")
 export class OrdersController {
   @Post("/")
@@ -164,5 +163,7 @@ await app.close();
 
 ## 下一步
 
-- [分布式 Redis 限流存储](./redis-rate-limit) —— 将多 Pod 限流配额统一迁移至 `RedisRateLimitStore`。
-- [自定义扩展、事件、错误与契约测试](./events-errors-and-testing) —— 编写自定义策略与存储，查阅完整错误与事件表。
+- [Redis 分布式限流](./redis-rate-limit) —— 将多 Pod 限流配额统一迁移至 `RedisRateLimitStore`。
+- [自定义策略与存储](./custom-extensions) —— 编写自定义策略与存储。
+- [事件与错误](./events-and-errors) —— 查阅完整错误与事件参考表。
+- [契约测试](./testing) —— 运行 `verifyRateLimitStoreContract()` 验证自定义限流存储。

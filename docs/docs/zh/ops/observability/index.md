@@ -1,8 +1,8 @@
 ---
-title: 架构、契约与快速开始
+title: 总览
 ---
 
-# 架构、契约与快速开始
+# 总览
 
 `@sunxjs/observability` 为 Sunx 全家桶提供**零第三方运行时依赖**的可观测性基础设施：一套极简的 `Telemetry` 契约、**7 大子系统**（HTTP、RPC、Cache、Storage、Queue、Schedule、Email）开箱即用的观测桥接器，以及内置的 **Prometheus 0.0.4 内存导出器** 与 **OpenTelemetry 适配器**。
 
@@ -149,6 +149,7 @@ bun add @sunxjs/observability
 
 ## 下一步
 
-- [7 大子系统桥接详解](./subsystem-bridges) —— 逐一查看 HTTP、RPC、Cache、Storage、Queue、Schedule、Email 的指标口径、标签列表与完整接线示例。
-- [Prometheus 导出与 `/metrics` 端点](./prometheus) —— 零依赖暴露 `/metrics`、配置直方图分桶、`maxSeries` 防爆与常用 PromQL 公式。
-- [OpenTelemetry 适配与自定义后端](./opentelemetry-and-custom) —— 对接 OTel 分布式追踪与 `@sunxjs/logger` 零分裂关联，编写 StatsD 或单测内存适配器。
+- [子系统桥接](./subsystem-bridges) —— 逐一查看 HTTP、RPC、Cache、Storage、Queue、Schedule、Email 的指标口径、标签列表与完整接线示例。
+- [Prometheus 指标](./prometheus) —— 零依赖暴露 `/metrics`、配置直方图分桶、`maxSeries` 防爆与常用 PromQL 公式。
+- [OpenTelemetry 适配](./opentelemetry) —— 对接 OTel 分布式追踪与 `@sunxjs/logger` 零分裂关联，并用 `composeTelemetry` 组合多后端。
+- [自定义观测后端](./custom-backend) —— 编写 StatsD / DogStatsD 或单测内存适配器。

@@ -226,6 +226,31 @@ const AppModule = defineModule({
 
 ---
 
+## 五、自定义 `LogContextProvider`（动态上下文提供器）
+
+`LogContextProvider` 的签名是 `() => LogContext | undefined`，每次真正通过 Level Gate 后在 Stage 2 自动调用，返回值与上下文合并时的优先级高于 `base` 和 `AsyncLocalStorage`；并且它返回的 `traceId` / `spanId` / `requestId` 具备**最高权威优先级**。
+
+除了开箱即用的 `createOtelLogContextProvider(trace)`（来自 `@sunxjs/observability/otel`），你也可以编写自定义提供器，例如动态注入当前金丝雀发布通道或读取外部追踪上下文：
+
+```ts
+import { createStructuredLogger, type LogContextProvider } from "@sunxjs/logger";
+
+let activeReleaseChannel = "stable";
+
+const runtimeMetadataProvider: LogContextProvider = () => ({
+  releaseChannel: activeReleaseChannel,
+  region: Bun.env.DEPLOY_REGION ?? "local",
+});
+
+const logger = createStructuredLogger({
+  contextProviders: [runtimeMetadataProvider],
+});
+```
+
+---
+
 ## 下一步
 
-- [自定义扩展、错误体系与契约测试](./custom-extensions) —— 编写自定义 `LogTransport` / `LogFilter` / `LogFormat` / `LogContextProvider`，并用官方契约测试验证。
+- [自定义传输器与格式化](./custom-extensions) —— 编写自定义 `LogTransport` 与 `LogFormat`。
+- [错误体系](./errors) —— 了解 `LoggerConfigurationError`、`LoggerTransportError`、`LoggerClosedError` 与错误隔离边界。
+- [契约测试](./testing) —— 使用 `createTestLogger()` 与 `verifyLogTransportContract()` 验证日志行为与传输器契约。

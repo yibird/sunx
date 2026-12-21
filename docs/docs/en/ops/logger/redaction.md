@@ -1,8 +1,8 @@
 ---
-title: Redaction, Sanitization & Serializers
+title: Redaction & Sanitization
 ---
 
-# Redaction, Sanitization & Serializers
+# Redaction & Sanitization
 
 Many logging libraries run redaction and safe-cloning as two separate deep passes—wasting CPU and often missing secrets nested inside custom `Error` properties. `@sunxjs/logger` pairs **Stage 3 (Serializers)** with **Stage 5 (Single-Pass DFS Sanitizer)**:
 
@@ -170,36 +170,7 @@ const safePayload = sanitizer.sanitize({
 
 ---
 
-## 5. Built-In Serializers (`serializeError` / `serializeRequest` / `serializeResponse`)
-
-Serializers run in **Stage 3** keyed by top-level context field name:
-
-- `serializeError`: Bound to `"error"` by default; expands nested `cause` chains, `AggregateError.errors`, and custom enumerable properties.
-- `serializeRequest`: Projects Web `Request` into `{ method, url, headers }` **without consuming the body stream**.
-- `serializeResponse`: Projects Web `Response` into `{ status, statusText, headers }` **without consuming the body stream**.
-
-```ts
-import { createStructuredLogger, serializeRequest, serializeResponse } from "@sunxjs/logger";
-
-const logger = createStructuredLogger({
-  serializers: {
-    // Non-destructively project Request/Response metadata
-    req: serializeRequest,
-    res: serializeResponse,
-  },
-});
-
-// authorization / cookie / x-api-key headers are automatically redacted in Stage 5!
-logger.info("Upstream call finished", {
-  event: "upstream.call",
-  req: outboundRequest,
-  res: upstreamResponse,
-});
-```
-
----
-
 ## Next Steps
 
+- [Custom Serializers](./serializers) — Use built-in `serializeError` / `serializeRequest` / `serializeResponse` or author custom domain entity projectors.
 - [Distributed Tracing & ALS Context](./tracing-and-context) — Propagate `traceId`, `spanId`, `requestId`, and user context across HTTP, Queue, Schedule, and Email.
-- [Custom Extensions, Errors & Testing](./custom-extensions) — Author custom domain serializers and log sampling filters.

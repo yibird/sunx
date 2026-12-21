@@ -1,5 +1,4 @@
 [
-  { "type": "file", "name": "overview", "label": "Overview" },
   {
     "type": "dir",
     "name": "logger",
@@ -27,6 +26,5 @@
     "label": "Resilience",
     "collapsible": true,
     "collapsed": true
-  },
-  { "type": "file", "name": "production-blueprint", "label": "Production Blueprint" }
+  }
 ]

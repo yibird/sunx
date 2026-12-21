@@ -1,8 +1,8 @@
 ---
-title: 分布式 Redis 限流存储
+title: Redis 分布式限流
 ---
 
-# 分布式 Redis 限流存储
+# Redis 分布式限流
 
 进程内的 `MemoryRateLimitStore` 仅在单个进程内生效；当服务部署为多个 Kubernetes Pod 时，把 `rateLimiter()` 的 `store` 替换为 **`RedisRateLimitStore`**（`@sunxjs/resilience/redis`），即可让全部副本共享同一份精准限流配额。
 
@@ -10,7 +10,7 @@ title: 分布式 Redis 限流存储
 
 ## 一、核心设计特性
 
-- **零第三方依赖**：直接驱动 Bun 1.4+ 原生 `Bun.RedisClient`（`send(command, args)`），同时兼容 `ioredis` 风格的 `call(command, ...args)`。
+- **零第三方依赖**：直接驱动 Bun 1.5+ 原生 `Bun.RedisClient`（`send(command, args)`），同时兼容 `ioredis` 风格的 `call(command, ...args)`。
 - **单次原子 Lua `EVAL`**：平滑滑动窗口（`SLIDING_WINDOW_LUA`）与令牌桶（`TOKEN_BUCKET_LUA`）均在单条原子 Lua 脚本内完成读取、计算、写回与 `PEXPIRE`，彻底消除跨节点并发竞态。
 - **严格的连接所有权边界（`ownsClient`）**：
   - 通过 `client` 传入外部共享连接时，`ownsClient` **默认 `false`**，存储关闭时绝不会误关整个应用共享的 Redis 连接；
@@ -63,4 +63,6 @@ export const clusterApiLimiter = rateLimiter({
 
 ## 下一步
 
-- [自定义扩展、事件、错误与契约测试](./events-errors-and-testing) —— 编写自定义 `ResiliencePolicy` / `RateLimitStore`、运行契约测试并查阅完整错误与事件表。
+- [自定义策略与存储](./custom-extensions) —— 编写自定义 `ResiliencePolicy` / `RateLimitStore`。
+- [契约测试](./testing) —— 运行 `verifyRateLimitStoreContract()` 验证自定义限流存储。
+- [事件与错误](./events-and-errors) —— 查阅完整错误与事件表。

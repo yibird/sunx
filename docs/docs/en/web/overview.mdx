@@ -35,13 +35,9 @@ Browser `OPTIONS` preflight requests and Kubernetes probes (`/livez`, `/readyz`)
 
 :::
 
-## Bootstrapping: `HttpFactory.create` vs `serve`
+## Unified Bootstrap: `HttpFactory.create`
 
-`@sunxjs/http` provides two startup entry points: `HttpFactory.create()` for full lifecycle control, and `serve()` as a single-call convenience wrapper.
-
-### Recommended: `HttpFactory.create()`
-
-`HttpFactory.create(root, options)` creates the Core `Application` and runs `app.init()` (validating the dependency graph and initializing async modules) **without binding a TCP port yet**. You can append middleware with `app.use()`, run in-memory smoke checks via `app.inject()`, and install shutdown hooks before calling `app.listen()`.
+`@sunxjs/http` exposes a single canonical bootstrap entry point, `HttpFactory.create(root, options)`: it creates the Core `Application` and runs `app.init()` (validating the dependency graph and initializing async modules) **without binding a TCP port yet**. You can append middleware with `app.use()`, run zero-port smoke tests via `app.inject()`, or configure shutdown hooks before calling `app.listen()`.
 
 ```ts
 import { createLogger, defineModule } from "@sunxjs/core";
@@ -125,23 +121,6 @@ The `HttpApp` returned by `HttpFactory.create()` is itself a Core `Application`,
 | `app.drain()` | Enters draining state and waits for in-flight requests and long-lived connections to finish without closing the Core container |
 | `app.close()` / `await using app` | Idempotently stops the server, disposes scopes, destroys the container, and runs `onAfterClose` once |
 
-### Single-Call Shorthand: `serve()`
-
-When you do not need hooks between `init()` and `listen()`, use `serve()`. It performs `HttpFactory.create()` + `app.listen()` and automatically closes the application and detaches signal handlers if binding the port fails:
-
-```ts
-import { serve } from "@sunxjs/http";
-
-const server = await serve(rootModule, {
-  port: 3000,
-  signals: true,
-  application: { logger },
-});
-
-console.log(server.url); // http://localhost:3000/
-await server.close();
-```
-
 ### Port Precedence
 
 When a port is configured in multiple places, precedence from highest to lowest is:
@@ -166,8 +145,9 @@ Pass `port: 0` to let the OS assign an ephemeral free port (ideal for parallel i
 | `gateways` | `readonly GatewayInput[]` | `undefined` | Explicit mode: registers listed WebSocket endpoints and disables app-wide auto-discovery |
 | `middleware` | `readonly MiddlewareInput[]` | `undefined` | Global middleware executed in declaration order |
 | `imports` | `readonly ModuleInput[]` | `undefined` | Modules imported solely for HTTP when not already imported by the root module |
-| `server` | `HttpServerSettings` | `{ port: 3000 }` | Settings forwarded to `Bun.serve` (`port`, `hostname`, `tls`, `idleTimeout`, `maxRequestBodySize`, `development`, `trustedProxies`) |
-| `timeout` | `number` | `30_000` | Global request timeout in milliseconds; `0` disables timeouts. Does not apply to SSE or WebSockets |
+| `server` | `HttpServerSettings` | `{ port: 3000 }` | Settings forwarded to `Bun.serve` (`port`, `hostname`, `reusePort`, `tls`, `idleTimeout`, `maxRequestBodySize`, `development`, `trustedProxies`) |
+| `timeout` | `number` | `30_000` | Global request timeout in milliseconds; `0` disables timeouts. Per-route `timeoutMs` overrides this global setting. Does not apply to SSE or WebSockets |
+| `responseMode` | `"strip" \| "validate" \| "none"` | `"strip"` | Global default runtime strategy for `RouteSchemas.response` (overridable per route via `schemas.responseMode`) |
 | `shutdown` | `HttpShutdownOptions` | `{ drainDelay: 0, timeout: 10_000 }` | Graceful shutdown drain delay, convergence timeout, and drain exemption predicate |
 | `onError` | `ErrorFilterClass` | Built-in `ErrorFilter` | Custom `ErrorFilter` subclass registered as a unique class Provider |
 

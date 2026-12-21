@@ -85,7 +85,8 @@ sunx start --env-file .env.local -- --seed
 
 sunx build                   # Bundles with Bun.build into dist/
 sunx build --minify          # Minifies whitespace/syntax (keeps class names)
-sunx build --compile --minify --bytecode  # Compiles a standalone binary
+sunx build --aot --trim      # Compiles a Bun 1.5 AOT native machine-code binary and strips unused exports
+sunx build --compile --minify --bytecode  # Compiles a bytecode standalone binary
 sunx info                    # Prints OS, Bun, CLI, and installed @sunxjs/* versions
 ```
 
@@ -110,6 +111,8 @@ export default defineConfig({
     outdir: "dist",
     sourcemap: "linked",
     assets: ["public"],
+    // aot: true,  // Bun 1.5 AOT native compilation (implies compile: true; mutually exclusive with bytecode)
+    // trim: true, // Strips unused exports prior to standalone compilation
   },
 });
 ```

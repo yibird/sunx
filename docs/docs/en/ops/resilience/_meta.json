@@ -1,11 +1,15 @@
 [
-  "index",
-  { "type": "file", "name": "policies", "label": "The 7 Policies Explained" },
-  { "type": "file", "name": "http-protection", "label": "HTTP Guards & Route Decorators" },
-  { "type": "file", "name": "redis-rate-limit", "label": "Distributed Redis Rate Limiting" },
-  {
-    "type": "file",
-    "name": "events-errors-and-testing",
-    "label": "Custom Extensions, Events, Errors & Testing"
-  }
+  { "type": "file", "name": "index", "label": "Overview" },
+  { "type": "file", "name": "rate-limiter", "label": "Rate Limiter" },
+  { "type": "file", "name": "circuit-breaker", "label": "Circuit Breaker" },
+  { "type": "file", "name": "bulkhead", "label": "Bulkhead" },
+  { "type": "file", "name": "retry", "label": "Retry & Budget" },
+  { "type": "file", "name": "timeout", "label": "Timeout" },
+  { "type": "file", "name": "fallback", "label": "Fallback" },
+  { "type": "file", "name": "hedge", "label": "Hedge" },
+  { "type": "file", "name": "http-protection", "label": "HTTP Decorators & Middleware" },
+  { "type": "file", "name": "redis-rate-limit", "label": "Redis Rate Limit" },
+  { "type": "file", "name": "custom-extensions", "label": "Custom Extensions" },
+  { "type": "file", "name": "events-and-errors", "label": "Events & Errors" },
+  { "type": "file", "name": "testing", "label": "Contract Testing" }
 ]

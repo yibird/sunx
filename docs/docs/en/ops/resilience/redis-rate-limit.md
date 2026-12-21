@@ -1,8 +1,8 @@
 ---
-title: Distributed Redis Rate Limiting
+title: Redis Rate Limit
 ---
 
-# Distributed Redis Rate Limiting
+# Redis Rate Limit
 
 `MemoryRateLimitStore` only applies within a single process. In multi-replica Kubernetes deployments, swap `store` to **`RedisRateLimitStore`** (`@sunxjs/resilience/redis`) so every replica shares one consistent quota.
 
@@ -10,7 +10,7 @@ title: Distributed Redis Rate Limiting
 
 ## 1. Key Design Properties
 
-- **Zero third-party dependencies**: Drives Bun 1.4+ native `Bun.RedisClient` (`send(command, args)`) and also supports `ioredis` (`call(command, ...args)`).
+- **Zero third-party dependencies**: Drives Bun 1.5+ native `Bun.RedisClient` (`send(command, args)`) and also supports `ioredis` (`call(command, ...args)`).
 - **Single-round-trip atomic Lua `EVAL`**: Both sliding window (`SLIDING_WINDOW_LUA`) and token bucket (`TOKEN_BUCKET_LUA`) read, compute, write, and `PEXPIRE` atomically in one Lua call, eliminating cross-node races.
 - **Strict connection ownership (`ownsClient`)**:
   - Passing an external `client` defaults `ownsClient` to **`false`**, so closing the store never terminates your shared application Redis connection;
@@ -63,4 +63,6 @@ export const clusterApiLimiter = rateLimiter({
 
 ## Next Steps
 
-- [Custom Extensions, Events, Errors & Testing](./events-errors-and-testing) — Build custom policies and `RateLimitStore`s, run contract verification, and inspect all error classes and events.
+- [Custom Extensions](./custom-extensions) — Author custom `ResiliencePolicy` and `RateLimitStore` implementations.
+- [Contract Testing](./testing) — Verify custom stores with `verifyRateLimitStoreContract()`.
+- [Events & Errors](./events-and-errors) — Complete reference for `RESILIENCE_EVENTS` and `ResilienceError`.

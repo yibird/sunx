@@ -2,7 +2,7 @@
   {
     "type": "dir",
     "name": "guide/start",
-    "label": "Getting Started",
+    "label": "Introduction",
     "collapsible": true,
     "collapsed": false
   },
@@ -75,10 +75,41 @@
     "collapsible": true,
     "collapsed": true
   },
+  { "type": "divider" },
+  {
+    "type": "section-header",
+    "label": "Observability"
+  },
   {
     "type": "dir",
-    "name": "ops",
-    "label": "Observability & Resilience",
+    "name": "ops/logger",
+    "label": "Structured Logging",
+    "collapsible": true,
+    "collapsed": true
+  },
+  {
+    "type": "dir",
+    "name": "ops/observability",
+    "label": "Metrics & Tracing",
+    "collapsible": true,
+    "collapsed": true
+  },
+  { "type": "divider" },
+  {
+    "type": "section-header",
+    "label": "Resilience"
+  },
+  {
+    "type": "dir",
+    "name": "ops/idempotency",
+    "label": "Idempotency",
+    "collapsible": true,
+    "collapsed": true
+  },
+  {
+    "type": "dir",
+    "name": "ops/resilience",
+    "label": "Resilience Policies",
     "collapsible": true,
     "collapsed": true
   },

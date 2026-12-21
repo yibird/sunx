@@ -196,6 +196,8 @@ Pass input schemas and route options directly in the decorator's second argument
 | `query` | `HttpSchema` | `undefined` | Query string validation schema |
 | `headers` | `HttpSchema` | `undefined` | Request headers validation schema (lowercased keys) |
 | `body` | `HttpSchema` | `undefined` | Request body validation schema |
+| `response` | `HttpSchema \| Readonly<Record<number, HttpSchema>>` | `undefined` | Response payload schema (single schema for the success status, or status-code map `{ 200: ..., 201: ... }`), powering both runtime whitelist serialization/validation and OpenAPI specs |
+| `responseMode` | `"strip" \| "validate" \| "none"` | Global `responseMode` (`"strip"`) | Per-route runtime response schema strategy override |
 | `status` | `number` | `201` for `POST`, `200` otherwise | Explicit success status code (`200`–`599`) |
 | `responseHeaders` | `Bun.HeadersInit` | `undefined` | Static response headers (applied to non-`Response` returns) |
 | `timeoutMs` | `number` | Global `timeout` | Per-route timeout override in ms (`0` disables timeout) |
@@ -314,3 +316,66 @@ Every issue is strictly normalized to a JSON-safe `{ source, path?, message }` t
 ```
 
 To customize the error response envelope or attach your own business error codes for `HttpValidationError`, see [Middleware, State & Errors](/en/web/middleware-and-errors).
+
+## Response Schemas: Runtime Field Stripping, Validation & Fast Serialization
+
+Returning database entities directly from controllers (for example, a `User` row containing `passwordHash`, `salt`, or `internalNotes`) is a common source of accidental sensitive-data leaks.
+
+In `@sunxjs/http`, declaring `response` in `RouteSchemas` **does more than generate `@sunxjs/openapi` documentation — at startup it compiles a dedicated single-pass JSON whitelist serializer**:
+
+| `responseMode` | Runtime Behavior | Performance & Ideal Use Case |
+| --- | --- | --- |
+| `"strip"` (**Global default**) | Extracts the output JSON Schema at startup and compiles a fixed-property whitelist serializer that **emits the JSON string in a single pass**, stripping every undeclared property (including nested objects, arrays, nullable unions, `$defs`, and discriminated unions) | **Zero intermediate cloned objects**, stays on zero-middleware fast paths, prevents accidental data leaks at full speed |
+| `"validate"` | Executes full Standard Schema / `SchemaAdapter` runtime validation (including output transforms); on mismatch, throws an unexposed `500 Internal Server Error` (`expose: false`, logged as `http.error.hidden`), then serializes via the compiled whitelist | Strict contract enforcement for financial/core endpoints, integration tests, and canary rollouts |
+| `"none"` | Skips runtime projection and validation altogether, serializing directly with `JSON.stringify` | Pure OpenAPI documentation without runtime intervention |
+
+Configure the global default via `HttpModule.forRoot({ responseMode: "strip" })` and override individual routes with `responseMode` as needed:
+
+```ts
+import { Controller, Get, Post, defineRouteSchemas, type Input } from "@sunxjs/http";
+import { z } from "zod";
+
+const PublicUserSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  roles: z.array(z.string()),
+});
+
+const getUserSchema = defineRouteSchemas({
+  path: "/:id",
+  // Inherits global "strip": strips passwordHash / internalToken in one pass
+  response: PublicUserSchema,
+});
+
+const createUserSchema = defineRouteSchemas({
+  path: "/",
+  body: z.object({ name: z.string().min(1) }),
+  // Upgrade a specific route to full runtime contract validation with a status-code map
+  responseMode: "validate",
+  response: {
+    201: PublicUserSchema,
+  },
+});
+
+@Controller("/users")
+export class UsersController {
+  @Get(getUserSchema)
+  findOne(ctx: Input<typeof getUserSchema>) {
+    return {
+      id: ctx.params.id,
+      name: "Ada",
+      roles: ["admin"],
+      passwordHash: "$argon2id$...", // Automatically stripped at serialization time!
+    };
+  }
+
+  @Post(createUserSchema)
+  create(ctx: Input<typeof createUserSchema>) {
+    return {
+      id: "u_2",
+      name: ctx.body.name,
+      roles: ["member"],
+    };
+  }
+}
+```

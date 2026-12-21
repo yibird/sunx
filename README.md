@@ -109,7 +109,7 @@ const server = await app.listen(3000);
 console.log(server.url);
 ```
 
-`HttpFactory.create()` returns an `HttpApp` (a Core `Application` with `listen(port?)`, `enableShutdownHooks()`, `drain()`, and `server`). For a one-liner startup, use `serve()` (internally `create()` + `listen()`).
+`HttpFactory.create()` returns an `HttpApp` (a Core `Application` with `listen(port?)`, `enableShutdownHooks()`, `drain()`, `inject()`, and `server`); `listen()` returns the listening `HttpServer` attached with `app` and an idempotent `close()`.
 
 The snippet above works without `@sunxjs/transform` by declaring dependencies at runtime via `@Injectable(...)` or `static inject = [...]`. To omit annotations and infer constructor dependencies from TypeScript types, enable the Transform preload plugin:
 

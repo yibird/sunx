@@ -1,8 +1,8 @@
 ---
-title: 7 大子系统桥接详解
+title: 子系统桥接
 ---
 
-# 7 大子系统桥接详解
+# 子系统桥接
 
 `@sunxjs/observability` 为 Sunx 生态的 **7 大子系统** 提供了开箱即用的观测桥接器。所有桥接器均强制遵循**低基数**、**零 PII 隐私泄露**与**旁路故障隔离（`safeTelemetry`）**三条红线。
 
@@ -204,5 +204,6 @@ const emailModule = EmailModule.forRoot({
 
 ## 下一步
 
-- [Prometheus 导出与 `/metrics` 端点](./prometheus) —— 将上述 7 大子系统的指标通过零依赖 `/metrics` 接口暴露给 Prometheus / Grafana。
-- [OpenTelemetry 适配与自定义后端](./opentelemetry-and-custom) —— 接入分布式追踪与 `@sunxjs/logger` 零分裂关联。
+- [Prometheus 指标](./prometheus) —— 将上述 7 大子系统的指标通过零依赖 `/metrics` 接口暴露给 Prometheus / Grafana。
+- [OpenTelemetry 适配](./opentelemetry) —— 接入分布式追踪与 `@sunxjs/logger` 零分裂关联。
+- [自定义观测后端](./custom-backend) —— 编写 StatsD 或单测内存适配器。

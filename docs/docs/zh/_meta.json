@@ -2,7 +2,7 @@
   {
     "type": "dir",
     "name": "guide/start",
-    "label": "快速开始",
+    "label": "引言",
     "collapsible": true,
     "collapsed": false
   },
@@ -75,10 +75,41 @@
     "collapsible": true,
     "collapsed": true
   },
+  { "type": "divider" },
+  {
+    "type": "section-header",
+    "label": "可观测性"
+  },
   {
     "type": "dir",
-    "name": "ops",
-    "label": "可观测与弹性",
+    "name": "ops/logger",
+    "label": "结构化日志",
+    "collapsible": true,
+    "collapsed": true
+  },
+  {
+    "type": "dir",
+    "name": "ops/observability",
+    "label": "指标与追踪",
+    "collapsible": true,
+    "collapsed": true
+  },
+  { "type": "divider" },
+  {
+    "type": "section-header",
+    "label": "弹性保护"
+  },
+  {
+    "type": "dir",
+    "name": "ops/idempotency",
+    "label": "幂等",
+    "collapsible": true,
+    "collapsed": true
+  },
+  {
+    "type": "dir",
+    "name": "ops/resilience",
+    "label": "弹性保护",
     "collapsible": true,
     "collapsed": true
   },

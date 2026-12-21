@@ -30,7 +30,7 @@ my-sunx-service/
 │   ├── infra/                      # 横切基础设施封装（数据库、缓存、队列、邮件等）
 │   │   ├── database.module.ts      # 导出 DB_POOL 等类型化 Token
 │   │   └── infra.module.ts         # 聚合共享基础设施模块并统一再导出
-│   ├── modules/                    # 按业务域划分的特性模块
+│   ├── features/                   # 按业务域划分的特性模块
 │   │   ├── orders/
 │   │   │   ├── schemas.ts          # 路由请求/响应 Schema 与 DTO 类型
 │   │   │   ├── repository.ts       # 私有数据访问（不导出！）
@@ -86,7 +86,7 @@ OrdersController ──▶ OrdersService ──▶ OrderRepository ──▶ DB_
 `OrdersModule` 导入 `InfraModule` 与 `InventoryModule`，但只导出 `OrderService`：
 
 ```ts
-// src/modules/orders/module.ts
+// src/features/orders/module.ts
 import { defineModule } from "@sunxjs/core";
 import { InfraModule } from "../../infra/infra.module.ts";
 import { InventoryModule } from "../inventory/module.ts";
@@ -112,8 +112,8 @@ import { defineModule } from "@sunxjs/core";
 import { HttpModule } from "@sunxjs/http";
 import { AppConfig } from "./config/schema.ts";
 import { InfraModule } from "./infra/infra.module.ts";
-import { InventoryModule } from "./modules/inventory/module.ts";
-import { OrdersModule } from "./modules/orders/module.ts";
+import { InventoryModule } from "./features/inventory/module.ts";
+import { OrdersModule } from "./features/orders/module.ts";
 
 export const RootModule = defineModule({
   name: "RootModule",
@@ -259,4 +259,3 @@ try {
 
 - 深入理解模块定义、Provider 种类与可见性编译规则：[模块边界与依赖注入](/guide/core/modules-and-di)
 - 掌握多环境配置加载、环境变量覆盖与启动期校验：[配置管理](/guide/core/configuration)
-- 查看集齐全部 13 个包的端到端架构范本：[完整生产服务实战蓝图](/ops/production-blueprint)

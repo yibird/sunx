@@ -1,6 +1,7 @@
 [
-  "index",
-  { "type": "file", "name": "subsystem-bridges", "label": "7 大子系统桥接详解" },
-  { "type": "file", "name": "prometheus", "label": "Prometheus 导出与 /metrics 端点" },
-  { "type": "file", "name": "opentelemetry-and-custom", "label": "OpenTelemetry 适配与自定义后端" }
+  { "type": "file", "name": "index", "label": "总览" },
+  { "type": "file", "name": "subsystem-bridges", "label": "子系统桥接" },
+  { "type": "file", "name": "prometheus", "label": "Prometheus 指标" },
+  { "type": "file", "name": "opentelemetry", "label": "OpenTelemetry 适配" },
+  { "type": "file", "name": "custom-backend", "label": "自定义观测后端" }
 ]

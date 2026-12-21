@@ -35,13 +35,9 @@ bun --preload @sunxjs/transform/preload ./src/main.ts
 
 :::
 
-## 启动方式：`HttpFactory.create` 与 `serve`
+## 统一启动入口：`HttpFactory.create`
 
-`@sunxjs/http` 提供两套官方启动入口：面向精细生命周期控制的 `HttpFactory.create()`，以及适合脚本或轻量服务的单次调用入口 `serve()`。
-
-### 推荐方式：`HttpFactory.create()`
-
-`HttpFactory.create(root, options)` 会创建 Core `Application`、执行 `app.init()` 完成依赖图校验与异步模块初始化，但**暂不绑定 TCP 端口**。你可以先注册额外全局中间件、执行 `app.inject()` 预热或挂载信号钩子，最后再调用 `app.listen()` 开始接流量。
+`@sunxjs/http` 收敛为唯一标准启动入口 `HttpFactory.create(root, options)`：它会创建 Core `Application` 并执行 `app.init()` 完成依赖图校验与异步模块初始化，但**暂不绑定 TCP 端口**。你可以先通过 `app.use()` 追加全局中间件、执行 `app.inject()` 零端口测试或配置优雅停机钩子，最后再调用 `app.listen()` 正式接收流量。
 
 ```ts
 import { createLogger, defineModule } from "@sunxjs/core";
@@ -125,24 +121,6 @@ console.log(`Listening on ${server.url}`);
 | `app.drain()` | 进入排空态并等待在途请求与长连接收敛；不关闭 Core 容器 |
 | `app.close()` / `await using app` | 幂等停止服务、释放作用域、销毁容器并执行一次 `onAfterClose` |
 
-### 快捷方式：`serve()`
-
-当无需在 `init()` 与 `listen()` 之间插入逻辑时，可以使用 `serve()` 一步启动。其内部等价于 `HttpFactory.create()` + `app.listen()`，且监听失败时会自动清理已初始化的容器与信号监听：
-
-```ts
-import { serve } from "@sunxjs/http";
-
-const server = await serve(rootModule, {
-  port: 3000,
-  signals: true,
-  application: { logger },
-});
-
-console.log(server.url); // http://localhost:3000/
-// 关闭整个应用：
-await server.close();
-```
-
 ### 端口优先级
 
 当多个位置指定了端口时，生效优先级从高到低为:
@@ -168,8 +146,9 @@ await server.close();
 | `gateways` | `readonly GatewayInput[]` | `undefined` | 精确模式：显式注册 WebSocket 端点（声明后关闭自动发现） |
 | `middleware` | `readonly MiddlewareInput[]` | `undefined` | 全局中间件列表，按声明顺序执行 |
 | `imports` | `readonly ModuleInput[]` | `undefined` | 仅服务 HTTP、根模块未直接导入的业务模块 |
-| `server` | `HttpServerSettings` | `{ port: 3000 }` | 透传给 `Bun.serve` 的监听配置（`port`、`hostname`、`tls`、`idleTimeout`、`maxRequestBodySize`、`development`、`trustedProxies`） |
-| `timeout` | `number` | `30_000` | 全局接口超时（毫秒），`0` 关闭；SSE 与 WebSocket 不受影响 |
+| `server` | `HttpServerSettings` | `{ port: 3000 }` | 透传给 `Bun.serve` 的监听配置（`port`、`hostname`、`reusePort`、`tls`、`idleTimeout`、`maxRequestBodySize`、`development`、`trustedProxies`） |
+| `timeout` | `number` | `30_000` | 全局接口超时（毫秒），`0` 关闭；单路由 `timeoutMs` 优先级高于全局；SSE 与 WebSocket 不受影响 |
+| `responseMode` | `"strip" \| "validate" \| "none"` | `"strip"` | 全局默认响应 Schema 运行期策略（单路由 `schemas.responseMode` 可覆盖） |
 | `shutdown` | `HttpShutdownOptions` | `{ drainDelay: 0, timeout: 10_000 }` | 优雅关闭排空延迟、超时上限与排空豁免规则 |
 | `onError` | `ErrorFilterClass` | 内置 `ErrorFilter` | 继承 `ErrorFilter` 并注册为唯一 class Provider 的类 |
 

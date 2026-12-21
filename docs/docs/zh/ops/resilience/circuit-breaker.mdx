@@ -1,0 +1,80 @@
+---
+title: 熔断器
+---
+
+import { CircuitBreakerFlow } from '../../../../components/flows/SunxFlows';
+
+# 熔断器
+
+`circuitBreaker` 在下游依赖持续故障或严重变慢时自动跳闸快速失败，保护本服务资源并留给下游恢复窗口。
+
+**生活类比：家用空气开关 / 保险丝**——当下游支付网关或第三方服务大面积故障时，继续源源不断地发请求只会把本服务的连接池也一起拖死。熔断器会自动“拉闸断电”，在冷却期内微秒级快速失败，既保护自己，也给下游留出恢复喘息的窗口。
+
+<CircuitBreakerFlow lang="zh" />
+
+除图中展示的自动三态（`closed` → `open` → `half-open` → `closed`）外，`@sunxjs/resilience` 还提供第 4 种**运维手动锁定态 `isolated`**：
+
+- **触发跳闸的两种方式（可同时配置）**：
+  - **连续失败计数**：`failureThreshold`（当未配置比率规则时默认 `5`）。
+  - **时间滑动窗口比率（`O(1)` 环形桶）**：配置 `failureRateThreshold`（如 `0.5` 表示 50% 失败）和/或 `slowCallDurationMs` + `slowCallRateThreshold`（把“不报错但极慢”的半死依赖也纳入熔断），由 `windowMs`（默认 `10_000`ms）、`bucketCount`（1–100，默认 `10`）和 `minimumCalls`（默认 `10`，防冷启动低样本误跳闸）共同控制。
+- **半开探测恢复**：打开持续 `openDurationMs`（默认 `30_000`ms）后自动转入 `half-open`，最多并发放行 `halfOpenMaxCalls`（默认 `1`）个探针请求；连续成功 `halfOpenSuccessThreshold`（默认 `1`）次复位为 `closed`，任意探针失败（或慢调用且启用了慢调用率规则）立即退回 `open` 重新冷却。
+- **精准故障过滤**：通过 `shouldTrip(error)` 排除业务校验错误（如 HTTP 400），避免用户输错参数把支付通道熔断；还可通过 `shouldTripResult(result)` 将返回的 HTTP 5xx `Response` 计为故障。
+- **运维手控 API**：
+  - `breaker.isolate()`：立即锁定为 `isolated` 拒绝所有流量（用于故障演练或紧急摘除依赖），不会因冷却到期自动恢复。
+  - `breaker.reset()`：人工复位为 `closed` 并清空所有历史统计桶。
+  - `breaker.state` / `breaker.metrics()`：实时读取状态、连续失败数、窗口调用数、失败率与慢调用率。
+
+## 运行示例
+
+```ts
+// circuit-breaker-demo.ts — 运行命令：bun run circuit-breaker-demo.ts
+import { circuitBreaker, CircuitOpenError } from "@sunxjs/resilience";
+
+class BusinessValidationError extends Error {}
+
+const paymentBreaker = circuitBreaker({
+  name: "payment-breaker",
+  failureThreshold: 3,          // 连续失败 3 次即跳闸
+  failureRateThreshold: 0.5,    // 或 10s 窗口内满 10 次且失败率 >= 50% 跳闸
+  windowMs: 10_000,
+  bucketCount: 10,
+  minimumCalls: 10,
+  slowCallDurationMs: 2_000,
+  slowCallRateThreshold: 0.8,
+  openDurationMs: 15_000,       // 熔断冷却 15 秒后进入 half-open 探测
+  halfOpenMaxCalls: 2,
+  halfOpenSuccessThreshold: 2,
+  // 业务参数错误不计入熔断故障
+  shouldTrip: (err) => !(err instanceof BusinessValidationError),
+  onStateChange: ({ from, to }) => {
+    console.log(`[breaker] ${from} -> ${to}`);
+  },
+});
+
+// 模拟连续 3 次下游故障触发跳闸
+for (let i = 0; i < 3; i++) {
+  await paymentBreaker.execute(() => Promise.reject(new Error("502 Bad Gateway"))).catch(() => {});
+}
+
+// 第 4 次调用微秒级快速失败，不再触碰下游
+try {
+  await paymentBreaker.execute(() => "never-reached");
+} catch (err) {
+  if (err instanceof CircuitOpenError) {
+    console.log("Fast-failed:", { state: err.state, retryAfterMs: err.retryAfterMs });
+  }
+}
+
+console.log("Metrics:", paymentBreaker.metrics());
+
+// 运维应急：手动隔离演练 & 确认恢复后手动复位
+paymentBreaker.isolate(); // state === "isolated"
+paymentBreaker.reset();   // state === "closed"
+```
+
+## 下一步
+
+- [降级兜底](./fallback) —— 在 `CircuitOpenError` 触发时返回陈旧缓存或安全默认值。
+- [重试与重试预算](./retry) —— 了解 `retry` 如何默认跳过已熔断请求并避免放大故障。
+- [事件与错误](./events-and-errors) —— 订阅状态切换事件并查阅 `CircuitOpenError` 详情。
+- [测试](./testing) —— 使用确定性测试手段验证半开探测与恢复逻辑。

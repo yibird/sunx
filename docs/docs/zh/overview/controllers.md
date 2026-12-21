@@ -97,7 +97,6 @@ Sunx **不使用**参数装饰器（如 `@Body()` 或 `@Param()`），而是统�
 import { Injectable } from "@sunxjs/core";
 import { Controller, Get, Post, type Input } from "@sunxjs/http";
 
-@Injectable()
 @Controller("/cats")
 export class CatsController {
   // 第二个泛型参数 "/:id" 会自动推导 input.params 为 { readonly id: string }
@@ -162,7 +161,6 @@ export class CatsController {
 import { Injectable } from "@sunxjs/core";
 import { Controller, Get, html, json, noContent, redirect, text, type HttpContext } from "@sunxjs/http";
 
-@Injectable()
 @Controller("/examples")
 export class ExamplesController {
   @Get("/json")

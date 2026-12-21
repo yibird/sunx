@@ -99,7 +99,7 @@ export class DirectoryController {
 }
 ```
 
-## TypeBox 适配器（`@sunxjs/http/typebox`）
+## TypeBox 适配器
 
 TypeBox 生成原生 JSON Schema，兼具极高校验吞吐与开箱即用的 OpenAPI 文档元数据。安装可选 peer dependency `@sinclair/typebox` 后，从 `@sunxjs/http/typebox` 导入 `typebox()` 适配器：
 
@@ -139,7 +139,7 @@ export class StoreOrdersController {
 
 `typebox(schema)` 在创建期通过 `TypeCompiler.Compile(schema)` 预编译校验器，运行期按 **Clone → Clean → Default → Convert → Check → Decode** 管线处理，并自动将原始 JSON Schema 暴露给 `route.jsonSchema` 供 `@sunxjs/openapi` 读取。
 
-### 自定义验证器：`createSchemaAdapter`
+### 自定义验证器 
 
 如需接入其他校验库或手写高性能业务校验规则，使用 `createSchemaAdapter<T>(validate, options?)`。契约要求：校验失败通过返回 `{ issues }` 表达，不要以抛出异常表示普通字段校验失败：
 
@@ -196,6 +196,8 @@ const routeSchema = defineRouteSchemas({ params: EvenIdParams });
 | `query` | `HttpSchema` | `undefined` | 查询参数校验 Schema |
 | `headers` | `HttpSchema` | `undefined` | 请求头校验 Schema（键为小写） |
 | `body` | `HttpSchema` | `undefined` | 请求体校验 Schema |
+| `response` | `HttpSchema \| Readonly<Record<number, HttpSchema>>` | `undefined` | 响应结构 Schema（单 Schema 作用于成功状态码，或按状态码 `{ 200: ..., 201: ... }` 映射），同时驱动运行期白名单序列化/校验与 OpenAPI 生成 |
+| `responseMode` | `"strip" \| "validate" \| "none"` | 继承全局 `responseMode`（默认 `"strip"`） | 单路由响应 Schema 运行期策略覆盖 |
 | `status` | `number` | `POST` 201 / 其余 200 | 显式成功状态码（200–599） |
 | `responseHeaders` | `Bun.HeadersInit` | `undefined` | 静态响应头覆盖（仅作用于非 `Response` 返回值） |
 | `timeoutMs` | `number` | 继承全局 `timeout` | 单路由超时覆盖（毫秒），`0` 表示该路由不超时 |
@@ -286,7 +288,7 @@ export class ProfileController {
 
 :::
 
-## `HttpValidationError` 结构化错误格式
+## 结构化错误格式
 
 当 `params`、`query`、`headers` 或 `body` 任一输入源校验失败时，框架会收集全部失败源的问题，统一抛出 `HttpValidationError`（状态码 `400`）。
 
@@ -314,3 +316,66 @@ export class ProfileController {
 ```
 
 如需将 `HttpValidationError` 映射为企业内部的统一错误信封（或附带自定义业务错误码），请参阅 [中间件、状态与错误处理](/web/middleware-and-errors)。
+
+## 响应 Schema：运行期防泄漏裁剪、校验与极速序列化
+
+在传统 Web 框架中，Controller 直接返回数据库实体对象（如包含 `passwordHash`、`salt`、`internalNotes` 的 `User` 行记录）极易引发敏感字段意外泄露。
+
+在 `@sunxjs/http` 中，一旦为路由声明了 `response` Schema，它**不仅用于生成 `@sunxjs/openapi` 文档，还会在启动期直接预编译为专用的单趟 JSON 序列化器**：
+
+| `responseMode` 模式 | 运行期行为 | 性能特征与适用场景 |
+| --- | --- | --- |
+| `"strip"`（**全局默认**） | 从 Schema 提取输出 JSON Schema，启动期编译固定属性白名单序列化器，**单趟直接拼出 JSON 字符串**并自动剥离所有未声明字段（支持嵌套对象、数组、可空联合、`$defs` 与判别联合） | **零中间拷贝对象分配**、保持无中间件路由快路径，兼顾防敏感字段泄漏与高吞吐 |
+| `"validate"` | 先执行完整的 Standard Schema / `SchemaAdapter` 运行期校验（含输出转换）；若返回值违反契约，立即拦截并抛出隐藏细节的 `500 Internal Server Error`（`expose: false`，日志记录 `http.error.hidden`），随后再按白名单序列化 | 强契约金融/核心接口、集成测试与灰度校验期 |
+| `"none"` | 运行期完全跳过裁剪与校验，直接使用原生 `JSON.stringify` | 仅希望 `response` 服务于 OpenAPI 文档生成的极致透传场景 |
+
+可通过 `HttpModule.forRoot({ responseMode: "strip" })` 设置全局默认模式，并在任意单条路由上通过 `responseMode` 按需覆盖：
+
+```ts
+import { Controller, Get, Post, defineRouteSchemas, type Input } from "@sunxjs/http";
+import { z } from "zod";
+
+const PublicUserSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  roles: z.array(z.string()),
+});
+
+const getUserSchema = defineRouteSchemas({
+  path: "/:id",
+  // 默认继承全局 "strip"：自动剥离 passwordHash / internalToken 并极速直出 JSON
+  response: PublicUserSchema,
+});
+
+const createUserSchema = defineRouteSchemas({
+  path: "/",
+  body: z.object({ name: z.string().min(1) }),
+  // 单路由升级为严格运行期校验，同时支持按状态码分别声明 Schema
+  responseMode: "validate",
+  response: {
+    201: PublicUserSchema,
+  },
+});
+
+@Controller("/users")
+export class UsersController {
+  @Get(getUserSchema)
+  findOne(ctx: Input<typeof getUserSchema>) {
+    return {
+      id: ctx.params.id,
+      name: "Ada",
+      roles: ["admin"],
+      passwordHash: "$argon2id$...", // 运行期自动被白名单序列化器剥离！
+    };
+  }
+
+  @Post(createUserSchema)
+  create(ctx: Input<typeof createUserSchema>) {
+    return {
+      id: "u_2",
+      name: ctx.body.name,
+      roles: ["member"],
+    };
+  }
+}
+```

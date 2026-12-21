@@ -110,7 +110,7 @@ const server = await app.listen(3000);
 console.log(server.url);
 ```
 
-`HttpFactory.create()` 返回 `HttpApp`：它本身就是 Core `Application`，额外提供 `listen(port?)`、`enableShutdownHooks()`、`drain()` 与 `server`。`listen()` 返回附加 `app`、幂等 `close()` 的 `HttpServer` 实例。需要单次调用时仍可使用 `serve()`（内部就是 `create()` + `listen()`）。
+`HttpFactory.create()` 是 `@sunxjs/http` 的唯一标准启动入口，返回 `HttpApp`：它本身就是 Core `Application`，额外提供 `listen(port?)`、`enableShutdownHooks()`、`drain()`、`inject()` 与 `server`。`listen()` 返回附加 `app` 与幂等 `close()` 的 `HttpServer` 实例。
 
 这个例子没有使用 `@sunxjs/transform`：`@Injectable(...)` / `static inject = [...]` 在运行时直接声明构造依赖。无参类也必须声明空依赖。
 

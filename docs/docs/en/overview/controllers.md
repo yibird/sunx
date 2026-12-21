@@ -97,7 +97,6 @@ Sunx does **not** use parameter decorators (such as `@Body()` or `@Param()`). In
 import { Injectable } from "@sunxjs/core";
 import { Controller, Get, Post, type Input } from "@sunxjs/http";
 
-@Injectable()
 @Controller("/cats")
 export class CatsController {
   // The second type argument "/:id" infers input.params as { readonly id: string }
@@ -162,7 +161,6 @@ You can import standalone helpers from `@sunxjs/http` or call the matching metho
 import { Injectable } from "@sunxjs/core";
 import { Controller, Get, html, json, noContent, redirect, text, type HttpContext } from "@sunxjs/http";
 
-@Injectable()
 @Controller("/examples")
 export class ExamplesController {
   @Get("/json")

@@ -1,5 +1,5 @@
 ---
-title: Core Concepts & Pipeline Composition
+title: Overview
 ---
 
 import { ResiliencePipelineFlow } from '../../../../components/flows/SunxFlows';
@@ -318,7 +318,7 @@ export const resilienceModule = ResilienceModule.forRootAsync({
 
 ## Continue Reading
 
-- [The 7 Policies Explained](./policies): Deep dive into each policy's mechanics, configuration options, and runnable demos (including an interactive circuit breaker state machine).
-- [HTTP Guards & Route Decorators](./http-protection): Route decorators (`@RateLimit`, `@CircuitBreaker`, `@Bulkhead`, `@Timeout`, `@UseResilience`), `httpRateLimit`, `httpResilience`, and standard HTTP error mapping.
-- [Distributed Redis Rate Limiting](./redis-rate-limit): Multi-replica atomic Lua sliding-window and token-bucket rate limiting with `Bun.RedisClient`.
-- [Custom Extensions, Events, Errors & Testing](./events-errors-and-testing): Custom policies, `RateLimitStore` + contract testing, and complete error & event tables.
+- Individual policies: [Rate Limiter](./rate-limiter), [Circuit Breaker](./circuit-breaker), [Bulkhead](./bulkhead), [Retry & Budget](./retry), [Timeout](./timeout), [Fallback](./fallback), and [Hedge](./hedge).
+- [HTTP Decorators & Middleware](./http-protection): `@RateLimit`, `@CircuitBreaker`, `@Bulkhead`, `@Timeout`, `@UseResilience`, `httpRateLimit`, `httpResilience`, and HTTP error mapping.
+- [Redis Rate Limit](./redis-rate-limit): Multi-replica atomic Lua sliding-window and token-bucket rate limiting with `Bun.RedisClient`.
+- [Custom Extensions](./custom-extensions), [Events & Errors](./events-and-errors), and [Contract Testing](./testing).

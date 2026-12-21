@@ -1,8 +1,8 @@
 ---
-title: 7 Subsystem Bridges
+title: Subsystem Bridges
 ---
 
-# 7 Subsystem Bridges
+# Subsystem Bridges
 
 `@sunxjs/observability` provides ready-to-use bridges for **7 Sunx subsystems**. Every bridge enforces **low-cardinality labels**, **zero PII**, and **out-of-band fault isolation (`safeTelemetry`)**.
 
@@ -188,5 +188,6 @@ const emailModule = EmailModule.forRoot({
 
 ## Next Steps
 
-- [Prometheus & /metrics Endpoint](./prometheus) — Expose all 7 subsystems on `/metrics` with zero external dependencies.
-- [OpenTelemetry & Custom Backends](./opentelemetry-and-custom) — Add distributed tracing and correlate logs with `@sunxjs/logger`.
+- [Prometheus Metrics](./prometheus) — Expose all 7 subsystems on `/metrics` with zero external dependencies.
+- [OpenTelemetry Adapter](./opentelemetry) — Add distributed tracing and correlate logs with `@sunxjs/logger`.
+- [Custom Backend](./custom-backend) — Build StatsD or in-memory test adapters.

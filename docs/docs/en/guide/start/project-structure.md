@@ -28,7 +28,7 @@ my-sunx-service/
 │   ├── infra/                      # Shared infrastructure wrappers (DB, cache, queue, email)
 │   │   ├── database.module.ts      # Exports typed tokens like DB_POOL
 │   │   └── infra.module.ts         # Aggregates and re-exports shared infra modules
-│   ├── modules/                    # Domain feature modules
+│   ├── features/                   # Domain feature modules
 │   │   ├── orders/
 │   │   │   ├── schemas.ts          # Route validation schemas & DTO types
 │   │   │   ├── repository.ts       # Private persistence layer (NOT exported)
@@ -84,7 +84,7 @@ If `OrdersModule` imports `BillingModule` and `BillingModule` wants to import `O
 `OrdersModule` imports `InfraModule` and `InventoryModule`, but exports only `OrderService`:
 
 ```ts
-// src/modules/orders/module.ts
+// src/features/orders/module.ts
 import { defineModule } from "@sunxjs/core";
 import { InfraModule } from "../../infra/infra.module.ts";
 import { InventoryModule } from "../inventory/module.ts";
@@ -110,8 +110,8 @@ import { defineModule } from "@sunxjs/core";
 import { HttpModule } from "@sunxjs/http";
 import { AppConfig } from "./config/schema.ts";
 import { InfraModule } from "./infra/infra.module.ts";
-import { InventoryModule } from "./modules/inventory/module.ts";
-import { OrdersModule } from "./modules/orders/module.ts";
+import { InventoryModule } from "./features/inventory/module.ts";
+import { OrdersModule } from "./features/orders/module.ts";
 
 export const RootModule = defineModule({
   name: "RootModule",
@@ -257,4 +257,3 @@ This follows Sunx's **explicit resource ownership** model:
 
 - Deep dive into module definitions, provider kinds, visibility, and test overrides: [Modules & Dependency Injection](/en/guide/core/modules-and-di)
 - Configure multi-environment files, env var overlays, and schema validation: [Configuration](/en/guide/core/configuration)
-- See all 13 packages wired together in a complete service: [Production Blueprint](/en/ops/production-blueprint)

@@ -218,5 +218,7 @@ console.log(created.length, errors.length, ringBuffer.size);
 
 ## Next Steps
 
-- [Redaction, Sanitization & Serializers](./redaction-and-serializers) — Configure built-in secret masking, wildcard paths, custom `censor`, structural caps, and request/response serializers.
+- [Redaction & Sanitization](./redaction) — Configure built-in secret masking, wildcard paths, custom `censor`, and structural caps.
+- [Custom Serializers](./serializers) — Use built-in `serializeError` / `serializeRequest` / `serializeResponse` and domain entity projectors.
 - [Distributed Tracing & ALS Context](./tracing-and-context) — Propagate `traceId`, `spanId`, and `requestId` across HTTP, Queue, Schedule, Email, and OpenTelemetry.
+- [Custom Transports & Formatters](./custom-extensions) — Build custom `LogTransport` and `LogFormat` plugins.

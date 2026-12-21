@@ -1,11 +1,6 @@
 [
   {
     "type": "file",
-    "name": "first-steps",
-    "label": "First steps"
-  },
-  {
-    "type": "file",
     "name": "controllers",
     "label": "Controllers"
   },

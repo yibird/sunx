@@ -1,8 +1,8 @@
 ---
-title: Prometheus & /metrics Endpoint
+title: Prometheus Metrics
 ---
 
-# Prometheus & `/metrics` Endpoint
+# Prometheus Metrics
 
 If your monitoring stack scrapes `/metrics` with Prometheus, VictoriaMetrics, or Grafana Agent, you do not need `prom-client`—`@sunxjs/observability/prometheus` ships a **zero-dependency Prometheus text exposition 0.0.4** registry and HTTP handler.
 
@@ -26,7 +26,6 @@ If your monitoring stack scrapes `/metrics` with Prometheus, VictoriaMetrics, or
 ## 2. Mounting `/metrics` in `@sunxjs/http`
 
 ```ts
-import { Injectable } from "@sunxjs/core";
 import { Controller, Get, HttpFactory } from "@sunxjs/http";
 import { httpTelemetry } from "@sunxjs/observability/http";
 import { createPrometheusTelemetry } from "@sunxjs/observability/prometheus";
@@ -45,7 +44,6 @@ export const prometheus = createPrometheusTelemetry({
   maxSeries: 5_000,
 });
 
-@Injectable()
 @Controller()
 export class MetricsController {
   readonly #handle = prometheus.createHandler();
@@ -105,4 +103,5 @@ histogram_quantile(
 
 ## Next Steps
 
-- [OpenTelemetry & Custom Backends](./opentelemetry-and-custom) — Add distributed tracing, correlate `@sunxjs/logger` traces, and compose Prometheus + OTel together.
+- [OpenTelemetry Adapter](./opentelemetry) — Add distributed tracing, correlate `@sunxjs/logger` traces, and compose Prometheus + OTel together.
+- [Custom Backend](./custom-backend) — Build StatsD or in-memory test adapters.

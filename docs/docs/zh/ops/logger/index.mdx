@@ -1,5 +1,5 @@
 ---
-title: 核心概念与 7 步管线
+title: 总览
 ---
 
 import { LoggerPipelineFlow } from '../../../../components/flows/SunxFlows';
@@ -383,6 +383,9 @@ const AsyncLogModule = LoggerModule.forRootAsync({
 ## 下一步
 
 - [传输器与日志轮转](./transports) —— 掌握 `ConsoleTransport`、`FileTransport` 大小/按日轮转与反压、`StreamTransport` 和 `MemoryTransport`。
-- [脱敏清洗与序列化器](./redaction-and-serializers) —— 配置 23 项内置敏感键、路径通配符、自定义 `censor`、防爆截断与 `serializeRequest`/`serializeResponse`。
+- [脱敏与清洗](./redaction) —— 配置 23 项内置敏感键、路径通配符、自定义 `censor` 与防爆清洗上限。
+- [自定义序列化器](./serializers) —— 使用内置 `serializeError` / `serializeRequest` / `serializeResponse`，或为领域对象编写投影序列化器。
 - [全链路追踪与 ALS 上下文](./tracing-and-context) —— 用 `AsyncLocalStorage` 与一行透传器打通 HTTP、Queue、Schedule、Email 与 OpenTelemetry。
-- [自定义扩展、错误体系与契约测试](./custom-extensions) —— 编写自定义 `LogTransport` / `LogFilter` / `LogFormat` / `LogSerializer`，并用官方契约测试验证合规性。
+- [自定义传输器与格式化](./custom-extensions) —— 编写自定义 `LogTransport` 与 `LogFormat`。
+- [错误体系](./errors) —— 了解 `LoggerConfigurationError`、`LoggerTransportError`、`LoggerClosedError` 与错误隔离边界。
+- [契约测试](./testing) —— 使用 `createTestLogger()` 与 `verifyLogTransportContract()` 验证日志行为和传输器契约。

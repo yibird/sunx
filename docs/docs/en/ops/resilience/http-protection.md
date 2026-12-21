@@ -1,8 +1,8 @@
 ---
-title: HTTP Guards & Route Decorators
+title: HTTP Decorators & Middleware
 ---
 
-# HTTP Guards & Route Decorators
+# HTTP Decorators & Middleware
 
 `@sunxjs/resilience/http` ships **2 global middlewares**, **5 declarative route decorators**, and **1 standard error mapper**. It automatically wires HTTP `ctx.signal` into every policy and caches compiled per-route pipelines in a `WeakMap` for zero hot-path re-assembly.
 
@@ -65,7 +65,7 @@ Both default to `defaultHttpRateLimitKey(ctx)`: `${ctx.method}:${route}:${ip}` (
 ## 4. Full Example: Controller Decorators + Global Middleware
 
 ```ts
-import { defineModule, Injectable } from "@sunxjs/core";
+import { defineModule } from "@sunxjs/core";
 import { Controller, Get, HttpFactory, HttpModule, Post } from "@sunxjs/http";
 import {
   bulkhead,
@@ -99,7 +99,6 @@ const resilienceModule = ResilienceModule.forRoot({
 });
 
 // 2. Declare resilience guards on controller routes
-@Injectable()
 @Controller("/orders")
 export class OrdersController {
   @Post("/")
@@ -160,5 +159,7 @@ await app.close();
 
 ## Next Steps
 
-- [Distributed Redis Rate Limiting](./redis-rate-limit) — Share atomic Lua rate-limit quotas across replicas.
-- [Custom Extensions, Events, Errors & Testing](./events-errors-and-testing) — Author custom policies and stores, run contract tests, and review errors & events.
+- [Redis Rate Limit](./redis-rate-limit) — Share atomic Lua rate-limit quotas across replicas.
+- [Custom Extensions](./custom-extensions) — Author custom policies and stores.
+- [Events & Errors](./events-and-errors) — Reference tables for `RESILIENCE_EVENTS` and `ResilienceError`.
+- [Contract Testing](./testing) — Run `verifyRateLimitStoreContract()` against custom stores.

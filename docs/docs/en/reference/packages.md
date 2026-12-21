@@ -13,11 +13,11 @@ Sunx follows a **microkernel + orthogonal infrastructure packages** architecture
 | `@sunxjs/rpc` | Dual-mode RPC: zero-dep end-to-end type-safe TS RPC (Unary + SSE streaming) & Connect / gRPC-Web ([RPC](/en/rpc)) | `.`, `./connect`, `./testing` | `@sunxjs/core` | `@sunxjs/http` (optional), `@connectrpc/connect >= 2.0.0` (optional), `@bufbuild/protobuf >= 2.0.0` (optional) |
 | `@sunxjs/graphql` | Production GraphQL: code-first & schema-first, TC39 Stage 3 decorators, DataLoader, LRU document cache, depth/complexity limits, SSE & `graphql-ws` ([GraphQL](/en/graphql)) | `.` | `@sunxjs/core` | `graphql ^16.8.1 || ^17.0.0`, `graphql-ws` (optional), `@sunxjs/http` (optional) |
 | `@sunxjs/openapi` | Full-app route auto-discovery, OpenAPI 3.1/3.2 generation, Scalar / Swagger UI renderers ([OpenAPI](/en/openapi)) | `.`, `./scalar`, `./swagger`, `./testing` | `@sunxjs/core`, `@sunxjs/http` | `@scalar/api-reference ^1.68.0` (optional), `swagger-ui-dist ^5.32.14` (optional); CLI: `sunx-openapi` |
-| `@sunxjs/auth` | Multi-realm isolation, Stateful/JWT/Hybrid-JWT, dual TTL + sliding renewal, multi-device concurrency/kickout, wildcard RBAC + policies, Bun-native crypto ([Auth](/en/auth)) | `.`, `./http`, `./rpc`, `./redis`, `./testing` | `@sunxjs/core` | `@sunxjs/http` (optional), `@sunxjs/rpc` (optional), `@sunxjs/cache` (optional) |
+| `@sunxjs/auth` | Multi-realm isolation, Stateful/JWT/Hybrid-JWT, dual TTL + sliding renewal, multi-device concurrency/kickout, wildcard RBAC + policies, Bun-native crypto ([Auth](/en/auth)) | `.`, `./http`, `./rpc`, `./graphql`, `./redis`, `./testing` | `@sunxjs/core` | `@sunxjs/http` (optional), `@sunxjs/rpc` (optional), `@sunxjs/graphql` (optional), `@sunxjs/cache` (optional) |
 | `@sunxjs/logger` | Flat JSON / Pretty structured logging, redaction, rotating file transport, `AsyncLocalStorage` & W3C trace correlation ([Structured Logging](/en/ops/logger)) | `.`, `./http`, `./queue`, `./testing` | `@sunxjs/core` | `@sunxjs/http` (optional), `@sunxjs/queue` (optional) |
-| `@sunxjs/observability` | Metrics/Tracing bridges for 10 subsystems, duck-typed OTel adapter, Prometheus 0.0.4 exporter ([Metrics & Tracing](/en/ops/observability)) | `.`, `./http`, `./rpc`, `./auth`, `./cache`, `./schedule`, `./storage`, `./queue`, `./email`, `./idempotency`, `./resilience`, `./otel`, `./prometheus` | `@sunxjs/core`, `@sunxjs/http`, `@sunxjs/rpc`, `@sunxjs/auth`, `@sunxjs/cache`, `@sunxjs/schedule`, `@sunxjs/storage`, `@sunxjs/queue`, `@sunxjs/email`, `@sunxjs/idempotency`, `@sunxjs/resilience` | Zero third-party deps (OTel adapter duck-types `@opentelemetry/api`) |
-| `@sunxjs/sql` | Native `Bun.SQL`, startup verification, health checks, named connections, sanitized tracing ([SQL](/en/data/sql)) | `.` | `@sunxjs/core` | — |
-| `@sunxjs/drizzle` | Drizzle ORM 1.0 integration, Bun native drivers, shared `@sunxjs/sql` pools, SQLite turn serialization, `@Transactional()` & `drizzleInMemory()` ([Drizzle](/en/data/drizzle)) | `.` | `@sunxjs/core` | `drizzle-orm` (`1.0.0-rc.6` / `^1.0.0`), `@sunxjs/sql` (optional) |
+| `@sunxjs/observability` | Metrics/Tracing bridges for 11 subsystems (with auto-instrumentation), duck-typed OTel adapter, Prometheus 0.0.4 exporter ([Metrics & Tracing](/en/ops/observability)) | `.`, `./http`, `./rpc`, `./sql`, `./auth`, `./cache`, `./schedule`, `./storage`, `./queue`, `./email`, `./idempotency`, `./resilience`, `./otel`, `./prometheus` | `@sunxjs/core` | `@sunxjs/http`, `@sunxjs/rpc`, `@sunxjs/sql`, `@sunxjs/auth`, `@sunxjs/cache`, `@sunxjs/schedule`, `@sunxjs/storage`, `@sunxjs/queue`, `@sunxjs/email`, `@sunxjs/idempotency`, `@sunxjs/resilience` (optional peers; OTel adapter duck-types `@opentelemetry/api`) |
+| `@sunxjs/sql` | Native `Bun.SQL`, startup verification, health checks, named connections, sanitized tracing, and shared ORM tx/error helpers ([SQL](/en/data/sql)) | `.` | `@sunxjs/core` | — |
+| `@sunxjs/drizzle` | Drizzle ORM 1.0 integration, Bun native drivers, shared `@sunxjs/sql` pools & tx helpers, SQLite turn serialization, `@Transactional()` & `drizzleInMemory()` ([Drizzle](/en/data/drizzle)) | `.` | `@sunxjs/core`, `@sunxjs/sql` | `drizzle-orm` (`1.0.0-rc.6` / `^1.0.0`) |
 | `@sunxjs/prisma` | Prisma 8 (contract-based) integration, lazy `@prisma/orm-postgres` / `@prisma/orm-sqlite` loading, `@Transactional()`, error classification & health checks ([Prisma](/en/data/prisma)) | `.` | `@sunxjs/core` | `@prisma/orm-postgres >= 8.0.0-rc.1` (optional), `@prisma/orm-sqlite >= 8.0.0-rc.1` (optional), `@sunxjs/sql` (optional) |
 | `@sunxjs/typeorm` | TypeORM 1.x integration, TC39 Stage 3 decorators, `BunSqliteDriver`, SQLite turn serialization, `@Transactional()` ([TypeORM](/en/data/typeorm)) | `.` | `@sunxjs/core` | `typeorm` |
 | `@sunxjs/cache` | Multi-level L1/L2 caching, O(1) LRU `MemoryStore`, Singleflight, generational invalidation, batch ops ([Caching](/en/data/cache)) | `.`, `./testing` | `@sunxjs/core` | — |
@@ -85,7 +85,7 @@ Sunx enforces public API boundaries strictly through `package.json` `exports`. *
 
 | Import Path | Primary Exports |
 |---|---|
-| `@sunxjs/http` | `HttpFactory`, `HttpModule`, `HttpServer`, `serve`, route decorators (`@Controller`, `@Get`, `@Post`, etc.), `@Middleware`, `@WebSocket`, built-in middleware (`cors`, `securityHeaders`, `rateLimit`, `healthCheck`), `ErrorFilter`, `HttpError` hierarchy |
+| `@sunxjs/http` | `HttpFactory`, `HttpModule`, `HttpServer`, route decorators (`@Controller`, `@Get`, `@Post`, etc.), `@Middleware`, `@WebSocket`, built-in middleware (`cors`, `securityHeaders`, `rateLimit`, `healthCheck`), `ErrorFilter`, `HttpError` hierarchy |
 | `@sunxjs/http/typebox` | TypeBox schema adapter (optional peer `@sinclair/typebox`; Zod, Valibot, and ArkType work natively via Standard Schema v1 without an adapter) |
 | `@sunxjs/rpc` | `defineProcedure`, `defineRpcRouter`, `mergeRpcRouters`, `RpcServer`, `createRpcServer`, `RpcModule`, `RpcMiddleware`, `rpcMiddleware`, `createRpcClient`, `createRpcStateKey`, `JsonRpcCodec`, `RPC_CODES`, `RPC_EVENTS`, and `RpcError` hierarchy |
 | `@sunxjs/rpc/connect` | `defineConnectService`, `ConnectServer`, `createConnectServer`, `ConnectModule`, `ConnectMiddleware`, `connectMiddleware`, `isNativeGrpcContentType`, `detectConnectProtocol` (built-in zero-dep Connect / gRPC-Web engine + optional `@connectrpc/connect` & `@bufbuild/protobuf` bridge) |
@@ -98,6 +98,7 @@ Sunx enforces public API boundaries strictly through `package.json` `exports`. *
 | `@sunxjs/auth` | `defineAuth`, `AuthModule`, `AuthService`, `createAuthService`, `definePolicy`, `matchPermission`, `MemoryAuthStore`, `CacheAuthStore`, `hashPassword`/`verifyPassword`/`needsPasswordRehash`, `signJwt`/`verifyJwt`, ALS context, `AUTH_EVENTS`, `AuthError` hierarchy |
 | `@sunxjs/auth/http` | `createHttpAuth`, `httpAuth`, `HttpAuthMiddleware`, `HttpAuthModule`, `@Public`/`@RequireAuth`/`@RequireRoles`/`@RequirePermissions`/`@UsePolicy`, signed cookies & WebSocket upgrade auth (optional peer `@sunxjs/http`) |
 | `@sunxjs/auth/rpc` | `createRpcAuth`, `rpcAuth`, `rpcAuthMeta`, `getRpcSession`, `requireRpcSession`, `authErrorToRpc` (optional peer `@sunxjs/rpc`) |
+| `@sunxjs/auth/graphql` | `createGraphQLAuth`, `authErrorToGraphQL`, `getGraphQLSession`, `requireGraphQLSession` (optional peer `@sunxjs/graphql`) |
 | `@sunxjs/auth/redis` | `RedisAuthStore` (reusable Bun `RedisClient` + atomic Lua scripts) |
 | `@sunxjs/auth/testing` | `createTestAuth()`, `verifyAuthStoreContract()`, `createFakeRedisAuthClient()` |
 
@@ -115,14 +116,18 @@ Sunx enforces public API boundaries strictly through `package.json` `exports`. *
 | `@sunxjs/logger/http` | `httpLogging()` HTTP structured logging & trace-propagation middleware (optional peer `@sunxjs/http`) |
 | `@sunxjs/logger/queue` | `queueTraceInterceptor()` and `queueLoggingObserver()` (optional peer `@sunxjs/queue`) |
 | `@sunxjs/logger/testing` | `createTestLogger()`, `verifyLogTransportContract()` |
-| `@sunxjs/observability` | Umbrella export for `Telemetry` contracts, `safeTelemetry()`, and all 7 subsystem bridge functions |
+| `@sunxjs/observability` | Umbrella export for `Telemetry` contracts, `safeTelemetry()`, `ObservabilityModule` (defaults `global: true`, `autoInstrument: true`), and all 11 subsystem bridges |
 | `@sunxjs/observability/http` | `httpTelemetry()` HTTP metrics & server span bridge |
 | `@sunxjs/observability/rpc` | `rpcTelemetry()` RPC unary & streaming metrics and server span bridge |
+| `@sunxjs/observability/sql` | `sqlTelemetry()` low-cardinality SQL metrics and sanitized `db.statement` span bridge |
+| `@sunxjs/observability/auth` | `authTelemetry()` auth/authorization event metrics & span bridge |
 | `@sunxjs/observability/cache` | `cacheTelemetry()` cache hit-rate, latency, and error bridge |
 | `@sunxjs/observability/schedule` | `scheduleTelemetry()` scheduled job metrics & span bridge |
 | `@sunxjs/observability/storage` | `storageTelemetry()` storage operation latency, byte-size, and span bridge |
 | `@sunxjs/observability/queue` | `queueTelemetry()` and `queueEventsTelemetry()` producer/consumer telemetry bridges |
 | `@sunxjs/observability/email` | `emailTelemetry()` single & batch email delivery telemetry bridge |
+| `@sunxjs/observability/idempotency` | `idempotencyTelemetry()` idempotency hit/replay/conflict metrics & span bridge |
+| `@sunxjs/observability/resilience` | `resilienceTelemetry()` circuit-breaker, retry, rate-limit, and bulkhead metrics bridge |
 | `@sunxjs/observability/otel` | `createOtelTelemetry()`, `createOtelLogContextProvider()` (duck-typed against `@opentelemetry/api`) |
 | `@sunxjs/observability/prometheus` | `createPrometheusTelemetry()`, `PROMETHEUS_CONTENT_TYPE`, `DEFAULT_PROMETHEUS_BUCKETS` |
 

@@ -1,8 +1,8 @@
 ---
-title: Prometheus 导出与 /metrics 端点
+title: Prometheus 指标
 ---
 
-# Prometheus 导出与 `/metrics` 端点
+# Prometheus 指标
 
 如果你的监控栈使用 Prometheus、VictoriaMetrics 或 Grafana Agent 定时拉取指标，完全不需要安装 `prom-client`——`@sunxjs/observability/prometheus` 内置了一个**零第三方依赖**的 **Prometheus text exposition 0.0.4** 内存注册表与渲染器。
 
@@ -32,7 +32,6 @@ title: Prometheus 导出与 /metrics 端点
 ## 二、在 `@sunxjs/http` 挂载 `/metrics` 端点
 
 ```ts
-import { Injectable } from "@sunxjs/core";
 import { Controller, Get, HttpFactory } from "@sunxjs/http";
 import { httpTelemetry } from "@sunxjs/observability/http";
 import { createPrometheusTelemetry } from "@sunxjs/observability/prometheus";
@@ -51,7 +50,6 @@ export const prometheus = createPrometheusTelemetry({
   maxSeries: 5_000,
 });
 
-@Injectable()
 @Controller()
 export class MetricsController {
   // 预创建处理器：自动携带 PROMETHEUS_CONTENT_TYPE 与 Cache-Control: no-store
@@ -122,4 +120,5 @@ histogram_quantile(
 
 ## 下一步
 
-- [OpenTelemetry 适配与自定义后端](./opentelemetry-and-custom) —— 接入分布式追踪、与 `@sunxjs/logger` 共享 `traceId`，或用 `composeTelemetry` 同时运行 Prometheus 与 OTel。
+- [OpenTelemetry 适配](./opentelemetry) —— 接入分布式追踪、与 `@sunxjs/logger` 共享 `traceId`，或用 `composeTelemetry` 同时运行 Prometheus 与 OTel。
+- [自定义观测后端](./custom-backend) —— 编写 StatsD / DogStatsD 或单测内存适配器。

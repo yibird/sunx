@@ -153,4 +153,3 @@ try {
 ## 下一步
 
 - 了解如何用 OXC AST 插件彻底省去 `@Injectable(...)` 声明：[自动依赖注入 (Transform)](/guide/core/transform)
-- 接入全链路结构化日志与指标追踪：[韧性与可观测全景](/ops/overview)

@@ -1,8 +1,8 @@
 ---
-title: 脱敏清洗与序列化器
+title: 脱敏与清洗
 ---
 
-# 脱敏清洗与序列化器
+# 脱敏与清洗
 
 很多日志库会把“敏感字段脱敏”和“安全清洗”拆成两趟深拷贝，既消耗 CPU 又容易漏掉嵌套在 `Error` 自定义属性里的隐私数据。`@sunxjs/logger` 在管线 **Stage 3（序列化器）** 与 **Stage 5（单趟深度优先清洗）** 协同完成：
 
@@ -170,36 +170,7 @@ const safePayload = sanitizer.sanitize({
 
 ---
 
-## 五、内置序列化器（`serializeError` / `serializeRequest` / `serializeResponse`）
-
-序列化器在 **Stage 3** 运行，按顶层上下文键名触发：
-
-- `serializeError`：默认绑定到 `"error"` 键，递归展开 `cause` 链、`AggregateError.errors` 和自定义可枚举属性（例如业务错误码 `code`、`statusCode`）。
-- `serializeRequest`：将 Web 标准 `Request` 投影为 `{ method, url, headers }`，**绝不消费 `body` 流**。
-- `serializeResponse`：将 Web 标准 `Response` 投影为 `{ status, statusText, headers }`，**绝不消费 `body` 流**。
-
-```ts
-import { createStructuredLogger, serializeRequest, serializeResponse } from "@sunxjs/logger";
-
-const logger = createStructuredLogger({
-  serializers: {
-    // 投影 Request/Response 元数据，保留 body 流供后续业务读取
-    req: serializeRequest,
-    res: serializeResponse,
-  },
-});
-
-// headers 中的 authorization / cookie / x-api-key 会在紧接着的 Stage 5 自动脱敏！
-logger.info("Upstream call finished", {
-  event: "upstream.call",
-  req: outboundRequest,
-  res: upstreamResponse,
-});
-```
-
----
-
 ## 下一步
 
+- [自定义序列化器](./serializers) —— 使用内置 `serializeError` / `serializeRequest` / `serializeResponse`，或为领域对象编写投影序列化器。
 - [全链路追踪与 ALS 上下文](./tracing-and-context) —— 让 `traceId` / `spanId` / `requestId` 与业务字段自动穿透 HTTP、Queue、Schedule 和 Email。
-- [自定义扩展、错误体系与契约测试](./custom-extensions) —— 编写自定义领域对象序列化器与采样过滤器。

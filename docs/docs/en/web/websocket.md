@@ -145,10 +145,15 @@ export class ChatGateway {
 | `ctx.send(data)` | `(string \| Uint8Array \| ArrayBuffer) => void` | Sends a text or binary frame to this connection |
 | `ctx.close(code?, reason?)` | `(number?, string?) => void` | Closes the connection (default code `1000`) |
 | `ctx.data` | `Readonly<Record<string, unknown>>` | Frozen read-only data forwarded by `@OnUpgrade` |
-| `ctx.state` / `ctx.get` / `ctx.set` | `Map<symbol, unknown>` / typed accessors | Lazy per-connection mutable state defined with `createStateKey<T>()` |
+| `ctx.state` | `Map<symbol, unknown>` | Lazy per-connection mutable state map (prefer the typed accessors below) |
+| `ctx.get(key)` | `<T>(key: StateKey<T>) => T \| undefined` | Reads a typed connection state value created via `createStateKey<T>()` |
+| `ctx.has(key)` | `(key: StateKey<unknown>) => boolean` | Returns whether the given state key is set |
+| `ctx.set(key, value)` | `<T>(key: StateKey<T>, value: T) => void` | Sets a typed connection state value (lazily initializes `state` on first write) |
+| `ctx.delete(key)` | `(key: StateKey<unknown>) => boolean` | Deletes the given state key and returns whether it existed |
 | `ctx.scope` | `ScopeContext` | Lazy `"custom"` DI scope with the gateway module's visibility; disposed after `@OnClose` completes |
 | `ctx.signal` | `AbortSignal` | Aborted when the connection closes and is disposed; use it to cancel downstream work |
-| `ctx.gateway` / `ctx.path` | `string` | Endpoint class name and normalized mount path |
+| `ctx.gateway` | `string` | Endpoint class name |
+| `ctx.path` | `string` | Normalized mount path |
 
 ## Publishing to topics from HTTP routes
 

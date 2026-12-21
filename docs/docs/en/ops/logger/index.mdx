@@ -1,5 +1,5 @@
 ---
-title: Core Concepts & 7-Stage Pipeline
+title: Overview
 ---
 
 import { LoggerPipelineFlow } from '../../../../components/flows/SunxFlows';
@@ -383,6 +383,9 @@ Both `LoggerModule.forRoot()` and `forRootAsync()` default `closeOnDestroy` to `
 ## Next Steps
 
 - [Transports & Log Rotation](./transports) — Configure `ConsoleTransport`, rotating `FileTransport` with backpressure, `StreamTransport`, and `MemoryTransport`.
-- [Redaction, Sanitization & Serializers](./redaction-and-serializers) — Customize the 23 built-in secret keys, wildcard paths, custom `censor`, structural caps, and `serializeRequest` / `serializeResponse`.
+- [Redaction & Sanitization](./redaction) — Customize the 23 built-in secret keys, wildcard paths, custom `censor`, and structural caps.
+- [Custom Serializers](./serializers) — Use built-in `serializeError` / `serializeRequest` / `serializeResponse` or author domain entity projectors.
 - [Distributed Tracing & ALS Context](./tracing-and-context) — Propagate `traceId`, `spanId`, and `requestId` across HTTP, Queue, Schedule, Email, and OpenTelemetry with zero boilerplate.
-- [Custom Extensions, Errors & Testing](./custom-extensions) — Build custom `LogTransport`, `LogFilter`, `LogFormat`, and `LogSerializer` plugins and verify them with the official contract suite.
+- [Custom Transports & Formatters](./custom-extensions) — Build custom `LogTransport` and `LogFormat` plugins.
+- [Error Hierarchy](./errors) — Understand `LoggerConfigurationError`, `LoggerTransportError`, `LoggerClosedError`, and error isolation guarantees.
+- [Contract Testing](./testing) — Validate structured logging and custom transports with `createTestLogger()` and `verifyLogTransportContract()`.

@@ -1,0 +1,80 @@
+---
+title: Circuit Breaker
+---
+
+import { CircuitBreakerFlow } from '../../../../components/flows/SunxFlows';
+
+# Circuit Breaker
+
+`circuitBreaker` trips open to fail fast when a downstream dependency fails or slows down persistently, protecting your service resources while giving upstream systems time to recover.
+
+**Analogy: Household circuit breaker / fuse** — when a downstream payment gateway or microservice starts failing en masse, continuing to send traffic only exhausts your own connections and prolongs the outage. A circuit breaker trips open to fail fast in microseconds, giving the upstream room to recover.
+
+<CircuitBreakerFlow lang="en" />
+
+Beyond the automatic 3-state loop (`closed` → `open` → `half-open` → `closed`), `@sunxjs/resilience` also supports a 4th **operator-controlled `isolated`** state:
+
+- **Two tripping modes (usable individually or together)**:
+  - **Consecutive failures**: `failureThreshold` (defaults to `5` when no rate rule is configured).
+  - **Sliding-window ratios (`O(1)` ring buckets)**: Configure `failureRateThreshold` (e.g., `0.5` for 50%) and/or `slowCallDurationMs` + `slowCallRateThreshold` (catches "browned-out" slow dependencies), tuned via `windowMs` (default `10_000`ms), `bucketCount` (1–100, default `10`), and `minimumCalls` (default `10` to prevent cold-start false trips).
+- **Half-open recovery probing**: After `openDurationMs` (default `30_000`ms), transitions to `half-open` allowing up to `halfOpenMaxCalls` (default `1`) concurrent probes. Reaching `halfOpenSuccessThreshold` (default `1`) consecutive successes resets to `closed`; any failure (or slow probe when slow-call rules are enabled) immediately re-opens the circuit.
+- **Selective fault classification**: Use `shouldTrip(error)` to ignore business validation errors (like HTTP 400) so bad user input never trips a gateway breaker, and `shouldTripResult(result)` to count HTTP 5xx `Response` values as failures.
+- **Operator controls**:
+  - `breaker.isolate()`: Locks the circuit in `"isolated"` until manually cleared (ideal for game-day drills or emergency shedding).
+  - `breaker.reset()`: Manually restores `"closed"` and clears all rolling buckets.
+  - `breaker.state` / `breaker.metrics()`: Live state, consecutive failures, window call totals, failure rate, and slow-call rate.
+
+## Runnable Example
+
+```ts
+// circuit-breaker-demo.ts — run with: bun run circuit-breaker-demo.ts
+import { circuitBreaker, CircuitOpenError } from "@sunxjs/resilience";
+
+class BusinessValidationError extends Error {}
+
+const paymentBreaker = circuitBreaker({
+  name: "payment-breaker",
+  failureThreshold: 3,          // trip after 3 consecutive failures
+  failureRateThreshold: 0.5,    // or >= 50% failures over 10s (min 10 calls)
+  windowMs: 10_000,
+  bucketCount: 10,
+  minimumCalls: 10,
+  slowCallDurationMs: 2_000,
+  slowCallRateThreshold: 0.8,
+  openDurationMs: 15_000,       // cool down 15s before entering half-open
+  halfOpenMaxCalls: 2,
+  halfOpenSuccessThreshold: 2,
+  // Never trip the breaker for client validation errors
+  shouldTrip: (err) => !(err instanceof BusinessValidationError),
+  onStateChange: ({ from, to }) => {
+    console.log(`[breaker] ${from} -> ${to}`);
+  },
+});
+
+// Trigger 3 consecutive failures to trip the circuit open
+for (let i = 0; i < 3; i++) {
+  await paymentBreaker.execute(() => Promise.reject(new Error("502 Bad Gateway"))).catch(() => {});
+}
+
+// The 4th call fails fast in microseconds without calling downstream
+try {
+  await paymentBreaker.execute(() => "never-reached");
+} catch (err) {
+  if (err instanceof CircuitOpenError) {
+    console.log("Fast-failed:", { state: err.state, retryAfterMs: err.retryAfterMs });
+  }
+}
+
+console.log("Metrics:", paymentBreaker.metrics());
+
+// Operator controls: emergency isolation & manual reset
+paymentBreaker.isolate(); // state === "isolated"
+paymentBreaker.reset();   // state === "closed"
+```
+
+## Next Steps
+
+- [Fallback](./fallback) — Serve stale cache snapshots or safe defaults when `CircuitOpenError` is thrown.
+- [Retry & Budget](./retry) — See how `retry` skips open circuits by default to avoid amplifying outages.
+- [Events & Errors](./events-and-errors) — Subscribe to state transitions and inspect `CircuitOpenError` details.
+- [Testing](./testing) — Verify half-open probing and recovery deterministically.

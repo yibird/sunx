@@ -87,7 +87,7 @@ await app.close();
 - **同时支持必选与可选依赖**：参数可以是类、Token（如 `createToken()`），也可以是 `{ token, optional: true }`（不可见时传入 `undefined`）。
 - **编译期类型校验**：通过 `ResolvedDependencies<D>` 在 TypeScript 编译期核对装饰器参数列表与 `constructor(...)` 参数类型是否一一对应，漏传或顺序写错会直接报错。
 - **仅声明依赖，不负责注册**：它不会把类自动加入容器，仍需将类放入模块的 `providers: [...]` 中。
-- **无依赖类**：像 `TaxCalculator` 这样无构造参数的类，写 `@Injectable()` 会明确标记为空依赖表 `[]`（表示“无需注入任何参数”）。
+- **无依赖类**：像 `TaxCalculator` 这样无构造参数的类，写 `@Injectable()` 会明确标记为空依赖表 `[]`（对于无构造参数的类也可直接省略，框架通过 `isProvablyZeroArgClass` 自动识别）。
 
 :::tip 不想手写 `@Injectable(...)`？
 

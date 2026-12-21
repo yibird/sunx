@@ -160,8 +160,6 @@ const httpApp = await HttpFactory.create(AppModule, {
 await httpApp.listen();
 ```
 
-`@sunxjs/http` also provides a one-liner `serve(AppModule, { port: 3000, signals: true, application: { closeTimeout: 15_000 } })`, which wraps `HttpFactory.create()` and `listen()`.
-
 :::tip Automatic Startup Rollback
 
 Whether you use `createApp()` or `HttpFactory.create()`, if any async factory, lifecycle hook, or `onReady` callback throws during `init()` or `start()`, the framework **synchronously aborts `APPLICATION_LIFECYCLE.signal`**, disposes any open scopes, destroys already-created singletons in reverse order, transitions to `failed`, and preserves the original root cause error.

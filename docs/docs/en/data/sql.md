@@ -43,7 +43,7 @@ const dbModule = SqlModule.forRoot({
   adapter: "sqlite",
   filename: ":memory:",
   verifyConnection: true, // Runs SELECT 1 during init() (default true)
-  closeTimeout: 5,        // Seconds passed to sql.close({ timeout }) on shutdown
+  closeTimeout: 5_000,    // Milliseconds (converted to seconds for sql.close({ timeout }), default 5000)
 });
 
 const usersModule = defineModule({

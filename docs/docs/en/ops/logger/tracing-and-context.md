@@ -224,6 +224,31 @@ Note that `QueueManager` already emits failure, retry, dead-letter, and debug li
 
 ---
 
+## 5. Custom `LogContextProvider` (Dynamic Runtime Context)
+
+`LogContextProvider` has signature `() => LogContext | undefined`. It runs in Stage 2 only after an entry passes the Level Gate, takes precedence over `base` and `AsyncLocalStorage`, and holds **authoritative priority** for `traceId`, `spanId`, and `requestId`.
+
+Alongside `createOtelLogContextProvider(trace)` from `@sunxjs/observability/otel`, you can write custom providers for live release channels, deployment regions, or external tracing libraries:
+
+```ts
+import { createStructuredLogger, type LogContextProvider } from "@sunxjs/logger";
+
+let activeReleaseChannel = "stable";
+
+const runtimeMetadataProvider: LogContextProvider = () => ({
+  releaseChannel: activeReleaseChannel,
+  region: Bun.env.DEPLOY_REGION ?? "local",
+});
+
+const logger = createStructuredLogger({
+  contextProviders: [runtimeMetadataProvider],
+});
+```
+
+---
+
 ## Next Steps
 
-- [Custom Extensions, Errors & Testing](./custom-extensions) — Build custom `LogTransport`, `LogFilter`, `LogFormat`, and `LogContextProvider` plugins and verify them with the official contract suite.
+- [Custom Transports & Formatters](./custom-extensions) — Build custom `LogTransport` and `LogFormat` plugins.
+- [Error Hierarchy](./errors) — Understand `LoggerConfigurationError`, `LoggerTransportError`, `LoggerClosedError`, and error isolation guarantees.
+- [Contract Testing](./testing) — Validate structured logging and custom transports with `createTestLogger()` and `verifyLogTransportContract()`.

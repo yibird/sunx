@@ -35,20 +35,31 @@ Environment: **Bun 1.4.4** · **Intel Core i5-13400** (16 logical CPUs) · media
 - **Zero-clone `decodeBody()`**: Request body validation consumes `request` directly by default, avoiding the 2–3× memory copy overhead of `request.clone()`. Cloning happens only when a route explicitly opts in with `preserveRawBody: true` (e.g., webhook HMAC signature verification).
 - **Immutable `CookieJar.apply()`**: Incoming `Cookie` headers are parsed lazily on first read. When no outgoing cookies are queued, `Response` passes through untouched at zero cost; when `Set-Cookie` headers are pending, a fresh `Response` with cloned `Headers` is constructed so shared or cached `Response` instances can never leak cookies across requests.
 
-### Verified `@sunxjs/http` Benchmarks vs. Native `Bun.serve`
+### Verified `@sunxjs/http` Benchmarks vs. Native `Bun.serve` (Bun 1.5.0, P-Core Isolated, Separate Non-AOT & AOT Runs)
 
-Environment: **Bun 1.4.6** · **Intel Core i5-13400** · **oha 1.15.0** · local loopback HTTP/1.1 keep-alive · 3 samples × 1.5s (1s warmup, interleaved framework rotation, 0.000% error rate across all 96 cells; full interactive six-framework charts, latency percentiles, and memory figures in [Framework Benchmarks](/en/reference/benchmarks) and `packages/http/bench/RESULTS.md`):
+Environment: **Bun 1.5.0** · **Intel Core i5-13400** (physical P-core isolation: server `CPUs 0–3` / `oha` `CPUs 4–11`, Windows EcoQoS disabled) · **oha 1.15.0** · local loopback HTTP/1.1 keep-alive · 3 samples × 1.5s (`c = 1000`: 1 sample, 1s warmup, interleaved framework rotation, `0.000%` error rate across all 96 cells in each independent suite; full interactive six-framework charts, latency percentiles, and AOT artifact tables are presented in separate chapters on [Framework Benchmarks](/en/reference/benchmarks)):
 
-| Workload | `c = 10` (vs `Bun.serve`) | `c = 50` (vs `Bun.serve`) | `c = 100` (vs `Bun.serve`) | Key Factor |
-|---|---:|---:|---:|---|
-| GET JSON | **108%** (40,007 req/s) | **108%** (16,717 req/s) | **97%** (16,569 req/s) | Tier 1 zero-arg native handler; #1 overall at `c=10/1000` |
-| GET route params (`/users/:id`) | **104%** (18,458 req/s) | **99%** (18,766 req/s) | **96%** (17,820 req/s) | Native route table zero-copy `req.params` + `fastClose()`; #1 across `c=10/50/100` |
-| POST JSON | **102%** (17,130 req/s) | **105%** (14,901 req/s) | **98%** (14,415 req/s) | 3-state lazy tracker + `.then()` settlement; #1 at `c=10` |
-| GET + 3 middleware | **105%** (17,090 req/s) | **130%** (17,018 req/s) | **85%** (12,620 req/s) | Unrolled 3-layer `next()` chain; #1 at `c=50` |
+#### 1. Non-AOT Mode (JIT Runtime, `bun run`)
 
-> **Memory (RSS, Ready / Peak)**: `@sunxjs/http` **40.4 / 58.0 MiB** (lowest Peak RSS of all five frameworks; vs. `Bun.serve` `35.2 / 49.7`, Hono `38.0 / 58.1`, `@dunx/http` `45.0 / 59.6`, Elysia `42.0 / 63.1`, NestJS `70.1 / 129.0 MiB`; READY in `72–91ms`).
->
-> **High-concurrency `c = 1000` diagnostic**: With the 3-state lazy tracker, `.then()` settlement, and zero-FFI `dynamicMethod`, zero-error live TCP `c=1000` diagnostics (with server-side `process.cpuUsage()` and peak RSS) measure `GET /users/:id` at **22,290 req/s** (`103.8%` native, `43.5 µs CPU/req`, `46.2 MiB RSS` — #1 overall) and `POST /echo` improving from `12,693` to **19,006 req/s** (**+49.7%**, `99.7%` native, `p50 44.1ms`), cutting server CPU from `76.4` to **49.5 µs/req** (**−35.2%**, lowest among all frameworks) at **46.8 MiB** peak RSS (lowest among all frameworks). Full multi-run records are in `packages/http/bench/RESULTS.md`.
+| Workload | `c = 10` | `c = 50` | `c = 100` | `c = 1000` | Key Takeaway |
+| --- | ---: | ---: | ---: | ---: | --- |
+| GET JSON | 33,771 req/s (99.8%) | 32,152 req/s (104.1%) | 30,190 req/s (103.7%) | 21,595 req/s (108.9%) | #2 framework at `c = 10 / 50 / 1000`; lowest overall `p50` at `c = 50 / 1000` |
+| GET route params (`/users/:id`) | 32,829 req/s (101.6%) | 33,521 req/s (105.3%) | **34,097 req/s (97.2%)** | **21,098 req/s (120.0%)** | #1 framework at `c = 100`; #1 overall at `c = 1000` |
+| POST JSON (`/echo`) | **30,852 req/s (101.7%)** | **30,876 req/s (104.3%)** | 28,745 req/s (102.7%) | 19,421 req/s (90.2%) | #1 overall at `c = 10 / 50` with lowest latency; lowest `p99 4.665 ms` at `c = 100` |
+| GET + 3 middleware (`/mw`) | **40,821 req/s (131.6%)** | 30,039 req/s (97.4%) | 29,781 req/s (103.8%) | 18,048 req/s (94.4%) | #1 overall at `c = 10`; leads `ElysiaJS` and `Hono` at `c = 50 / 100` |
+
+> **Non-AOT (JIT) Memory (RSS, Ready / Peak)**: `@sunxjs/http` **36.1 / 56.5 MiB** (READY in `90 ms`, lower Ready RSS than both `ElysiaJS 2.0.0-rc.10` `36.9 / 56.5` and `@dunx/http 3.10.8` `40.0 / 55.7`; vs. `Bun.serve` `30.4 / 44.0`, `Hono 5.0.4` `33.4 / 54.1`, `NestJS (Express) 12.7.4` `61.7 / 131.8 MiB`).
+
+#### 2. AOT Mode (`Bun.build({ compile: { aot: true, trim: true } })` Standalone Native Binary)
+
+| Workload | `c = 10` | `c = 50` | `c = 100` | `c = 1000` | Key Takeaway |
+| --- | ---: | ---: | ---: | ---: | --- |
+| GET JSON | **37,682 req/s (100.0%)** | **37,048 req/s (101.9%)** | 32,698 req/s (95.9%) | 19,361 req/s (85.0%) | **+11.6% to +15.2%** over JIT; #1 overall at `c = 10 / 50` |
+| GET route params (`/users/:id`) | 36,166 req/s (83.0%) | **36,717 req/s (101.8%)** | 38,016 req/s (101.1%) | 20,691 req/s (104.9%) | Co-#1 at `c = 50`; lowest overall `p95 3.124 ms` at `c = 100` |
+| POST JSON (`/echo`) | **33,715 req/s (100.8%)** | **33,345 req/s (107.6%)** | 30,108 req/s (97.9%) | 19,211 req/s (96.4%) | #1 overall at `c = 10 / 50`; lowest overall `p95 51.333 ms` at `c = 1000` |
+| GET + 3 middleware (`/mw`) | 32,622 req/s (90.3%) | **33,691 req/s (97.3%)** | 29,937 req/s (92.3%) | 21,132 req/s (96.6%) | Co-#1 framework at `c = 50` (lowest `p50 1.416 ms`), ahead of `Hono` & `ElysiaJS` across all tiers |
+
+> **AOT Memory (RSS, Ready / Peak) & Build Artifacts**: `@sunxjs/http` compiles in **`851 ms`** (**`73.0 MiB`** binary) and drops resident memory to **16.5 / 28.6 MiB** (**`−54.3%` Ready / `−49.4%` Peak RSS** vs. JIT — **lowest Ready and Peak RSS among all DI / decorator / schema frameworks**, ahead of `ElysiaJS` `18.0 / 29.6`, `@dunx/http` `18.8 / 29.7`, and `NestJS` `35.4 / 59.6 MiB`; containerless `Hono` measures `15.1 / 27.7` and raw `Bun.serve` `12.9 / 25.3 MiB`).
 
 :::info Benchmark Fairness Notes
 

@@ -153,4 +153,3 @@ See [Errors, Events & Logs](/en/reference/conventions) for the complete cross-pa
 ## Next Steps
 
 - Eliminate manual `@Injectable(...)` lists with OXC AST analysis: [Auto DI (Transform)](/en/guide/core/transform)
-- Wire structured logging, metrics, and tracing end-to-end: [Reliability & Ops Overview](/en/ops/overview)

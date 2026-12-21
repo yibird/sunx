@@ -219,5 +219,7 @@ console.log(created.length, errors.length, ringBuffer.size);
 
 ## 下一步
 
-- [脱敏清洗与序列化器](./redaction-and-serializers) —— 配置 23 项内置敏感键、路径通配符、自定义 `censor` 与防爆清洗上限。
+- [脱敏与清洗](./redaction) —— 配置 23 项内置敏感键、路径通配符、自定义 `censor` 与防爆清洗上限。
+- [自定义序列化器](./serializers) —— 使用内置 `serializeError` / `serializeRequest` / `serializeResponse` 与领域对象投影。
 - [全链路追踪与 ALS 上下文](./tracing-and-context) —— 用 `AsyncLocalStorage` 与一行透传器打通 HTTP / Queue / Schedule / Email。
+- [自定义传输器与格式化](./custom-extensions) —— 编写自定义 `LogTransport` 与 `LogFormat`。

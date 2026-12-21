@@ -1,5 +1,5 @@
 ---
-title: 核心概念与外到内组合管线
+title: 总览
 ---
 
 import { ResiliencePipelineFlow } from '../../../../components/flows/SunxFlows';
@@ -320,7 +320,7 @@ export const resilienceModule = ResilienceModule.forRootAsync({
 
 ## 下一步阅读
 
-- [7 大弹性策略逐个详解](./policies)：深入每个策略的核心原理、关键配置项与独立可运行 Demo（含熔断器交互式状态机）。
-- [HTTP 入站防护与路由装饰器](./http-protection)：了解 `@RateLimit` / `@CircuitBreaker` / `@Bulkhead` / `@Timeout` / `@UseResilience` 装饰器、`httpRateLimit` 与标准错误映射。
-- [分布式 Redis 限流存储](./redis-rate-limit)：基于 `Bun.RedisClient` + 单次原子 Lua 脚本实现多副本一致限流。
-- [自定义扩展、事件、错误与契约测试](./events-errors-and-testing)：编写自定义策略与 `RateLimitStore`、运行契约测试并查阅完整错误与事件表。
+- 逐个策略详解：[限流](./rate-limiter)、[熔断器](./circuit-breaker)、[舱壁隔离](./bulkhead)、[重试与重试预算](./retry)、[超时控制](./timeout)、[降级兜底](./fallback)、[对冲请求](./hedge)。
+- [HTTP 装饰器与中间件](./http-protection)：`@RateLimit`、`@CircuitBreaker`、`@Bulkhead`、`@Timeout`、`@UseResilience`、`httpRateLimit` 与错误映射。
+- [Redis 分布式限流](./redis-rate-limit)：基于 `Bun.RedisClient` + 原子 Lua 脚本实现多副本一致限流。
+- [自定义策略与存储](./custom-extensions)、[事件与错误](./events-and-errors)、[契约测试](./testing)。

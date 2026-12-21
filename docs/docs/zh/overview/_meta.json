@@ -1,11 +1,6 @@
 [
   {
     "type": "file",
-    "name": "first-steps",
-    "label": "快速开始"
-  },
-  {
-    "type": "file",
     "name": "controllers",
     "label": "控制器"
   },

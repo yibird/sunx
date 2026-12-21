@@ -1,5 +1,4 @@
 [
-  { "type": "file", "name": "overview", "label": "总览" },
   {
     "type": "dir",
     "name": "logger",
@@ -27,6 +26,5 @@
     "label": "弹性保护",
     "collapsible": true,
     "collapsed": true
-  },
-  { "type": "file", "name": "production-blueprint", "label": "生产实战蓝图" }
+  }
 ]
