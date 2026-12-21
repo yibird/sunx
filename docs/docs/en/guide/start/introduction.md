@@ -73,6 +73,7 @@ Sunx organizes its ecosystem into **14 focused, composable packages**. The micro
 | Transport | `@sunxjs/http` | Native `Bun.serve` routing, Standard Schema validation, middleware, CORS/rate-limit/health, SSE/WS, `app.inject()` | [HTTP Overview](/en/web/overview) |
 | Transport | `@sunxjs/openapi` | App-wide route/schema discovery generating OpenAPI 3.1/3.2 specs and Scalar/Swagger renderers | [OpenAPI](/en/openapi) |
 | Data | `@sunxjs/sql` | Native `Bun.SQL`, startup verification, health checks, named connections, sanitized tracing | [SQL](/en/data/sql) |
+| Data | `@sunxjs/drizzle` | Drizzle ORM 1.0, `bun-sql/*` & `bun-sqlite`, shared `@sunxjs/sql`, `DrizzleTransactionHost`, `@Transactional()` | [Drizzle](/en/data/drizzle) |
 | Data | `@sunxjs/cache` | Memory & remote stores, O(1) eviction, L1+L2 multi-level cache, invalidation pub/sub, Singleflight | [Caching](/en/data/cache) |
 | Infrastructure | `@sunxjs/storage` | Unified object/file storage: Memory, atomic LocalFs, Bun-native S3, multi-disk registry | [Object Storage](/en/infra/storage) |
 | Infrastructure | `@sunxjs/queue` | Durable background queues: Memory, Bun-native Redis Streams, BullMQ/RabbitMQ, retries & DLQ | [Task Queues](/en/infra/queue) |

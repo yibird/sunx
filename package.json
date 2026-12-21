@@ -24,7 +24,8 @@
     "packages/rpc",
     "packages/auth",
     "packages/testing",
-    "packages/cli"
+    "packages/cli",
+    "packages/drizzle"
   ],
   "scripts": {
     "prepare": "simple-git-hooks",
