@@ -80,6 +80,7 @@ export default defineConfig({
       "auth",
       "cache",
       "storage",
+      "sql",
       "queue",
       "schedule",
       "email",

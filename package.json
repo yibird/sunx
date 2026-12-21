@@ -15,6 +15,7 @@
     "packages/open-api",
     "packages/observability",
     "packages/storage",
+    "packages/sql",
     "packages/queue",
     "packages/email",
     "packages/logger",

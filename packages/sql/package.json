@@ -1,0 +1,63 @@
+{
+  "name": "@sunxjs/sql",
+  "version": "0.0.1",
+  "description": "@sunxjs/core integrated native Bun.SQL client module with lifecycle verification, health checks, handle unwrapping, and sanitized query tracing",
+  "keywords": [
+    "sunx",
+    "bun",
+    "sql",
+    "bun-sql",
+    "postgres",
+    "mysql",
+    "sqlite"
+  ],
+  "license": "MIT",
+  "author": "zchengfeng",
+  "homepage": "https://github.com/yibird/sunx#readme",
+  "bugs": {
+    "url": "https://github.com/yibird/sunx/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yibird/sunx.git",
+    "directory": "packages/sql"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "bun": ">=1.5.0"
+  },
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/src/testing/contracts.d.ts",
+      "default": "./dist/src/testing/contracts.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "typecheck": "bun check",
+    "test": "bun test ./test",
+    "test:coverage": "bun test --coverage ./test",
+    "example": "bun examples/basic.ts"
+  },
+  "dependencies": {
+    "@sunxjs/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0"
+  }
+}

@@ -10,6 +10,7 @@ Sunx 将数据库访问与多级缓存统一收口在 **数据** 章节下。所
 
 | 需求场景 | 推荐模块 | 核心特点 |
 |---|---|---|
+| 原生 SQL、极致性能、零第三方依赖 | [`@sunxjs/sql`](./sql) | 直接暴露真实 `Bun.SQL` 实例（`instanceof SQL`），内置连接校验、健康检查、命名多连接、单遍脱敏追踪与 `unwrapSql` / `bindSqlHandle` |
 | 热点缓存、防击穿回源、L1/L2 多级一致性 | [`@sunxjs/cache`](./cache) | 零依赖 `MemoryStore`（O(1) LRU 淘汰）、Singleflight 请求合并、多节点失效通知与可插拔远程存储 |
 
 ## 统一生命周期与可观测约定

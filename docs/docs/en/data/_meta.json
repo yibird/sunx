@@ -1,5 +1,6 @@
 [
   { "type": "file", "name": "index", "label": "Overview" },
+  { "type": "file", "name": "sql", "label": "SQL" },
   {
     "type": "dir",
     "name": "cache",
