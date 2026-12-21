@@ -26,6 +26,7 @@ import {
 } from "./engine.ts";
 import {
   DuplicateScheduleError,
+  ScheduleConfigurationError,
   ScheduleDefinitionError,
   ScheduleError,
   ScheduleFinishedError,
@@ -154,6 +155,9 @@ function sourceFromMetadata(module: string, provider: string, method: string): S
   return Object.freeze({ type: "decorator", module, provider, method });
 }
 
+const TELEMETRY_ATTACH = Symbol.for("sunx:telemetry:attach");
+const TELEMETRY_SOURCE = Symbol.for("sunx:telemetry:source");
+
 /**
  * 进程内任务调度器。
  * 应通过 `ScheduleModule` 注册并从 Core 容器获取；构造函数仅作为模块工厂与单元测试的实现细节。
@@ -178,6 +182,9 @@ export class Scheduler
   readonly #completedDynamicOnce = new Set<string>();
   /** 调度器级活动执行集合（含已被 `remove()` 移出注册表的在途执行），确保停机与释放无遗漏。 */
   readonly #activeRuns = new Set<ActiveRun>();
+  #telemetryUnsubscribers: Array<() => void> | undefined;
+  #telemetrySources: Set<unknown> | undefined;
+  #telemetryHooks: Set<unknown> | undefined;
   #state: SchedulerState = "idle";
   #prepared = false;
   #preparePromise: Promise<void> | undefined;
@@ -198,6 +205,27 @@ export class Scheduler
     this.#engine = internals.engine ?? new BunScheduleEngine(this.#clock, options.keepAlive);
     // 统一通过 packageLogger 附加稳定的 package: "schedule" 字段，并在 child() 抛错时安全回退。
     this.#logger = packageLogger(logger, "schedule");
+  }
+
+  /** @internal 供 `@sunxjs/observability` 等桥接包在运行期挂载事件订阅钩子，按 source 去重并在停机后自动退订。 */
+  [TELEMETRY_ATTACH](attach: (events: EventBus) => (() => void) | void): void {
+    if (typeof attach !== "function") {
+      throw new ScheduleConfigurationError("Schedule telemetry attach hook must be a function.");
+    }
+    const source = (attach as unknown as Record<PropertyKey, unknown>)[TELEMETRY_SOURCE];
+    if (source !== undefined) {
+      this.#telemetrySources ??= new Set();
+      if (this.#telemetrySources.has(source)) return;
+      this.#telemetrySources.add(source);
+    } else {
+      this.#telemetryHooks ??= new Set();
+      if (this.#telemetryHooks.has(attach)) return;
+      this.#telemetryHooks.add(attach);
+    }
+    const unsubscribe = attach(this.#events);
+    if (typeof unsubscribe === "function") {
+      (this.#telemetryUnsubscribers ??= []).push(unsubscribe);
+    }
   }
 
   /** 当前调度器生命周期状态。 */
@@ -1517,6 +1545,17 @@ export class Scheduler
       this.#emit(SCHEDULE_EVENTS.SchedulerStopped, { unfinished: Object.freeze(unfinished) });
     } finally {
       for (const entry of entries) entry.task = undefined;
+      if (this.#telemetryUnsubscribers !== undefined) {
+        const unsubs = this.#telemetryUnsubscribers;
+        this.#telemetryUnsubscribers = undefined;
+        for (const unsub of unsubs) {
+          try {
+            unsub();
+          } catch {
+            // 遥测退订失败不得阻断调度器关闭流程。
+          }
+        }
+      }
       this.#state = "stopped";
     }
   }
@@ -1618,3 +1657,8 @@ export class Scheduler
     }
   }
 }
+
+Object.defineProperty(Scheduler.prototype, Symbol.for("sunx:telemetry:kind"), {
+  value: "schedule",
+  enumerable: false,
+});

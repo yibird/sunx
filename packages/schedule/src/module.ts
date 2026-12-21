@@ -85,9 +85,11 @@ export class ScheduleModule {
   /** 同步构造调度模块配置并立即校验所有选项。 */
   static forRoot(options: ScheduleModuleOptions = {}): DynamicModule {
     const normalized = normalizeScheduleModuleOptions(options);
+    const global = options.global ?? false;
     return {
       module: BASE,
       rootToken: Scheduler,
+      global,
       imports: [...normalized.imports],
       providers: [{ provide: OPTIONS, useValue: normalized }, schedulerProvider],
       exports: [Scheduler],
@@ -102,6 +104,7 @@ export class ScheduleModule {
     return {
       module: BASE,
       rootToken: Scheduler,
+      global: resolved.global,
       imports: [...resolved.imports],
       providers: [
         {

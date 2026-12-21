@@ -157,6 +157,9 @@ function assertScopePrefix(prefix: unknown): string {
   return prefix;
 }
 
+const TELEMETRY_ATTACH = Symbol.for("sunx:telemetry:attach");
+const TELEMETRY_SOURCE = Symbol.for("sunx:telemetry:source");
+
 /** 读取单个逻辑 Key；未命中返回 `undefined`，`null`/`false`/`0`/`""` 均原样返回。 */
 export class Cache<Value = JsonValue>
   implements OnApplicationShutdown, OnModuleDestroy, Disposable, AsyncDisposable
@@ -174,7 +177,8 @@ export class Cache<Value = JsonValue>
   readonly #localBackfillTtl: number;
   readonly #failures: NormalizedCacheOptions["failures"];
   readonly #singleflight: Singleflight | undefined;
-  readonly #observers: readonly CacheObserver[];
+  readonly #observers: CacheObserver[];
+  #telemetrySources: Set<unknown> | undefined;
   readonly #logger: Logger;
   /** 本实例唯一标识，用于识别并跳过自身发出的失效广播。 */
   readonly #origin = crypto.randomUUID();
@@ -258,8 +262,41 @@ export class Cache<Value = JsonValue>
     this.#localBackfillTtl = normalized.localBackfillTtl;
     this.#failures = normalized.failures;
     this.#singleflight = normalized.singleflightEnabled ? new Singleflight() : undefined;
-    this.#observers = normalized.observers;
+    this.#observers = [...normalized.observers];
     this.#logger = resolvedLogger;
+  }
+
+  /** @internal 供 `@sunxjs/observability` 等桥接包在运行期按需挂载 `CacheObserver`，按 source 去重。 */
+  [TELEMETRY_ATTACH](observer: CacheObserver): void {
+    if (
+      typeof observer !== "object" ||
+      observer === null ||
+      Array.isArray(observer) ||
+      typeof observer.onOperation !== "function"
+    ) {
+      throw new CacheConfigurationError("Cache observer must implement onOperation().");
+    }
+    const source = (observer as unknown as Record<PropertyKey, unknown>)[TELEMETRY_SOURCE];
+    if (source !== undefined) {
+      const sources = this.#ensureTelemetrySources();
+      if (sources.has(source)) return;
+      sources.add(source);
+    } else if (this.#observers.includes(observer)) {
+      return;
+    }
+    this.#observers.push(observer);
+  }
+
+  #ensureTelemetrySources(): Set<unknown> {
+    if (this.#telemetrySources === undefined) {
+      const sources = new Set<unknown>();
+      for (const obs of this.#observers) {
+        const src = (obs as unknown as Record<PropertyKey, unknown>)[TELEMETRY_SOURCE];
+        if (src !== undefined) sources.add(src);
+      }
+      this.#telemetrySources = sources;
+    }
+    return this.#telemetrySources;
   }
 
   /** 规范化配置、创建默认本地 `MemoryStore`（如需要）并建立 Notifier 订阅；初始化失败时自动回滚资源。 */
@@ -1774,6 +1811,11 @@ export class Cache<Value = JsonValue>
     }
   }
 }
+
+Object.defineProperty(Cache.prototype, Symbol.for("sunx:telemetry:kind"), {
+  value: "cache",
+  enumerable: false,
+});
 
 /** 手动创建 `Cache` 实例的工厂函数；`CacheModule` 内部也通过此入口创建。 */
 export const createCache: typeof Cache.create = Cache.create;

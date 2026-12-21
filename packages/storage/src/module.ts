@@ -19,11 +19,17 @@ import {
 } from "./storage.ts";
 
 /** `StorageModule.forRoot()` 配置：支持单磁盘 `StorageOptions` 或多磁盘 `StorageManagerOptions`。 */
-export type StorageModuleOptions = StorageOptions | StorageManagerOptions;
+export type StorageModuleOptions = (StorageOptions | StorageManagerOptions) & {
+  /** 是否注册为受控全局模块，默认 `false`。 */
+  readonly global?: boolean;
+};
 
 /** `StorageModule.forRootAsync()` 异步配置；`imports` 用于声明工厂依赖所在的模块。 */
 export type StorageModuleAsyncOptions<D extends readonly ProviderDependency[] = readonly []> =
-  AsyncModuleConfig<StorageModuleOptions, D>;
+  AsyncModuleConfig<StorageOptions | StorageManagerOptions, D> & {
+    /** 是否注册为受控全局模块，默认 `false`。 */
+    readonly global?: boolean;
+  };
 
 const STORAGE_OPTIONS = createToken<StorageModuleOptions>("sunx:storage:options");
 const STORAGE_BASE_MODULE = defineModule({ name: "StorageModule" });
@@ -146,6 +152,14 @@ const defaultStorageProvider = {
   useFactory: (manager: StorageManager): Storage => manager.default,
 };
 
+function assertOptionalGlobal(value: unknown, caller: string): boolean {
+  if (value === undefined) return false;
+  if (typeof value !== "boolean") {
+    throw new StorageConfigurationError(`${caller} global must be a boolean.`);
+  }
+  return value;
+}
+
 /**
  * 将 `Storage`（默认磁盘）与 `StorageManager`（多磁盘注册表）作为普通 Core Provider 注册；
  * 复用 Core 生命周期，在应用停止或启动回滚时自动关闭受管磁盘。
@@ -154,9 +168,11 @@ export class StorageModule {
   /** 注册同步配置（支持单磁盘或命名多磁盘模式），调用期即刻校验外层结构。 */
   static forRoot(options: StorageModuleOptions = {}): DynamicModule {
     assertModuleOptions(options);
+    const global = assertOptionalGlobal(options.global, "StorageModule.forRoot");
     return {
       module: STORAGE_BASE_MODULE,
       rootToken: StorageManager,
+      global,
       providers: [
         { provide: STORAGE_OPTIONS, useValue: options },
         storageManagerProvider,
@@ -189,10 +205,12 @@ export class StorageModule {
     if (options.imports !== undefined && !Array.isArray(options.imports)) {
       throw new StorageConfigurationError("StorageModule.forRootAsync imports must be an array.");
     }
+    const global = assertOptionalGlobal(options.global, "StorageModule.forRootAsync");
 
     return {
       module: STORAGE_BASE_MODULE,
       rootToken: StorageManager,
+      global,
       imports: [...(options.imports ?? [])],
       providers: [
         {

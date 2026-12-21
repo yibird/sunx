@@ -53,6 +53,8 @@ const DEFAULT_RETRY_DELAY_MS = 200;
 const DEFAULT_RETRY_MAX_DELAY_MS = 5_000;
 const DEFAULT_BATCH_CONCURRENCY = 5;
 const SET_DEFAULT_LOGGER = Symbol.for("sunx:email:setDefaultLogger");
+const TELEMETRY_ATTACH = Symbol.for("sunx:telemetry:attach");
+const TELEMETRY_SOURCE = Symbol.for("sunx:telemetry:source");
 
 /** `Mailer` 核心门面配置选项；支持按 `templates` 保留模板名与数据结构类型。 */
 export interface MailerOptions<Templates extends EmailTemplateMap = EmailTemplateMap> {
@@ -520,7 +522,8 @@ export class Mailer<Templates extends EmailTemplateMap = EmailTemplateMap>
   readonly #retry: NormalizedRetryConfig;
   readonly #batchConcurrency: number;
   readonly #templates: EmailTemplateRegistry;
-  readonly #observers: readonly EmailObserver[];
+  readonly #observers: EmailObserver[];
+  #telemetrySources: Set<unknown> | undefined;
   readonly #onBeforeSend: EmailBeforeSendHook | undefined;
   readonly #logger: Logger;
   readonly #clock: EmailClock;
@@ -537,10 +540,43 @@ export class Mailer<Templates extends EmailTemplateMap = EmailTemplateMap>
     this.#retry = config.retry;
     this.#batchConcurrency = config.batchConcurrency;
     this.#templates = config.templates;
-    this.#observers = config.observers;
+    this.#observers = [...config.observers];
     this.#onBeforeSend = config.onBeforeSend;
     this.#logger = config.logger;
     this.#clock = config.clock;
+  }
+
+  /** @internal 供 `@sunxjs/observability` 等桥接包在运行期按需挂载 `EmailObserver`，按 source 去重。 */
+  [TELEMETRY_ATTACH](observer: EmailObserver): void {
+    if (
+      typeof observer !== "object" ||
+      observer === null ||
+      Array.isArray(observer) ||
+      typeof observer.onOperation !== "function"
+    ) {
+      throw new EmailConfigurationError("Email observer must implement onOperation().");
+    }
+    const source = (observer as unknown as Record<PropertyKey, unknown>)[TELEMETRY_SOURCE];
+    if (source !== undefined) {
+      const sources = this.#ensureTelemetrySources();
+      if (sources.has(source)) return;
+      sources.add(source);
+    } else if (this.#observers.includes(observer)) {
+      return;
+    }
+    this.#observers.push(observer);
+  }
+
+  #ensureTelemetrySources(): Set<unknown> {
+    if (this.#telemetrySources === undefined) {
+      const sources = new Set<unknown>();
+      for (const obs of this.#observers) {
+        const src = (obs as unknown as Record<PropertyKey, unknown>)[TELEMETRY_SOURCE];
+        if (src !== undefined) sources.add(src);
+      }
+      this.#telemetrySources = sources;
+    }
+    return this.#telemetrySources;
   }
 
   /** 当前 `Mailer` 实例是否已关闭。 */
@@ -1151,6 +1187,11 @@ export class Mailer<Templates extends EmailTemplateMap = EmailTemplateMap>
     }
   }
 }
+
+Object.defineProperty(Mailer.prototype, Symbol.for("sunx:telemetry:kind"), {
+  value: "email",
+  enumerable: false,
+});
 
 /** 创建独立的 `Mailer` 实例；未指定 `transport` 时自动创建并拥有一个 `MemoryEmailTransport`。 */
 export function createMailer<const Templates extends EmailTemplateMap = EmailTemplateMap>(

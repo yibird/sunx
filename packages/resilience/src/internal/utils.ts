@@ -171,16 +171,36 @@ function collectObservers(hooks?: ResilienceRuntimeHooks): readonly ResilienceOb
   return list;
 }
 
+/** @internal 标识由 `ResilienceRegistry` 动态转发的旁路观测器，无活跃观测器时保持零开销。 */
+export const DYNAMIC_OBSERVER_ACTIVE = Symbol.for("sunx.resilience.dynamicObserverActive");
+
+type DynamicResilienceObserver = ResilienceObserver & {
+  [DYNAMIC_OBSERVER_ACTIVE]?: () => boolean;
+};
+
+function isDynamicActive(obs: DynamicResilienceObserver): boolean {
+  const check = obs[DYNAMIC_OBSERVER_ACTIVE];
+  return typeof check === "function" ? check() : true;
+}
+
 /** 创建旁路异常全隔离的发射器。 */
 export function createEmitter(hooks?: ResilienceRuntimeHooks): ResilienceEmitter {
   const logger: Logger | undefined = hooks?.logger;
   const eventBus: EventBus | undefined = hooks?.eventBus;
-  const observers = collectObservers(hooks);
+  const observers = collectObservers(hooks) as DynamicResilienceObserver[];
   const clock: ResilienceClock = hooks?.clock ?? systemResilienceClock;
+  const hasStaticObservers = observers.some(
+    (obs) => typeof obs[DYNAMIC_OBSERVER_ACTIVE] !== "function",
+  );
+  const dynamicObservers = observers.filter(
+    (obs) => typeof obs[DYNAMIC_OBSERVER_ACTIVE] === "function",
+  );
+  const hasActiveObserver = (): boolean =>
+    hasStaticObservers || dynamicObservers.some((obs) => isDynamicActive(obs));
 
-  return {
+  const emitter: ResilienceEmitter = {
     clock,
-    hasObservers: observers.length > 0,
+    hasObservers: hasStaticObservers,
     hasEventBus: eventBus !== undefined,
     hasLogger: logger !== undefined,
     emitEvent(event, payload) {
@@ -193,9 +213,10 @@ export function createEmitter(hooks?: ResilienceRuntimeHooks): ResilienceEmitter
       }
     },
     observe(observation) {
-      if (observers.length === 0) return;
+      if (!hasActiveObserver()) return;
       const frozen = Object.freeze(observation);
       for (const observer of observers) {
+        if (!isDynamicActive(observer)) continue;
         try {
           silenceRejection(observer.onObservation(frozen));
         } catch {
@@ -228,6 +249,13 @@ export function createEmitter(hooks?: ResilienceRuntimeHooks): ResilienceEmitter
       }
     },
   };
+  if (dynamicObservers.length > 0 && !hasStaticObservers) {
+    Object.defineProperty(emitter, "hasObservers", {
+      get: hasActiveObserver,
+      enumerable: true,
+    });
+  }
+  return emitter;
 }
 
 /** 将 `ResilienceRuntimeHooks` 与外部默认 hooks 合并（策略自带配置优先，observers 合并）。 */

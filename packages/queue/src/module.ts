@@ -18,6 +18,7 @@ import {
 } from "@sunxjs/core";
 import { QueueConfigurationError } from "./errors.ts";
 import {
+  assertBoolean,
   isRecord,
   normalizeQueueModuleOptions,
   type NormalizedQueueModuleOptions,
@@ -73,9 +74,14 @@ export class QueueModule {
   /** 同步配置并注册 `QueueManager`。 */
   static forRoot(options: QueueModuleOptions = {}): DynamicModule {
     const normalized = normalizeQueueModuleOptions(options);
+    const global =
+      options.global === undefined
+        ? false
+        : assertBoolean(options.global, "global", QueueConfigurationError);
     return {
       module: QUEUE_BASE_MODULE,
       rootToken: QueueManager,
+      global,
       imports: [...normalized.imports],
       providers: [{ provide: QUEUE_OPTIONS, useValue: normalized }, queueManagerProvider],
       exports: [QueueManager],
@@ -101,10 +107,15 @@ export class QueueModule {
     if (options.imports !== undefined && !Array.isArray(options.imports)) {
       throw new QueueConfigurationError("QueueModule.forRootAsync imports must be an array.");
     }
+    const global =
+      options.global === undefined
+        ? false
+        : assertBoolean(options.global, "global", QueueConfigurationError);
 
     return {
       module: QUEUE_BASE_MODULE,
       rootToken: QueueManager,
+      global,
       imports: [...(options.imports ?? [])],
       providers: [
         {

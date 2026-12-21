@@ -39,11 +39,17 @@ export type IdempotencyModuleOptions = IdempotencyServiceOptions &
     | "failureMode"
     | "maxKeyLength"
     | "logger"
-  >;
+  > & {
+    /** 是否注册为受控全局模块，默认 `false`。 */
+    readonly global?: boolean;
+  };
 
 /** `IdempotencyModule.forRootAsync()` 异步配置；`imports` 用于声明工厂依赖（如共享 Redis 连接）所在的模块。 */
 export type IdempotencyModuleAsyncOptions<D extends readonly ProviderDependency[] = readonly []> =
-  AsyncModuleConfig<IdempotencyModuleOptions | undefined | void, D>;
+  AsyncModuleConfig<Omit<IdempotencyModuleOptions, "global"> | undefined | void, D> & {
+    /** 是否注册为受控全局模块，默认 `false`。 */
+    readonly global?: boolean;
+  };
 
 const IDEMPOTENCY_OPTIONS = createToken<IdempotencyModuleOptions>("sunx:idempotency:options");
 const IDEMPOTENCY_BASE_MODULE = defineModule({ name: "IdempotencyModule" });
@@ -125,6 +131,14 @@ const httpOptionsProvider = {
     extractHttpOptions(config, packageLogger(config.logger ?? logger, "idempotency")),
 };
 
+function assertOptionalGlobal(value: unknown, caller: string): boolean {
+  if (value === undefined) return false;
+  if (typeof value !== "boolean") {
+    throw new IdempotencyConfigurationError(`${caller} global must be a boolean.`);
+  }
+  return value;
+}
+
 /**
  * 将 `IdempotencyService` 与 `IdempotencyMiddleware` 注册为 `@sunxjs/core` 动态模块：
  * - 自动接入 Core `LOGGER`（`packageLogger(logger, "idempotency")`）与 `EVENT_BUS`；
@@ -136,9 +150,11 @@ export class IdempotencyModule {
   /** 注册同步幂等配置，调用时立即校验配置合法性。 */
   static forRoot(options: IdempotencyModuleOptions = {}): DynamicModule {
     validateModuleOptions(options);
+    const global = assertOptionalGlobal(options.global, "IdempotencyModule.forRoot");
     return {
       module: IDEMPOTENCY_BASE_MODULE,
       rootToken: IdempotencyService,
+      global,
       providers: [
         { provide: IDEMPOTENCY_OPTIONS, useValue: options },
         serviceProvider,
@@ -175,10 +191,12 @@ export class IdempotencyModule {
         "IdempotencyModule.forRootAsync imports must be an array.",
       );
     }
+    const global = assertOptionalGlobal(options.global, "IdempotencyModule.forRootAsync");
 
     return {
       module: IDEMPOTENCY_BASE_MODULE,
       rootToken: IdempotencyService,
+      global,
       imports: [...(options.imports ?? [])],
       providers: [
         {

@@ -103,12 +103,18 @@ export interface CacheOptions<Value = JsonValue> {
   readonly logger?: Logger;
 }
 
-/** `CacheModule.forRoot()` 配置类型别名。 */
-export type CacheModuleOptions = CacheOptions;
+/** `CacheModule.forRoot()` 配置类型。 */
+export interface CacheModuleOptions extends CacheOptions {
+  /** 是否注册为受控全局模块，默认 `false`。 */
+  readonly global?: boolean;
+}
 
 /** `CacheModule.forRootAsync()` 异步配置类型；`imports` 用于引入工厂依赖所在模块。 */
 export type CacheModuleAsyncOptions<D extends readonly ProviderDependency[] = readonly []> =
-  AsyncModuleConfig<CacheModuleOptions, D>;
+  AsyncModuleConfig<CacheOptions, D> & {
+    /** 是否注册为受控全局模块，默认 `false`。 */
+    readonly global?: boolean;
+  };
 
 /** 经过完整校验与默认值填充后的内部规范化配置。 */
 export interface NormalizedCacheOptions {

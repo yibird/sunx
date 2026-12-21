@@ -15,11 +15,17 @@ import { isRecord } from "./internal/utils.ts";
 import { ResilienceRegistry, type ResilienceRegistryOptions } from "./registry.ts";
 
 /** `ResilienceModule.forRoot()` 配置选项。 */
-export type ResilienceModuleOptions = ResilienceRegistryOptions;
+export type ResilienceModuleOptions = ResilienceRegistryOptions & {
+  /** 是否注册为受控全局模块，默认 `false`。 */
+  readonly global?: boolean;
+};
 
 /** `ResilienceModule.forRootAsync()` 异步配置；`imports` 用于声明工厂依赖所在的模块。 */
 export type ResilienceModuleAsyncOptions<D extends readonly InjectionToken[] = readonly []> =
-  AsyncModuleConfig<ResilienceModuleOptions, D>;
+  AsyncModuleConfig<ResilienceRegistryOptions, D> & {
+    /** 是否注册为受控全局模块，默认 `false`。 */
+    readonly global?: boolean;
+  };
 
 const RESILIENCE_OPTIONS = createToken<ResilienceModuleOptions>("sunx:resilience:options");
 const RESILIENCE_BASE_MODULE = defineModule({ name: "ResilienceModule" });
@@ -50,6 +56,14 @@ const registryProvider = {
     }),
 };
 
+function assertOptionalGlobal(value: unknown, caller: string): boolean {
+  if (value === undefined) return false;
+  if (typeof value !== "boolean") {
+    throw new ResilienceConfigurationError(`${caller} global must be a boolean.`);
+  }
+  return value;
+}
+
 /**
  * 将 `ResilienceRegistry` 作为普通 `@sunxjs/core` Provider 注册的动态模块：
  * 自动注入 Core `LOGGER`（单次包装 `packageLogger(logger, "resilience")`）与 `EVENT_BUS`，
@@ -59,9 +73,11 @@ export class ResilienceModule {
   /** 注册同步弹性保护配置，调用时急切校验选项结构。 */
   static forRoot(options: ResilienceModuleOptions = {}): DynamicModule {
     const validated = validateModuleOptions(options);
+    const global = assertOptionalGlobal(validated.global, "ResilienceModule.forRoot");
     return {
       module: RESILIENCE_BASE_MODULE,
       rootToken: ResilienceRegistry,
+      global,
       providers: [{ provide: RESILIENCE_OPTIONS, useValue: validated }, registryProvider],
       exports: [ResilienceRegistry],
     };
@@ -91,10 +107,12 @@ export class ResilienceModule {
         "ResilienceModule.forRootAsync imports must be an array.",
       );
     }
+    const global = assertOptionalGlobal(options.global, "ResilienceModule.forRootAsync");
 
     return {
       module: RESILIENCE_BASE_MODULE,
       rootToken: ResilienceRegistry,
+      global,
       imports: [...(options.imports ?? [])],
       providers: [
         {

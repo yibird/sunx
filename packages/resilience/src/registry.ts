@@ -18,7 +18,13 @@ import {
   ResilienceConfigurationError,
   ResiliencePolicyNotFoundError,
 } from "./errors.ts";
-import { assertObject, assertPolicyName, mergeRuntimeHooks } from "./internal/utils.ts";
+import {
+  assertObject,
+  assertPolicyName,
+  DYNAMIC_OBSERVER_ACTIVE,
+  mergeRuntimeHooks,
+  silenceRejection,
+} from "./internal/utils.ts";
 import { BulkheadPolicy, type BulkheadPolicyOptions } from "./policies/bulkhead.ts";
 import { CircuitBreakerPolicy, type CircuitBreakerOptions } from "./policies/circuit-breaker.ts";
 import { FallbackPolicy, type FallbackPolicyOptions } from "./policies/fallback.ts";
@@ -79,6 +85,9 @@ export interface ResilienceRegistryOptions extends ResilienceRuntimeHooks {
 /** 内部符号：供 `httpResilience({ registry })` 注册路由装饰器创建的受管策略销毁钩子。 */
 export const REGISTER_DISPOSABLE = Symbol.for("sunx.resilience.registry.registerDisposable");
 
+const TELEMETRY_ATTACH = Symbol.for("sunx:telemetry:attach");
+const TELEMETRY_SOURCE = Symbol.for("sunx:telemetry:source");
+
 /**
  * 弹性策略注册中心与门面服务：
  * - 统一管理命名策略及其生命周期（接入 Core `onApplicationShutdown`/`onModuleDestroy`/`dispose`/`Symbol.asyncDispose`）；
@@ -87,6 +96,9 @@ export const REGISTER_DISPOSABLE = Symbol.for("sunx.resilience.registry.register
  */
 export class ResilienceRegistry implements OnApplicationShutdown, OnModuleDestroy, Disposable {
   readonly #hooks: ResilienceRuntimeHooks;
+  readonly #initialObservers: readonly ResilienceObserver[];
+  readonly #telemetryObservers: ResilienceObserver[] = [];
+  #telemetrySources: Set<unknown> | undefined;
   readonly #policies = new Map<string, ResiliencePolicy<any>>();
   readonly #disposables = new Set<() => void | Promise<void>>();
   #closed = false;
@@ -96,19 +108,38 @@ export class ResilienceRegistry implements OnApplicationShutdown, OnModuleDestro
     const logger: Logger | undefined = options.logger
       ? packageLogger(options.logger, "resilience")
       : undefined;
-    const observers: ResilienceObserver[] = [];
-    if (options.observer) observers.push(options.observer);
+    const initialObservers: ResilienceObserver[] = [];
+    if (options.observer) initialObservers.push(options.observer);
     if (options.observers) {
       for (const obs of options.observers) {
-        if (obs) observers.push(obs);
+        if (obs) initialObservers.push(obs);
       }
     }
+    this.#initialObservers = Object.freeze(initialObservers);
+
+    const dynamicObservers = this.#telemetryObservers;
+    const dynamicForwarder: ResilienceObserver = {
+      onObservation(observation): void {
+        for (const obs of dynamicObservers) {
+          try {
+            silenceRejection(obs.onObservation(observation));
+          } catch {
+            // 隔离动态观测器同步异常
+          }
+        }
+      },
+    };
+    Object.defineProperty(dynamicForwarder, DYNAMIC_OBSERVER_ACTIVE, {
+      value: () => dynamicObservers.length > 0,
+      enumerable: false,
+    });
+    const observers: ResilienceObserver[] = [...initialObservers, dynamicForwarder];
 
     this.#hooks = Object.freeze({
       ...(logger ? { logger } : {}),
       ...(options.eventBus ? { eventBus: options.eventBus } : {}),
       ...(options.clock ? { clock: options.clock } : {}),
-      ...(observers.length > 0 ? { observers: Object.freeze(observers) } : {}),
+      observers: Object.freeze(observers),
     });
 
     if (options.policies !== undefined) {
@@ -117,6 +148,46 @@ export class ResilienceRegistry implements OnApplicationShutdown, OnModuleDestro
         this.register(name, definition);
       }
     }
+  }
+
+  /** @internal 供 `@sunxjs/observability` 等桥接包在运行期按需挂载 `ResilienceObserver`，按 source 去重。 */
+  [TELEMETRY_ATTACH](observer: ResilienceObserver): void {
+    if (
+      typeof observer !== "object" ||
+      observer === null ||
+      Array.isArray(observer) ||
+      typeof observer.onObservation !== "function"
+    ) {
+      throw new ResilienceConfigurationError("Resilience observer must implement onObservation().");
+    }
+    const source = (observer as unknown as Record<PropertyKey, unknown>)[TELEMETRY_SOURCE];
+    if (source !== undefined) {
+      const sources = this.#ensureTelemetrySources();
+      if (sources.has(source)) return;
+      sources.add(source);
+    } else if (
+      this.#initialObservers.includes(observer) ||
+      this.#telemetryObservers.includes(observer)
+    ) {
+      return;
+    }
+    this.#telemetryObservers.push(observer);
+  }
+
+  #ensureTelemetrySources(): Set<unknown> {
+    if (this.#telemetrySources === undefined) {
+      const sources = new Set<unknown>();
+      for (const obs of this.#initialObservers) {
+        const src = (obs as unknown as Record<PropertyKey, unknown>)[TELEMETRY_SOURCE];
+        if (src !== undefined) sources.add(src);
+      }
+      for (const obs of this.#telemetryObservers) {
+        const src = (obs as unknown as Record<PropertyKey, unknown>)[TELEMETRY_SOURCE];
+        if (src !== undefined) sources.add(src);
+      }
+      this.#telemetrySources = sources;
+    }
+    return this.#telemetrySources;
   }
 
   /** 返回注册中心共享的运行期观测与日志 hooks，便于手工组合自定义策略。 */
@@ -325,6 +396,11 @@ export class ResilienceRegistry implements OnApplicationShutdown, OnModuleDestro
     }
   }
 }
+
+Object.defineProperty(ResilienceRegistry.prototype, Symbol.for("sunx:telemetry:kind"), {
+  value: "resilience",
+  enumerable: false,
+});
 
 /** 创建独立的 `ResilienceRegistry` 实例（不依赖容器也可独立使用）。 */
 export function createResilienceRegistry(

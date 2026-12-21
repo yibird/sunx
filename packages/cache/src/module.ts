@@ -40,18 +40,28 @@ const cacheProvider = {
   },
 };
 
+function assertOptionalGlobal(value: unknown, caller: string): boolean {
+  if (value === undefined) return false;
+  if (typeof value !== "boolean") {
+    throw new CacheConfigurationError(`${caller} global must be a boolean.`);
+  }
+  return value;
+}
+
 /**
  * 将 `Cache` 作为普通 `@sunxjs/core` Provider 注册的动态模块，不引入第二套生命周期或 DI。
- * - 需要注入 `Cache` 的业务模块导入同一个 `forRoot()` / `forRootAsync()` 返回值即可；
+ * - 需要注入 `Cache` 的业务模块导入同一个 `forRoot()` / `forRootAsync()` 返回值即可（或显式传 `global: true`）；
  * - `app.stop()` / `app.close()` 以及 `app.init()` / `app.start()` 失败回滚都会自动关闭托管缓存资源。
  */
 export class CacheModule {
   /** 使用静态配置注册缓存模块，并即刻校验配置合法性。 */
   static forRoot(options: CacheModuleOptions = {}): DynamicModule {
     normalizeCacheOptions(options);
+    const global = assertOptionalGlobal(options.global, "CacheModule.forRoot");
     return {
       module: CACHE_BASE_MODULE,
       rootToken: Cache,
+      global,
       providers: [{ provide: CACHE_OPTIONS, useValue: options }, cacheProvider],
       exports: [Cache],
     };
@@ -76,9 +86,11 @@ export class CacheModule {
     if (options.inject !== undefined && !Array.isArray(options.inject)) {
       throw new CacheConfigurationError("CacheModule.forRootAsync inject must be an array.");
     }
+    const global = assertOptionalGlobal(options.global, "CacheModule.forRootAsync");
     return {
       module: CACHE_BASE_MODULE,
       rootToken: Cache,
+      global,
       imports: [...(options.imports ?? [])],
       providers: [
         {

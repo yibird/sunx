@@ -298,6 +298,10 @@ function safeReason(error: unknown): string {
  * - 统一处理锁获取、栅栏令牌、心跳续租、指纹比对、并发等待重放、故障降级、事件发布与结构化日志；
  * - 实现 Core 生命周期钩子，应用停机时幂等释放受管存储资源而不关闭外部复用连接。
  */
+const TELEMETRY_ATTACH = Symbol.for("sunx:telemetry:attach");
+const TELEMETRY_SOURCE = Symbol.for("sunx:telemetry:source");
+
+/** 幂等核心服务：封装锁获取/续租/提交/释放、并发冲突等待与响应重放。 */
 export class IdempotencyService implements OnApplicationShutdown, OnModuleDestroy, Disposable {
   readonly #store: IdempotencyStore;
   readonly #ownsStore: boolean;
@@ -312,7 +316,8 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
   readonly #maxKeyLength: number;
   readonly #logger: Logger | undefined;
   readonly #eventBus: EventBus | undefined;
-  readonly #observer: IdempotencyObserver | undefined;
+  readonly #observers: IdempotencyObserver[];
+  #telemetrySources: Set<unknown> | undefined;
   readonly #clock: IdempotencyClock;
   readonly #activeTimers = new Set<ReturnType<typeof setTimeout>>();
   readonly #inFlightNotify = new Map<
@@ -349,8 +354,41 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
     this.#maxKeyLength = options.maxKeyLength ?? DEFAULT_MAX_KEY_LENGTH;
     this.#logger = options.logger ? packageLogger(options.logger, "idempotency") : undefined;
     this.#eventBus = options.eventBus;
-    this.#observer = options.observer;
+    this.#observers = options.observer ? [options.observer] : [];
     this.#clock = options.clock ?? systemIdempotencyClock;
+  }
+
+  /** @internal 供 `@sunxjs/observability` 等桥接包在运行期按需挂载 `IdempotencyObserver`，按 source 去重。 */
+  [TELEMETRY_ATTACH](observer: IdempotencyObserver): void {
+    if (
+      typeof observer !== "object" ||
+      observer === null ||
+      Array.isArray(observer) ||
+      typeof observer.onOperation !== "function"
+    ) {
+      throw new IdempotencyConfigurationError("Idempotency observer must implement onOperation().");
+    }
+    const source = (observer as unknown as Record<PropertyKey, unknown>)[TELEMETRY_SOURCE];
+    if (source !== undefined) {
+      const sources = this.#ensureTelemetrySources();
+      if (sources.has(source)) return;
+      sources.add(source);
+    } else if (this.#observers.includes(observer)) {
+      return;
+    }
+    this.#observers.push(observer);
+  }
+
+  #ensureTelemetrySources(): Set<unknown> {
+    if (this.#telemetrySources === undefined) {
+      const sources = new Set<unknown>();
+      for (const obs of this.#observers) {
+        const src = (obs as unknown as Record<PropertyKey, unknown>)[TELEMETRY_SOURCE];
+        if (src !== undefined) sources.add(src);
+      }
+      this.#telemetrySources = sources;
+    }
+    return this.#telemetrySources;
   }
 
   /** 底层存储实例名称（如 `"memory"`、`"redis"`）。 */
@@ -1065,14 +1103,17 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
   }
 
   #observe(observation: IdempotencyObservation): void {
-    if (this.#observer === undefined) return;
-    try {
-      const result = this.#observer.onOperation(Object.freeze(observation));
-      if (result && typeof (result as PromiseLike<unknown>).then === "function") {
-        void Promise.resolve(result).catch(() => undefined);
+    if (this.#observers.length === 0) return;
+    const frozen = Object.freeze(observation);
+    for (const observer of this.#observers) {
+      try {
+        const result = observer.onOperation(frozen);
+        if (result && typeof (result as PromiseLike<unknown>).then === "function") {
+          void Promise.resolve(result).catch(() => undefined);
+        }
+      } catch {
+        // 观测钩子异常完全隔离
       }
-    } catch {
-      // 观测钩子异常完全隔离
     }
   }
 
@@ -1100,6 +1141,11 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
     }
   }
 }
+
+Object.defineProperty(IdempotencyService.prototype, Symbol.for("sunx:telemetry:kind"), {
+  value: "idempotency",
+  enumerable: false,
+});
 
 function waitForSignalOrTimeout(
   waiter: Promise<void>,

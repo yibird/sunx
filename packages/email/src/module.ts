@@ -18,11 +18,17 @@ import {
 } from "./mailer.ts";
 
 /** `EmailModule.forRoot()` 配置选项。 */
-export type EmailModuleOptions = MailerOptions;
+export type EmailModuleOptions = MailerOptions & {
+  /** 是否注册为受控全局模块，默认 `false`。 */
+  readonly global?: boolean;
+};
 
 /** `EmailModule.forRootAsync()` 异步配置；`imports` 用于声明工厂依赖所在的模块。 */
 export type EmailModuleAsyncOptions<D extends readonly ProviderDependency[] = readonly []> =
-  AsyncModuleConfig<EmailModuleOptions, D>;
+  AsyncModuleConfig<MailerOptions, D> & {
+    /** 是否注册为受控全局模块，默认 `false`。 */
+    readonly global?: boolean;
+  };
 
 const EMAIL_PREPARED_OPTIONS = createToken<PreparedMailerOptions>("sunx:email:options");
 const EMAIL_BASE_MODULE = defineModule({ name: "EmailModule" });
@@ -38,6 +44,14 @@ const mailerProvider = {
     createMailerFromPrepared(prepared, logger),
 };
 
+function assertOptionalGlobal(value: unknown, caller: string): boolean {
+  if (value === undefined) return false;
+  if (typeof value !== "boolean") {
+    throw new EmailConfigurationError(`${caller} global must be a boolean.`);
+  }
+  return value;
+}
+
 /**
  * 将 `Mailer` 作为普通 `@sunxjs/core` Provider 注册的动态模块：
  * 自动注入 Core `LOGGER`（由 `Mailer` 通过 `packageLogger(logger, "email")` 单次包装），
@@ -47,9 +61,11 @@ export class EmailModule {
   /** 注册同步邮件配置，调用时单次急切校验并规范化配置。 */
   static forRoot(options: EmailModuleOptions = {}): DynamicModule {
     const prepared = prepareMailerOptions(options);
+    const global = assertOptionalGlobal(options.global, "EmailModule.forRoot");
     return {
       module: EMAIL_BASE_MODULE,
       rootToken: Mailer,
+      global,
       providers: [{ provide: EMAIL_PREPARED_OPTIONS, useValue: prepared }, mailerProvider],
       exports: [Mailer],
     };
@@ -74,10 +90,12 @@ export class EmailModule {
     if (options.imports !== undefined && !Array.isArray(options.imports)) {
       throw new EmailConfigurationError("EmailModule.forRootAsync imports must be an array.");
     }
+    const global = assertOptionalGlobal(options.global, "EmailModule.forRootAsync");
 
     return {
       module: EMAIL_BASE_MODULE,
       rootToken: Mailer,
+      global,
       imports: [...(options.imports ?? [])],
       providers: [
         {

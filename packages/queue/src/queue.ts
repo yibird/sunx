@@ -299,6 +299,9 @@ export class Queue<T = unknown> {
   }
 }
 
+const TELEMETRY_ATTACH = Symbol.for("sunx:telemetry:attach");
+const TELEMETRY_SOURCE = Symbol.for("sunx:telemetry:source");
+
 /**
  * 队列核心运行时管理器。
  * 统一编排驱动连接、Worker 并发消费、`@Processor` 自动发现、每任务独立 `ScopeContext("job")`、
@@ -320,7 +323,8 @@ export class QueueManager
   readonly #serializer: QueueSerializer;
   readonly #driver: QueueDriver;
   readonly #ownsDriver: boolean;
-  readonly #observers: readonly QueueObserver[];
+  readonly #observers: QueueObserver[];
+  #telemetrySources: Set<unknown> | undefined;
   readonly #enqueueInterceptors: readonly QueueInterceptor[];
   readonly #executionInterceptors: readonly QueueInterceptor[];
 
@@ -349,7 +353,7 @@ export class QueueManager
     this.#events = events;
     this.#clock = options.clock;
     this.#serializer = options.serializer;
-    this.#observers = options.observers;
+    this.#observers = [...options.observers];
     this.#enqueueInterceptors = options.interceptors.filter(
       (interceptor) => typeof interceptor.onEnqueue === "function",
     );
@@ -1765,6 +1769,39 @@ export class QueueManager
     }
   }
 
+  /** @internal 供 `@sunxjs/observability` 等桥接包在运行期按需挂载 `QueueObserver`，按 source 去重。 */
+  [TELEMETRY_ATTACH](observer: QueueObserver): void {
+    if (
+      typeof observer !== "object" ||
+      observer === null ||
+      Array.isArray(observer) ||
+      typeof observer.record !== "function"
+    ) {
+      throw new QueueConfigurationError("Queue observer must implement record(observation).");
+    }
+    const source = (observer as unknown as Record<PropertyKey, unknown>)[TELEMETRY_SOURCE];
+    if (source !== undefined) {
+      const sources = this.#ensureTelemetrySources();
+      if (sources.has(source)) return;
+      sources.add(source);
+    } else if (this.#observers.includes(observer)) {
+      return;
+    }
+    this.#observers.push(observer);
+  }
+
+  #ensureTelemetrySources(): Set<unknown> {
+    if (this.#telemetrySources === undefined) {
+      const sources = new Set<unknown>();
+      for (const obs of this.#observers) {
+        const src = (obs as unknown as Record<PropertyKey, unknown>)[TELEMETRY_SOURCE];
+        if (src !== undefined) sources.add(src);
+      }
+      this.#telemetrySources = sources;
+    }
+    return this.#telemetrySources;
+  }
+
   #logError(
     event: string,
     message: string,
@@ -1778,3 +1815,8 @@ export class QueueManager
     }
   }
 }
+
+Object.defineProperty(QueueManager.prototype, Symbol.for("sunx:telemetry:kind"), {
+  value: "queue",
+  enumerable: false,
+});

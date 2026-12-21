@@ -263,6 +263,9 @@ function hasCopyMetadataOverride(options: StorageCopyOptions | undefined): boole
   );
 }
 
+const TELEMETRY_ATTACH = Symbol.for("sunx:telemetry:attach");
+const TELEMETRY_SOURCE = Symbol.for("sunx:telemetry:source");
+
 /**
  * 统一对象/文件存储门面：负责 Key 安全校验、前缀隔离、体积限制、错误包装、旁路观测与生命周期释放。
  * 请通过 `createStorage()`、`StorageManager` 或 `StorageModule` 创建。
@@ -280,7 +283,8 @@ export class Storage
   readonly #keyOptions: NormalizeStorageKeyOptions;
   readonly #listPrefixOptions: NormalizeStoragePrefixOptions;
   readonly #defaultPresignExpiresInSeconds: number;
-  readonly #observers: readonly StorageObserver[];
+  readonly #observers: StorageObserver[];
+  #telemetrySources: Set<unknown> | undefined;
   readonly #logger: Logger;
   readonly #lifecycle: SharedLifecycleState;
   readonly #isScopedView: boolean;
@@ -306,10 +310,46 @@ export class Storage
       preserveTrailingSlash: true,
     });
     this.#defaultPresignExpiresInSeconds = config.defaultPresignExpiresInSeconds;
-    this.#observers = config.observers;
+    // 子视图直接共享父实例的观测器数组引用，独立磁盘各自拥有独立副本。
+    this.#observers = config.isScopedView
+      ? (config.observers as StorageObserver[])
+      : [...config.observers];
     this.#logger = config.logger;
     this.#lifecycle = config.lifecycle;
     this.#isScopedView = config.isScopedView;
+  }
+
+  /** @internal 供 `@sunxjs/observability` 等桥接包在运行期按需挂载 `StorageObserver`，按 source 去重。 */
+  [TELEMETRY_ATTACH](observer: StorageObserver): void {
+    if (
+      typeof observer !== "object" ||
+      observer === null ||
+      Array.isArray(observer) ||
+      typeof observer.onOperation !== "function"
+    ) {
+      throw new StorageConfigurationError("Storage observer must implement onOperation().");
+    }
+    const source = (observer as unknown as Record<PropertyKey, unknown>)[TELEMETRY_SOURCE];
+    if (source !== undefined) {
+      const sources = this.#ensureTelemetrySources();
+      if (sources.has(source)) return;
+      sources.add(source);
+    } else if (this.#observers.includes(observer)) {
+      return;
+    }
+    this.#observers.push(observer);
+  }
+
+  #ensureTelemetrySources(): Set<unknown> {
+    if (this.#telemetrySources === undefined) {
+      const sources = new Set<unknown>();
+      for (const obs of this.#observers) {
+        const src = (obs as unknown as Record<PropertyKey, unknown>)[TELEMETRY_SOURCE];
+        if (src !== undefined) sources.add(src);
+      }
+      this.#telemetrySources = sources;
+    }
+    return this.#telemetrySources;
   }
 
   /** 底层驱动名称。 */
@@ -1171,6 +1211,21 @@ export class StorageManager<Disks extends string = string>
     this.#defaultName = resolvedDefault as Disks;
   }
 
+  /** @internal 供 `@sunxjs/observability` 等桥接包在运行期向所有注册磁盘按需挂载 `StorageObserver`。 */
+  [TELEMETRY_ATTACH](observer: StorageObserver): void {
+    if (
+      typeof observer !== "object" ||
+      observer === null ||
+      Array.isArray(observer) ||
+      typeof observer.onOperation !== "function"
+    ) {
+      throw new StorageConfigurationError("Storage observer must implement onOperation().");
+    }
+    for (const storage of this.#disks.values()) {
+      storage[TELEMETRY_ATTACH](observer);
+    }
+  }
+
   /** 默认磁盘名称。 */
   get defaultName(): Disks {
     return this.#defaultName;
@@ -1249,6 +1304,16 @@ export class StorageManager<Disks extends string = string>
     return this.close();
   }
 }
+
+Object.defineProperty(Storage.prototype, Symbol.for("sunx:telemetry:kind"), {
+  value: "storage",
+  enumerable: false,
+});
+
+Object.defineProperty(StorageManager.prototype, Symbol.for("sunx:telemetry:kind"), {
+  value: "storage",
+  enumerable: false,
+});
 
 /** 创建多磁盘 `StorageManager` 实例；自动推导磁盘名称字面量联合类型。 */
 export function createStorageManager<const Disks extends string>(

@@ -95,11 +95,16 @@ export interface ScheduleModuleOptions {
   readonly lock?: ScheduleLock;
   /** 停机排空配置。 */
   readonly shutdown?: ScheduleShutdownOptions;
+  /** 是否注册为受控全局模块，默认 `false`（仅 `ScheduleModule.forRoot()` 使用）。 */
+  readonly global?: boolean;
 }
 
 /** `ScheduleModule.forRootAsync()` 异步配置；`imports` 同时参与工厂依赖和目标模块图。 */
 export type ScheduleModuleAsyncOptions<D extends readonly ProviderDependency[] = readonly []> =
-  AsyncModuleConfig<Omit<ScheduleModuleOptions, "imports">, D>;
+  AsyncModuleConfig<Omit<ScheduleModuleOptions, "imports" | "global">, D> & {
+    /** 是否注册为受控全局模块，默认 `false`。 */
+    readonly global?: boolean;
+  };
 
 /** `Scheduler.remove()` 操作选项。 */
 export interface RemoveScheduleOptions {
@@ -148,6 +153,7 @@ export interface NormalizedScheduleModuleOptions {
 
 /** 规范化后的 `forRootAsync` 静态配置。 */
 export interface NormalizedScheduleModuleAsyncOptions<D extends readonly ProviderDependency[]> {
+  readonly global: boolean;
   readonly imports: readonly ModuleInput[];
   readonly inject: readonly ProviderDependency[];
   readonly useFactory: ScheduleModuleAsyncOptions<D>["useFactory"];
@@ -343,6 +349,9 @@ export function normalizeScheduleModuleOptions(
     fail(ScheduleConfigurationError, "Schedule module options must be an object.");
   const input: ScheduleModuleOptions = options;
 
+  if (input.global !== undefined) {
+    assertBoolean(input.global, "global", ScheduleConfigurationError);
+  }
   const autoStart =
     input.autoStart === undefined
       ? true
@@ -486,6 +495,10 @@ export function normalizeScheduleModuleAsyncOptions<const D extends readonly Pro
   if (!isRecord(options)) {
     fail(ScheduleConfigurationError, "ScheduleModule.forRootAsync() requires an options object.");
   }
+  const global =
+    options.global === undefined
+      ? false
+      : assertBoolean(options.global, "global", ScheduleConfigurationError);
   if (typeof options.useFactory !== "function") {
     fail(ScheduleConfigurationError, "useFactory must be a function.");
   }
@@ -516,6 +529,7 @@ export function normalizeScheduleModuleAsyncOptions<const D extends readonly Pro
   }
 
   return Object.freeze({
+    global,
     imports: Object.freeze(imports),
     inject: Object.freeze(inject),
     useFactory: options.useFactory,

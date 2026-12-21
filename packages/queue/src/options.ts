@@ -140,11 +140,16 @@ export interface QueueModuleOptions {
   readonly shutdown?: QueueShutdownOptions;
   /** 可注入时钟，主要用于确定性单元测试。 */
   readonly clock?: QueueClock;
+  /** 是否注册为受控全局模块，默认 `false`（仅 `QueueModule.forRoot()` 使用）。 */
+  readonly global?: boolean;
 }
 
 /** `QueueModule.forRootAsync()` 配置类型。 */
 export type QueueModuleAsyncOptions<D extends readonly ProviderDependency[] = readonly []> =
-  AsyncModuleConfig<Omit<QueueModuleOptions, "imports">, D>;
+  AsyncModuleConfig<Omit<QueueModuleOptions, "imports" | "global">, D> & {
+    /** 是否注册为受控全局模块，默认 `false`。 */
+    readonly global?: boolean;
+  };
 
 /** 归一化后的队列模块内部配置。 */
 export interface NormalizedQueueModuleOptions {
