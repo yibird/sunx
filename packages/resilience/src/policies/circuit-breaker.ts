@@ -302,22 +302,26 @@ export class CircuitBreakerPolicy implements ResiliencePolicy {
 
       if (resultTripped) {
         this.#onCallFailure(finishedAt, isSlow, isHalfOpenProbe);
-        this.#emitter.observe({
-          policy: this.name,
-          kind: this.kind,
-          outcome: "failure",
-          durationMs,
-          metadata: { state: this.#state, slow: isSlow, resultTripped: true },
-        });
+        if (this.#emitter.hasObservers) {
+          this.#emitter.observe({
+            policy: this.name,
+            kind: this.kind,
+            outcome: "failure",
+            durationMs,
+            metadata: { state: this.#state, slow: isSlow, resultTripped: true },
+          });
+        }
       } else {
         this.#onCallSuccess(finishedAt, isSlow, isHalfOpenProbe);
-        this.#emitter.observe({
-          policy: this.name,
-          kind: this.kind,
-          outcome: "success",
-          durationMs,
-          metadata: { state: this.#state, slow: isSlow },
-        });
+        if (this.#emitter.hasObservers) {
+          this.#emitter.observe({
+            policy: this.name,
+            kind: this.kind,
+            outcome: "success",
+            durationMs,
+            metadata: { state: this.#state, slow: isSlow },
+          });
+        }
       }
       return result;
     } catch (error) {
@@ -333,14 +337,16 @@ export class CircuitBreakerPolicy implements ResiliencePolicy {
         // 非故障错误（如业务 4xx 或主动取消）释放半开探测槽位但不重新触发熔断
         this.#halfOpenInFlight = Math.max(0, this.#halfOpenInFlight - 1);
       }
-      this.#emitter.observe({
-        policy: this.name,
-        kind: this.kind,
-        outcome: "failure",
-        durationMs,
-        error,
-        metadata: { state: this.#state, tripped },
-      });
+      if (this.#emitter.hasObservers) {
+        this.#emitter.observe({
+          policy: this.name,
+          kind: this.kind,
+          outcome: "failure",
+          durationMs,
+          error,
+          metadata: { state: this.#state, tripped },
+        });
+      }
       throw error;
     }
   }
@@ -439,20 +445,24 @@ export class CircuitBreakerPolicy implements ResiliencePolicy {
       retryAfterMs,
       policyName: this.name,
     });
-    this.#emitter.emitEvent(RESILIENCE_EVENTS.CircuitRejected, {
-      policy: this.name,
-      state,
-      retryAfterMs,
-    });
-    this.#emitter.observe({
-      policy: this.name,
-      kind: this.kind,
-      outcome: "rejected",
-      durationMs: 0,
-      event: RESILIENCE_EVENTS.CircuitRejected,
-      metadata: { state, retryAfterMs },
-      error,
-    });
+    if (this.#emitter.hasEventBus) {
+      this.#emitter.emitEvent(RESILIENCE_EVENTS.CircuitRejected, {
+        policy: this.name,
+        state,
+        retryAfterMs,
+      });
+    }
+    if (this.#emitter.hasObservers) {
+      this.#emitter.observe({
+        policy: this.name,
+        kind: this.kind,
+        outcome: "rejected",
+        durationMs: 0,
+        event: RESILIENCE_EVENTS.CircuitRejected,
+        metadata: { state, retryAfterMs },
+        error,
+      });
+    }
     throw error;
   }
 
@@ -488,23 +498,29 @@ export class CircuitBreakerPolicy implements ResiliencePolicy {
       }
     }
 
-    this.#emitter.emitEvent(eventName, payload as unknown as Record<string, unknown>);
-    this.#emitter.observe({
-      policy: this.name,
-      kind: this.kind,
-      outcome: "state-change",
-      durationMs: 0,
-      event: eventName,
-      metadata: payload as unknown as Readonly<Record<string, unknown>>,
-    });
-    this.#emitter.logWarn(`Circuit breaker "${this.name}" transitioned ${from} -> ${to}`, {
-      event: eventName,
-      policy: this.name,
-      from,
-      to,
-      ...(failureRate === undefined ? {} : { failureRate }),
-      ...(totalCalls === undefined ? {} : { totalCalls }),
-    });
+    if (this.#emitter.hasEventBus) {
+      this.#emitter.emitEvent(eventName, payload as unknown as Record<string, unknown>);
+    }
+    if (this.#emitter.hasObservers) {
+      this.#emitter.observe({
+        policy: this.name,
+        kind: this.kind,
+        outcome: "state-change",
+        durationMs: 0,
+        event: eventName,
+        metadata: payload as unknown as Readonly<Record<string, unknown>>,
+      });
+    }
+    if (this.#emitter.hasLogger) {
+      this.#emitter.logWarn(`Circuit breaker "${this.name}" transitioned ${from} -> ${to}`, {
+        event: eventName,
+        policy: this.name,
+        from,
+        to,
+        ...(failureRate === undefined ? {} : { failureRate }),
+        ...(totalCalls === undefined ? {} : { totalCalls }),
+      });
+    }
   }
 
   #recordBucket(now: number, failed: boolean, slow: boolean): void {

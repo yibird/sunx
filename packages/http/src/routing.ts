@@ -21,7 +21,7 @@ type ParseRouteParams<Path extends string> = Path extends `${string}/:${infer P}
     ? { readonly [K in P]: string }
     : Path extends `${string}*${string}`
       ? { readonly "*": string }
-      : Readonly<Record<string, never>>;
+      : Readonly<Record<string, string>>;
 export type RouteParams<Path extends string> = string extends Path
   ? Readonly<Record<string, string>>
   : ParseRouteParams<`/${Path}`>;
@@ -514,6 +514,8 @@ export function discoverController(
         ...(rep.jsonSchemas === undefined ? {} : { jsonSchema: rep.jsonSchemas }),
         ...(rep.missing.length === 0 ? {} : { jsonSchemaMissing: rep.missing }),
         ...(r.schemas?.status === undefined ? {} : { status: r.schemas.status }),
+        ...(r.schemas?.limits === undefined ? {} : { limits: r.schemas.limits }),
+        ...(r.schemas?.response === undefined ? {} : { response: r.schemas.response }),
       });
       const fn = method as (this: object, input?: unknown) => unknown;
       const bound = fn.bind(controller) as (input: unknown) => unknown;

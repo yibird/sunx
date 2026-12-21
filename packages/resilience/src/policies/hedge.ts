@@ -115,14 +115,16 @@ export class HedgePolicy implements ResiliencePolicy {
         clearTimer();
         parentSignal?.removeEventListener("abort", onParentAbort);
         abortAllExcept(winnerIndex, createAbortError("Hedged attempt won by another invocation."));
-        this.#emitter.observe({
-          policy: this.name,
-          kind: this.kind,
-          outcome: "success",
-          attempt: winnerIndex + 1,
-          durationMs: Math.max(0, this.#emitter.clock.now() - startedAt),
-          metadata: { launchedAttempts: launched },
-        });
+        if (this.#emitter.hasObservers) {
+          this.#emitter.observe({
+            policy: this.name,
+            kind: this.kind,
+            outcome: "success",
+            attempt: winnerIndex + 1,
+            durationMs: Math.max(0, this.#emitter.clock.now() - startedAt),
+            metadata: { launchedAttempts: launched },
+          });
+        }
         resolve(value);
       };
 
@@ -132,14 +134,16 @@ export class HedgePolicy implements ResiliencePolicy {
         clearTimer();
         parentSignal?.removeEventListener("abort", onParentAbort);
         abortAllExcept(-1, error);
-        this.#emitter.observe({
-          policy: this.name,
-          kind: this.kind,
-          outcome: "failure",
-          attempt: launched,
-          durationMs: Math.max(0, this.#emitter.clock.now() - startedAt),
-          error,
-        });
+        if (this.#emitter.hasObservers) {
+          this.#emitter.observe({
+            policy: this.name,
+            kind: this.kind,
+            outcome: "failure",
+            attempt: launched,
+            durationMs: Math.max(0, this.#emitter.clock.now() - startedAt),
+            error,
+          });
+        }
         reject(error);
       };
 
@@ -177,28 +181,34 @@ export class HedgePolicy implements ResiliencePolicy {
               // 隔离旁路异常
             }
           }
-          this.#emitter.emitEvent(
-            RESILIENCE_EVENTS.HedgeSpawned,
-            info as unknown as Record<string, unknown>,
-          );
-          this.#emitter.logDebug(
-            `Resilience hedge "${this.name}" spawned attempt ${attemptIndex + 1}`,
-            {
-              event: RESILIENCE_EVENTS.HedgeSpawned,
+          if (this.#emitter.hasEventBus) {
+            this.#emitter.emitEvent(
+              RESILIENCE_EVENTS.HedgeSpawned,
+              info as unknown as Record<string, unknown>,
+            );
+          }
+          if (this.#emitter.hasLogger) {
+            this.#emitter.logDebug(
+              `Resilience hedge "${this.name}" spawned attempt ${attemptIndex + 1}`,
+              {
+                event: RESILIENCE_EVENTS.HedgeSpawned,
+                policy: this.name,
+                hedgeIndex: attemptIndex,
+                delayMs: this.#delayMs,
+              },
+            );
+          }
+          if (this.#emitter.hasObservers) {
+            this.#emitter.observe({
               policy: this.name,
-              hedgeIndex: attemptIndex,
-              delayMs: this.#delayMs,
-            },
-          );
-          this.#emitter.observe({
-            policy: this.name,
-            kind: this.kind,
-            outcome: "hedge",
-            attempt: attemptIndex + 1,
-            durationMs: Math.max(0, this.#emitter.clock.now() - startedAt),
-            event: RESILIENCE_EVENTS.HedgeSpawned,
-            metadata: { hedgeIndex: attemptIndex, delayMs: this.#delayMs },
-          });
+              kind: this.kind,
+              outcome: "hedge",
+              attempt: attemptIndex + 1,
+              durationMs: Math.max(0, this.#emitter.clock.now() - startedAt),
+              event: RESILIENCE_EVENTS.HedgeSpawned,
+              metadata: { hedgeIndex: attemptIndex, delayMs: this.#delayMs },
+            });
+          }
         }
 
         const linked = linkAbortSignal(parentSignal);

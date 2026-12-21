@@ -1,9 +1,11 @@
+import { stat } from "node:fs/promises";
 import type {
   BindingPattern,
   BindingRestElement,
   Class,
   ParamPattern,
   parseSync as OxcParseSync,
+  TSModuleDeclaration,
   TSType,
   TSTypeName,
   TSTypeQuery,
@@ -32,10 +34,24 @@ const SKIPPED_PATH = /(^|[\\/])node_modules[\\/]|\.d\.[cm]?ts$/i;
 const CLASS_KEYWORD = /\bclass\b/;
 
 /**
- * 文件首行为该指令时跳过转换。供不依赖构造参数推断的库源码使用：发布后它们位于 `node_modules`
- * 本就不会被转换；在 monorepo/源码模式下显式跳过可避免无谓的 AST 解析与常驻内存。
+ * 文件首行（允许前导 UTF-8 BOM 与 `#!...` shebang）为该指令时跳过转换。供不依赖构造参数推断的库源码使用：
+ * 发布后它们位于 `node_modules` 本就不会被转换；在 monorepo/源码模式下显式跳过可避免无谓的 AST 解析与常驻内存。
  */
 export const TRANSFORM_IGNORE_DIRECTIVE = "// @sunxjs/transform-ignore";
+
+/** 剥离可选前导 UTF-8 BOM 与 `#!...` shebang 后检查是否包含忽略指令。 */
+function hasIgnoreDirective(source: string): boolean {
+  let offset = source.startsWith("\uFEFF") ? 1 : 0;
+  if (source.startsWith("#!", offset)) {
+    const nl = source.indexOf("\n", offset);
+    if (nl === -1) return false;
+    offset = nl + 1;
+  }
+  return source.startsWith(TRANSFORM_IGNORE_DIRECTIVE, offset);
+}
+
+/** `createTransformPlugin` 结果缓存上限（按 `path`、`mtimeMs` 与 `size` 校验）。 */
+const MAX_TRANSFORM_CACHE_ENTRIES = 1024;
 
 /** 正则匹配 Bun 传入的完整文件路径；同一路径同时命中时以 `exclude` 为准。 */
 export interface TransformOptions {
@@ -92,10 +108,39 @@ function readEntityName(
   return undefined;
 }
 
-/** 判断类型引用名是否为 `Injected` 或 `<Ns>.Injected`。 */
-function isInjectedTypeName(typeName: TSTypeName): boolean {
-  if (typeName.type === "Identifier") return typeName.name === "Injected";
-  return typeName.type === "TSQualifiedName" && typeName.right.name === "Injected";
+/** 判断类型引用名是否为 `Injected` / `OptionalInjected` 或其命名空间限定形式。 */
+function readInjectedMarkerKind(typeName: TSTypeName): "required" | "optional" | undefined {
+  const name =
+    typeName.type === "Identifier"
+      ? typeName.name
+      : typeName.type === "TSQualifiedName"
+        ? typeName.right.name
+        : undefined;
+  if (name === "Injected") return "required";
+  if (name === "OptionalInjected") return "optional";
+  return undefined;
+}
+
+/** 判断 `TSModuleDeclaration` 是否包含运行时实体（跳过纯类型命名空间与 `declare`）。 */
+function isInstantiatedNamespace(node: TSModuleDeclaration): boolean {
+  if (node.declare || node.global || !node.body) return false;
+  for (const stmt of node.body.body) {
+    const inner = stmt.type === "ExportNamedDeclaration" ? stmt.declaration : stmt;
+    if (!inner) continue;
+    if (inner.type === "VariableDeclaration" && !inner.declare) return true;
+    if (inner.type === "FunctionDeclaration" && inner.id && !inner.declare) return true;
+    if (inner.type === "ClassDeclaration" && inner.id && !inner.declare) return true;
+    if (inner.type === "TSEnumDeclaration" && !inner.declare) return true;
+    if (inner.type === "TSImportEqualsDeclaration" && inner.importKind !== "type") return true;
+    if (
+      inner.type === "TSModuleDeclaration" &&
+      inner.kind === "namespace" &&
+      isInstantiatedNamespace(inner)
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** 只把明确存在的值绑定写为 Token。即使参数类型被擦除，也保留其位置和类型文本，供 Core 精确报错。 */
@@ -113,52 +158,45 @@ function parameterDescriptor(
   const rawType = annotation?.typeAnnotation;
   const type = unwrapParens(rawType);
   const typeName = rawType ? source.slice(rawType.start, rawType.end) : "<untyped>";
-
-  // 可选参数（如 `dep?: Dep`）在未显式声明 optional 语义时不能静默当成必选依赖，需显式交回用户处理。
-  if ("optional" in pattern && pattern.optional) {
-    return JSON.stringify({
-      kind: "unresolved",
-      index,
-      typeName,
-      reason:
-        "optional constructor parameters are not inferred automatically; use explicit inject or a Factory Provider",
-    });
-  }
+  const isOptionalParam = "optional" in pattern && Boolean(pattern.optional);
 
   if (pattern.type === "Identifier" && type?.type === "TSTypeReference") {
     const typeArgs = type.typeArguments;
-    // 识别 `Injected<typeof TOKEN>` 与 `<Ns>.Injected<typeof Ns.TOKEN>` 注入标记。
+    const markerKind = readInjectedMarkerKind(type.typeName);
+    // 识别 `Injected<typeof TOKEN>`、`OptionalInjected<typeof TOKEN>` 与其 `<Ns>.*` 形式。
     const isInjectedMarker =
       typeArgs != null &&
-      isInjectedTypeName(type.typeName) &&
+      markerKind !== undefined &&
       !(type.typeName.type === "Identifier" && generics.has(type.typeName.name));
     if (isInjectedMarker) {
+      const markerName = markerKind === "optional" ? "OptionalInjected" : "Injected";
+      const isOptional = isOptionalParam || markerKind === "optional";
       const args = typeArgs.params;
       const arg = args.length === 1 ? unwrapParens(args[0]) : undefined;
       if (arg?.type === "TSTypeQuery" && !arg.typeArguments) {
         const entity = readEntityName(arg.exprName);
         if (entity && bindings.has(entity.root) && !generics.has(entity.root)) {
-          return `{ kind: "token", index: ${index}, token: ${entity.text} }`;
+          return `{ kind: "token", index: ${index}, token: ${entity.text}${isOptional ? ", optional: true" : ""} }`;
         }
       }
       return JSON.stringify({
         kind: "unresolved",
         index,
         typeName,
-        reason:
-          "Injected<typeof TOKEN> requires a single typeof reference to an in-scope value token",
+        reason: `${markerName}<typeof TOKEN> requires a single typeof reference to an in-scope value token`,
       });
     }
 
     if (!type.typeArguments) {
+      const optionalSuffix = isOptionalParam ? ", optional: true" : "";
       if (type.typeName.type === "Identifier") {
         const name = type.typeName.name;
         if (bindings.has(name) && !generics.has(name))
-          return `{ kind: "token", index: ${index}, token: ${name} }`;
+          return `{ kind: "token", index: ${index}, token: ${name}${optionalSuffix} }`;
       } else if (type.typeName.type === "TSQualifiedName") {
         const entity = readEntityName(type.typeName);
         if (entity && namespaces.has(entity.root) && !generics.has(entity.root)) {
-          return `{ kind: "token", index: ${index}, token: ${entity.text} }`;
+          return `{ kind: "token", index: ${index}, token: ${entity.text}${optionalSuffix} }`;
         }
       }
     }
@@ -167,8 +205,9 @@ function parameterDescriptor(
     kind: "unresolved",
     index,
     typeName,
-    reason:
-      "expected a runtime class reference or Injected<typeof TOKEN>, not a type-only, generic, rest or destructured parameter",
+    reason: isOptionalParam
+      ? "optional constructor parameter must reference a runtime class or Injected/OptionalInjected<typeof TOKEN>"
+      : "expected a runtime class reference or Injected<typeof TOKEN>, not a type-only, generic, rest or destructured parameter",
   });
 }
 
@@ -183,6 +222,7 @@ function parameterDescriptor(
  * @throws {SyntaxError} 源码存在语法错误。
  */
 export function transformSource(source: string, path = "source.ts"): string {
+  if (hasIgnoreDirective(source)) return source;
   const parsed = parseTypeScript(path, source, {
     lang: TSX_EXT.test(path) ? "tsx" : "ts",
     sourceType: "module",
@@ -229,6 +269,14 @@ export function transformSource(source: string, path = "source.ts"): string {
       for (const declarator of node.declarations) {
         collectPatternBindings(declarator.id, bindings);
       }
+    } else if (
+      node.type === "TSModuleDeclaration" &&
+      node.kind === "namespace" &&
+      node.id.type === "Identifier" &&
+      isInstantiatedNamespace(node)
+    ) {
+      bindings.add(node.id.name);
+      namespaces.add(node.id.name);
     }
   }
 
@@ -268,6 +316,17 @@ export function transformSource(source: string, path = "source.ts"): string {
 }
 
 const REQUIRES_AST = /\b(?:constructor|extends|declare)\b/;
+const CLASS_EXPR_PREV_WORDS = new Set([
+  "new",
+  "return",
+  "void",
+  "typeof",
+  "await",
+  "yield",
+  "case",
+  "delete",
+  "throw",
+]);
 const isIdentStart = (c: number) =>
   (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95 || c === 36;
 const isIdentPart = (c: number) => isIdentStart(c) || (c >= 48 && c <= 57);
@@ -278,6 +337,8 @@ const isIdentPart = (c: number) => isIdentStart(c) || (c >= 48 && c <= 57);
  * 即刻返回 `undefined` 并无缝回落到完整 `oxc-parser` AST 转换。
  */
 export function tryFastZeroDepTransform(source: string, path: string): string | undefined {
+  if (hasIgnoreDirective(source)) return source;
+  if (source.startsWith("\uFEFF") || source.startsWith("#!")) return undefined;
   if (TSX_EXT.test(path) || REQUIRES_AST.test(source)) return undefined;
   const len = source.length;
   let i = 0;
@@ -285,6 +346,7 @@ export function tryFastZeroDepTransform(source: string, path: string): string | 
   let paren = 0;
   let bracket = 0;
   let prevChar = "";
+  let prevWord = "";
   const classes: Array<{ name: string; end: number }> = [];
 
   const skipWsAndComments = (): boolean => {
@@ -344,6 +406,7 @@ export function tryFastZeroDepTransform(source: string, path: string): string | 
     if (c === 34 || c === 39 || c === 96) {
       if (!skipString(c)) return undefined;
       prevChar = '"';
+      prevWord = "";
       continue;
     }
     if (c === 47) return undefined; // bare `/` may start a regex literal; defer to oxc-parser
@@ -363,7 +426,8 @@ export function tryFastZeroDepTransform(source: string, path: string): string | 
           prevChar === "," ||
           prevChar === ":" ||
           prevChar === "?" ||
-          prevChar === "["
+          prevChar === "[" ||
+          CLASS_EXPR_PREV_WORDS.has(prevWord)
         ) {
           return undefined;
         }
@@ -394,8 +458,12 @@ export function tryFastZeroDepTransform(source: string, path: string): string | 
             i++;
             continue;
           }
-          if ((hc === 59 || hc === 61) && angle === 0) return undefined;
-          if (hc === 123 && angle === 0) break;
+          // Fall back to oxc-parser for default types (`=`), parens (`(`), semicolons (`;`), or nested `{` inside `<...>`.
+          if (hc === 59 || hc === 61 || hc === 40) return undefined;
+          if (hc === 123) {
+            if (angle > 0) return undefined;
+            break;
+          }
           i++;
         }
         if (i >= len || source.charCodeAt(i) !== 123) return undefined;
@@ -423,9 +491,11 @@ export function tryFastZeroDepTransform(source: string, path: string): string | 
         }
         if (bodyDepth !== 0) return undefined;
         prevChar = "}";
+        prevWord = "";
         continue;
       }
       prevChar = "w";
+      prevWord = word;
       continue;
     }
     if (c === 123) brace++;
@@ -439,6 +509,7 @@ export function tryFastZeroDepTransform(source: string, path: string): string | 
       if (--bracket < 0) return undefined;
     }
     prevChar = source[i]!;
+    prevWord = "";
     i++;
   }
 
@@ -465,6 +536,10 @@ export function createTransformPlugin(options: TransformOptions = {}): Bun.BunPl
   const stable = (re?: RegExp) => re && new RegExp(re.source, re.flags.replace(/[gy]/g, ""));
   const include = stable(options.include),
     exclude = stable(options.exclude);
+  const cache = new Map<
+    string,
+    { readonly mtimeMs: number; readonly size: number; readonly contents: string | undefined }
+  >();
   return {
     name: "@sunxjs/transform",
     setup(builder) {
@@ -472,13 +547,40 @@ export function createTransformPlugin(options: TransformOptions = {}): Bun.BunPl
       builder.onLoad({ filter: TS_FILE_FILTER, namespace: "file" }, async ({ path }) => {
         if (SKIPPED_PATH.test(path) || exclude?.test(path) || (include && !include.test(path)))
           return;
-        const source = await Bun.file(path).text();
         const loader = TSX_EXT.test(path) ? "tsx" : "ts";
-        // 无 `class` 关键字或显式声明忽略的文件直接跳过 AST 解析，显著降低启动开销与常驻内存。
-        if (source.startsWith(TRANSFORM_IGNORE_DIRECTIVE) || !CLASS_KEYWORD.test(source))
-          return { contents: source, loader };
-        const fast = tryFastZeroDepTransform(source, path);
-        return { contents: fast ?? transformSource(source, path), loader };
+        let fileStat: { readonly mtimeMs: number; readonly size: number } | undefined;
+        try {
+          fileStat = await stat(path);
+        } catch {
+          fileStat = undefined;
+        }
+        if (fileStat) {
+          const cached = cache.get(path);
+          if (cached && cached.mtimeMs === fileStat.mtimeMs && cached.size === fileStat.size) {
+            cache.delete(path);
+            cache.set(path, cached);
+            return cached.contents === undefined
+              ? undefined
+              : { contents: cached.contents, loader };
+          }
+        }
+        const source = await Bun.file(path).text();
+        // 无 `class` 关键字、显式忽略或无需改写的文件直接返回 `undefined`，避免向 Bun Zig 加载器拷贝大文件。
+        let contents: string | undefined;
+        if (!hasIgnoreDirective(source) && CLASS_KEYWORD.test(source)) {
+          const fast = tryFastZeroDepTransform(source, path);
+          const transformed = fast ?? transformSource(source, path);
+          contents = transformed === source ? undefined : transformed;
+        }
+        if (fileStat) {
+          if (cache.has(path)) cache.delete(path);
+          else if (cache.size >= MAX_TRANSFORM_CACHE_ENTRIES) {
+            const oldest = cache.keys().next().value;
+            if (oldest !== undefined) cache.delete(oldest);
+          }
+          cache.set(path, { mtimeMs: fileStat.mtimeMs, size: fileStat.size, contents });
+        }
+        return contents === undefined ? undefined : { contents, loader };
       });
     },
   };

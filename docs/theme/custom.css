@@ -1,0 +1,74 @@
+:root {
+  --sunx-in-oklab: ;
+}
+
+@supports (background: linear-gradient(in oklab, white, black)) {
+  :root {
+    --sunx-in-oklab: in oklab;
+  }
+}
+
+.sunx-wordmark {
+  display: inline-flex;
+  align-items: center;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  user-select: none;
+}
+
+.sunx-wordmark--nav {
+  gap: 0.03em;
+  font-size: 1.2rem;
+}
+
+.sunx-wordmark--nav .sunx-wordmark__glyph {
+  width: 0.96em;
+  height: 1.05em;
+  transform: translateY(-0.02em);
+  flex: none;
+}
+
+.sunx-wordmark--nav .sunx-wordmark__rest {
+  color: var(--rp-c-text-0);
+  letter-spacing: -0.03em;
+}
+
+.sunx-wordmark--hero {
+  gap: 0.035em;
+  font-size: inherit;
+}
+
+.sunx-wordmark--hero .sunx-wordmark__glyph {
+  width: 0.88em;
+  height: 0.96em;
+  transform: translateY(-0.03em);
+  flex: none;
+  filter: drop-shadow(0 8px 20px rgb(37 99 235 / 26%));
+}
+
+.sunx-wordmark--hero .sunx-wordmark__rest {
+  background: linear-gradient(90deg var(--sunx-in-oklab), #1e3a8a, #2563eb 62%, #0284c7);
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  color: #1e3a8a;
+  letter-spacing: -0.035em;
+}
+
+html.rp-dark .sunx-wordmark--hero .sunx-wordmark__glyph {
+  filter: drop-shadow(0 10px 26px rgb(56 189 248 / 30%));
+}
+
+html.rp-dark .sunx-wordmark--hero .sunx-wordmark__rest {
+  background: linear-gradient(90deg var(--sunx-in-oklab), #93c5fd, #60a5fa 55%, #38bdf8);
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  color: #93c5fd;
+}
+
+/* Rspress 默认会给 .rp-home-hero__title-brand 套 transparent text-fill，确保字标 SVG 不受影响 */
+.rp-home-hero__title-brand--wordmark {
+  background: none;
+  -webkit-text-fill-color: initial;
+  color: inherit;
+}

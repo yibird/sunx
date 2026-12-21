@@ -15,10 +15,13 @@ export type {
   InjectionToken,
   ModuleDefinition,
   ModuleExport,
+  ModuleOverride,
   OptionalDependency,
+  OptionalInjected,
   Provider,
   ProviderDependency,
   ProviderLike,
+  ProviderMocker,
   ProviderScope,
   ResolvedDependencies,
   ResolvedDependency,
@@ -79,7 +82,7 @@ export { createLogger, LOGGER, packageLogger } from "./src/logger.ts";
 export type { LogContext, Logger, LoggerOptions, LogLevel } from "./src/logger.ts";
 
 export { createEventBus, EVENT_BUS } from "./src/event.ts";
-export type { EventBus, EventHandler, EventMap } from "./src/event.ts";
+export type { CreateEventBusOptions, EventBus, EventHandler, EventMap } from "./src/event.ts";
 
 export type {
   DependencyEdge,

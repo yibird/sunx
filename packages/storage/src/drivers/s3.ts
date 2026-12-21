@@ -18,8 +18,13 @@ import {
   getKnownDataSize,
   isReadableStream,
 } from "../data.ts";
-import { StorageConfigurationError } from "../errors.ts";
-import { inferContentType, normalizeStorageKey, normalizeStoragePrefix } from "../key.ts";
+import { StorageCapabilityError, StorageConfigurationError } from "../errors.ts";
+import {
+  DEFAULT_MAX_KEY_LENGTH,
+  inferContentType,
+  normalizeStorageKey,
+  normalizeStoragePrefix,
+} from "../key.ts";
 import { normalizeListParams } from "../list.ts";
 
 /** 默认预签名有效期秒数（15 分钟）。 */
@@ -34,6 +39,7 @@ const VALID_PRESIGN_METHODS = new Set<StoragePresignMethod>(["GET", "PUT", "HEAD
 export interface S3WriterLike {
   write(chunk: string | Uint8Array | ArrayBuffer): number | Promise<number>;
   flush?(): number | Promise<number>;
+  abort?(reason?: unknown): void | Promise<void>;
   end(error?: Error): number | Promise<number>;
 }
 
@@ -94,6 +100,8 @@ export interface S3ClientLike {
 export interface S3StorageDriverOptions {
   /** 驱动标识名，默认 `"s3"`。 */
   readonly name?: string;
+  /** 对象键与前缀的最大 UTF-8 字节长度，默认 `1024`。 */
+  readonly maxKeyLength?: number;
   /** 注入已有 `Bun.S3Client` 或兼容 Mock 客户端；注入时驱动不拥有其生命周期。 */
   readonly client?: S3ClientLike;
   /** S3 存储桶名（未注入 `client` 时传入 `new Bun.S3Client()`，省略则回退环境变量）。 */
@@ -158,12 +166,64 @@ function isS3NotFoundError(error: unknown): boolean {
   return false;
 }
 
+function isS3InvalidRangeError(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const record = error as Record<string, unknown>;
+  if (record.code === "InvalidRange" || record.name === "InvalidRange") return true;
+  if (record.status === 416 || record.statusCode === 416) return true;
+  const meta = record.$metadata;
+  return (
+    typeof meta === "object" &&
+    meta !== null &&
+    (meta as Record<string, unknown>).httpStatusCode === 416
+  );
+}
+
+function prependChunkStream(
+  firstChunk: Uint8Array,
+  reader: {
+    read(): Promise<{ readonly done: boolean; readonly value?: Uint8Array }>;
+    cancel(reason?: unknown): Promise<void>;
+    releaseLock(): void;
+  },
+): ReadableStream<Uint8Array> {
+  let sentFirst = false;
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      if (!sentFirst) {
+        sentFirst = true;
+        if (firstChunk.byteLength > 0) {
+          controller.enqueue(firstChunk);
+          return;
+        }
+      }
+      const { done, value } = await reader.read();
+      if (done) {
+        reader.releaseLock();
+        controller.close();
+        return;
+      }
+      if (value !== undefined && value.byteLength > 0) {
+        controller.enqueue(value);
+      }
+    },
+    async cancel(reason) {
+      try {
+        await reader.cancel(reason);
+      } finally {
+        reader.releaseLock();
+      }
+    },
+  });
+}
+
 /**
  * S3 兼容对象存储驱动：基于 Bun 1.4+ 原生 `Bun.S3Client`（零第三方运行时依赖）。
  * 兼容 AWS S3、Cloudflare R2、MinIO、阿里云 OSS 与腾讯云 COS；支持注入 `S3ClientLike` 以便共享客户端或离线测试。
  */
 export class S3StorageDriver implements StorageDriver {
   readonly name: string;
+  readonly #maxKeyLength: number;
   readonly #client: S3ClientLike;
   readonly #ownsClient: boolean;
   readonly #skipExistenceCheckOnDelete: boolean;
@@ -175,6 +235,14 @@ export class S3StorageDriver implements StorageDriver {
       (typeof options.name !== "string" || options.name.trim().length === 0)
     ) {
       throw new StorageConfigurationError("S3StorageDriver name must be a non-empty string.");
+    }
+    if (
+      options.maxKeyLength !== undefined &&
+      (!Number.isInteger(options.maxKeyLength) || options.maxKeyLength <= 0)
+    ) {
+      throw new StorageConfigurationError(
+        "S3StorageDriver maxKeyLength must be a positive integer.",
+      );
     }
     if (
       options.partSize !== undefined &&
@@ -201,6 +269,7 @@ export class S3StorageDriver implements StorageDriver {
     }
 
     this.name = options.name?.trim() || "s3";
+    this.#maxKeyLength = options.maxKeyLength ?? DEFAULT_MAX_KEY_LENGTH;
     this.#skipExistenceCheckOnDelete = options.skipExistenceCheckOnDelete ?? false;
 
     const defaultWriteOptions: Bun.S3Options = {
@@ -247,7 +316,10 @@ export class S3StorageDriver implements StorageDriver {
     data: StorageData,
     options?: StoragePutOptions,
   ): Promise<StorageObjectMetadata> {
-    const normalizedKey = normalizeStorageKey(key);
+    const normalizedKey = normalizeStorageKey(key, { maxKeyLength: this.#maxKeyLength });
+    if (options?.customMetadata !== undefined && Object.keys(options.customMetadata).length > 0) {
+      throw new StorageCapabilityError("customMetadata", this.name);
+    }
     const contentType = options?.contentType ?? inferContentType(normalizedKey);
     const writeOptions: Bun.S3Options = {
       ...this.#defaultWriteOptions,
@@ -278,54 +350,96 @@ export class S3StorageDriver implements StorageDriver {
       size,
       contentType,
       lastModified: new Date(),
-      ...(options?.customMetadata === undefined ? {} : { customMetadata: options.customMetadata }),
     });
   }
 
   async get(key: string, options?: StorageGetOptions): Promise<StorageReadResult | undefined> {
-    const normalizedKey = normalizeStorageKey(key);
+    const normalizedKey = normalizeStorageKey(key, { maxKeyLength: this.#maxKeyLength });
     assertValidRange(options?.range);
 
-    const metadata = await this.#statNormalized(normalizedKey);
-    if (!metadata) return undefined;
-
-    let body: ReadableStream<Uint8Array>;
+    let targetFile = this.#client.file(normalizedKey);
     if (options?.range !== undefined) {
       const { start, end } = options.range;
-      // 对空范围或越界偏移直接返回空流，避免 S3 返回 416 InvalidRange。
-      if (start >= metadata.size || (end !== undefined && start === end)) {
-        body = bytesToStream(new Uint8Array(0));
-      } else {
-        const file = this.#client.file(normalizedKey);
-        const sliced = end === undefined ? file.slice(start) : file.slice(start, end);
-        body = sliced.stream();
+      // 对明确空范围直接返回空流，避免触发非法 S3 Range 请求。
+      if (end !== undefined && start === end) {
+        return Object.freeze({
+          body: bytesToStream(new Uint8Array(0)),
+          metadata: freezeMetadata({
+            key: normalizedKey,
+            size: 0,
+            contentType: inferContentType(normalizedKey),
+          }),
+        });
       }
-    } else if (metadata.size === 0) {
-      // 0 字节对象无需再发一次 S3 GET 请求。
-      body = bytesToStream(new Uint8Array(0));
-    } else {
-      body = this.#client.file(normalizedKey).stream();
+      targetFile = end === undefined ? targetFile.slice(start) : targetFile.slice(start, end);
     }
 
-    return Object.freeze({ body, metadata });
+    // 单次 GET 往返：直接消费流首块以识别 404/NoSuchKey，避免先发 HEAD 再发 GET。
+    const reader = targetFile.stream().getReader();
+    let first: { readonly done: boolean; readonly value?: Uint8Array };
+    try {
+      first = await reader.read();
+    } catch (error) {
+      try {
+        reader.releaseLock();
+      } catch {
+        // 忽略已释放锁。
+      }
+      if (isS3NotFoundError(error)) return undefined;
+      if (options?.range !== undefined && isS3InvalidRangeError(error)) {
+        return Object.freeze({
+          body: bytesToStream(new Uint8Array(0)),
+          metadata: freezeMetadata({
+            key: normalizedKey,
+            size: 0,
+            contentType: inferContentType(normalizedKey),
+          }),
+        });
+      }
+      throw error;
+    }
+
+    if (first.done) {
+      reader.releaseLock();
+      return Object.freeze({
+        body: bytesToStream(new Uint8Array(0)),
+        metadata: freezeMetadata({
+          key: normalizedKey,
+          size: 0,
+          contentType: inferContentType(normalizedKey),
+        }),
+      });
+    }
+
+    const firstChunk = first.value ?? new Uint8Array(0);
+    return Object.freeze({
+      body: prependChunkStream(firstChunk, reader),
+      metadata: freezeMetadata({
+        key: normalizedKey,
+        size: firstChunk.byteLength,
+        contentType: inferContentType(normalizedKey),
+      }),
+    });
   }
 
   async stat(key: string): Promise<StorageObjectMetadata | undefined> {
-    return this.#statNormalized(normalizeStorageKey(key));
+    return this.#statNormalized(normalizeStorageKey(key, { maxKeyLength: this.#maxKeyLength }));
   }
 
   async exists(key: string): Promise<boolean> {
-    const normalizedKey = normalizeStorageKey(key);
+    const normalizedKey = normalizeStorageKey(key, { maxKeyLength: this.#maxKeyLength });
     return await this.#client.exists(normalizedKey);
   }
 
   async delete(key: string): Promise<boolean> {
-    return this.#deleteNormalized(normalizeStorageKey(key));
+    return this.#deleteNormalized(normalizeStorageKey(key, { maxKeyLength: this.#maxKeyLength }));
   }
 
   async deleteMany(keys: readonly string[]): Promise<number> {
     if (keys.length === 0) return 0;
-    const uniqueKeys = Array.from(new Set(keys.map((key) => normalizeStorageKey(key))));
+    const uniqueKeys = Array.from(
+      new Set(keys.map((key) => normalizeStorageKey(key, { maxKeyLength: this.#maxKeyLength }))),
+    );
     let deleted = 0;
     for (let i = 0; i < uniqueKeys.length; i += DELETE_MANY_CONCURRENCY) {
       const batch = uniqueKeys.slice(i, i + DELETE_MANY_CONCURRENCY);
@@ -341,7 +455,10 @@ export class S3StorageDriver implements StorageDriver {
     const normalizedPrefix =
       options?.prefix === undefined
         ? ""
-        : normalizeStoragePrefix(options.prefix, { preserveTrailingSlash: true });
+        : normalizeStoragePrefix(options.prefix, {
+            maxKeyLength: this.#maxKeyLength,
+            preserveTrailingSlash: true,
+          });
     const { prefix, delimiter, limit, cursor } = normalizeListParams({
       ...options,
       prefix: normalizedPrefix,
@@ -377,7 +494,7 @@ export class S3StorageDriver implements StorageDriver {
   }
 
   presign(key: string, options?: StoragePresignOptions): string {
-    const normalizedKey = normalizeStorageKey(key);
+    const normalizedKey = normalizeStorageKey(key, { maxKeyLength: this.#maxKeyLength });
     const method = options?.method ?? "GET";
     if (!VALID_PRESIGN_METHODS.has(method)) {
       throw new StorageConfigurationError(`Unsupported presign method "${String(method)}".`);
@@ -468,9 +585,12 @@ export class S3StorageDriver implements StorageDriver {
       return totalBytes;
     } catch (error) {
       await reader.cancel(error).catch(() => undefined);
-      await Promise.resolve(
-        writer.end(error instanceof Error ? error : new Error(String(error))),
-      ).catch(() => undefined);
+      const abortError = error instanceof Error ? error : new Error(String(error));
+      if (typeof writer.abort === "function") {
+        await Promise.resolve(writer.abort(abortError)).catch(() => undefined);
+      } else {
+        await Promise.resolve(writer.end(abortError)).catch(() => undefined);
+      }
       throw error;
     } finally {
       try {

@@ -33,9 +33,13 @@ export function createFakeRedisClient(
   const clock = options.clock ?? systemIdempotencyClock;
   const mode = options.mode ?? "bun";
   const data = new Map<string, { value: string; expiresAt: number | undefined }>();
+  const loadedScripts = new Map<string, string>();
   const commands: Array<{ readonly command: string; readonly args: readonly string[] }> = [];
   let isClosed = false;
   let nextError: Error | undefined;
+
+  const sha1 = (script: string): string =>
+    new Bun.CryptoHasher("sha1").update(script).digest("hex");
 
   const readKey = (key: string): string | null => {
     const entry = data.get(key);
@@ -88,8 +92,22 @@ export function createFakeRedisClient(
       setKey(key, value, px);
       return "OK";
     }
-    if (cmd === "EVAL") {
-      const script = args[0]!;
+    if (cmd === "SCRIPT" && args[0]?.toUpperCase() === "FLUSH") {
+      loadedScripts.clear();
+      return "OK";
+    }
+    if (cmd === "EVAL" || cmd === "EVALSHA") {
+      let script: string;
+      if (cmd === "EVALSHA") {
+        const loaded = loadedScripts.get(args[0]!);
+        if (loaded === undefined) {
+          throw new Error("NOSCRIPT No matching script. Please use EVAL.");
+        }
+        script = loaded;
+      } else {
+        script = args[0]!;
+        loadedScripts.set(sha1(script), script);
+      }
       const numKeys = Number(args[1]!);
       const keys = args.slice(2, 2 + numKeys);
       const argv = args.slice(2 + numKeys);

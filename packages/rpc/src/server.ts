@@ -40,6 +40,7 @@ import { validateRpcValue } from "./schema.ts";
 import {
   bindAbort,
   composeInterceptors,
+  createBackpressuredReadableStream,
   createRpcCallContext,
   drainActiveWork,
   emitRpcEvent,
@@ -103,6 +104,7 @@ export interface RpcHttpContextLike {
 }
 
 export interface RpcHttpMiddleware {
+  readonly pathPrefix?: string;
   handle(ctx: RpcHttpContextLike, next: () => Promise<Response>): Promise<Response>;
 }
 
@@ -184,6 +186,7 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
   readonly prefix: string;
   readonly codec: RpcCodec;
   readonly #table: Map<string, CompiledRpcProcedure>;
+  readonly #chains = new Map<string, readonly RpcInterceptor[]>();
   readonly #maxBodyBytes: number;
   readonly #timeoutMs: number;
   readonly #exposeInternalErrors: boolean;
@@ -237,6 +240,16 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
       }
     }
     this.#interceptors = Object.freeze([...interceptors]);
+    for (const [procPath, compiled] of this.#table) {
+      this.#chains.set(
+        procPath,
+        this.#interceptors.length === 0
+          ? compiled.definition.interceptors
+          : compiled.definition.interceptors.length === 0
+            ? this.#interceptors
+            : Object.freeze([...this.#interceptors, ...compiled.definition.interceptors]),
+      );
+    }
 
     const observers: RpcObserver[] = [];
     if (options.observer) observers.push(options.observer);
@@ -284,24 +297,23 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
 
   /** 返回可直接挂载到 `@sunxjs/http`（`app.use()` 或 `HttpModule.forRoot({ middleware })`）的中间件。 */
   middleware(): RpcHttpMiddleware {
-    return {
-      handle: async (
-        httpCtx: RpcHttpContextLike,
-        next: () => Promise<Response>,
-      ): Promise<Response> => {
-        const procName = this.matchProcedurePath(httpCtx.path);
-        if (procName === undefined) {
-          return next();
-        }
-        return this.#handleHttpRequest(
-          httpCtx.request ?? httpCtx.req,
-          procName,
-          httpCtx.signal,
-          httpCtx.scope,
-          httpCtx,
-        );
-      },
+    const handle = (
+      httpCtx: RpcHttpContextLike,
+      next: () => Promise<Response>,
+    ): Promise<Response> => {
+      const procName = this.matchProcedurePath(httpCtx.path);
+      if (procName === undefined) {
+        return next();
+      }
+      return this.#handleHttpRequest(
+        httpCtx.request ?? httpCtx.req,
+        procName,
+        () => httpCtx.signal,
+        () => httpCtx.scope,
+        httpCtx,
+      );
     };
+    return this.prefix.length > 0 ? { pathPrefix: this.prefix, handle } : { handle };
   }
 
   /** 标准 Web Fetch 处理器（可直接传给 `Bun.serve({ fetch })` 或用于零端口内存测试）。 */
@@ -312,7 +324,7 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
       const err = new RpcProcedureNotFoundError(pathname);
       return Promise.resolve(this.#errorResponse(err, new Headers()));
     }
-    return this.#handleHttpRequest(request, procName, request.signal, undefined, undefined);
+    return this.#handleHttpRequest(request, procName, () => request.signal, undefined, undefined);
   };
 
   /**
@@ -448,8 +460,8 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
   async #handleHttpRequest(
     request: Request,
     procedureName: string,
-    externalSignal: AbortSignal | undefined,
-    externalScope: ScopeContext | undefined,
+    getExternalSignal: (() => AbortSignal | undefined) | undefined,
+    getExternalScope: (() => ScopeContext | undefined) | undefined,
     httpContext: unknown,
   ): Promise<Response> {
     const responseHeaders = new Headers();
@@ -495,13 +507,17 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
         rawInput,
         request,
         responseHeaders,
-        externalSignal,
+        getExternalSignal,
         httpContext,
       );
     }
 
     const controller = new AbortController();
-    const cleanupSignal = bindAbort(controller, externalSignal ?? request.signal, this.#timeoutMs);
+    const cleanupSignal = bindAbort(
+      controller,
+      getExternalSignal?.() ?? request.signal,
+      this.#timeoutMs,
+    );
     let ownedScope: ScopeContext | undefined;
 
     const ctx = this.#createCallContext({
@@ -518,7 +534,10 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
           if (!ownedScope) ownedScope = this.#moduleRef.createScope("request");
           return ownedScope;
         }
-        if (externalScope) return externalScope;
+        if (getExternalScope) {
+          const ext = getExternalScope();
+          if (ext) return ext;
+        }
         throw new RpcConfigurationError(EMPTY_SCOPE_ERROR);
       },
     });
@@ -552,11 +571,11 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
     rawInput: unknown,
     request: Request,
     responseHeaders: Headers,
-    externalSignal: AbortSignal | undefined,
+    getExternalSignal: (() => AbortSignal | undefined) | undefined,
     httpContext: unknown,
   ): Promise<Response> {
     const controller = new AbortController();
-    const cleanupSignal = bindAbort(controller, externalSignal ?? request.signal, 0);
+    const cleanupSignal = bindAbort(controller, getExternalSignal?.() ?? request.signal, 0);
     let ownedScope: ScopeContext | undefined;
 
     const ctx = this.#createCallContext({
@@ -578,11 +597,13 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
     });
 
     const startedAt = performance.now();
-    this.#emitEvent(RPC_EVENTS.StreamStarted, {
-      procedure: compiled.path,
-      protocol: "sunx-rpc",
-      timestamp: Date.now(),
-    });
+    if (this.#events) {
+      this.#emitEvent(RPC_EVENTS.StreamStarted, {
+        procedure: compiled.path,
+        protocol: "sunx-rpc",
+        timestamp: Date.now(),
+      });
+    }
 
     // 先校验输入并跑完前置拦截器获取到可迭代源；若鉴权或入参失败，直接返回标准 HTTP 4xx/5xx 而非 200 SSE！
     let source: AsyncIterable<unknown> | Iterable<unknown>;
@@ -591,7 +612,7 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
         ? await validateRpcValue(compiled.definition.inputSchema, rawInput, "input")
         : rawInput;
 
-      const chain = [...this.#interceptors, ...compiled.definition.interceptors];
+      const chain = this.#chains.get(compiled.path) ?? compiled.definition.interceptors;
       source = await composeInterceptors(chain, ctx, async () => {
         const iterable = await compiled.definition.handler({
           input: validatedInput,
@@ -629,58 +650,37 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
 
     let chunks = 0;
     let settled = false;
-    let activeIterator: AsyncIterator<unknown> | Iterator<unknown> | undefined;
 
-    // 背压唤醒：下游消费（pull）后放行上游拉取，避免慢客户端把服务端内存无界撑爆
-    let wakeDrain: (() => void) | undefined;
-    const onDrain = (): void => {
-      const wake = wakeDrain;
-      wakeDrain = undefined;
-      wake?.();
-    };
-    const waitForDrain = (): Promise<void> =>
-      new Promise<void>((resolve) => {
-        wakeDrain = resolve;
-      });
-    // 优雅停机与客户端断开都会中止信号，必须同步唤醒背压等待点，否则上游会永久挂起
-    const abortListener = (): void => onDrain();
-    ctx.signal.addEventListener("abort", abortListener);
-
-    /** 显式终结上游迭代器（幂等）：释放其持有的订阅、定时器与文件句柄，避免泄漏到进程结束。 */
-    let closingUpstream: Promise<void> | undefined;
-    const closeUpstream = (): Promise<void> =>
-      (closingUpstream ??= Promise.resolve().then(async () => {
-        try {
-          await activeIterator?.return?.();
-        } catch {
-          /* 清理异常不覆盖流的原始结果 */
-        }
-      }));
-
-    const finalizeStream = async (error?: RpcError): Promise<void> => {
+    const finalizeStream = async (error?: unknown): Promise<void> => {
       if (settled) return;
       settled = true;
       cleanupSignal();
-      ctx.signal.removeEventListener("abort", abortListener);
       const durationMs = Math.max(0, performance.now() - startedAt);
       if (error) {
-        this.#recordFailure("stream", compiled.path, durationMs, error, chunks);
+        const normalized = normalizeRpcError(error, {
+          exposeInternalMessage: this.#exposeInternalErrors,
+        });
+        this.#recordFailure("stream", compiled.path, durationMs, normalized, chunks);
       } else {
-        this.#emitEvent(RPC_EVENTS.StreamCompleted, {
-          procedure: compiled.path,
-          protocol: "sunx-rpc",
-          chunks,
-          durationMs,
-          timestamp: Date.now(),
-        });
-        this.#notifyObservers({
-          procedure: compiled.path,
-          kind: "stream",
-          protocol: "sunx-rpc",
-          outcome: "success",
-          durationMs,
-          chunks,
-        });
+        if (this.#events) {
+          this.#emitEvent(RPC_EVENTS.StreamCompleted, {
+            procedure: compiled.path,
+            protocol: "sunx-rpc",
+            chunks,
+            durationMs,
+            timestamp: Date.now(),
+          });
+        }
+        if (this.#observers.length > 0) {
+          this.#notifyObservers({
+            procedure: compiled.path,
+            kind: "stream",
+            protocol: "sunx-rpc",
+            outcome: "success",
+            durationMs,
+            chunks,
+          });
+        }
         safeLog(() =>
           this.#logger?.debug("RPC stream completed", {
             event: "rpc.stream.completed",
@@ -700,59 +700,22 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
     const codec = this.codec;
     const exposeInternal = this.#exposeInternalErrors;
 
-    /**
-     * 等待下游把队列消费到可写（`desiredSize > 0`）。
-     * 返回 `false` 表示流已关闭/出错或调用被中止，调用方应立即停止拉取上游。
-     */
-    const waitForWritable = async (
-      sc: ReadableStreamDefaultController<Uint8Array>,
-    ): Promise<boolean> => {
-      while (true) {
-        const desired = sc.desiredSize;
-        if (desired === null) return false;
-        if (desired > 0) return true;
-        if (ctx.signal.aborted) return false;
-        await waitForDrain();
-      }
-    };
-
-    const pump = async (streamController: ReadableStreamDefaultController<Uint8Array>) => {
-      try {
-        activeIterator =
-          Symbol.asyncIterator in source
-            ? (source as AsyncIterable<unknown>)[Symbol.asyncIterator]()
-            : (source as Iterable<unknown>)[Symbol.iterator]();
-
-        while (!ctx.signal.aborted) {
-          const step = await activeIterator.next();
-          if (step.done) break;
-          const value = outputSchema
-            ? await validateRpcValue(outputSchema, step.value, "output")
-            : step.value;
-          const encoded = codec.encode(value);
-          const text = typeof encoded === "string" ? encoded : textDecoder.decode(encoded);
-          const frame = formatSseFrame("data", text);
-          // 背压：队列已满时暂停，等下游消费后再入队；最多只额外持有 1 帧在途数据
-          if (!(await waitForWritable(streamController))) break;
-          streamController.enqueue(frame);
-          chunks++;
-        }
-
-        // 无论正常耗尽还是被中止，都要终结上游迭代器
-        await closeUpstream();
-
-        if (!ctx.signal.aborted) {
-          streamController.enqueue(formatSseFrame("end", "{}"));
-        }
-        try {
-          streamController.close();
-        } catch {
-          // 流已被客户端取消
-        }
-        await finalizeStream();
-      } catch (error) {
-        // 异常路径必须显式终结上游迭代器，否则其持有的订阅/定时器/句柄会泄漏到进程结束
-        await closeUpstream();
+    const body = createBackpressuredReadableStream({
+      source,
+      signal: ctx.signal,
+      transform: async (raw) => {
+        const value = outputSchema ? await validateRpcValue(outputSchema, raw, "output") : raw;
+        const encoded = codec.encode(value);
+        const text = typeof encoded === "string" ? encoded : textDecoder.decode(encoded);
+        return formatSseFrame("data", text);
+      },
+      onChunkEnqueued: () => {
+        chunks++;
+      },
+      onComplete: (streamController) => {
+        streamController.enqueue(formatSseFrame("end", "{}"));
+      },
+      onError: (error, streamController) => {
         const normalized = normalizeRpcError(error, { exposeInternalMessage: exposeInternal });
         try {
           const envelope = JSON.stringify(serializeRpcErrorEnvelope(normalized));
@@ -761,33 +724,19 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
         } catch {
           // 客户端已断开
         }
-        await finalizeStream(normalized);
-      }
-    };
-
-    const body = new ReadableStream<Uint8Array>({
-      // start 必须同步返回：规范下异步 start 会让 pull 永不触发，背压唤醒将死锁
-      start: (streamController) => {
-        void pump(streamController).catch(() => {
-          // pump 已用 try/catch 覆盖全部业务分支；这里仅防止极端情况下未处理拒绝逃逸到进程级
-          void finalizeStream(
-            new RpcError(RPC_CODES.Internal, "RPC stream pump terminated unexpectedly."),
-          );
-        });
       },
-      // 下游每消费一次都会触发 pull，用于唤醒被背压阻塞的上游拉取
-      pull: () => {
-        onDrain();
-      },
-      cancel: async () => {
+      onCancelAbort: () => {
         if (!controller.signal.aborted) {
           controller.abort(
             new RpcError(RPC_CODES.Canceled, "Client disconnected from RPC stream."),
           );
         }
-        await closeUpstream();
-        await finalizeStream();
       },
+      onFinalize: finalizeStream,
+      onUnexpectedPumpError: () =>
+        finalizeStream(
+          new RpcError(RPC_CODES.Internal, "RPC stream pump terminated unexpectedly."),
+        ),
     });
 
     responseHeaders.set("content-type", "text/event-stream; charset=utf-8");
@@ -807,19 +756,21 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
     const kind = compiled.definition.kind as "query" | "mutation";
     const startedAt = performance.now();
 
-    this.#emitEvent(RPC_EVENTS.CallStarted, {
-      procedure: compiled.path,
-      kind,
-      protocol: "sunx-rpc",
-      timestamp: Date.now(),
-    });
+    if (this.#events) {
+      this.#emitEvent(RPC_EVENTS.CallStarted, {
+        procedure: compiled.path,
+        kind,
+        protocol: "sunx-rpc",
+        timestamp: Date.now(),
+      });
+    }
 
     try {
       const validatedInput = compiled.definition.inputSchema
         ? await validateRpcValue(compiled.definition.inputSchema, rawInput, "input")
         : rawInput;
 
-      const chain = [...this.#interceptors, ...compiled.definition.interceptors];
+      const chain = this.#chains.get(compiled.path) ?? compiled.definition.interceptors;
       const rawOutput = await composeInterceptors(chain, ctx, async () => {
         if (ctx.signal.aborted) {
           throw ctx.signal.reason instanceof Error
@@ -838,20 +789,24 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
         : rawOutput;
 
       const durationMs = Math.max(0, performance.now() - startedAt);
-      this.#emitEvent(RPC_EVENTS.CallCompleted, {
-        procedure: compiled.path,
-        kind,
-        protocol: "sunx-rpc",
-        durationMs,
-        timestamp: Date.now(),
-      });
-      this.#notifyObservers({
-        procedure: compiled.path,
-        kind,
-        protocol: "sunx-rpc",
-        outcome: "success",
-        durationMs,
-      });
+      if (this.#events) {
+        this.#emitEvent(RPC_EVENTS.CallCompleted, {
+          procedure: compiled.path,
+          kind,
+          protocol: "sunx-rpc",
+          durationMs,
+          timestamp: Date.now(),
+        });
+      }
+      if (this.#observers.length > 0) {
+        this.#notifyObservers({
+          procedure: compiled.path,
+          kind,
+          protocol: "sunx-rpc",
+          outcome: "success",
+          durationMs,
+        });
+      }
       safeLog(() =>
         this.#logger?.debug("RPC call completed", {
           event: "rpc.call.completed",
@@ -915,35 +870,39 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
     error: RpcError,
     chunks?: number,
   ): void {
-    if (kind === "stream") {
-      this.#emitEvent(RPC_EVENTS.StreamFailed, {
-        procedure,
-        protocol: "sunx-rpc",
-        chunks: chunks ?? 0,
-        durationMs,
-        rpcCode: error.rpcCode,
-        timestamp: Date.now(),
-      });
-    } else {
-      this.#emitEvent(RPC_EVENTS.CallFailed, {
+    if (this.#events) {
+      if (kind === "stream") {
+        this.#emitEvent(RPC_EVENTS.StreamFailed, {
+          procedure,
+          protocol: "sunx-rpc",
+          chunks: chunks ?? 0,
+          durationMs,
+          rpcCode: error.rpcCode,
+          timestamp: Date.now(),
+        });
+      } else {
+        this.#emitEvent(RPC_EVENTS.CallFailed, {
+          procedure,
+          kind,
+          protocol: "sunx-rpc",
+          durationMs,
+          rpcCode: error.rpcCode,
+          timestamp: Date.now(),
+        });
+      }
+    }
+    if (this.#observers.length > 0) {
+      this.#notifyObservers({
         procedure,
         kind,
         protocol: "sunx-rpc",
+        outcome: "error",
         durationMs,
+        ...(chunks !== undefined ? { chunks } : {}),
         rpcCode: error.rpcCode,
-        timestamp: Date.now(),
+        error,
       });
     }
-    this.#notifyObservers({
-      procedure,
-      kind,
-      protocol: "sunx-rpc",
-      outcome: "error",
-      durationMs,
-      ...(chunks !== undefined ? { chunks } : {}),
-      rpcCode: error.rpcCode,
-      error,
-    });
     safeLog(() => {
       if (error.httpStatus >= 500) {
         this.#logger?.error(`RPC ${kind} "${procedure}" failed`, error, {

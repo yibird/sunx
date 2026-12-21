@@ -15,13 +15,16 @@ export interface LogEmailTransportOptions {
   readonly name?: string;
 }
 
+const SET_DEFAULT_LOGGER = Symbol.for("sunx:email:setDefaultLogger");
+
 /**
  * 开发期日志邮件传输器：将发送摘要通过 `@sunxjs/core` `Logger` 以结构化事件 `email.log.sent` 输出，
  * 默认不打印完整 HTML/文本正文以避免日志泄露敏感信息。
  */
 export class LogEmailTransport implements EmailTransport {
   readonly name: string;
-  readonly #logger: Logger;
+  readonly #hasExplicitLogger: boolean;
+  #logger: Logger;
   readonly #level: "debug" | "info";
   readonly #includeBody: boolean;
 
@@ -50,7 +53,15 @@ export class LogEmailTransport implements EmailTransport {
     }
     this.#includeBody = includeBody;
 
+    this.#hasExplicitLogger = options.logger !== undefined;
     this.#logger = packageLogger(options.logger ?? createLogger(), "email");
+  }
+
+  /** @internal 未显式配置 logger 时由 `Mailer` 注入统一包级 logger。 */
+  [SET_DEFAULT_LOGGER](logger: Logger): void {
+    if (!this.#hasExplicitLogger) {
+      this.#logger = logger;
+    }
   }
 
   /** 将邮件摘要以结构化日志输出并返回发送结果。 */

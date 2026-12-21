@@ -3,6 +3,7 @@ import type {
   RateLimitAlgorithm,
   RateLimitDecision,
   RateLimitStore,
+  ResilienceClock,
   ResilienceContext,
   ResiliencePolicy,
   ResiliencePolicySnapshot,
@@ -33,6 +34,9 @@ export type RateLimitMode = "reject" | "wait";
 
 /** 底层限流存储故障时的降级策略。 */
 export type RateLimitFailureMode = "fail-open" | "fail-closed";
+
+/** 内部符号：供 `@sunxjs/resilience/http` 在完整保留 `wait`/`reject`/`fail-open` 语义的同时捕获 `RateLimitDecision`。 */
+export const EXECUTE_WITH_DECISION = Symbol.for("sunx.resilience.executeWithDecision");
 
 /** `rateLimiter()` / `RateLimiterPolicy` 配置选项。 */
 export interface RateLimiterOptions extends ResilienceRuntimeHooks {
@@ -140,6 +144,14 @@ export class RateLimiterPolicy implements ResiliencePolicy {
     return this.#windowMs;
   }
 
+  get mode(): RateLimitMode {
+    return this.#mode;
+  }
+
+  get clock(): ResilienceClock {
+    return this.#emitter.clock;
+  }
+
   get ownsStore(): boolean {
     return this.#ownsStore;
   }
@@ -164,28 +176,32 @@ export class RateLimiterPolicy implements ResiliencePolicy {
       });
 
       if (!decision.allowed) {
-        this.#emitter.emitEvent(RESILIENCE_EVENTS.RateLimitRejected, {
-          policy: this.name,
-          key: resolvedKey,
-          limit: decision.limit,
-          remaining: decision.remaining,
-          retryAfterMs: decision.retryAfterMs,
-          resetAt: decision.resetAt,
-        });
-        this.#emitter.observe({
-          policy: this.name,
-          kind: this.kind,
-          outcome: "rejected",
-          key: resolvedKey,
-          durationMs: Math.max(0, this.#emitter.clock.now() - startedAt),
-          event: RESILIENCE_EVENTS.RateLimitRejected,
-          metadata: {
+        if (this.#emitter.hasEventBus) {
+          this.#emitter.emitEvent(RESILIENCE_EVENTS.RateLimitRejected, {
+            policy: this.name,
+            key: resolvedKey,
             limit: decision.limit,
             remaining: decision.remaining,
             retryAfterMs: decision.retryAfterMs,
             resetAt: decision.resetAt,
-          },
-        });
+          });
+        }
+        if (this.#emitter.hasObservers) {
+          this.#emitter.observe({
+            policy: this.name,
+            kind: this.kind,
+            outcome: "rejected",
+            key: resolvedKey,
+            durationMs: Math.max(0, this.#emitter.clock.now() - startedAt),
+            event: RESILIENCE_EVENTS.RateLimitRejected,
+            metadata: {
+              limit: decision.limit,
+              remaining: decision.remaining,
+              retryAfterMs: decision.retryAfterMs,
+              resetAt: decision.resetAt,
+            },
+          });
+        }
       }
 
       return decision;
@@ -204,9 +220,25 @@ export class RateLimiterPolicy implements ResiliencePolicy {
             );
 
       if (this.#failureMode === "fail-closed") {
-        this.#emitter.logError(
-          `Rate limiter "${this.name}" store failed in fail-closed mode`,
-          storeError,
+        if (this.#emitter.hasLogger) {
+          this.#emitter.logError(
+            `Rate limiter "${this.name}" store failed in fail-closed mode`,
+            storeError,
+            {
+              event: "resilience.rateLimit.storeFailed",
+              policy: this.name,
+              store: this.#store.name,
+              key: resolvedKey,
+              failureMode: this.#failureMode,
+            },
+          );
+        }
+        throw storeError;
+      }
+
+      if (this.#emitter.hasLogger) {
+        this.#emitter.logWarn(
+          `Rate limiter "${this.name}" store failed (failureMode=${this.#failureMode})`,
           {
             event: "resilience.rateLimit.storeFailed",
             policy: this.name,
@@ -215,29 +247,19 @@ export class RateLimiterPolicy implements ResiliencePolicy {
             failureMode: this.#failureMode,
           },
         );
-        throw storeError;
       }
 
-      this.#emitter.logWarn(
-        `Rate limiter "${this.name}" store failed (failureMode=${this.#failureMode})`,
-        {
-          event: "resilience.rateLimit.storeFailed",
+      if (this.#emitter.hasObservers) {
+        this.#emitter.observe({
           policy: this.name,
-          store: this.#store.name,
+          kind: this.kind,
+          outcome: "failure",
           key: resolvedKey,
-          failureMode: this.#failureMode,
-        },
-      );
-
-      this.#emitter.observe({
-        policy: this.name,
-        kind: this.kind,
-        outcome: "failure",
-        key: resolvedKey,
-        durationMs: Math.max(0, this.#emitter.clock.now() - startedAt),
-        error: storeError,
-        metadata: { store: this.#store.name, failureMode: this.#failureMode },
-      });
+          durationMs: Math.max(0, this.#emitter.clock.now() - startedAt),
+          error: storeError,
+          metadata: { store: this.#store.name, failureMode: this.#failureMode },
+        });
+      }
 
       // fail-open：降级放行，保障主链路可用性
       return Object.freeze({
@@ -262,6 +284,14 @@ export class RateLimiterPolicy implements ResiliencePolicy {
     fn: (context: ResilienceContext) => T | Promise<T>,
     options?: ExecuteOptions,
   ): Promise<T> {
+    return this[EXECUTE_WITH_DECISION](fn, options);
+  }
+
+  async [EXECUTE_WITH_DECISION]<T>(
+    fn: (context: ResilienceContext) => T | Promise<T>,
+    options?: ExecuteOptions,
+    onDecision?: (decision: RateLimitDecision) => void,
+  ): Promise<T> {
     if (typeof fn !== "function") {
       throw new ResilienceConfigurationError("execute() requires a function.");
     }
@@ -274,11 +304,13 @@ export class RateLimiterPolicy implements ResiliencePolicy {
     const key = options?.key ?? this.#defaultKey;
     const cost = options?.cost ?? 1;
     const deadline = this.#emitter.clock.now() + this.#maxWaitMs;
+    let grantedDecision: RateLimitDecision;
 
     while (true) {
       throwIfAborted(signal);
       const decision = await this.consume(key, cost);
       if (decision.allowed) {
+        grantedDecision = decision;
         break;
       }
       if (this.#mode === "reject") {
@@ -307,6 +339,7 @@ export class RateLimiterPolicy implements ResiliencePolicy {
       await sleepWithAbort(decision.retryAfterMs, signal);
     }
 
+    onDecision?.(grantedDecision);
     const startedAt = this.#emitter.clock.now();
     const context: ResilienceContext = Object.freeze({
       signal: signal ?? getNeverAbortedSignal(),
@@ -314,13 +347,15 @@ export class RateLimiterPolicy implements ResiliencePolicy {
       policyName: this.name,
     });
     const result = await fn(context);
-    this.#emitter.observe({
-      policy: this.name,
-      kind: this.kind,
-      outcome: "success",
-      key,
-      durationMs: Math.max(0, this.#emitter.clock.now() - startedAt),
-    });
+    if (this.#emitter.hasObservers) {
+      this.#emitter.observe({
+        policy: this.name,
+        kind: this.kind,
+        outcome: "success",
+        key,
+        durationMs: Math.max(0, this.#emitter.clock.now() - startedAt),
+      });
+    }
     return result;
   }
 

@@ -4,8 +4,8 @@ import {
   LOGGER,
   type AsyncModuleConfig,
   type DynamicModule,
-  type InjectionToken,
   type Logger,
+  type ProviderDependency,
   type ResolvedDependencies,
 } from "@sunxjs/core";
 import { EmailConfigurationError } from "./errors.ts";
@@ -21,7 +21,7 @@ import {
 export type EmailModuleOptions = MailerOptions;
 
 /** `EmailModule.forRootAsync()` 异步配置；`imports` 用于声明工厂依赖所在的模块。 */
-export type EmailModuleAsyncOptions<D extends readonly InjectionToken[] = readonly []> =
+export type EmailModuleAsyncOptions<D extends readonly ProviderDependency[] = readonly []> =
   AsyncModuleConfig<EmailModuleOptions, D>;
 
 const EMAIL_PREPARED_OPTIONS = createToken<PreparedMailerOptions>("sunx:email:options");
@@ -59,7 +59,7 @@ export class EmailModule {
    * 从 Core 容器异步构造邮件配置；调用时即刻校验工厂定义结构，
    * 容器解析工厂结果后单次急切校验并规范化返回的 `EmailModuleOptions`。
    */
-  static forRootAsync<const D extends readonly InjectionToken[] = readonly []>(
+  static forRootAsync<const D extends readonly ProviderDependency[] = readonly []>(
     options: EmailModuleAsyncOptions<D>,
   ): DynamicModule {
     if (!isRecord(options)) {
@@ -82,7 +82,7 @@ export class EmailModule {
       providers: [
         {
           provide: EMAIL_PREPARED_OPTIONS,
-          inject: (options.inject ?? []) as readonly InjectionToken[],
+          inject: (options.inject ?? []) as readonly ProviderDependency[],
           useFactory: async (...dependencies: unknown[]) => {
             const resolved = await options.useFactory(...(dependencies as ResolvedDependencies<D>));
             return prepareMailerOptions(resolved);

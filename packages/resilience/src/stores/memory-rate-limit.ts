@@ -245,17 +245,23 @@ export class MemoryRateLimitStore implements RateLimitStore {
   }
 
   #evict(now: number): void {
-    // 先清理已过期条目
+    // 有界探测最多 8 条最旧条目清理过期键，确保高基数多 IP 洪峰下仍保持均摊 O(1) 淘汰。
+    const MAX_EVICT_PROBES = 8;
+    let probes = 0;
     for (const [key, entry] of this.#entries) {
       if (entry.expiresAt <= now) {
         this.#entries.delete(key);
         if (this.#entries.size < this.#maxKeys) return;
       }
+      probes += 1;
+      if (probes >= MAX_EVICT_PROBES) break;
     }
     // 仍超限时淘汰最久未访问键（Map 迭代顺序即插入顺序）
-    const oldest = this.#entries.keys().next();
-    if (!oldest.done) {
-      this.#entries.delete(oldest.value);
+    if (this.#entries.size >= this.#maxKeys) {
+      const oldest = this.#entries.keys().next();
+      if (!oldest.done) {
+        this.#entries.delete(oldest.value);
+      }
     }
   }
 }

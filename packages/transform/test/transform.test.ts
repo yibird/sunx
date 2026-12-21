@@ -109,7 +109,7 @@ describe("@sunxjs/transform", () => {
     expect(transformSource(source, "anonymous.ts")).toBe(source);
   });
 
-  test("marks optional constructor parameters as unresolved instead of required", async () => {
+  test("emits optional: true for optional constructor parameters referencing runtime tokens", async () => {
     const { Dep, Service } = await loadTransformed(`
       export class Dep {}
       export class Service {
@@ -120,20 +120,75 @@ describe("@sunxjs/transform", () => {
       version: 1,
       dependencies: [
         { kind: "token", index: 0, token: Dep },
+        { kind: "token", index: 1, token: Dep, optional: true },
+        { kind: "token", index: 2, token: Dep, optional: true },
+      ],
+    });
+  });
+
+  test("recognizes OptionalInjected<typeof TOKEN>, optional params with non-runtime types, and TS namespaces", async () => {
+    const { Service, TOKEN, Tokens, LocalDep } = await loadTransformed(`
+      import type * as CoreTypes from "@sunxjs/core";
+      type Injected<T> = T;
+      type OptionalInjected<T> = T | undefined;
+      export const TOKEN = Symbol("token");
+      export namespace Tokens {
+        export const NESTED = Symbol("nested");
+        export class NsDep {}
+      }
+      namespace TypeOnlyNs {
+        export interface Port {}
+      }
+      declare namespace AmbientNs {
+        export const SECRET: unique symbol;
+      }
+      export class LocalDep {}
+      export class Service {
+        constructor(
+          readonly a: OptionalInjected<typeof TOKEN>,
+          readonly b: CoreTypes.OptionalInjected<typeof Tokens.NESTED>,
+          readonly c?: Injected<typeof TOKEN>,
+          readonly d?: Tokens.NsDep,
+          readonly e: Tokens.NsDep = new Tokens.NsDep(),
+          readonly f?: LocalDep,
+          readonly g?: TypeOnlyNs.Port,
+          readonly h?: typeof AmbientNs.SECRET,
+        ) {}
+      }
+    `);
+    expect(Service[DEPENDENCIES_METADATA]()).toEqual({
+      version: 1,
+      dependencies: [
+        { kind: "token", index: 0, token: TOKEN, optional: true },
+        { kind: "token", index: 1, token: Tokens.NESTED, optional: true },
+        { kind: "token", index: 2, token: TOKEN, optional: true },
+        { kind: "token", index: 3, token: Tokens.NsDep, optional: true },
+        { kind: "token", index: 4, token: Tokens.NsDep },
+        { kind: "token", index: 5, token: LocalDep, optional: true },
         {
           kind: "unresolved",
-          index: 1,
-          typeName: "Dep",
+          index: 6,
+          typeName: "TypeOnlyNs.Port",
           reason: expect.stringContaining("optional"),
         },
         {
           kind: "unresolved",
-          index: 2,
-          typeName: "Dep",
+          index: 7,
+          typeName: "typeof AmbientNs.SECRET",
           reason: expect.stringContaining("optional"),
         },
       ],
     });
+  });
+
+  test("honors transform ignore directive after UTF-8 BOM and shebang", () => {
+    const body = "export class Dep {}\nexport class Service { constructor(dep: Dep) {} }\n";
+    const withBom = `\uFEFF// @sunxjs/transform-ignore\n${body}`;
+    const withShebang = `#!/usr/bin/env bun\n// @sunxjs/transform-ignore\n${body}`;
+    const withBoth = `\uFEFF#!/usr/bin/env bun\n// @sunxjs/transform-ignore\n${body}`;
+    expect(transformSource(withBom, "bom.ts")).toBe(withBom);
+    expect(transformSource(withShebang, "cli.ts")).toBe(withShebang);
+    expect(transformSource(withBoth, "both.ts")).toBe(withBoth);
   });
 
   test("unwraps parenthesized parameter types and preserves UTF-16 offsets after CJK and emoji", async () => {
@@ -296,7 +351,10 @@ describe("@sunxjs/transform", () => {
     expect(output).toContain(`"kind":"unresolved","index":10,"typeName":"TypeNs.Repo"`);
     expect(output).toContain(`"kind":"unresolved","index":11,"typeName":"UnknownNs.Repo"`);
     expect(output).toContain(
-      `"kind":"unresolved","index":12,"typeName":"Injected<typeof Unknown>","reason":"optional`,
+      `"kind":"unresolved","index":12,"typeName":"Injected<typeof Unknown>"`,
+    );
+    expect(output).toContain(
+      "Injected<typeof TOKEN> requires a single typeof reference to an in-scope value token",
     );
     // 未带类型参数的同名类 `Injected` 仍按普通类引用解析；带泛型的限定名仍标记为 unresolved。
     expect(output).toContain(`{ kind: "token", index: 0, token: Injected }`);

@@ -79,6 +79,16 @@ console.log(orders.quote(100)); // { subtotal: 100, tax: 10, total: 110 }
 await app.close();
 ```
 
+### `@Injectable(...)` 装饰器的作用
+
+在 Sunx（零 `reflect-metadata`）中，TypeScript 编译后的运行时代码里不存在构造函数参数类型信息，因此 `@Injectable(...dependencies)` 的核心职责是**显式声明当前类的构造依赖列表**：
+
+- **写入静态依赖表**：等价于在类上定义不可枚举的只读 `static inject = [...]`，按**构造函数参数顺序**告诉容器在 `new OrderService(...)` 时该传入哪些依赖。
+- **同时支持必选与可选依赖**：参数可以是类、Token（如 `createToken()`），也可以是 `{ token, optional: true }`（不可见时传入 `undefined`）。
+- **编译期类型校验**：通过 `ResolvedDependencies<D>` 在 TypeScript 编译期核对装饰器参数列表与 `constructor(...)` 参数类型是否一一对应，漏传或顺序写错会直接报错。
+- **仅声明依赖，不负责注册**：它不会把类自动加入容器，仍需将类放入模块的 `providers: [...]` 中。
+- **无依赖类**：像 `TaxCalculator` 这样无构造参数的类，写 `@Injectable()` 会明确标记为空依赖表 `[]`（表示“无需注入任何参数”）。
+
 :::tip 不想手写 `@Injectable(...)`？
 
 开启可选的 [自动依赖注入 (Transform)](/guide/core/transform) 后，框架会在加载代码时自动分析构造函数参数类型，上面的 `@Injectable(...)` 可以完全省略。

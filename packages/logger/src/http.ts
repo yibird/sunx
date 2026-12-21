@@ -96,6 +96,26 @@ function routeOf(ctx: HttpContext): string {
   return ctx.route?.path || "<unmatched>";
 }
 
+function pathnameFromUrl(url: string): string {
+  const schemeEnd = url.indexOf("://");
+  const pathStart = schemeEnd === -1 ? 0 : url.indexOf("/", schemeEnd + 3);
+  if (pathStart === -1) return "/";
+  let pathEnd = url.length;
+  const queryIndex = url.indexOf("?", pathStart);
+  if (queryIndex !== -1 && queryIndex < pathEnd) pathEnd = queryIndex;
+  const hashIndex = url.indexOf("#", pathStart);
+  if (hashIndex !== -1 && hashIndex < pathEnd) pathEnd = hashIndex;
+  return url.slice(pathStart, pathEnd);
+}
+
+function requestPathOf(ctx: HttpContext): string {
+  const rawUrl = ctx.req?.url;
+  if (typeof rawUrl === "string" && rawUrl.length > 0) {
+    return pathnameFromUrl(rawUrl);
+  }
+  return ctx.path;
+}
+
 function isTimeoutReason(reason: unknown): boolean {
   if (reason instanceof HttpError) {
     return reason.status === 408 || reason.status === 504;
@@ -116,10 +136,8 @@ function resolveRequestTrace(
   requestIdHeader: string,
   trustRequestId: boolean,
 ): HttpRequestTrace {
-  const incomingTraceHeader = ctx.headers.get(traceHeader);
-  const incomingParsed = parseTraceparent(incomingTraceHeader);
-
   // 1. 优先复用显式 `resolveTrace` 或 Logger 已激活的外部 provider（如 OTel `httpTelemetry` 激活的 Span）。
+  // 若外部已提供有效 `traceId`，跳过重复解析入站 `traceparent` 请求头。
   let externalTrace: Partial<TraceContext> | undefined;
   if (options.resolveTrace) {
     externalTrace = safeCall(() => options.resolveTrace!(ctx));
@@ -142,11 +160,14 @@ function resolveRequestTrace(
       version: "00",
       traceId: externalTrace.traceId,
       spanId,
-      parentSpanId: externalTrace.parentSpanId ?? incomingParsed?.spanId,
-      traceFlags: externalTrace.traceFlags ?? incomingParsed?.traceFlags ?? "01",
+      ...(externalTrace.parentSpanId === undefined
+        ? {}
+        : { parentSpanId: externalTrace.parentSpanId }),
+      traceFlags: externalTrace.traceFlags ?? "01",
     };
   } else {
-    // 直接复用已解析的 `incomingParsed`，避免重复解析 `traceparent`。
+    const incomingTraceHeader = ctx.headers.get(traceHeader);
+    const incomingParsed = parseTraceparent(incomingTraceHeader);
     baseTrace = createTraceContextFromParsed(incomingParsed);
   }
 
@@ -300,12 +321,13 @@ export function httpLogging(logger: Logger, options: HttpLoggingOptions = {}): H
 
       return runWithLogContext(asyncFields, async () => {
         const startedAt = performance.now();
+        const actualPath = requestPathOf(ctx);
 
         const buildBaseFields = (response?: Response): Record<string, unknown> => {
           const fields: Record<string, unknown> = {
             method: ctx.method,
             route: routeOf(ctx),
-            path: ctx.path,
+            path: actualPath,
           };
           if (includeQuery) {
             const queryString = ctx.query.toString();
@@ -334,7 +356,7 @@ export function httpLogging(logger: Logger, options: HttpLoggingOptions = {}): H
         if (logStart && isOutputEnabled("debug")) {
           const startFields = buildBaseFields();
           startFields.event = "http.request.started";
-          writeAtLevel(httpLog, "debug", `${ctx.method} ${ctx.path} started`, startFields);
+          writeAtLevel(httpLog, "debug", `${ctx.method} ${actualPath} started`, startFields);
         }
 
         // 单次结算保护：保证正常响应、抛错与信号中止三条路径中最多输出一条结束日志。
@@ -356,7 +378,7 @@ export function httpLogging(logger: Logger, options: HttpLoggingOptions = {}): H
           writeAtLevel(
             httpLog,
             level,
-            `${ctx.method} ${ctx.path} ${timedOut ? "timed out" : "aborted"}`,
+            `${ctx.method} ${actualPath} ${timedOut ? "timed out" : "aborted"}`,
             abortFields,
             level === "error" ? reason : undefined,
           );
@@ -398,7 +420,7 @@ export function httpLogging(logger: Logger, options: HttpLoggingOptions = {}): H
               doneFields.event = "http.request.completed";
               doneFields.status = status;
               doneFields.durationMs = durationMs;
-              writeAtLevel(httpLog, level, `${ctx.method} ${ctx.path} ${status}`, doneFields);
+              writeAtLevel(httpLog, level, `${ctx.method} ${actualPath} ${status}`, doneFields);
             }
           }
 
@@ -420,7 +442,7 @@ export function httpLogging(logger: Logger, options: HttpLoggingOptions = {}): H
               writeAtLevel(
                 httpLog,
                 level,
-                `${ctx.method} ${ctx.path} failed (${status})`,
+                `${ctx.method} ${actualPath} failed (${status})`,
                 errorFields,
                 level === "error" ? error : undefined,
               );

@@ -139,6 +139,25 @@ export const usesBodyLimit = (mw: readonly HttpMiddleware[]): boolean =>
   mw.some((m) => bodyLimitHandles.has(m.handle));
 
 export function appliesToRoute(mw: HttpMiddleware, method: string, path: string): boolean {
+  const mwPrefix = mw.pathPrefix;
+  if (typeof mwPrefix === "string" && mwPrefix.length > 0) {
+    const norm = normalizePrefix(mwPrefix);
+    if (norm !== "/") {
+      const dyn = path.search(/[:*]/);
+      if (dyn === -1) {
+        if (path !== norm && !path.startsWith(`${norm}/`)) return false;
+      } else {
+        const staticHead = path.slice(0, dyn);
+        if (
+          staticHead !== norm &&
+          !staticHead.startsWith(`${norm}/`) &&
+          !norm.startsWith(staticHead)
+        ) {
+          return false;
+        }
+      }
+    }
+  }
   const probes = probePaths.get(mw.handle);
   if (!probes) return true;
   if (method !== "GET" && method !== "HEAD") return false;
@@ -486,12 +505,22 @@ class MemoryRateLimitStore implements RateLimitStore {
   consume(key: string, windowMs: number): RateLimitConsumeResult {
     const now = Date.now();
     const cur = this.#buckets.get(key);
-    if (cur && cur.resetAt > now) return { count: ++cur.count, resetAt: cur.resetAt };
+    if (cur && cur.resetAt > now) {
+      this.#buckets.delete(key);
+      this.#buckets.set(key, cur);
+      return { count: ++cur.count, resetAt: cur.resetAt };
+    }
     if (cur) this.#buckets.delete(key);
     if (this.#buckets.size >= this.#max) {
-      const [oldK, oldV] = this.#buckets.entries().next().value!;
-      if (oldV.resetAt > now) return { count: Infinity, resetAt: oldV.resetAt };
-      this.#buckets.delete(oldK);
+      let checked = 0;
+      for (const [k, b] of this.#buckets) {
+        if (b.resetAt <= now) this.#buckets.delete(k);
+        if (++checked >= 16) break;
+      }
+      if (this.#buckets.size >= this.#max) {
+        const oldest = this.#buckets.keys().next().value;
+        if (oldest !== undefined) this.#buckets.delete(oldest);
+      }
     }
     const bucket = { count: 1, resetAt: now + windowMs };
     this.#buckets.set(key, bucket);
@@ -683,6 +712,29 @@ const parseOrigin = (raw: string | null): string | undefined => {
   }
 };
 
+const extractOrigin = (url: string, hostHeader?: string | null): string | undefined => {
+  const scheme = url.indexOf("://");
+  if (scheme <= 0) return undefined;
+  const proto = url.slice(0, scheme).toLowerCase();
+  let authority: string;
+  if (hostHeader) {
+    authority = hostHeader.trim().toLowerCase();
+  } else {
+    const start = scheme + 3;
+    let end = start;
+    for (; end < url.length; end++) {
+      const c = url.charCodeAt(end);
+      if (c === 47 || c === 63 || c === 35) break;
+    }
+    if (end === start) return undefined;
+    authority = url.slice(start, end).toLowerCase();
+  }
+  if (!authority) return undefined;
+  if (proto === "http" && authority.endsWith(":80")) authority = authority.slice(0, -3);
+  else if (proto === "https" && authority.endsWith(":443")) authority = authority.slice(0, -4);
+  return `${proto}://${authority}`;
+};
+
 export function csrf(options: CsrfOptions = {}): HttpMiddleware {
   assertOptionKeys("csrf", options, [
     "safeMethods",
@@ -704,6 +756,7 @@ export function csrf(options: CsrfOptions = {}): HttpMiddleware {
       : options.doubleSubmit && typeof options.doubleSubmit === "object"
         ? options.doubleSubmit
         : undefined;
+  const requireOrigin = options.requireOrigin ?? ds === undefined;
   const cookieName = ds?.cookieName ?? "csrf-token";
   const headerName = ds?.headerName ?? "x-csrf-token";
   const cookieOpts: CookieOptions = {
@@ -734,29 +787,24 @@ export function csrf(options: CsrfOptions = {}): HttpMiddleware {
       const originH = ctx.headers.get("origin");
       const refererH = ctx.headers.get("referer");
       const sfs = ctx.headers.get("sec-fetch-site")?.trim().toLowerCase();
-      const srcOrigin = parseOrigin(originH) ?? parseOrigin(refererH);
-      let targetOrigin: string | undefined;
-      try {
-        const parsed = new URL(ctx.request.url);
-        const host = ctx.headers.get("host");
-        targetOrigin = host ? `${parsed.protocol}//${host}` : parsed.origin;
-      } catch {
-        /* ignore */
-      }
+      const srcOrigin = originH !== null ? parseOrigin(originH) : parseOrigin(refererH);
+      const targetOrigin = extractOrigin(ctx.request.url, ctx.headers.get("host"));
       const allowed =
         srcOrigin !== undefined &&
         ((targetOrigin !== undefined && srcOrigin === targetOrigin) ||
           (trustedOrigins.length > 0 && matchPatterns(srcOrigin, trustedOrigins)));
 
+      const hasExplicitSource = originH !== null || refererH !== null;
+      if (hasExplicitSource && !allowed) {
+        throw new ForbiddenError(msg);
+      }
       if (sfs) {
         const ok =
           sfs === "same-origin" ||
           sfs === "none" ||
           (options.allowSameSite === true && sfs === "same-site");
         if (!ok && !allowed) throw new ForbiddenError(msg);
-      } else if (originH !== null || refererH !== null) {
-        if (!allowed) throw new ForbiddenError(msg);
-      } else if (options.requireOrigin === true) {
+      } else if (!hasExplicitSource && requireOrigin) {
         throw new ForbiddenError(msg);
       }
       if (ds !== undefined) {

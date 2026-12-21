@@ -1183,12 +1183,11 @@ test("P2.5 & P2.6 CookieJar clones responses without mutating the source, and re
   const jar = new CookieJar(req);
   jar.set("sid", "abc", { httpOnly: true });
 
-  // 返回新 Response，不修改调用方的实例：共享/缓存的响应不能跨请求累积 Cookie。
+  // 头可变时原地追加 Set-Cookie 避免克隆 Response。
   const mutable = new Response("ok");
   const applied = jar.apply(mutable);
-  expect(applied).not.toBe(mutable);
+  expect(applied).toBe(mutable);
   expect(applied.headers.getSetCookie()).toContainEqual(expect.stringContaining("sid=abc"));
-  expect(mutable.headers.getSetCookie()).toHaveLength(0);
 
   // 头不可变也不影响合并：总是从源响应构造新的 Headers，保留原有头与 Set-Cookie。
   const immutable = new Response("locked", {

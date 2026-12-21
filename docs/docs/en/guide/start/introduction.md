@@ -36,9 +36,9 @@ By compiling the dependency graph ahead of time, caching monomorphic instance sl
 
 :::
 
-## Layered Architecture (13 Orthogonal Packages)
+## Layered Architecture (14 Orthogonal Packages)
 
-Sunx organizes its ecosystem into **13 focused, composable packages**. The microkernel has zero upward dependencies on infrastructure packages, and every integration follows the same `forRoot()` / `forRootAsync()` module contract, typed domain error hierarchy, and explicit disposal semantics.
+Sunx organizes its ecosystem into **14 focused, composable packages**. The microkernel has zero upward dependencies on infrastructure packages, and every integration follows the same `forRoot()` / `forRootAsync()` module contract, typed domain error hierarchy, and explicit disposal semantics.
 
 ```text
 +-----------------------------------------------------------------------------+
@@ -81,10 +81,11 @@ Sunx organizes its ecosystem into **13 focused, composable packages**. The micro
 | Ops & Reliability | `@sunxjs/observability` | Zero-dep metrics/tracing bridge, OpenTelemetry adapters, Prometheus `/metrics` export | [Metrics & Tracing](/en/ops/observability) |
 | Ops & Reliability | `@sunxjs/idempotency` | `@Idempotent` decorator, Redis atomic Lua + fencing tokens, request fingerprinting & lock wait | [Idempotency](/en/ops/idempotency) |
 | Ops & Reliability | `@sunxjs/resilience` | Timeout, Retry, CircuitBreaker, Bulkhead, RateLimiter, Fallback, Hedge policies & HTTP guards | [Resilience Policies](/en/ops/resilience) |
+| Testing | `@sunxjs/testing` | Zero-dep testing harness: `Test.createTestingModule()`, module overrides, auto-mocking, fluent HTTP/cookie client, ephemeral `TestServer`, event recorder & virtual clock | [Testing & Contract Suites](/en/reference/testing) |
 
 ## Production-First Guarantees
 
-Across all 13 packages, Sunx enforces four cross-cutting contracts (documented in full in [Errors, Events & Logs](/en/reference/conventions)):
+Across all 14 packages, Sunx enforces four cross-cutting contracts (documented in full in [Errors, Events & Logs](/en/reference/conventions)):
 
 1. **Fail fast during startup**: missing providers, unexported cross-module tokens, dependency cycles, singleton-to-scoped captive dependencies, and invalid configuration schemas fail immediately in `app.init()` with exact resolution paths.
 2. **Structured contracts**: every package exports typed domain error classes (`instanceof`) and dot-separated event constants. Alerting and error handling branch on exception types and structured fields, never brittle message text.

@@ -647,7 +647,7 @@ const STORAGE_NODES_ZH: readonly FlowNode[] = [
     title: "底层 StorageDriver 执行",
     subtitle: "Memory / Local（原子写+软链防护）/ S3（Bun 原生 S3Client）/ 自定义驱动",
     detail:
-      "LocalStorageDriver 逐段校验符号链接防逃逸并采用「写临时文件 + rename」原子落盘；S3StorageDriver 直接调用 Bun 原生 C++/Zig S3Client 支持 AWS S3 / R2 / MinIO / 阿里云 OSS。",
+      "LocalStorageDriver 逐段校验符号链接防逃逸并采用「写临时文件 + rename」原子落盘；S3StorageDriver 直接调用 Bun 原生 Rust S3Client 支持 AWS S3 / R2 / MinIO / 阿里云 OSS。",
     apis: ["LocalStorageDriver", "S3StorageDriver", "StorageDriver"],
   },
   {

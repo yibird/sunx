@@ -18,8 +18,22 @@ export interface EventBus<Events extends object = EventMap> {
   clear(): void;
 }
 
+/** 创建进程内事件总线的可选配置。 */
+export interface CreateEventBusOptions {
+  /** 当 `emit()` 触发的异步监听器返回被拒绝的 Promise/Thenable 时调用，用于安全记录错误避免未捕获拒绝崩溃。 */
+  readonly onAsyncError?: (error: unknown, event: string) => void;
+}
+
 /** 内部监听条目；`active` 作为墓碑标记，支持在遍历快照期间安全取消或清空监听。 */
 type Entry = { handler: (payload: never) => unknown; once: boolean; active: boolean };
+
+function isThenable(value: unknown): value is PromiseLike<unknown> {
+  return (
+    value !== null &&
+    (typeof value === "object" || typeof value === "function") &&
+    typeof (value as { then?: unknown }).then === "function"
+  );
+}
 
 /**
  * 每次调用创建独立总线；事件名与负载的类型关联由 `Events` 映射保留。
@@ -27,8 +41,11 @@ type Entry = { handler: (payload: never) => unknown; once: boolean; active: bool
  * 内部采用写时复制（Copy-on-Write）监听器数组：`emit()` / `emitAsync()` 直接遍历当前不可变快照，
  * 热路径零数组分配；`on()` / `off()` / `once` 移除时替换数组，并通过 `active` 标记即时阻断已取消监听器。
  */
-export function createEventBus<Events extends object = EventMap>(): EventBus<Events> {
+export function createEventBus<Events extends object = EventMap>(
+  options?: CreateEventBusOptions,
+): EventBus<Events> {
   const listeners = new Map<string, readonly Entry[]>();
+  const onAsyncError = options?.onAsyncError;
 
   const remove = (event: string, entry: Entry): void => {
     const list = listeners.get(event);
@@ -42,6 +59,24 @@ export function createEventBus<Events extends object = EventMap>(): EventBus<Eve
     const next = list.slice(0, index);
     for (let i = index + 1; i < list.length; i++) next.push(list[i]!);
     listeners.set(event, next);
+  };
+
+  /** 批量压缩已失活的 `once` 条目，避免同批多个 `once` 触发时的 O(N^2) 数组拷贝。 */
+  const compactInactive = (event: string): void => {
+    const current = listeners.get(event);
+    if (current === undefined) return;
+    let kept: Entry[] | undefined;
+    for (let i = 0; i < current.length; i++) {
+      const item = current[i]!;
+      if (!item.active) {
+        if (kept === undefined) kept = current.slice(0, i);
+      } else if (kept !== undefined) {
+        kept.push(item);
+      }
+    }
+    if (kept === undefined) return;
+    if (kept.length) listeners.set(event, kept);
+    else listeners.delete(event);
   };
 
   const subscribe = <K extends keyof Events & string>(
@@ -83,27 +118,47 @@ export function createEventBus<Events extends object = EventMap>(): EventBus<Eve
     emit(event, payload) {
       const list = listeners.get(event);
       if (!list) return;
-      for (let i = 0; i < list.length; i++) {
-        const entry = list[i]!;
-        if (!entry.active) continue;
-        if (entry.once) {
-          entry.active = false;
-          remove(event, entry);
+      let firedOnce = 0;
+      try {
+        for (let i = 0; i < list.length; i++) {
+          const entry = list[i]!;
+          if (!entry.active) continue;
+          if (entry.once) {
+            entry.active = false;
+            firedOnce++;
+          }
+          const result = (entry.handler as (payload: unknown) => unknown)(payload);
+          if (isThenable(result)) {
+            result.then(undefined, (error: unknown) => {
+              if (!onAsyncError) return;
+              try {
+                onAsyncError(error, event);
+              } catch {
+                // 异步错误回调自身抛错不得导致未捕获拒绝。
+              }
+            });
+          }
         }
-        (entry.handler as (payload: unknown) => unknown)(payload);
+      } finally {
+        if (firedOnce > 0) compactInactive(event);
       }
     },
     async emitAsync(event, payload) {
       const list = listeners.get(event);
       if (!list) return;
-      for (let i = 0; i < list.length; i++) {
-        const entry = list[i]!;
-        if (!entry.active) continue;
-        if (entry.once) {
-          entry.active = false;
-          remove(event, entry);
+      let firedOnce = 0;
+      try {
+        for (let i = 0; i < list.length; i++) {
+          const entry = list[i]!;
+          if (!entry.active) continue;
+          if (entry.once) {
+            entry.active = false;
+            firedOnce++;
+          }
+          await (entry.handler as (payload: unknown) => unknown)(payload);
         }
-        await (entry.handler as (payload: unknown) => unknown)(payload);
+      } finally {
+        if (firedOnce > 0) compactInactive(event);
       }
     },
     clear() {

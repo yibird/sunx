@@ -314,3 +314,116 @@ test("MemoryQueueDriver prunes expired dedup keys and compacts ready/terminal qu
   await dlqSub.close();
   await driver.close();
 });
+
+test("MemoryQueueDriver enforces defaultDeduplicationTtlMs, prunes dedup on eviction/purge, enforces maxWaitingJobs, and keeps min-heap order", async () => {
+  const clock = new FakeQueueClock();
+  const driver = new MemoryQueueDriver({
+    clock,
+    maxCompletedJobs: 2,
+    maxDeadLetters: 2,
+    maxWaitingJobs: 3,
+    defaultDeduplicationTtlMs: 1_000,
+  });
+
+  // 1. Default deduplicationTtlMs expires automatically even when omitted per job
+  const first = await driver.enqueue(
+    makeJob("ttl-dedup", { id: "d1", deduplicationKey: "same-key" }),
+  );
+  expect(first.deduplicated).toBe(false);
+  expect(
+    (await driver.enqueue(makeJob("ttl-dedup", { id: "d2", deduplicationKey: "same-key" })))
+      .deduplicated,
+  ).toBe(true);
+  await clock.advance(1_001);
+  expect(
+    (await driver.enqueue(makeJob("ttl-dedup", { id: "d3", deduplicationKey: "same-key" })))
+      .deduplicated,
+  ).toBe(false);
+
+  // 2. maxWaitingJobs rejects overflow without poisoning deduplication state
+  const fullQueue = "bounded";
+  await driver.enqueue(makeJob(fullQueue, { id: "w1", priority: 5 }));
+  await driver.enqueue(makeJob(fullQueue, { id: "w2", priority: 1 }));
+  await driver.enqueue(makeJob(fullQueue, { id: "w3", priority: 3 }));
+  await expect(
+    driver.enqueue(makeJob(fullQueue, { id: "w4", deduplicationKey: "overflow-key" })),
+  ).rejects.toThrow(/waiting/i);
+  // Pop one job in heap priority order (w2:1 -> w3:3 -> w1:5); overflow-key can now be enqueued
+  const order: string[] = [];
+  const sub = await driver.consume(
+    fullQueue,
+    async (delivery) => {
+      order.push(delivery.id);
+      await delivery.ack();
+    },
+    { concurrency: 1 },
+  );
+  await flushMicrotasks(50);
+  expect(order).toEqual(["w2", "w3", "w1"]);
+  const afterDrain = await driver.enqueue(
+    makeJob(fullQueue, { id: "w4", deduplicationKey: "overflow-key" }),
+  );
+  expect(afterDrain.deduplicated).toBe(false);
+  await flushMicrotasks(50);
+  await sub.close();
+
+  // 3. Dedup pruned on terminal eviction and DLQ eviction/purge
+  const termQueue = "term-dedup";
+  const termSub = await driver.consume(termQueue, (d) => d.ack(), { concurrency: 1 });
+  await driver.enqueue(makeJob(termQueue, { id: "t1", deduplicationKey: "tk-1" }));
+  await driver.enqueue(makeJob(termQueue, { id: "t2", deduplicationKey: "tk-2" }));
+  await driver.enqueue(makeJob(termQueue, { id: "t3", deduplicationKey: "tk-3" }));
+  await flushMicrotasks(50);
+  // t1 was evicted (maxCompletedJobs: 2) so tk-1 should no longer deduplicate
+  expect(
+    (await driver.enqueue(makeJob(termQueue, { id: "t1-new", deduplicationKey: "tk-1" })))
+      .deduplicated,
+  ).toBe(false);
+  await flushMicrotasks(50);
+  await termSub.close();
+
+  const dlqQueue = "dlq-dedup";
+  const dlqSub = await driver.consume(
+    dlqQueue,
+    (d) => d.nack({ requeue: false, deadLetter: true, reason: "boom" }),
+    { concurrency: 1 },
+  );
+  await driver.enqueue(makeJob(dlqQueue, { id: "dl1", deduplicationKey: "dk-1" }));
+  await driver.enqueue(makeJob(dlqQueue, { id: "dl2", deduplicationKey: "dk-2" }));
+  await driver.enqueue(makeJob(dlqQueue, { id: "dl3", deduplicationKey: "dk-3" }));
+  await flushMicrotasks(50);
+  // dl1 evicted from DLQ -> dk-1 freed; purgeDeadLetters frees dk-2/dk-3 too
+  expect(
+    (await driver.enqueue(makeJob(dlqQueue, { id: "dl1-re", deduplicationKey: "dk-1" })))
+      .deduplicated,
+  ).toBe(false);
+  await flushMicrotasks(50);
+  await driver.purgeDeadLetters(dlqQueue);
+  expect(
+    (await driver.enqueue(makeJob(dlqQueue, { id: "dl3-re", deduplicationKey: "dk-3" })))
+      .deduplicated,
+  ).toBe(false);
+  await flushMicrotasks(50);
+  await dlqSub.close();
+
+  // 4. Delayed min-heap promotes strictly by runAt then sequence even after removing middle element
+  const delayQueue = "delay-heap";
+  await driver.enqueue(makeJob(delayQueue, { id: "d300", delayMs: 300 }));
+  await driver.enqueue(makeJob(delayQueue, { id: "d100", delayMs: 100 }));
+  await driver.enqueue(makeJob(delayQueue, { id: "d200", delayMs: 200 }));
+  expect(await driver.removeJob(delayQueue, "d200")).toBe(true);
+  const promotedOrder: string[] = [];
+  const delaySub = await driver.consume(
+    delayQueue,
+    async (d) => {
+      promotedOrder.push(d.id);
+      await d.ack();
+    },
+    { concurrency: 1 },
+  );
+  await clock.advance(300);
+  await flushMicrotasks(50);
+  expect(promotedOrder).toEqual(["d100", "d300"]);
+  await delaySub.close();
+  await driver.close();
+});

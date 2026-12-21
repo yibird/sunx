@@ -1,6 +1,13 @@
 import type { EventBus } from "@sunxjs/core";
 import { SCHEDULE_EVENTS } from "@sunxjs/schedule";
+import { createBoundedCache } from "./internal.ts";
 import { safeTelemetry, type Telemetry, type TelemetryAttributes } from "./telemetry.ts";
+
+const LIFECYCLE_ATTRS = Object.freeze({
+  started: Object.freeze({ "scheduler.action": "started" }),
+  stopping: Object.freeze({ "scheduler.action": "stopping" }),
+  stopped: Object.freeze({ "scheduler.action": "stopped" }),
+});
 
 /** 将任意事件负载安全归一化为普通键值对象，避免缺失或非对象负载导致异常。 */
 function payloadOf(value: unknown): Record<string, unknown> {
@@ -39,12 +46,23 @@ function scheduleAttributes(record: Record<string, unknown>, outcome: string): T
  * - `ScheduleTimedOut` 优先使用 `durationMs`，缺失时回退到 `timeout`，避免超时任务从耗时直方图丢失。
  */
 export function scheduleTelemetry(events: EventBus, telemetry: Telemetry): () => void {
+  const attrsCache = createBoundedCache<TelemetryAttributes>(512);
+
   const reportRun =
     (outcome: string) =>
     (payload: unknown): void => {
-      // 每个事件只归一化一次负载，同时供属性与耗时提取复用。
+      // 每个事件只归一化一次负载，并在有界缓存中复用冻结元组以命中 PrometheusTelemetry WeakMap。
       const record = payloadOf(payload);
-      const attributes = scheduleAttributes(record, outcome);
+      const id = typeof record.id === "string" && record.id.length > 0 ? record.id : "<unknown>";
+      const reason =
+        outcome === "skipped" && typeof record.reason === "string" && record.reason.length > 0
+          ? record.reason
+          : undefined;
+      const cacheKey = `${id}\0${outcome}\0${reason ?? ""}`;
+      let attributes = attrsCache.get(cacheKey);
+      if (attributes === undefined) {
+        attributes = attrsCache.set(cacheKey, Object.freeze(scheduleAttributes(record, outcome)));
+      }
       safeTelemetry(() => telemetry.counter?.("schedule.runs", 1, attributes));
 
       const duration =
@@ -56,10 +74,9 @@ export function scheduleTelemetry(events: EventBus, telemetry: Telemetry): () =>
       }
     };
 
-  const reportLifecycle = (action: string) => (): void => {
-    safeTelemetry(() =>
-      telemetry.counter?.("scheduler.lifecycle", 1, { "scheduler.action": action }),
-    );
+  const reportLifecycle = (action: keyof typeof LIFECYCLE_ATTRS) => (): void => {
+    const attributes = LIFECYCLE_ATTRS[action];
+    safeTelemetry(() => telemetry.counter?.("scheduler.lifecycle", 1, attributes));
   };
 
   const unsubscribers = [

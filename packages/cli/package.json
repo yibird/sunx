@@ -1,0 +1,62 @@
+{
+  "name": "@sunxjs/cli",
+  "version": "0.0.1",
+  "description": "Zero-dependency CLI to scaffold, generate, run, and build @sunxjs/* applications",
+  "keywords": [
+    "sunx",
+    "bun",
+    "cli",
+    "scaffold",
+    "generator",
+    "framework"
+  ],
+  "license": "MIT",
+  "author": "zchengfeng",
+  "homepage": "https://github.com/yibird/sunx#readme",
+  "bugs": {
+    "url": "https://github.com/yibird/sunx/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yibird/sunx.git",
+    "directory": "packages/cli"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "bun": ">=1.5.0"
+  },
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "sunx": "./dist/src/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "typecheck": "bun check",
+    "test": "bun test ./test",
+    "test:coverage": "bun test --coverage ./test"
+  },
+  "devDependencies": {
+    "@sunxjs/core": "workspace:*",
+    "@sunxjs/http": "workspace:*",
+    "@sunxjs/logger": "workspace:*",
+    "@sunxjs/transform": "workspace:*",
+    "@types/bun": "^1.5.0",
+    "zod": "^4.6.7"
+  }
+}

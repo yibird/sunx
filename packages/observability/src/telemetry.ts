@@ -54,6 +54,8 @@ export interface Telemetry {
   counter?(name: string, value?: number, attributes?: TelemetryAttributes): void;
   /** 向直方图指标记录一次观测值（如耗时毫秒数）。 */
   histogram?(name: string, value: number, attributes?: TelemetryAttributes): void;
+  /** 记录仪表盘瞬时值（如熔断器状态码、舱壁活跃并发与排队数）。 */
+  gauge?(name: string, value: number, attributes?: TelemetryAttributes): void;
 }
 
 /**
@@ -121,6 +123,7 @@ export function composeTelemetry(...sinks: readonly (Telemetry | undefined)[]): 
   const injectSinks = active.filter((s) => typeof s.injectContext === "function");
   const counterSinks = active.filter((s) => typeof s.counter === "function");
   const histogramSinks = active.filter((s) => typeof s.histogram === "function");
+  const gaugeSinks = active.filter((s) => typeof s.gauge === "function");
 
   const primarySpanMap = new WeakMap<TelemetrySpan, TelemetrySpan>();
 
@@ -209,6 +212,15 @@ export function composeTelemetry(...sinks: readonly (Telemetry | undefined)[]): 
           histogram(name: string, value: number, attributes?: TelemetryAttributes): void {
             for (const sink of histogramSinks) {
               safeTelemetry(() => sink.histogram!(name, value, attributes));
+            }
+          },
+        }),
+    ...(gaugeSinks.length === 0
+      ? {}
+      : {
+          gauge(name: string, value: number, attributes?: TelemetryAttributes): void {
+            for (const sink of gaugeSinks) {
+              safeTelemetry(() => sink.gauge!(name, value, attributes));
             }
           },
         }),

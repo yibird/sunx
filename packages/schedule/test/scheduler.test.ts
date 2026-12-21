@@ -1716,7 +1716,7 @@ describe("wrapExecution hook", () => {
       await scheduler.stop();
     }
 
-    // 3. 钩子忘记调用 next() 直接返回 -> 告警并回退直接执行
+    // 3. 钩子未调用 next() 直接正常返回 -> 视为有意跳过执行
     {
       const { logger, logs } = captureLogger();
       let runs = 0;
@@ -1730,8 +1730,11 @@ describe("wrapExecution hook", () => {
         runs++;
       });
       await scheduler.start();
-      expect((await scheduler.trigger("job")).status).toBe("succeeded");
-      expect(runs).toBe(1);
+      const result = await scheduler.trigger("job");
+      expect(result.status).toBe("skipped");
+      expect(result.skipReason).toBe("wrapper");
+      expect(runs).toBe(0);
+      expect(scheduler.get("job")?.stats.skipped).toBe(1);
       expect(logs.some((log) => log.context?.event === "schedule.wrapExecutionSkippedNext")).toBe(
         true,
       );
@@ -1841,5 +1844,117 @@ describe("wrapExecution hook", () => {
       expect(scheduler.get("slow-wrap")?.stats.activeRuns).toBe(0);
       await scheduler.stop();
     }
+  });
+
+  test("enforces ScheduleLock on module and task options and throttles repeated overlap-skip WARN logs", async () => {
+    const events: string[] = [];
+    let allowLock = false;
+    let releaseThrows = false;
+    let acquireThrows = false;
+    const { logger, logs } = captureLogger();
+    const lock = {
+      async acquire(name: string) {
+        events.push(`acquire:${name}`);
+        if (acquireThrows) throw new Error("redis down");
+        if (!allowLock) return null;
+        return {
+          async release() {
+            events.push(`release:${name}`);
+            if (releaseThrows) throw new Error("release fail");
+          },
+        };
+      },
+    };
+    const { scheduler } = makeScheduler({ lock }, { logger });
+    let runs = 0;
+    scheduler.add({ id: "locked", kind: "interval", milliseconds: 1_000 }, () => {
+      runs++;
+      events.push("run");
+    });
+    await scheduler.start();
+
+    // 1. Lock returns null -> skipped with reason "lock"
+    const r1 = await scheduler.trigger("locked");
+    expect(r1.status).toBe("skipped");
+    expect(r1.skipReason).toBe("lock");
+    expect(runs).toBe(0);
+
+    // 2. Lock acquired -> run executes and lease is released even if release throws
+    allowLock = true;
+    releaseThrows = true;
+    const r2 = await scheduler.trigger("locked");
+    expect(r2.status).toBe("succeeded");
+    expect(runs).toBe(1);
+    expect(events).toContain("release:locked");
+    expect(logs.some((l) => l.context?.event === "schedule.lockReleaseFailed")).toBe(true);
+
+    // 3. acquire throws -> run fails cleanly
+    acquireThrows = true;
+    const r3 = await scheduler.trigger("locked");
+    expect(r3.status).toBe("failed");
+    acquireThrows = false;
+    releaseThrows = false;
+
+    // 4. Task-level lock + wrapper skip still releases the acquired lease
+    const { scheduler: wrapSched } = makeScheduler({
+      wrapExecution: async () => undefined as never,
+    });
+    let wrapLockReleased = 0;
+    wrapSched.add(
+      {
+        id: "ws",
+        kind: "interval",
+        milliseconds: 1_000,
+        lock: {
+          async acquire() {
+            return {
+              async release() {
+                wrapLockReleased++;
+              },
+            };
+          },
+        },
+      },
+      () => {},
+    );
+    await wrapSched.start();
+    const wr = await wrapSched.trigger("ws");
+    expect(wr.status).toBe("skipped");
+    expect(wr.skipReason).toBe("wrapper");
+    expect(wrapLockReleased).toBe(1);
+    await wrapSched.stop();
+
+    // 5. Overlap-skip WARN throttling: first warns, subsequent within 60s suppressed, after 60s warns with suppressedCount
+    const slowGate = deferred<void>();
+    const { logger: throttleLogger, logs: throttleLogs } = captureLogger();
+    const { scheduler: throttleSched, clock: throttleClock } = makeScheduler(
+      { overlap: "skip" },
+      { logger: throttleLogger },
+    );
+    throttleSched.add(
+      { id: "slow", kind: "interval", milliseconds: 1_000 },
+      () => slowGate.promise,
+    );
+    await throttleSched.start();
+    const firstRun = throttleSched.trigger("slow");
+    await flush();
+    expect((await throttleSched.trigger("slow")).skipReason).toBe("overlap");
+    expect((await throttleSched.trigger("slow")).skipReason).toBe("overlap");
+    expect((await throttleSched.trigger("slow")).skipReason).toBe("overlap");
+    const warnsBefore = throttleLogs.filter(
+      (l) => l.level === "warn" && l.context?.event === "schedule.skipped",
+    );
+    expect(warnsBefore).toHaveLength(1);
+    throttleClock.advance(60_001);
+    expect((await throttleSched.trigger("slow")).skipReason).toBe("overlap");
+    const warnsAfter = throttleLogs.filter(
+      (l) => l.level === "warn" && l.context?.event === "schedule.skipped",
+    );
+    expect(warnsAfter).toHaveLength(2);
+    expect(warnsAfter[1]?.context?.suppressedCount).toBe(2);
+    slowGate.resolve();
+    await firstRun;
+    await throttleSched.stop();
+    await scheduler.stop();
   });
 });

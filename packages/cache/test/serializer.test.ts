@@ -75,4 +75,21 @@ test("JsonCacheSerializer reports unsupported values and malformed JSON", () => 
   circular.self = circular;
   expect(() => serializer.serialize(circular)).toThrow(CacheSerializationError);
   expect(() => serializer.deserialize("{")).toThrow(CacheSerializationError);
+
+  // 共享（非环）DAG 引用允许序列化，accessor / toJSON / 稀疏数组洞 / 非普通原型被拒绝
+  const shared = { ok: true };
+  expect(serializer.deserialize(serializer.serialize({ a: shared, b: shared }))).toEqual({
+    a: { ok: true },
+    b: { ok: true },
+  });
+  const sparse: number[] = [];
+  sparse[0] = 1;
+  sparse[2] = 3;
+  expect(() => serializer.serialize(sparse as never)).toThrow(CacheSerializationError);
+  const withToJson = { toJSON: () => 42 };
+  expect(() => serializer.serialize(withToJson as never)).toThrow(CacheSerializationError);
+  expect(() => serializer.serialize(Number.NaN)).toThrow(CacheSerializationError);
+  expect(() => serializer.serialize(Number.POSITIVE_INFINITY)).toThrow(CacheSerializationError);
+  const customProto = Object.assign(Object.create({ inherited: 1 }), { a: 1 });
+  expect(() => serializer.serialize(customProto)).toThrow(CacheSerializationError);
 });

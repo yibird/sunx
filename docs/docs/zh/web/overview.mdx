@@ -8,7 +8,7 @@ import { HttpRequestFlow, HttpShutdownFlow } from '../../../components/flows/Sun
 
 与传统 Node/Bun Web 框架在 JavaScript 层维护 Radix Tree 或正则路由器不同，`@sunxjs/http` 在启动期完成全部 `@Controller`、`@WebSocket`、中间件与响应头的静态分析与折叠，并直接输出标准路由表交给 `Bun.serve({ routes, fetch, websocket })`：
 
-- **零 JS 路由器开销**：静态路径与 `:param` 动态路径由 Bun 底层 C++/Zig 原生路由表直接分发。
+- **零 JS 路由器开销**：静态路径与 `:param` 动态路径由 Bun 底层 Rust 原生路由表直接分发。
 - **同步快路径（Fast Path）**：当一条路由未挂载中间件、未声明输入 Schema 且非 SSE 时，直接调用处理器并跳过异步管线闭包与请求追踪器开销，同步返回值零额外 `Promise` 分配。
 - **启动期预折叠管线**：存在中间件、校验或 SSE 的路由，在启动期一次性组合为单条调用链，热路径无动态遍历、无重复 `Headers` 构造。
 - **按需懒创建上下文**：每个请求的 `query`、`cookies`、`ip`、`signal`、`state` 与 `scope` 均在首次访问时创建；不使用的能力零分配。
@@ -145,11 +145,12 @@ await server.close();
 
 ### 端口优先级
 
-当多个位置指定了端口时，生效优先级从高到低为：
+当多个位置指定了端口时，生效优先级从高到低为:
 
-```text
-app.listen(port)  >  HttpFactory.create(root, { port })  >  HttpModule.forRoot({ server: { port } })  >  3000 (默认)
-```
+- `app.listen(port)`
+- `HttpFactory.create(root, { port })`
+- `HttpModule.forRoot({ server: { port } })`
+- 默认端口（`3000`）
 
 传入 `port: 0` 可让操作系统分配随机空闲端口，常用于并行集成测试，监听后通过 `server.port` 或 `server.url` 读取实际地址。
 

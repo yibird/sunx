@@ -99,25 +99,144 @@ export function httpTelemetry(
 ): HttpMiddleware {
   const spanName = options.spanName ?? "http.server.request";
   const ignore = options.ignore;
-  // 单槽缓存适配连续命中同一路由的热路径，不随路由或状态码基数增长。
-  let lastAttributes: TelemetryAttributes | undefined;
+  // 按 RouteInfo 引用缓存冻结属性对象，确保 PrometheusTelemetry WeakMap 热路径稳定命中。
+  const baseByRoute = new WeakMap<object, TelemetryAttributes>();
+  const responseByRoute = new WeakMap<object, Map<number, TelemetryAttributes>>();
+  const outcomeByRoute = new WeakMap<object, Map<string, TelemetryAttributes>>();
+  const unmatchedBaseByMethod = new Map<string, TelemetryAttributes>();
+  const unmatchedResponseByMethod = new Map<string, Map<number, TelemetryAttributes>>();
+  const unmatchedOutcomeByMethod = new Map<string, Map<string, TelemetryAttributes>>();
+  const MAX_METHODS = 32;
+  const MAX_STATUSES = 64;
+  const MAX_OUTCOMES = 64;
+
+  const baseAttributes = (
+    routeObj: object | undefined,
+    method: string,
+    route: string,
+  ): TelemetryAttributes => {
+    if (routeObj !== undefined) {
+      let cached = baseByRoute.get(routeObj);
+      if (cached !== undefined && cached["http.request.method"] === method) {
+        return cached;
+      }
+      cached = Object.freeze({
+        "http.request.method": method,
+        "http.route": route,
+      });
+      if (cached["http.request.method"] === method && !baseByRoute.has(routeObj)) {
+        baseByRoute.set(routeObj, cached);
+      }
+      return cached;
+    }
+    let cached = unmatchedBaseByMethod.get(method);
+    if (cached !== undefined) return cached;
+    cached = Object.freeze({
+      "http.request.method": method,
+      "http.route": "<unmatched>",
+    });
+    if (unmatchedBaseByMethod.size < MAX_METHODS) {
+      unmatchedBaseByMethod.set(method, cached);
+    }
+    return cached;
+  };
+
   const responseAttributes = (
+    routeObj: object | undefined,
     method: string,
     route: string,
     status: number,
   ): TelemetryAttributes => {
-    if (
-      lastAttributes?.["http.request.method"] === method &&
-      lastAttributes["http.route"] === route &&
-      lastAttributes["http.response.status_code"] === status
-    )
-      return lastAttributes;
-    return (lastAttributes = Object.freeze({
+    if (routeObj !== undefined) {
+      let byStatus = responseByRoute.get(routeObj);
+      if (byStatus !== undefined) {
+        const hit = byStatus.get(status);
+        if (hit !== undefined && hit["http.request.method"] === method) {
+          return hit;
+        }
+      } else {
+        byStatus = new Map<number, TelemetryAttributes>();
+        responseByRoute.set(routeObj, byStatus);
+      }
+      const frozen = Object.freeze({
+        "http.request.method": method,
+        "http.route": route,
+        "http.response.status_code": status,
+        "http.response.outcome": outcomeOf(status),
+      });
+      if (byStatus.size < MAX_STATUSES && !byStatus.has(status)) {
+        byStatus.set(status, frozen);
+      }
+      return frozen;
+    }
+    let byStatus = unmatchedResponseByMethod.get(method);
+    if (byStatus !== undefined) {
+      const hit = byStatus.get(status);
+      if (hit !== undefined) return hit;
+    } else if (unmatchedResponseByMethod.size < MAX_METHODS) {
+      byStatus = new Map<number, TelemetryAttributes>();
+      unmatchedResponseByMethod.set(method, byStatus);
+    }
+    const frozen = Object.freeze({
       "http.request.method": method,
-      "http.route": route,
+      "http.route": "<unmatched>",
       "http.response.status_code": status,
       "http.response.outcome": outcomeOf(status),
-    }));
+    });
+    if (byStatus !== undefined && byStatus.size < MAX_STATUSES) {
+      byStatus.set(status, frozen);
+    }
+    return frozen;
+  };
+
+  const outcomeAttributes = (
+    routeObj: object | undefined,
+    method: string,
+    route: string,
+    outcome: "error" | "timeout" | "aborted",
+    status?: number,
+  ): TelemetryAttributes => {
+    const key = status === undefined ? outcome : `${outcome}:${status}`;
+    if (routeObj !== undefined) {
+      let byKey = outcomeByRoute.get(routeObj);
+      if (byKey !== undefined) {
+        const hit = byKey.get(key);
+        if (hit !== undefined && hit["http.request.method"] === method) {
+          return hit;
+        }
+      } else {
+        byKey = new Map<string, TelemetryAttributes>();
+        outcomeByRoute.set(routeObj, byKey);
+      }
+      const frozen = Object.freeze({
+        "http.request.method": method,
+        "http.route": route,
+        ...(status === undefined ? {} : { "http.response.status_code": status }),
+        "http.response.outcome": outcome,
+      });
+      if (byKey.size < MAX_OUTCOMES && !byKey.has(key)) {
+        byKey.set(key, frozen);
+      }
+      return frozen;
+    }
+    let byKey = unmatchedOutcomeByMethod.get(method);
+    if (byKey !== undefined) {
+      const hit = byKey.get(key);
+      if (hit !== undefined) return hit;
+    } else if (unmatchedOutcomeByMethod.size < MAX_METHODS) {
+      byKey = new Map<string, TelemetryAttributes>();
+      unmatchedOutcomeByMethod.set(method, byKey);
+    }
+    const frozen = Object.freeze({
+      "http.request.method": method,
+      "http.route": "<unmatched>",
+      ...(status === undefined ? {} : { "http.response.status_code": status }),
+      "http.response.outcome": outcome,
+    });
+    if (byKey !== undefined && byKey.size < MAX_OUTCOMES) {
+      byKey.set(key, frozen);
+    }
+    return frozen;
   };
 
   return {
@@ -126,10 +245,10 @@ export function httpTelemetry(
         return next();
       }
 
-      const base: TelemetryAttributes = {
-        "http.request.method": ctx.method,
-        "http.route": routeOf(ctx),
-      };
+      const routeObj = ctx.route as object | undefined;
+      const method = ctx.method;
+      const route = routeOf(ctx);
+      const base = baseAttributes(routeObj, method, route);
       let parentContext: unknown;
       if (typeof telemetry.extractContext === "function") {
         const headers = ctx.headers as Headers | undefined;
@@ -167,12 +286,12 @@ export function httpTelemetry(
       // 若上游因超时或客户端断开中止请求且 next() 永久挂起，通过被动中止钩子兜底结束 Span 防止泄漏。
       const onAbort = (reason?: unknown): void => {
         const timedOut = isTimeoutReason(reason);
-        const attributes: TelemetryAttributes = {
-          ...base,
-          ...(reason instanceof HttpError ? { "http.response.status_code": reason.status } : {}),
-          "http.response.outcome": timedOut ? "timeout" : "aborted",
-        };
-        finalize(attributes, timedOut, reason);
+        const status = reason instanceof HttpError ? reason.status : undefined;
+        finalize(
+          outcomeAttributes(routeObj, method, route, timedOut ? "timeout" : "aborted", status),
+          timedOut,
+          reason,
+        );
       };
 
       let unsubscribeAbort: (() => void) | undefined;
@@ -190,24 +309,19 @@ export function httpTelemetry(
       try {
         const response = await invokeNext(telemetry, span, next);
         const status = response.status;
-        finalize(responseAttributes(ctx.method, routeOf(ctx), status), status >= 500);
+        finalize(responseAttributes(routeObj, method, route, status), status >= 500);
         return response;
       } catch (error) {
         if (error instanceof HttpError) {
           const status = error.status;
           const isServerError = status >= 500;
-          const attributes: TelemetryAttributes = {
-            ...base,
-            "http.response.status_code": status,
-            "http.response.outcome": outcomeOf(status),
-          };
-          finalize(attributes, isServerError, isServerError ? error : undefined);
+          finalize(
+            responseAttributes(routeObj, method, route, status),
+            isServerError,
+            isServerError ? error : undefined,
+          );
         } else {
-          const attributes: TelemetryAttributes = {
-            ...base,
-            "http.response.outcome": "error",
-          };
-          finalize(attributes, true, error);
+          finalize(outcomeAttributes(routeObj, method, route, "error"), true, error);
         }
         throw error;
       } finally {

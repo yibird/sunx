@@ -23,6 +23,7 @@ Explicit module boundaries, zero-reflection constructor dependency injection, de
 
 | Package | Description |
 |---|---|
+| `@sunxjs/cli` | Zero-dependency CLI (`sunx`) for scaffolding projects (`bunx @sunxjs/cli new my-app`), generating Feature-First code, starting dev mode, and bundling/compiling |
 | `@sunxjs/core` | Module/DI container, 12-Factor config (`env`/profiles/schema), `Injected<typeof TOKEN>`, event bus, lifecycle, scopes |
 | `@sunxjs/transform` | Optional Bun preload/build plugin generating constructor dependency metadata from TypeScript types via OXC |
 | `@sunxjs/http` | High-performance Bun-native HTTP server: controllers, Segment Trie + native route table, `@Middleware`, `app.use`/`app.inject`, CORS/security/rate-limit/health/CSRF/ETag, validation, SSE, WebSockets |
@@ -39,9 +40,19 @@ Explicit module boundaries, zero-reflection constructor dependency injection, de
 | `@sunxjs/rpc` | Dual-mode RPC: zero-dependency end-to-end type-safe TypeScript RPC (Unary + SSE streaming) plus Connect / gRPC-Web (`@sunxjs/rpc/connect`) |
 | `@sunxjs/auth` | Zero-dependency auth & authz: multi-realm sessions (Stateful / JWT / Hybrid-JWT), device concurrency & kickout, wildcard RBAC & policies, Bun-native crypto, HTTP/RPC/Redis adapters |
 
-All 15 core and infrastructure packages ship with full ESM + `.d.ts` builds, public API compatibility contracts, and test suites.
+All 16 core, CLI, and infrastructure packages ship with full ESM + `.d.ts` builds, public API compatibility contracts, and test suites.
 
 ## Quick Start
+
+Create a new project in one command:
+
+```bash
+bunx @sunxjs/cli new my-app
+cd my-app
+bun run dev
+```
+
+Or wire `@sunxjs/core` and `@sunxjs/http` manually:
 
 ```ts
 import { createLogger, defineModule, Injectable } from "@sunxjs/core";

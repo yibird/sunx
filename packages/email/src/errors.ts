@@ -1,9 +1,13 @@
+import type { EmailSendResult } from "./contracts.ts";
+
 /** `EmailTransportError` 构造选项。 */
 export interface EmailTransportErrorOptions extends ErrorOptions {
   /** 是否属于可重试的临时性传输故障（如 HTTP 429/5xx、SMTP 4xx、网络超时），默认 `false`。 */
   readonly retryable?: boolean;
   /** 底层协议状态码（如 HTTP 状态码或 SMTP 响应码）。 */
   readonly statusCode?: number;
+  /** 批量发送部分成功后发生故障时已成功提交的结果快照。 */
+  readonly results?: readonly EmailSendResult[];
 }
 
 /**
@@ -13,7 +17,7 @@ export interface EmailTransportErrorOptions extends ErrorOptions {
 export class EmailError extends Error {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
-    this.name = "EmailError";
+    this.name = new.target.name;
   }
 }
 
@@ -21,7 +25,6 @@ export class EmailError extends Error {
 export class EmailConfigurationError extends EmailError {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
-    this.name = "EmailConfigurationError";
   }
 }
 
@@ -29,11 +32,10 @@ export class EmailConfigurationError extends EmailError {
 export class EmailValidationError extends EmailError {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
-    this.name = "EmailValidationError";
   }
 }
 
-/** 底层邮件传输失败时抛出，保留 `transport`、`retryable`、`statusCode` 与 `cause`。 */
+/** 底层邮件传输失败时抛出，保留 `transport`、`retryable`、`statusCode`、`results` 与 `cause`。 */
 export class EmailTransportError extends EmailError {
   /** 发生错误的传输器名称。 */
   readonly transport: string;
@@ -41,14 +43,18 @@ export class EmailTransportError extends EmailError {
   readonly retryable: boolean;
   /** 可选协议状态码（例如 HTTP 429/503 或 SMTP 421/550）。 */
   readonly statusCode?: number;
+  /** 批量发送部分成功后抛错时附带的已发送结果。 */
+  readonly results?: readonly EmailSendResult[];
 
   constructor(transport: string, message: string, options?: EmailTransportErrorOptions) {
     super(message, options);
-    this.name = "EmailTransportError";
     this.transport = transport;
     this.retryable = options?.retryable ?? false;
     if (options?.statusCode !== undefined) {
       this.statusCode = options.statusCode;
+    }
+    if (options?.results !== undefined) {
+      this.results = Object.freeze([...options.results]);
     }
   }
 }
@@ -62,7 +68,6 @@ export class EmailTemplateError extends EmailError {
     options?: ErrorOptions,
   ) {
     super(message, options);
-    this.name = "EmailTemplateError";
   }
 }
 
@@ -70,7 +75,6 @@ export class EmailTemplateError extends EmailError {
 export class EmailClosedError extends EmailError {
   constructor(message = "Mailer is closed.", options?: ErrorOptions) {
     super(message, options);
-    this.name = "EmailClosedError";
   }
 }
 
@@ -84,6 +88,5 @@ export class EmailCapabilityError extends EmailError {
     options?: ErrorOptions,
   ) {
     super(`Email transport "${transport}" does not support capability "${capability}".`, options);
-    this.name = "EmailCapabilityError";
   }
 }

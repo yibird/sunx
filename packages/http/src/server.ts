@@ -72,7 +72,10 @@ export interface TrackedRequest {
 interface WheelSlot {
   deadline: number;
   epoch: number;
+  gen: number;
   onTimeout: (() => void) | undefined;
+  prev: WheelSlot | undefined;
+  next: WheelSlot | undefined;
   free: WheelSlot | undefined;
 }
 
@@ -88,12 +91,13 @@ interface TrackedWithSlot extends TrackedRequest {
 export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
   readonly #activeList: T[] = [];
   #fallbackIdx: Map<T, number> | undefined;
-  readonly #buckets = new Map<number, WheelSlot[]>();
+  readonly #buckets = new Map<number, WheelSlot>();
   readonly #now: () => number;
   #count = 0;
   #free: WheelSlot | undefined;
   #freeSize = 0;
   #pending = 0;
+  #gen = 0;
   #idleTicks = 0;
   #epoch = 0;
   #baseTime = 0;
@@ -218,17 +222,26 @@ export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
       slot.free = undefined;
       entry = slot;
     } else {
-      entry = { deadline: 0, epoch: -1, onTimeout: undefined, free: undefined };
+      entry = {
+        deadline: 0,
+        epoch: -1,
+        gen: 0,
+        onTimeout: undefined,
+        prev: undefined,
+        next: undefined,
+        free: undefined,
+      };
     }
+    const gen = ++this.#gen;
+    entry.gen = gen;
     entry.deadline = this.#now() + timeoutMs;
     entry.onTimeout = onTimeout;
     this.#pending++;
     this.#place(entry, this.#epochFor(entry.deadline));
-    const token = onTimeout;
     return () => {
-      if (entry.onTimeout !== token) return;
+      if (entry.gen !== gen || entry.onTimeout === undefined) return;
       entry.onTimeout = undefined;
-      entry.epoch = -1;
+      this.#unlink(entry);
       this.#pending--;
       this.#release(entry);
     };
@@ -268,35 +281,52 @@ export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
   }
 
   #drainBucket(epoch: number, now: number): void {
-    const bucket = this.#buckets.get(epoch);
-    if (!bucket) return;
-    this.#buckets.delete(epoch);
-    let processed = 0;
     try {
-      for (let i = 0; i < bucket.length; i++) {
-        const e = bucket[i]!;
-        processed = i + 1;
-        if (e.epoch !== epoch || e.onTimeout === undefined) continue;
+      while (true) {
+        const e = this.#buckets.get(epoch);
+        if (e === undefined) return;
+        this.#unlink(e);
+        if (e.onTimeout === undefined) continue;
         if (e.deadline > now) {
           this.#place(e, this.#epochFor(e.deadline));
           continue;
         }
         const cb = e.onTimeout;
-        e.epoch = -1;
         e.onTimeout = undefined;
         this.#pending--;
         this.#release(e);
         cb();
       }
     } finally {
-      for (let i = processed; i < bucket.length; i++) {
-        const e = bucket[i]!;
-        if (e.onTimeout !== undefined) this.#place(e, this.#epochFor(e.deadline));
+      let rem = this.#buckets.get(epoch);
+      while (rem !== undefined) {
+        this.#unlink(rem);
+        if (rem.onTimeout !== undefined) this.#place(rem, this.#epochFor(rem.deadline));
+        rem = this.#buckets.get(epoch);
       }
     }
   }
 
+  #unlink(entry: WheelSlot): void {
+    const epoch = entry.epoch;
+    if (epoch < 0) return;
+    const prev = entry.prev;
+    const next = entry.next;
+    if (prev !== undefined) prev.next = next;
+    else if (this.#buckets.get(epoch) === entry) {
+      if (next !== undefined) this.#buckets.set(epoch, next);
+      else this.#buckets.delete(epoch);
+    }
+    if (next !== undefined) next.prev = prev;
+    entry.prev = undefined;
+    entry.next = undefined;
+    entry.epoch = -1;
+  }
+
   #release(entry: WheelSlot): void {
+    entry.prev = undefined;
+    entry.next = undefined;
+    entry.epoch = -1;
     if (this.#freeSize >= MAX_FREE) return;
     entry.free = this.#free;
     this.#free = entry;
@@ -305,9 +335,11 @@ export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
 
   #place(entry: WheelSlot, epoch: number): void {
     entry.epoch = epoch;
-    let b = this.#buckets.get(epoch);
-    if (!b) this.#buckets.set(epoch, (b = []));
-    b.push(entry);
+    const head = this.#buckets.get(epoch);
+    entry.prev = undefined;
+    entry.next = head;
+    if (head !== undefined) head.prev = entry;
+    this.#buckets.set(epoch, entry);
   }
 
   #epochFor(deadline: number): number {
@@ -1264,12 +1296,17 @@ export class HttpServer {
       } else {
         chain = composeMiddleware(mw, (ctx) => {
           try {
-            const res =
-              hasSchema && schemas
-                ? validateRouteInput(schemas, ctx).then((inp) =>
+            let res: unknown;
+            if (hasSchema && schemas) {
+              const validated = validateRouteInput(schemas, ctx);
+              res = isThenable(validated)
+                ? Promise.resolve(validated).then((inp) =>
                     route.handler(createHandlerInput(ctx as RequestContext, inp)),
                   )
-                : route.handler(ctx);
+                : route.handler(createHandlerInput(ctx as RequestContext, validated));
+            } else {
+              res = route.handler(ctx);
+            }
             return isThenable(res)
               ? Promise.resolve(res)
                   .then((v) => respond(ctx, v))
@@ -1343,7 +1380,11 @@ export class HttpServer {
           !CLASS_RE.test(Function.prototype.toString.call(inp))
         ) {
           const fn = inp as HttpMiddlewareFn;
-          out.push({ handle: (ctx, next) => fn(ctx, next) });
+          out.push(
+            fn.pathPrefix !== undefined
+              ? { pathPrefix: fn.pathPrefix, handle: (ctx, next) => fn(ctx, next) }
+              : { handle: (ctx, next) => fn(ctx, next) },
+          );
           continue;
         }
       }
@@ -1732,31 +1773,36 @@ export class HttpServer {
   #withTimeout(work: Promise<Response>, ctx: RequestContext, timeoutMs: number): Promise<Response> {
     const { promise, resolve } = Promise.withResolvers<Response>();
     let settled = false;
+    let timedOut = false;
     const cancel = this.#tracker.scheduleTimeout(timeoutMs, () => {
       if (settled) return;
       settled = true;
+      timedOut = true;
       const err = new HttpError(504, "Request timed out");
       ctx.abort(err);
-      void this.#mapError(err, ctx)
-        .then((res) => {
-          const applied = this.#safeCookies(ctx, res);
-          this.#tracker.finish(ctx);
-          resolve(applied);
-        })
-        .finally(() => {
-          if (!ctx.deferred) this.#logDispose(ctx.dispose());
-        });
+      void this.#mapError(err, ctx).then((res) => {
+        resolve(this.#safeCookies(ctx, res));
+      });
     });
+    const finishAfterTimeout = () => {
+      if (!ctx.deferred) this.#logDispose(ctx.dispose());
+      this.#tracker.finish(ctx);
+    };
     work.then(
       (res) => {
         if (!settled) {
           settled = true;
           cancel();
           resolve(res);
+          return;
         }
+        if (timedOut) finishAfterTimeout();
       },
       (err) => {
-        if (settled) return;
+        if (settled) {
+          if (timedOut) finishAfterTimeout();
+          return;
+        }
         settled = true;
         cancel();
         void this.#mapError(err, ctx).then((res) => {

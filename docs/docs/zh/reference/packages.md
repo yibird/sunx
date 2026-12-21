@@ -1,11 +1,12 @@
 # 包矩阵与导出清单
 
-Sunx 采用**微内核 + 正交基础设施包**架构，共包含 **15 个独立包**。除可选构建期插件 `@sunxjs/transform` 依赖 `oxc-parser` 外，其余 **14 个运行时包均实现零第三方运行时依赖**；任何可选外部生态集成（TypeBox、ConnectRPC / Protobuf、Scalar、Swagger UI、BullMQ、RabbitMQ、Nodemailer）均隔离在独立的子路径导出与可选 `peerDependencies` 中，未引入时不会进入依赖树或构建产物。
+Sunx 采用**微内核 + 正交基础设施包**架构，共包含 **17 个独立包**。除可选构建期插件 `@sunxjs/transform` 依赖 `oxc-parser` 外，其余 **16 个包均实现零第三方运行时依赖**；任何可选外部生态集成（TypeBox、ConnectRPC / Protobuf、Scalar、Swagger UI、BullMQ、RabbitMQ、Nodemailer）均隔离在独立的子路径导出与可选 `peerDependencies` 中，未引入时不会进入依赖树或构建产物。
 
-## 15 包全景矩阵
+## 17 包全景矩阵
 
 | 包 | 核心职责与文档 | 子路径导出 | 运行时依赖 | 可选 Peer 依赖 / CLI |
 |---|---|---|---|---|
+| `@sunxjs/cli` | 零依赖脚手架与开发 CLI：`new`、`generate`、`start`、`dev`、`build`、`info`（[CLI 脚手架](/guide/start/cli)） | `.` | **无（零依赖）** | CLI：`sunx`（`bunx @sunxjs/cli new <name>`） |
 | `@sunxjs/core` | 模块边界、编译期 DI、多环境配置、`EventBus`、生命周期、作用域与基础 `Logger`（[核心概念](/guide/core/concepts)） | `.` | **无（零依赖）** | — |
 | `@sunxjs/transform` | 可选 Bun 构建/预加载插件：静态分析构造函数与 `Injected<typeof TOKEN>`（[Transform](/guide/core/transform)） | `.`、`./preload` | `oxc-parser`（仅构建/预加载期，建议安装为 `devDependencies`） | `@types/bun >= 1.5.0`、`typescript >= 5.0.0` |
 | `@sunxjs/http` | 原生 `Bun.serve` 路由、Controller、中间件、校验、SSE、WebSocket、`app.inject()`（[HTTP 总览](/web/overview)） | `.`、`./typebox` | `@sunxjs/core` | `@sinclair/typebox >= 0.34.0`（可选） |
@@ -21,6 +22,7 @@ Sunx 采用**微内核 + 正交基础设施包**架构，共包含 **15 个独�
 | `@sunxjs/email` | 邮件发送：Memory、Log、Resend、Webhook、可选 SMTP、模板注册与 CRLF 防护（[邮件发送](/infra/email)） | `.`、`./resend`、`./webhook`、`./smtp`、`./testing` | `@sunxjs/core` | `nodemailer >= 6.9.0`（可选） |
 | `@sunxjs/idempotency` | `@Idempotent` 装饰器、可复用 Bun Redis 连接（Lua + 栅栏令牌）、负载指纹与响应重放（[接口与任务幂等](/ops/idempotency)） | `.`、`./redis`、`./testing` | `@sunxjs/core`、`@sunxjs/http` | — |
 | `@sunxjs/resilience` | Timeout、Retry（含 RetryBudget）、CircuitBreaker、Bulkhead、RateLimiter（Memory/Redis）、Fallback、Hedge（[弹性保护](/ops/resilience)） | `.`、`./http`、`./redis`、`./testing` | `@sunxjs/core` | `@sunxjs/http`（可选） |
+| `@sunxjs/testing` | 零依赖测试底座：`Test.createTestingModule()`、`overrideModule()`、自动 Mock、零端口 `request()`/`agent()`、随机端口 `TestServer`、事件录制与虚拟时钟（[测试与契约验证](/reference/testing)） | `.` | `@sunxjs/core` | `@sunxjs/http`（可选） |
 
 :::tip 运行时基线
 
@@ -144,6 +146,12 @@ Sunx 通过严格的 `package.json` `exports` 映射控制公共 API 边界。**
 | `@sunxjs/resilience/http` | HTTP 路由弹性保护装饰器与中间件（可选 peer `@sunxjs/http`） |
 | `@sunxjs/resilience/redis` | `RedisRateLimitStore`（基于可复用 Bun `RedisClient` + 原子 Lua 滑动窗口/令牌桶） |
 | `@sunxjs/resilience/testing` | `verifyRateLimitStoreContract()` |
+
+### 测试工具
+
+| 导入路径 | 主要用途 |
+|---|---|
+| `@sunxjs/testing` | `Test`、`TestingModuleBuilder`、`createTestingModule`、`createTestApp`、`request`、`createTestAgent`、`TestRequest`、`createTestServer`、`createEventRecorder`、`TEST_CLOCK`、`createTestClock`、`createSpy`、`createAutoMock`、`createAutoMocker`、`TestingError` / `TestingConfigurationError` / `TestingAssertionError` |
 
 ## 下一步
 

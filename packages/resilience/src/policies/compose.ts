@@ -52,34 +52,57 @@ export class ResiliencePipeline<TExtraReturn = never> implements ResiliencePolic
     }
 
     const baseSignal = options?.signal ?? getNeverAbortedSignal();
+    const hasExplicitSignal = options?.signal !== undefined;
+    const baseOptions = options;
     const policies = this.#policies;
+    const lastIndex = policies.length;
+
+    const invokeLeaf = (
+      currentSignal: AbortSignal,
+      currentAttempt: number,
+    ): Promise<T | TExtraReturn> => {
+      const finalContext: ResilienceContext = Object.freeze({
+        signal: currentSignal,
+        attempt: currentAttempt,
+        policyName: this.name,
+      });
+      try {
+        return Promise.resolve(fn(finalContext));
+      } catch (error) {
+        return Promise.reject(error);
+      }
+    };
 
     const dispatch = (
       index: number,
       currentSignal: AbortSignal,
       currentAttempt: number,
+      currentOptions: ExecuteOptions | undefined,
     ): Promise<T | TExtraReturn> => {
-      if (index >= policies.length) {
-        const finalContext: ResilienceContext = Object.freeze({
-          signal: currentSignal,
-          attempt: currentAttempt,
-          policyName: this.name,
-        });
-        return Promise.resolve().then(() => fn(finalContext));
+      if (index >= lastIndex) {
+        return invokeLeaf(currentSignal, currentAttempt);
       }
       const policy = policies[index]!;
-      return policy.execute(
-        (ctx) => {
-          // 保留外层重试/对冲递增的 attempt 序号（当内层策略仅传递默认 1 时）
-          const nextAttempt =
-            policy.kind === "retry" || policy.kind === "hedge" ? ctx.attempt : currentAttempt;
-          return dispatch(index + 1, ctx.signal, nextAttempt);
-        },
-        options ? { ...options, signal: currentSignal } : { signal: currentSignal },
-      );
+      const tracksAttempt = policy.kind === "retry" || policy.kind === "hedge";
+      const execOptions =
+        currentOptions !== undefined &&
+        (currentOptions.signal === currentSignal ||
+          (!hasExplicitSignal && currentSignal === baseSignal))
+          ? currentOptions
+          : currentOptions !== undefined
+            ? { ...currentOptions, signal: currentSignal }
+            : currentSignal === baseSignal
+              ? undefined
+              : { signal: currentSignal };
+
+      return policy.execute((ctx) => {
+        const nextSignal = ctx.signal;
+        const nextAttempt = tracksAttempt ? ctx.attempt : currentAttempt;
+        return dispatch(index + 1, nextSignal, nextAttempt, execOptions);
+      }, execOptions);
     };
 
-    return dispatch(0, baseSignal, 1);
+    return dispatch(0, baseSignal, 1, baseOptions);
   }
 
   snapshot(): ResiliencePolicySnapshot {

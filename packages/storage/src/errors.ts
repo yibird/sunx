@@ -7,7 +7,7 @@ import type { StorageOperation } from "./contracts.ts";
 export class StorageError extends Error {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
-    this.name = "StorageError";
+    this.name = new.target.name;
   }
 }
 
@@ -15,7 +15,6 @@ export class StorageError extends Error {
 export class StorageConfigurationError extends StorageError {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
-    this.name = "StorageConfigurationError";
   }
 }
 
@@ -23,7 +22,6 @@ export class StorageConfigurationError extends StorageError {
 export class StorageKeyError extends StorageError {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
-    this.name = "StorageKeyError";
   }
 }
 
@@ -34,7 +32,6 @@ export class StorageNotFoundError extends StorageError {
     options?: ErrorOptions,
   ) {
     super(`Storage object "${key}" was not found.`, options);
-    this.name = "StorageNotFoundError";
   }
 }
 
@@ -46,7 +43,6 @@ export class StorageDriverError extends StorageError {
     options?: ErrorOptions,
   ) {
     super(`Storage ${operation} failed for driver "${driver}".`, options);
-    this.name = "StorageDriverError";
   }
 }
 
@@ -58,7 +54,6 @@ export class StorageCapabilityError extends StorageError {
     options?: ErrorOptions,
   ) {
     super(`Storage driver "${driver}" does not support capability "${capability}".`, options);
-    this.name = "StorageCapabilityError";
   }
 }
 
@@ -75,7 +70,6 @@ export class StorageSizeLimitError extends StorageError {
         : `Storage size limit exceeded (actual: ${actualBytes}, limit: ${maxBytes}).`,
       options,
     );
-    this.name = "StorageSizeLimitError";
   }
 }
 
@@ -83,6 +77,5 @@ export class StorageSizeLimitError extends StorageError {
 export class StorageClosedError extends StorageError {
   constructor(message = "Storage is closed.", options?: ErrorOptions) {
     super(message, options);
-    this.name = "StorageClosedError";
   }
 }

@@ -357,9 +357,9 @@ test("rateLimit enforces window limits with standard headers, TooManyRequestsErr
   expect(r3.headers.get("ratelimit-remaining")).toBe("0");
   expect(Number(r3.headers.get("retry-after"))).toBeGreaterThanOrEqual(1);
 
-  // 满容量时不为新键驱逐仍有效的窗口。
+  // 满容量时先探测过期项，否则驱逐最久未使用的 LRU 键（不再返回全局 429）。
   expect((await app.inject({ path: "/api/hello", remoteAddress: "2.2.2.2" })).status).toBe(200);
-  expect((await app.inject({ path: "/api/hello", remoteAddress: "3.3.3.3" })).status).toBe(429);
+  expect((await app.inject({ path: "/api/hello", remoteAddress: "3.3.3.3" })).status).toBe(200);
 
   // 窗口过期后恢复放行。
   await Bun.sleep(75);
@@ -583,8 +583,27 @@ test("csrf protects unsafe methods via Sec-Fetch-Site, Origin/Referer, trustedOr
     ).status,
   ).toBe(403);
 
-  // 无来源头默认放行，skip 可豁免
-  expect((await app.inject({ method: "POST", path: "/api/items" })).status).toBe(201);
+  // 无来源头且未启用 doubleSubmit 时默认拒绝（requireOrigin 默认为 ds === undefined），skip 可豁免
+  expect((await app.inject({ method: "POST", path: "/api/items" })).status).toBe(403);
+  expect(
+    (
+      await app.inject({
+        method: "POST",
+        path: "/api/items",
+        headers: { "sec-fetch-site": "none" },
+      })
+    ).status,
+  ).toBe(201);
+  // 显式非法 Origin 优先于 Sec-Fetch-Site: none 拒绝（防止绕过）
+  expect(
+    (
+      await app.inject({
+        method: "POST",
+        path: "/api/items",
+        headers: { "sec-fetch-site": "none", origin: "https://evil.test" },
+      })
+    ).status,
+  ).toBe(403);
   expect(
     (
       await app.inject({

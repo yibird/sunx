@@ -1,4 +1,5 @@
 import type { CacheObserver } from "@sunxjs/cache";
+import { createBoundedCache } from "./internal.ts";
 import {
   errorTypeOf,
   safeTelemetry,
@@ -35,28 +36,53 @@ export function cacheTelemetry(
     typeof options.namespace === "string" && options.namespace.length > 0
       ? options.namespace
       : undefined;
-  // 初始化期一次性冻结静态基础属性快照，避免热路径重复合并且隔离外部后续修改。
+  // 初始化期一次性冻结静态基础属性快照，并在有界缓存中复用冻结元组以命中 PrometheusTelemetry WeakMap。
   const base: TelemetryAttributes | undefined =
     options.attributes !== undefined || namespace !== undefined
-      ? {
+      ? Object.freeze({
           ...options.attributes,
           ...(namespace === undefined ? {} : { "cache.namespace": namespace }),
-        }
+        })
       : undefined;
+  const attrsCache = createBoundedCache<TelemetryAttributes>(256);
+  const errorAttrsCache = createBoundedCache<TelemetryAttributes>(256);
 
-  return {
-    onOperation(observation): void {
-      const attributes: TelemetryAttributes =
+  const getAttributes = (operation: string, outcome: string): TelemetryAttributes => {
+    const key = `${operation}\0${outcome}`;
+    const hit = attrsCache.get(key);
+    if (hit !== undefined) return hit;
+    return attrsCache.set(
+      key,
+      Object.freeze(
         base === undefined
           ? {
-              "cache.operation": observation.operation,
-              "cache.outcome": observation.outcome,
+              "cache.operation": operation,
+              "cache.outcome": outcome,
             }
           : {
               ...base,
-              "cache.operation": observation.operation,
-              "cache.outcome": observation.outcome,
-            };
+              "cache.operation": operation,
+              "cache.outcome": outcome,
+            },
+      ),
+    );
+  };
+
+  const getErrorAttributes = (
+    operation: string,
+    outcome: string,
+    errorType: string,
+    fallback: TelemetryAttributes,
+  ): TelemetryAttributes => {
+    const key = `${operation}\0${outcome}\0${errorType}`;
+    const hit = errorAttrsCache.get(key);
+    if (hit !== undefined) return hit;
+    return errorAttrsCache.set(key, Object.freeze({ ...fallback, "error.type": errorType }));
+  };
+
+  return {
+    onOperation(observation): void {
+      const attributes = getAttributes(observation.operation, observation.outcome);
 
       safeTelemetry(() => telemetry.counter?.("cache.operations", 1, attributes));
       if (
@@ -70,8 +96,10 @@ export function cacheTelemetry(
       }
       if (observation.outcome === "error") {
         const errorType = errorTypeOf(observation.error);
-        const errorAttributes: TelemetryAttributes =
-          errorType === undefined ? attributes : { ...attributes, "error.type": errorType };
+        const errorAttributes =
+          errorType === undefined
+            ? attributes
+            : getErrorAttributes(observation.operation, observation.outcome, errorType, attributes);
         safeTelemetry(() => telemetry.counter?.("cache.errors", 1, errorAttributes));
       }
     },

@@ -64,6 +64,7 @@ export interface RouteSchemas {
   readonly query?: HttpSchema;
   readonly headers?: HttpSchema;
   readonly body?: HttpSchema;
+  readonly response?: HttpSchema | Readonly<Record<number, HttpSchema>>;
   readonly status?: HttpStatusCode | (number & {});
   readonly responseHeaders?: Bun.HeadersInit;
   readonly timeoutMs?: number;
@@ -135,6 +136,27 @@ export function assertRouteSchemas(schemas: RouteSchemas | undefined): void {
     if (schemas[s] !== undefined && !isStandardSchema(schemas[s]) && !isSchemaAdapter(schemas[s])) {
       throw new HttpDefinitionError(
         `Route input "${s}" must be a Standard Schema v1 compatible schema or a @sunxjs/http SchemaAdapter.`,
+      );
+    }
+  }
+  if (schemas.response !== undefined) {
+    if (isStandardSchema(schemas.response) || isSchemaAdapter(schemas.response)) {
+      // valid single response schema
+    } else if (
+      schemas.response &&
+      typeof schemas.response === "object" &&
+      !Array.isArray(schemas.response)
+    ) {
+      for (const [k, v] of Object.entries(schemas.response)) {
+        if (!/^[1-5]\d\d$/.test(k) || (!isStandardSchema(v) && !isSchemaAdapter(v))) {
+          throw new HttpDefinitionError(
+            `Route response schema entry "${k}" must map an HTTP status code (100-599) to a Standard Schema v1 or SchemaAdapter.`,
+          );
+        }
+      }
+    } else {
+      throw new HttpDefinitionError(
+        "Route response schema must be a Standard Schema v1, SchemaAdapter, or status-code map.",
       );
     }
   }
@@ -300,13 +322,16 @@ async function decodeBody(
   const src = preserveRaw === true ? req.clone() : req;
   const ct = (req.headers.get("content-type") ?? "").split(";", 1)[0]!.trim().toLowerCase();
   if (ct === "application/json" || ct.endsWith("+json")) {
-    const raw = await src.text().catch(() => {
-      throw new BodyDecodeError("Invalid request body: unable to read JSON payload.");
-    });
-    if (!raw.trim()) return undefined;
+    const fallback = src.clone();
     try {
-      return JSON.parse(raw);
+      const parsed = await src.json();
+      void fallback.body?.cancel().catch(() => undefined);
+      return parsed;
     } catch {
+      const raw = await fallback.text().catch(() => {
+        throw new BodyDecodeError("Invalid request body: unable to read JSON payload.");
+      });
+      if (!raw.trim()) return undefined;
       throw new BodyDecodeError("Invalid request body: malformed JSON.");
     }
   }
@@ -331,21 +356,15 @@ async function decodeBody(
   });
 }
 
-async function validateSource(
-  schema: HttpSchema,
-  value: unknown,
-  ctx: HttpContext,
+const isThenable = (v: unknown): v is PromiseLike<unknown> =>
+  typeof v === "object" && v !== null && typeof (v as { then?: unknown }).then === "function";
+
+function applyValidationResult(
+  res: unknown,
   source: SchemaSource,
   input: Record<string, unknown>,
   issues: HttpValidationIssue[],
-): Promise<void> {
-  const res = await (isStandardSchema(schema)
-    ? schema["~standard"].validate(value)
-    : (schema as SchemaAdapter).validate(value, {
-        source,
-        request: ctx.request,
-        route: ctx.route,
-      }));
+): void {
   if (!res || typeof res !== "object") {
     throw new HttpError(500, `Schema adapter for "${source}" returned an invalid result.`, {
       expose: false,
@@ -365,18 +384,61 @@ async function validateSource(
   input[source] = res.value;
 }
 
-export async function validateRouteInput(
+function validateSourceStep(
+  schema: HttpSchema,
+  value: unknown,
+  ctx: HttpContext,
+  source: SchemaSource,
+  input: Record<string, unknown>,
+  issues: HttpValidationIssue[],
+): Promise<void> | undefined {
+  const res = isStandardSchema(schema)
+    ? schema["~standard"].validate(value)
+    : (schema as SchemaAdapter).validate(value, {
+        source,
+        request: ctx.request,
+        route: ctx.route,
+      });
+  if (isThenable(res)) {
+    return Promise.resolve(res).then((resolved) =>
+      applyValidationResult(resolved, source, input, issues),
+    );
+  }
+  applyValidationResult(res, source, input, issues);
+  return undefined;
+}
+
+async function finishValidationAsync(
+  pending: Promise<void> | undefined,
   schemas: RouteInputSchemas,
   ctx: HttpContext,
+  startIdx: number,
+  input: Record<string, unknown>,
+  issues: HttpValidationIssue[],
 ): Promise<RouteInput> {
-  const input: Record<string, unknown> = {};
-  const issues: HttpValidationIssue[] = [];
-  if (schemas.params)
-    await validateSource(schemas.params, ctx.params, ctx, "params", input, issues);
-  if (schemas.query)
-    await validateSource(schemas.query, entriesToObj(ctx.query), ctx, "query", input, issues);
-  if (schemas.headers)
-    await validateSource(schemas.headers, headersToObj(ctx.headers), ctx, "headers", input, issues);
+  if (pending !== undefined) await pending;
+  if (startIdx <= 1 && schemas.query) {
+    const p = validateSourceStep(
+      schemas.query,
+      entriesToObj(ctx.query),
+      ctx,
+      "query",
+      input,
+      issues,
+    );
+    if (p !== undefined) await p;
+  }
+  if (startIdx <= 2 && schemas.headers) {
+    const p = validateSourceStep(
+      schemas.headers,
+      headersToObj(ctx.headers),
+      ctx,
+      "headers",
+      input,
+      issues,
+    );
+    if (p !== undefined) await p;
+  }
   if (schemas.body) {
     let body: unknown;
     let ok = true;
@@ -390,7 +452,49 @@ export async function validateRouteInput(
         message: cause instanceof BodyDecodeError ? cause.message : "Invalid request body",
       });
     }
-    if (ok) await validateSource(schemas.body, body, ctx, "body", input, issues);
+    if (ok) {
+      const p = validateSourceStep(schemas.body, body, ctx, "body", input, issues);
+      if (p !== undefined) await p;
+    }
+  }
+  if (issues.length) throw new HttpValidationError(issues);
+  return input as RouteInput;
+}
+
+export function validateRouteInput(
+  schemas: RouteInputSchemas,
+  ctx: HttpContext,
+): RouteInput | Promise<RouteInput> {
+  const input: Record<string, unknown> = {};
+  const issues: HttpValidationIssue[] = [];
+  if (schemas.params) {
+    const p = validateSourceStep(schemas.params, ctx.params, ctx, "params", input, issues);
+    if (p !== undefined) return finishValidationAsync(p, schemas, ctx, 1, input, issues);
+  }
+  if (schemas.query) {
+    const p = validateSourceStep(
+      schemas.query,
+      entriesToObj(ctx.query),
+      ctx,
+      "query",
+      input,
+      issues,
+    );
+    if (p !== undefined) return finishValidationAsync(p, schemas, ctx, 2, input, issues);
+  }
+  if (schemas.headers) {
+    const p = validateSourceStep(
+      schemas.headers,
+      headersToObj(ctx.headers),
+      ctx,
+      "headers",
+      input,
+      issues,
+    );
+    if (p !== undefined) return finishValidationAsync(p, schemas, ctx, 3, input, issues);
+  }
+  if (schemas.body) {
+    return finishValidationAsync(undefined, schemas, ctx, 3, input, issues);
   }
   if (issues.length) throw new HttpValidationError(issues);
   return input as RouteInput;

@@ -15,8 +15,11 @@ import {
   type QueueStats,
   type QueueTimerHandle,
 } from "../contracts.ts";
-import { QueueConfigurationError, QueueStoppedError } from "../errors.ts";
+import { QueueConfigurationError, QueueDriverError, QueueStoppedError } from "../errors.ts";
 import { assertInteger, isObjectLike, normalizeListDeadLettersOptions } from "../options.ts";
+
+/** 默认去重键 TTL（24 小时，与 `RedisQueueDriver` 对齐）。 */
+const DEFAULT_DEDUPLICATION_TTL_MS = 86_400_000;
 
 /** `MemoryQueueDriver` 配置项。 */
 export interface MemoryQueueDriverOptions {
@@ -26,6 +29,10 @@ export interface MemoryQueueDriverOptions {
   readonly maxCompletedJobs?: number;
   /** 单队列最大死信保留条数（默认 10,000）。 */
   readonly maxDeadLetters?: number;
+  /** 单队列最大等待任务数上限；省略表示不限制，超限时 `enqueue()` 抛出 `QueueDriverError`。 */
+  readonly maxWaitingJobs?: number;
+  /** 未显式指定 `deduplicationTtlMs` 时使用的默认去重键过期毫秒数（默认 86,400,000）。 */
+  readonly defaultDeduplicationTtlMs?: number;
 }
 
 interface MemoryJobEntry {
@@ -49,11 +56,12 @@ interface MemoryJobEntry {
   status: DriverJobRecord["status"];
   readonly driverOptions?: Readonly<Record<string, unknown>>;
   sequence: number;
+  heapIndex: number;
 }
 
 interface DedupEntry {
   readonly jobId: string;
-  readonly expiresAt?: number;
+  readonly expiresAt: number;
 }
 
 interface MemoryConsumer {
@@ -65,10 +73,103 @@ interface MemoryConsumer {
   readonly activePromises: Set<Promise<void>>;
 }
 
+class MinHeap<T extends { heapIndex: number }> {
+  readonly #items: T[] = [];
+  readonly #compare: (left: T, right: T) => number;
+
+  constructor(compare: (left: T, right: T) => number) {
+    this.#compare = compare;
+  }
+
+  get size(): number {
+    return this.#items.length;
+  }
+
+  peek(): T | undefined {
+    return this.#items[0];
+  }
+
+  push(item: T): void {
+    const index = this.#items.length;
+    item.heapIndex = index;
+    this.#items.push(item);
+    this.#siftUp(index);
+  }
+
+  pop(): T | undefined {
+    const items = this.#items;
+    if (items.length === 0) return undefined;
+    const top = items[0]!;
+    top.heapIndex = -1;
+    const last = items.pop()!;
+    if (items.length > 0) {
+      last.heapIndex = 0;
+      items[0] = last;
+      this.#siftDown(0);
+    }
+    return top;
+  }
+
+  removeAt(index: number): boolean {
+    const items = this.#items;
+    if (index < 0 || index >= items.length) return false;
+    const target = items[index]!;
+    target.heapIndex = -1;
+    const last = items.pop()!;
+    if (index < items.length) {
+      last.heapIndex = index;
+      items[index] = last;
+      this.#siftUp(index);
+      this.#siftDown(last.heapIndex);
+    }
+    return true;
+  }
+
+  #siftUp(index: number): void {
+    const items = this.#items;
+    const compare = this.#compare;
+    const item = items[index]!;
+    let current = index;
+    while (current > 0) {
+      const parentIndex = (current - 1) >>> 1;
+      const parent = items[parentIndex]!;
+      if (compare(item, parent) >= 0) break;
+      items[current] = parent;
+      parent.heapIndex = current;
+      current = parentIndex;
+    }
+    items[current] = item;
+    item.heapIndex = current;
+  }
+
+  #siftDown(index: number): void {
+    const items = this.#items;
+    const compare = this.#compare;
+    const length = items.length;
+    const item = items[index]!;
+    let current = index;
+    while (true) {
+      const leftIndex = (current << 1) + 1;
+      if (leftIndex >= length) break;
+      const rightIndex = leftIndex + 1;
+      let smallestIndex = leftIndex;
+      if (rightIndex < length && compare(items[rightIndex]!, items[leftIndex]!) < 0) {
+        smallestIndex = rightIndex;
+      }
+      const smallest = items[smallestIndex]!;
+      if (compare(smallest, item) >= 0) break;
+      items[current] = smallest;
+      smallest.heapIndex = current;
+      current = smallestIndex;
+    }
+    items[current] = item;
+    item.heapIndex = current;
+  }
+}
+
 interface MemoryQueueState {
-  readonly ready: MemoryJobEntry[];
-  readyHead: number;
-  readonly delayed: Map<string, MemoryJobEntry>;
+  readonly readyHeap: MinHeap<MemoryJobEntry>;
+  readonly delayedHeap: MinHeap<MemoryJobEntry>;
   readonly active: Map<string, MemoryJobEntry>;
   readonly jobs: Map<string, MemoryJobEntry>;
   readonly terminalOrder: string[];
@@ -82,7 +183,6 @@ interface MemoryQueueState {
   paused: boolean;
   completedCount: number;
   failedCount: number;
-  nextDelayedAt: number;
   nextTimer?: QueueTimerHandle;
   nextTimerAt?: number;
 }
@@ -104,6 +204,11 @@ function compareReady(left: MemoryJobEntry, right: MemoryJobEntry): number {
   const leftPriority = left.priority ?? Number.POSITIVE_INFINITY;
   const rightPriority = right.priority ?? Number.POSITIVE_INFINITY;
   if (leftPriority !== rightPriority) return leftPriority - rightPriority;
+  if (left.availableAt !== right.availableAt) return left.availableAt - right.availableAt;
+  return left.sequence - right.sequence;
+}
+
+function compareDelayed(left: MemoryJobEntry, right: MemoryJobEntry): number {
   if (left.availableAt !== right.availableAt) return left.availableAt - right.availableAt;
   return left.sequence - right.sequence;
 }
@@ -130,7 +235,8 @@ function toJobRecord(entry: MemoryJobEntry): DriverJobRecord {
 
 /**
  * 零依赖进程内队列驱动。
- * 完整支持延迟、优先级、去重、任务查询/移除、死信列表/重放/清空、统计快照与暂停/恢复；
+ * 使用二叉最小堆管理就绪与延迟队列（O(log N) 入队、移除与晋升），
+ * 完整支持延迟、优先级、带默认 TTL 的去重、可选等待队列上限、任务查询/移除、死信列表/重放/清空、统计快照与暂停/恢复；
  * 所有内部定时器均支持 `unref()` 并在 `close()` 时彻底清理，适合本地开发与确定性单测。
  */
 export class MemoryQueueDriver implements QueueDriver {
@@ -140,6 +246,8 @@ export class MemoryQueueDriver implements QueueDriver {
   readonly #clock: QueueClock;
   readonly #maxCompletedJobs: number;
   readonly #maxDeadLetters: number;
+  readonly #maxWaitingJobs: number | undefined;
+  readonly #defaultDeduplicationTtlMs: number;
   readonly #queues = new Map<string, MemoryQueueState>();
   #sequence = 0;
   #closed = false;
@@ -157,6 +265,19 @@ export class MemoryQueueDriver implements QueueDriver {
       options.maxDeadLetters === undefined
         ? 10_000
         : assertInteger(options.maxDeadLetters, 1, Number.MAX_SAFE_INTEGER, "maxDeadLetters");
+    this.#maxWaitingJobs =
+      options.maxWaitingJobs === undefined
+        ? undefined
+        : assertInteger(options.maxWaitingJobs, 1, Number.MAX_SAFE_INTEGER, "maxWaitingJobs");
+    this.#defaultDeduplicationTtlMs =
+      options.defaultDeduplicationTtlMs === undefined
+        ? DEFAULT_DEDUPLICATION_TTL_MS
+        : assertInteger(
+            options.defaultDeduplicationTtlMs,
+            1,
+            Number.MAX_SAFE_INTEGER,
+            "defaultDeduplicationTtlMs",
+          );
   }
 
   async enqueue(job: DriverJobEnvelope): Promise<DriverEnqueueResult> {
@@ -176,19 +297,33 @@ export class MemoryQueueDriver implements QueueDriver {
     if (job.deduplicationKey !== undefined) {
       const existing = state.dedup.get(job.deduplicationKey);
       if (existing !== undefined) {
-        if (existing.expiresAt === undefined || existing.expiresAt > now) {
+        if (existing.expiresAt > now) {
           return Object.freeze({ id: existing.jobId, deduplicated: true });
         }
         state.dedup.delete(job.deduplicationKey);
       }
-      const expiresAt =
-        job.deduplicationTtlMs === undefined ? undefined : now + job.deduplicationTtlMs;
+    }
+
+    if (
+      job.delayMs <= 0 &&
+      this.#maxWaitingJobs !== undefined &&
+      state.readyHeap.size >= this.#maxWaitingJobs
+    ) {
+      throw new QueueDriverError(
+        `Queue "${job.queue}" reached maxWaitingJobs limit (${this.#maxWaitingJobs}).`,
+        { driver: this.name, operation: "enqueue", queue: job.queue },
+      );
+    }
+
+    if (job.deduplicationKey !== undefined) {
+      const ttlMs = job.deduplicationTtlMs ?? this.#defaultDeduplicationTtlMs;
+      const expiresAt = now + ttlMs;
       state.dedup.set(job.deduplicationKey, {
         jobId: job.id,
-        ...(expiresAt === undefined ? {} : { expiresAt }),
+        expiresAt,
       });
       state.dedupOpsSincePrune += 1;
-      if (expiresAt !== undefined && expiresAt < state.earliestDedupExpiry) {
+      if (expiresAt < state.earliestDedupExpiry) {
         state.earliestDedupExpiry = expiresAt;
       }
     }
@@ -212,15 +347,16 @@ export class MemoryQueueDriver implements QueueDriver {
       status: job.delayMs > 0 ? "delayed" : "waiting",
       ...(job.driverOptions === undefined ? {} : { driverOptions: job.driverOptions }),
       sequence: ++this.#sequence,
+      heapIndex: -1,
     };
 
     state.jobs.set(entry.id, entry);
 
     if (job.delayMs > 0) {
-      state.delayed.set(entry.id, entry);
-      this.#scheduleDelayed(job.queue, state, entry.availableAt);
+      state.delayedHeap.push(entry);
+      this.#scheduleDelayed(job.queue, state);
     } else {
-      this.#insertReady(state, entry);
+      state.readyHeap.push(entry);
       this.#dispatch(job.queue, state);
     }
 
@@ -252,8 +388,7 @@ export class MemoryQueueDriver implements QueueDriver {
       activePromises: new Set(),
     };
     state.consumers.add(consumer);
-    // 立即尝试排空已就绪任务，并按需推进已到期延迟任务
-    if (state.delayed.size > 0) {
+    if (state.delayedHeap.size > 0) {
       this.#promoteDue(queue, state);
     }
     this.#dispatch(queue, state);
@@ -265,7 +400,7 @@ export class MemoryQueueDriver implements QueueDriver {
       resume: () => {
         if (consumer.closed) return;
         consumer.paused = false;
-        if (state.delayed.size > 0) {
+        if (state.delayedHeap.size > 0) {
           this.#promoteDue(queue, state);
         }
         this.#dispatch(queue, state);
@@ -295,25 +430,13 @@ export class MemoryQueueDriver implements QueueDriver {
     if (!entry) return false;
 
     state.jobs.delete(id);
-    if (entry.deduplicationKey !== undefined) {
-      const dedup = state.dedup.get(entry.deduplicationKey);
-      if (dedup?.jobId === id) state.dedup.delete(entry.deduplicationKey);
-    }
+    this.#pruneDedupForJob(state, entry);
 
     if (entry.status === "delayed") {
-      state.delayed.delete(id);
+      state.delayedHeap.removeAt(entry.heapIndex);
       this.#scheduleDelayed(queue, state);
     } else if (entry.status === "waiting") {
-      for (let i = state.readyHead; i < state.ready.length; i++) {
-        if (state.ready[i]!.id === id) {
-          if (i === state.readyHead) {
-            this.#shiftReady(state);
-          } else {
-            state.ready.splice(i, 1);
-          }
-          break;
-        }
-      }
+      state.readyHeap.removeAt(entry.heapIndex);
     } else if (entry.status === "dead-lettered") {
       state.deadLetters.delete(id);
     }
@@ -335,13 +458,13 @@ export class MemoryQueueDriver implements QueueDriver {
         paused: false,
       });
     }
-    if (state.delayed.size > 0) {
+    if (state.delayedHeap.size > 0) {
       this.#promoteDue(queue, state);
     }
     return Object.freeze({
       queue,
-      waiting: state.ready.length - state.readyHead,
-      delayed: state.delayed.size,
+      waiting: state.readyHeap.size,
+      delayed: state.delayedHeap.size,
       active: state.active.size,
       completed: state.completedCount,
       failed: state.failedCount,
@@ -384,6 +507,7 @@ export class MemoryQueueDriver implements QueueDriver {
       availableAt: now,
       status: "waiting",
       sequence: ++this.#sequence,
+      heapIndex: -1,
     };
 
     entry.attempt = 0;
@@ -394,9 +518,10 @@ export class MemoryQueueDriver implements QueueDriver {
     entry.failedReason = undefined;
     entry.status = "waiting";
     entry.sequence = ++this.#sequence;
+    entry.heapIndex = -1;
 
     state.jobs.set(entry.id, entry);
-    this.#insertReady(state, entry);
+    state.readyHeap.push(entry);
     this.#dispatch(queue, state);
     return true;
   }
@@ -408,6 +533,7 @@ export class MemoryQueueDriver implements QueueDriver {
     for (const id of state.deadLetters.keys()) {
       const entry = state.jobs.get(id);
       if (entry?.status === "dead-lettered") {
+        this.#pruneDedupForJob(state, entry);
         state.jobs.delete(id);
       }
     }
@@ -423,7 +549,7 @@ export class MemoryQueueDriver implements QueueDriver {
   async resume(queue: string): Promise<void> {
     const state = this.#queueState(queue);
     state.paused = false;
-    if (state.delayed.size > 0) {
+    if (state.delayedHeap.size > 0) {
       this.#promoteDue(queue, state);
     }
     this.#dispatch(queue, state);
@@ -460,9 +586,8 @@ export class MemoryQueueDriver implements QueueDriver {
     let state = this.#queues.get(queue);
     if (!state) {
       state = {
-        ready: [],
-        readyHead: 0,
-        delayed: new Map(),
+        readyHeap: new MinHeap(compareReady),
+        delayedHeap: new MinHeap(compareDelayed),
         active: new Map(),
         jobs: new Map(),
         terminalOrder: [],
@@ -476,18 +601,24 @@ export class MemoryQueueDriver implements QueueDriver {
         paused: false,
         completedCount: 0,
         failedCount: 0,
-        nextDelayedAt: Number.POSITIVE_INFINITY,
       };
       this.#queues.set(queue, state);
     }
     return state;
   }
 
+  #pruneDedupForJob(state: MemoryQueueState, entry: MemoryJobEntry): void {
+    if (entry.deduplicationKey === undefined) return;
+    const dedup = state.dedup.get(entry.deduplicationKey);
+    if (dedup?.jobId === entry.id) {
+      state.dedup.delete(entry.deduplicationKey);
+    }
+  }
+
   /** 清理已过期的去重键并刷新下一次最早过期时间戳，避免唯一幂等键长期泄漏内存。 */
   #pruneExpiredDedup(state: MemoryQueueState, now: number): void {
     let nextEarliest = Number.POSITIVE_INFINITY;
     for (const [key, entry] of state.dedup) {
-      if (entry.expiresAt === undefined) continue;
       if (entry.expiresAt <= now) {
         state.dedup.delete(key);
       } else if (entry.expiresAt < nextEarliest) {
@@ -499,52 +630,10 @@ export class MemoryQueueDriver implements QueueDriver {
     state.dedupNextPruneSize = Math.max(DEDUP_PRUNE_THRESHOLD, state.dedup.size * 2);
   }
 
-  #insertReady(state: MemoryQueueState, entry: MemoryJobEntry): void {
-    // 常规 FIFO / 尾部追加快路径：O(1) push，避免无优先级场景的二分与 splice
-    if (
-      state.readyHead === state.ready.length ||
-      compareReady(state.ready[state.ready.length - 1]!, entry) <= 0
-    ) {
-      state.ready.push(entry);
-      return;
-    }
-    // 按 (priority asc, availableAt asc, sequence asc) 在有效区间 [readyHead, length) 内二分插入
-    let low = state.readyHead;
-    let high = state.ready.length;
-    while (low < high) {
-      const mid = (low + high) >>> 1;
-      if (compareReady(state.ready[mid]!, entry) <= 0) {
-        low = mid + 1;
-      } else {
-        high = mid;
-      }
-    }
-    state.ready.splice(low, 0, entry);
-  }
-
-  /** O(1) 摊还出队：推进队头指针并在空洞超过阈值时批量压缩。 */
-  #shiftReady(state: MemoryQueueState): MemoryJobEntry | undefined {
-    if (state.readyHead >= state.ready.length) return undefined;
-    const entry = state.ready[state.readyHead]!;
-    state.ready[state.readyHead] = undefined!;
-    state.readyHead += 1;
-    if (state.readyHead === state.ready.length) {
-      state.ready.length = 0;
-      state.readyHead = 0;
-    } else if (
-      state.readyHead >= COMPACT_HEAD_THRESHOLD &&
-      state.readyHead * 2 >= state.ready.length
-    ) {
-      state.ready.splice(0, state.readyHead);
-      state.readyHead = 0;
-    }
-    return entry;
-  }
-
-  #scheduleDelayed(queue: string, state: MemoryQueueState, addedAvailableAt?: number): void {
+  #scheduleDelayed(queue: string, state: MemoryQueueState): void {
     if (this.#closed) return;
-    if (state.delayed.size === 0) {
-      state.nextDelayedAt = Number.POSITIVE_INFINITY;
+    const earliestEntry = state.delayedHeap.peek();
+    if (!earliestEntry) {
       if (state.nextTimer !== undefined) {
         this.#clock.clearTimeout(state.nextTimer);
         state.nextTimer = undefined;
@@ -553,27 +642,7 @@ export class MemoryQueueDriver implements QueueDriver {
       return;
     }
 
-    // 新增延迟任务晚于当前已预约定时器时直接返回，避免全量扫描 delayed 集合
-    if (
-      addedAvailableAt !== undefined &&
-      state.nextTimer !== undefined &&
-      state.nextTimerAt !== undefined &&
-      addedAvailableAt >= state.nextTimerAt
-    ) {
-      return;
-    }
-
-    let earliest: number;
-    if (addedAvailableAt !== undefined && addedAvailableAt < state.nextDelayedAt) {
-      earliest = addedAvailableAt;
-    } else {
-      earliest = Number.POSITIVE_INFINITY;
-      for (const entry of state.delayed.values()) {
-        if (entry.availableAt < earliest) earliest = entry.availableAt;
-      }
-    }
-
-    state.nextDelayedAt = earliest;
+    const earliest = earliestEntry.availableAt;
     if (state.nextTimer !== undefined && state.nextTimerAt === earliest) {
       return;
     }
@@ -595,20 +664,17 @@ export class MemoryQueueDriver implements QueueDriver {
   }
 
   #promoteDue(queue: string, state: MemoryQueueState): void {
-    if (state.delayed.size === 0) return;
+    const earliest = state.delayedHeap.peek();
+    if (!earliest) return;
     const now = this.#clock.now();
-    if (now < state.nextDelayedAt) return;
-    const promoted: MemoryJobEntry[] = [];
-    for (const entry of state.delayed.values()) {
-      if (entry.availableAt <= now) {
-        promoted.push(entry);
-      }
-    }
-    for (const entry of promoted) {
-      state.delayed.delete(entry.id);
-      entry.status = "waiting";
-      entry.delayMs = 0;
-      this.#insertReady(state, entry);
+    if (now < earliest.availableAt) return;
+    while (state.delayedHeap.size > 0) {
+      const next = state.delayedHeap.peek()!;
+      if (next.availableAt > now) break;
+      state.delayedHeap.pop();
+      next.status = "waiting";
+      next.delayMs = 0;
+      state.readyHeap.push(next);
     }
     this.#scheduleDelayed(queue, state);
   }
@@ -621,6 +687,7 @@ export class MemoryQueueDriver implements QueueDriver {
       state.terminalHead += 1;
       const entry = state.jobs.get(oldest);
       if (entry && (entry.status === "completed" || entry.status === "failed")) {
+        this.#pruneDedupForJob(state, entry);
         state.jobs.delete(oldest);
       }
     }
@@ -637,20 +704,14 @@ export class MemoryQueueDriver implements QueueDriver {
   }
 
   #dispatch(queue: string, state: MemoryQueueState): void {
-    if (
-      this.#closed ||
-      state.paused ||
-      state.readyHead >= state.ready.length ||
-      state.consumers.size === 0
-    ) {
+    if (this.#closed || state.paused || state.readyHeap.size === 0 || state.consumers.size === 0) {
       return;
     }
 
     for (const consumer of state.consumers) {
       while (!this.#closed && !state.paused && !consumer.closed && !consumer.paused) {
-        if (consumer.inFlight >= consumer.concurrency || state.readyHead >= state.ready.length)
-          break;
-        const entry = this.#shiftReady(state);
+        if (consumer.inFlight >= consumer.concurrency || state.readyHeap.size === 0) break;
+        const entry = state.readyHeap.pop();
         if (!entry) break;
         this.#deliver(queue, state, consumer, entry);
       }
@@ -712,11 +773,11 @@ export class MemoryQueueDriver implements QueueDriver {
           entry.sequence = ++this.#sequence;
           if (delayMs > 0) {
             entry.status = "delayed";
-            state.delayed.set(entry.id, entry);
-            this.#scheduleDelayed(queue, state, entry.availableAt);
+            state.delayedHeap.push(entry);
+            this.#scheduleDelayed(queue, state);
           } else {
             entry.status = "waiting";
-            this.#insertReady(state, entry);
+            state.readyHeap.push(entry);
           }
           return;
         }
@@ -727,6 +788,7 @@ export class MemoryQueueDriver implements QueueDriver {
 
         if (options.deadLetter) {
           entry.status = "dead-lettered";
+          // 复用不可变 payload 字符串与冻结 headers 引用，避免死信记录重复分配大对象。
           const dlqRecord: DriverDeadLetterRecord = Object.freeze({
             id: entry.id,
             queue: entry.queue,
@@ -746,6 +808,7 @@ export class MemoryQueueDriver implements QueueDriver {
             state.deadLetters.delete(firstKey);
             const evicted = state.jobs.get(firstKey);
             if (evicted?.status === "dead-lettered") {
+              this.#pruneDedupForJob(state, evicted);
               state.jobs.delete(firstKey);
             }
           }
@@ -759,7 +822,6 @@ export class MemoryQueueDriver implements QueueDriver {
     const execution = Promise.resolve()
       .then(() => consumer.handler(delivery))
       .catch(async (cause) => {
-        // 消费者回调若未主动 ack/nack 而抛出异常，则兜底按非重投失败处理，避免任务永久滞留 active
         if (!settled) {
           await delivery.nack({
             requeue: false,
@@ -773,7 +835,7 @@ export class MemoryQueueDriver implements QueueDriver {
         consumer.inFlight -= 1;
         consumer.activePromises.delete(execution);
         if (!this.#closed) {
-          if (state.delayed.size > 0) {
+          if (state.delayedHeap.size > 0) {
             this.#promoteDue(queue, state);
           }
           this.#dispatch(queue, state);

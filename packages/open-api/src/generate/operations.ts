@@ -6,7 +6,13 @@ import {
   type SchemaSource,
 } from "@sunxjs/http";
 import { OpenApiDefinitionError } from "../errors.ts";
-import { apiDocFor, apiResponsesFor, securityFor, type ApiDocMeta } from "../metadata.ts";
+import {
+  apiDocFor,
+  apiResponsesFor,
+  authRouteFor,
+  securityFor,
+  type ApiDocMeta,
+} from "../metadata.ts";
 import type {
   JsonSchema,
   OperationObject,
@@ -44,11 +50,7 @@ const VALIDATION_ERROR_SCHEMA: JsonSchema = Object.freeze({
               path: {
                 type: "array",
                 items: {
-                  anyOf: [
-                    { type: "string" },
-                    { type: "number" },
-                    { type: "object", properties: { key: {} }, required: ["key"] },
-                  ],
+                  anyOf: [{ type: "string" }, { type: "integer" }],
                 },
               },
               message: { type: "string" },
@@ -565,12 +567,13 @@ const responseForStatus = (
   };
 };
 
-/** 组装默认成功响应、校验失败 400 响应及所有显式 `@ApiResponse` 声明，并按状态码升序排列。 */
+/** 组装默认成功响应、校验失败 400 响应、鉴权 401/403 响应、路由自带 response schema 及显式 `@ApiResponse` 声明，并按状态码升序排列。 */
 const responsesFor = (
   route: RouteInfo,
   operationId: string,
   store: SchemaStore,
   warnings: Warnings,
+  autoAuth: ReturnType<typeof authRouteFor>,
 ): { readonly responses: Readonly<Record<string, ResponseObject>>; readonly sse: boolean } => {
   const label = labelOf(route);
   const responses: Record<string, ResponseObject> = {};
@@ -586,6 +589,36 @@ const responsesFor = (
     responses[String(successStatus)] = { description: statusText(successStatus) };
   }
 
+  // Optional `RouteInfo.response` populated by `@sunxjs/http` (single schema or status map).
+  const routeResponse = (route as unknown as Readonly<Record<string, unknown>>)["response"];
+  if (routeResponse !== undefined) {
+    if (hasStandardJsonSchema(routeResponse) || hasAdapterJsonSchema(routeResponse)) {
+      if (!sse && successStatus >= 200 && successStatus !== 204 && successStatus !== 304) {
+        responses[String(successStatus)] = responseForStatus(
+          successStatus,
+          { schema: routeResponse as HttpSchema },
+          operationId,
+          store,
+          warnings,
+          label,
+        );
+      }
+    } else if (isPlainObject(routeResponse)) {
+      for (const [rawStatus, schema] of Object.entries(routeResponse)) {
+        if (!HTTP_STATUS_KEY.test(rawStatus) || schema === undefined) continue;
+        const status = Number(rawStatus);
+        responses[rawStatus] = responseForStatus(
+          status,
+          { schema: schema as HttpSchema | JsonSchema },
+          operationId,
+          store,
+          warnings,
+          label,
+        );
+      }
+    }
+  }
+
   const validates =
     inputSchemaKeys(route.jsonSchema).length > 0 || (route.jsonSchemaMissing?.length ?? 0) > 0;
   if (validates) {
@@ -594,6 +627,11 @@ const responsesFor = (
       description: "A declared schema rejected the request",
       content: { "application/json": { schema: refTo(VALIDATION_ERROR) } },
     };
+  }
+
+  if (autoAuth !== undefined && !autoAuth.public) {
+    responses["401"] ??= { description: "Unauthorized" };
+    responses["403"] ??= { description: "Forbidden" };
   }
 
   for (const [rawStatus, meta] of Object.entries(apiResponsesFor(route))) {
@@ -620,6 +658,7 @@ export const buildOperation = (
   store: SchemaStore,
   warnings: Warnings,
   usedOperationIds: Set<string>,
+  securitySchemes?: Readonly<Record<string, unknown>>,
 ): OperationObject => {
   const label = labelOf(route);
   const baseId = `${route.controller}_${route.handler}`;
@@ -638,8 +677,9 @@ export const buildOperation = (
   const tags = doc.tags ?? [tagOf(route)];
   const parameters = parametersFor(route, operationId, store, warnings);
   const requestBody = requestBodyFor(route, doc, operationId, store, warnings);
-  const { responses, sse } = responsesFor(route, operationId, store, warnings);
-  const security = securityFor(route);
+  const autoAuth = authRouteFor(route);
+  const { responses, sse } = responsesFor(route, operationId, store, warnings, autoAuth);
+  const security = securityFor(route, securitySchemes);
 
   return {
     operationId,

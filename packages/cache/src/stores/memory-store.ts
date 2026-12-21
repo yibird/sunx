@@ -13,10 +13,12 @@ const EVICTION_SWEEP_LIMIT = 64;
 
 /** `MemoryStore` 构造选项。 */
 export interface MemoryStoreOptions {
-  /** 最大缓存条目数，默认 `10_000`。达到上限时优先有界清理已过期项，再按 LRU 淘汰存活项。 */
+  /** 最大缓存条目数，默认 `10_000`。支持 `Infinity` 关闭容量淘汰并跳过 LRU 搬移；否则达到上限时优先有界清理已过期项，再按 LRU 淘汰存活项。 */
   readonly maxEntries?: number;
   /** 定期后台扫描清理过期项的间隔（毫秒）；`0` 关闭（默认，仅惰性清理），上限为 32 位定时器最大值。 */
   readonly sweepIntervalMs?: number;
+  /** 若直接使用对象/数组值，是否在读取时克隆以防止外部篡改内部状态；默认 `true`。不可变原始值（`string`/`number`/`boolean`/`null`）始终零拷贝直传。 */
+  readonly cloneOnRead?: boolean;
   /** 测试或自定义场景可注入的单调时钟；默认使用 `performance.now`。 */
   readonly clock?: () => number;
 }
@@ -27,15 +29,31 @@ interface Entry {
   readonly expiresAt: number | undefined;
 }
 
+function isImmutablePrimitive(value: unknown): boolean {
+  return (
+    value === null ||
+    typeof value === "string" ||
+    typeof value === "number" ||
+    typeof value === "boolean"
+  );
+}
+
+function cloneIfObject(value: string): string {
+  if (isImmutablePrimitive(value)) return value;
+  return structuredClone(value);
+}
+
 /**
  * 进程内缓存存储实现：基于 `Map` 插入顺序实现 O(1) LRU + 单调时钟 TTL。
- * - 读取命中时将条目移动到 `Map` 尾部以刷新最近使用顺序，`get()` / `#live()` 对无 TTL 条目零时钟调用；
+ * - 读取命中时仅在启用容量淘汰时将条目移动到 `Map` 尾部以刷新最近使用顺序，`get()` / `#live()` 对无 TTL 条目零时钟调用；
+ * - 不可变原始值零序列化/零拷贝直传，非原始对象在写入及 `cloneOnRead` 开启的读取时使用 `structuredClone` 隔离；
  * - 维护 `#expirableCount` 追踪带 TTL 条目数：无过期项时满载写入直接 O(1) LRU 淘汰，有过期项时至多扫描最老 64 条有界窗口；
- * - 原生支持批量 `mget` / `mset` / `mdel`、单次读值与 TTL 的 `getWithTtl`、双指针 Glob 匹配及显式 `close`。
+ * - 原生支持批量 `mget` / `mgetWithTtl` / `mset` / `mdel`、单次读值与 TTL 的 `getWithTtl`、双指针 Glob 匹配及显式 `close`。
  */
 export class MemoryStore implements CacheStore {
   readonly #entries = new Map<string, Entry>();
   readonly #maxEntries: number;
+  readonly #cloneOnRead: boolean;
   readonly #clock: () => number;
   #timer: ReturnType<typeof setInterval> | undefined;
   /** 当前表内带有 TTL（`expiresAt !== undefined`）的条目数；为 0 时满载淘汰完全跳过过期扫描。 */
@@ -46,8 +64,13 @@ export class MemoryStore implements CacheStore {
 
   constructor(options: MemoryStoreOptions = {}) {
     const maxEntries = options.maxEntries ?? 10_000;
-    if (!Number.isInteger(maxEntries) || maxEntries <= 0) {
-      throw new CacheConfigurationError("MemoryStore.maxEntries must be a positive integer.");
+    if (
+      maxEntries !== Number.POSITIVE_INFINITY &&
+      (!Number.isInteger(maxEntries) || maxEntries <= 0)
+    ) {
+      throw new CacheConfigurationError(
+        "MemoryStore.maxEntries must be a positive integer or Infinity.",
+      );
     }
     const sweepIntervalMs = options.sweepIntervalMs ?? 0;
     if (
@@ -60,7 +83,11 @@ export class MemoryStore implements CacheStore {
         `MemoryStore.sweepIntervalMs must be a finite number between 0 and ${MAX_SWEEP_INTERVAL_MS}.`,
       );
     }
+    if (options.cloneOnRead !== undefined && typeof options.cloneOnRead !== "boolean") {
+      throw new CacheConfigurationError("MemoryStore.cloneOnRead must be a boolean.");
+    }
     this.#maxEntries = maxEntries;
+    this.#cloneOnRead = options.cloneOnRead ?? true;
     this.#clock = options.clock ?? (() => performance.now());
     if (sweepIntervalMs > 0) {
       this.#timer = setInterval(() => this.#sweep(), sweepIntervalMs);
@@ -90,13 +117,11 @@ export class MemoryStore implements CacheStore {
     this.#assertOpen();
     const entry = this.#live(key);
     if (!entry) return undefined;
-    // Map 插入顺序即 LRU：命中后删再插以移动到队尾（最近使用端）。
-    this.#entries.delete(key);
-    this.#entries.set(key, entry);
-    return entry.value;
+    this.#touch(key, entry);
+    return this.#readValue(entry.value);
   }
 
-  /** 单次读取值与剩余 TTL 并刷新 LRU；无 TTL 条目零时钟调用，带 TTL 条目仅读取一次时钟。 */
+  /** 单次读取值与剩余 TTL 并按需刷新 LRU；无 TTL 条目零时钟调用，带 TTL 条目仅读取一次时钟。 */
   async getWithTtl(key: string): Promise<CacheStoreValueWithTtl | undefined> {
     this.#assertOpen();
     const entry = this.#entries.get(key);
@@ -112,12 +137,11 @@ export class MemoryStore implements CacheStore {
       }
       ttl = Math.max(1, Math.ceil(entry.expiresAt - now));
     }
-    this.#entries.delete(key);
-    this.#entries.set(key, entry);
-    return { value: entry.value, ttl };
+    this.#touch(key, entry);
+    return { value: this.#readValue(entry.value), ttl };
   }
 
-  /** 原生批量读取；全批次仅在首次遇到带 TTL 条目时惰性读取一次时钟，命中项按序刷新 LRU。 */
+  /** 原生批量读取；全批次仅在首次遇到带 TTL 条目时惰性读取一次时钟，命中项按需刷新 LRU。 */
   async mget(keys: readonly string[]): Promise<(string | undefined)[]> {
     this.#assertOpen();
     if (keys.length === 0) return [];
@@ -136,9 +160,35 @@ export class MemoryStore implements CacheStore {
           continue;
         }
       }
-      this.#entries.delete(key);
-      this.#entries.set(key, entry);
-      result[i] = entry.value;
+      this.#touch(key, entry);
+      result[i] = this.#readValue(entry.value);
+    }
+    return result;
+  }
+
+  /** 原生批量读取值与剩余 TTL；整批最多读取一次时钟，避免 L1 回填阶段产生 M 次 `getTtl()` 调用。 */
+  async mgetWithTtl(keys: readonly string[]): Promise<(CacheStoreValueWithTtl | undefined)[]> {
+    this.#assertOpen();
+    if (keys.length === 0) return [];
+    const result = new Array<CacheStoreValueWithTtl | undefined>(keys.length);
+    let now: number | undefined;
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i]!;
+      const entry = this.#entries.get(key);
+      if (entry === undefined) continue;
+      let ttl = -1;
+      if (entry.expiresAt !== undefined) {
+        now ??= this.#clock();
+        if (entry.expiresAt <= now) {
+          this.#entries.delete(key);
+          this.#expirableCount--;
+          this.#expirations++;
+          continue;
+        }
+        ttl = Math.max(1, Math.ceil(entry.expiresAt - now));
+      }
+      this.#touch(key, entry);
+      result[i] = { value: this.#readValue(entry.value), ttl };
     }
     return result;
   }
@@ -291,7 +341,9 @@ export class MemoryStore implements CacheStore {
   #writeEntry(key: string, value: string, ttl: number, now: number | undefined): void {
     const existing = this.#entries.get(key);
     if (existing !== undefined) {
-      this.#entries.delete(key);
+      if (this.#maxEntries !== Number.POSITIVE_INFINITY) {
+        this.#entries.delete(key);
+      }
       if (existing.expiresAt !== undefined) this.#expirableCount--;
     }
     if (this.#entries.size >= this.#maxEntries) {
@@ -299,7 +351,18 @@ export class MemoryStore implements CacheStore {
     }
     const expiresAt = ttl === 0 ? undefined : (now ?? this.#clock()) + ttl;
     if (expiresAt !== undefined) this.#expirableCount++;
-    this.#entries.set(key, { value, expiresAt });
+    this.#entries.set(key, { value: cloneIfObject(value), expiresAt });
+  }
+
+  /** 仅在存在容量淘汰上限且表内条目超过 1 条时刷新 LRU 位置，避免无意义 delete/set。 */
+  #touch(key: string, entry: Entry): void {
+    if (this.#maxEntries === Number.POSITIVE_INFINITY || this.#entries.size <= 1) return;
+    this.#entries.delete(key);
+    this.#entries.set(key, entry);
+  }
+
+  #readValue(value: string): string {
+    return this.#cloneOnRead ? cloneIfObject(value) : value;
   }
 
   /** 满载容量回收：仅当存在带 TTL 条目时检查最老的有界窗口（最多 64 条），仍满则淘汰最老 LRU 条目。 */

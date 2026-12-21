@@ -74,4 +74,7 @@ test("public error classes preserve names, inheritance, causes, and structured f
   expect(sizeLimitUnknownActual.actualBytes).toBeUndefined();
   expect(sizeLimitUnknownActual.message).toContain("1024");
   expect(closed.message).toContain("closed");
+
+  class CustomStorageError extends storage.StorageError {}
+  expect(new CustomStorageError("boom").name).toBe("CustomStorageError");
 });

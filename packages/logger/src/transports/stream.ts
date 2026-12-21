@@ -1,7 +1,9 @@
 import type { LogLevel } from "@sunxjs/core";
-import { LoggerConfigurationError } from "../errors.ts";
+import { LoggerConfigurationError, LoggerTransportError } from "../errors.ts";
 import { assertLogLevel } from "../levels.ts";
 import type { LogEntry, LogFormat, LogTransport } from "../types.ts";
+
+const DEFAULT_MAX_BUFFER_BYTES = 16 * 1024 * 1024;
 
 /** Node / Bun 风格可写流最小契约。 */
 export interface NodeWritableLike {
@@ -30,6 +32,10 @@ export interface StreamTransportOptions {
    * 外部传入共享流（如 `process.stdout`）时保持 `false`，防止越权关闭。
    */
   readonly ownsStream?: boolean;
+  /** 异步写入队列允许暂存的最大字节数（反压保护），默认 `16 MiB`；超出时丢弃新日志并递增 `droppedCount`。 */
+  readonly maxBufferBytes?: number;
+  /** 触发反压丢弃或写入异常时的可选错误回调。 */
+  readonly onError?: (error: unknown) => void;
 }
 
 function isWebWritableStream(stream: unknown): stream is WritableStream<string | Uint8Array> {
@@ -51,7 +57,11 @@ export class StreamTransport implements LogTransport {
   readonly #eol: string;
   readonly #encoder: TextEncoder | undefined;
   readonly #ownsStream: boolean;
+  readonly #maxBufferBytes: number;
+  readonly #onError: ((error: unknown) => void) | undefined;
   #pendingWrite: Promise<void> = Promise.resolve();
+  #queuedBytes = 0;
+  #droppedCount = 0;
   #closed = false;
 
   constructor(options: StreamTransportOptions) {
@@ -64,6 +74,13 @@ export class StreamTransport implements LogTransport {
     this.format = options.format;
     this.#eol = options.eol ?? "\n";
     this.#ownsStream = options.ownsStream ?? false;
+    this.#maxBufferBytes = options.maxBufferBytes ?? DEFAULT_MAX_BUFFER_BYTES;
+    if (!Number.isInteger(this.#maxBufferBytes) || this.#maxBufferBytes < 1) {
+      throw new LoggerConfigurationError(
+        "StreamTransport maxBufferBytes must be a positive integer.",
+      );
+    }
+    this.#onError = options.onError;
     this.#encoder = options.encodeUtf8 ? new TextEncoder() : undefined;
 
     if (isWebWritableStream(options.stream)) {
@@ -77,19 +94,61 @@ export class StreamTransport implements LogTransport {
     }
   }
 
+  /** 因触发 `maxBufferBytes` 反压上限而丢弃的日志条数。 */
+  get droppedCount(): number {
+    return this.#droppedCount;
+  }
+
   write(formatted: string, _entry: LogEntry): void | Promise<void> {
     if (this.#closed) return;
     const text = `${formatted}${this.#eol}`;
     const payload: string | Uint8Array = this.#encoder ? this.#encoder.encode(text) : text;
+    const bytes =
+      typeof payload === "string" ? Buffer.byteLength(payload, "utf8") : payload.byteLength;
 
     if (this.#webWriter) {
+      if (this.#queuedBytes + bytes > this.#maxBufferBytes) {
+        this.#droppedCount++;
+        this.#reportError(
+          new LoggerTransportError(
+            `StreamTransport buffer limit (${this.#maxBufferBytes} bytes) exceeded; dropping log record.`,
+            { transport: this.name },
+          ),
+        );
+        return;
+      }
+      this.#queuedBytes += bytes;
       const writer = this.#webWriter;
-      const writeOp = this.#pendingWrite.then(() => writer.write(payload));
+      const writeOp = this.#pendingWrite
+        .then(() => writer.write(payload))
+        .finally(() => {
+          this.#queuedBytes = Math.max(0, this.#queuedBytes - bytes);
+        });
       this.#pendingWrite = writeOp.catch(() => {});
       return writeOp;
     }
 
+    if (bytes > this.#maxBufferBytes) {
+      this.#droppedCount++;
+      this.#reportError(
+        new LoggerTransportError(
+          `StreamTransport buffer limit (${this.#maxBufferBytes} bytes) exceeded; dropping log record.`,
+          { transport: this.name },
+        ),
+      );
+      return;
+    }
+
     this.#nodeStream!.write(payload);
+  }
+
+  #reportError(error: unknown): void {
+    if (!this.#onError) return;
+    try {
+      this.#onError(error);
+    } catch {
+      // 错误处理器自身异常必须隔离。
+    }
   }
 
   async flush(): Promise<void> {

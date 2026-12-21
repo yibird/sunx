@@ -76,6 +76,9 @@ export interface ResilienceRegistryOptions extends ResilienceRuntimeHooks {
   readonly policies?: Readonly<Record<string, ResiliencePolicyDefinition>>;
 }
 
+/** 内部符号：供 `httpResilience({ registry })` 注册路由装饰器创建的受管策略销毁钩子。 */
+export const REGISTER_DISPOSABLE = Symbol.for("sunx.resilience.registry.registerDisposable");
+
 /**
  * 弹性策略注册中心与门面服务：
  * - 统一管理命名策略及其生命周期（接入 Core `onApplicationShutdown`/`onModuleDestroy`/`dispose`/`Symbol.asyncDispose`）；
@@ -85,6 +88,7 @@ export interface ResilienceRegistryOptions extends ResilienceRuntimeHooks {
 export class ResilienceRegistry implements OnApplicationShutdown, OnModuleDestroy, Disposable {
   readonly #hooks: ResilienceRuntimeHooks;
   readonly #policies = new Map<string, ResiliencePolicy<any>>();
+  readonly #disposables = new Set<() => void | Promise<void>>();
   #closed = false;
 
   constructor(options: ResilienceRegistryOptions = {}) {
@@ -262,13 +266,28 @@ export class ResilienceRegistry implements OnApplicationShutdown, OnModuleDestro
     return Object.freeze(result);
   }
 
+  /** 内部挂载：将关联的清理回调纳入注册中心 `close()` 生命周期。 */
+  [REGISTER_DISPOSABLE](cleanup: () => void | Promise<void>): void {
+    if (this.#closed) return;
+    this.#disposables.add(cleanup);
+  }
+
   /** 幂等关闭并释放所有受管策略资源（清空排队等待者、关闭受管存储等）。 */
   async close(): Promise<void> {
     if (this.#closed) return;
     this.#closed = true;
     const entries = [...this.#policies.values()];
+    const cleanups = [...this.#disposables.values()];
     this.#policies.clear();
+    this.#disposables.clear();
     const errors: unknown[] = [];
+    for (const cleanup of cleanups) {
+      try {
+        await cleanup();
+      } catch (error) {
+        errors.push(error);
+      }
+    }
     for (const policy of entries) {
       if (typeof policy.dispose === "function") {
         try {

@@ -9,11 +9,11 @@ import {
   packageLogger,
   type DynamicModule,
   type EventBus,
-  type InjectionToken,
   type Logger,
   type ModuleInput,
   type ModuleRef,
   type ModuleRegistry,
+  type ProviderDependency,
   type ResolvedDependencies,
 } from "@sunxjs/core";
 import { QueueConfigurationError } from "./errors.ts";
@@ -86,7 +86,7 @@ export class QueueModule {
    * 从 Core 容器异步构造队列选项；工厂依赖与目标业务模块共用 `imports`。
    * 调用时即刻校验基础配置结构，防止非法工厂定义延迟到启动期才暴露。
    */
-  static forRootAsync<const D extends readonly InjectionToken[] = readonly []>(
+  static forRootAsync<const D extends readonly ProviderDependency[] = readonly []>(
     options: QueueModuleAsyncOptions<D>,
   ): DynamicModule {
     if (!isRecord(options)) {
@@ -109,7 +109,7 @@ export class QueueModule {
       providers: [
         {
           provide: QUEUE_OPTIONS,
-          inject: (options.inject ?? []) as readonly InjectionToken[],
+          inject: (options.inject ?? []) as readonly ProviderDependency[],
           useFactory: async (...dependencies: unknown[]) =>
             normalizeQueueModuleOptions(
               await options.useFactory(...(dependencies as ResolvedDependencies<D>)),

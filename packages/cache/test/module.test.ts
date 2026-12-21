@@ -182,3 +182,18 @@ test("CacheModule closes subscriptions and owned resources on app.start() rollba
   expect(notifier.unsubscribeCalls).toBe(1);
   expect(notifier.subscribers.size).toBe(0);
 });
+
+test("CacheModule.forRoot validates options eagerly and forRootAsync accepts optional() dependency", async () => {
+  expect(() => CacheModule.forRoot({ namespace: "bad:ns" })).toThrow(CacheConfigurationError);
+  expect(() => CacheModule.forRoot({ maxKeyLength: 0 })).toThrow(CacheConfigurationError);
+
+  const OPTIONAL_CFG = createToken<{ namespace: string }>("test:cache-optional-cfg");
+  const cacheModule = CacheModule.forRootAsync({
+    inject: [{ token: OPTIONAL_CFG, optional: true }] as const,
+    useFactory: (cfg) => ({ namespace: cfg?.namespace ?? "fallback-ns" }),
+  });
+  const app = createApp({ name: "CacheOptionalDep", imports: [cacheModule] });
+  apps.push(app);
+  await app.init();
+  expect(app.get(Cache).namespace).toBe("fallback-ns");
+});

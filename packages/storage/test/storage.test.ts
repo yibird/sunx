@@ -1065,4 +1065,56 @@ describe("StorageModule", () => {
     });
     await expect(storage.putJson("bad.json", undefined)).rejects.toThrow(StorageConfigurationError);
   });
+
+  test("forRoot validates options eagerly, forRootAsync accepts optional() dependency, default driver inherits maxKeyLength, and enforceMaxObjectSize acquires reader lazily", async () => {
+    expect(() => StorageModule.forRoot({ maxKeyLength: 0 })).toThrow(StorageConfigurationError);
+    expect(() => StorageModule.forRoot({ maxKeyLength: null as never })).toThrow(
+      StorageConfigurationError,
+    );
+    expect(() => StorageModule.forRoot({ maxObjectSize: -1 })).toThrow(StorageConfigurationError);
+    expect(() => StorageModule.forRoot({ default: "missing", disks: { main: {} } })).toThrow(
+      StorageConfigurationError,
+    );
+    expect(() => StorageModule.forRoot({ disks: {} })).toThrow(StorageConfigurationError);
+
+    const OPT_CFG = createToken<{ prefix: string }>("test:storage-opt");
+    const optModule = StorageModule.forRootAsync({
+      inject: [{ token: OPT_CFG, optional: true }] as const,
+      useFactory: (cfg) => ({ prefix: cfg?.prefix ?? "opt" }),
+    });
+    const app = createApp({ name: "StorageOptionalDep", imports: [optModule] });
+    apps.push(app);
+    await app.init();
+    expect(app.get(Storage).prefix).toBe("opt");
+
+    // Default MemoryStorageDriver inherits Storage maxKeyLength > 1024
+    await using wideStorage = createStorage({ maxKeyLength: 2048 });
+    const wideKey = `wide/${"k".repeat(1200)}.bin`;
+    await wideStorage.put(wideKey, "ok");
+    expect(await wideStorage.getText(wideKey)).toBe("ok");
+
+    // enforceMaxObjectSize acquires reader lazily on pull() and allows cancel() before pull()
+    const { enforceMaxObjectSize } = await import("../src/data.ts");
+    let readerAcquired = false;
+    let cancelled = false;
+    const rawSource = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(new Uint8Array([1, 2, 3]));
+        controller.close();
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const origGetReader = rawSource.getReader.bind(rawSource);
+    rawSource.getReader = ((...args: Parameters<typeof rawSource.getReader>) => {
+      readerAcquired = true;
+      return origGetReader(...args);
+    }) as typeof rawSource.getReader;
+    const wrapped = enforceMaxObjectSize(rawSource, 10) as ReadableStream<Uint8Array>;
+    expect(readerAcquired).toBe(false);
+    await wrapped.cancel("not-needed");
+    expect(readerAcquired).toBe(false);
+    expect(cancelled).toBe(true);
+  });
 });

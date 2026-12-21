@@ -41,6 +41,11 @@ export interface CacheStore {
    * 未实现时 `Cache.mget()` 自动退化为并发调用 `get()`。
    */
   mget?(keys: readonly string[]): Promise<readonly (string | undefined)[]>;
+  /**
+   * 可选能力：批量读取多个物理 Key 的值及其剩余 TTL（毫秒）。
+   * 多级缓存 `mget()` 在 L2 支持此方法时优先调用，避免为每个命中键再单独调用 `getTtl()`。
+   */
+  mgetWithTtl?(keys: readonly string[]): Promise<readonly (CacheStoreValueWithTtl | undefined)[]>;
   /** 写入物理 Key 与原始序列化字符串；`options.ttl === 0` 表示永不过期。 */
   set(key: string, value: string, options?: CacheStoreSetOptions): Promise<void>;
   /**

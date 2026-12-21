@@ -2,6 +2,7 @@ import {
   copyFile,
   lstat,
   mkdir,
+  readFile,
   readdir,
   realpath,
   rename,
@@ -36,7 +37,12 @@ import {
   StorageKeyError,
   StorageNotFoundError,
 } from "../errors.ts";
-import { inferContentType, normalizeStorageKey, normalizeStoragePrefix } from "../key.ts";
+import {
+  DEFAULT_MAX_KEY_LENGTH,
+  inferContentType,
+  normalizeStorageKey,
+  normalizeStoragePrefix,
+} from "../key.ts";
 import {
   compareStorageKeys,
   decodeStorageCursor,
@@ -47,8 +53,16 @@ import {
 /** 原子写入临时文件前缀；列举时会自动忽略，防止在途写入泄露。 */
 const TEMP_FILE_PREFIX = ".sunx-tmp-";
 
+/** 自定义元数据与非默认 `contentType` 的轻量 sidecar 文件后缀；列举时自动排除。 */
+const META_FILE_SUFFIX = ".meta.json";
+
 /** 批量删除默认有界并发数。 */
 const DELETE_MANY_CONCURRENCY = 16;
+
+interface SidecarMetadata {
+  readonly contentType?: string;
+  readonly customMetadata?: Record<string, string>;
+}
 
 /** `LocalStorageDriver` 配置选项。 */
 export interface LocalStorageDriverOptions {
@@ -56,6 +70,8 @@ export interface LocalStorageDriverOptions {
   readonly root: string;
   /** 驱动标识名，默认 `"local"`。 */
   readonly name?: string;
+  /** 对象键与前缀的最大 UTF-8 字节长度，默认 `1024`。 */
+  readonly maxKeyLength?: number;
   /** 删除对象后是否清理空的父目录（绝不删除根目录自身），默认 `false`。 */
   readonly cleanupEmptyDirs?: boolean;
   /** 根目录不存在时是否在写入操作前自动创建，默认 `true`。 */
@@ -162,6 +178,7 @@ type WalkEntry =
 export class LocalStorageDriver implements StorageDriver {
   readonly name: string;
   readonly #root: string;
+  readonly #maxKeyLength: number;
   readonly #cleanupEmptyDirs: boolean;
   readonly #ensureRoot: boolean;
   readonly #presign:
@@ -186,12 +203,21 @@ export class LocalStorageDriver implements StorageDriver {
     ) {
       throw new StorageConfigurationError("LocalStorageDriver name must be a non-empty string.");
     }
+    if (
+      options.maxKeyLength !== undefined &&
+      (!Number.isInteger(options.maxKeyLength) || options.maxKeyLength <= 0)
+    ) {
+      throw new StorageConfigurationError(
+        "LocalStorageDriver maxKeyLength must be a positive integer.",
+      );
+    }
     if (options.presign !== undefined && typeof options.presign !== "function") {
       throw new StorageConfigurationError("LocalStorageDriver presign must be a function.");
     }
 
     this.name = options.name?.trim() || "local";
     this.#root = path.resolve(options.root);
+    this.#maxKeyLength = options.maxKeyLength ?? DEFAULT_MAX_KEY_LENGTH;
     this.#cleanupEmptyDirs = options.cleanupEmptyDirs ?? false;
     this.#ensureRoot = options.ensureRoot ?? true;
     this.#presign = options.presign;
@@ -208,7 +234,7 @@ export class LocalStorageDriver implements StorageDriver {
     data: StorageData,
     options?: StoragePutOptions,
   ): Promise<StorageObjectMetadata> {
-    const normalizedKey = normalizeStorageKey(key);
+    const normalizedKey = normalizeStorageKey(key, { maxKeyLength: this.#maxKeyLength });
     const prepared = await this.#preparePath(normalizedKey, true);
     const realParent = await this.#ensureParentDir(prepared, normalizedKey);
 
@@ -226,19 +252,37 @@ export class LocalStorageDriver implements StorageDriver {
       throw error;
     }
 
+    const inferredContentType = inferContentType(normalizedKey);
+    const resolvedContentType = options?.contentType ?? inferredContentType;
+    const customMetadata =
+      options?.customMetadata !== undefined && Object.keys(options.customMetadata).length > 0
+        ? { ...options.customMetadata }
+        : undefined;
+    const sidecar: SidecarMetadata | undefined =
+      customMetadata !== undefined ||
+      (options?.contentType !== undefined && options.contentType !== inferredContentType)
+        ? {
+            ...(options?.contentType !== undefined && options.contentType !== inferredContentType
+              ? { contentType: options.contentType }
+              : {}),
+            ...(customMetadata !== undefined ? { customMetadata } : {}),
+          }
+        : undefined;
+    await this.#writeSidecar(prepared.targetPath, realParent, sidecar);
+
     const fileStat = await stat(prepared.targetPath);
     return freezeMetadata({
       key: normalizedKey,
       size: fileStat.size,
-      contentType: options?.contentType ?? inferContentType(normalizedKey),
+      contentType: resolvedContentType,
       etag: statEtag(fileStat.size, fileStat.mtimeMs),
       lastModified: fileStat.mtime,
-      ...(options?.customMetadata === undefined ? {} : { customMetadata: options.customMetadata }),
+      ...(customMetadata !== undefined ? { customMetadata } : {}),
     });
   }
 
   async get(key: string, options?: StorageGetOptions): Promise<StorageReadResult | undefined> {
-    const normalizedKey = normalizeStorageKey(key);
+    const normalizedKey = normalizeStorageKey(key, { maxKeyLength: this.#maxKeyLength });
     assertValidRange(options?.range);
 
     const prepared = await this.#tryPrepareExistingPath(normalizedKey);
@@ -247,11 +291,13 @@ export class LocalStorageDriver implements StorageDriver {
     const fileStat = await this.#resolveTargetStat(prepared);
     if (!fileStat || !fileStat.isFile()) return undefined;
 
+    const sidecar = await this.#readSidecar(prepared.targetPath);
     const metadata = this.#buildStatMetadata(
       normalizedKey,
       fileStat.size,
       fileStat.mtimeMs,
       fileStat.mtime,
+      sidecar,
     );
     const file = Bun.file(prepared.targetPath);
 
@@ -274,13 +320,20 @@ export class LocalStorageDriver implements StorageDriver {
   }
 
   async stat(key: string): Promise<StorageObjectMetadata | undefined> {
-    const normalizedKey = normalizeStorageKey(key);
+    const normalizedKey = normalizeStorageKey(key, { maxKeyLength: this.#maxKeyLength });
     const prepared = await this.#tryPrepareExistingPath(normalizedKey);
     if (!prepared) return undefined;
 
     const fileStat = await this.#resolveTargetStat(prepared);
     if (!fileStat || !fileStat.isFile()) return undefined;
-    return this.#buildStatMetadata(normalizedKey, fileStat.size, fileStat.mtimeMs, fileStat.mtime);
+    const sidecar = await this.#readSidecar(prepared.targetPath);
+    return this.#buildStatMetadata(
+      normalizedKey,
+      fileStat.size,
+      fileStat.mtimeMs,
+      fileStat.mtime,
+      sidecar,
+    );
   }
 
   async exists(key: string): Promise<boolean> {
@@ -288,12 +341,14 @@ export class LocalStorageDriver implements StorageDriver {
   }
 
   async delete(key: string): Promise<boolean> {
-    return this.#deleteNormalized(normalizeStorageKey(key));
+    return this.#deleteNormalized(normalizeStorageKey(key, { maxKeyLength: this.#maxKeyLength }));
   }
 
   async deleteMany(keys: readonly string[]): Promise<number> {
     if (keys.length === 0) return 0;
-    const uniqueKeys = Array.from(new Set(keys.map((key) => normalizeStorageKey(key))));
+    const uniqueKeys = Array.from(
+      new Set(keys.map((key) => normalizeStorageKey(key, { maxKeyLength: this.#maxKeyLength }))),
+    );
     let deleted = 0;
     for (let i = 0; i < uniqueKeys.length; i += DELETE_MANY_CONCURRENCY) {
       const batch = uniqueKeys.slice(i, i + DELETE_MANY_CONCURRENCY);
@@ -310,8 +365,10 @@ export class LocalStorageDriver implements StorageDriver {
     destinationKey: string,
     options?: StorageCopyOptions,
   ): Promise<StorageObjectMetadata> {
-    const normalizedSource = normalizeStorageKey(sourceKey);
-    const normalizedDest = normalizeStorageKey(destinationKey);
+    const normalizedSource = normalizeStorageKey(sourceKey, { maxKeyLength: this.#maxKeyLength });
+    const normalizedDest = normalizeStorageKey(destinationKey, {
+      maxKeyLength: this.#maxKeyLength,
+    });
 
     const sourcePrepared = await this.#tryPrepareExistingPath(normalizedSource);
     if (!sourcePrepared) {
@@ -322,6 +379,7 @@ export class LocalStorageDriver implements StorageDriver {
       throw new StorageNotFoundError(normalizedSource);
     }
 
+    const sourceSidecar = await this.#readSidecar(sourcePrepared.targetPath);
     const destPrepared = await this.#preparePath(normalizedDest, true);
     const realParent = await this.#ensureParentDir(destPrepared, normalizedDest);
 
@@ -334,14 +392,37 @@ export class LocalStorageDriver implements StorageDriver {
       throw error;
     }
 
+    const inferredDestType = inferContentType(normalizedDest);
+    const resolvedContentType =
+      options?.contentType ?? sourceSidecar?.contentType ?? inferredDestType;
+    const rawCustomMeta =
+      options?.customMetadata !== undefined
+        ? options.customMetadata
+        : sourceSidecar?.customMetadata;
+    const customMetadata =
+      rawCustomMeta !== undefined && Object.keys(rawCustomMeta).length > 0
+        ? { ...rawCustomMeta }
+        : undefined;
+    const sidecar: SidecarMetadata | undefined =
+      customMetadata !== undefined ||
+      (resolvedContentType !== undefined && resolvedContentType !== inferredDestType)
+        ? {
+            ...(resolvedContentType !== undefined && resolvedContentType !== inferredDestType
+              ? { contentType: resolvedContentType }
+              : {}),
+            ...(customMetadata !== undefined ? { customMetadata } : {}),
+          }
+        : undefined;
+    await this.#writeSidecar(destPrepared.targetPath, realParent, sidecar);
+
     const destStat = await stat(destPrepared.targetPath);
     return freezeMetadata({
       key: normalizedDest,
       size: destStat.size,
-      contentType: options?.contentType ?? inferContentType(normalizedDest),
+      contentType: resolvedContentType,
       etag: statEtag(destStat.size, destStat.mtimeMs),
       lastModified: destStat.mtime,
-      ...(options?.customMetadata === undefined ? {} : { customMetadata: options.customMetadata }),
+      ...(customMetadata !== undefined ? { customMetadata } : {}),
     });
   }
 
@@ -349,7 +430,10 @@ export class LocalStorageDriver implements StorageDriver {
     const normalizedPrefix =
       options?.prefix === undefined
         ? ""
-        : normalizeStoragePrefix(options.prefix, { preserveTrailingSlash: true });
+        : normalizeStoragePrefix(options.prefix, {
+            maxKeyLength: this.#maxKeyLength,
+            preserveTrailingSlash: true,
+          });
     const { prefix, delimiter, limit, cursor } = normalizeListParams({
       ...options,
       prefix: normalizedPrefix,
@@ -404,7 +488,7 @@ export class LocalStorageDriver implements StorageDriver {
   }
 
   presign(key: string, options?: StoragePresignOptions): string | Promise<string> {
-    const normalizedKey = normalizeStorageKey(key);
+    const normalizedKey = normalizeStorageKey(key, { maxKeyLength: this.#maxKeyLength });
     if (!this.#presign) {
       throw new StorageCapabilityError("presign", this.name);
     }
@@ -458,14 +542,72 @@ export class LocalStorageDriver implements StorageDriver {
     size: number,
     mtimeMs: number,
     mtime: Date,
+    sidecar?: SidecarMetadata,
   ): StorageObjectMetadata {
     return freezeMetadata({
       key,
       size,
-      contentType: inferContentType(key),
+      contentType: sidecar?.contentType ?? inferContentType(key),
       etag: statEtag(size, mtimeMs),
       lastModified: mtime,
+      ...(sidecar?.customMetadata !== undefined ? { customMetadata: sidecar.customMetadata } : {}),
     });
+  }
+
+  async #readSidecar(targetPath: string): Promise<SidecarMetadata | undefined> {
+    try {
+      const text = await readFile(`${targetPath}${META_FILE_SUFFIX}`, "utf8");
+      const parsed = JSON.parse(text) as unknown;
+      if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+        return undefined;
+      }
+      const record = parsed as Record<string, unknown>;
+      const contentType = typeof record.contentType === "string" ? record.contentType : undefined;
+      let customMetadata: Record<string, string> | undefined;
+      if (
+        typeof record.customMetadata === "object" &&
+        record.customMetadata !== null &&
+        !Array.isArray(record.customMetadata)
+      ) {
+        const clean: Record<string, string> = {};
+        let count = 0;
+        for (const [k, v] of Object.entries(record.customMetadata)) {
+          if (typeof v === "string") {
+            clean[k] = v;
+            count++;
+          }
+        }
+        if (count > 0) customMetadata = clean;
+      }
+      if (contentType === undefined && customMetadata === undefined) return undefined;
+      return {
+        ...(contentType !== undefined ? { contentType } : {}),
+        ...(customMetadata !== undefined ? { customMetadata } : {}),
+      };
+    } catch (error) {
+      if (isErrnoWithCode(error, ["ENOENT", "ENOTDIR"])) return undefined;
+      return undefined;
+    }
+  }
+
+  async #writeSidecar(
+    targetPath: string,
+    realParent: string,
+    sidecar: SidecarMetadata | undefined,
+  ): Promise<void> {
+    const sidecarPath = `${targetPath}${META_FILE_SUFFIX}`;
+    if (sidecar === undefined) {
+      await rm(sidecarPath, { force: true }).catch(() => undefined);
+      return;
+    }
+    const tmpPath = path.join(realParent, `${TEMP_FILE_PREFIX}${crypto.randomUUID()}`);
+    try {
+      await Bun.write(tmpPath, JSON.stringify(sidecar));
+      await rename(tmpPath, sidecarPath);
+    } catch (error) {
+      await rm(tmpPath, { force: true }).catch(() => undefined);
+      throw error;
+    }
   }
 
   /** 词法校验目标路径必须严格位于根目录内（不能等于根目录自身）。 */
@@ -514,6 +656,7 @@ export class LocalStorageDriver implements StorageDriver {
       const entryStat = prepared.lastStat ?? (await this.#fs.lstat(prepared.targetPath));
       if (entryStat.isDirectory()) return false;
       await unlink(prepared.targetPath);
+      await rm(`${prepared.targetPath}${META_FILE_SUFFIX}`, { force: true }).catch(() => undefined);
     } catch (error) {
       if (isErrnoWithCode(error, ["ENOENT", "ENOTDIR"])) return false;
       throw error;
@@ -768,7 +911,9 @@ export class LocalStorageDriver implements StorageDriver {
 
       const subDirs: string[] = [];
       for (const entry of entries) {
-        if (entry.name.startsWith(TEMP_FILE_PREFIX)) continue;
+        if (entry.name.startsWith(TEMP_FILE_PREFIX) || entry.name.endsWith(META_FILE_SUFFIX)) {
+          continue;
+        }
         const fullPath = path.join(dirPath, entry.name);
         if (entry.isFile()) return true;
         if (entry.isDirectory()) {
@@ -815,7 +960,9 @@ export class LocalStorageDriver implements StorageDriver {
 
       const walkEntries: WalkEntry[] = [];
       for (const entry of entries) {
-        if (entry.name.startsWith(TEMP_FILE_PREFIX)) continue;
+        if (entry.name.startsWith(TEMP_FILE_PREFIX) || entry.name.endsWith(META_FILE_SUFFIX)) {
+          continue;
+        }
         const fullPath = path.join(dirPath, entry.name);
 
         if (entry.isDirectory()) {

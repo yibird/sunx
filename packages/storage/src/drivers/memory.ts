@@ -23,13 +23,26 @@ import {
   StorageNotFoundError,
   StorageSizeLimitError,
 } from "../errors.ts";
-import { inferContentType, normalizeStorageKey, normalizeStoragePrefix } from "../key.ts";
-import { paginateStorageList } from "../list.ts";
+import {
+  DEFAULT_MAX_KEY_LENGTH,
+  inferContentType,
+  normalizeStorageKey,
+  normalizeStoragePrefix,
+} from "../key.ts";
+import {
+  compareStorageKeys,
+  decodeStorageCursor,
+  encodeStorageCursor,
+  normalizeListParams,
+  paginateStorageList,
+} from "../list.ts";
 
 /** `MemoryStorageDriver` 配置选项。 */
 export interface MemoryStorageDriverOptions {
   /** 驱动标识名，默认 `"memory"`。 */
   readonly name?: string;
+  /** 对象键与前缀的最大 UTF-8 字节长度，默认 `1024`。 */
+  readonly maxKeyLength?: number;
   /** 内存总字节容量上限；超出时抛出 `StorageSizeLimitError`。 */
   readonly maxBytes?: number;
   /** 内存最大对象数量上限；超出时抛出 `StorageSizeLimitError`。 */
@@ -57,11 +70,14 @@ function assertPositiveIntegerOption(value: number | undefined, name: string): n
  */
 export class MemoryStorageDriver implements StorageDriver {
   readonly name: string;
+  readonly #maxKeyLength: number;
   readonly #maxBytes: number | undefined;
   readonly #maxObjects: number | undefined;
   readonly #presign:
     ((key: string, options?: StoragePresignOptions) => string | Promise<string>) | undefined;
   readonly #entries = new Map<string, StoredEntry>();
+  #sortedKeys: string[] = [];
+  #keysDirty = false;
   #usedBytes = 0;
 
   constructor(options: MemoryStorageDriverOptions = {}) {
@@ -75,6 +91,8 @@ export class MemoryStorageDriver implements StorageDriver {
       throw new StorageConfigurationError("MemoryStorageDriver presign must be a function.");
     }
     this.name = options.name?.trim() || "memory";
+    this.#maxKeyLength =
+      assertPositiveIntegerOption(options.maxKeyLength, "maxKeyLength") ?? DEFAULT_MAX_KEY_LENGTH;
     this.#maxBytes = assertPositiveIntegerOption(options.maxBytes, "maxBytes");
     this.#maxObjects = assertPositiveIntegerOption(options.maxObjects, "maxObjects");
     this.#presign = options.presign;
@@ -98,6 +116,8 @@ export class MemoryStorageDriver implements StorageDriver {
   /** 清空内存中的所有对象并归零容量计数。 */
   clear(): void {
     this.#entries.clear();
+    this.#sortedKeys = [];
+    this.#keysDirty = false;
     this.#usedBytes = 0;
   }
 
@@ -106,7 +126,7 @@ export class MemoryStorageDriver implements StorageDriver {
     data: StorageData,
     options?: StoragePutOptions,
   ): Promise<StorageObjectMetadata> {
-    const normalizedKey = normalizeStorageKey(key);
+    const normalizedKey = normalizeStorageKey(key, { maxKeyLength: this.#maxKeyLength });
     const existing = this.#entries.get(normalizedKey);
 
     // 新增对象前先校验对象数量上限，避免先读完整体流才报错。
@@ -159,12 +179,13 @@ export class MemoryStorageDriver implements StorageDriver {
     });
 
     this.#entries.set(normalizedKey, { bytes, metadata });
+    if (latestExisting === undefined) this.#keysDirty = true;
     this.#usedBytes = nextUsedBytes;
     return metadata;
   }
 
   async get(key: string, options?: StorageGetOptions): Promise<StorageReadResult | undefined> {
-    const normalizedKey = normalizeStorageKey(key);
+    const normalizedKey = normalizeStorageKey(key, { maxKeyLength: this.#maxKeyLength });
     assertValidRange(options?.range);
 
     const entry = this.#entries.get(normalizedKey);
@@ -182,20 +203,21 @@ export class MemoryStorageDriver implements StorageDriver {
   }
 
   async stat(key: string): Promise<StorageObjectMetadata | undefined> {
-    const normalizedKey = normalizeStorageKey(key);
+    const normalizedKey = normalizeStorageKey(key, { maxKeyLength: this.#maxKeyLength });
     return this.#entries.get(normalizedKey)?.metadata;
   }
 
   async exists(key: string): Promise<boolean> {
-    const normalizedKey = normalizeStorageKey(key);
+    const normalizedKey = normalizeStorageKey(key, { maxKeyLength: this.#maxKeyLength });
     return this.#entries.has(normalizedKey);
   }
 
   async delete(key: string): Promise<boolean> {
-    const normalizedKey = normalizeStorageKey(key);
+    const normalizedKey = normalizeStorageKey(key, { maxKeyLength: this.#maxKeyLength });
     const existing = this.#entries.get(normalizedKey);
     if (!existing) return false;
     this.#entries.delete(normalizedKey);
+    this.#keysDirty = true;
     this.#usedBytes -= existing.bytes.byteLength;
     return true;
   }
@@ -213,8 +235,10 @@ export class MemoryStorageDriver implements StorageDriver {
     destinationKey: string,
     options?: StorageCopyOptions,
   ): Promise<StorageObjectMetadata> {
-    const normalizedSource = normalizeStorageKey(sourceKey);
-    const normalizedDest = normalizeStorageKey(destinationKey);
+    const normalizedSource = normalizeStorageKey(sourceKey, { maxKeyLength: this.#maxKeyLength });
+    const normalizedDest = normalizeStorageKey(destinationKey, {
+      maxKeyLength: this.#maxKeyLength,
+    });
     const source = this.#entries.get(normalizedSource);
     if (!source) {
       throw new StorageNotFoundError(normalizedSource);
@@ -251,6 +275,7 @@ export class MemoryStorageDriver implements StorageDriver {
     });
 
     this.#entries.set(normalizedDest, { bytes: copiedBytes, metadata });
+    if (existingDest === undefined) this.#keysDirty = true;
     this.#usedBytes = nextUsedBytes;
     return metadata;
   }
@@ -259,20 +284,88 @@ export class MemoryStorageDriver implements StorageDriver {
     const normalizedPrefix =
       options?.prefix === undefined
         ? ""
-        : normalizeStoragePrefix(options.prefix, { preserveTrailingSlash: true });
-    const entries = this.#entries.values();
-    return paginateStorageList(
-      (function* () {
-        for (const entry of entries) {
-          yield entry.metadata;
+        : normalizeStoragePrefix(options.prefix, {
+            maxKeyLength: this.#maxKeyLength,
+            preserveTrailingSlash: true,
+          });
+    const { prefix, delimiter, limit, cursor } = normalizeListParams({
+      ...options,
+      prefix: normalizedPrefix,
+    });
+
+    if (delimiter.length > 1) {
+      const entries = this.#entries.values();
+      return paginateStorageList(
+        (function* () {
+          for (const entry of entries) {
+            yield entry.metadata;
+          }
+        })(),
+        { ...options, prefix: normalizedPrefix },
+      );
+    }
+
+    const sortedKeys = this.#getSortedKeys();
+    const after = cursor === undefined ? undefined : decodeStorageCursor(cursor);
+    const startKey =
+      after !== undefined && after > prefix ? after : prefix.length > 0 ? prefix : undefined;
+    let index = startKey === undefined ? 0 : this.#lowerBound(sortedKeys, startKey);
+
+    const objects: StorageObjectMetadata[] = [];
+    const prefixes: string[] = [];
+    let count = 0;
+    let lastSortKey: string | undefined;
+    let lastPrefix: string | undefined;
+    let truncated = false;
+
+    for (; index < sortedKeys.length; index++) {
+      const key = sortedKeys[index]!;
+      if (prefix.length > 0 && !key.startsWith(prefix)) break;
+
+      if (delimiter.length === 1) {
+        const rest = key.slice(prefix.length);
+        const delimiterIndex = rest.indexOf(delimiter);
+        if (delimiterIndex !== -1) {
+          const commonPrefix = prefix + rest.slice(0, delimiterIndex + 1);
+          if (lastPrefix === commonPrefix) continue;
+          lastPrefix = commonPrefix;
+          if (after !== undefined && commonPrefix <= after) continue;
+          if (count >= limit) {
+            truncated = true;
+            break;
+          }
+          prefixes.push(commonPrefix);
+          count++;
+          lastSortKey = commonPrefix;
+          continue;
         }
-      })(),
-      { ...options, prefix: normalizedPrefix },
-    );
+      }
+
+      if (after !== undefined && key <= after) continue;
+      if (count >= limit) {
+        truncated = true;
+        break;
+      }
+      const entry = this.#entries.get(key);
+      if (!entry) continue;
+      objects.push(freezeMetadata(entry.metadata));
+      count++;
+      lastSortKey = key;
+    }
+
+    const nextCursor =
+      truncated && lastSortKey !== undefined ? encodeStorageCursor(lastSortKey) : undefined;
+
+    return Object.freeze({
+      objects: Object.freeze(objects),
+      prefixes: Object.freeze(prefixes),
+      ...(nextCursor === undefined ? {} : { cursor: nextCursor }),
+      truncated,
+    });
   }
 
   presign(key: string, options?: StoragePresignOptions): string | Promise<string> {
-    const normalizedKey = normalizeStorageKey(key);
+    const normalizedKey = normalizeStorageKey(key, { maxKeyLength: this.#maxKeyLength });
     if (!this.#presign) {
       throw new StorageCapabilityError("presign", this.name);
     }
@@ -281,5 +374,24 @@ export class MemoryStorageDriver implements StorageDriver {
 
   close(): void {
     this.clear();
+  }
+
+  #getSortedKeys(): readonly string[] {
+    if (this.#keysDirty) {
+      this.#sortedKeys = Array.from(this.#entries.keys()).sort(compareStorageKeys);
+      this.#keysDirty = false;
+    }
+    return this.#sortedKeys;
+  }
+
+  #lowerBound(keys: readonly string[], target: string): number {
+    let low = 0;
+    let high = keys.length;
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      if (compareStorageKeys(keys[mid]!, target) < 0) low = mid + 1;
+      else high = mid;
+    }
+    return low;
   }
 }

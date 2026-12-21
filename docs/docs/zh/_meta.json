@@ -8,10 +8,17 @@
   },
   {
     "type": "dir",
-    "name": "guide/core",
-    "label": "核心机制",
+    "name": "overview",
+    "label": "概述",
     "collapsible": true,
     "collapsed": false
+  },
+  {
+    "type": "dir",
+    "name": "guide/core",
+    "label": "基础知识",
+    "collapsible": true,
+    "collapsed": true
   },
   { "type": "divider" },
   {
@@ -23,7 +30,7 @@
     "name": "web",
     "label": "HTTP 与 Web",
     "collapsible": true,
-    "collapsed": false
+    "collapsed": true
   },
   {
     "type": "dir",
@@ -52,7 +59,7 @@
     "name": "data",
     "label": "数据",
     "collapsible": true,
-    "collapsed": false
+    "collapsed": true
   },
   {
     "type": "dir",
@@ -74,6 +81,6 @@
     "name": "reference",
     "label": "参考",
     "collapsible": true,
-    "collapsed": false
+    "collapsed": true
   }
 ]

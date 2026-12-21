@@ -34,7 +34,7 @@ const HTTP_NODES_ZH: readonly FlowNode[] = [
     id: "match",
     step: "2",
     title: "原生路由匹配",
-    subtitle: "Bun.serve C++/Zig 路由表（或 app.inject 内存匹配）",
+    subtitle: "Bun.serve Rust 原生路由表（或 app.inject 内存匹配）",
     detail:
       "启动期把所有 @Controller 编译为标准路由表直接交给 Bun.serve，运行时无 JS 路由开销。未命中路由（404、CORS OPTIONS 预检、根路径 /livez）在存在全局中间件或自定义 onError 时仍会进入 globalMiddleware；若二者都未配置则走极速 404 直出。",
     apis: ["Bun.serve({ routes })", "app.inject()", "prefix"],
@@ -178,7 +178,7 @@ const HTTP_NODES_EN: readonly FlowNode[] = [
     id: "match",
     step: "2",
     title: "Native Route Match",
-    subtitle: "Bun.serve C++/Zig route table (or in-memory app.inject matcher)",
+    subtitle: "Bun.serve Rust route table (or in-memory app.inject matcher)",
     detail:
       "Controllers compile ahead of time onto Bun.serve's native route table with zero JS router overhead. Unmatched requests (404, CORS OPTIONS preflight, /livez) still run through globalMiddleware whenever middleware or custom onError is registered.",
     apis: ["Bun.serve({ routes })", "app.inject()", "prefix"],

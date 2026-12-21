@@ -360,6 +360,12 @@ export class QueueManager
     if (options.driver !== undefined) {
       this.#driver = options.driver;
       this.#ownsDriver = options.ownsDriver;
+      const attachLogger = (
+        this.#driver as unknown as Record<symbol, ((logger: Logger) => void) | undefined>
+      )[Symbol.for("sunx:queue:setDefaultLogger")];
+      if (typeof attachLogger === "function") {
+        attachLogger.call(this.#driver, this.#logger);
+      }
     } else {
       this.#driver = new MemoryQueueDriver({ clock: this.#clock });
       this.#ownsDriver = true;

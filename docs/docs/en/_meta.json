@@ -8,10 +8,17 @@
   },
   {
     "type": "dir",
-    "name": "guide/core",
+    "name": "overview",
     "label": "Overview",
     "collapsible": true,
     "collapsed": false
+  },
+  {
+    "type": "dir",
+    "name": "guide/core",
+    "label": "Fundamentals",
+    "collapsible": true,
+    "collapsed": true
   },
   { "type": "divider" },
   {
@@ -23,7 +30,7 @@
     "name": "web",
     "label": "HTTP & Web",
     "collapsible": true,
-    "collapsed": false
+    "collapsed": true
   },
   {
     "type": "dir",
@@ -52,7 +59,7 @@
     "name": "data",
     "label": "Data",
     "collapsible": true,
-    "collapsed": false
+    "collapsed": true
   },
   {
     "type": "dir",
@@ -74,6 +81,6 @@
     "name": "reference",
     "label": "Reference",
     "collapsible": true,
-    "collapsed": false
+    "collapsed": true
   }
 ]

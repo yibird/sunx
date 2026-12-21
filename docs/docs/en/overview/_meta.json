@@ -1,0 +1,37 @@
+[
+  {
+    "type": "file",
+    "name": "first-steps",
+    "label": "First steps"
+  },
+  {
+    "type": "file",
+    "name": "controllers",
+    "label": "Controllers"
+  },
+  {
+    "type": "file",
+    "name": "providers",
+    "label": "Providers"
+  },
+  {
+    "type": "file",
+    "name": "modules",
+    "label": "Modules"
+  },
+  {
+    "type": "file",
+    "name": "middleware",
+    "label": "Middleware"
+  },
+  {
+    "type": "file",
+    "name": "exception-filters",
+    "label": "Exception filters"
+  },
+  {
+    "type": "file",
+    "name": "validation",
+    "label": "Validation"
+  }
+]

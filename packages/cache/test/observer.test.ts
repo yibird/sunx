@@ -225,3 +225,56 @@ test("multi-observer merges observer and observers in order, snapshots input arr
   expect(await emptyObserverCache.get("x")).toBe(1);
   await emptyObserverCache.close();
 });
+
+test("getOrSet emits a single get observation even when concurrent mutation triggers lookup recheck", async () => {
+  const observations: CacheObservation[] = [];
+  let getStartedResolve!: () => void;
+  const getStarted = new Promise<void>((resolve) => {
+    getStartedResolve = resolve;
+  });
+  let releaseGet!: () => void;
+  const getGate = new Promise<void>((resolve) => {
+    releaseGet = resolve;
+  });
+  const remoteInner = new TestStore();
+  const remote: TestStore = Object.assign(
+    Object.create(Object.getPrototypeOf(remoteInner)),
+    remoteInner,
+  );
+  let calls = 0;
+  remote.get = async (key: string) => {
+    calls++;
+    if (calls === 1) {
+      getStartedResolve();
+      await getGate;
+      return undefined;
+    }
+    return remoteInner.get(key);
+  };
+  remote.set = async (key: string, value: string, options) => remoteInner.set(key, value, options);
+  remote.del = async (key: string) => remoteInner.del(key);
+  remote.has = async (key: string) => remoteInner.has(key);
+  remote.getTtl = async (key: string) => remoteInner.getTtl(key);
+  remote.delByPattern = async (pattern: string) => remoteInner.delByPattern(pattern);
+  remote.clear = async () => remoteInner.clear();
+
+  const cache = await createCache({
+    remote: { store: remote },
+    observer: {
+      onOperation(obs) {
+        observations.push(obs);
+      },
+    },
+  });
+
+  const pending = cache.getOrSet("k", () => "from-factory");
+  await getStarted;
+  // Mutate while the initial lookup is in flight so !#tokenFresh(token) triggers a recheck.
+  await cache.set("k", "from-set");
+  releaseGet();
+  expect(await pending).toBe("from-set");
+  const getObs = observations.filter((o) => o.operation === "get");
+  expect(getObs).toHaveLength(1);
+  expect(getObs[0]?.outcome).toBe("hit");
+  await cache.close();
+});

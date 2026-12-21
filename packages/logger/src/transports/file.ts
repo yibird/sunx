@@ -49,9 +49,34 @@ export interface FileTransportOptions {
 }
 
 interface PendingChunk {
-  readonly text: string;
+  readonly data: Uint8Array;
   readonly bytes: number;
   readonly timestampMs: number;
+}
+
+const UTF8_ENCODER = new TextEncoder();
+
+function concatChunks(chunks: readonly Uint8Array[], totalBytes: number): Uint8Array {
+  if (chunks.length === 1) return chunks[0]!;
+  const merged = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (let i = 0; i < chunks.length; i++) {
+    const chunk = chunks[i]!;
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return merged;
+}
+
+async function writeAll(handle: FileHandle, data: Uint8Array): Promise<void> {
+  let offset = 0;
+  while (offset < data.byteLength) {
+    const { bytesWritten } = await handle.write(data, offset, data.byteLength - offset);
+    if (bytesWritten <= 0) {
+      throw new Error("Short write returned 0 bytes written.");
+    }
+    offset += bytesWritten;
+  }
 }
 
 const BYTE_UNITS: Readonly<Record<string, number>> = {
@@ -201,6 +226,7 @@ export class FileTransport implements LogTransport {
 
   #queue: PendingChunk[] = [];
   #queuedBytes = 0;
+  #inFlightBytes = 0;
   #drainScheduled = false;
   #drainPromise: Promise<void> | undefined;
   #flushTimer: ReturnType<typeof setInterval> | undefined;
@@ -295,10 +321,10 @@ export class FileTransport implements LogTransport {
 
   write(formatted: string, _entry: LogEntry): void {
     if (this.#closing || this.#closed) return;
-    const text = `${formatted}${this.#eol}`;
-    const bytes = Buffer.byteLength(text, "utf8");
+    const data = UTF8_ENCODER.encode(`${formatted}${this.#eol}`);
+    const bytes = data.byteLength;
 
-    if (this.#queuedBytes + bytes > this.#maxBufferBytes) {
+    if (this.#queuedBytes + this.#inFlightBytes + bytes > this.#maxBufferBytes) {
       this.#droppedCount++;
       this.#reportError(
         new LoggerTransportError(
@@ -310,7 +336,7 @@ export class FileTransport implements LogTransport {
     }
 
     // 仅在启用按天轮转时于热路径采样时钟；纯按大小轮转延迟至实际轮转时再读取时间。
-    this.#queue.push({ text, bytes, timestampMs: this.#daily ? this.#now() : 0 });
+    this.#queue.push({ data, bytes, timestampMs: this.#daily ? this.#now() : 0 });
     this.#queuedBytes += bytes;
 
     if (this.#queuedBytes >= this.#highWaterMark) {
@@ -366,8 +392,8 @@ export class FileTransport implements LogTransport {
   }
 
   #triggerDrain(): void {
-    void this.#runDrain(false).catch((error) => {
-      this.#reportError(error);
+    void this.#runDrain(false).catch(() => {
+      // 错误已在 #drainLoop 中统一通过 #reportError 上报一次，避免重复回调。
     });
   }
 
@@ -391,38 +417,44 @@ export class FileTransport implements LogTransport {
 
   async #drainLoop(): Promise<void> {
     while (this.#queue.length > 0) {
-      // 取出当前批次队列快照，防止写入期间新日志篡改迭代状态。
+      // 取出当前批次队列快照，防止写入期间新日志篡改迭代状态；保留 #inFlightBytes 用于反压上限校验。
       const batch = this.#queue;
+      const batchBytes = this.#queuedBytes;
       this.#queue = [];
       this.#queuedBytes = 0;
+      this.#inFlightBytes = batchBytes;
+      let flushedIndex = 0;
 
       try {
         await this.#ensureOpen(batch[0]!.timestampMs);
 
         if (this.#maxSize === undefined && !this.#daily) {
-          // 无轮转模式：整批拼接为单次写入，最大化吞吐。
-          let combined = "";
-          let totalBytes = 0;
-          for (const chunk of batch) {
-            combined += chunk.text;
-            totalBytes += chunk.bytes;
+          // 无轮转模式：整批拼接为单次 UTF-8 字节写入，最大化吞吐。
+          const chunks = new Array<Uint8Array>(batch.length);
+          for (let i = 0; i < batch.length; i++) {
+            chunks[i] = batch[i]!.data;
           }
-          await this.#handle!.write(combined, null, "utf8");
-          this.#currentFileBytes += totalBytes;
+          await writeAll(this.#handle!, concatChunks(chunks, batchBytes));
+          this.#currentFileBytes += batchBytes;
+          this.#inFlightBytes = 0;
+          flushedIndex = batch.length;
         } else {
           // 轮转模式：合并相邻无需轮转的片段，触达大小或跨天边界时再切分。
-          let pendingText = "";
+          let pendingChunks: Uint8Array[] = [];
           let pendingBytes = 0;
 
-          const flushSegment = async (): Promise<void> => {
-            if (pendingText.length === 0) return;
-            await this.#handle!.write(pendingText, null, "utf8");
+          const flushSegment = async (nextIndex: number): Promise<void> => {
+            if (pendingBytes === 0) return;
+            await writeAll(this.#handle!, concatChunks(pendingChunks, pendingBytes));
             this.#currentFileBytes += pendingBytes;
-            pendingText = "";
+            this.#inFlightBytes = Math.max(0, this.#inFlightBytes - pendingBytes);
+            flushedIndex = nextIndex;
+            pendingChunks = [];
             pendingBytes = 0;
           };
 
-          for (const chunk of batch) {
+          for (let i = 0; i < batch.length; i++) {
+            const chunk = batch[i]!;
             let nextDayWindow: DayWindow | undefined;
             if (
               this.#daily &&
@@ -445,7 +477,7 @@ export class FileTransport implements LogTransport {
               this.#currentFileBytes + pendingBytes + chunk.bytes > this.#maxSize;
 
             if (needsDailyRotate || needsSizeRotate) {
-              await flushSegment();
+              await flushSegment(i);
               const rotateNowMs = this.#daily ? chunk.timestampMs : this.#now();
               const archiveDateKey =
                 this.#currentDateKey ?? formatDateKey(rotateNowMs, this.#timezone);
@@ -461,13 +493,33 @@ export class FileTransport implements LogTransport {
               this.#applyDayWindow(nextDayWindow);
             }
 
-            pendingText += chunk.text;
+            pendingChunks.push(chunk.data);
             pendingBytes += chunk.bytes;
           }
 
-          await flushSegment();
+          await flushSegment(batch.length);
         }
       } catch (cause) {
+        const unwritten = flushedIndex === 0 ? batch : batch.slice(flushedIndex);
+        let unwrittenBytes = 0;
+        for (let i = 0; i < unwritten.length; i++) {
+          unwrittenBytes += unwritten[i]!.bytes;
+        }
+        this.#inFlightBytes = 0;
+
+        if (
+          unwritten.length > 0 &&
+          !this.#closed &&
+          !this.#closing &&
+          this.#queuedBytes + unwrittenBytes <= this.#maxBufferBytes
+        ) {
+          // 写入或轮转（如 Windows rename EBUSY/EPERM）失败时将未落盘批次放回队首等待重试。
+          this.#queue = unwritten.concat(this.#queue);
+          this.#queuedBytes += unwrittenBytes;
+        } else if (unwritten.length > 0) {
+          this.#droppedCount += unwritten.length;
+        }
+
         const transportError =
           cause instanceof LoggerTransportError
             ? cause
@@ -475,6 +527,7 @@ export class FileTransport implements LogTransport {
                 transport: this.name,
                 cause,
               });
+        this.#reportError(transportError);
         throw transportError;
       }
     }

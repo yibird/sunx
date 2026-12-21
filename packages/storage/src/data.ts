@@ -88,13 +88,15 @@ export function enforceMaxObjectSize(
       }
     | undefined;
   let total = 0;
+  let cancelled = false;
 
   return new ReadableStream<Uint8Array>({
-    start() {
-      reader = source.getReader();
-    },
     async pull(controller) {
-      const activeReader = reader!;
+      if (cancelled) {
+        controller.close();
+        return;
+      }
+      const activeReader = (reader ??= source.getReader());
       const { done, value } = await activeReader.read();
       if (done) {
         reader = undefined;
@@ -122,7 +124,11 @@ export function enforceMaxObjectSize(
       }
     },
     async cancel(reason) {
-      if (!reader) return;
+      cancelled = true;
+      if (!reader) {
+        await source.cancel(reason).catch(() => undefined);
+        return;
+      }
       const activeReader = reader;
       reader = undefined;
       try {

@@ -28,6 +28,11 @@ export type ResolvedToken<TToken extends InjectionToken> =
  * 在构造函数参数中写 `logger: Injected<typeof LOGGER>` 即可获得完整类型推导且无需实验性装饰器。
  */
 export type Injected<TToken extends InjectionToken> = ResolvedToken<TToken>;
+/**
+ * 供 `@sunxjs/transform` 静态识别的可选 Token 注入标记类型；运行时完全擦除。
+ * Provider 不可见时注入 `undefined`，无需实验性装饰器。
+ */
+export type OptionalInjected<TToken extends InjectionToken> = ResolvedToken<TToken> | undefined;
 /** 从类型化 Token 或类 Token 中提取目标值类型；普通 symbol/string 退回 `unknown`。 */
 type TokenValue<T> = T extends InjectionToken ? ResolvedToken<T> : unknown;
 /** 判断 Token 是否携带可静态校验的目标类型（`TypedToken` 或类构造器）。 */
@@ -83,7 +88,12 @@ export type CheckedModule<T extends ModuleDefinition> = T &
 
 /** 描述一个构造参数；索引必须完整、唯一。无法转为运行时 Token 的参数由 Transform 明确标记为 unresolved。 */
 export type DependencyDescriptor =
-  | { readonly kind: "token"; readonly token: InjectionToken; readonly index: number }
+  | {
+      readonly kind: "token";
+      readonly token: InjectionToken;
+      readonly index: number;
+      readonly optional?: boolean;
+    }
   | {
       readonly kind: "unresolved";
       readonly index: number;
@@ -219,3 +229,15 @@ export interface AsyncModuleConfig<Options, D extends readonly ProviderDependenc
   readonly inject?: D;
   readonly useFactory: (...dependencies: ResolvedDependencies<D>) => Options | Promise<Options>;
 }
+
+/** 编译期整模块替换项：将应用依赖图中导入的 `target` 模块替换为 `replacement`。 */
+export interface ModuleOverride {
+  readonly target: ModuleInput;
+  readonly replacement: ModuleInput;
+}
+
+/**
+ * 缺失非可选依赖时的兜底 Mock 工厂。
+ * 返回非 `undefined` 值时注入为单例 Value Provider；返回 `undefined` 表示不接管（继续抛出 `ProviderNotFoundError`）。
+ */
+export type ProviderMocker = (token: InjectionToken) => unknown;

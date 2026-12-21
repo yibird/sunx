@@ -310,7 +310,7 @@ test("route timeouts override the global default, including disabling it", async
   const { server } = await startHttp({
     feature,
     controllers: [{ controller: TimeoutController, module: feature }],
-    options: { timeout: 5 },
+    options: { timeout: 5, shutdown: { timeout: 50 } },
   });
 
   const disabled = await fetch(`${server.url!}/timeout/disabled`);
@@ -321,8 +321,8 @@ test("route timeouts override the global default, including disabling it", async
     expect(response.status).toBe(504);
     expect(await response.json()).toEqual({ statusCode: 504, message: "Request timed out" });
   }
-  // 即使 /hang 永久挂起，超时后也必须已从 RequestTracker 移除，不阻塞后续优雅关闭。
-  expect(server.activeRequests).toBe(0);
+  // 超时后在 handler 真正 settle 前仍保留在 RequestTracker 中，防止提前释放 scope 或误报 drain 完成。
+  expect(server.activeRequests).toBeGreaterThanOrEqual(1);
 });
 
 test("default error mapping covers HttpError options, Response passthrough and unknown errors", async () => {

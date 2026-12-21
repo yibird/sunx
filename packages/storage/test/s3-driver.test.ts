@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   S3StorageDriver,
+  StorageCapabilityError,
   StorageConfigurationError,
   type S3ClientLike,
   type S3FileLike,
@@ -281,15 +282,17 @@ describe("S3StorageDriver", () => {
     });
 
     // 1. Buffered writes (string, Uint8Array, ArrayBufferView, Blob)
+    await expect(
+      driver.put("docs/meta.json", '{"ok":true}', { customMetadata: { version: "1" } }),
+    ).rejects.toBeInstanceOf(StorageCapabilityError);
     const meta1 = await driver.put("docs/a.json", '{"ok":true}', {
       contentDisposition: 'attachment; filename="a.json"',
       contentEncoding: "identity",
       acl: "public-read",
-      customMetadata: { version: "1" },
     });
     expect(meta1.size).toBe(11);
     expect(meta1.contentType).toBe("application/json; charset=utf-8");
-    expect(meta1.customMetadata).toEqual({ version: "1" });
+    expect(meta1.customMetadata).toBeUndefined();
     expect(mock.writeCalls[0]?.options).toMatchObject({
       type: "application/json; charset=utf-8",
       acl: "public-read",
@@ -344,12 +347,12 @@ describe("S3StorageDriver", () => {
     expect(await streamToText(tail!.body)).toBe("s3");
     expect(mock.sliceCalls[1]).toEqual({ path: "streams/msg.txt", begin: 16, end: undefined });
 
-    // 空范围与越界偏移直接返回 0 字节空流，不触发非法 S3 Range 请求
+    // 空范围直接返回 0 字节空流；单 RTT 越界 Range 直接请求 slice 并在 416 / EOF 时返回空流
     const emptyRange = await driver.get("streams/msg.txt", { range: { start: 4, end: 4 } });
     expect((await streamToBytes(emptyRange!.body)).byteLength).toBe(0);
     const oobRange = await driver.get("streams/msg.txt", { range: { start: 999 } });
     expect((await streamToBytes(oobRange!.body)).byteLength).toBe(0);
-    expect(mock.sliceCalls.length).toBe(2);
+    expect(mock.sliceCalls.length).toBe(3);
 
     // 4. stat 各类 404 错误映射为 undefined，非 404 错误透传抛出
     const notFoundVariants: unknown[] = [
@@ -412,12 +415,99 @@ describe("S3StorageDriver", () => {
     expect(await driver.delete("media/a.png")).toBe(false);
     expect(await driver.deleteMany([])).toBe(0);
 
-    // 8. 0 字节对象 get() 直接返回空流，不再发起额外 S3 stream 请求
+    // 8. 0 字节对象 get() 走单 RTT stream()，不先发 HEAD stat() 请求
     await driver.put("empty.bin", new Uint8Array(0));
     const streamCountBefore = mock.streamCalls.length;
     const emptyRead = await driver.get("empty.bin");
     expect((await streamToBytes(emptyRead!.body)).byteLength).toBe(0);
-    expect(mock.streamCalls.length).toBe(streamCountBefore);
+    expect(mock.streamCalls.length).toBe(streamCountBefore + 1);
+  });
+
+  test("honors custom maxKeyLength, allows empty customMetadata, aborts writer on error, and does single-RTT get()", async () => {
+    const mock = createMockS3Client();
+    let abortedReason: unknown;
+    let endCalls = 0;
+    let statCalls = 0;
+    let mode: "ok" | "not-found" | "range-416" = "ok";
+    const clientWithAbort: S3ClientLike = {
+      ...mock.client,
+      async stat(key) {
+        statCalls++;
+        return mock.client.stat(key);
+      },
+      file(key) {
+        const base = mock.client.file(key);
+        return {
+          ...base,
+          writer(options) {
+            const w = base.writer(options);
+            return {
+              ...w,
+              end(error) {
+                endCalls++;
+                return w.end(error);
+              },
+              abort(reason) {
+                abortedReason = reason;
+              },
+            };
+          },
+          stream() {
+            if (mode === "not-found") {
+              return new ReadableStream({
+                start(controller) {
+                  controller.error(Object.assign(new Error("NoSuchKey"), { code: "NoSuchKey" }));
+                },
+              });
+            }
+            if (mode === "range-416") {
+              return new ReadableStream({
+                start(controller) {
+                  controller.error(
+                    Object.assign(new Error("InvalidRange"), {
+                      code: "InvalidRange",
+                      statusCode: 416,
+                    }),
+                  );
+                },
+              });
+            }
+            return base.stream();
+          },
+        };
+      },
+    };
+    const driver = new S3StorageDriver({ client: clientWithAbort, maxKeyLength: 2048 });
+    const longKey = `s3/${"x".repeat(1200)}.txt`;
+    const emptyMetaPut = await driver.put(longKey, "hello", { customMetadata: {} });
+    expect(emptyMetaPut.size).toBe(5);
+    expect(emptyMetaPut.customMetadata).toBeUndefined();
+
+    // Streaming error calls writer.abort() instead of committing via writer.end()
+    const failingStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode("partial"));
+        controller.error(new Error("stream-boom"));
+      },
+    });
+    await expect(driver.put("streams/abort.txt", failingStream)).rejects.toThrow("stream-boom");
+    expect((abortedReason as Error).message).toBe("stream-boom");
+    expect(endCalls).toBe(0);
+
+    // Single-RTT get(): 0 stat calls for hit, 404 -> undefined, 416 range -> empty stream
+    statCalls = 0;
+    const hit = await driver.get(longKey);
+    expect(await streamToText(hit!.body)).toBe("hello");
+    expect(statCalls).toBe(0);
+
+    mode = "not-found";
+    expect(await driver.get("missing.txt")).toBeUndefined();
+    expect(statCalls).toBe(0);
+
+    mode = "range-416";
+    const r416 = await driver.get(longKey, { range: { start: 999 } });
+    expect((await streamToBytes(r416!.body)).byteLength).toBe(0);
+    expect(statCalls).toBe(0);
   });
 
   test("supports skipExistenceCheckOnDelete and bounded-concurrency deleteMany with deduplication", async () => {

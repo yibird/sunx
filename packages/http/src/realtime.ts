@@ -18,7 +18,16 @@ export interface SseEvent {
 }
 export interface SseOptions {
   readonly heartbeatMs?: number;
+  readonly maxQueueSize?: number;
+  readonly onBackpressure?: "drop" | "error";
 }
+
+interface HeartbeatBucket {
+  readonly timer: ReturnType<typeof setInterval>;
+  readonly streams: Set<SseStream>;
+}
+
+const heartbeatBuckets = new Map<number, HeartbeatBucket>();
 
 const enc = new TextEncoder();
 const EMPTY_COMMENT = enc.encode(": \n\n");
@@ -61,7 +70,9 @@ function frameEvent(e: SseEvent): Uint8Array {
 export class SseStream {
   readonly #body: ReadableStream<Uint8Array>;
   #controller: ReadableStreamDefaultController<Uint8Array> | undefined;
-  #timer: ReturnType<typeof setInterval> | undefined;
+  readonly #heartbeatMs: number;
+  readonly #maxQueueSize: number | undefined;
+  readonly #onBackpressure: "drop" | "error";
   #closed = false;
   #lastEventId: string | undefined;
   readonly #gone = new AbortController();
@@ -75,27 +86,46 @@ export class SseStream {
         `SSE heartbeatMs must be a finite number between 0 and ${MAX_HB}.`,
       );
     }
-    this.#body = new ReadableStream<Uint8Array>({
-      start: (c) => {
-        this.#controller = c;
+    const maxQueueSize = options.maxQueueSize;
+    if (maxQueueSize !== undefined && (!Number.isInteger(maxQueueSize) || maxQueueSize <= 0)) {
+      throw new HttpDefinitionError("SSE maxQueueSize must be a positive integer.");
+    }
+    const onBackpressure = options.onBackpressure ?? "drop";
+    if (onBackpressure !== "drop" && onBackpressure !== "error") {
+      throw new HttpDefinitionError('SSE onBackpressure must be "drop" or "error".');
+    }
+    this.#heartbeatMs = hb;
+    this.#maxQueueSize = maxQueueSize;
+    this.#onBackpressure = onBackpressure;
+    this.#body = new ReadableStream<Uint8Array>(
+      {
+        start: (c) => {
+          this.#controller = c;
+        },
+        pull: () => {
+          const d = this.#drained;
+          this.#drained = undefined;
+          d?.();
+        },
+        cancel: () => this.#finish(false),
       },
-      pull: () => {
-        const d = this.#drained;
-        this.#drained = undefined;
-        d?.();
-      },
-      cancel: () => this.#finish(false),
-    });
+      maxQueueSize === undefined
+        ? undefined
+        : new CountQueuingStrategy({ highWaterMark: maxQueueSize }),
+    );
     this.comment();
     if (hb > 0) {
-      this.#timer = setInterval(() => {
-        try {
-          this.comment();
-        } catch {
-          this.close();
-        }
-      }, hb);
-      this.#timer.unref?.();
+      let bucket = heartbeatBuckets.get(hb);
+      if (!bucket) {
+        const streams = new Set<SseStream>();
+        const timer = setInterval(() => {
+          for (const s of [...streams]) s.#sendHeartbeat();
+        }, hb);
+        timer.unref?.();
+        bucket = { timer, streams };
+        heartbeatBuckets.set(hb, bucket);
+      }
+      bucket.streams.add(this);
     }
   }
 
@@ -240,7 +270,23 @@ export class SseStream {
     return new Response(this.#body, { headers: merged });
   }
 
+  #sendHeartbeat(): void {
+    if (this.#closed) return;
+    if (this.#maxQueueSize !== undefined && (this.#controller?.desiredSize ?? 1) <= 0) return;
+    try {
+      this.#write(EMPTY_COMMENT);
+    } catch {
+      this.close();
+    }
+  }
+
   #write(chunk: Uint8Array): void {
+    if (this.#maxQueueSize !== undefined && (this.#controller?.desiredSize ?? 1) <= 0) {
+      if (this.#onBackpressure === "error") {
+        throw new HttpDefinitionError("SSE stream queue exceeded maxQueueSize.");
+      }
+      return;
+    }
     try {
       this.#controller?.enqueue(chunk);
     } catch (cause) {
@@ -254,9 +300,15 @@ export class SseStream {
   #finish(closeCtrl: boolean): void {
     if (this.#closed) return;
     this.#closed = true;
-    if (this.#timer !== undefined) {
-      clearInterval(this.#timer);
-      this.#timer = undefined;
+    if (this.#heartbeatMs > 0) {
+      const bucket = heartbeatBuckets.get(this.#heartbeatMs);
+      if (bucket) {
+        bucket.streams.delete(this);
+        if (bucket.streams.size === 0) {
+          clearInterval(bucket.timer);
+          heartbeatBuckets.delete(this.#heartbeatMs);
+        }
+      }
     }
     const d = this.#drained;
     this.#drained = undefined;
@@ -434,17 +486,25 @@ export function discoverGateway(
     GatewayHandlerKind,
     (ctx: SocketContext, ...args: unknown[]) => unknown
   >();
-  for (const prop of Object.getOwnPropertyNames(type.prototype)) {
-    if (prop === "constructor") continue;
-    const method = Object.getOwnPropertyDescriptor(type.prototype, prop)?.value;
-    if (typeof method !== "function") continue;
-    const kind = getGatewayHandlerMetadata(method);
-    if (!kind) continue;
-    if (handlers.has(kind))
-      throw new HttpDefinitionError(`Gateway "${name}" declares more than one ${kind} handler.`);
-    handlers.set(kind, (ctx, ...args) =>
-      (method as (this: object, ...a: unknown[]) => unknown).call(instance, ctx, ...args),
-    );
+  const seen = new Set<string>();
+  for (
+    let proto: object | null = type.prototype as object;
+    proto && proto !== Object.prototype;
+    proto = Object.getPrototypeOf(proto) as object | null
+  ) {
+    for (const prop of Object.getOwnPropertyNames(proto)) {
+      if (prop === "constructor" || seen.has(prop)) continue;
+      seen.add(prop);
+      const method = Object.getOwnPropertyDescriptor(proto, prop)?.value;
+      if (typeof method !== "function") continue;
+      const kind = getGatewayHandlerMetadata(method);
+      if (!kind) continue;
+      if (handlers.has(kind))
+        throw new HttpDefinitionError(`Gateway "${name}" declares more than one ${kind} handler.`);
+      handlers.set(kind, (ctx, ...args) =>
+        (method as (this: object, ...a: unknown[]) => unknown).call(instance, ctx, ...args),
+      );
+    }
   }
   if (!handlers.size) throw new HttpDefinitionError(`Gateway "${name}" declares no handlers.`);
   return {

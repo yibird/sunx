@@ -1,17 +1,18 @@
 // @sunxjs/transform-ignore
-import { DEPENDENCIES_METADATA, type InjectionToken } from "./contracts.ts";
+import { DEPENDENCIES_METADATA, type ProviderDependency } from "./contracts.ts";
 import { DependencyMetadataError } from "./error.ts";
 import { NO_DECORATOR_DEPENDENCIES } from "./injectable.ts";
-import { isToken } from "./token.ts";
+import { isOptionalDependency, isToken } from "./token.ts";
 
 /**
- * 读取当前类自身的 v1 元数据，按参数索引而非描述符的遍历顺序排列 Token。父类的签名不能替代子类的签名。
+ * 读取当前类自身的 v1 元数据，按参数索引而非描述符的遍历顺序排列依赖（支持普通 Token 与可选依赖）。
+ * 父类的签名不能替代子类的签名。
  * @throws {DependencyMetadataError} 元数据缺失、求值失败、索引不合法或参数无法映射为运行时 Token 时抛出。
  */
 export function readClassDependencies(
   type: Function,
   moduleName: string,
-): readonly InjectionToken[] {
+): readonly ProviderDependency[] {
   const owner = `class "${type.name || "<anonymous class>"}" in module "${moduleName}"`;
   const fail = (message: string, cause?: unknown) =>
     new DependencyMetadataError(`${owner}: ${message}`, { cause });
@@ -34,15 +35,16 @@ export function readClassDependencies(
       if (!Array.isArray(declared)) throw fail("static inject must be an array of runtime tokens.");
       if (declared.length < type.length)
         throw fail("static inject is missing required constructor parameters.");
-      const tokens: InjectionToken[] = new Array(declared.length);
+      const dependencies: ProviderDependency[] = new Array(declared.length);
       // 显式按索引遍历，避免 `forEach` 跳过稀疏数组空洞（如 `[Repo, , Logger]`）。
       for (let index = 0; index < declared.length; index++) {
-        if (!Object.hasOwn(declared, index) || !isToken(declared[index])) {
+        const entry = declared[index];
+        if (!Object.hasOwn(declared, index) || (!isToken(entry) && !isOptionalDependency(entry))) {
           throw fail(`static inject contains an invalid token at index ${index}.`);
         }
-        tokens[index] = declared[index];
+        dependencies[index] = entry;
       }
-      return Object.freeze(tokens);
+      return Object.freeze(dependencies);
     }
   }
 
@@ -73,9 +75,9 @@ export function readClassDependencies(
   const entries: readonly unknown[] = metadata.dependencies;
   if (entries.length < type.length)
     throw fail("Metadata is missing required constructor parameters.");
-  const tokens: InjectionToken[] = new Array(entries.length);
+  const dependencies: ProviderDependency[] = new Array(entries.length);
   for (const item of entries) {
-    // 逐项校验参数索引合法且不重复（利用稀疏数组 `Object.hasOwn(tokens, item.index)` 实现 O(1) 去重）。
+    // 逐项校验参数索引合法且不重复（利用稀疏数组 `Object.hasOwn(dependencies, item.index)` 实现 O(1) 去重）。
     if (
       !item ||
       typeof item !== "object" ||
@@ -84,7 +86,7 @@ export function readClassDependencies(
       !Number.isInteger(item.index) ||
       item.index < 0 ||
       item.index >= entries.length ||
-      Object.hasOwn(tokens, item.index)
+      Object.hasOwn(dependencies, item.index)
     ) {
       throw fail("Invalid, missing or duplicate constructor parameter index.");
     }
@@ -103,7 +105,8 @@ export function readClassDependencies(
     if (!("kind" in item) || item.kind !== "token" || !("token" in item) || !isToken(item.token)) {
       throw fail(`Invalid dependency descriptor at parameter ${item.index}.`);
     }
-    tokens[item.index] = item.token;
+    const isOptional = "optional" in item && item.optional === true;
+    dependencies[item.index] = isOptional ? { token: item.token, optional: true } : item.token;
   }
-  return tokens;
+  return dependencies;
 }

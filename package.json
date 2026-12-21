@@ -21,7 +21,9 @@
     "packages/idempotency",
     "packages/resilience",
     "packages/rpc",
-    "packages/auth"
+    "packages/auth",
+    "packages/testing",
+    "packages/cli"
   ],
   "scripts": {
     "prepare": "simple-git-hooks",

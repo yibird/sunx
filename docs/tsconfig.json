@@ -8,5 +8,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["rspress.config.ts", "components/**/*", "docs/**/*"]
+  "include": ["rspress.config.ts", "components/**/*", "theme/**/*", "docs/**/*"]
 }

@@ -40,7 +40,7 @@ type _RawQuery = Assert<Raw["query"] extends URLSearchParams ? true : false>;
 type _NoBody = Assert<"body" extends keyof Raw ? false : true>;
 type _Output = Assert<InferSchemaOutput<typeof NumberId> extends number ? true : false>;
 
-type _Root = Assert<RouteParams<"/"> extends Record<string, never> ? true : false>;
+type _Root = Assert<RouteParams<"/"> extends Readonly<Record<string, string>> ? true : false>;
 type _Single = Assert<RouteParams<"/users/:id"> extends { id: string } ? true : false>;
 type _Wildcard = Assert<RouteParams<"/files/*"> extends { "*": string } ? true : false>;
 

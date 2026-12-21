@@ -79,6 +79,16 @@ console.log(orders.quote(100)); // { subtotal: 100, tax: 10, total: 110 }
 await app.close();
 ```
 
+### What `@Injectable(...)` Actually Does
+
+Because Sunx uses zero `reflect-metadata`, TypeScript erases constructor parameter types at runtime. `@Injectable(...dependencies)` explicitly **declares the class's constructor dependency list**:
+
+- **Writes a static dependency table**: equivalent to defining a read-only, non-enumerable `static inject = [...]` property, telling the container which dependencies to pass into `new OrderService(...)` **in exact parameter order**.
+- **Supports required and optional dependencies**: accepts class constructors, tokens (`createToken()`), and `{ token, optional: true }` (resolves to `undefined` when not visible).
+- **Compile-time type checking**: uses `ResolvedDependencies<D>` to verify that the decorator argument list matches the `constructor(...)` parameter types — missing or reordered dependencies fail `tsc`.
+- **Declares dependencies only (does not register)**: you still must list the class inside a module's `providers: [...]` array.
+- **Zero-dependency classes**: writing `@Injectable()` on a class with no constructor arguments (like `TaxCalculator`) explicitly marks its dependency table as empty (`[]`).
+
 :::tip Tired of repeating `@Injectable(...)`?
 
 Enable the optional [Auto DI (Transform)](/en/guide/core/transform) preload plugin and Sunx infers constructor dependencies at load time automatically — no `@Injectable(...)` needed.

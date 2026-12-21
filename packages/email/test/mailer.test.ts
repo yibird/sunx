@@ -1382,3 +1382,171 @@ describe("LogEmailTransport", () => {
     );
   });
 });
+
+describe("batch retry, concurrency, graceful drain, logger inheritance, and optional() DI", () => {
+  test("Mailer.sendBatch retries only the failing chunk with a stable idempotencyKey and attaches partial results", async () => {
+    const attempts: Array<{ size: number; key: string | undefined }> = [];
+    const chunkedTransport: EmailTransport = {
+      name: "chunked-mock",
+      maxBatchSize: 2,
+      async send() {
+        throw new Error("unused");
+      },
+      async sendBatch(messages) {
+        const key = messages[0]?.idempotencyKey;
+        attempts.push({ size: messages.length, key });
+        // Chunk 0 (first 2 emails) always succeeds; chunk 1 fails once with retryable error then succeeds
+        if (attempts.length === 2) {
+          throw new EmailTransportError("chunked-mock", "temporary 503", {
+            retryable: true,
+            statusCode: 503,
+          });
+        }
+        return messages.map((m, idx) => ({
+          id: `ok_${attempts.length}_${idx}`,
+          transport: "chunked-mock",
+          accepted: [m.to[0]!.address],
+        }));
+      },
+    };
+    const { clock } = createFakeClock();
+    const mailer = createMailer({
+      transport: chunkedTransport,
+      from: "no-reply@example.com",
+      clock,
+      retry: { maxAttempts: 2, delayMs: 10, maxDelayMs: 50, jitter: false },
+    });
+    const results = await mailer.sendBatch([
+      { to: "a@example.com", subject: "0", text: "0" },
+      { to: "b@example.com", subject: "1", text: "1" },
+      { to: "c@example.com", subject: "2", text: "2" },
+    ]);
+    expect(results).toHaveLength(3);
+    expect(attempts).toHaveLength(3);
+    expect(attempts[0]?.size).toBe(2);
+    expect(attempts[1]?.size).toBe(1);
+    expect(attempts[2]?.size).toBe(1);
+    expect(attempts[1]?.key).toBeTruthy();
+    expect(attempts[1]?.key).toBe(attempts[2]?.key);
+
+    // Non-retryable failure on second chunk preserves chunk 0 results on thrown EmailTransportError
+    let call = 0;
+    const permFailTransport: EmailTransport = {
+      name: "perm-chunk",
+      maxBatchSize: 2,
+      async send() {
+        throw new Error("unused");
+      },
+      async sendBatch(messages) {
+        call++;
+        if (call === 2) {
+          throw new EmailTransportError("perm-chunk", "bad request", {
+            retryable: false,
+            statusCode: 400,
+          });
+        }
+        return messages.map((m, i) => ({
+          id: `p_${i}`,
+          transport: "perm-chunk",
+          accepted: [m.to[0]!.address],
+        }));
+      },
+    };
+    const permMailer = createMailer({ transport: permFailTransport, from: "no-reply@example.com" });
+    let caught: unknown;
+    try {
+      await permMailer.sendBatch([
+        { to: "a@example.com", subject: "0", text: "0" },
+        { to: "b@example.com", subject: "1", text: "1" },
+        { to: "c@example.com", subject: "2", text: "2" },
+      ]);
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(EmailTransportError);
+    expect((caught as EmailTransportError).results).toHaveLength(2);
+  });
+
+  test("single-send sendBatch fallback respects batchConcurrency, preserves order, and Mailer.close() drains in-flight sends", async () => {
+    let active = 0;
+    let peak = 0;
+    let releaseSlow!: () => void;
+    const slowGate = new Promise<void>((resolve) => {
+      releaseSlow = resolve;
+    });
+    let closedAt: number | undefined;
+    let sentFinishedAt: number | undefined;
+    let seq = 0;
+    const transport: EmailTransport = {
+      name: "bounded-single",
+      async send(msg) {
+        active++;
+        if (active > peak) peak = active;
+        if (msg.subject === "slow") {
+          await slowGate;
+          sentFinishedAt = ++seq;
+        } else {
+          await Bun.sleep(10);
+        }
+        active--;
+        return {
+          id: msg.subject,
+          transport: "bounded-single",
+          accepted: [msg.to[0]!.address],
+        };
+      },
+      async close() {
+        closedAt = ++seq;
+      },
+    };
+    const mailer = createMailer({
+      transport,
+      ownsTransport: true,
+      from: "no-reply@example.com",
+      batchConcurrency: 3,
+    });
+    const batchResults = await mailer.sendBatch(
+      Array.from({ length: 7 }, (_, i) => ({
+        to: `u${i}@example.com`,
+        subject: `m${i}`,
+        text: "body",
+      })),
+    );
+    expect(peak).toBeLessThanOrEqual(3);
+    expect(peak).toBeGreaterThanOrEqual(2);
+    expect(batchResults.map((r) => r.id)).toEqual(["m0", "m1", "m2", "m3", "m4", "m5", "m6"]);
+
+    const pendingSend = mailer.send({ to: "u@example.com", subject: "slow", text: "wait" });
+    await Bun.sleep(5);
+    const closing = mailer.close();
+    await Bun.sleep(5);
+    expect(closedAt).toBeUndefined();
+    releaseSlow();
+    await Promise.all([pendingSend, closing]);
+    expect(sentFinishedAt).toBeDefined();
+    expect(closedAt).toBeDefined();
+    expect(sentFinishedAt!).toBeLessThan(closedAt!);
+  });
+
+  test("LogEmailTransport inherits Mailer logger when omitted and EmailModule.forRootAsync accepts optional() dependency", async () => {
+    const { logger, entries } = createRecordingLogger();
+    const logTransport = new LogEmailTransport();
+    const mailer = createMailer({
+      transport: logTransport,
+      from: "no-reply@example.com",
+      logger,
+    });
+    await mailer.send({ to: "user@example.com", subject: "Inherited", text: "hi" });
+    expect(entries.some((e) => e.context?.event === "email.log.sent")).toBe(true);
+
+    const OPT_EMAIL_CFG = createToken<{ from: string }>("test:opt-email-cfg");
+    const mod = EmailModule.forRootAsync({
+      inject: [{ token: OPT_EMAIL_CFG, optional: true }] as const,
+      useFactory: (cfg) => ({ from: cfg?.from ?? "fallback@example.com" }),
+    });
+    const app = createApp({ name: "EmailOptDep", imports: [mod] });
+    await app.init();
+    expect(app.get(Mailer)).toBeDefined();
+    await app.close();
+  });
+});

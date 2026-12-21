@@ -133,25 +133,34 @@ export class TimeoutPolicy implements ResiliencePolicy {
         // 隔离用户旁路回调异常
       }
     }
-    this.#emitter.emitEvent(
-      RESILIENCE_EVENTS.TimeoutOccurred,
-      info as unknown as Record<string, unknown>,
-    );
-    this.#emitter.observe({
-      policy: this.name,
-      kind: this.kind,
-      outcome: "timeout",
-      durationMs,
-      event: RESILIENCE_EVENTS.TimeoutOccurred,
-      metadata: { timeoutMs: this.#timeoutMs, strategy: this.#strategy },
-    });
-    this.#emitter.logWarn(`Resilience policy "${this.name}" timed out after ${this.#timeoutMs}ms`, {
-      event: RESILIENCE_EVENTS.TimeoutOccurred,
-      policy: this.name,
-      timeoutMs: this.#timeoutMs,
-      durationMs,
-      strategy: this.#strategy,
-    });
+    if (this.#emitter.hasEventBus) {
+      this.#emitter.emitEvent(
+        RESILIENCE_EVENTS.TimeoutOccurred,
+        info as unknown as Record<string, unknown>,
+      );
+    }
+    if (this.#emitter.hasObservers) {
+      this.#emitter.observe({
+        policy: this.name,
+        kind: this.kind,
+        outcome: "timeout",
+        durationMs,
+        event: RESILIENCE_EVENTS.TimeoutOccurred,
+        metadata: { timeoutMs: this.#timeoutMs, strategy: this.#strategy },
+      });
+    }
+    if (this.#emitter.hasLogger) {
+      this.#emitter.logWarn(
+        `Resilience policy "${this.name}" timed out after ${this.#timeoutMs}ms`,
+        {
+          event: RESILIENCE_EVENTS.TimeoutOccurred,
+          policy: this.name,
+          timeoutMs: this.#timeoutMs,
+          durationMs,
+          strategy: this.#strategy,
+        },
+      );
+    }
   }
 
   #executeAggressive<T>(
@@ -183,14 +192,16 @@ export class TimeoutPolicy implements ResiliencePolicy {
           settled = true;
           clearTimeout(timer);
           cleanup();
-          const durationMs = Math.max(0, this.#emitter.clock.now() - startedAt);
-          this.#emitter.observe({
-            policy: this.name,
-            kind: this.kind,
-            outcome: "failure",
-            durationMs,
-            error: syncError,
-          });
+          if (this.#emitter.hasObservers) {
+            const durationMs = Math.max(0, this.#emitter.clock.now() - startedAt);
+            this.#emitter.observe({
+              policy: this.name,
+              kind: this.kind,
+              outcome: "failure",
+              durationMs,
+              error: syncError,
+            });
+          }
           reject(syncError);
         }
         return;
@@ -202,13 +213,15 @@ export class TimeoutPolicy implements ResiliencePolicy {
           settled = true;
           clearTimeout(timer);
           cleanup();
-          const durationMs = Math.max(0, this.#emitter.clock.now() - startedAt);
-          this.#emitter.observe({
-            policy: this.name,
-            kind: this.kind,
-            outcome: "success",
-            durationMs,
-          });
+          if (this.#emitter.hasObservers) {
+            const durationMs = Math.max(0, this.#emitter.clock.now() - startedAt);
+            this.#emitter.observe({
+              policy: this.name,
+              kind: this.kind,
+              outcome: "success",
+              durationMs,
+            });
+          }
           resolve(value);
         },
         (error) => {
@@ -219,14 +232,16 @@ export class TimeoutPolicy implements ResiliencePolicy {
           settled = true;
           clearTimeout(timer);
           cleanup();
-          const durationMs = Math.max(0, this.#emitter.clock.now() - startedAt);
-          this.#emitter.observe({
-            policy: this.name,
-            kind: this.kind,
-            outcome: "failure",
-            durationMs,
-            error,
-          });
+          if (this.#emitter.hasObservers) {
+            const durationMs = Math.max(0, this.#emitter.clock.now() - startedAt);
+            this.#emitter.observe({
+              policy: this.name,
+              kind: this.kind,
+              outcome: "failure",
+              durationMs,
+              error,
+            });
+          }
           reject(error);
         },
       );
@@ -256,12 +271,14 @@ export class TimeoutPolicy implements ResiliencePolicy {
         this.#notifyTimeout(durationMs);
         throw timeoutError!;
       }
-      this.#emitter.observe({
-        policy: this.name,
-        kind: this.kind,
-        outcome: "success",
-        durationMs,
-      });
+      if (this.#emitter.hasObservers) {
+        this.#emitter.observe({
+          policy: this.name,
+          kind: this.kind,
+          outcome: "success",
+          durationMs,
+        });
+      }
       return value;
     } catch (error) {
       const durationMs = Math.max(0, this.#emitter.clock.now() - startedAt);
@@ -272,13 +289,15 @@ export class TimeoutPolicy implements ResiliencePolicy {
         }
         throw new ResilienceTimeoutError(this.#timeoutMs, this.name, undefined, { cause: error });
       }
-      this.#emitter.observe({
-        policy: this.name,
-        kind: this.kind,
-        outcome: "failure",
-        durationMs,
-        error,
-      });
+      if (this.#emitter.hasObservers) {
+        this.#emitter.observe({
+          policy: this.name,
+          kind: this.kind,
+          outcome: "failure",
+          durationMs,
+          error,
+        });
+      }
       throw error;
     } finally {
       clearTimeout(timer);

@@ -207,11 +207,65 @@ function toStringArray(input: string | readonly string[]): readonly string[] {
   return Object.freeze(list);
 }
 
+const CROSS_PACKAGE_AUTH_ROUTE_KEY = Symbol.for("sunx:auth:route") as MetadataKey<{
+  readonly public: boolean;
+  readonly realms?: readonly string[];
+  readonly roles?: readonly string[];
+  readonly permissions?: readonly string[];
+}>;
+
+interface MutableCrossAuthMeta {
+  public: boolean;
+  realms?: string[];
+  roles?: string[];
+  permissions?: string[];
+}
+
+const CROSS_AUTH_ACCUM = new WeakMap<object | Function, MutableCrossAuthMeta>();
+const ROUTE_AUTH_CACHE = new WeakMap<RouteInfo, ResolvedHttpRouteAuth | null>();
+
+function applyCrossAuthMeta<T>(
+  target: T,
+  context: DecoratorTargetContext,
+  patch: {
+    readonly public: boolean;
+    readonly realm?: string;
+    readonly roles?: readonly string[];
+    readonly permissions?: readonly string[];
+  },
+): T {
+  const keyObj = target as unknown as object | Function;
+  const cur = CROSS_AUTH_ACCUM.get(keyObj) ?? { public: patch.public };
+  if (!patch.public) cur.public = false;
+  else if (!CROSS_AUTH_ACCUM.has(keyObj)) cur.public = true;
+  if (patch.realm !== undefined) {
+    const realms = (cur.realms ??= []);
+    if (!realms.includes(patch.realm)) realms.push(patch.realm);
+  }
+  if (patch.roles !== undefined) {
+    const roles = (cur.roles ??= []);
+    for (const r of patch.roles) if (!roles.includes(r)) roles.push(r);
+  }
+  if (patch.permissions !== undefined) {
+    const perms = (cur.permissions ??= []);
+    for (const p of patch.permissions) if (!perms.includes(p)) perms.push(p);
+  }
+  CROSS_AUTH_ACCUM.set(keyObj, cur);
+  const frozen = Object.freeze({
+    public: cur.public,
+    ...(cur.realms?.length ? { realms: Object.freeze([...cur.realms]) } : {}),
+    ...(cur.roles?.length ? { roles: Object.freeze([...cur.roles]) } : {}),
+    ...(cur.permissions?.length ? { permissions: Object.freeze([...cur.permissions]) } : {}),
+  });
+  return SetMetadata(CROSS_PACKAGE_AUTH_ROUTE_KEY, frozen)(target, context);
+}
+
 /** 声明 Controller 或端点为公开访问（可豁免类级认证装饰器或 `defaultProtected: true`）。 */
 export function Public() {
   return <T>(target: T, context: DecoratorTargetContext): T => {
     const key = context.kind === "class" ? AUTH_CLASS_PUBLIC_KEY : AUTH_METHOD_PUBLIC_KEY;
-    return SetMetadata(key, true)(target, context);
+    SetMetadata(key, true)(target, context);
+    return applyCrossAuthMeta(target, context, { public: true });
   };
 }
 
@@ -222,7 +276,11 @@ export function RequireAuth(options: { readonly realm?: string } = {}) {
   );
   return <T>(target: T, context: DecoratorTargetContext): T => {
     const key = context.kind === "class" ? AUTH_CLASS_REQUIRE_KEY : AUTH_METHOD_REQUIRE_KEY;
-    return SetMetadata(key, meta)(target, context);
+    SetMetadata(key, meta)(target, context);
+    return applyCrossAuthMeta(target, context, {
+      public: false,
+      ...(options.realm === undefined ? {} : { realm: options.realm }),
+    });
   };
 }
 
@@ -231,14 +289,20 @@ export function RequireRoles<TRole extends string = string>(
   roles: TRole | readonly TRole[],
   options: { readonly mode?: AuthCheckMode; readonly realm?: string } = {},
 ) {
+  const roleList = toStringArray(roles);
   const req: RoleRequirement = Object.freeze({
-    roles: toStringArray(roles),
+    roles: roleList,
     mode: options.mode ?? "all",
     ...(options.realm === undefined ? {} : { realm: options.realm }),
   });
   return <T>(target: T, context: DecoratorTargetContext): T => {
     const key = context.kind === "class" ? AUTH_CLASS_ROLES_KEY : AUTH_METHOD_ROLES_KEY;
-    return SetMetadata(key, req)(target, context);
+    SetMetadata(key, req)(target, context);
+    return applyCrossAuthMeta(target, context, {
+      public: false,
+      ...(options.realm === undefined ? {} : { realm: options.realm }),
+      roles: roleList,
+    });
   };
 }
 
@@ -254,15 +318,21 @@ export function RequirePermissions<
     readonly realm?: string;
   } = {},
 ) {
+  const permList = toStringArray(permissions);
   const req: PermissionRequirement = Object.freeze({
-    permissions: toStringArray(permissions),
+    permissions: permList,
     mode: options.mode ?? "all",
     ...(options.orRole === undefined ? {} : { orRole: toStringArray(options.orRole) }),
     ...(options.realm === undefined ? {} : { realm: options.realm }),
   });
   return <T>(target: T, context: DecoratorTargetContext): T => {
     const key = context.kind === "class" ? AUTH_CLASS_PERMISSIONS_KEY : AUTH_METHOD_PERMISSIONS_KEY;
-    return SetMetadata(key, req)(target, context);
+    SetMetadata(key, req)(target, context);
+    return applyCrossAuthMeta(target, context, {
+      public: false,
+      ...(options.realm === undefined ? {} : { realm: options.realm }),
+      permissions: permList,
+    });
   };
 }
 
@@ -292,9 +362,18 @@ export function UsePolicy<TSession extends AuthSession<any> = AuthSession>(
 }
 
 /**
- * 读取并合并某条 `@sunxjs/http` 路由上生效的类级与方法级认证/鉴权元数据。
+ * 读取并合并某条 `@sunxjs/http` 路由上生效的类级与方法级认证/鉴权元数据（结果按 `RouteInfo` 引用 WeakMap 缓存）。
  */
 export function getHttpAuthRouteMetadata(route: RouteInfo): ResolvedHttpRouteAuth | undefined {
+  if (ROUTE_AUTH_CACHE.has(route)) {
+    return ROUTE_AUTH_CACHE.get(route) ?? undefined;
+  }
+  const computed = computeHttpAuthRouteMetadata(route);
+  ROUTE_AUTH_CACHE.set(route, computed ?? null);
+  return computed;
+}
+
+function computeHttpAuthRouteMetadata(route: RouteInfo): ResolvedHttpRouteAuth | undefined {
   const meta = route.metadata;
   const classPublic = meta.get(AUTH_CLASS_PUBLIC_KEY) === true;
   const methodPublic = meta.get(AUTH_METHOD_PUBLIC_KEY) === true;
@@ -453,16 +532,11 @@ function extractHeaderToken(
   return token.length > 0 ? token : undefined;
 }
 
-/**
- * 按配置的优先级从 HTTP 请求中提取认证令牌。
- * 默认不读取 URL Query 参数，仅在 `options.sources` 显式包含 `"query"` 时提取。
- */
-export function extractHttpToken(
+function extractHttpTokenWithConfig(
   ctx: Pick<HttpContext, "headers" | "cookies" | "query">,
-  options: HttpAuthOptions = {},
-  realm = "default",
+  options: HttpAuthOptions,
+  cookieCfg: NormalizedCookieConfig | undefined,
 ): ExtractedHttpToken | undefined {
-  const cookieCfg = normalizeCookieConfig(options.cookie, realm);
   const sources = options.sources ?? defaultSourcesFor(cookieCfg);
   const headerName = options.header ?? "authorization";
   const scheme = options.scheme === undefined ? "Bearer" : options.scheme;
@@ -484,6 +558,18 @@ export function extractHttpToken(
     }
   }
   return undefined;
+}
+
+/**
+ * 按配置的优先级从 HTTP 请求中提取认证令牌。
+ * 默认不读取 URL Query 参数，仅在 `options.sources` 显式包含 `"query"` 时提取。
+ */
+export function extractHttpToken(
+  ctx: Pick<HttpContext, "headers" | "cookies" | "query">,
+  options: HttpAuthOptions = {},
+  realm = "default",
+): ExtractedHttpToken | undefined {
+  return extractHttpTokenWithConfig(ctx, options, normalizeCookieConfig(options.cookie, realm));
 }
 
 function buildCookieDeleteOptions(opts: CookieOptions): CookieOptions {
@@ -592,7 +678,10 @@ export function getHttpSession(
   const key =
     authOrRealm === undefined
       ? LAST_HTTP_SESSION_KEY
-      : getRealmHttpStateKey(typeof authOrRealm === "string" ? authOrRealm : authOrRealm.realm);
+      : REALM_HTTP_STATE_KEYS.get(
+          typeof authOrRealm === "string" ? authOrRealm : authOrRealm.realm,
+        );
+  if (!key) return undefined;
   return typeof ctx.get === "function"
     ? ctx.get(key)
     : (ctx.state.get(key) as AuthSession<any> | undefined);
@@ -695,7 +784,7 @@ export class HttpAuthMiddleware implements HttpMiddleware {
       !belongsToOtherRealm &&
       (routeAuth?.public === true ? false : routeAuth?.required === true || this.#defaultProtected);
 
-    const extracted = extractHttpToken(ctx, this.#options, this.#service.realm);
+    const extracted = extractHttpTokenWithConfig(ctx, this.#options, this.#cookieCfg);
 
     if (!isRequired) {
       if (!extracted || !this.#resolveOptionalSession) {

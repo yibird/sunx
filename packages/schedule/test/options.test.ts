@@ -439,4 +439,58 @@ describe("definition normalization", () => {
       validateCommonScheduleOptions({}, "@Cron", ScheduleConfigurationError),
     ).not.toThrow();
   });
+
+  test("validates lock option and allows optional() dependency in forRootAsync", () => {
+    const validLock = { acquire: async () => ({ release: async () => {} }) };
+    const withLock = normalizeScheduleModuleOptions({ lock: validLock });
+    expect(withLock.lock).toBe(validLock);
+    expect(() => normalizeScheduleModuleOptions({ lock: {} as never })).toThrow(
+      ScheduleConfigurationError,
+    );
+    expect(() =>
+      normalizeScheduleDefinition(
+        { id: "bad-lock", kind: "interval", milliseconds: 10, lock: { acquire: 1 } as never },
+        defaults,
+        source,
+      ),
+    ).toThrow(ScheduleDefinitionError);
+    expect(() => validateCommonScheduleOptions({ lock: null as never }, "@Cron")).toThrow(
+      ScheduleDefinitionError,
+    );
+
+    const normalizedAsync = normalizeScheduleModuleAsyncOptions({
+      inject: [{ token: Symbol("opt"), optional: true }] as const,
+      useFactory: () => ({}),
+    });
+    expect(normalizedAsync.inject).toHaveLength(1);
+    expect(() =>
+      normalizeScheduleModuleAsyncOptions({
+        inject: [{ token: 123, optional: true }] as never,
+        useFactory: () => ({}),
+      }),
+    ).toThrow(ScheduleConfigurationError);
+  });
+
+  test("memoizes validated IANA timezones in cron.ts", async () => {
+    const { timezoneProblem } = await import("../src/cron.ts");
+    const orig = Intl.DateTimeFormat;
+    let calls = 0;
+    const Wrapped = function (
+      this: unknown,
+      ...args: ConstructorParameters<typeof Intl.DateTimeFormat>
+    ) {
+      calls++;
+      return new orig(...args);
+    } as unknown as typeof Intl.DateTimeFormat;
+    Wrapped.supportedLocalesOf = orig.supportedLocalesOf;
+    globalThis.Intl.DateTimeFormat = Wrapped;
+    try {
+      expect(timezoneProblem("America/New_York")).toBeUndefined();
+      const afterFirst = calls;
+      expect(timezoneProblem("America/New_York")).toBeUndefined();
+      expect(calls).toBe(afterFirst);
+    } finally {
+      globalThis.Intl.DateTimeFormat = orig;
+    }
+  });
 });

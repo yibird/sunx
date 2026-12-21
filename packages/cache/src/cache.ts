@@ -197,28 +197,69 @@ export class Cache<Value = JsonValue>
   /** L1 写操作串行队列尾节点。 */
   #localTail: Promise<void> = Promise.resolve();
 
-  /** @internal 请使用 `createCache()` 或 `CacheModule`；构造参数不属于稳定公共契约。 */
+  /**
+   * 构造 `Cache` 实例。
+   * 推荐通过 `createCache()` 或 `CacheModule` 创建；直接 `new Cache(options)` 时会同步规范化配置，
+   * 若配置了需要异步订阅的 `consistency.notifier` 则抛出 `CacheConfigurationError`。
+   */
+  constructor(options?: CacheOptions<Value>);
+  /** @internal 供 `Cache.create()` 传入已规范化配置与初始化资源。 */
   constructor(
     options: NormalizedCacheOptions,
     local: CacheStore | undefined,
     remote: CacheStore | undefined,
     logger: Logger,
+  );
+  constructor(
+    options?: CacheOptions<Value> | NormalizedCacheOptions,
+    local?: CacheStore | undefined,
+    remote?: CacheStore | undefined,
+    logger?: Logger,
   ) {
-    this.#namespace = options.namespace;
-    this.#defaultTtl = options.defaultTtl;
-    this.#maxKeyLength = options.maxKeyLength;
-    this.#serializer = options.serializer;
-    this.#local = local;
-    this.#remote = remote;
-    this.#ownsLocal = options.ownsLocalStore;
-    this.#ownsRemote = options.ownsRemoteStore;
-    this.#notifier = options.notifier;
-    this.#ownsNotifier = options.ownsNotifier;
-    this.#localBackfillTtl = options.localBackfillTtl;
-    this.#failures = options.failures;
-    this.#singleflight = options.singleflightEnabled ? new Singleflight() : undefined;
-    this.#observers = options.observers;
-    this.#logger = logger;
+    let normalized: NormalizedCacheOptions;
+    let resolvedLocal: CacheStore | undefined;
+    let resolvedRemote: CacheStore | undefined;
+    let resolvedLogger: Logger;
+    if (arguments.length >= 4 && logger !== undefined) {
+      normalized = options as NormalizedCacheOptions;
+      resolvedLocal = local;
+      resolvedRemote = remote;
+      resolvedLogger = logger;
+    } else {
+      const rawOptions = (options ?? {}) as CacheOptions<Value>;
+      normalized = normalizeCacheOptions(rawOptions as CacheOptions<unknown>);
+      if (normalized.notifier !== undefined) {
+        throw new CacheConfigurationError(
+          "Use createCache() or Cache.create() when configuring consistency.notifier.",
+        );
+      }
+      resolvedLocal = normalized.localStore;
+      if (normalized.localEnabled && resolvedLocal === undefined) {
+        resolvedLocal = new MemoryStore({
+          maxEntries: normalized.localMaxEntries,
+          sweepIntervalMs: normalized.localSweepIntervalMs,
+        });
+      }
+      resolvedRemote = normalized.remoteStore;
+      resolvedLogger = rawOptions.logger
+        ? packageLogger(rawOptions.logger, "cache")
+        : createLogger({ level: "silent" });
+    }
+    this.#namespace = normalized.namespace;
+    this.#defaultTtl = normalized.defaultTtl;
+    this.#maxKeyLength = normalized.maxKeyLength;
+    this.#serializer = normalized.serializer;
+    this.#local = resolvedLocal;
+    this.#remote = resolvedRemote;
+    this.#ownsLocal = normalized.ownsLocalStore;
+    this.#ownsRemote = normalized.ownsRemoteStore;
+    this.#notifier = normalized.notifier;
+    this.#ownsNotifier = normalized.ownsNotifier;
+    this.#localBackfillTtl = normalized.localBackfillTtl;
+    this.#failures = normalized.failures;
+    this.#singleflight = normalized.singleflightEnabled ? new Singleflight() : undefined;
+    this.#observers = normalized.observers;
+    this.#logger = resolvedLogger;
   }
 
   /** 规范化配置、创建默认本地 `MemoryStore`（如需要）并建立 Notifier 订阅；初始化失败时自动回滚资源。 */
@@ -408,7 +449,37 @@ export class Cache<Value = JsonValue>
     }
 
     if (this.#remote && misses.length > 0) {
-      if (typeof this.#remote.mget === "function") {
+      if (this.#local && typeof this.#remote.mgetWithTtl === "function") {
+        const tokens = misses.map((item) => this.#captureKeyToken(item.target));
+        const startedAt = performance.now();
+        try {
+          const entries = await this.#readStoreBatchWithTtl(
+            this.#remote,
+            "remote",
+            misses.map((item) => item.target),
+          );
+          if (entries !== undefined) {
+            await Promise.all(
+              misses.map(async (item, idx) => {
+                const entry = entries[idx];
+                if (entry === undefined) return;
+                const decoded = this.#deserialize<T>(entry.value);
+                const value = isPromiseLike(decoded) ? await decoded : decoded;
+                found.set(item.index, value);
+                await this.#backfillLocalWithTtl(
+                  item.target,
+                  entry.value,
+                  this.#normalizeTtl(entry.ttl),
+                  startedAt,
+                  tokens[idx]!,
+                );
+              }),
+            );
+          }
+        } finally {
+          for (const token of tokens) this.#releaseKeyToken(token);
+        }
+      } else if (typeof this.#remote.mget === "function") {
         const tokens = this.#local
           ? misses.map((item) => this.#captureKeyToken(item.target))
           : undefined;
@@ -939,32 +1010,35 @@ export class Cache<Value = JsonValue>
           (this.#keyMutations.get(target) ?? 0) === 0;
 
         let cached: T | undefined;
-        if (skipLocal) {
-          if (this.#remote) {
-            cached = await this.#observed(
-              "get",
-              () => this.#getRemoteValue<T>(target),
-              outcomeDefined,
-            );
-          } else if (hasObservers) {
-            this.#report("get", "miss", startedAt);
+        let getError: unknown;
+        let hasGetError = false;
+        try {
+          if (skipLocal) {
+            if (this.#remote) {
+              cached = await this.#getRemoteValue<T>(target);
+            }
+          } else {
+            cached = await this.#getValue<T>(key);
           }
-        } else {
-          cached = await this.get<T>(key);
-        }
-        if (cached !== undefined) return cached;
 
-        // 若读取期间未发生变更，无需第二次 `get()`，直接复用当前新鲜代际进入 factory；
-        // 若读取期间发生了变更（如并发 set 或在 factory 前完成的 del/clear），
-        // 释放旧令牌、捕获最新代际并复查一次缓存：
-        // - 并发 set 的新值会在此处直接命中，避免多余回源或覆盖新值；
-        // - 已完成的 del/clear 复查仍未命中，而新令牌保持新鲜，使删除后回源结果可以正常缓存。
-        if (!this.#closed && !this.#tokenFresh(token)) {
-          this.#releaseKeyToken(token);
-          token = this.#captureKeyToken(target);
-          const rechecked = await this.get<T>(key);
-          if (rechecked !== undefined) return rechecked;
+          // 若读取期间未发生变更，无需第二次读取，直接复用当前新鲜代际进入 factory；
+          // 若读取期间发生了变更（如并发 set 或在 factory 前完成的 del/clear），
+          // 释放旧令牌、捕获最新代际并复查一次缓存，全程仅上报一次 "get" 观测事件。
+          if (cached === undefined && !this.#closed && !this.#tokenFresh(token)) {
+            this.#releaseKeyToken(token);
+            token = this.#captureKeyToken(target);
+            cached = await this.#getValue<T>(key);
+          }
+        } catch (error) {
+          hasGetError = true;
+          getError = error;
         }
+        if (hasObservers) {
+          if (hasGetError) this.#report("get", "error", startedAt, getError);
+          else this.#report("get", cached === undefined ? "miss" : "hit", startedAt);
+        }
+        if (hasGetError) throw getError;
+        if (cached !== undefined) return cached;
 
         const value = await factory();
         // 计算期间如果发生 set/del/pattern/clear/失效通知或实例关闭，旧结果不得覆盖新值。
@@ -1336,8 +1410,28 @@ export class Cache<Value = JsonValue>
     }
   }
 
-  /** L1 写操作串行队列：严格按入队顺序执行；不阻塞本地读，也不串行化远程 L2 Store。 */
+  #isSyncMemoryLocal(): boolean {
+    const local = this.#local;
+    return (
+      local instanceof MemoryStore &&
+      local.set === MemoryStore.prototype.set &&
+      local.mset === MemoryStore.prototype.mset &&
+      local.del === MemoryStore.prototype.del &&
+      local.mdel === MemoryStore.prototype.mdel &&
+      local.delByPattern === MemoryStore.prototype.delByPattern &&
+      local.clear === MemoryStore.prototype.clear
+    );
+  }
+
+  /** L1 写操作串行队列：同步 `MemoryStore` 直通免去 Promise 链开销；异步自定义 Store 严格按入队顺序执行。 */
   #queueLocal<T>(operation: () => Promise<T>): Promise<T> {
+    if (this.#isSyncMemoryLocal()) {
+      try {
+        return operation();
+      } catch (error) {
+        return Promise.reject(error);
+      }
+    }
     const result = this.#localTail.then(operation);
     this.#localTail = result.then(
       () => undefined,
@@ -1431,6 +1525,38 @@ export class Cache<Value = JsonValue>
       return entry;
     } catch (cause) {
       this.#onReadError("get", "remote", cause);
+      return undefined;
+    }
+  }
+
+  async #readStoreBatchWithTtl(
+    store: CacheStore,
+    label: string,
+    targets: readonly string[],
+  ): Promise<readonly (CacheStoreValueWithTtl | undefined)[] | undefined> {
+    try {
+      const result = await store.mgetWithTtl!(targets);
+      if (!Array.isArray(result) || result.length !== targets.length) {
+        throw new TypeError(
+          "Cache store mgetWithTtl() must return an array matching the requested key count.",
+        );
+      }
+      for (const entry of result) {
+        if (entry === undefined) continue;
+        if (
+          typeof entry !== "object" ||
+          entry === null ||
+          typeof entry.value !== "string" ||
+          typeof entry.ttl !== "number"
+        ) {
+          throw new TypeError(
+            "Cache store mgetWithTtl() entries must be { value: string, ttl: number } or undefined.",
+          );
+        }
+      }
+      return result;
+    } catch (cause) {
+      this.#onReadError("get", label, cause);
       return undefined;
     }
   }

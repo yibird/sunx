@@ -24,8 +24,23 @@ const DEFAULT_MAX_MESSAGES = 1_000;
 export interface MemoryEmailTransportOptions {
   /** 最大保留记录条数；超出时按 FIFO 淘汰最早记录，默认 `1000`，传入 `Infinity` 表示不限制。 */
   readonly maxMessages?: number;
+  /** 最大保留总字节数估算上限；超出时按 FIFO 淘汰最早记录，默认 `Infinity`（不限制）。 */
+  readonly maxBytes?: number;
   /** 自定义传输器名称，默认 `"memory"`。 */
   readonly name?: string;
+}
+
+function estimateMessageBytes(message: NormalizedEmailMessage): number {
+  let bytes = Buffer.byteLength(message.subject, "utf8");
+  if (message.text !== undefined) bytes += Buffer.byteLength(message.text, "utf8");
+  if (message.html !== undefined) bytes += Buffer.byteLength(message.html, "utf8");
+  for (const [k, v] of Object.entries(message.headers)) {
+    bytes += Buffer.byteLength(k, "utf8") + Buffer.byteLength(v, "utf8");
+  }
+  for (const attachment of message.attachments) {
+    bytes += attachment.content.byteLength;
+  }
+  return bytes;
 }
 
 function cloneAttachments(
@@ -51,12 +66,17 @@ function snapshotMessage(message: NormalizedEmailMessage): NormalizedEmailMessag
 
 /**
  * 内置内存邮件传输器（零第三方依赖），适用于单元测试与本地开发。
- * 将已发送邮件以不可变快照形式保存在 `outbox`，并提供按收件人检索与清空方法。
+ * 基于环形缓冲区实现 O(1) 写入与 FIFO 淘汰，支持 `maxMessages` 与 `maxBytes` 容量约束。
  */
 export class MemoryEmailTransport implements EmailTransport {
   readonly name: string;
   readonly #maxMessages: number;
-  readonly #outbox: MemoryEmailRecord[] = [];
+  readonly #maxBytes: number;
+  #ring: Array<MemoryEmailRecord | undefined> = [];
+  #sizes: number[] = [];
+  #head = 0;
+  #count = 0;
+  #usedBytes = 0;
   #closed = false;
 
   constructor(options: MemoryEmailTransportOptions = {}) {
@@ -85,21 +105,46 @@ export class MemoryEmailTransport implements EmailTransport {
     } else {
       this.#maxMessages = DEFAULT_MAX_MESSAGES;
     }
+
+    if (options.maxBytes !== undefined) {
+      if (
+        options.maxBytes !== Number.POSITIVE_INFINITY &&
+        (!Number.isInteger(options.maxBytes) || options.maxBytes <= 0)
+      ) {
+        throw new EmailConfigurationError(
+          "MemoryEmailTransport maxBytes must be a positive integer or Infinity.",
+        );
+      }
+      this.#maxBytes = options.maxBytes;
+    } else {
+      this.#maxBytes = Number.POSITIVE_INFINITY;
+    }
   }
 
-  /** 返回当前已发送邮件快照列表的只读副本。 */
+  /** 返回当前已发送邮件快照列表的只读副本（按 FIFO 时间顺序）。 */
   get outbox(): readonly MemoryEmailRecord[] {
-    return Object.freeze([...this.#outbox]);
+    const items: MemoryEmailRecord[] = [];
+    const cap = this.#ring.length;
+    for (let i = 0; i < this.#count; i++) {
+      items.push(this.#ring[(this.#head + i) % cap]!);
+    }
+    return Object.freeze(items);
   }
 
   /** 返回当前 `outbox` 中的记录条数。 */
   get size(): number {
-    return this.#outbox.length;
+    return this.#count;
+  }
+
+  /** 返回当前 `outbox` 占用的估算总字节数。 */
+  get usedBytes(): number {
+    return this.#usedBytes;
   }
 
   /** 返回最近发送的一封邮件快照；为空时返回 `undefined`。 */
   last(): MemoryEmailRecord | undefined {
-    return this.#outbox[this.#outbox.length - 1];
+    if (this.#count === 0) return undefined;
+    return this.#ring[(this.#head + this.#count - 1) % this.#ring.length];
   }
 
   /** 按收件人邮箱（大小写不敏感，匹配 `to`、`cc`、`bcc`）检索已发送邮件。 */
@@ -108,20 +153,29 @@ export class MemoryEmailTransport implements EmailTransport {
     if (target.length === 0) {
       return Object.freeze([]);
     }
-    const matches = this.#outbox.filter((record) => {
+    const matches: MemoryEmailRecord[] = [];
+    const cap = this.#ring.length;
+    for (let i = 0; i < this.#count; i++) {
+      const record = this.#ring[(this.#head + i) % cap]!;
       const { to, cc, bcc } = record.message;
-      return (
+      if (
         to.some((item) => item.address.toLowerCase() === target) ||
         cc.some((item) => item.address.toLowerCase() === target) ||
         bcc.some((item) => item.address.toLowerCase() === target)
-      );
-    });
+      ) {
+        matches.push(record);
+      }
+    }
     return Object.freeze(matches);
   }
 
   /** 清空内存发件箱。 */
   clear(): void {
-    this.#outbox.length = 0;
+    this.#ring = [];
+    this.#sizes = [];
+    this.#head = 0;
+    this.#count = 0;
+    this.#usedBytes = 0;
   }
 
   /** 写入内存发件箱并返回发送结果。 */
@@ -137,14 +191,23 @@ export class MemoryEmailTransport implements EmailTransport {
     }
 
     const id = `mem_${crypto.randomUUID()}`;
+    const snap = snapshotMessage(message);
     const record: MemoryEmailRecord = Object.freeze({
       id,
       sentAt: new Date(),
-      message: snapshotMessage(message),
+      message: snap,
     });
-    this.#outbox.push(record);
-    if (this.#outbox.length > this.#maxMessages) {
-      this.#outbox.splice(0, this.#outbox.length - this.#maxMessages);
+    const recordBytes =
+      this.#maxBytes === Number.POSITIVE_INFINITY ? 0 : estimateMessageBytes(snap);
+
+    if (recordBytes <= this.#maxBytes) {
+      this.#pushRecord(record, recordBytes);
+      while (this.#count > this.#maxMessages || this.#usedBytes > this.#maxBytes) {
+        this.#evictOldest();
+      }
+    } else {
+      // 单条记录自身超过 maxBytes：清空旧记录但不超出字节上限驻留。
+      this.clear();
     }
 
     return Object.freeze({
@@ -178,5 +241,43 @@ export class MemoryEmailTransport implements EmailTransport {
   /** 标记内存传输器为已关闭（幂等，保留已有 `outbox` 便于关停后断言）。 */
   close(): void {
     this.#closed = true;
+  }
+
+  #pushRecord(record: MemoryEmailRecord, recordBytes: number): void {
+    if (this.#count === this.#ring.length) {
+      if (this.#ring.length < this.#maxMessages) {
+        const nextCap =
+          this.#maxMessages === Number.POSITIVE_INFINITY
+            ? Math.max(16, this.#ring.length * 2)
+            : Math.min(this.#maxMessages, Math.max(16, this.#ring.length * 2));
+        const nextRing = new Array<MemoryEmailRecord | undefined>(nextCap);
+        const nextSizes = new Array<number>(nextCap);
+        for (let i = 0; i < this.#count; i++) {
+          const oldIndex = (this.#head + i) % (this.#ring.length || 1);
+          nextRing[i] = this.#ring[oldIndex];
+          nextSizes[i] = this.#sizes[oldIndex]!;
+        }
+        this.#ring = nextRing;
+        this.#sizes = nextSizes;
+        this.#head = 0;
+      } else {
+        this.#evictOldest();
+      }
+    }
+    const tail = (this.#head + this.#count) % this.#ring.length;
+    this.#ring[tail] = record;
+    this.#sizes[tail] = recordBytes;
+    this.#count++;
+    this.#usedBytes += recordBytes;
+  }
+
+  #evictOldest(): void {
+    if (this.#count === 0) return;
+    const removedBytes = this.#sizes[this.#head] ?? 0;
+    this.#ring[this.#head] = undefined;
+    this.#sizes[this.#head] = 0;
+    this.#head = (this.#head + 1) % this.#ring.length;
+    this.#count--;
+    this.#usedBytes = Math.max(0, this.#usedBytes - removedBytes);
   }
 }

@@ -497,4 +497,66 @@ describe("LocalStorageDriver", () => {
     expect((await driver.list({ prefix: "nonexistent/" })).objects).toEqual([]);
     expect((await driver.list({ prefix: "a.txt/" })).objects).toEqual([]);
   });
+
+  test("persists customMetadata and non-default contentType in .meta.json sidecar and honors maxKeyLength", async () => {
+    const root = await makeTempDir();
+    const driver = new LocalStorageDriver({ root, maxKeyLength: 2048 });
+    const putMeta = await driver.put("assets/logo.bin", "bytes", {
+      contentType: "image/svg+xml",
+      customMetadata: { author: "ada", version: "2" },
+    });
+    expect(putMeta.contentType).toBe("image/svg+xml");
+    expect(putMeta.customMetadata).toEqual({ author: "ada", version: "2" });
+
+    // stat / get read sidecar back, list excludes .meta.json sidecar
+    const statMeta = await driver.stat("assets/logo.bin");
+    expect(statMeta?.contentType).toBe("image/svg+xml");
+    expect(statMeta?.customMetadata).toEqual({ author: "ada", version: "2" });
+    const got = await driver.get("assets/logo.bin");
+    expect(got?.metadata.contentType).toBe("image/svg+xml");
+    expect(got?.metadata.customMetadata).toEqual({ author: "ada", version: "2" });
+    expect(await streamToText(got!.body)).toBe("bytes");
+
+    const listed = await driver.list({ prefix: "assets/" });
+    expect(listed.objects.map((o) => o.key)).toEqual(["assets/logo.bin"]);
+
+    // copy preserves sidecar metadata; override replaces it
+    const copied = await driver.copy("assets/logo.bin", "assets/copy.bin");
+    expect(copied.contentType).toBe("image/svg+xml");
+    expect(copied.customMetadata).toEqual({ author: "ada", version: "2" });
+    const copiedOverride = await driver.copy("assets/logo.bin", "assets/override.bin", {
+      contentType: "application/octet-stream",
+      customMetadata: { copied: "yes" },
+    });
+    expect(copiedOverride.contentType).toBe("application/octet-stream");
+    expect(copiedOverride.customMetadata).toEqual({ copied: "yes" });
+
+    // Overwriting without metadata removes stale sidecar
+    await driver.put("assets/logo.bin", "plain");
+    const afterOverwrite = await driver.stat("assets/logo.bin");
+    expect(afterOverwrite?.customMetadata).toBeUndefined();
+    expect(afterOverwrite?.contentType).toBe("application/octet-stream");
+
+    // delete removes sidecar file on disk
+    expect(await driver.delete("assets/copy.bin")).toBe(true);
+    expect(await Bun.file(path.join(root, "assets", "copy.bin.meta.json")).exists()).toBe(false);
+
+    // Custom maxKeyLength > 1024 accepted without hitting hardcoded 1024 limit (use fake fs to avoid OS MAX_PATH limits)
+    const deepName = Array.from({ length: 12 }, (_, i) => `seg${i}_${"a".repeat(95)}`).join("/");
+    const enoent = () => Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+    const wideKeyDriver = new LocalStorageDriver(
+      { root, maxKeyLength: 2048 },
+      {
+        async realpath(p) {
+          return p;
+        },
+        async lstat() {
+          throw enoent();
+        },
+      },
+    );
+    const defaultKeyDriver = new LocalStorageDriver({ root });
+    expect(await wideKeyDriver.exists(deepName)).toBe(false);
+    await expect(defaultKeyDriver.exists(deepName)).rejects.toBeInstanceOf(StorageKeyError);
+  });
 });

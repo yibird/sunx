@@ -86,12 +86,14 @@ export class FallbackPolicy<TFallback = unknown> implements ResiliencePolicy<TFa
 
     try {
       const result = await fn(context);
-      this.#emitter.observe({
-        policy: this.name,
-        kind: this.kind,
-        outcome: "success",
-        durationMs: Math.max(0, this.#emitter.clock.now() - startedAt),
-      });
+      if (this.#emitter.hasObservers) {
+        this.#emitter.observe({
+          policy: this.name,
+          kind: this.kind,
+          outcome: "success",
+          durationMs: Math.max(0, this.#emitter.clock.now() - startedAt),
+        });
+      }
       return result;
     } catch (error) {
       if (signal?.aborted && !this.#fallbackOnAbort) {
@@ -110,23 +112,29 @@ export class FallbackPolicy<TFallback = unknown> implements ResiliencePolicy<TFa
           // 隔离旁路异常
         }
       }
-      this.#emitter.emitEvent(RESILIENCE_EVENTS.FallbackTriggered, {
-        policy: this.name,
-        durationMs,
-      });
-      this.#emitter.observe({
-        policy: this.name,
-        kind: this.kind,
-        outcome: "fallback",
-        durationMs,
-        event: RESILIENCE_EVENTS.FallbackTriggered,
-        error,
-      });
-      this.#emitter.logWarn(`Resilience fallback "${this.name}" triggered`, {
-        event: RESILIENCE_EVENTS.FallbackTriggered,
-        policy: this.name,
-        durationMs,
-      });
+      if (this.#emitter.hasEventBus) {
+        this.#emitter.emitEvent(RESILIENCE_EVENTS.FallbackTriggered, {
+          policy: this.name,
+          durationMs,
+        });
+      }
+      if (this.#emitter.hasObservers) {
+        this.#emitter.observe({
+          policy: this.name,
+          kind: this.kind,
+          outcome: "fallback",
+          durationMs,
+          event: RESILIENCE_EVENTS.FallbackTriggered,
+          error,
+        });
+      }
+      if (this.#emitter.hasLogger) {
+        this.#emitter.logWarn(`Resilience fallback "${this.name}" triggered`, {
+          event: RESILIENCE_EVENTS.FallbackTriggered,
+          policy: this.name,
+          durationMs,
+        });
+      }
       return fallbackValue;
     }
   }

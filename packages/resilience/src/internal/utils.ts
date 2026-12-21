@@ -12,6 +12,9 @@ import type { ResilienceEventName } from "../events.ts";
 /** 运行期只读聚合发射器：安全隔离 Logger、EventBus 与多个 ResilienceObserver。 */
 export interface ResilienceEmitter {
   readonly clock: ResilienceClock;
+  readonly hasObservers: boolean;
+  readonly hasEventBus: boolean;
+  readonly hasLogger: boolean;
   emitEvent(event: ResilienceEventName, payload: Readonly<Record<string, unknown>>): void;
   observe(observation: ResilienceObservation): void;
   logDebug(message: string, context: LogContext): void;
@@ -177,6 +180,9 @@ export function createEmitter(hooks?: ResilienceRuntimeHooks): ResilienceEmitter
 
   return {
     clock,
+    hasObservers: observers.length > 0,
+    hasEventBus: eventBus !== undefined,
+    hasLogger: logger !== undefined,
     emitEvent(event, payload) {
       if (!eventBus) return;
       try {

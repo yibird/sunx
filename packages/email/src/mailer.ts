@@ -51,6 +51,8 @@ import { MemoryEmailTransport } from "./transports/memory.ts";
 const DEFAULT_RETRY_MAX_ATTEMPTS = 1;
 const DEFAULT_RETRY_DELAY_MS = 200;
 const DEFAULT_RETRY_MAX_DELAY_MS = 5_000;
+const DEFAULT_BATCH_CONCURRENCY = 5;
+const SET_DEFAULT_LOGGER = Symbol.for("sunx:email:setDefaultLogger");
 
 /** `Mailer` 核心门面配置选项；支持按 `templates` 保留模板名与数据结构类型。 */
 export interface MailerOptions<Templates extends EmailTemplateMap = EmailTemplateMap> {
@@ -77,6 +79,8 @@ export interface MailerOptions<Templates extends EmailTemplateMap = EmailTemplat
   readonly maxTotalAttachmentBytes?: number;
   /** 针对可重试传输错误（`EmailTransportError.retryable === true`）的指数退避重试配置。 */
   readonly retry?: EmailRetryOptions;
+  /** 传输器未实现 `sendBatch()` 时的回退并发度，默认 `5`。 */
+  readonly batchConcurrency?: number;
   /** 旁路观测钩子；同步异常与异步拒绝均会被隔离。 */
   readonly observer?: EmailObserver;
   /** 多个旁路观测钩子（与 `observer` 合并执行）；每个观测器的同步异常与异步拒绝均独立隔离。 */
@@ -107,6 +111,7 @@ export interface PreparedMailerOptions {
   readonly defaults: NormalizeMessageDefaults;
   readonly limits: NormalizeMessageLimits;
   readonly retry: NormalizedRetryConfig;
+  readonly batchConcurrency: number;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   readonly templateEntries: readonly (readonly [string, EmailTemplateRenderer<any>])[];
   readonly observers: readonly EmailObserver[];
@@ -121,6 +126,7 @@ interface InternalMailerConfig {
   readonly defaults: NormalizeMessageDefaults;
   readonly limits: NormalizeMessageLimits;
   readonly retry: NormalizedRetryConfig;
+  readonly batchConcurrency: number;
   readonly templates: EmailTemplateRegistry;
   readonly observers: readonly EmailObserver[];
   readonly onBeforeSend: EmailBeforeSendHook | undefined;
@@ -335,6 +341,11 @@ export function prepareMailerOptions(options: MailerOptions): PreparedMailerOpti
     "maxTotalAttachmentBytes",
   );
   const retry = normalizeRetryConfig(options.retry);
+  const batchConcurrency = assertPositiveInteger(
+    options.batchConcurrency,
+    DEFAULT_BATCH_CONCURRENCY,
+    "batchConcurrency",
+  );
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const templateMap = new Map<string, EmailTemplateRenderer<any>>();
@@ -393,6 +404,7 @@ export function prepareMailerOptions(options: MailerOptions): PreparedMailerOpti
       maxTotalAttachmentBytes,
     }),
     retry,
+    batchConcurrency,
     templateEntries: Object.freeze([...templateMap.entries()]),
     observers: Object.freeze(activeObservers),
     onBeforeSend: options.onBeforeSend,
@@ -419,6 +431,12 @@ export function createMailerFromPrepared(
   const rawLogger = prepared.logger ?? fallbackLogger;
   const logger =
     rawLogger !== undefined ? packageLogger(rawLogger, "email") : createLogger({ level: "silent" });
+  const attachLogger = (
+    transport as unknown as Record<symbol, ((value: Logger) => void) | undefined>
+  )[SET_DEFAULT_LOGGER];
+  if (typeof attachLogger === "function") {
+    attachLogger.call(transport, logger);
+  }
 
   return new Mailer({
     transport,
@@ -426,6 +444,7 @@ export function createMailerFromPrepared(
     defaults: prepared.defaults,
     limits: prepared.limits,
     retry: prepared.retry,
+    batchConcurrency: prepared.batchConcurrency,
     templates: new EmailTemplateRegistry(prepared.templateEntries),
     observers: prepared.observers,
     onBeforeSend: prepared.onBeforeSend,
@@ -499,11 +518,13 @@ export class Mailer<Templates extends EmailTemplateMap = EmailTemplateMap>
   readonly #defaults: NormalizeMessageDefaults;
   readonly #limits: NormalizeMessageLimits;
   readonly #retry: NormalizedRetryConfig;
+  readonly #batchConcurrency: number;
   readonly #templates: EmailTemplateRegistry;
   readonly #observers: readonly EmailObserver[];
   readonly #onBeforeSend: EmailBeforeSendHook | undefined;
   readonly #logger: Logger;
   readonly #clock: EmailClock;
+  readonly #inFlight = new Set<Promise<unknown>>();
   #closed = false;
   #closing: Promise<void> | undefined;
 
@@ -514,6 +535,7 @@ export class Mailer<Templates extends EmailTemplateMap = EmailTemplateMap>
     this.#defaults = config.defaults;
     this.#limits = config.limits;
     this.#retry = config.retry;
+    this.#batchConcurrency = config.batchConcurrency;
     this.#templates = config.templates;
     this.#observers = config.observers;
     this.#onBeforeSend = config.onBeforeSend;
@@ -546,105 +568,187 @@ export class Mailer<Templates extends EmailTemplateMap = EmailTemplateMap>
   /** 校验、规范化并发送单封邮件；可重试传输故障按配置自动指数退避重试。 */
   async send(message: EmailMessage): Promise<EmailSendResult> {
     let recipientCount: number | undefined;
-    return this.#observed(
-      "send",
-      async () => {
-        this.#assertOpen();
-        const normalized = this.#applyBeforeSend(
-          await normalizeMessage(message, this.#defaults, this.#limits),
-        );
-        recipientCount = countRecipients(normalized);
-        const result = await this.#executeWithRetry(
-          "send",
-          () => this.#transport.send(normalized),
-          normalized.signal,
-        );
-        this.#log("debug", `Email "${result.id}" sent via "${this.#transport.name}".`, {
-          event: "email.sent",
-          transport: this.#transport.name,
-          id: result.id,
+    return this.#trackInFlight(
+      this.#observed(
+        "send",
+        async () => {
+          this.#assertOpen();
+          const normalized = this.#applyBeforeSend(
+            await normalizeMessage(message, this.#defaults, this.#limits),
+          );
+          recipientCount = countRecipients(normalized);
+          const result = await this.#executeWithRetry(
+            "send",
+            () => this.#transport.send(normalized),
+            normalized.signal,
+          );
+          this.#log("debug", `Email "${result.id}" sent via "${this.#transport.name}".`, {
+            event: "email.sent",
+            transport: this.#transport.name,
+            id: result.id,
+            recipientCount,
+          });
+          return result;
+        },
+        () => ({
           recipientCount,
-        });
-        return result;
-      },
-      () => ({
-        recipientCount,
-        messageCount: 1,
-      }),
+          messageCount: 1,
+        }),
+      ),
     );
   }
 
   /**
    * 批量校验并发送多封邮件：
    * - 发送前先完成全部消息校验（任一非法即快速失败，不产生部分发送）；
-   * - 传输器实现原生 `sendBatch` 时直接委托，否则逐封顺序回退发送。
+   * - 传输器实现原生 `sendBatch` 时按分片委托并逐片重试（附带稳定分片幂等键，避免重发已成功分片）；
+   * - 未实现原生 `sendBatch` 时按有界并发（默认 `5`）逐封发送与重试；
+   * - 失败时在抛出的 `EmailTransportError.results` 上保留已完成的部分结果。
    */
   async sendBatch(messages: readonly EmailMessage[]): Promise<readonly EmailSendResult[]> {
     let recipientCount: number | undefined;
     let messageCount: number | undefined;
-    return this.#observed(
-      "sendBatch",
-      async () => {
-        this.#assertOpen();
-        if (!Array.isArray(messages)) {
-          throw new EmailValidationError("Email batch messages must be an array.");
-        }
-        messageCount = messages.length;
-        if (messages.length === 0) {
-          recipientCount = 0;
-          return Object.freeze([]);
-        }
+    return this.#trackInFlight(
+      this.#observed(
+        "sendBatch",
+        async () => {
+          this.#assertOpen();
+          if (!Array.isArray(messages)) {
+            throw new EmailValidationError("Email batch messages must be an array.");
+          }
+          messageCount = messages.length;
+          if (messages.length === 0) {
+            recipientCount = 0;
+            return Object.freeze([]);
+          }
 
-        const normalizedList: NormalizedEmailMessage[] = [];
-        let totalRecipients = 0;
-        for (const msg of messages) {
-          const normalized = this.#applyBeforeSend(
-            await normalizeMessage(msg, this.#defaults, this.#limits),
+          const normalizedList: NormalizedEmailMessage[] = [];
+          let totalRecipients = 0;
+          for (const msg of messages) {
+            const normalized = this.#applyBeforeSend(
+              await normalizeMessage(msg, this.#defaults, this.#limits),
+            );
+            totalRecipients += countRecipients(normalized);
+            normalizedList.push(normalized);
+          }
+          recipientCount = totalRecipients;
+
+          let results: readonly EmailSendResult[];
+          if (typeof this.#transport.sendBatch === "function") {
+            const chunkSize =
+              this.#transport.maxBatchSize !== undefined &&
+              Number.isInteger(this.#transport.maxBatchSize) &&
+              this.#transport.maxBatchSize > 0
+                ? this.#transport.maxBatchSize
+                : normalizedList.length;
+            const totalChunks = Math.ceil(normalizedList.length / chunkSize);
+            const sent: EmailSendResult[] = [];
+            for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex++) {
+              const start = chunkIndex * chunkSize;
+              const chunk = normalizedList.slice(start, start + chunkSize);
+              const firstKey = chunk[0]?.idempotencyKey;
+              if (this.#retry.maxAttempts > 1 && firstKey === undefined && chunk.length > 0) {
+                const stableKey = crypto.randomUUID();
+                chunk[0] = Object.freeze({ ...chunk[0]!, idempotencyKey: stableKey });
+              }
+              const uniqueSignals = new Set<AbortSignal>();
+              for (const item of chunk) {
+                if (item.signal) uniqueSignals.add(item.signal);
+              }
+              const combined = createBatchAbortSignal([...uniqueSignals]);
+              try {
+                const chunkResults = await this.#executeWithRetry(
+                  "sendBatch",
+                  () => this.#transport.sendBatch!(chunk),
+                  combined.signal,
+                );
+                sent.push(...chunkResults);
+              } catch (error) {
+                const partialFromError =
+                  error instanceof EmailTransportError && error.results !== undefined
+                    ? error.results
+                    : [];
+                const combinedPartial = Object.freeze([...sent, ...partialFromError]);
+                if (error instanceof EmailTransportError) {
+                  throw new EmailTransportError(error.transport, error.message, {
+                    retryable: error.retryable,
+                    statusCode: error.statusCode,
+                    cause: error.cause ?? error,
+                    results: combinedPartial,
+                  });
+                }
+                throw error;
+              } finally {
+                combined.cleanup();
+              }
+            }
+            results = Object.freeze(sent);
+          } else {
+            const orderedResults = new Array<EmailSendResult | undefined>(normalizedList.length);
+            const workerCount = Math.min(this.#batchConcurrency, normalizedList.length);
+            let nextIndex = 0;
+            let firstError: unknown;
+            let hasError = false;
+            const workers = Array.from({ length: workerCount }, async () => {
+              while (!hasError) {
+                const index = nextIndex++;
+                if (index >= normalizedList.length) return;
+                const item = normalizedList[index]!;
+                try {
+                  orderedResults[index] = await this.#executeWithRetry(
+                    "send",
+                    () => this.#transport.send(item),
+                    item.signal,
+                  );
+                } catch (error) {
+                  if (!hasError) {
+                    hasError = true;
+                    firstError = error;
+                  }
+                  return;
+                }
+              }
+            });
+            await Promise.all(workers);
+            const completed = orderedResults.filter(
+              (entry): entry is EmailSendResult => entry !== undefined,
+            );
+            if (hasError) {
+              if (firstError instanceof EmailTransportError) {
+                throw new EmailTransportError(firstError.transport, firstError.message, {
+                  retryable: firstError.retryable,
+                  statusCode: firstError.statusCode,
+                  cause: firstError.cause ?? firstError,
+                  results: completed,
+                });
+              }
+              throw new EmailTransportError(
+                this.#transport.name,
+                `Email sendBatch failed on transport "${this.#transport.name}".`,
+                { retryable: false, cause: firstError, results: completed },
+              );
+            }
+            results = Object.freeze(completed);
+          }
+
+          this.#log(
+            "debug",
+            `Email batch (${results.length}) sent via "${this.#transport.name}".`,
+            {
+              event: "email.batchSent",
+              transport: this.#transport.name,
+              messageCount: results.length,
+              recipientCount,
+            },
           );
-          totalRecipients += countRecipients(normalized);
-          normalizedList.push(normalized);
-        }
-        recipientCount = totalRecipients;
 
-        let results: readonly EmailSendResult[];
-        if (typeof this.#transport.sendBatch === "function") {
-          const uniqueSignals = new Set<AbortSignal>();
-          for (const item of normalizedList) {
-            if (item.signal) uniqueSignals.add(item.signal);
-          }
-          const combined = createBatchAbortSignal([...uniqueSignals]);
-          try {
-            results = await this.#executeWithRetry(
-              "sendBatch",
-              () => this.#transport.sendBatch!(normalizedList),
-              combined.signal,
-            );
-          } finally {
-            combined.cleanup();
-          }
-        } else {
-          const sent: EmailSendResult[] = [];
-          for (const item of normalizedList) {
-            sent.push(
-              await this.#executeWithRetry("send", () => this.#transport.send(item), item.signal),
-            );
-          }
-          results = Object.freeze(sent);
-        }
-
-        this.#log("debug", `Email batch (${results.length}) sent via "${this.#transport.name}".`, {
-          event: "email.batchSent",
-          transport: this.#transport.name,
-          messageCount: results.length,
+          return Object.freeze([...results]);
+        },
+        () => ({
           recipientCount,
-        });
-
-        return Object.freeze([...results]);
-      },
-      () => ({
-        recipientCount,
-        messageCount,
-      }),
+          messageCount,
+        }),
+      ),
     );
   }
 
@@ -665,62 +769,67 @@ export class Mailer<Templates extends EmailTemplateMap = EmailTemplateMap>
     message: EmailTemplateMessage,
   ): Promise<EmailSendResult> {
     let recipientCount: number | undefined;
-    return this.#observed(
-      "send",
-      async () => {
-        this.#assertOpen();
-        if (typeof message !== "object" || message === null || Array.isArray(message)) {
-          throw new EmailValidationError("Email message must be an object.");
-        }
-
-        const rendered = await this.#templates.render(name, data);
-        // 避免重复规范化 message.headers：仅在模板提供 headers 时合并到有效默认头，交由 normalizeMessage 单次校验。
-        let effectiveDefaults = this.#defaults;
-        if (rendered.headers !== undefined) {
-          const templateHeaders = normalizeHeaders(rendered.headers, `template("${name}").headers`);
-          if (Object.keys(templateHeaders).length > 0) {
-            effectiveDefaults = {
-              ...this.#defaults,
-              headers: mergeHeaders(this.#defaults.headers, templateHeaders),
-            };
+    return this.#trackInFlight(
+      this.#observed(
+        "send",
+        async () => {
+          this.#assertOpen();
+          if (typeof message !== "object" || message === null || Array.isArray(message)) {
+            throw new EmailValidationError("Email message must be an object.");
           }
-        }
 
-        const text = message.text ?? rendered.text;
-        const html = message.html ?? rendered.html;
-        const mergedMessage = {
-          ...message,
-          subject: message.subject ?? rendered.subject,
-          ...(text === undefined ? {} : { text }),
-          ...(html === undefined ? {} : { html }),
-        } as EmailMessage;
+          const rendered = await this.#templates.render(name, data);
+          // 避免重复规范化 message.headers：仅在模板提供 headers 时合并到有效默认头，交由 normalizeMessage 单次校验。
+          let effectiveDefaults = this.#defaults;
+          if (rendered.headers !== undefined) {
+            const templateHeaders = normalizeHeaders(
+              rendered.headers,
+              `template("${name}").headers`,
+            );
+            if (Object.keys(templateHeaders).length > 0) {
+              effectiveDefaults = {
+                ...this.#defaults,
+                headers: mergeHeaders(this.#defaults.headers, templateHeaders),
+              };
+            }
+          }
 
-        const normalized = this.#applyBeforeSend(
-          await normalizeMessage(mergedMessage, effectiveDefaults, this.#limits),
-        );
-        recipientCount = countRecipients(normalized);
-        const result = await this.#executeWithRetry(
-          "send",
-          () => this.#transport.send(normalized),
-          normalized.signal,
-        );
-        this.#log(
-          "debug",
-          `Template email "${name}" (${result.id}) sent via "${this.#transport.name}".`,
-          {
-            event: "email.sent",
-            transport: this.#transport.name,
-            id: result.id,
-            template: name,
-            recipientCount,
-          },
-        );
-        return result;
-      },
-      () => ({
-        recipientCount,
-        messageCount: 1,
-      }),
+          const text = message.text ?? rendered.text;
+          const html = message.html ?? rendered.html;
+          const mergedMessage = {
+            ...message,
+            subject: message.subject ?? rendered.subject,
+            ...(text === undefined ? {} : { text }),
+            ...(html === undefined ? {} : { html }),
+          } as EmailMessage;
+
+          const normalized = this.#applyBeforeSend(
+            await normalizeMessage(mergedMessage, effectiveDefaults, this.#limits),
+          );
+          recipientCount = countRecipients(normalized);
+          const result = await this.#executeWithRetry(
+            "send",
+            () => this.#transport.send(normalized),
+            normalized.signal,
+          );
+          this.#log(
+            "debug",
+            `Template email "${name}" (${result.id}) sent via "${this.#transport.name}".`,
+            {
+              event: "email.sent",
+              transport: this.#transport.name,
+              id: result.id,
+              template: name,
+              recipientCount,
+            },
+          );
+          return result;
+        },
+        () => ({
+          recipientCount,
+          messageCount: 1,
+        }),
+      ),
     );
   }
 
@@ -769,6 +878,9 @@ export class Mailer<Templates extends EmailTemplateMap = EmailTemplateMap>
     this.#closed = true;
 
     const closing = this.#observed("close", async () => {
+      if (this.#inFlight.size > 0) {
+        await Promise.allSettled([...this.#inFlight]);
+      }
       if (!this.#ownsTransport || typeof this.#transport.close !== "function") {
         return;
       }
@@ -820,6 +932,15 @@ export class Mailer<Templates extends EmailTemplateMap = EmailTemplateMap>
   /** 标准异步释放协议（支持 `await using mailer = createMailer(...)`），等价于 `close()`。 */
   async [Symbol.asyncDispose](): Promise<void> {
     await this.close();
+  }
+
+  #trackInFlight<T>(promise: Promise<T>): Promise<T> {
+    this.#inFlight.add(promise);
+    const cleanup = () => {
+      this.#inFlight.delete(promise);
+    };
+    promise.then(cleanup, cleanup);
+    return promise;
   }
 
   #assertOpen(): void {

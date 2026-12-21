@@ -4,6 +4,8 @@ import {
   type InjectionToken,
   type Logger,
   type ModuleInput,
+  type OptionalDependency,
+  type ProviderDependency,
 } from "@sunxjs/core";
 import { nextCronAt, timezoneProblem } from "./cron.ts";
 import { ScheduleConfigurationError, ScheduleDefinitionError, ScheduleError } from "./errors.ts";
@@ -13,6 +15,7 @@ import type {
   OverlapPolicy,
   ScheduleExecutionWrapper,
   ScheduleFailureContext,
+  ScheduleLock,
   ScheduleSource,
 } from "./types.ts";
 
@@ -88,12 +91,14 @@ export interface ScheduleModuleOptions {
   readonly onError?: (context: ScheduleFailureContext) => void | Promise<void>;
   /** 可选执行包装钩子，环绕每次调度执行以注入 `AsyncLocalStorage` 上下文或追踪 Span；钩子异常会被安全隔离。 */
   readonly wrapExecution?: ScheduleExecutionWrapper;
+  /** 可选默认分布式锁实现，用于在多实例部署中协调单节点执行互斥。 */
+  readonly lock?: ScheduleLock;
   /** 停机排空配置。 */
   readonly shutdown?: ScheduleShutdownOptions;
 }
 
 /** `ScheduleModule.forRootAsync()` 异步配置；`imports` 同时参与工厂依赖和目标模块图。 */
-export type ScheduleModuleAsyncOptions<D extends readonly InjectionToken[] = readonly []> =
+export type ScheduleModuleAsyncOptions<D extends readonly ProviderDependency[] = readonly []> =
   AsyncModuleConfig<Omit<ScheduleModuleOptions, "imports">, D>;
 
 /** `Scheduler.remove()` 操作选项。 */
@@ -134,6 +139,7 @@ export interface NormalizedScheduleModuleOptions {
   readonly logger?: Logger;
   readonly onError?: (context: ScheduleFailureContext) => void | Promise<void>;
   readonly wrapExecution?: ScheduleExecutionWrapper;
+  readonly lock?: ScheduleLock;
   readonly shutdown: {
     readonly timeout: number;
     readonly abortRunning: boolean;
@@ -141,9 +147,9 @@ export interface NormalizedScheduleModuleOptions {
 }
 
 /** 规范化后的 `forRootAsync` 静态配置。 */
-export interface NormalizedScheduleModuleAsyncOptions<D extends readonly InjectionToken[]> {
+export interface NormalizedScheduleModuleAsyncOptions<D extends readonly ProviderDependency[]> {
   readonly imports: readonly ModuleInput[];
-  readonly inject: readonly InjectionToken[];
+  readonly inject: readonly ProviderDependency[];
   readonly useFactory: ScheduleModuleAsyncOptions<D>["useFactory"];
 }
 
@@ -176,6 +182,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isToken(value: unknown): value is InjectionToken<unknown> {
   return typeof value === "function" || typeof value === "string" || typeof value === "symbol";
+}
+
+function isOptionalDependency(value: unknown): value is OptionalDependency {
+  return isRecord(value) && value.optional === true && isToken(value.token);
 }
 
 function fail(ErrorType: ErrorClass, message: string, options?: ErrorOptions): never {
@@ -257,6 +267,13 @@ function assertTimeout(value: unknown, label: string, ErrorType: ErrorClass): nu
   return assertInteger(value, 1, MAX_TIMER_DELAY, label, ErrorType);
 }
 
+function assertLock(value: unknown, label: string, ErrorType: ErrorClass): ScheduleLock {
+  if (!isRecord(value) || typeof value.acquire !== "function") {
+    fail(ErrorType, `${label} must be an object implementing acquire().`);
+  }
+  return value as unknown as ScheduleLock;
+}
+
 function assertDescription(
   value: unknown,
   label: string,
@@ -304,6 +321,7 @@ export function validateCommonScheduleOptions(
     );
   }
   if (options.timeout !== undefined) assertTimeout(options.timeout, `${label}: timeout`, ErrorType);
+  if (options.lock !== undefined) assertLock(options.lock, `${label}: lock`, ErrorType);
   assertDescription(options.description, `${label}: description`, ErrorType);
 }
 
@@ -421,6 +439,10 @@ export function normalizeScheduleModuleOptions(
   if (input.wrapExecution !== undefined && typeof input.wrapExecution !== "function") {
     fail(ScheduleConfigurationError, "wrapExecution must be a function.");
   }
+  const lock =
+    input.lock === undefined
+      ? undefined
+      : assertLock(input.lock, "lock", ScheduleConfigurationError);
 
   const shutdown = input.shutdown;
   if (shutdown !== undefined && !isRecord(shutdown)) {
@@ -452,12 +474,13 @@ export function normalizeScheduleModuleOptions(
     ...(logger === undefined ? {} : { logger }),
     ...(input.onError === undefined ? {} : { onError: input.onError }),
     ...(input.wrapExecution === undefined ? {} : { wrapExecution: input.wrapExecution }),
+    ...(lock === undefined ? {} : { lock }),
     shutdown: Object.freeze({ timeout: shutdownTimeout, abortRunning }),
   });
 }
 
 /** 在 `ScheduleModule.forRootAsync()` 调用期即刻校验异步配置的外层结构，尽早暴露接线错误。 */
-export function normalizeScheduleModuleAsyncOptions<const D extends readonly InjectionToken[]>(
+export function normalizeScheduleModuleAsyncOptions<const D extends readonly ProviderDependency[]>(
   options: ScheduleModuleAsyncOptions<D>,
 ): NormalizedScheduleModuleAsyncOptions<D> {
   if (!isRecord(options)) {
@@ -477,8 +500,11 @@ export function normalizeScheduleModuleAsyncOptions<const D extends readonly Inj
     fail(ScheduleConfigurationError, "inject must be an array.");
   }
   const inject = (options.inject ?? []).map((entry, index) => {
-    if (!isToken(entry)) {
-      fail(ScheduleConfigurationError, `inject[${index}] must be a provider token.`);
+    if (!isToken(entry) && !isOptionalDependency(entry)) {
+      fail(
+        ScheduleConfigurationError,
+        `inject[${index}] must be a provider token or optional() dependency.`,
+      );
     }
     return entry;
   });
@@ -548,6 +574,10 @@ export function normalizeScheduleDefinition(
     input.timeout === undefined
       ? defaults.timeout
       : assertTimeout(input.timeout, `${label}: timeout`, ScheduleDefinitionError);
+  const lock =
+    input.lock === undefined
+      ? defaults.lock
+      : assertLock(input.lock, `${label}: lock`, ScheduleDefinitionError);
   const description = assertDescription(
     input.description,
     `${label}: description`,
@@ -560,6 +590,7 @@ export function normalizeScheduleDefinition(
     overlap,
     maxConcurrent,
     ...(timeout === undefined ? {} : { timeout }),
+    ...(lock === undefined ? {} : { lock }),
     ...(description === undefined ? {} : { description }),
     source: Object.freeze({ ...source }),
   } as const;

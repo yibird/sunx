@@ -23,6 +23,44 @@ const NULL_BODY_STATUSES = new Set([101, 204, 205, 304]);
 /** 控制字符检测正则（含 CR、LF、NUL 等 ASCII 控制字符）。 */
 const CONTROL_CHAR_RE = /[\x00-\x1F\x7F]/;
 
+/** 内部符号：在进程内 `MemoryIdempotencyStore` 与 `deserializeHttpResponse` 间直传原始 `Uint8Array`，免除 Base64 编解码开销。 */
+export const RAW_BODY_BYTES = Symbol.for("sunx.idempotency.rawBodyBytes");
+
+function compareCodePoint(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function pathnameFromUrl(url: string): string {
+  const schemeEnd = url.indexOf("://");
+  const pathStart = schemeEnd === -1 ? 0 : url.indexOf("/", schemeEnd + 3);
+  if (pathStart === -1) return "/";
+  let pathEnd = url.length;
+  const queryIndex = url.indexOf("?", pathStart);
+  if (queryIndex !== -1 && queryIndex < pathEnd) pathEnd = queryIndex;
+  const hashIndex = url.indexOf("#", pathStart);
+  if (hashIndex !== -1 && hashIndex < pathEnd) pathEnd = hashIndex;
+  return url.slice(pathStart, pathEnd);
+}
+
+export function attachRawBodyBytes(
+  serialized: SerializedHttpResponse,
+  bytes: Uint8Array,
+): SerializedHttpResponse {
+  Object.defineProperty(serialized, RAW_BODY_BYTES, {
+    value: bytes,
+    enumerable: false,
+    configurable: true,
+    writable: false,
+  });
+  return serialized;
+}
+
+export function getRawBodyBytes(value: unknown): Uint8Array | undefined {
+  if (value === null || typeof value !== "object") return undefined;
+  const raw = (value as Record<symbol, unknown>)[RAW_BODY_BYTES];
+  return raw instanceof Uint8Array ? raw : undefined;
+}
+
 /** 校验并裁剪幂等键：拒绝空字符串、超长键以及包含控制字符的非法输入。 */
 export function normalizeIdempotencyKey(rawKey: string, maxKeyLength: number): string {
   if (typeof rawKey !== "string") {
@@ -121,22 +159,23 @@ export async function readBodyBounded(
 
 /**
  * 计算确定性 HTTP 请求 SHA-256 指纹：
- * - 覆盖方法、路径、排序后的查询参数、Content-Type 与克隆后的原始请求体；
+ * - 覆盖方法、路径、排序后的查询参数、Content-Type 与克隆后的完整原始请求体；
+ * - 流式分块直写 `Bun.CryptoHasher("sha256")`，零请求体整包预分配，消除 >1 MiB 前缀碰撞；
  * - 仅读取 `ctx.req.clone()`，绝不消费原始 `ctx.req`，兼容 `@sunxjs/http` 输入校验与处理器读取。
  */
 export async function computeRequestFingerprint(
   ctx: HttpContext,
-  maxBodyBytes: number,
+  _maxBodyBytes?: number,
 ): Promise<string> {
   const hasher = new Bun.CryptoHasher("sha256");
   hasher.update(ctx.method);
   hasher.update("\0");
-  hasher.update(new URL(ctx.req.url).pathname);
+  hasher.update(pathnameFromUrl(ctx.req.url));
   hasher.update("\0");
 
-  // 对 query 参数排序，避免键顺序差异引起误报
+  // 对 query 参数按确定性码点序排列，避免键顺序差异及 locale 抖动引起误报
   const queryEntries = [...ctx.query.entries()].sort((a, b) =>
-    a[0] === b[0] ? a[1].localeCompare(b[1]) : a[0].localeCompare(b[0]),
+    a[0] === b[0] ? compareCodePoint(a[1], b[1]) : compareCodePoint(a[0], b[0]),
   );
   for (const [k, v] of queryEntries) {
     hasher.update(k);
@@ -163,11 +202,20 @@ export async function computeRequestFingerprint(
 
   if (hasBody) {
     const clone = request.clone();
-    const { bytes, truncated } = await readBodyBounded(clone.body, maxBodyBytes);
-    hasher.update(bytes);
-    if (truncated) {
-      hasher.update("\0truncated:");
-      hasher.update(contentLength ?? "stream");
+    const stream = clone.body;
+    if (stream !== null) {
+      const reader = stream.getReader();
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value !== undefined && value.byteLength > 0) {
+            hasher.update(value);
+          }
+        }
+      } finally {
+        reader.releaseLock();
+      }
     }
   }
 
@@ -184,6 +232,7 @@ export async function serializeHttpResponse(
     readonly maxResponseBytes: number;
     readonly ignoredHeaders: ReadonlySet<string>;
     readonly allowedHeaders?: ReadonlySet<string>;
+    readonly preferRawBytes?: boolean;
   },
 ): Promise<
   | { readonly tooLarge: false; readonly serialized: SerializedHttpResponse }
@@ -216,6 +265,20 @@ export async function serializeHttpResponse(
     if (options.allowedHeaders !== undefined && !options.allowedHeaders.has(lower)) return;
     headers.push([name, value]);
   });
+
+  if (options.preferRawBytes) {
+    const serialized: SerializedHttpResponse = {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+      bodyBase64: "",
+    };
+    attachRawBodyBytes(serialized, bodyBytes);
+    return {
+      tooLarge: false,
+      serialized,
+    };
+  }
 
   const bodyBase64 = bodyBytes.byteLength === 0 ? "" : Buffer.from(bodyBytes).toString("base64");
   return {
@@ -250,10 +313,13 @@ export function deserializeHttpResponse(
     });
   }
 
+  const rawBytes = getRawBodyBytes(serialized);
   const body =
-    serialized.bodyBase64.length === 0
-      ? new Uint8Array(0)
-      : Uint8Array.from(Buffer.from(serialized.bodyBase64, "base64"));
+    rawBytes !== undefined
+      ? rawBytes
+      : serialized.bodyBase64.length === 0
+        ? new Uint8Array(0)
+        : Uint8Array.from(Buffer.from(serialized.bodyBase64, "base64"));
 
   return new Response(body, {
     status: serialized.status,

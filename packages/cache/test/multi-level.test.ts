@@ -826,3 +826,45 @@ test("multi-level batch operations use native mget/mset/mdel on both local and r
   expect(await localInner2.has("nat:k1")).toBe(false);
   expect(await localInner2.has("nat:k2")).toBe(false);
 });
+
+test("multi-level mget prefers remote.mgetWithTtl and avoids per-key getTtl RPCs", async () => {
+  const local = new MemoryStore();
+  const remoteInner = new MemoryStore();
+  let mgetWithTtlCalls = 0;
+  let getTtlCalls = 0;
+  const remote: CacheStore = {
+    get: (k) => remoteInner.get(k),
+    set: (k, v, o) => remoteInner.set(k, v, o),
+    del: (k) => remoteInner.del(k),
+    has: (k) => remoteInner.has(k),
+    getTtl: (k) => {
+      getTtlCalls++;
+      return remoteInner.getTtl(k);
+    },
+    delByPattern: (p) => remoteInner.delByPattern(p),
+    clear: () => remoteInner.clear(),
+    mgetWithTtl: (keys) => {
+      mgetWithTtlCalls++;
+      return remoteInner.mgetWithTtl(keys);
+    },
+  };
+  await remoteInner.set("app:a", JSON.stringify(1), { ttl: 500 });
+  await remoteInner.set("app:b", JSON.stringify(2), { ttl: 500 });
+  const instance = await createCache({
+    namespace: "app",
+    local: { store: local, defaultTtl: 100 },
+    remote: { store: remote },
+  });
+  caches.push(instance);
+
+  const result = await instance.mget<number>(["a", "b", "missing"]);
+  expect([...result.entries()]).toEqual([
+    ["a", 1],
+    ["b", 2],
+  ]);
+  expect(mgetWithTtlCalls).toBe(1);
+  expect(getTtlCalls).toBe(0);
+  expect(await local.getTtl("app:a")).toBe(100);
+  expect(await local.getTtl("app:b")).toBe(100);
+  expect(await local.has("app:missing")).toBe(false);
+});

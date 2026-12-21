@@ -31,6 +31,7 @@ import type { RpcHttpContextLike, RpcHttpMiddleware } from "../server.ts";
 import {
   bindAbort,
   composeInterceptors,
+  createBackpressuredReadableStream,
   createRpcCallContext,
   drainActiveWork,
   emitRpcEvent,
@@ -165,6 +166,7 @@ interface CompiledConnectMethod {
   readonly fullPath: string;
   readonly procedure: string;
   readonly definition: ConnectMethodDefinition;
+  readonly chain: readonly RpcInterceptor[];
 }
 
 /** 构造类型安全的 Connect Unary 方法定义（自动省略手写 `kind: "unary" as const` 并推导请求/响应类型）。 */
@@ -267,17 +269,14 @@ function requestBodyToAsyncIterable(request: Request): AsyncIterable<Uint8Array>
 
 function asyncIterableToReadableStream(
   iterable: AsyncIterable<Uint8Array>,
+  signal?: AbortSignal,
 ): ReadableStream<Uint8Array> {
-  return new ReadableStream<Uint8Array>({
-    async start(controller) {
-      try {
-        for await (const chunk of iterable) {
-          controller.enqueue(chunk);
-        }
-        controller.close();
-      } catch (error) {
-        controller.error(error);
-      }
+  return createBackpressuredReadableStream({
+    source: iterable,
+    signal,
+    transform: (chunk) => chunk,
+    onError: (error, controller) => {
+      controller.error(error);
     },
   });
 }
@@ -327,6 +326,8 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
     this.#routesFactory = options.routes;
     this.#createConnectRouter = options.createConnectRouter;
 
+    this.#interceptors = Object.freeze([...(options.interceptors ?? [])]);
+
     for (const rawService of options.services ?? []) {
       const service = defineConnectService(rawService);
       for (const [methodName, def] of Object.entries(service.methods)) {
@@ -336,10 +337,18 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
         if (this.#nativeMethods.has(fullPath)) {
           throw new RpcConfigurationError(`Duplicate Connect RPC method "${procedure}".`);
         }
+        const defInterceptors = def.interceptors ?? [];
+        const chain =
+          this.#interceptors.length === 0
+            ? defInterceptors
+            : defInterceptors.length === 0
+              ? this.#interceptors
+              : Object.freeze([...this.#interceptors, ...defInterceptors]);
         const compiled: CompiledConnectMethod = Object.freeze({
           fullPath,
           procedure,
           definition: def,
+          chain,
         });
         this.#nativeMethods.set(fullPath, compiled);
         // 同时兼容原大小写方法名（如 `getUser` 与 `GetUser`）
@@ -357,7 +366,6 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
     this.#maxBodyBytes = maxBodyBytes;
     this.#timeoutMs = options.timeoutMs ?? 0;
     this.#exposeInternalErrors = options.exposeInternalErrors === true;
-    this.#interceptors = Object.freeze([...(options.interceptors ?? [])]);
 
     const observers: RpcObserver[] = [];
     if (options.observer) observers.push(options.observer);
@@ -383,29 +391,38 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
 
   /** 返回可直接挂载到 `@sunxjs/http` 的 `HttpMiddleware`（非 Connect 路径自动交还 `next()`）。 */
   middleware(): RpcHttpMiddleware {
-    return {
-      handle: async (
-        httpCtx: RpcHttpContextLike,
-        next: () => Promise<Response>,
-      ): Promise<Response> => {
-        const request = httpCtx.request ?? httpCtx.req;
-        const handled = await this.#tryHandle(
-          request,
-          httpCtx.path,
-          httpCtx.signal,
-          httpCtx.scope,
-          httpCtx,
-        );
-        if (handled !== undefined) return handled;
+    const handle = async (
+      httpCtx: RpcHttpContextLike,
+      next: () => Promise<Response>,
+    ): Promise<Response> => {
+      const pathname = httpCtx.path;
+      if (this.prefix.length > 0 && !pathname.startsWith(`${this.prefix}/`)) {
         return next();
-      },
+      }
+      const request = httpCtx.request ?? httpCtx.req;
+      const handled = await this.#tryHandle(
+        request,
+        pathname,
+        () => httpCtx.signal,
+        () => httpCtx.scope,
+        httpCtx,
+      );
+      if (handled !== undefined) return handled;
+      return next();
     };
+    return this.prefix.length > 0 ? { pathPrefix: this.prefix, handle } : { handle };
   }
 
   /** 标准 Web Fetch 处理器，可直接用于 `Bun.serve` 或零端口单测。 */
   readonly fetch = async (request: Request): Promise<Response> => {
     const pathname = extractPathname(request.url);
-    const handled = await this.#tryHandle(request, pathname, request.signal, undefined, undefined);
+    const handled = await this.#tryHandle(
+      request,
+      pathname,
+      () => request.signal,
+      undefined,
+      undefined,
+    );
     if (handled !== undefined) return handled;
     const err = new RpcProcedureNotFoundError(pathname);
     return new Response(encodeConnectErrorJson(err) as Bun.BodyInit, {
@@ -460,8 +477,8 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
   async #tryHandle(
     request: Request,
     pathname: string,
-    externalSignal: AbortSignal | undefined,
-    externalScope: ScopeContext | undefined,
+    getExternalSignal: (() => AbortSignal | undefined) | undefined,
+    getExternalScope: (() => ScopeContext | undefined) | undefined,
     httpContext: unknown,
   ): Promise<Response | undefined> {
     const contentType = request.headers.get("content-type");
@@ -472,7 +489,13 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
       if (isNativeGrpcContentType(contentType)) {
         return nativeGrpcRejectedResponse(contentType ?? "application/grpc");
       }
-      return this.#handleNativeMethod(native, request, externalSignal, externalScope, httpContext);
+      return this.#handleNativeMethod(
+        native,
+        request,
+        getExternalSignal,
+        getExternalScope,
+        httpContext,
+      );
     }
 
     // 2. 若配置了外部 `@connectrpc/connect` 路由，按路径匹配外部 UniversalHandler
@@ -489,7 +512,7 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
         if (isNativeGrpcContentType(contentType)) {
           return nativeGrpcRejectedResponse(contentType ?? "application/grpc");
         }
-        return this.#invokeExternalHandler(extHandler, request, relativePath!, externalSignal);
+        return this.#invokeExternalHandler(extHandler, request, relativePath!, getExternalSignal);
       }
     }
 
@@ -544,7 +567,7 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
     handler: ConnectUniversalHandlerLike,
     request: Request,
     procedurePath: string,
-    externalSignal: AbortSignal | undefined,
+    getExternalSignal: (() => AbortSignal | undefined) | undefined,
   ): Promise<Response> {
     if (this.#state !== "ready") {
       const err = new RpcClosedError();
@@ -559,7 +582,7 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
       ? "grpc-web"
       : "connect";
     const controller = new AbortController();
-    const cleanup = bindAbort(controller, externalSignal ?? request.signal, this.#timeoutMs);
+    const cleanup = bindAbort(controller, getExternalSignal?.() ?? request.signal, this.#timeoutMs);
     const work = handler({
       url: request.url,
       method: request.method,
@@ -571,31 +594,38 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
     try {
       const res = await work;
       const durationMs = Math.max(0, performance.now() - startedAt);
-      this.#notifyObservers({
-        procedure,
-        kind: "mutation",
-        protocol,
-        outcome: res.status >= 400 ? "error" : "success",
-        durationMs,
-      });
-      return new Response(res.body ? asyncIterableToReadableStream(res.body) : null, {
-        status: res.status,
-        headers: res.header,
-      });
+      if (this.#observers.length > 0) {
+        this.#notifyObservers({
+          procedure,
+          kind: "mutation",
+          protocol,
+          outcome: res.status >= 400 ? "error" : "success",
+          durationMs,
+        });
+      }
+      return new Response(
+        res.body ? asyncIterableToReadableStream(res.body, controller.signal) : null,
+        {
+          status: res.status,
+          headers: res.header,
+        },
+      );
     } catch (error) {
       const normalized = normalizeRpcError(error, {
         exposeInternalMessage: this.#exposeInternalErrors,
       });
       const durationMs = Math.max(0, performance.now() - startedAt);
-      this.#notifyObservers({
-        procedure,
-        kind: "mutation",
-        protocol,
-        outcome: "error",
-        durationMs,
-        rpcCode: normalized.rpcCode,
-        error: normalized,
-      });
+      if (this.#observers.length > 0) {
+        this.#notifyObservers({
+          procedure,
+          kind: "mutation",
+          protocol,
+          outcome: "error",
+          durationMs,
+          rpcCode: normalized.rpcCode,
+          error: normalized,
+        });
+      }
       return new Response(encodeConnectErrorJson(normalized) as Bun.BodyInit, {
         status: normalized.httpStatus,
         headers: { "content-type": "application/json; charset=utf-8" },
@@ -608,8 +638,8 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
   async #handleNativeMethod(
     compiled: CompiledConnectMethod,
     request: Request,
-    externalSignal: AbortSignal | undefined,
-    externalScope: ScopeContext | undefined,
+    getExternalSignal: (() => AbortSignal | undefined) | undefined,
+    getExternalScope: (() => ScopeContext | undefined) | undefined,
     httpContext: unknown,
   ): Promise<Response> {
     if (this.#state !== "ready") {
@@ -664,7 +694,7 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
         decodedInput,
         detected,
         request,
-        externalSignal,
+        getExternalSignal,
         httpContext,
       );
     }
@@ -674,8 +704,8 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
       decodedInput,
       detected,
       request,
-      externalSignal,
-      externalScope,
+      getExternalSignal,
+      getExternalScope,
       httpContext,
     );
   }
@@ -766,13 +796,17 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
     input: unknown,
     detected: DetectedConnectProtocol,
     request: Request,
-    externalSignal: AbortSignal | undefined,
-    externalScope: ScopeContext | undefined,
+    getExternalSignal: (() => AbortSignal | undefined) | undefined,
+    getExternalScope: (() => ScopeContext | undefined) | undefined,
     httpContext: unknown,
   ): Promise<Response> {
     const responseHeaders = new Headers();
     const controller = new AbortController();
-    const cleanupSignal = bindAbort(controller, externalSignal ?? request.signal, this.#timeoutMs);
+    const cleanupSignal = bindAbort(
+      controller,
+      getExternalSignal?.() ?? request.signal,
+      this.#timeoutMs,
+    );
     let ownedScope: ScopeContext | undefined;
     const startedAt = performance.now();
 
@@ -791,41 +825,49 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
           if (!ownedScope) ownedScope = this.#moduleRef.createScope("request");
           return ownedScope;
         }
-        if (externalScope) return externalScope;
+        if (getExternalScope) {
+          const ext = getExternalScope();
+          if (ext) return ext;
+        }
         throw new RpcConfigurationError("No @sunxjs/core ModuleRef attached to ConnectServer.");
       },
     });
 
-    this.#emitEvent(RPC_EVENTS.CallStarted, {
-      procedure: compiled.procedure,
-      kind: "mutation",
-      protocol: detected.family,
-      timestamp: Date.now(),
-    });
+    if (this.#events) {
+      this.#emitEvent(RPC_EVENTS.CallStarted, {
+        procedure: compiled.procedure,
+        kind: "mutation",
+        protocol: detected.family,
+        timestamp: Date.now(),
+      });
+    }
 
     const def = compiled.definition as ConnectUnaryMethodDefinition;
-    const chain = [...this.#interceptors, ...(def.interceptors ?? [])];
-    const work = composeInterceptors(chain, ctx, async () => def.handler(input, ctx));
+    const work = composeInterceptors(compiled.chain, ctx, async () => def.handler(input, ctx));
     this.#trackActive(controller, work);
 
     try {
       const output = await work;
       const msgBytes = this.#encodeConnectMessage(output, detected, def.output);
       const durationMs = Math.max(0, performance.now() - startedAt);
-      this.#emitEvent(RPC_EVENTS.CallCompleted, {
-        procedure: compiled.procedure,
-        kind: "mutation",
-        protocol: detected.family,
-        durationMs,
-        timestamp: Date.now(),
-      });
-      this.#notifyObservers({
-        procedure: compiled.procedure,
-        kind: "mutation",
-        protocol: detected.family,
-        outcome: "success",
-        durationMs,
-      });
+      if (this.#events) {
+        this.#emitEvent(RPC_EVENTS.CallCompleted, {
+          procedure: compiled.procedure,
+          kind: "mutation",
+          protocol: detected.family,
+          durationMs,
+          timestamp: Date.now(),
+        });
+      }
+      if (this.#observers.length > 0) {
+        this.#notifyObservers({
+          procedure: compiled.procedure,
+          kind: "mutation",
+          protocol: detected.family,
+          outcome: "success",
+          durationMs,
+        });
+      }
 
       responseHeaders.set("content-type", detected.responseContentType);
 
@@ -854,23 +896,27 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
         exposeInternalMessage: this.#exposeInternalErrors,
       });
       const durationMs = Math.max(0, performance.now() - startedAt);
-      this.#emitEvent(RPC_EVENTS.CallFailed, {
-        procedure: compiled.procedure,
-        kind: "mutation",
-        protocol: detected.family,
-        durationMs,
-        rpcCode: normalized.rpcCode,
-        timestamp: Date.now(),
-      });
-      this.#notifyObservers({
-        procedure: compiled.procedure,
-        kind: "mutation",
-        protocol: detected.family,
-        outcome: "error",
-        durationMs,
-        rpcCode: normalized.rpcCode,
-        error: normalized,
-      });
+      if (this.#events) {
+        this.#emitEvent(RPC_EVENTS.CallFailed, {
+          procedure: compiled.procedure,
+          kind: "mutation",
+          protocol: detected.family,
+          durationMs,
+          rpcCode: normalized.rpcCode,
+          timestamp: Date.now(),
+        });
+      }
+      if (this.#observers.length > 0) {
+        this.#notifyObservers({
+          procedure: compiled.procedure,
+          kind: "mutation",
+          protocol: detected.family,
+          outcome: "error",
+          durationMs,
+          rpcCode: normalized.rpcCode,
+          error: normalized,
+        });
+      }
       if (normalized.httpStatus >= 500) {
         try {
           this.#logger?.error(`Connect RPC "${compiled.procedure}" failed.`, error, {
@@ -896,12 +942,12 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
     input: unknown,
     detected: DetectedConnectProtocol,
     request: Request,
-    externalSignal: AbortSignal | undefined,
+    getExternalSignal: (() => AbortSignal | undefined) | undefined,
     httpContext: unknown,
   ): Promise<Response> {
     const responseHeaders = new Headers();
     const controller = new AbortController();
-    const cleanupSignal = bindAbort(controller, externalSignal ?? request.signal, 0);
+    const cleanupSignal = bindAbort(controller, getExternalSignal?.() ?? request.signal, 0);
     let ownedScope: ScopeContext | undefined;
     const startedAt = performance.now();
 
@@ -926,17 +972,18 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
       },
     });
 
-    this.#emitEvent(RPC_EVENTS.StreamStarted, {
-      procedure: compiled.procedure,
-      protocol: detected.family,
-      timestamp: Date.now(),
-    });
+    if (this.#events) {
+      this.#emitEvent(RPC_EVENTS.StreamStarted, {
+        procedure: compiled.procedure,
+        protocol: detected.family,
+        timestamp: Date.now(),
+      });
+    }
 
     const def = compiled.definition as ConnectServerStreamMethodDefinition;
     let source: AsyncIterable<unknown> | Iterable<unknown>;
     try {
-      const chain = [...this.#interceptors, ...(def.interceptors ?? [])];
-      source = await composeInterceptors(chain, ctx, async () => def.handler(input, ctx));
+      source = await composeInterceptors(compiled.chain, ctx, async () => def.handler(input, ctx));
     } catch (error) {
       cleanupSignal();
       if (ownedScope) await ownedScope.dispose().catch(() => undefined);
@@ -967,112 +1014,108 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
 
     let chunks = 0;
     let settled = false;
-    let activeIterator: AsyncIterator<unknown> | Iterator<unknown> | undefined;
 
-    const finalize = async (error?: RpcError): Promise<void> => {
+    const finalize = async (error?: unknown): Promise<void> => {
       if (settled) return;
       settled = true;
       cleanupSignal();
       const durationMs = Math.max(0, performance.now() - startedAt);
       if (error) {
-        this.#emitEvent(RPC_EVENTS.StreamFailed, {
-          procedure: compiled.procedure,
-          protocol: detected.family,
-          chunks,
-          durationMs,
-          rpcCode: error.rpcCode,
-          timestamp: Date.now(),
+        const normalized = normalizeRpcError(error, {
+          exposeInternalMessage: this.#exposeInternalErrors,
         });
-        this.#notifyObservers({
-          procedure: compiled.procedure,
-          kind: "stream",
-          protocol: detected.family,
-          outcome: "error",
-          durationMs,
-          chunks,
-          rpcCode: error.rpcCode,
-          error,
-        });
+        if (this.#events) {
+          this.#emitEvent(RPC_EVENTS.StreamFailed, {
+            procedure: compiled.procedure,
+            protocol: detected.family,
+            chunks,
+            durationMs,
+            rpcCode: normalized.rpcCode,
+            timestamp: Date.now(),
+          });
+        }
+        if (this.#observers.length > 0) {
+          this.#notifyObservers({
+            procedure: compiled.procedure,
+            kind: "stream",
+            protocol: detected.family,
+            outcome: "error",
+            durationMs,
+            chunks,
+            rpcCode: normalized.rpcCode,
+            error: normalized,
+          });
+        }
       } else {
-        this.#emitEvent(RPC_EVENTS.StreamCompleted, {
-          procedure: compiled.procedure,
-          protocol: detected.family,
-          chunks,
-          durationMs,
-          timestamp: Date.now(),
-        });
-        this.#notifyObservers({
-          procedure: compiled.procedure,
-          kind: "stream",
-          protocol: detected.family,
-          outcome: "success",
-          durationMs,
-          chunks,
-        });
+        if (this.#events) {
+          this.#emitEvent(RPC_EVENTS.StreamCompleted, {
+            procedure: compiled.procedure,
+            protocol: detected.family,
+            chunks,
+            durationMs,
+            timestamp: Date.now(),
+          });
+        }
+        if (this.#observers.length > 0) {
+          this.#notifyObservers({
+            procedure: compiled.procedure,
+            kind: "stream",
+            protocol: detected.family,
+            outcome: "success",
+            durationMs,
+            chunks,
+          });
+        }
       }
       if (ownedScope) await ownedScope.dispose().catch(() => undefined);
       resolveDone();
     };
 
-    const enqueueFrame = (sc: ReadableStreamDefaultController<Uint8Array>, frame: Uint8Array) => {
-      sc.enqueue(detected.base64 ? encodeBase64Bytes(frame) : frame);
-    };
+    const encodeWire = (frame: Uint8Array): Uint8Array =>
+      detected.base64 ? encodeBase64Bytes(frame) : frame;
 
-    const body = new ReadableStream<Uint8Array>({
-      start: async (sc) => {
+    const body = createBackpressuredReadableStream({
+      source,
+      signal: ctx.signal,
+      transform: (value) => {
+        const msgBytes = this.#encodeConnectMessage(value, detected, def.output);
+        return encodeWire(encodeEnvelopeFrame(0x00, msgBytes));
+      },
+      onChunkEnqueued: () => {
+        chunks++;
+      },
+      onComplete: (sc) => {
+        sc.enqueue(
+          encodeWire(
+            detected.family === "grpc-web"
+              ? encodeGrpcWebTrailerFrame()
+              : encodeConnectEndStreamFrame(),
+          ),
+        );
+      },
+      onError: (error, sc) => {
+        const normalized = normalizeRpcError(error, {
+          exposeInternalMessage: this.#exposeInternalErrors,
+        });
         try {
-          activeIterator =
-            Symbol.asyncIterator in source
-              ? (source as AsyncIterable<unknown>)[Symbol.asyncIterator]()
-              : (source as Iterable<unknown>)[Symbol.iterator]();
-
-          while (!ctx.signal.aborted) {
-            const step = await activeIterator.next();
-            if (step.done) break;
-            const msgBytes = this.#encodeConnectMessage(step.value, detected, def.output);
-            enqueueFrame(sc, encodeEnvelopeFrame(0x00, msgBytes));
-            chunks++;
-          }
-
-          if (detected.family === "grpc-web") {
-            enqueueFrame(sc, encodeGrpcWebTrailerFrame());
-          } else {
-            enqueueFrame(sc, encodeConnectEndStreamFrame());
-          }
-          try {
-            sc.close();
-          } catch {
-            // 客户端已断开
-          }
-          await finalize();
-        } catch (error) {
-          const normalized = normalizeRpcError(error, {
-            exposeInternalMessage: this.#exposeInternalErrors,
-          });
-          try {
-            if (detected.family === "grpc-web") {
-              enqueueFrame(sc, encodeGrpcWebTrailerFrame(normalized.rpcCode, normalized.message));
-            } else {
-              enqueueFrame(sc, encodeConnectEndStreamFrame(normalized));
-            }
-            sc.close();
-          } catch {
-            // 客户端已断开
-          }
-          await finalize(normalized);
+          sc.enqueue(
+            encodeWire(
+              detected.family === "grpc-web"
+                ? encodeGrpcWebTrailerFrame(normalized.rpcCode, normalized.message)
+                : encodeConnectEndStreamFrame(normalized),
+            ),
+          );
+          sc.close();
+        } catch {
+          // 客户端已断开
         }
       },
-      cancel: async () => {
+      onCancelAbort: () => {
         if (!controller.signal.aborted) {
           controller.abort(new RpcError(RPC_CODES.Canceled, "Client canceled Connect stream."));
         }
-        try {
-          await activeIterator?.return?.();
-        } catch {
-          // 忽略清理异常
-        }
-        await finalize();
       },
+      onFinalize: finalize,
     });
 
     responseHeaders.set("content-type", detected.responseContentType);

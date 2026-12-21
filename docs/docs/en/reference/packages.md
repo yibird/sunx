@@ -1,11 +1,12 @@
 # Package Matrix & Exports
 
-Sunx follows a **microkernel + orthogonal infrastructure packages** architecture across **15 standalone packages**. Aside from the optional build/preload plugin `@sunxjs/transform` (which depends on `oxc-parser` as a devDependency), all **14 runtime packages have zero third-party runtime dependencies**. Optional ecosystem integrations (TypeBox, ConnectRPC / Protobuf, Scalar, Swagger UI, BullMQ, RabbitMQ, Nodemailer) are isolated behind dedicated subpath exports and optional `peerDependencies`, so unused adapters never enter your dependency graph or bundle.
+Sunx follows a **microkernel + orthogonal infrastructure packages** architecture across **17 standalone packages**. Aside from the optional build/preload plugin `@sunxjs/transform` (which depends on `oxc-parser` as a devDependency), all **16 other packages have zero third-party runtime dependencies**. Optional ecosystem integrations (TypeBox, ConnectRPC / Protobuf, Scalar, Swagger UI, BullMQ, RabbitMQ, Nodemailer) are isolated behind dedicated subpath exports and optional `peerDependencies`, so unused adapters never enter your dependency graph or bundle.
 
-## 15-Package Matrix
+## 17-Package Matrix
 
 | Package | Responsibility & Guide | Subpath Exports | Runtime Dependencies | Optional Peer Dependencies / CLI |
 |---|---|---|---|---|
+| `@sunxjs/cli` | Zero-dep scaffolding & dev CLI: `new`, `generate`, `start`, `dev`, `build`, `info` ([CLI Scaffolding](/en/guide/start/cli)) | `.` | **None (zero deps)** | CLI: `sunx` (`bunx @sunxjs/cli new <name>`) |
 | `@sunxjs/core` | Module boundaries, AOT DI, multi-env config, `EventBus`, lifecycle, scopes, base `Logger` ([Core Concepts](/en/guide/core/concepts)) | `.` | **None (zero deps)** | — |
 | `@sunxjs/transform` | Optional Bun build/preload plugin: static constructor & `Injected<typeof TOKEN>` analysis ([Transform](/en/guide/core/transform)) | `.`, `./preload` | `oxc-parser` (build/preload only; install as `devDependencies`) | `@types/bun >= 1.5.0`, `typescript >= 5.0.0` |
 | `@sunxjs/http` | Native `Bun.serve` routing, controllers, middleware, validation, SSE, WebSocket, `app.inject()` ([HTTP Overview](/en/web/overview)) | `.`, `./typebox` | `@sunxjs/core` | `@sinclair/typebox >= 0.34.0` (optional) |
@@ -21,6 +22,7 @@ Sunx follows a **microkernel + orthogonal infrastructure packages** architecture
 | `@sunxjs/email` | Unified email delivery: Memory, Log, Resend, Webhook, optional SMTP, template registry, CRLF guard ([Email Delivery](/en/infra/email)) | `.`, `./resend`, `./webhook`, `./smtp`, `./testing` | `@sunxjs/core` | `nodemailer >= 6.9.0` (optional) |
 | `@sunxjs/idempotency` | `@Idempotent` decorator, reusable Bun Redis client (atomic Lua + fencing tokens), payload fingerprinting, response replay ([Idempotency](/en/ops/idempotency)) | `.`, `./redis`, `./testing` | `@sunxjs/core`, `@sunxjs/http` | — |
 | `@sunxjs/resilience` | Timeout, Retry (with RetryBudget), CircuitBreaker, Bulkhead, RateLimiter (Memory/Redis), Fallback, Hedge ([Resilience](/en/ops/resilience)) | `.`, `./http`, `./redis`, `./testing` | `@sunxjs/core` | `@sunxjs/http` (optional) |
+| `@sunxjs/testing` | Zero-dep testing harness: `Test.createTestingModule()`, `overrideModule()`, auto-mocking, zero-port `request()`/`agent()`, ephemeral `TestServer`, event recorder & virtual clock ([Testing & Contract Suites](/en/reference/testing)) | `.` | `@sunxjs/core` | `@sunxjs/http` (optional) |
 
 :::tip Runtime Baseline
 
@@ -144,6 +146,12 @@ Sunx enforces public API boundaries strictly through `package.json` `exports`. *
 | `@sunxjs/resilience/http` | HTTP route resilience decorators & middleware (optional peer `@sunxjs/http`) |
 | `@sunxjs/resilience/redis` | `RedisRateLimitStore` (reusable Bun `RedisClient` + atomic Lua sliding-window / token-bucket) |
 | `@sunxjs/resilience/testing` | `verifyRateLimitStoreContract()` |
+
+### Testing Utilities
+
+| Import Path | Primary Exports |
+|---|---|
+| `@sunxjs/testing` | `Test`, `TestingModuleBuilder`, `createTestingModule`, `createTestApp`, `request`, `createTestAgent`, `TestRequest`, `createTestServer`, `createEventRecorder`, `TEST_CLOCK`, `createTestClock`, `createSpy`, `createAutoMock`, `createAutoMocker`, `TestingError` / `TestingConfigurationError` / `TestingAssertionError` |
 
 ## Next Steps
 

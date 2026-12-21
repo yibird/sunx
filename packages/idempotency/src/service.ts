@@ -314,7 +314,11 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
   readonly #eventBus: EventBus | undefined;
   readonly #observer: IdempotencyObserver | undefined;
   readonly #clock: IdempotencyClock;
-  readonly #activeTimers = new Set<ReturnType<typeof setInterval>>();
+  readonly #activeTimers = new Set<ReturnType<typeof setTimeout>>();
+  readonly #inFlightNotify = new Map<
+    string,
+    { readonly promise: Promise<void>; readonly resolve: () => void }
+  >();
   #closed = false;
 
   constructor(options: IdempotencyServiceOptions = {}) {
@@ -473,6 +477,7 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
     }
 
     if (acquireResult.acquired) {
+      this.#registerWaiter(key);
       const durationMs = elapsedMs(startedAt);
       this.#logDebug("Idempotency lock acquired", {
         event: IDEMPOTENCY_EVENTS.RecordAcquired,
@@ -521,15 +526,18 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
       throw new IdempotencyConflictError(key, "in-flight");
     }
 
-    // onConflict === "wait"：轮询等待前序请求完成（若释放则允许抢锁）
+    // onConflict === "wait"：优先合并监听同进程锁持有者的完成/释放信号，跨节点则回退轮询。
     const deadline = performance.now() + waitTimeoutMs;
     while (performance.now() < deadline) {
-      const remaining = Math.max(
-        1,
-        Math.min(pollIntervalMs, Math.ceil(deadline - performance.now())),
-      );
+      const remainingToDeadline = Math.max(1, Math.ceil(deadline - performance.now()));
+      const localWaiter = this.#inFlightNotify.get(key);
       try {
-        await sleepWithAbort(remaining, options.signal);
+        if (localWaiter !== undefined) {
+          await waitForSignalOrTimeout(localWaiter.promise, remainingToDeadline, options.signal);
+        } else {
+          const remaining = Math.min(pollIntervalMs, remainingToDeadline);
+          await sleepWithAbort(remaining, options.signal);
+        }
       } catch (abortErr) {
         this.#recordConflict(key, "in-flight", "wait", startedAt);
         throw new IdempotencyConflictError(
@@ -561,6 +569,7 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
           return this.#handleStoreFailure(key, "acquire", failureMode, error, startedAt);
         }
         if (retryAcquire.acquired) {
+          this.#registerWaiter(key);
           const durationMs = elapsedMs(startedAt);
           this.#emit(IDEMPOTENCY_EVENTS.RecordAcquired, {
             key,
@@ -619,14 +628,18 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
     return this.#store.delete(normalized);
   }
 
-  /** 幂等关闭服务；清理全部活跃续租定时器，并在 `ownsStore === true` 时关闭底层存储。 */
+  /** 幂等关闭服务；清理全部活跃续租定时器与等待者，并在 `ownsStore === true` 时关闭底层存储。 */
   async close(): Promise<void> {
     if (this.#closed) return;
     this.#closed = true;
     for (const timer of this.#activeTimers) {
-      clearInterval(timer);
+      clearTimeout(timer);
     }
     this.#activeTimers.clear();
+    for (const waiter of this.#inFlightNotify.values()) {
+      waiter.resolve();
+    }
+    this.#inFlightNotify.clear();
     if (this.#ownsStore && typeof this.#store.close === "function") {
       await this.#store.close();
     }
@@ -806,6 +819,23 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
     throw wrapped;
   }
 
+  #registerWaiter(key: string): void {
+    if (this.#inFlightNotify.has(key)) return;
+    let resolve!: () => void;
+    const promise = new Promise<void>((res) => {
+      resolve = res;
+    });
+    this.#inFlightNotify.set(key, { promise, resolve });
+  }
+
+  #notifyWaiters(key: string): void {
+    const waiter = this.#inFlightNotify.get(key);
+    if (waiter !== undefined) {
+      this.#inFlightNotify.delete(key);
+      waiter.resolve();
+    }
+  }
+
   #createLockHandle<T = unknown>(
     key: string,
     lockToken: string,
@@ -816,50 +846,57 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
     startedAt: number,
   ): IdempotencyLockHandle<T> {
     let settled = false;
-    let timer: ReturnType<typeof setInterval> | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
 
     const stopHeartbeat = (): void => {
       if (timer !== undefined) {
-        clearInterval(timer);
+        clearTimeout(timer);
         this.#activeTimers.delete(timer);
         timer = undefined;
       }
     };
 
-    if (renewIntervalMs > 0) {
-      let extending = false;
-      timer = setInterval(() => {
-        if (settled || this.#closed || extending) return;
-        extending = true;
+    const scheduleRenewal = (): void => {
+      if (renewIntervalMs <= 0 || settled || this.#closed) return;
+      timer = setTimeout(() => {
+        if (timer !== undefined) {
+          this.#activeTimers.delete(timer);
+          timer = undefined;
+        }
+        if (settled || this.#closed) return;
         const extStart = performance.now();
-        void this.#store
-          .extend(key, lockToken, lockTtlMs)
-          .then(
-            (ok) => {
-              this.#observe({
-                operation: "extend",
-                store: this.#store.name,
-                key,
-                durationMs: elapsedMs(extStart),
-              });
-              if (!ok) stopHeartbeat();
-            },
-            (cause) => {
-              this.#logWarn("Idempotency lock heartbeat extend failed", {
-                event: IDEMPOTENCY_EVENTS.StoreFailed,
-                key,
-                store: this.#store.name,
-                operation: "extend",
-                reason: safeReason(cause),
-              });
-            },
-          )
-          .finally(() => {
-            extending = false;
-          });
+        void this.#store.extend(key, lockToken, lockTtlMs).then(
+          (ok) => {
+            this.#observe({
+              operation: "extend",
+              store: this.#store.name,
+              key,
+              durationMs: elapsedMs(extStart),
+            });
+            if (ok) {
+              scheduleRenewal();
+            } else {
+              stopHeartbeat();
+            }
+          },
+          (cause) => {
+            this.#logWarn("Idempotency lock heartbeat extend failed", {
+              event: IDEMPOTENCY_EVENTS.StoreFailed,
+              key,
+              store: this.#store.name,
+              operation: "extend",
+              reason: safeReason(cause),
+            });
+            scheduleRenewal();
+          },
+        );
       }, renewIntervalMs);
       timer.unref?.();
       this.#activeTimers.add(timer);
+    };
+
+    if (renewIntervalMs > 0) {
+      scheduleRenewal();
     }
 
     return {
@@ -872,7 +909,10 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
         if (settled) return false;
         settled = true;
         stopHeartbeat();
-        if (this.#closed) return false;
+        if (this.#closed) {
+          this.#notifyWaiters(key);
+          return false;
+        }
 
         const effectiveTtlMs =
           ttlMs === undefined ? this.#ttlMs : assertPositiveInt(ttlMs, "ttlMs");
@@ -953,13 +993,18 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
           });
           // 向上抛出，让上层把「记录未持久化」转成明确的失败响应（HTTP 场景为 503）。
           throw wrapped;
+        } finally {
+          this.#notifyWaiters(key);
         }
       },
       release: async (reason = "released"): Promise<boolean> => {
         if (settled) return false;
         settled = true;
         stopHeartbeat();
-        if (this.#closed) return false;
+        if (this.#closed) {
+          this.#notifyWaiters(key);
+          return false;
+        }
 
         try {
           const ok = await this.#store.release(key, lockToken);
@@ -1002,6 +1047,8 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
             error: cause,
           });
           return false;
+        } finally {
+          this.#notifyWaiters(key);
         }
       },
     };
@@ -1052,6 +1099,39 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
       // 日志异常完全隔离
     }
   }
+}
+
+function waitForSignalOrTimeout(
+  waiter: Promise<void>,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason ?? new Error("Aborted"));
+  }
+  return new Promise<void>((resolve, reject) => {
+    let done = false;
+    const cleanup = (): void => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+    };
+    const finishResolve = (): void => {
+      if (done) return;
+      done = true;
+      cleanup();
+      resolve();
+    };
+    const onAbort = (): void => {
+      if (done) return;
+      done = true;
+      cleanup();
+      reject(signal?.reason ?? new Error("Aborted"));
+    };
+    const timer = setTimeout(finishResolve, timeoutMs);
+    timer.unref?.();
+    signal?.addEventListener("abort", onAbort, { once: true });
+    waiter.then(finishResolve, finishResolve);
+  });
 }
 
 function elapsedMs(startedAt: number): number {

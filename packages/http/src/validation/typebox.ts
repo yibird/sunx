@@ -23,10 +23,39 @@ function pointerPath(path: string): readonly SchemaPathSegment[] | undefined {
     });
 }
 
+const TRANSFORM_KIND = Symbol.for("TypeBox.Transform");
+
+function hasTypeBoxTransform(node: unknown, seen = new Set<object>()): boolean {
+  if (!node || typeof node !== "object") return false;
+  if (seen.has(node)) return false;
+  seen.add(node);
+  if (TRANSFORM_KIND in node) return true;
+  if (Array.isArray(node)) {
+    for (const item of node) if (hasTypeBoxTransform(item, seen)) return true;
+    return false;
+  }
+  for (const val of Object.values(node)) {
+    if (hasTypeBoxTransform(val, seen)) return true;
+  }
+  return false;
+}
+
 export function typebox<const T extends TSchema>(schema: T) {
   const compiled = TypeCompiler.Compile(schema);
+  const hasTransform = hasTypeBoxTransform(schema);
   return createSchemaAdapter<StaticDecode<T>>(
     (value) => {
+      try {
+        if (compiled.Check(value)) {
+          return {
+            value: (hasTransform ? compiled.Decode(value) : value) as StaticDecode<T>,
+          };
+        }
+      } catch (cause) {
+        return {
+          issues: [{ message: cause instanceof Error ? cause.message : "Invalid TypeBox value" }],
+        };
+      }
       let prepared: unknown;
       try {
         prepared = Value.Convert(

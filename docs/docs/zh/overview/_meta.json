@@ -1,0 +1,37 @@
+[
+  {
+    "type": "file",
+    "name": "first-steps",
+    "label": "快速开始"
+  },
+  {
+    "type": "file",
+    "name": "controllers",
+    "label": "控制器"
+  },
+  {
+    "type": "file",
+    "name": "providers",
+    "label": "提供者"
+  },
+  {
+    "type": "file",
+    "name": "modules",
+    "label": "模块"
+  },
+  {
+    "type": "file",
+    "name": "middleware",
+    "label": "中间件"
+  },
+  {
+    "type": "file",
+    "name": "exception-filters",
+    "label": "异常过滤器"
+  },
+  {
+    "type": "file",
+    "name": "validation",
+    "label": "数据校验"
+  }
+]

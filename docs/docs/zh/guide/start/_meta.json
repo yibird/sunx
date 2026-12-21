@@ -11,6 +11,11 @@
   },
   {
     "type": "file",
+    "name": "cli",
+    "label": "CLI 脚手架"
+  },
+  {
+    "type": "file",
     "name": "project-structure",
     "label": "项目结构与分层规范"
   }

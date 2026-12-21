@@ -20,6 +20,18 @@ Sunx uses standard Stage 3 decorators. If your `tsconfig.json` enables `"experim
 
 ## Step 1: Initialize the Project
 
+**Option A: Scaffold with the CLI (Recommended)**
+
+```bash
+bunx @sunxjs/cli new sunx-orders-demo
+cd sunx-orders-demo
+bun run dev
+```
+
+See [CLI Scaffolding](/en/guide/start/cli) for `--transform`, `--template minimal`, and `sunx generate`.
+
+**Option B: Manual Setup**
+
 Create a fresh directory and install the packages you need:
 
 ```bash

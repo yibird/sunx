@@ -8,11 +8,11 @@ import {
   MODULES,
   type DynamicModule,
   type EventBus,
-  type InjectionToken,
   type Logger,
   type ModuleInput,
   type ModuleRef,
   type ModuleRegistry,
+  type ProviderDependency,
   type ResolvedDependencies,
 } from "@sunxjs/core";
 import { ScheduleConfigurationError } from "./errors.ts";
@@ -95,7 +95,7 @@ export class ScheduleModule {
   }
 
   /** 从容器异步构造调度选项；外层 `useFactory` / `imports` / `inject` 在调用期即刻校验。 */
-  static forRootAsync<const D extends readonly InjectionToken[] = readonly []>(
+  static forRootAsync<const D extends readonly ProviderDependency[] = readonly []>(
     options: ScheduleModuleAsyncOptions<D>,
   ): DynamicModule {
     const resolved = normalizeScheduleModuleAsyncOptions(options);

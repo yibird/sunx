@@ -113,7 +113,7 @@ const serviceProvider = {
   ): IdempotencyService =>
     createIdempotencyService({
       ...config,
-      logger: packageLogger(config.logger ?? logger, "idempotency"),
+      logger: config.logger ?? logger,
       eventBus: config.eventBus ?? eventBus,
     }),
 };

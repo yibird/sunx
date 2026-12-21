@@ -1,7 +1,13 @@
 import type { ModuleInput } from "@sunxjs/core";
 import { describeController, type RouteInfo } from "@sunxjs/http";
 import { OpenApiDefinitionError } from "../errors.ts";
-import { isHidden, isOpenApiDocsRoute } from "../metadata.ts";
+import {
+  API_SECURITY_CLASS,
+  API_SECURITY_METHOD,
+  authRouteFor,
+  isHidden,
+  isOpenApiDocsRoute,
+} from "../metadata.ts";
 import {
   joinRoutePrefix,
   normalizeRoutePrefix,
@@ -55,6 +61,7 @@ interface BaseDocument {
   readonly store: SchemaStore;
   readonly warnings: Warnings;
   readonly usedOperationIds: Set<string>;
+  readonly autoBearerNeeded: boolean;
 }
 
 interface ContributionState {
@@ -160,13 +167,17 @@ const methodOrder = (route: RouteInfo): number => {
  * 将可见路由预计算路径模板后排序并构建基础 `paths` 与 `SchemaStore`；
  * 同时校验 OpenAPI 3.1/3.2 禁止的等价路径模板层级冲突（如 `GET /users/{id}` 与 `POST /users/{userId}`）。
  */
-const createBase = (routes: readonly RouteInfo[]): BaseDocument => {
+const createBase = (
+  routes: readonly RouteInfo[],
+  securitySchemes?: Readonly<Record<string, SecuritySchemeObject>>,
+): BaseDocument => {
   const warnings = new Warnings();
   const store = new SchemaStore(warnings);
   const paths: Record<string, PathItemObject> = {};
   const templateByCanonical = new Map<string, string>();
   const operations: OperationObject[] = [];
   const usedOperationIds = new Set<string>();
+  let autoBearerNeeded = false;
 
   // 预先计算每条可见路由的 pathTemplate 与方法排序权重，避免排序比较器重复切分与拼接路径
   const visible = routes
@@ -200,12 +211,20 @@ const createBase = (routes: readonly RouteInfo[]): BaseDocument => {
         `Route collision: ${route.method} ${template} appears more than once.`,
       );
     }
-    const operation = buildOperation(route, store, warnings, usedOperationIds);
+    const operation = buildOperation(route, store, warnings, usedOperationIds, securitySchemes);
+    if (
+      (!securitySchemes || Object.keys(securitySchemes).length === 0) &&
+      !route.metadata.has(API_SECURITY_METHOD) &&
+      !route.metadata.has(API_SECURITY_CLASS) &&
+      authRouteFor(route)?.public === false
+    ) {
+      autoBearerNeeded = true;
+    }
     item[method] = operation;
     operations.push(operation);
   }
 
-  return { paths, operations, store, warnings, usedOperationIds };
+  return { paths, operations, store, warnings, usedOperationIds, autoBearerNeeded };
 };
 
 const asFragment = (
@@ -666,10 +685,14 @@ const finalize = (
   );
 
   const finalPaths = sortPaths({ ...base.paths, ...contributions.paths });
-  const allSchemes = sortRecord({
+  const mergedSchemes: Record<string, SecuritySchemeObject> = {
     ...configuredSchemes,
     ...contributions.securitySchemes,
-  });
+  };
+  if (base.autoBearerNeeded && Object.keys(mergedSchemes).length === 0) {
+    mergedSchemes["bearerAuth"] = Object.freeze({ type: "http", scheme: "bearer" });
+  }
+  const allSchemes = sortRecord(mergedSchemes);
 
   validateSecurityRefs(info.security, allSchemes, "Document security");
   for (const operation of base.operations) {
@@ -725,7 +748,7 @@ export const generateDocumentFromRoutes = (
   routes: readonly RouteInfo[],
   info: ResolvedDocumentInfo,
 ): GeneratedDocument => {
-  const base = createBase(routes);
+  const base = createBase(routes, info.securitySchemes);
   return finalize(base, info, resolveContributionsSync(info.contribute, base.warnings));
 };
 
@@ -734,7 +757,7 @@ export const generateDocumentFromRoutesAsync = async (
   routes: readonly RouteInfo[],
   info: ResolvedDocumentInfo,
 ): Promise<GeneratedDocument> => {
-  const base = createBase(routes);
+  const base = createBase(routes, info.securitySchemes);
   return finalize(base, info, await resolveContributionsAsync(info.contribute, base.warnings));
 };
 

@@ -32,6 +32,10 @@ export class MemoryTransport implements LogTransport {
 
   readonly #maxEntries: number | undefined;
   readonly #records: CapturedLogRecord[] = [];
+  readonly #ring: Array<CapturedLogRecord | undefined> | undefined;
+  #head = 0;
+  #count = 0;
+  #snapshot: CapturedLogRecord[] | undefined;
   #closed = false;
 
   constructor(options: MemoryTransportOptions = {}) {
@@ -46,50 +50,76 @@ export class MemoryTransport implements LogTransport {
         );
       }
       this.#maxEntries = options.maxEntries;
+      this.#ring = new Array<CapturedLogRecord | undefined>(options.maxEntries);
     }
   }
 
   /** 所有已捕获记录（含原始结构化 `entry` 与格式化后的 `formatted` 文本）。 */
   get records(): readonly CapturedLogRecord[] {
-    return this.#records;
+    if (this.#ring === undefined) return this.#records;
+    if (this.#snapshot === undefined) {
+      const cap = this.#maxEntries!;
+      const out = new Array<CapturedLogRecord>(this.#count);
+      for (let i = 0; i < this.#count; i++) {
+        out[i] = this.#ring[(this.#head + i) % cap]!;
+      }
+      this.#snapshot = out;
+    }
+    return this.#snapshot;
   }
 
   /** 所有已捕获的结构化 `LogEntry`。 */
   get entries(): readonly LogEntry[] {
-    return this.#records.map((item) => item.entry);
+    return this.records.map((item) => item.entry);
   }
 
   /** 所有已格式化的输出行文本。 */
   get lines(): readonly string[] {
-    return this.#records.map((item) => item.formatted);
+    return this.records.map((item) => item.formatted);
   }
 
   /** 当前已捕获条数。 */
   get size(): number {
-    return this.#records.length;
+    return this.#ring === undefined ? this.#records.length : this.#count;
   }
 
   write(formatted: string, entry: LogEntry): void {
     if (this.#closed) return;
-    if (this.#maxEntries !== undefined && this.#records.length >= this.#maxEntries) {
-      this.#records.shift();
+    const record: CapturedLogRecord = { entry, formatted };
+    if (this.#ring === undefined) {
+      this.#records.push(record);
+      return;
     }
-    this.#records.push({ entry, formatted });
+    const cap = this.#maxEntries!;
+    if (this.#count < cap) {
+      this.#ring[(this.#head + this.#count) % cap] = record;
+      this.#count++;
+    } else {
+      this.#ring[this.#head] = record;
+      this.#head = (this.#head + 1) % cap;
+    }
+    this.#snapshot = undefined;
   }
 
   /** 按稳定 `event` 字段筛选日志。 */
   findByEvent(event: string): readonly CapturedLogRecord[] {
-    return this.#records.filter((item) => item.entry.event === event);
+    return this.records.filter((item) => item.entry.event === event);
   }
 
   /** 按日志级别筛选日志。 */
   findByLevel(level: ActiveLogLevel): readonly CapturedLogRecord[] {
-    return this.#records.filter((item) => item.entry.level === level);
+    return this.records.filter((item) => item.entry.level === level);
   }
 
   /** 清空已捕获日志。 */
   clear(): void {
     this.#records.length = 0;
+    if (this.#ring !== undefined) {
+      this.#ring.fill(undefined);
+      this.#head = 0;
+      this.#count = 0;
+      this.#snapshot = undefined;
+    }
   }
 
   flush(): void {

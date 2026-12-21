@@ -22,6 +22,18 @@ Sunx 全部装饰器均遵循 TC39 Stage 3 标准。如果你的 `tsconfig.json`
 
 ## 第一步：初始化项目并安装依赖
 
+**方式一：使用 CLI 一键初始化（推荐）**
+
+```bash
+bunx @sunxjs/cli new sunx-orders-demo
+cd sunx-orders-demo
+bun run dev
+```
+
+详见 [CLI 脚手架](/guide/start/cli)（支持 `--transform`、`--template minimal` 与 `sunx generate`）。
+
+**方式二：手动初始化**
+
 创建一个新目录并安装核心包与 Zod：
 
 ```bash

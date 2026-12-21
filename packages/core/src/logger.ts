@@ -69,7 +69,11 @@ export function createLogger(options: LoggerOptions = {}): Logger {
       if (!enabled(candidate)) return;
       const detailsHasKeys = hasOwnKeys(details);
       if (!contextHasKeys && !detailsHasKeys) {
-        output[candidate](message);
+        try {
+          output[candidate](message);
+        } catch {
+          // 日志输出端异常不得中断业务运行。
+        }
         return;
       }
       // 仅在存在上下文字段时合并对象，减少高频无上下文日志的堆分配。
@@ -78,7 +82,11 @@ export function createLogger(options: LoggerOptions = {}): Logger {
           ? { ...context, ...details }
           : { ...context }
         : { ...details };
-      output[candidate](message, payload);
+      try {
+        output[candidate](message, payload);
+      } catch {
+        // 日志输出端异常不得中断业务运行。
+      }
     };
     return {
       level,
@@ -89,7 +97,11 @@ export function createLogger(options: LoggerOptions = {}): Logger {
         if (!enabled("error")) return;
         const detailsHasKeys = hasOwnKeys(details);
         if (!contextHasKeys && !detailsHasKeys && error === undefined) {
-          output.error(message);
+          try {
+            output.error(message);
+          } catch {
+            // 日志输出端异常不得中断业务运行。
+          }
           return;
         }
         const payload: Record<string, unknown> = contextHasKeys
@@ -100,7 +112,11 @@ export function createLogger(options: LoggerOptions = {}): Logger {
             ? { ...details }
             : {};
         if (error !== undefined) payload.error = error;
-        output.error(message, payload);
+        try {
+          output.error(message, payload);
+        } catch {
+          // 日志输出端异常不得中断业务运行。
+        }
       },
       child: (details) => {
         const merged = { ...context, ...details };

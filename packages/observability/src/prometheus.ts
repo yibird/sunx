@@ -33,15 +33,23 @@ export interface PrometheusTelemetryOptions {
    * 省略或非正数表示不限制。
    */
   readonly maxSeries?: number;
+  /**
+   * 单个指标允许的最大时间序列数（默认 `2_000`）。
+   * 防止单个高基数指标耗尽全局预算；传入非正数表示不限制单指标序列数。
+   */
+  readonly maxSeriesPerMetric?: number;
 }
 
 /** 零依赖 Prometheus text exposition 0.0.4 内存注册表与 `Telemetry` 适配器。 */
 export interface PrometheusTelemetry extends Telemetry {
   counter(name: string, value?: number, attributes?: TelemetryAttributes): void;
   histogram(name: string, value: number, attributes?: TelemetryAttributes): void;
+  gauge(name: string, value: number, attributes?: TelemetryAttributes): void;
+  /** 因触达 `maxSeries` 或 `maxSeriesPerMetric` 基数上限而被丢弃的新时间序列次数。 */
+  readonly droppedSeriesCount: number;
   /** 渲染确定性排序的 Prometheus 0.0.4 文本格式指标快照。 */
   render(): string;
-  /** 清空注册表中全部已采集指标序列。 */
+  /** 清空注册表中全部已采集指标序列并重置 `droppedSeriesCount`。 */
   reset(): void;
   /** 创建返回 `Content-Type: text/plain; version=0.0.4; charset=utf-8` 的 HTTP 暴露处理器（适合挂载到 `/metrics`）。 */
   createHandler(): () => Response;
@@ -49,6 +57,11 @@ export interface PrometheusTelemetry extends Telemetry {
 
 interface CounterMetric {
   readonly kind: "counter";
+  readonly series: Map<string, number>;
+}
+
+interface GaugeMetric {
+  readonly kind: "gauge";
   readonly series: Map<string, number>;
 }
 
@@ -64,7 +77,10 @@ interface HistogramMetric {
   readonly series: Map<string, HistogramSeries>;
 }
 
-type MetricEntry = CounterMetric | HistogramMetric;
+type MetricEntry = CounterMetric | GaugeMetric | HistogramMetric;
+
+const DEFAULT_MAX_SERIES_PER_METRIC = 2_000;
+const MAX_METRIC_NAME_CACHE_SIZE = 4_096;
 
 /** 码点字典序比较（不依赖系统 locale，确保跨环境输出完全确定）。 */
 function compareCodePoint(a: string, b: string): number {
@@ -159,6 +175,25 @@ export function createPrometheusTelemetry(
     options.maxSeries > 0
       ? Math.floor(options.maxSeries)
       : undefined;
+  const maxSeriesPerMetric =
+    options.maxSeriesPerMetric === undefined
+      ? DEFAULT_MAX_SERIES_PER_METRIC
+      : typeof options.maxSeriesPerMetric === "number" &&
+          Number.isFinite(options.maxSeriesPerMetric) &&
+          options.maxSeriesPerMetric > 0
+        ? Math.floor(options.maxSeriesPerMetric)
+        : undefined;
+
+  const metricNameCache = new Map<string, string>();
+  const resolveMetricName = (name: string): string => {
+    const cached = metricNameCache.get(name);
+    if (cached !== undefined) return cached;
+    const sanitized = sanitizeMetricName(name, rawPrefix);
+    if (metricNameCache.size < MAX_METRIC_NAME_CACHE_SIZE) {
+      metricNameCache.set(name, sanitized);
+    }
+    return sanitized;
+  };
 
   // 初始化期预清洗静态默认标签，避免热路径重复正则替换并隔离外部变更。
   let defaultLabels: Map<string, string> | undefined;
@@ -204,15 +239,28 @@ export function createPrometheusTelemetry(
   };
   const metrics = new Map<string, MetricEntry>();
   let totalSeries = 0;
+  let droppedSeriesCount = 0;
 
   const resolveBuckets = (rawName: string, metricName: string): readonly number[] =>
     customBuckets.get(rawName) ?? customBuckets.get(metricName) ?? defaultBuckets;
+
+  const canAddSeries = (metricSeriesCount: number): boolean => {
+    if (maxSeries !== undefined && totalSeries >= maxSeries) {
+      droppedSeriesCount++;
+      return false;
+    }
+    if (maxSeriesPerMetric !== undefined && metricSeriesCount >= maxSeriesPerMetric) {
+      droppedSeriesCount++;
+      return false;
+    }
+    return true;
+  };
 
   const counter = (name: string, value = 1, attributes?: TelemetryAttributes): void => {
     if (typeof name !== "string" || name.length === 0) return;
     if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return;
 
-    const metricName = sanitizeMetricName(name, rawPrefix);
+    const metricName = resolveMetricName(name);
     const existing = metrics.get(metricName);
     if (existing !== undefined && existing.kind !== "counter") return;
 
@@ -223,24 +271,47 @@ export function createPrometheusTelemetry(
         existing.series.set(labelKey, current + value);
         return;
       }
-      if (maxSeries !== undefined && totalSeries >= maxSeries) return;
+      if (!canAddSeries(existing.series.size)) return;
       existing.series.set(labelKey, value);
       totalSeries++;
       return;
     }
 
-    if (maxSeries !== undefined && totalSeries >= maxSeries) return;
+    if (!canAddSeries(0)) return;
     const series = new Map<string, number>();
     series.set(labelKey, value);
     metrics.set(metricName, { kind: "counter", series });
     totalSeries++;
   };
 
-  const histogram = (name: string, value: number, attributes?: TelemetryAttributes): void => {
+  const gauge = (name: string, value: number, attributes?: TelemetryAttributes): void => {
     if (typeof name !== "string" || name.length === 0) return;
     if (typeof value !== "number" || !Number.isFinite(value)) return;
 
-    const metricName = sanitizeMetricName(name, rawPrefix);
+    const metricName = resolveMetricName(name);
+    const existing = metrics.get(metricName);
+    if (existing !== undefined && existing.kind !== "gauge") return;
+
+    const labelKey = labels(attributes, false);
+    if (existing !== undefined) {
+      if (!existing.series.has(labelKey) && !canAddSeries(existing.series.size)) return;
+      if (!existing.series.has(labelKey)) totalSeries++;
+      existing.series.set(labelKey, value);
+      return;
+    }
+
+    if (!canAddSeries(0)) return;
+    const series = new Map<string, number>();
+    series.set(labelKey, value);
+    metrics.set(metricName, { kind: "gauge", series });
+    totalSeries++;
+  };
+
+  const histogram = (name: string, value: number, attributes?: TelemetryAttributes): void => {
+    if (typeof name !== "string" || name.length === 0) return;
+    if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return;
+
+    const metricName = resolveMetricName(name);
     const existing = metrics.get(metricName);
     if (existing !== undefined && existing.kind !== "histogram") return;
 
@@ -252,7 +323,7 @@ export function createPrometheusTelemetry(
       metric = existing;
       seriesEntry = existing.series.get(labelKey);
       if (seriesEntry === undefined) {
-        if (maxSeries !== undefined && totalSeries >= maxSeries) return;
+        if (!canAddSeries(existing.series.size)) return;
         seriesEntry = {
           bucketCounts: new Array<number>(existing.buckets.length).fill(0),
           count: 0,
@@ -262,7 +333,7 @@ export function createPrometheusTelemetry(
         totalSeries++;
       }
     } else {
-      if (maxSeries !== undefined && totalSeries >= maxSeries) return;
+      if (!canAddSeries(0)) return;
       const buckets = resolveBuckets(name, metricName);
       seriesEntry = {
         bucketCounts: new Array<number>(buckets.length).fill(0),
@@ -296,7 +367,7 @@ export function createPrometheusTelemetry(
       const lines: string[] = [`# TYPE ${metricName} ${entry.kind}`];
       const seriesKeys = [...entry.series.keys()].sort(compareCodePoint);
 
-      if (entry.kind === "counter") {
+      if (entry.kind === "counter" || entry.kind === "gauge") {
         for (const labelKey of seriesKeys) {
           const val = entry.series.get(labelKey)!;
           lines.push(
@@ -329,6 +400,7 @@ export function createPrometheusTelemetry(
   const reset = (): void => {
     metrics.clear();
     totalSeries = 0;
+    droppedSeriesCount = 0;
   };
 
   const createHandler = (): (() => Response) => () =>
@@ -343,6 +415,10 @@ export function createPrometheusTelemetry(
   return {
     counter,
     histogram,
+    gauge,
+    get droppedSeriesCount(): number {
+      return droppedSeriesCount;
+    },
     render,
     reset,
     createHandler,

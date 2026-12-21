@@ -427,3 +427,36 @@ test("MemoryStore native mget, mset, mdel and getWithTtl support LRU, TTL, lazy 
   await expect(store.mdel(["a"])).rejects.toBeInstanceOf(CacheError);
   await expect(store.getWithTtl("a")).rejects.toBeInstanceOf(CacheError);
 });
+
+test("MemoryStore supports maxEntries: Infinity, cloneOnRead, primitive fast path, and mgetWithTtl", async () => {
+  const unbounded = new MemoryStore({ maxEntries: Number.POSITIVE_INFINITY });
+  await unbounded.set("str", "hello");
+  await unbounded.set("num", 42 as unknown as string);
+  await unbounded.set("bool", true as unknown as string);
+  await unbounded.set("nil", null as unknown as string);
+  await unbounded.set("obj", { nested: { count: 1 } } as unknown as string, { ttl: 500 });
+
+  const gotObj1 = (await unbounded.get("obj")) as unknown as { nested: { count: number } };
+  gotObj1.nested.count = 999;
+  const gotObj2 = (await unbounded.get("obj")) as unknown as { nested: { count: number } };
+  expect(gotObj2.nested.count).toBe(1);
+
+  const batch = await unbounded.mgetWithTtl(["str", "obj", "missing"]);
+  expect(batch[0]).toEqual({ value: "hello", ttl: -1 });
+  expect(batch[1]?.value as unknown).toEqual({ nested: { count: 1 } });
+  expect(batch[1]?.ttl).toBeGreaterThan(0);
+  expect(batch[2]).toBeUndefined();
+
+  const noClone = new MemoryStore({ cloneOnRead: false });
+  await noClone.set("obj", { nested: { count: 1 } } as unknown as string);
+  const directRef = (await noClone.get("obj")) as unknown as { nested: { count: number } };
+  directRef.nested.count = 7;
+  expect(
+    ((await noClone.get("obj")) as unknown as { nested: { count: number } }).nested.count,
+  ).toBe(7);
+
+  expect(() => new MemoryStore({ cloneOnRead: "yes" as never })).toThrow(CacheConfigurationError);
+  expect(() => new MemoryStore({ maxEntries: Number.NaN })).toThrow(CacheConfigurationError);
+  await unbounded.close();
+  await noClone.close();
+});

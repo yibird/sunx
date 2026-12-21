@@ -25,6 +25,7 @@ function validateTelemetry(telemetry: Telemetry): Telemetry {
     "injectContext",
     "counter",
     "histogram",
+    "gauge",
   ] as const;
   if (!telemetry || !methods.some((method) => typeof telemetry[method] === "function")) {
     throw new TypeError(

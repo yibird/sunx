@@ -128,9 +128,8 @@ export const PROMOTE_DELAYED_LUA = [
   "local count = 0",
   "for _, id in ipairs(ids) do",
   "  if redis.call('ZREM', KEYS[1], id) == 1 then",
-  "    local raw = redis.call('HGET', KEYS[3], id)",
-  "    if raw then",
-  "      redis.call('XADD', KEYS[2], '*', 'jobId', id, 'envelope', raw)",
+  "    if redis.call('HEXISTS', KEYS[3], id) == 1 then",
+  "      redis.call('XADD', KEYS[2], '*', 'jobId', id)",
   "      count = count + 1",
   "    end",
   "  end",
@@ -262,9 +261,55 @@ export const ENQUEUE_JOB_LUA = [
   "if ARGV[4] == '1' then",
   "  redis.call('ZADD', KEYS[2], tonumber(ARGV[3]) or 0, ARGV[1])",
   "else",
-  "  redis.call('XADD', KEYS[3], '*', 'jobId', ARGV[1], 'envelope', ARGV[2])",
+  "  redis.call('XADD', KEYS[3], '*', 'jobId', ARGV[1])",
   "end",
   "return 1",
+].join("\n");
+
+/**
+ * 批量任务原子入队 Lua 脚本（N 条任务合并为 1 次 RTT）：
+ * KEYS[1] = jobs Hash
+ * KEYS[2] = delayed ZSET
+ * KEYS[3] = main Stream
+ * KEYS[4..3+K] = 去重键（按出现顺序）
+ * ARGV[1] = count (N)
+ * 后续每条任务 6 个参数：id, raw, availableAt, delayed('1'|'0'), dedupKeyIdx('0'|1..K), dedupTtlMs
+ */
+export const ENQUEUE_BATCH_LUA = [
+  "local count = tonumber(ARGV[1]) or 0",
+  "local results = {}",
+  "local offset = 2",
+  "for i = 1, count do",
+  "  local id = ARGV[offset]",
+  "  local raw = ARGV[offset + 1]",
+  "  local availableAt = tonumber(ARGV[offset + 2]) or 0",
+  "  local delayed = ARGV[offset + 3]",
+  "  local dedupIdx = tonumber(ARGV[offset + 4]) or 0",
+  "  local dedupTtl = ARGV[offset + 5]",
+  "  offset = offset + 6",
+  "  local dup = nil",
+  "  if dedupIdx > 0 then",
+  "    local dedupKey = KEYS[3 + dedupIdx]",
+  "    local existing = redis.call('GET', dedupKey)",
+  "    if existing then",
+  "      dup = existing",
+  "    else",
+  "      redis.call('SET', dedupKey, id, 'PX', dedupTtl)",
+  "    end",
+  "  end",
+  "  if dup then",
+  "    results[i] = dup",
+  "  else",
+  "    redis.call('HSET', KEYS[1], id, raw)",
+  "    if delayed == '1' then",
+  "      redis.call('ZADD', KEYS[2], availableAt, id)",
+  "    else",
+  "      redis.call('XADD', KEYS[3], '*', 'jobId', id)",
+  "    end",
+  "    results[i] = 1",
+  "  end",
+  "end",
+  "return results",
 ].join("\n");
 
 /**
@@ -290,7 +335,7 @@ export const REQUEUE_JOB_LUA = [
   "  if ARGV[4] == '1' then",
   "    redis.call('ZADD', KEYS[2], tonumber(ARGV[3]) or 0, ARGV[1])",
   "  else",
-  "    redis.call('XADD', KEYS[3], '*', 'jobId', ARGV[1], 'envelope', ARGV[2])",
+  "    redis.call('XADD', KEYS[3], '*', 'jobId', ARGV[1])",
   "  end",
   "end",
   "redis.call('HINCRBY', KEYS[4], 'active', -1)",
@@ -330,7 +375,8 @@ export const DEAD_LETTER_JOB_LUA = [
   "  redis.call('ZADD', KEYS[2], finishedAt, ARGV[1])",
   "  evictTerminal(KEYS[1], KEYS[2], finishedAt, tonumber(ARGV[5]) or 10000, tonumber(ARGV[6]) or 0)",
   "end",
-  "redis.call('XADD', KEYS[3], 'MAXLEN', '~', ARGV[7], '*', 'jobId', ARGV[1], 'record', ARGV[4])",
+  "local dlqEntryId = redis.call('XADD', KEYS[3], 'MAXLEN', '~', ARGV[7], '*', 'jobId', ARGV[1], 'record', ARGV[4])",
+  "if KEYS[6] then redis.call('HSET', KEYS[6], ARGV[1], dlqEntryId) end",
   "redis.call('HINCRBY', KEYS[4], 'failed', 1)",
   "redis.call('HINCRBY', KEYS[4], 'active', -1)",
   "redis.call('XACK', KEYS[5], ARGV[8], ARGV[9])",
@@ -365,9 +411,12 @@ const PROMOTE_DELAYED_SCRIPT = compileLuaScript(PROMOTE_DELAYED_LUA);
 const START_JOB_SCRIPT = compileLuaScript(START_JOB_LUA);
 const ACK_JOB_SCRIPT = compileLuaScript(ACK_JOB_LUA);
 const ENQUEUE_JOB_SCRIPT = compileLuaScript(ENQUEUE_JOB_LUA);
+const ENQUEUE_BATCH_SCRIPT = compileLuaScript(ENQUEUE_BATCH_LUA);
 const REQUEUE_JOB_SCRIPT = compileLuaScript(REQUEUE_JOB_LUA);
 const DEAD_LETTER_JOB_SCRIPT = compileLuaScript(DEAD_LETTER_JOB_LUA);
 const REMOVE_JOB_SCRIPT = compileLuaScript(REMOVE_JOB_LUA);
+
+const SET_DEFAULT_LOGGER = Symbol.for("sunx:queue:setDefaultLogger");
 
 /** 连续零延迟紧接轮询的上限，防止 `nextDelay = 0` 无限忙等。 */
 const MAX_FAST_POLLS = 3;
@@ -425,6 +474,8 @@ interface RedisSubscriptionRuntime {
   closed: boolean;
   polling: boolean;
   lastClaimAt: number;
+  /** `XAUTOCLAIM` 分页游标，避免 PEL 头部阻塞导致后续消息饥饿。 */
+  claimCursor: string;
   /** 上次执行延迟任务晋升脚本的时间戳。 */
   lastPromoteAt: number;
   /** 上次同步 Redis 中跨实例暂停标志的时间戳。 */
@@ -512,9 +563,15 @@ function parseXReadGroupReply(raw: unknown, streamKey: string): ParsedStreamEntr
 }
 
 /** 解析 `XAUTOCLAIM` 返回值 `[nextStartId, [[id, fields], ...], deletedIds?]`。 */
-function parseXAutoClaimReply(raw: unknown): ParsedStreamEntry[] {
-  if (!Array.isArray(raw) || raw.length < 2) return [];
-  return parseEntryList(raw[1]);
+function parseXAutoClaimReply(raw: unknown): {
+  readonly nextCursor: string;
+  readonly entries: ParsedStreamEntry[];
+} {
+  if (!Array.isArray(raw) || raw.length < 2) {
+    return { nextCursor: "0-0", entries: [] };
+  }
+  const nextCursor = typeof raw[0] === "string" && raw[0].length > 0 ? raw[0] : "0-0";
+  return { nextCursor, entries: parseEntryList(raw[1]) };
 }
 
 function toDriverJobRecord(stored: StoredRedisJob): DriverJobRecord {
@@ -568,7 +625,8 @@ export class RedisQueueDriver implements QueueDriver {
   readonly #maxDeadLetters: number;
   readonly #promoteIntervalMs: number;
   readonly #pauseSyncIntervalMs: number;
-  readonly #logger: Logger;
+  readonly #hasExplicitLogger: boolean;
+  #logger: Logger;
   readonly #clock: QueueClock;
 
   readonly #initializedGroups = new Set<string>();
@@ -639,6 +697,7 @@ export class RedisQueueDriver implements QueueDriver {
       options.pauseSyncIntervalMs === undefined
         ? 1_000
         : assertInteger(options.pauseSyncIntervalMs, 1, 60_000, "pauseSyncIntervalMs");
+    this.#hasExplicitLogger = options.logger !== undefined;
     if (options.logger !== undefined) {
       if (!isObjectLike(options.logger) || typeof options.logger.error !== "function") {
         throw new QueueConfigurationError(
@@ -670,6 +729,13 @@ export class RedisQueueDriver implements QueueDriver {
         options.redisOptions,
       ) as unknown as RedisQueueClient;
       this.#ownsClient = true;
+    }
+  }
+
+  /** @internal 未显式配置 logger 时由 `QueueManager` 注入统一包级 logger。 */
+  [SET_DEFAULT_LOGGER](logger: Logger): void {
+    if (!this.#hasExplicitLogger) {
+      this.#logger = logger;
     }
   }
 
@@ -725,9 +791,90 @@ export class RedisQueueDriver implements QueueDriver {
 
   async enqueueBatch(jobs: readonly DriverJobEnvelope[]): Promise<readonly DriverEnqueueResult[]> {
     this.#assertOpen();
-    const results: DriverEnqueueResult[] = [];
+    if (jobs.length === 0) return Object.freeze([]);
+    if (jobs.length === 1) return Object.freeze([await this.enqueue(jobs[0]!)]);
+
+    const firstQueue = jobs[0]!.queue;
+    const sameQueue = jobs.every((job) => job.queue === firstQueue);
     for (const job of jobs) {
-      results.push(await this.enqueue(job));
+      if (job.priority !== undefined) {
+        throw new QueueCapabilityError(this.name, "priority", job.queue);
+      }
+    }
+    if (!sameQueue) {
+      const results: DriverEnqueueResult[] = [];
+      for (const job of jobs) {
+        results.push(await this.enqueue(job));
+      }
+      return Object.freeze(results);
+    }
+
+    const now = this.#clock.now();
+    const keys = [
+      this.#jobsKey(firstQueue),
+      this.#delayedKey(firstQueue),
+      this.#streamKey(firstQueue),
+    ];
+    const dedupKeyIndex = new Map<string, number>();
+    const args: string[] = [String(jobs.length)];
+    for (const job of jobs) {
+      const stored: StoredRedisJob = {
+        id: job.id,
+        queue: job.queue,
+        name: job.name,
+        payload: job.payload,
+        headers: job.headers,
+        attempt: job.attempt,
+        maxAttempts: job.maxAttempts,
+        delayMs: job.delayMs,
+        ...(job.backoff === undefined ? {} : { backoff: job.backoff }),
+        ...(job.timeout === undefined ? {} : { timeout: job.timeout }),
+        ...(job.deduplicationKey === undefined ? {} : { deduplicationKey: job.deduplicationKey }),
+        createdAt: job.createdAt,
+        availableAt: now + Math.max(0, job.delayMs),
+        status: job.delayMs > 0 ? "delayed" : "waiting",
+        ...(job.driverOptions === undefined ? {} : { driverOptions: job.driverOptions }),
+      };
+      let dedupIdx = 0;
+      let dedupTtl = 0;
+      if (job.deduplicationKey !== undefined) {
+        const dedupKey = this.#dedupKey(job.queue, job.deduplicationKey);
+        const existingIdx = dedupKeyIndex.get(dedupKey);
+        if (existingIdx !== undefined) {
+          dedupIdx = existingIdx;
+        } else {
+          dedupIdx = keys.length - 2;
+          keys.push(dedupKey);
+          dedupKeyIndex.set(dedupKey, dedupIdx);
+        }
+        dedupTtl = job.deduplicationTtlMs ?? this.#defaultDeduplicationTtlMs;
+      }
+      args.push(
+        job.id,
+        JSON.stringify(stored),
+        String(stored.availableAt),
+        job.delayMs > 0 ? "1" : "0",
+        String(dedupIdx),
+        String(dedupTtl),
+      );
+    }
+
+    const reply = await this.#evalScript(
+      ENQUEUE_BATCH_SCRIPT,
+      keys,
+      args,
+      "enqueueBatch",
+      firstQueue,
+    );
+    const items = Array.isArray(reply) ? reply : [];
+    const results: DriverEnqueueResult[] = [];
+    for (let i = 0; i < jobs.length; i++) {
+      const outcome = items[i];
+      if (typeof outcome === "string") {
+        results.push(Object.freeze({ id: outcome, deduplicated: true }));
+      } else {
+        results.push(Object.freeze({ id: jobs[i]!.id, deduplicated: false }));
+      }
     }
     return Object.freeze(results);
   }
@@ -764,6 +911,7 @@ export class RedisQueueDriver implements QueueDriver {
       closed: false,
       polling: false,
       lastClaimAt: 0,
+      claimCursor: "0-0",
       lastPromoteAt: 0,
       lastPauseSyncAt: Number.NEGATIVE_INFINITY,
       remotePaused: false,
@@ -871,18 +1019,29 @@ export class RedisQueueDriver implements QueueDriver {
 
   async replayDeadLetter(queue: string, id: string): Promise<boolean> {
     this.#assertOpen();
+    const dlqKey = this.#dlqKey(queue);
+    const dlqIndexKey = this.#dlqIndexKey(queue);
+    const entryIdRaw = await this.#send("HGET", [dlqIndexKey, id], "replayDeadLetter", queue);
+    if (typeof entryIdRaw !== "string" || entryIdRaw.length === 0) {
+      return false;
+    }
+
     const raw = await this.#send(
       "XRANGE",
-      [this.#dlqKey(queue), "-", "+"],
+      [dlqKey, entryIdRaw, entryIdRaw, "COUNT", "1"],
       "replayDeadLetter",
       queue,
     );
     const entries = parseEntryList(raw);
-    const match = entries.find((entry) => entry.fields.jobId === id);
-    if (!match || !match.fields.record) return false;
+    const match = entries[0];
+    if (!match || !match.fields.record) {
+      await this.#send("HDEL", [dlqIndexKey, id], "replayDeadLetter", queue);
+      return false;
+    }
 
     const record = JSON.parse(match.fields.record) as DriverDeadLetterRecord;
-    await this.#send("XDEL", [this.#dlqKey(queue), match.entryId], "replayDeadLetter", queue);
+    await this.#send("HDEL", [dlqIndexKey, id], "replayDeadLetter", queue);
+    await this.#send("XDEL", [dlqKey, match.entryId], "replayDeadLetter", queue);
 
     const existingRaw = await this.#send(
       "HGET",
@@ -916,12 +1075,7 @@ export class RedisQueueDriver implements QueueDriver {
     const serialized = JSON.stringify(replayed);
     await this.#send("ZREM", [this.#completedKey(queue), id], "replayDeadLetter", queue);
     await this.#send("HSET", [this.#jobsKey(queue), id, serialized], "replayDeadLetter", queue);
-    await this.#send(
-      "XADD",
-      [this.#streamKey(queue), "*", "jobId", id, "envelope", serialized],
-      "replayDeadLetter",
-      queue,
-    );
+    await this.#send("XADD", [this.#streamKey(queue), "*", "jobId", id], "replayDeadLetter", queue);
     return true;
   }
 
@@ -930,7 +1084,14 @@ export class RedisQueueDriver implements QueueDriver {
       (await this.#send("XLEN", [this.#dlqKey(queue)], "purgeDeadLetters", queue)) ?? 0,
     );
     if (count > 0) {
-      await this.#send("DEL", [this.#dlqKey(queue)], "purgeDeadLetters", queue);
+      await this.#send(
+        "DEL",
+        [this.#dlqKey(queue), this.#dlqIndexKey(queue)],
+        "purgeDeadLetters",
+        queue,
+      );
+    } else {
+      await this.#send("DEL", [this.#dlqIndexKey(queue)], "purgeDeadLetters", queue);
     }
     return count;
   }
@@ -1011,6 +1172,10 @@ export class RedisQueueDriver implements QueueDriver {
 
   #dlqKey(queue: string): string {
     return `${this.#keyPrefix}:${queue}:dlq`;
+  }
+
+  #dlqIndexKey(queue: string): string {
+    return `${this.#keyPrefix}:${queue}:dlq:index`;
   }
 
   async #send(
@@ -1169,14 +1334,15 @@ export class RedisQueueDriver implements QueueDriver {
               this.#consumerGroup,
               this.#consumerName,
               String(this.#claimIdleMs),
-              "0-0",
+              sub.claimCursor,
               "COUNT",
               String(remaining),
             ],
             "xautoclaim",
             sub.queue,
           );
-          const claimed = parseXAutoClaimReply(claimRaw);
+          const { nextCursor, entries: claimed } = parseXAutoClaimReply(claimRaw);
+          sub.claimCursor = nextCursor;
           for (const entry of claimed) {
             this.#dispatchStreamEntry(sub, entry);
             receivedCount += 1;
@@ -1277,6 +1443,7 @@ export class RedisQueueDriver implements QueueDriver {
     const statsKey = this.#statsKey(queue);
     const completedKey = this.#completedKey(queue);
     const dlqKey = this.#dlqKey(queue);
+    const dlqIndexKey = this.#dlqIndexKey(queue);
 
     sub.inFlight += 1;
     // 领取或接管同一 PEL 消息会替换租约，过期的投递不能结算新所有者的任务。
@@ -1310,12 +1477,51 @@ export class RedisQueueDriver implements QueueDriver {
       // settling 仅用于并发互斥，避免同一次投递被并发结算两次。
       let settled = false;
       let settling = false;
+      let heartbeatStopped = false;
+      let heartbeatTimer: QueueTimerHandle | undefined;
+      const stopHeartbeat = (): void => {
+        heartbeatStopped = true;
+        if (heartbeatTimer !== undefined) {
+          this.#clock.clearTimeout(heartbeatTimer);
+          heartbeatTimer = undefined;
+        }
+      };
+      const heartbeatIntervalMs = Math.max(1_000, Math.floor(this.#claimIdleMs / 3));
+      const scheduleHeartbeat = (): void => {
+        if (heartbeatStopped || settled || this.#closed || sub.closed) return;
+        const handle = this.#clock.setTimeout(() => {
+          heartbeatTimer = undefined;
+          if (heartbeatStopped || settled || this.#closed || sub.closed) return;
+          void this.#send(
+            "XCLAIM",
+            [streamKey, this.#consumerGroup, this.#consumerName, "0", entry.entryId, "JUSTID"],
+            "heartbeat",
+            queue,
+          )
+            .catch((cause: unknown) => {
+              this.#logError(
+                "queue.driver.redis.heartbeatFailed",
+                `Failed to renew PEL lease for job "${resolvedJobId}" on queue "${queue}".`,
+                cause,
+                { queue, jobId: resolvedJobId, entryId: entry.entryId },
+              );
+            })
+            .finally(() => {
+              scheduleHeartbeat();
+            });
+        }, heartbeatIntervalMs);
+        handle.unref?.();
+        heartbeatTimer = handle;
+      };
+      scheduleHeartbeat();
+
       const settle = async (run: () => Promise<void>): Promise<void> => {
         if (settled || settling) return;
         settling = true;
         try {
           await run();
           settled = true;
+          stopHeartbeat();
         } finally {
           settling = false;
         }
@@ -1409,7 +1615,7 @@ export class RedisQueueDriver implements QueueDriver {
               // + 写入死信流 + 统计更新 + XACK + XDEL
               await this.#evalScript(
                 DEAD_LETTER_JOB_SCRIPT,
-                [jobsKey, completedKey, dlqKey, statsKey, streamKey],
+                [jobsKey, completedKey, dlqKey, statsKey, streamKey, dlqIndexKey],
                 [
                   stored.id,
                   JSON.stringify(stored),
@@ -1463,6 +1669,8 @@ export class RedisQueueDriver implements QueueDriver {
             error: cause,
           });
         }
+      } finally {
+        stopHeartbeat();
       }
     })()
       .catch((cause: unknown) => {

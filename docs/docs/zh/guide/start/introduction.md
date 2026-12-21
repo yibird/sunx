@@ -36,9 +36,9 @@ Sunx 彻底告别全局反射元数据表与 `emitDecoratorMetadata`。依赖关
 
 :::
 
-## 分层全景架构（13 个正交包）
+## 分层全景架构（14 个正交包）
 
-Sunx 将全部能力拆分为 **13 个职责单一、可按需组合的包**。底层内核不反向依赖任何上层基础设施；每个基础设施包都遵循统一的 `forRoot()` / `forRootAsync()` 接入协议、强类型领域异常体系与标准资源释放约定。
+Sunx 将全部能力拆分为 **14 个职责单一、可按需组合的包**。底层内核不反向依赖任何上层基础设施；每个基础设施包都遵循统一的 `forRoot()` / `forRootAsync()` 接入协议、强类型领域异常体系与标准资源释放约定。
 
 ```text
 +-----------------------------------------------------------------------------+
@@ -81,6 +81,7 @@ Sunx 将全部能力拆分为 **13 个职责单一、可按需组合的包**。�
 | 韧性与观测 | `@sunxjs/observability` | 零依赖 Metrics/Tracing 桥接、OpenTelemetry 适配器与 Prometheus `/metrics` | [指标与追踪](/ops/observability) |
 | 韧性与观测 | `@sunxjs/idempotency` | `@Idempotent` 装饰器、Redis 原子 Lua + 栅栏令牌、请求指纹校验与并发等待 | [接口与任务幂等](/ops/idempotency) |
 | 韧性与观测 | `@sunxjs/resilience` | Timeout、Retry、CircuitBreaker、Bulkhead、RateLimiter、Fallback、Hedge 七大策略 | [弹性保护策略](/ops/resilience) |
+| 测试 | `@sunxjs/testing` | 零依赖测试底座：`Test.createTestingModule()`、模块替换、自动 Mock、链式 HTTP/Cookie 客户端、随机端口 `TestServer`、事件录制与虚拟时钟 | [测试与契约验证](/reference/testing) |
 
 ## 生产级设计约定
 

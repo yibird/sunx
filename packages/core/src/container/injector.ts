@@ -15,8 +15,8 @@ import {
 } from "../error.ts";
 import { enterInjection, leaveInjection } from "./inject.ts";
 import {
-  lookup,
   providerName,
+  tryLookup,
   type ClassProviderDescriptor,
   type CompiledGraph,
   type CompiledModule,
@@ -78,6 +78,17 @@ interface RuntimeScope extends InstanceBucket {
 const NOT_READY = Symbol("sunx:not-ready");
 /** 零依赖 Provider 共享的只读空参数数组，避免热路径反复分配 `new Array(0)`。 */
 const EMPTY_ARGS: unknown[] = [];
+const RESOLVED_VOID: Promise<void> = Promise.resolve();
+
+function resolveStrategy(provider: CompiledProvider): CompiledProvider["strategy"] {
+  let current = provider;
+  while (current.strategy === "alias") {
+    const next = current.dependencies[0];
+    if (!next) break;
+    current = next;
+  }
+  return current.strategy;
+}
 
 function isObject(value: unknown): value is object {
   return value !== null && (typeof value === "object" || typeof value === "function");
@@ -149,6 +160,7 @@ export class Injector {
   private readonly syncBuilding: CompiledProvider[] = [];
   private readonly scopes = new Set<RuntimeScope>();
   private readonly disposed = new WeakSet<object>();
+  private cachedClassProviders: readonly ClassProviderDescriptor[] | undefined;
   private closed = false;
   private shutdownDone = false;
   private destroyDone = false;
@@ -159,14 +171,25 @@ export class Injector {
     private readonly diagnostics?: DiagnosticSink,
   ) {}
 
-  /** 标记容器已关闭（如关闭超时失败时调用），阻断残留句柄继续解析并释放外层缓存。 */
+  /** 标记容器已关闭（如关闭超时失败时调用），阻断残留句柄继续解析并释放全部内部缓存与引用。 */
   markClosed(): void {
     this.closed = true;
+    this.appBucket.owned.length = 0;
+    this.appBucket.entries.clear();
+    this.appBucket.pending = undefined;
+    this.scopes.clear();
+    this.initHooks.length = 0;
+    this.bootstrapHooks.length = 0;
+    this.readyHooks.length = 0;
+    this.shutdownHooks.length = 0;
+    this.destroyHooks.length = 0;
     this.rootEntries.clear();
     this.rootLookups.clear();
     this.moduleLookups.clear();
     for (const cached of this.moduleRefs.values()) cached.tokenEntries.clear();
     this.moduleRefs.clear();
+    this.syncBuilding.length = 0;
+    this.cachedClassProviders = undefined;
   }
 
   /** 同步读取已落定的 Value/Singleton；异步创建、Scoped、Transient 会抛出明确错误。 */
@@ -231,47 +254,59 @@ export class Injector {
     return this.createScopeFor(this.graph.root, kind);
   }
 
-  /** 根作用域按根可见性解析；模块作用域共享模块级查找表，避免每次请求重建 Map。 */
+  /** 根作用域按根可见性解析；惰性分配 scoped/transient 表与注册集合，纯单例请求零额外堆分配。 */
   private createScopeFor(module: CompiledModule, kind: ScopeKind): ScopeContext {
     if (this.closed)
       throw new ApplicationStateError("Cannot create a scope after the container is closed.");
     const id = ++this.nextScopeId;
-    const entries = new Map<CompiledProvider, InstanceEntry>();
-    const owned: OwnedInstance[] = [];
-    const tokenEntries = new Map<InjectionToken, InstanceEntry>();
     const isRoot = module === this.graph.root;
+    let runtime: RuntimeScope | undefined;
+    let tokenEntries: Map<InjectionToken, InstanceEntry> | undefined;
     let closing: Promise<void> | undefined;
     let closedScope = false;
-    const runtime: RuntimeScope = {
-      id,
-      kind,
-      entries,
-      owned,
-      pending: undefined,
-      dispose: () => {
-        if (closing) return closing;
-        closedScope = true;
-        closing = (async () => {
-          while (runtime.pending && runtime.pending.size) {
-            await Promise.allSettled([...runtime.pending]);
-          }
-          const errors: unknown[] = [];
-          for (let index = owned.length - 1; index >= 0; index--) {
-            const { instance, provider } = owned[index]!;
-            await this.disposeOwned(instance, provider, errors);
-          }
-          owned.length = 0;
-          entries.clear();
-          tokenEntries.clear();
-          runtime.pending = undefined;
-          this.scopes.delete(runtime);
-          if (errors.length)
-            throw new AggregateError(errors, `Errors while disposing scope ${id}.`);
-        })();
-        return closing;
-      },
+    const ensureRuntime = (): RuntimeScope => {
+      if (runtime !== undefined) return runtime;
+      const entries = new Map<CompiledProvider, InstanceEntry>();
+      const owned: OwnedInstance[] = [];
+      runtime = {
+        id,
+        kind,
+        entries,
+        owned,
+        pending: undefined,
+        dispose,
+      };
+      this.scopes.add(runtime);
+      return runtime;
     };
-    this.scopes.add(runtime);
+    const dispose = (): Promise<void> => {
+      if (closing) return closing;
+      closedScope = true;
+      const active = runtime;
+      if (active === undefined) {
+        tokenEntries = undefined;
+        closing = RESOLVED_VOID;
+        return RESOLVED_VOID;
+      }
+      closing = (async () => {
+        while (active.pending && active.pending.size) {
+          await Promise.allSettled([...active.pending]);
+        }
+        const errors: unknown[] = [];
+        for (let index = active.owned.length - 1; index >= 0; index--) {
+          const { instance, provider } = active.owned[index]!;
+          await this.disposeOwned(instance, provider, errors);
+        }
+        active.owned.length = 0;
+        active.entries.clear();
+        tokenEntries?.clear();
+        tokenEntries = undefined;
+        active.pending = undefined;
+        this.scopes.delete(active);
+        if (errors.length) throw new AggregateError(errors, `Errors while disposing scope ${id}.`);
+      })();
+      return closing;
+    };
     return {
       id,
       kind,
@@ -282,21 +317,41 @@ export class Injector {
           return Promise.reject(
             new ApplicationStateError("Cannot resolve providers after the container is closed."),
           );
-        const cached = tokenEntries.get(token);
-        if (cached !== undefined) return this.promiseFor(cached) as Promise<T>;
+        if (isRoot) {
+          const rootCached = this.rootEntries.get(token);
+          if (rootCached !== undefined) return this.promiseFor(rootCached) as Promise<T>;
+        }
+        if (tokenEntries !== undefined) {
+          const cached = tokenEntries.get(token);
+          if (cached !== undefined) return this.promiseFor(cached) as Promise<T>;
+        }
         let provider: CompiledProvider;
         try {
           provider = isRoot ? this.lookupRoot(token) : this.lookupInModule(module, token);
         } catch (error) {
           return Promise.reject(error);
         }
-        const promise = this.load(provider, runtime) as Promise<T>;
-        const entry = this.stableEntry(provider, runtime);
-        if (entry?.state === READY) tokenEntries.set(token, entry);
+        const effective = resolveStrategy(provider);
+        if (effective === "value" || effective === "singleton") {
+          const promise = this.load(provider, undefined) as Promise<T>;
+          if (isRoot) {
+            const entry = this.stableEntry(provider);
+            if (entry?.state === READY) this.rootEntries.set(token, entry);
+          }
+          return promise;
+        }
+        const active = ensureRuntime();
+        const promise = this.load(provider, active) as Promise<T>;
+        if (effective === "scoped") {
+          const entry = this.stableEntry(provider, active);
+          if (entry?.state === READY) {
+            (tokenEntries ??= new Map()).set(token, entry);
+          }
+        }
         return promise;
       },
-      dispose: runtime.dispose,
-      [Symbol.asyncDispose]: runtime.dispose,
+      dispose,
+      [Symbol.asyncDispose]: dispose,
     };
   }
 
@@ -373,12 +428,13 @@ export class Injector {
     return ref;
   }
 
-  /** 只读取编译结果：按模块顺序列出 class Provider，不解析或创建实例。 */
+  /** 只读取编译结果：按模块顺序列出 class Provider（结果缓存复用），不解析或创建实例。 */
   classProviders(): readonly ClassProviderDescriptor[] {
     if (this.closed)
       throw new ApplicationStateError(
         "Cannot inspect class providers after the container is closed.",
       );
+    if (this.cachedClassProviders !== undefined) return this.cachedClassProviders;
     const descriptors: ClassProviderDescriptor[] = [];
     for (const module of this.graph.modules) {
       if (!module.definition) continue;
@@ -394,7 +450,8 @@ export class Injector {
         );
       }
     }
-    return Object.freeze(descriptors);
+    this.cachedClassProviders = Object.freeze(descriptors);
+    return this.cachedClassProviders;
   }
 
   async moduleInit(): Promise<void> {
@@ -465,6 +522,7 @@ export class Injector {
     for (const cached of this.moduleRefs.values()) cached.tokenEntries.clear();
     this.moduleRefs.clear();
     this.syncBuilding.length = 0;
+    this.cachedClassProviders = undefined;
     if (errors.length)
       throw new AggregateError(errors, "Errors while destroying application resources.");
   }
@@ -565,75 +623,92 @@ export class Injector {
   }
 
   /**
-   * 异步 API 的首次创建：先发布 entry 保证并发去重，再尝试同步装配依赖并直接构造；
-   * 只有存在未就绪依赖或异步工厂时才回到 Promise 路径。
+   * 异步 API 的首次创建：依赖均已就绪时先尝试同步构造，若返回非 thenable 则直接落槽，
+   * 彻底跳过 `Promise.withResolvers()`、`Set` 与 `.then()` 闭包分配；
+   * 仅在存在未就绪依赖或异步工厂时进入并发去重 Promise 路径。
    */
   private startCreation(
     provider: CompiledProvider,
     bucket: InstanceBucket,
     scope: InstanceBucket | undefined,
   ): Promise<unknown> {
+    const args = this.readyArgs(provider.dependencies, scope);
+    if (args !== NOT_READY) {
+      let instance: unknown;
+      try {
+        instance = this.construct(provider, args, scope);
+      } catch (cause) {
+        return Promise.reject(this.creationError(provider, cause));
+      }
+      const isAsyncFactory =
+        provider.recipe.kind === "create" &&
+        provider.recipe.from === "factory" &&
+        isPromiseLike(instance);
+      if (!isAsyncFactory) {
+        this.adopt(provider, instance, scope);
+        const promise = Promise.resolve(instance);
+        bucket.entries.set(provider, readyEntry(instance, promise));
+        return promise;
+      }
+      const entry = creatingEntry();
+      const { promise, resolve, reject } = Promise.withResolvers<unknown>();
+      entry.promise = promise;
+      bucket.entries.set(provider, entry);
+      addPending(bucket, promise);
+      Promise.resolve(instance).then(
+        (value) => {
+          this.adopt(provider, value, scope);
+          entry.state = READY;
+          entry.value = value;
+          deletePending(bucket, promise);
+          resolve(value);
+        },
+        (cause) => {
+          deletePending(bucket, promise);
+          if (bucket.entries.get(provider) === entry) bucket.entries.delete(provider);
+          this.forgetEntry(entry);
+          reject(this.creationError(provider, cause));
+        },
+      );
+      return promise;
+    }
     const entry = creatingEntry();
     const { promise, resolve, reject } = Promise.withResolvers<unknown>();
     entry.promise = promise;
     bucket.entries.set(provider, entry);
     addPending(bucket, promise);
-    const settle = (value: unknown): void => {
-      entry.state = READY;
-      entry.value = value;
-      deletePending(bucket, promise);
-      resolve(value);
-    };
-    const fail = (error: unknown): void => {
-      deletePending(bucket, promise);
-      if (bucket.entries.get(provider) === entry) bucket.entries.delete(provider);
-      this.forgetEntry(entry);
-      reject(error);
-    };
-    const args = this.readyArgs(provider.dependencies, scope);
-    if (args === NOT_READY) {
-      this.create(provider, scope).then(settle, fail);
-      return promise;
-    }
-    try {
-      const instance = this.construct(provider, args, scope);
-      const isAsyncFactory =
-        provider.recipe.kind === "create" &&
-        provider.recipe.from === "factory" &&
-        isPromiseLike(instance);
-      if (isAsyncFactory) {
-        Promise.resolve(instance).then(
-          (value) => {
-            this.adopt(provider, value, scope);
-            settle(value);
-          },
-          (cause) => fail(this.creationError(provider, cause)),
-        );
-      } else {
-        this.adopt(provider, instance, scope);
-        settle(instance);
-      }
-    } catch (cause) {
-      fail(this.creationError(provider, cause));
-    }
+    this.create(provider, scope).then(
+      (value) => {
+        entry.state = READY;
+        entry.value = value;
+        deletePending(bucket, promise);
+        resolve(value);
+      },
+      (error) => {
+        deletePending(bucket, promise);
+        if (bucket.entries.get(provider) === entry) bucket.entries.delete(provider);
+        this.forgetEntry(entry);
+        reject(error);
+      },
+    );
     return promise;
   }
 
   /**
-   * Transient 不缓存，但依赖就绪时同样同步构造；若进入异步路径，登记到所属 bucket.pending，
-   * 确保 `scope.dispose()` / `app.close()` 等待异步 Transient 落定后再执行释放。
+   * Transient 不缓存，但依赖就绪时同样同步构造且不分配追踪闭包；
+   * 若进入异步路径，登记到所属 bucket.pending，确保 `scope.dispose()` / `app.close()` 等待其落定。
    */
   private startTransient(
     provider: CompiledProvider,
     scope: InstanceBucket | undefined,
   ): Promise<unknown> {
-    const owner = scope ?? this.appBucket;
-    const track = (task: Promise<unknown>): Promise<unknown> => {
+    const args = this.readyArgs(provider.dependencies, scope);
+    if (args === NOT_READY) {
+      const owner = scope ?? this.appBucket;
+      const task = this.create(provider, scope);
       addPending(owner, task);
       return task.finally(() => deletePending(owner, task));
-    };
-    const args = this.readyArgs(provider.dependencies, scope);
-    if (args === NOT_READY) return track(this.create(provider, scope));
+    }
     try {
       const instance = this.construct(provider, args, scope);
       const isAsyncFactory =
@@ -641,17 +716,18 @@ export class Injector {
         provider.recipe.from === "factory" &&
         isPromiseLike(instance);
       if (isAsyncFactory) {
-        return track(
-          Promise.resolve(instance).then(
-            (value) => {
-              this.adopt(provider, value, scope);
-              return value;
-            },
-            (cause) => {
-              throw this.creationError(provider, cause);
-            },
-          ),
+        const owner = scope ?? this.appBucket;
+        const task = Promise.resolve(instance).then(
+          (value) => {
+            this.adopt(provider, value, scope);
+            return value;
+          },
+          (cause) => {
+            throw this.creationError(provider, cause);
+          },
         );
+        addPending(owner, task);
+        return task.finally(() => deletePending(owner, task));
       }
       this.adopt(provider, instance, scope);
       return Promise.resolve(instance);
@@ -892,13 +968,15 @@ export class Injector {
 
   /** @internal 供构造期 inject() 调用；导入但未导出的 Token 会报告 `ProviderNotExportedError`。 */
   resolveInjected<T>(module: CompiledModule, token: InjectionToken<T>, scope: unknown): T {
-    const target = module.visible.get(token);
+    let target = module.visible.get(token);
     if (!target) {
       const name = getTokenName(token);
       const privateOwner = module.imports.find((m) => m.local.has(token));
       if (privateOwner)
         throw new ProviderNotExportedError(name, module.name, [], privateOwner.name);
-      throw new ProviderNotFoundError(name, module.name);
+      target = this.graph.mock?.(token);
+      if (!target) throw new ProviderNotFoundError(name, module.name);
+      module.visible.set(token, target);
     }
     return this.loadSync(target, scope as InstanceBucket | undefined) as T;
   }
@@ -1018,7 +1096,33 @@ export class Injector {
   private lookupRoot(token: InjectionToken): CompiledProvider {
     let provider = this.rootLookups.get(token);
     if (!provider) {
-      provider = lookup(this.graph.root, token, []);
+      const result = tryLookup(this.graph.root, token);
+      if (result.found) {
+        provider = result.provider;
+      } else if (result.privateOwner) {
+        const name = getTokenName(token);
+        throw new ProviderNotExportedError(
+          name,
+          this.graph.root.name,
+          [`${this.graph.root.name}.${name}`],
+          result.privateOwner.name,
+        );
+      } else if (this.graph.mock) {
+        const mocked = this.graph.mock(token);
+        if (mocked !== undefined) {
+          this.rootLookups.set(token, mocked);
+          return mocked;
+        }
+        const name = getTokenName(token);
+        throw new ProviderNotFoundError(name, this.graph.root.name, [
+          `${this.graph.root.name}.${name}`,
+        ]);
+      } else {
+        const name = getTokenName(token);
+        throw new ProviderNotFoundError(name, this.graph.root.name, [
+          `${this.graph.root.name}.${name}`,
+        ]);
+      }
       this.rootLookups.set(token, provider);
     }
     return provider;
@@ -1033,7 +1137,29 @@ export class Injector {
     }
     let provider = table.get(token);
     if (!provider) {
-      provider = lookup(module, token, []);
+      const result = tryLookup(module, token);
+      if (result.found) {
+        provider = result.provider;
+      } else if (result.privateOwner) {
+        const name = getTokenName(token);
+        throw new ProviderNotExportedError(
+          name,
+          module.name,
+          [`${module.name}.${name}`],
+          result.privateOwner.name,
+        );
+      } else if (this.graph.mock) {
+        const mocked = this.graph.mock(token);
+        if (mocked !== undefined) {
+          table.set(token, mocked);
+          return mocked;
+        }
+        const name = getTokenName(token);
+        throw new ProviderNotFoundError(name, module.name, [`${module.name}.${name}`]);
+      } else {
+        const name = getTokenName(token);
+        throw new ProviderNotFoundError(name, module.name, [`${module.name}.${name}`]);
+      }
       table.set(token, provider);
     }
     return provider;

@@ -53,4 +53,8 @@ test("public error classes preserve names, inheritance, structured fields and ca
   expect(serializationError.message).toContain("serialize");
   expect(notifierError.operation).toBe("publish");
   expect(notifierError.message).toContain("publish");
+
+  class CustomCacheError extends cache.CacheError {}
+  const custom = new CustomCacheError("custom");
+  expect(custom.name).toBe("CustomCacheError");
 });

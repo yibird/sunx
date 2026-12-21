@@ -11,6 +11,11 @@
   },
   {
     "type": "file",
+    "name": "cli",
+    "label": "CLI Scaffolding"
+  },
+  {
+    "type": "file",
     "name": "project-structure",
     "label": "Project Structure"
   }

@@ -63,6 +63,18 @@
       "types": "./dist/src/rpc.d.ts",
       "default": "./dist/src/rpc.js"
     },
+    "./auth": {
+      "types": "./dist/src/auth.d.ts",
+      "default": "./dist/src/auth.js"
+    },
+    "./idempotency": {
+      "types": "./dist/src/idempotency.d.ts",
+      "default": "./dist/src/idempotency.js"
+    },
+    "./resilience": {
+      "types": "./dist/src/resilience.d.ts",
+      "default": "./dist/src/resilience.js"
+    },
     "./otel": {
       "types": "./dist/src/otel.d.ts",
       "default": "./dist/src/otel.js"
@@ -89,15 +101,21 @@
     "@sunxjs/core": "workspace:*"
   },
   "peerDependencies": {
+    "@sunxjs/auth": "workspace:*",
     "@sunxjs/cache": "workspace:*",
     "@sunxjs/email": "workspace:*",
     "@sunxjs/http": "workspace:*",
+    "@sunxjs/idempotency": "workspace:*",
     "@sunxjs/queue": "workspace:*",
+    "@sunxjs/resilience": "workspace:*",
     "@sunxjs/rpc": "workspace:*",
     "@sunxjs/schedule": "workspace:*",
     "@sunxjs/storage": "workspace:*"
   },
   "peerDependenciesMeta": {
+    "@sunxjs/auth": {
+      "optional": true
+    },
     "@sunxjs/cache": {
       "optional": true
     },
@@ -107,7 +125,13 @@
     "@sunxjs/http": {
       "optional": true
     },
+    "@sunxjs/idempotency": {
+      "optional": true
+    },
     "@sunxjs/queue": {
+      "optional": true
+    },
+    "@sunxjs/resilience": {
       "optional": true
     },
     "@sunxjs/rpc": {
@@ -122,10 +146,13 @@
   },
   "devDependencies": {
     "@types/bun": "^1.5.0",
+    "@sunxjs/auth": "workspace:*",
     "@sunxjs/cache": "workspace:*",
     "@sunxjs/email": "workspace:*",
     "@sunxjs/http": "workspace:*",
+    "@sunxjs/idempotency": "workspace:*",
     "@sunxjs/queue": "workspace:*",
+    "@sunxjs/resilience": "workspace:*",
     "@sunxjs/rpc": "workspace:*",
     "@sunxjs/schedule": "workspace:*",
     "@sunxjs/storage": "workspace:*"

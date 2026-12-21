@@ -4,11 +4,12 @@ import {
   LOGGER,
   type AsyncModuleConfig,
   type DynamicModule,
-  type InjectionToken,
   type Logger,
+  type ProviderDependency,
   type ResolvedDependencies,
 } from "@sunxjs/core";
 import { StorageConfigurationError } from "./errors.ts";
+import { DEFAULT_MAX_KEY_LENGTH, normalizeStoragePrefix } from "./key.ts";
 import {
   createStorageManager,
   Storage,
@@ -21,7 +22,7 @@ import {
 export type StorageModuleOptions = StorageOptions | StorageManagerOptions;
 
 /** `StorageModule.forRootAsync()` 异步配置；`imports` 用于声明工厂依赖所在的模块。 */
-export type StorageModuleAsyncOptions<D extends readonly InjectionToken[] = readonly []> =
+export type StorageModuleAsyncOptions<D extends readonly ProviderDependency[] = readonly []> =
   AsyncModuleConfig<StorageModuleOptions, D>;
 
 const STORAGE_OPTIONS = createToken<StorageModuleOptions>("sunx:storage:options");
@@ -31,10 +32,85 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function assertStorageOptionsShape(config: unknown, label: string): void {
+  if (!isPlainObject(config)) {
+    throw new StorageConfigurationError(`${label} must be an object.`);
+  }
+  const maxKeyLength =
+    config.maxKeyLength === undefined ? DEFAULT_MAX_KEY_LENGTH : config.maxKeyLength;
+  if (typeof maxKeyLength !== "number" || !Number.isInteger(maxKeyLength) || maxKeyLength <= 0) {
+    throw new StorageConfigurationError("maxKeyLength must be a positive integer.");
+  }
+  const allowLeadingSlash =
+    config.allowLeadingSlash === undefined ? true : config.allowLeadingSlash;
+  if (typeof allowLeadingSlash !== "boolean") {
+    throw new StorageConfigurationError("allowLeadingSlash must be a boolean.");
+  }
+  if (
+    config.maxObjectSize !== undefined &&
+    (typeof config.maxObjectSize !== "number" ||
+      !Number.isInteger(config.maxObjectSize) ||
+      config.maxObjectSize <= 0)
+  ) {
+    throw new StorageConfigurationError("maxObjectSize must be a positive integer.");
+  }
+  if (
+    config.defaultPresignExpiresInSeconds !== undefined &&
+    (typeof config.defaultPresignExpiresInSeconds !== "number" ||
+      !Number.isInteger(config.defaultPresignExpiresInSeconds) ||
+      config.defaultPresignExpiresInSeconds <= 0)
+  ) {
+    throw new StorageConfigurationError(
+      "defaultPresignExpiresInSeconds must be a positive integer.",
+    );
+  }
+  if (config.prefix !== undefined && typeof config.prefix !== "string") {
+    throw new StorageConfigurationError("Invalid storage prefix.");
+  }
+  try {
+    normalizeStoragePrefix(config.prefix, { maxKeyLength, allowLeadingSlash });
+  } catch (cause) {
+    throw new StorageConfigurationError("Invalid storage prefix.", { cause });
+  }
+}
+
 function assertModuleOptions(config: unknown): asserts config is StorageModuleOptions {
   if (!isPlainObject(config)) {
     throw new StorageConfigurationError("StorageModule options must be a plain object.");
   }
+  if ("disks" in config && config.disks !== undefined) {
+    if (!isPlainObject(config.disks)) {
+      throw new StorageConfigurationError("StorageManager requires a non-empty disks map.");
+    }
+    const entries = Object.entries(config.disks);
+    if (entries.length === 0) {
+      throw new StorageConfigurationError("StorageManager requires at least one disk.");
+    }
+    const names = new Set<string>();
+    for (const [rawName, diskConfig] of entries) {
+      const name = rawName.trim();
+      if (name.length === 0 || name !== rawName) {
+        throw new StorageConfigurationError(`Invalid storage disk name "${rawName}".`);
+      }
+      names.add(name);
+      if (!(diskConfig instanceof Storage)) {
+        assertStorageOptionsShape(diskConfig as StorageOptions, `Storage disk "${name}" options`);
+      }
+    }
+    if (config.default !== undefined) {
+      if (typeof config.default !== "string" || !names.has(config.default)) {
+        throw new StorageConfigurationError(
+          `Default storage disk "${String(config.default)}" is not defined in disks.`,
+        );
+      }
+    } else if (!names.has("default") && names.size > 1) {
+      throw new StorageConfigurationError(
+        'StorageManager requires an explicit "default" disk name when multiple disks are configured.',
+      );
+    }
+    return;
+  }
+  assertStorageOptionsShape(config as StorageOptions, "StorageModule options");
 }
 
 function isStorageManagerOptions(options: StorageModuleOptions): options is StorageManagerOptions {
@@ -94,7 +170,7 @@ export class StorageModule {
    * 从容器 Provider 异步构造存储配置（支持单磁盘或命名多磁盘模式）；
    * 调用期即刻校验异步配置外层结构，并在工厂解析后校验返回对象。
    */
-  static forRootAsync<const D extends readonly InjectionToken[] = readonly []>(
+  static forRootAsync<const D extends readonly ProviderDependency[] = readonly []>(
     options: StorageModuleAsyncOptions<D>,
   ): DynamicModule {
     if (!isPlainObject(options)) {
@@ -121,7 +197,7 @@ export class StorageModule {
       providers: [
         {
           provide: STORAGE_OPTIONS,
-          inject: (options.inject ?? []) as readonly InjectionToken[],
+          inject: (options.inject ?? []) as readonly ProviderDependency[],
           useFactory: async (...dependencies: unknown[]) => {
             const resolved = await options.useFactory(...(dependencies as ResolvedDependencies<D>));
             assertModuleOptions(resolved);

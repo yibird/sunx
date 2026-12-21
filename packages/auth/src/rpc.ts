@@ -8,6 +8,7 @@ import {
 } from "@sunxjs/rpc";
 import { runWithAuthContext } from "./context.ts";
 import type { AuthSchema, AuthSession } from "./contracts.ts";
+import { timingSafeEqualString } from "./crypto/token.ts";
 import type { AuthDefinition, SessionOf } from "./define-auth.ts";
 import {
   AuthClosedError,
@@ -39,6 +40,15 @@ export interface RpcProcedureAuthMeta<TSchema extends AuthSchema = AuthSchema> {
     | ((session: AuthSession<TSchema>, ctx: RpcCallContext) => boolean | Promise<boolean>);
 }
 
+export interface RpcAuthCookieOptions {
+  readonly path?: string;
+  readonly domain?: string;
+  readonly maxAge?: number;
+  readonly httpOnly?: boolean;
+  readonly secure?: boolean;
+  readonly sameSite?: "strict" | "lax" | "none";
+}
+
 export interface RpcAuthOptions {
   /** 提取令牌的请求头名称，默认 `"authorization"`。 */
   readonly header?: string;
@@ -46,6 +56,14 @@ export interface RpcAuthOptions {
   readonly scheme?: string | null;
   /** 可选 Cookie 名称（若配置则在请求头无令牌时回退解析 `Cookie` 头）。 */
   readonly cookieName?: string;
+  /** 可选 HMAC-SHA256 签名密钥（支持密钥轮换数组），兼容 `@sunxjs/http` `CookieJar` 签名格式 `s:<value>.<mac>`。 */
+  readonly cookieSecret?: string | readonly string[];
+  /** 续期回写 / 清理 `Set-Cookie` 时的默认属性（默认 `{ httpOnly: true, sameSite: "lax", path: "/" }`）。 */
+  readonly cookieOptions?: RpcAuthCookieOptions;
+  /** 当滑动续期生效且令牌来自 Cookie 时是否同步回写 `Set-Cookie`，默认 `true`。 */
+  readonly refreshCookieOnRenew?: boolean;
+  /** 当 Cookie 令牌无效/过期/被踢/被顶时是否清理 Cookie，默认 `true`。 */
+  readonly clearCookieOnUnauthorized?: boolean;
   /** 是否默认保护所有未声明 `{ auth: { public: true } }` 的 RPC 过程，默认 `false`。 */
   readonly defaultProtected?: boolean;
   /** 在公开过程上携带合法令牌时，是否顺带解析并挂载会话，默认 `true`。 */
@@ -86,7 +104,70 @@ function parseCookieHeader(header: string | null, cookieName: string): string | 
   return undefined;
 }
 
-function extractRpcToken(headers: Headers, options: RpcAuthOptions): string | undefined {
+function normalizeCookieSecrets(
+  secret: string | readonly string[] | undefined,
+): readonly string[] | undefined {
+  if (secret === undefined) return undefined;
+  const list = typeof secret === "string" ? [secret] : secret;
+  if (!Array.isArray(list) || list.length === 0 || list.some((k) => typeof k !== "string" || !k)) {
+    throw new AuthConfigurationError(
+      "RpcAuthOptions.cookieSecret must be a non-empty string or non-empty string array.",
+    );
+  }
+  return list;
+}
+
+function cookieMac(name: string, value: string, secret: string): string {
+  return Buffer.from(
+    new Bun.CryptoHasher("sha256", secret).update(name).update("=").update(value).digest(),
+  ).toString("base64url");
+}
+
+function verifySignedCookie(
+  name: string,
+  raw: string,
+  secrets: readonly string[],
+): string | undefined {
+  if (!raw.startsWith("s:")) return undefined;
+  const dot = raw.lastIndexOf(".");
+  if (dot < 2) return undefined;
+  const value = raw.slice(2, dot);
+  const mac = raw.slice(dot + 1);
+  if (!/^[A-Za-z0-9_-]+$/.test(mac)) return undefined;
+  for (const secret of secrets) {
+    if (timingSafeEqualString(cookieMac(name, value, secret), mac)) return value;
+  }
+  return undefined;
+}
+
+function serializeSetCookie(
+  name: string,
+  value: string,
+  opts: RpcAuthCookieOptions,
+  secrets: readonly string[] | undefined,
+  maxAgeSec?: number,
+): string {
+  const finalVal =
+    secrets && value.length > 0 ? `s:${value}.${cookieMac(name, value, secrets[0]!)}` : value;
+  const parts = [`${name}=${encodeURIComponent(finalVal)}`];
+  const path = opts.path ?? "/";
+  if (path) parts.push(`Path=${path}`);
+  if (opts.domain) parts.push(`Domain=${opts.domain}`);
+  if (maxAgeSec !== undefined) parts.push(`Max-Age=${maxAgeSec}`);
+  else if (opts.maxAge !== undefined) parts.push(`Max-Age=${opts.maxAge}`);
+  if (value.length === 0) parts.push("Expires=Thu, 01 Jan 1970 00:00:00 GMT");
+  if (opts.httpOnly !== false) parts.push("HttpOnly");
+  if (opts.secure === true) parts.push("Secure");
+  const sameSite = opts.sameSite ?? "lax";
+  parts.push(`SameSite=${sameSite[0]!.toUpperCase()}${sameSite.slice(1)}`);
+  return parts.join("; ");
+}
+
+function extractRpcToken(
+  headers: Headers,
+  options: RpcAuthOptions,
+  secrets: readonly string[] | undefined,
+): { readonly token: string; readonly source: "header" | "cookie" } | undefined {
   const headerName = options.header ?? "authorization";
   const scheme = options.scheme === undefined ? "Bearer" : options.scheme;
   const raw = headers.get(headerName);
@@ -94,7 +175,7 @@ function extractRpcToken(headers: Headers, options: RpcAuthOptions): string | un
     const trimmed = raw.trim();
     if (trimmed.length > 0) {
       if (scheme === null || scheme === "") {
-        return trimmed;
+        return { token: trimmed, source: "header" };
       }
       const prefix = `${scheme} `;
       if (
@@ -102,13 +183,18 @@ function extractRpcToken(headers: Headers, options: RpcAuthOptions): string | un
         trimmed.slice(0, prefix.length).toLowerCase() === prefix.toLowerCase()
       ) {
         const token = trimmed.slice(prefix.length).trim();
-        if (token.length > 0) return token;
+        if (token.length > 0) return { token, source: "header" };
       }
     }
   }
   if (options.cookieName) {
-    const cookieToken = parseCookieHeader(headers.get("cookie"), options.cookieName);
-    if (cookieToken && cookieToken.length > 0) return cookieToken;
+    const rawCookie = parseCookieHeader(headers.get("cookie"), options.cookieName);
+    if (rawCookie && rawCookie.length > 0) {
+      const token = secrets
+        ? verifySignedCookie(options.cookieName, rawCookie, secrets)
+        : rawCookie;
+      if (token && token.length > 0) return { token, source: "cookie" };
+    }
   }
   return undefined;
 }
@@ -172,7 +258,8 @@ export function getRpcSession(
   const key =
     authOrRealm === undefined
       ? LAST_RPC_SESSION_KEY
-      : getRealmRpcStateKey(typeof authOrRealm === "string" ? authOrRealm : authOrRealm.realm);
+      : REALM_RPC_STATE_KEYS.get(typeof authOrRealm === "string" ? authOrRealm : authOrRealm.realm);
+  if (!key) return undefined;
   return ctx.get(key);
 }
 
@@ -223,6 +310,10 @@ export function rpcAuth<TSchema extends AuthSchema>(
   const defaultProtected = options.defaultProtected ?? false;
   const resolveOptionalSession = options.resolveOptionalSession ?? true;
   const realmStateKey = getRealmRpcStateKey(service.realm);
+  const cookieSecrets = normalizeCookieSecrets(options.cookieSecret);
+  const cookieOpts: RpcAuthCookieOptions = options.cookieOptions ?? {};
+  const refreshCookieOnRenew = options.refreshCookieOnRenew ?? true;
+  const clearCookieOnUnauthorized = options.clearCookieOnUnauthorized ?? true;
 
   return async <T>(ctx: RpcCallContext, next: () => Promise<T>): Promise<T> => {
     if (options.skip && options.skip(ctx)) {
@@ -240,38 +331,87 @@ export function rpcAuth<TSchema extends AuthSchema>(
     const isRequired =
       !belongsToOtherRealm && (meta?.public === true ? false : hasRequirements || defaultProtected);
 
-    const token = extractRpcToken(ctx.headers, options);
+    const extracted = extractRpcToken(ctx.headers, options, cookieSecrets);
 
     if (!isRequired) {
-      if (!token || !resolveOptionalSession) {
+      if (!extracted || !resolveOptionalSession) {
         return next();
       }
-      const auth = await service.authenticate(token);
+      const auth = await service.authenticate(extracted.token);
       if (!auth.ok) {
+        if (extracted.source === "cookie" && options.cookieName && clearCookieOnUnauthorized) {
+          ctx.responseHeaders.append(
+            "set-cookie",
+            serializeSetCookie(options.cookieName, "", cookieOpts, undefined, 0),
+          );
+        }
         return next();
       }
       ctx.set(realmStateKey, auth.session);
       ctx.set(LAST_RPC_SESSION_KEY, auth.session);
+      if (
+        auth.renewed &&
+        extracted.source === "cookie" &&
+        options.cookieName &&
+        refreshCookieOnRenew
+      ) {
+        const maxAgeSec = Math.max(1, Math.floor((auth.session.expiresAt - Date.now()) / 1000));
+        ctx.responseHeaders.append(
+          "set-cookie",
+          serializeSetCookie(
+            options.cookieName,
+            extracted.token,
+            cookieOpts,
+            cookieSecrets,
+            maxAgeSec,
+          ),
+        );
+      }
       return runWithAuthContext(auth.session, () => next());
     }
 
-    if (!token) {
+    if (!extracted) {
       throw authErrorToRpc(
         new AuthUnauthenticatedError("not_logged_in", { realm: service.realm }),
       )!;
     }
 
-    let session: AuthSession<TSchema>;
+    let verified;
     try {
-      session = await service.verify(token);
+      verified = await service.verifyDetailed(extracted.token);
     } catch (error) {
+      if (
+        error instanceof AuthUnauthenticatedError &&
+        extracted.source === "cookie" &&
+        options.cookieName &&
+        clearCookieOnUnauthorized
+      ) {
+        ctx.responseHeaders.append(
+          "set-cookie",
+          serializeSetCookie(options.cookieName, "", cookieOpts, undefined, 0),
+        );
+      }
       const mapped = authErrorToRpc(error);
       if (mapped) throw mapped;
       throw error;
     }
 
+    const { session, renewed } = verified;
     ctx.set(realmStateKey, session);
     ctx.set(LAST_RPC_SESSION_KEY, session);
+    if (renewed && extracted.source === "cookie" && options.cookieName && refreshCookieOnRenew) {
+      const maxAgeSec = Math.max(1, Math.floor((session.expiresAt - Date.now()) / 1000));
+      ctx.responseHeaders.append(
+        "set-cookie",
+        serializeSetCookie(
+          options.cookieName,
+          extracted.token,
+          cookieOpts,
+          cookieSecrets,
+          maxAgeSec,
+        ),
+      );
+    }
 
     try {
       if (meta?.roles !== undefined) {

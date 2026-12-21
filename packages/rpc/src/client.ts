@@ -87,6 +87,15 @@ type RpcClientBranch<TRoutes extends RpcRouterRecord> = {
 };
 
 const textDecoder = new TextDecoder();
+const INSPECT_PROPS = new Set([
+  "then",
+  "toJSON",
+  "toString",
+  "valueOf",
+  "constructor",
+  "__v_isRef",
+  "$$typeof",
+]);
 
 /**
  * 合并客户端默认头与单次调用覆盖头。
@@ -453,13 +462,20 @@ export function createRpcClient<TRouter extends RpcRouter<any>>(
             invokeUnary(procedure, leafKind, input, callOpts)
         : leafKind === "stream"
           ? (input?: unknown, callOpts?: RpcCallOptions) => invokeStream(procedure, input, callOpts)
-          : () => undefined;
+          : () => {
+              const path = segments.length > 0 ? segments.join(".") : "<root>";
+              throw new RpcClientError(
+                path,
+                RPC_CODES.InvalidArgument,
+                `Cannot invoke RPC branch "${path}" directly; call a terminal .query(), .mutation(), or .stream() method.`,
+              );
+            };
 
     // 子节点懒创建并缓存：重复属性访问退化为一次 Map 查找，不再每次分配 Proxy + 展开数组
     const children = new Map<string, unknown>();
     return new Proxy(target, {
       get(_target, prop) {
-        if (typeof prop === "symbol" || prop === "then") return undefined;
+        if (typeof prop === "symbol" || INSPECT_PROPS.has(prop)) return undefined;
         let child = children.get(prop);
         if (child === undefined) {
           child = createBranch([...segments, prop]);

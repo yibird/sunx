@@ -111,6 +111,20 @@ export interface AuthStore {
    * 返回 `(realm, subjectId)` 下所有处于 `"active"` 且未过期的会话记录，按 `createdAt` 升序排列。
    */
   listSubjectSessions(realm: string, subjectId: string): Promise<readonly AuthSessionRecord[]>;
+  /**
+   * 可选原子滑动续期：仅当当前记录仍处于 `"active"` 且未过期时更新活跃时间戳与 TTL，
+   * 防止并发踢出/顶出后的已撤销会话被续期覆盖复活。
+   */
+  touchSession?(
+    realm: string,
+    sessionId: string,
+    update: {
+      readonly lastActiveAt: number;
+      readonly expiresAt: number;
+      readonly activeExpiresAt?: number;
+    },
+    ttlMs: number,
+  ): Promise<boolean>;
   /** 可选释放底层连接或定时器资源。 */
   close?(): Promise<void>;
 }

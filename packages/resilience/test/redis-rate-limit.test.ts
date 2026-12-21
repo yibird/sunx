@@ -12,18 +12,39 @@ import {
 } from "../src/stores/redis-rate-limit.ts";
 import { verifyRateLimitStoreContract } from "../src/testing/contracts.ts";
 
-/** 在内存中模拟执行 SLIDING_WINDOW_LUA 与 TOKEN_BUCKET_LUA 的假 Redis 客户端。 */
+/** 在内存中模拟执行 SLIDING_WINDOW_LUA 与 TOKEN_BUCKET_LUA（含 EVALSHA/NOSCRIPT 与拒绝零写入统计）的假 Redis 客户端。 */
 function createFakeRedisClient(mode: "send" | "call" = "send") {
   const hashes = new Map<string, Record<string, string>>();
+  const loadedScripts = new Map<string, string>();
+  const commands: string[] = [];
+  let writeCount = 0;
   let closeCalls = 0;
+  const sha1 = (s: string) => new Bun.CryptoHasher("sha1").update(s).digest("hex");
 
   const exec = async (command: string, args: string[]): Promise<unknown> => {
-    if (command === "DEL") {
+    const cmd = command.toUpperCase();
+    commands.push(cmd);
+    if (cmd === "DEL") {
       const existed = hashes.delete(args[0]!);
+      if (existed) writeCount += 1;
       return existed ? 1 : 0;
     }
-    if (command === "EVAL") {
-      const script = args[0]!;
+    if (cmd === "SCRIPT" && args[0]?.toUpperCase() === "FLUSH") {
+      loadedScripts.clear();
+      return "OK";
+    }
+    if (cmd === "EVAL" || cmd === "EVALSHA") {
+      let script: string;
+      if (cmd === "EVALSHA") {
+        const loaded = loadedScripts.get(args[0]!);
+        if (loaded === undefined) {
+          throw new Error("NOSCRIPT No matching script. Please use EVAL.");
+        }
+        script = loaded;
+      } else {
+        script = args[0]!;
+        loadedScripts.set(sha1(script), script);
+      }
       const key = args[2]!;
       const argv = args.slice(3);
 
@@ -60,13 +81,9 @@ function createFakeRedisClient(mode: "send" | "call" = "send") {
             prev: String(prev),
             curr: String(curr),
           });
+          writeCount += 1;
           return [1, Math.max(0, Math.floor(limit - (estimated + cost))), resetAt, 0];
         }
-        hashes.set(key, {
-          windowStart: String(windowStart),
-          prev: String(prev),
-          curr: String(curr),
-        });
         const deficit = estimated + cost - limit;
         let retryAfterMs = Math.ceil(windowMs - elapsed);
         if (prev > 0 && curr + cost <= limit) {
@@ -92,10 +109,10 @@ function createFakeRedisClient(mode: "send" | "call" = "send") {
         if (tokens >= cost) {
           tokens -= cost;
           hashes.set(key, { tokens: String(tokens), lastRefillAt: String(lastRefillAt) });
+          writeCount += 1;
           const resetAt = now + Math.ceil((capacity - tokens) / tokensPerMs);
           return [1, Math.max(0, Math.floor(tokens)), resetAt, 0];
         }
-        hashes.set(key, { tokens: String(tokens), lastRefillAt: String(lastRefillAt) });
         const retryAfterMs = Math.max(1, Math.ceil((cost - tokens) / tokensPerMs));
         const resetAt = now + Math.ceil((capacity - tokens) / tokensPerMs);
         return [0, Math.max(0, Math.floor(tokens)), resetAt, retryAfterMs];
@@ -119,7 +136,12 @@ function createFakeRedisClient(mode: "send" | "call" = "send") {
           },
         };
 
-  return { client, getCloseCalls: () => closeCalls };
+  return {
+    client,
+    commands,
+    getWriteCount: () => writeCount,
+    getCloseCalls: () => closeCalls,
+  };
 }
 
 verifyRateLimitStoreContract("RedisRateLimitStore (send)", (clock) => {
@@ -200,5 +222,71 @@ describe("RedisRateLimitStore specifics", () => {
     expect(() => new RedisRateLimitStore({ client: {} as never })).toThrow(
       ResilienceConfigurationError,
     );
+  });
+
+  test("skips Redis writes when rejected and uses EVALSHA with NOSCRIPT fallback", async () => {
+    expect(SLIDING_WINDOW_LUA.split("HSET").length - 1).toBe(1);
+    expect(SLIDING_WINDOW_LUA.split("PEXPIRE").length - 1).toBe(1);
+    expect(TOKEN_BUCKET_LUA.split("HSET").length - 1).toBe(1);
+    expect(TOKEN_BUCKET_LUA.split("PEXPIRE").length - 1).toBe(1);
+
+    const fake = createFakeRedisClient("send");
+    const store = new RedisRateLimitStore({ client: fake.client, clock: { now: () => 10_000 } });
+
+    const first = await store.consume({
+      key: "flood",
+      algorithm: "sliding-window",
+      limit: 1,
+      windowMs: 1000,
+      cost: 1,
+    });
+    expect(first.allowed).toBe(true);
+    expect(fake.commands.at(-1)).toBe("EVAL");
+    expect(fake.getWriteCount()).toBe(1);
+
+    const denied = await store.consume({
+      key: "flood",
+      algorithm: "sliding-window",
+      limit: 1,
+      windowMs: 1000,
+      cost: 1,
+    });
+    expect(denied.allowed).toBe(false);
+    expect(fake.commands.at(-1)).toBe("EVALSHA");
+    expect(fake.getWriteCount()).toBe(1); // 拒绝路径零写入
+
+    await fake.client.send!("SCRIPT", ["FLUSH"]);
+    const deniedAgain = await store.consume({
+      key: "flood",
+      algorithm: "sliding-window",
+      limit: 1,
+      windowMs: 1000,
+      cost: 1,
+    });
+    expect(deniedAgain.allowed).toBe(false);
+    expect(fake.commands.at(-2)).toBe("EVALSHA");
+    expect(fake.commands.at(-1)).toBe("EVAL");
+    expect(fake.getWriteCount()).toBe(1);
+
+    const tbFirst = await store.consume({
+      key: "tb",
+      algorithm: "token-bucket",
+      limit: 1,
+      windowMs: 1000,
+      cost: 1,
+    });
+    expect(tbFirst.allowed).toBe(true);
+    expect(fake.getWriteCount()).toBe(2);
+    const tbDenied = await store.consume({
+      key: "tb",
+      algorithm: "token-bucket",
+      limit: 1,
+      windowMs: 1000,
+      cost: 1,
+    });
+    expect(tbDenied.allowed).toBe(false);
+    expect(fake.getWriteCount()).toBe(2);
+
+    await store.close();
   });
 });

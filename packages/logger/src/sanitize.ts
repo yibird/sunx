@@ -110,8 +110,14 @@ function matchPathSegments(pattern: readonly string[], segments: readonly string
 
 /** 编译后的单趟脱敏与清洗器。 */
 export interface CompiledSanitizer {
-  sanitizeRecord(record: Readonly<Record<string, unknown>>): Record<string, unknown>;
+  sanitizeRecord(
+    record: Readonly<Record<string, unknown>>,
+    preSanitized?: Readonly<Record<string, unknown>>,
+    preSanitizedKeys?: ReadonlySet<string>,
+  ): Record<string, unknown>;
   sanitizeValue(value: unknown, key?: string): unknown;
+  /** 判断由内置 `serializeError()` 生成的扁平错误对象是否无需二次遍历清洗。 */
+  isCleanSerializedError(value: unknown): boolean;
 }
 
 /**
@@ -285,23 +291,32 @@ export function createSanitizer(
     try {
       if (Array.isArray(value)) {
         const limit = Math.min(value.length, maxArrayLength);
-        const result: unknown[] = new Array(limit);
+        const overflows = value.length > maxArrayLength;
+        let out: unknown[] | undefined = overflows ? new Array<unknown>(limit) : undefined;
         for (let i = 0; i < limit; i++) {
+          const item = value[i];
+          let sanitized: unknown;
           if (pathSegments !== undefined || lowerPathSegments !== undefined) {
             const seg = String(i);
             if (pathSegments !== undefined) pathSegments.push(seg);
             if (lowerPathSegments !== undefined) lowerPathSegments.push(seg);
-            result[i] = walk(value[i], depth + 1, pathSegments, lowerPathSegments, activeAncestors);
+            sanitized = walk(item, depth + 1, pathSegments, lowerPathSegments, activeAncestors);
             if (pathSegments !== undefined) pathSegments.pop();
             if (lowerPathSegments !== undefined) lowerPathSegments.pop();
           } else {
-            result[i] = walk(value[i], depth + 1, undefined, undefined, activeAncestors);
+            sanitized = walk(item, depth + 1, undefined, undefined, activeAncestors);
           }
+          if (out === undefined && !Object.is(sanitized, item)) {
+            out = new Array<unknown>(limit);
+            for (let j = 0; j < i; j++) out[j] = value[j];
+          }
+          if (out !== undefined) out[i] = sanitized;
         }
-        if (value.length > maxArrayLength) {
-          result.push(`...(+${value.length - maxArrayLength} more)`);
+        if (out === undefined) return value;
+        if (overflows) {
+          out.push(`...(+${value.length - maxArrayLength} more)`);
         }
-        return result;
+        return out;
       }
 
       if (value instanceof Set) {
@@ -349,10 +364,13 @@ export function createSanitizer(
         return out;
       }
 
-      // 普通对象或类实例：安全读取可枚举自有属性，并防止 `__proto__` 污染原型链。
+      // 普通对象或类实例：安全读取可枚举自有属性，并防止 `__proto__` 污染原型链；对干净普通对象启用写时复制避免无谓克隆。
+      const proto = Object.getPrototypeOf(obj);
+      const isPlain = proto === Object.prototype || proto === null;
       const keys = Object.keys(obj);
-      const out: Record<string, unknown> = {};
       const limit = Math.min(keys.length, maxKeys);
+      const overflows = keys.length > maxKeys;
+      let out: Record<string, unknown> | undefined = isPlain && !overflows ? undefined : {};
       for (let i = 0; i < limit; i++) {
         const key = keys[i]!;
         let rawVal: unknown;
@@ -360,8 +378,24 @@ export function createSanitizer(
           rawVal = (obj as Record<string, unknown>)[key];
         } catch (error) {
           rawVal = `[Unreadable: ${error instanceof Error ? error.message : String(error)}]`;
+          if (out === undefined) {
+            out = {};
+            for (let j = 0; j < i; j++) {
+              const prevKey = keys[j]!;
+              setProp(out, prevKey, (obj as Record<string, unknown>)[prevKey]);
+            }
+          }
         }
-        if (rawVal === undefined) continue;
+        if (rawVal === undefined) {
+          if (out === undefined) {
+            out = {};
+            for (let j = 0; j < i; j++) {
+              const prevKey = keys[j]!;
+              setProp(out, prevKey, (obj as Record<string, unknown>)[prevKey]);
+            }
+          }
+          continue;
+        }
         if (pathSegments !== undefined) pathSegments.push(key);
         if (lowerPathSegments !== undefined) lowerPathSegments.push(key.toLowerCase());
         const sanitized = shouldMask(key, lowerPathSegments)
@@ -369,9 +403,19 @@ export function createSanitizer(
           : walk(rawVal, depth + 1, pathSegments, lowerPathSegments, activeAncestors);
         if (pathSegments !== undefined) pathSegments.pop();
         if (lowerPathSegments !== undefined) lowerPathSegments.pop();
-        setProp(out, key, sanitized);
+        if (out === undefined && (!Object.is(sanitized, rawVal) || key === "__proto__")) {
+          out = {};
+          for (let j = 0; j < i; j++) {
+            const prevKey = keys[j]!;
+            setProp(out, prevKey, (obj as Record<string, unknown>)[prevKey]);
+          }
+        }
+        if (out !== undefined) {
+          setProp(out, key, sanitized);
+        }
       }
-      if (keys.length > maxKeys) {
+      if (out === undefined) return obj;
+      if (overflows) {
         out["...truncatedKeys"] = keys.length - maxKeys;
       }
       return out;
@@ -380,19 +424,76 @@ export function createSanitizer(
     }
   };
 
+  const hasNonDefaultErrorMask =
+    maskEnabled &&
+    ((maskConfig.fields !== undefined && maskConfig.fields.length > 0) ||
+      compiledPaths.length > 0 ||
+      compiledPatterns.length > 0 ||
+      censor !== undefined ||
+      shouldMask("error", trackLowerPath ? ["error"] : undefined) ||
+      shouldMask("name", trackLowerPath ? ["name"] : undefined) ||
+      shouldMask("message", trackLowerPath ? ["message"] : undefined) ||
+      shouldMask("code", trackLowerPath ? ["code"] : undefined) ||
+      shouldMask("stack", trackLowerPath ? ["stack"] : undefined));
+
   return {
-    sanitizeRecord(record: Readonly<Record<string, unknown>>): Record<string, unknown> {
+    isCleanSerializedError(value: unknown): boolean {
+      if (hasNonDefaultErrorMask) return false;
+      if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+      const record = value as Record<string, unknown>;
+      for (const key in record) {
+        if (!Object.hasOwn(record, key)) continue;
+        if (key !== "name" && key !== "message" && key !== "code" && key !== "stack") {
+          return false;
+        }
+        const prop = record[key];
+        if (typeof prop === "string") {
+          if (prop.length > maxStringLength) return false;
+        } else if (typeof prop === "number") {
+          if (!Number.isFinite(prop)) return false;
+        } else if (typeof prop !== "boolean" && prop !== null) {
+          return false;
+        }
+      }
+      return true;
+    },
+
+    sanitizeRecord(
+      record: Readonly<Record<string, unknown>>,
+      preSanitized?: Readonly<Record<string, unknown>>,
+      preSanitizedKeys?: ReadonlySet<string>,
+    ): Record<string, unknown> {
       const keys = Object.keys(record);
-      if (keys.length === 0) return {};
-      const out: Record<string, unknown> = {};
+      if (keys.length === 0) return record as Record<string, unknown>;
       const pathSegments: string[] | undefined = trackRawPath ? [] : undefined;
       const lowerPathSegments: string[] | undefined = trackLowerPath ? [] : undefined;
       const limit = Math.min(keys.length, maxKeys);
+      const overflows = keys.length > maxKeys;
+      let out: Record<string, unknown> | undefined = overflows ? {} : undefined;
 
       for (let i = 0; i < limit; i++) {
         const key = keys[i]!;
         const rawVal = record[key];
-        if (rawVal === undefined) continue;
+        if (rawVal === undefined) {
+          if (out === undefined) {
+            out = {};
+            for (let j = 0; j < i; j++) {
+              const prevKey = keys[j]!;
+              const prevVal = record[prevKey];
+              if (prevVal !== undefined) setProp(out, prevKey, prevVal);
+            }
+          }
+          continue;
+        }
+        if (
+          preSanitized !== undefined &&
+          preSanitizedKeys !== undefined &&
+          preSanitizedKeys.has(key) &&
+          Object.is(rawVal, preSanitized[key])
+        ) {
+          if (out !== undefined) setProp(out, key, rawVal);
+          continue;
+        }
         if (pathSegments !== undefined) pathSegments.push(key);
         if (lowerPathSegments !== undefined) lowerPathSegments.push(key.toLowerCase());
         const sanitized = shouldMask(key, lowerPathSegments)
@@ -400,9 +501,20 @@ export function createSanitizer(
           : walk(rawVal, 0, pathSegments, lowerPathSegments, undefined);
         if (pathSegments !== undefined) pathSegments.pop();
         if (lowerPathSegments !== undefined) lowerPathSegments.pop();
-        setProp(out, key, sanitized);
+        if (out === undefined && (!Object.is(sanitized, rawVal) || key === "__proto__")) {
+          out = {};
+          for (let j = 0; j < i; j++) {
+            const prevKey = keys[j]!;
+            const prevVal = record[prevKey];
+            if (prevVal !== undefined) setProp(out, prevKey, prevVal);
+          }
+        }
+        if (out !== undefined) {
+          setProp(out, key, sanitized);
+        }
       }
-      if (keys.length > maxKeys) {
+      if (out === undefined) return record as Record<string, unknown>;
+      if (overflows) {
         out["...truncatedKeys"] = keys.length - maxKeys;
       }
       return out;

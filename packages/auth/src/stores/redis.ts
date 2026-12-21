@@ -89,6 +89,48 @@ export const DELETE_SESSION_LUA = [
   "return deleted",
 ].join("\n");
 
+/**
+ * 原子续期会话：仅当记录仍处于 `"active"` 且未过期时更新活跃时间与过期时间并同步延长主体索引 TTL。
+ * - KEYS[1] = session key
+ * - ARGV[1] = now (ms)
+ * - ARGV[2] = lastActiveAt (ms)
+ * - ARGV[3] = expiresAt (ms)
+ * - ARGV[4] = activeExpiresAt (ms or empty string)
+ * - ARGV[5] = ttlMs (PX)
+ * - ARGV[6] = subject key prefix (`${prefix}:${realm}:subj:`)
+ */
+const TOUCH_SESSION_LUA = [
+  "local raw = redis.call('GET', KEYS[1])",
+  "if not raw then return 0 end",
+  "local ok, rec = pcall(cjson.decode, raw)",
+  "if not ok or type(rec) ~= 'table' then return 0 end",
+  "if rec.status ~= 'active' then return 0 end",
+  "local now = tonumber(ARGV[1])",
+  "if type(rec.expiresAt) == 'number' and now >= rec.expiresAt then return 0 end",
+  "if type(rec.activeExpiresAt) == 'number' and now >= rec.activeExpiresAt then return 0 end",
+  "rec.lastActiveAt = tonumber(ARGV[2])",
+  "rec.expiresAt = tonumber(ARGV[3])",
+  "if ARGV[4] ~= '' then rec.activeExpiresAt = tonumber(ARGV[4]) end",
+  "local ttl = tonumber(ARGV[5])",
+  "redis.call('SET', KEYS[1], cjson.encode(rec), 'PX', ttl)",
+  "if type(rec.subjectId) == 'string' and rec.subjectId ~= '' then",
+  "  local subjKey = ARGV[6] .. rec.subjectId",
+  "  local cur = redis.call('PTTL', subjKey)",
+  "  if cur < ttl then redis.call('PEXPIRE', subjKey, ttl) end",
+  "end",
+  "return 1",
+].join("\n");
+
+const SCRIPT_SHA_CACHE = new Map<string, string>();
+function getScriptSha(script: string): string {
+  let sha = SCRIPT_SHA_CACHE.get(script);
+  if (!sha) {
+    sha = new Bun.CryptoHasher("sha1").update(script).digest("hex");
+    SCRIPT_SHA_CACHE.set(script, sha);
+  }
+  return sha;
+}
+
 function assertPrefix(value: unknown): string {
   if (typeof value !== "string" || value.trim().length === 0 || /\s/.test(value)) {
     throw new AuthConfigurationError(
@@ -265,6 +307,44 @@ export class RedisAuthStore implements AuthStore, Disposable, AsyncDisposable {
     }
   }
 
+  async touchSession(
+    realm: string,
+    sessionId: string,
+    update: {
+      readonly lastActiveAt: number;
+      readonly expiresAt: number;
+      readonly activeExpiresAt?: number;
+    },
+    ttlMs: number,
+  ): Promise<boolean> {
+    this.#assertOpen();
+    if (!Number.isFinite(ttlMs) || ttlMs <= 0) return false;
+    const sessionKey = this.formatSessionKey(realm, sessionId);
+    const subjectPrefix = `${this.#keyPrefix}:${realm}:subj:`;
+    try {
+      const reply = await this.#eval(
+        TOUCH_SESSION_LUA,
+        [sessionKey],
+        [
+          String(this.#clock.now()),
+          String(update.lastActiveAt),
+          String(update.expiresAt),
+          update.activeExpiresAt === undefined ? "" : String(update.activeExpiresAt),
+          String(Math.ceil(ttlMs)),
+          subjectPrefix,
+        ],
+      );
+      return toNumberFlag(reply) > 0;
+    } catch (cause) {
+      throw new AuthStoreError(
+        this.name,
+        "touchSession",
+        `Redis auth store touchSession failed for "${realm}:${sessionId}".`,
+        { cause },
+      );
+    }
+  }
+
   async deleteSession(realm: string, sessionId: string, subjectId?: string): Promise<boolean> {
     this.#assertOpen();
     const sessionKey = this.formatSessionKey(realm, sessionId);
@@ -379,7 +459,16 @@ export class RedisAuthStore implements AuthStore, Disposable, AsyncDisposable {
   }
 
   async #eval(script: string, keys: readonly string[], args: readonly string[]): Promise<unknown> {
-    return this.#command("EVAL", [script, String(keys.length), ...keys, ...args]);
+    const sha = getScriptSha(script);
+    try {
+      return await this.#command("EVALSHA", [sha, String(keys.length), ...keys, ...args]);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      if (msg.includes("NOSCRIPT")) {
+        return this.#command("EVAL", [script, String(keys.length), ...keys, ...args]);
+      }
+      throw error;
+    }
   }
 
   async #command(command: string, args: string[]): Promise<unknown> {

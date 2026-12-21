@@ -133,16 +133,17 @@ export class CookieJar {
   }
   apply(response: Response): Response {
     if (!this.#pending?.size) return response;
-    if (response.status === 0) {
+    try {
       for (const c of this.#pending.values()) response.headers.append("set-cookie", c);
       return response;
+    } catch {
+      const headers = new Headers(response.headers);
+      for (const c of this.#pending.values()) headers.append("set-cookie", c);
+      return new Response(response.body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers,
+      });
     }
-    const headers = new Headers(response.headers);
-    for (const c of this.#pending.values()) headers.append("set-cookie", c);
-    return new Response(response.body, {
-      status: response.status,
-      statusText: response.statusText,
-      headers,
-    });
   }
 }

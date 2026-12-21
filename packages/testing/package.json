@@ -1,0 +1,72 @@
+{
+  "name": "@sunxjs/testing",
+  "version": "0.0.1",
+  "description": "Zero-dependency testing utilities for @sunxjs/core and @sunxjs/http: Test.createTestingModule(), overrideModule(), auto-mocking, fluent zero-port request()/agent(), ephemeral TestServer, EventRecorder, and virtual TestClock",
+  "keywords": [
+    "sunx",
+    "bun",
+    "testing",
+    "mock",
+    "supertest",
+    "http",
+    "di",
+    "clock"
+  ],
+  "license": "MIT",
+  "author": "zchengfeng",
+  "homepage": "https://github.com/yibird/sunx#readme",
+  "bugs": {
+    "url": "https://github.com/yibird/sunx/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yibird/sunx.git",
+    "directory": "packages/testing"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "bun": ">=1.5.0"
+  },
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "typecheck": "bun check",
+    "test": "bun test ./test",
+    "test:coverage": "bun test --coverage ./test"
+  },
+  "dependencies": {
+    "@sunxjs/core": "workspace:*"
+  },
+  "peerDependencies": {
+    "@sunxjs/http": "workspace:*"
+  },
+  "peerDependenciesMeta": {
+    "@sunxjs/http": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@sunxjs/cache": "workspace:*",
+    "@sunxjs/http": "workspace:*",
+    "@sunxjs/logger": "workspace:*",
+    "@sunxjs/queue": "workspace:*",
+    "@types/bun": "^1.5.0",
+    "zod": "4.6.7"
+  }
+}

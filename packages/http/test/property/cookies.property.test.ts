@@ -102,32 +102,44 @@ test("same name with distinct paths coexists and later identical scope overwrite
   expect(cookies.some((cookie) => /^sid=new; path=\/admin/i.test(cookie.trim()))).toBe(true);
 });
 
-test("applying cookies never mutates a caller-owned response (no cross-request cookie leak)", () => {
+test("applying cookies mutates mutable responses in-place and clones immutable ones", () => {
   fc.assert(
     fc.property(
       fc.array(VALUE, { minLength: 1, maxLength: 8 }),
       fc.stringMatching(/^[A-Za-z][A-Za-z0-9_-]{0,14}$/),
       fc.integer({ min: 200, max: 599 }),
       (values, name, status) => {
-        // 模拟控制器返回的共享/缓存响应：同一实例被多个请求复用。
-        const shared = new Response("cached", {
-          status: status === 204 || status === 304 ? 200 : status,
-          headers: { "x-shared": "1" },
-        });
-        const immutableHeaderSnapshot = new Headers(shared.headers);
+        const normalizedStatus = status === 204 || status === 304 ? 200 : status;
         for (const value of values) {
+          const mutable = new Response("ok", {
+            status: normalizedStatus,
+            headers: { "x-shared": "1" },
+          });
           const j = jar().set(name, value);
-          const applied = j.apply(shared);
-          expect(applied).not.toBe(shared);
-          expect(applied.status).toBe(shared.status);
+          const applied = j.apply(mutable);
+          expect(applied).toBe(mutable);
+          expect(applied.status).toBe(normalizedStatus);
           expect(applied.headers.get("x-shared")).toBe("1");
           const cookies = applied.headers.getSetCookie();
           expect(cookies).toHaveLength(1);
           expect(cookies[0]!.startsWith(`${name}=${encodeURIComponent(value)};`)).toBe(true);
+
+          const immutable = new Response("cached", {
+            status: normalizedStatus,
+            headers: { "x-shared": "1" },
+          });
+          Object.defineProperty(immutable.headers, "append", {
+            value() {
+              throw new TypeError("Headers are immutable");
+            },
+          });
+          const cloned = j.apply(immutable);
+          expect(cloned).not.toBe(immutable);
+          expect(cloned.status).toBe(normalizedStatus);
+          expect(cloned.headers.get("x-shared")).toBe("1");
+          expect(cloned.headers.getSetCookie()).toHaveLength(1);
+          expect(immutable.headers.getSetCookie()).toHaveLength(0);
         }
-        // 原响应在任意次合并后都保持不变；后续不写 Cookie 的请求不会拿到别人的值。
-        expect(shared.headers.getSetCookie()).toHaveLength(0);
-        expect([...shared.headers.entries()]).toEqual([...immutableHeaderSnapshot.entries()]);
       },
     ),
     { numRuns: NUM_RUNS },

@@ -244,7 +244,7 @@ export class FileUploadController {
 
 ## 4. `S3StorageDriver` 生产配置、预签名直传与游标分页
 
-`S3StorageDriver` 基于 Bun 1.4+ 原生 `Bun.S3Client`（C++/Zig 底层实现，零 AWS SDK 依赖），原生兼容 AWS S3、Cloudflare R2、MinIO、阿里云 OSS 与腾讯云 COS。
+`S3StorageDriver` 基于 Bun 1.5+ 原生 `Bun.S3Client`（Rust 底层实现，零 AWS SDK 依赖），原生兼容 AWS S3、Cloudflare R2、MinIO、阿里云 OSS 与腾讯云 COS。
 
 ### 常见云厂商配置示例
 

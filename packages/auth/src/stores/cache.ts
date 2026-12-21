@@ -155,6 +155,57 @@ export class CacheAuthStore implements AuthStore, Disposable, AsyncDisposable {
     }
   }
 
+  async touchSession(
+    realm: string,
+    sessionId: string,
+    update: {
+      readonly lastActiveAt: number;
+      readonly expiresAt: number;
+      readonly activeExpiresAt?: number;
+    },
+    ttlMs: number,
+  ): Promise<boolean> {
+    this.#assertOpen();
+    if (!Number.isFinite(ttlMs) || ttlMs <= 0) return false;
+    const sessKey = this.#sessionKey(realm, sessionId);
+    try {
+      const peek = await this.#cache.get<AuthSessionRecord>(sessKey);
+      if (!peek || typeof peek !== "object" || typeof peek.subjectId !== "string") return false;
+      const subjKey = this.#subjectKey(realm, peek.subjectId);
+      return await this.#withSubjectLock(subjKey, async () => {
+        const record = await this.#cache.get<AuthSessionRecord>(sessKey);
+        if (!record || typeof record !== "object") return false;
+        const now = this.#clock.now();
+        if (
+          record.status !== "active" ||
+          now >= record.expiresAt ||
+          (record.activeExpiresAt !== undefined && now >= record.activeExpiresAt)
+        ) {
+          return false;
+        }
+        const updated: AuthSessionRecord = Object.freeze({
+          ...record,
+          lastActiveAt: update.lastActiveAt,
+          expiresAt: update.expiresAt,
+          ...(update.activeExpiresAt !== undefined
+            ? { activeExpiresAt: update.activeExpiresAt }
+            : {}),
+          data: Object.freeze({ ...record.data }),
+        });
+        await this.#cache.set(sessKey, updated, { ttl: Math.ceil(ttlMs) });
+        return true;
+      });
+    } catch (cause) {
+      if (cause instanceof AuthStoreError) throw cause;
+      throw new AuthStoreError(
+        this.name,
+        "touchSession",
+        `Cache auth store touchSession failed for "${realm}:${sessionId}".`,
+        { cause },
+      );
+    }
+  }
+
   async deleteSession(realm: string, sessionId: string, subjectId?: string): Promise<boolean> {
     this.#assertOpen();
     try {

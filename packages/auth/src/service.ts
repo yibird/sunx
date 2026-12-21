@@ -388,6 +388,8 @@ export class AuthService<TSchema extends AuthSchema = AuthSchema>
   readonly #eventBus: EventBus | undefined;
   readonly #observers: readonly AuthObserver[];
   readonly #loginLocks = new Map<string, Promise<void>>();
+  readonly #inflightRoles = new Map<string, Promise<readonly TSchema["role"][]>>();
+  readonly #inflightPermissions = new Map<string, Promise<readonly string[]>>();
   #closed = false;
 
   constructor(options: AuthServiceOptions<TSchema> = {}) {
@@ -738,11 +740,15 @@ export class AuthService<TSchema extends AuthSchema = AuthSchema>
       throw new AuthUnauthenticatedError("replaced", { realm: this.realm, sessionId });
     }
     if (now >= record.expiresAt) {
-      await this.#safeDeleteSession(store, record.sessionId, record.subjectId);
+      if (this.#tombstoneTtlMs === 0) {
+        await this.#safeDeleteSession(store, record.sessionId, record.subjectId);
+      }
       throw new AuthUnauthenticatedError("expired", { realm: this.realm, sessionId });
     }
     if (record.activeExpiresAt !== undefined && now >= record.activeExpiresAt) {
-      await this.#safeDeleteSession(store, record.sessionId, record.subjectId);
+      if (this.#tombstoneTtlMs === 0) {
+        await this.#safeDeleteSession(store, record.sessionId, record.subjectId);
+      }
       throw new AuthUnauthenticatedError("inactive", { realm: this.realm, sessionId });
     }
 
@@ -759,9 +765,38 @@ export class AuthService<TSchema extends AuthSchema = AuthSchema>
           activeExpiresAt: nextActiveExpiresAt,
         });
         const remainingPhysicalTtl = Math.max(1, record.expiresAt - now + this.#tombstoneTtlMs);
-        await this.#callStore("setSession", () =>
-          store.setSession(updatedRecord, remainingPhysicalTtl),
-        );
+        if (typeof store.touchSession === "function") {
+          const touched = await this.#callStore("touchSession", () =>
+            store.touchSession!(
+              this.realm,
+              record.sessionId,
+              {
+                lastActiveAt: now,
+                expiresAt: record.expiresAt,
+                activeExpiresAt: nextActiveExpiresAt,
+              },
+              remainingPhysicalTtl,
+            ),
+          );
+          if (!touched) {
+            const latest = await this.#callStore("getSession", () =>
+              store.getSession(this.realm, record.sessionId),
+            );
+            if (latest && timingSafeEqualString(latest.tokenHash, presentedHash)) {
+              if (latest.status === "kicked") {
+                throw new AuthUnauthenticatedError("kicked", { realm: this.realm, sessionId });
+              }
+              if (latest.status === "replaced") {
+                throw new AuthUnauthenticatedError("replaced", { realm: this.realm, sessionId });
+              }
+            }
+            throw new AuthUnauthenticatedError("expired", { realm: this.realm, sessionId });
+          }
+        } else {
+          await this.#callStore("setSession", () =>
+            store.setSession(updatedRecord, remainingPhysicalTtl),
+          );
+        }
         this.#emit(AUTH_EVENTS.SessionRenewed, {
           realm: this.realm,
           sessionId: updatedRecord.sessionId,
@@ -997,74 +1032,100 @@ export class AuthService<TSchema extends AuthSchema = AuthSchema>
     return toPublicSession<TSchema>(updated);
   }
 
-  /** 解析主体角色列表（如已配置 `permissionCache` 则自动命中缓存）。 */
+  /** 解析主体角色列表（如已配置 `permissionCache` 则自动命中缓存，并发请求自动 singleflight 去重）。 */
   async getRoles(session: AuthSession<TSchema>): Promise<readonly TSchema["role"][]> {
     this.#assertOpen();
     if (!this.#resolveRoles) return Object.freeze([]);
     const cacheKey = `${this.#permCachePrefix}:${this.realm}:roles:${session.subjectId}`;
-    if (this.#permCache) {
-      try {
-        const cached = await this.#permCache.get<readonly TSchema["role"][]>(cacheKey);
-        if (Array.isArray(cached)) return Object.freeze([...cached]);
-      } catch (cause) {
-        this.#warn("Auth permissionCache get roles failed; falling back to resolver.", {
-          event: "auth.permissionCache.readFailed",
-          realm: this.realm,
-          subjectId: session.subjectId,
-          reason: cause instanceof Error ? cause.message : String(cause),
-        });
+    const inflight = this.#inflightRoles.get(cacheKey);
+    if (inflight) return inflight;
+
+    const task = (async () => {
+      if (this.#permCache) {
+        try {
+          const cached = await this.#permCache.get<readonly TSchema["role"][]>(cacheKey);
+          if (Array.isArray(cached)) return Object.freeze([...cached]);
+        } catch (cause) {
+          this.#warn("Auth permissionCache get roles failed; falling back to resolver.", {
+            event: "auth.permissionCache.readFailed",
+            realm: this.realm,
+            subjectId: session.subjectId,
+            reason: cause instanceof Error ? cause.message : String(cause),
+          });
+        }
+      }
+      const resolved = Object.freeze([...(await this.#resolveRoles!(session.subjectId, session))]);
+      if (this.#permCache) {
+        try {
+          await this.#permCache.set(cacheKey, [...resolved], { ttl: this.#permCacheTtlMs });
+        } catch (cause) {
+          this.#warn("Auth permissionCache set roles failed.", {
+            event: "auth.permissionCache.writeFailed",
+            realm: this.realm,
+            subjectId: session.subjectId,
+            reason: cause instanceof Error ? cause.message : String(cause),
+          });
+        }
+      }
+      return resolved;
+    })();
+    this.#inflightRoles.set(cacheKey, task);
+    try {
+      return await task;
+    } finally {
+      if (this.#inflightRoles.get(cacheKey) === task) {
+        this.#inflightRoles.delete(cacheKey);
       }
     }
-    const resolved = Object.freeze([...(await this.#resolveRoles(session.subjectId, session))]);
-    if (this.#permCache) {
-      try {
-        await this.#permCache.set(cacheKey, [...resolved], { ttl: this.#permCacheTtlMs });
-      } catch (cause) {
-        this.#warn("Auth permissionCache set roles failed.", {
-          event: "auth.permissionCache.writeFailed",
-          realm: this.realm,
-          subjectId: session.subjectId,
-          reason: cause instanceof Error ? cause.message : String(cause),
-        });
-      }
-    }
-    return resolved;
   }
 
-  /** 解析主体权限列表（如已配置 `permissionCache` 则自动命中缓存）。 */
+  /** 解析主体权限列表（如已配置 `permissionCache` 则自动命中缓存，并发请求自动 singleflight 去重）。 */
   async getPermissions(session: AuthSession<TSchema>): Promise<readonly string[]> {
     this.#assertOpen();
     if (!this.#resolvePermissions) return Object.freeze([]);
     const cacheKey = `${this.#permCachePrefix}:${this.realm}:perms:${session.subjectId}`;
-    if (this.#permCache) {
-      try {
-        const cached = await this.#permCache.get<readonly string[]>(cacheKey);
-        if (Array.isArray(cached)) return Object.freeze([...cached]);
-      } catch (cause) {
-        this.#warn("Auth permissionCache get permissions failed; falling back to resolver.", {
-          event: "auth.permissionCache.readFailed",
-          realm: this.realm,
-          subjectId: session.subjectId,
-          reason: cause instanceof Error ? cause.message : String(cause),
-        });
+    const inflight = this.#inflightPermissions.get(cacheKey);
+    if (inflight) return inflight;
+
+    const task = (async () => {
+      if (this.#permCache) {
+        try {
+          const cached = await this.#permCache.get<readonly string[]>(cacheKey);
+          if (Array.isArray(cached)) return Object.freeze([...cached]);
+        } catch (cause) {
+          this.#warn("Auth permissionCache get permissions failed; falling back to resolver.", {
+            event: "auth.permissionCache.readFailed",
+            realm: this.realm,
+            subjectId: session.subjectId,
+            reason: cause instanceof Error ? cause.message : String(cause),
+          });
+        }
+      }
+      const resolved = Object.freeze([
+        ...(await this.#resolvePermissions!(session.subjectId, session)),
+      ]);
+      if (this.#permCache) {
+        try {
+          await this.#permCache.set(cacheKey, [...resolved], { ttl: this.#permCacheTtlMs });
+        } catch (cause) {
+          this.#warn("Auth permissionCache set permissions failed.", {
+            event: "auth.permissionCache.writeFailed",
+            realm: this.realm,
+            subjectId: session.subjectId,
+            reason: cause instanceof Error ? cause.message : String(cause),
+          });
+        }
+      }
+      return resolved;
+    })();
+    this.#inflightPermissions.set(cacheKey, task);
+    try {
+      return await task;
+    } finally {
+      if (this.#inflightPermissions.get(cacheKey) === task) {
+        this.#inflightPermissions.delete(cacheKey);
       }
     }
-    const resolved = Object.freeze([
-      ...(await this.#resolvePermissions(session.subjectId, session)),
-    ]);
-    if (this.#permCache) {
-      try {
-        await this.#permCache.set(cacheKey, [...resolved], { ttl: this.#permCacheTtlMs });
-      } catch (cause) {
-        this.#warn("Auth permissionCache set permissions failed.", {
-          event: "auth.permissionCache.writeFailed",
-          realm: this.realm,
-          subjectId: session.subjectId,
-          reason: cause instanceof Error ? cause.message : String(cause),
-        });
-      }
-    }
-    return resolved;
   }
 
   /** 主动失效指定主体的角色与权限缓存（在后台变更用户角色或权限后调用）。 */

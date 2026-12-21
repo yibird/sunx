@@ -13,6 +13,22 @@ export type ConfigConstructor<
   C extends Config<T> = Config<T>,
 > = new (values: T) => C;
 
+const MAX_PATH_CACHE = 512;
+const PATH_SEGMENTS = new Map<string, readonly string[]>();
+
+function splitPathCached(path: string): readonly string[] {
+  const cached = PATH_SEGMENTS.get(path);
+  if (cached !== undefined) return cached;
+  const segments = path.split(".");
+  if (PATH_SEGMENTS.size >= MAX_PATH_CACHE) {
+    // 超过上限时淘汰最先插入项，避免动态配置键导致缓存无限增长。
+    const oldest = PATH_SEGMENTS.keys().next().value;
+    if (oldest !== undefined) PATH_SEGMENTS.delete(oldest);
+  }
+  PATH_SEGMENTS.set(path, segments);
+  return segments;
+}
+
 /**
  * 读取配置路径：
  * - 优先匹配顶层自有键（覆盖单段键快路径及字面量含点顶层键如 `"a.b"`）；
@@ -24,7 +40,9 @@ function readPath(values: object, path: string): unknown {
   }
   if (path.indexOf(".") === -1) return undefined;
   let current: unknown = values;
-  for (const segment of path.split(".")) {
+  const segments = splitPathCached(path);
+  for (let i = 0; i < segments.length; i++) {
+    const segment = segments[i]!;
     if (current === null || typeof current !== "object" || !Object.hasOwn(current, segment)) {
       return undefined;
     }

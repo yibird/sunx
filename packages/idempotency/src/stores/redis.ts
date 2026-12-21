@@ -184,6 +184,21 @@ function parseStoredRecord<T>(raw: unknown, fallbackKey: string): IdempotencyRec
   });
 }
 
+const SCRIPT_SHAS = new Map<string, string>();
+
+function scriptSha(script: string): string {
+  const hit = SCRIPT_SHAS.get(script);
+  if (hit !== undefined) return hit;
+  const sha = new Bun.CryptoHasher("sha1").update(script).digest("hex");
+  SCRIPT_SHAS.set(script, sha);
+  return sha;
+}
+
+function isNoScriptError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  return message.includes("NOSCRIPT");
+}
+
 function toNumberFlag(raw: unknown): number {
   if (typeof raw === "number") return raw;
   if (typeof raw === "bigint") return Number(raw);
@@ -204,6 +219,7 @@ export class RedisIdempotencyStore implements IdempotencyStore {
   readonly #ownsClient: boolean;
   readonly #keyPrefix: string;
   readonly #clock: IdempotencyClock;
+  readonly #loadedScripts = new Set<string>();
   #closed = false;
 
   constructor(options: RedisIdempotencyStoreOptions = {}) {
@@ -438,7 +454,18 @@ export class RedisIdempotencyStore implements IdempotencyStore {
   }
 
   async #eval(script: string, keys: readonly string[], args: readonly string[]): Promise<unknown> {
-    return this.#command("EVAL", [script, String(keys.length), ...keys, ...args]);
+    const sha = scriptSha(script);
+    if (this.#loadedScripts.has(sha)) {
+      try {
+        return await this.#command("EVALSHA", [sha, String(keys.length), ...keys, ...args]);
+      } catch (error) {
+        if (!isNoScriptError(error)) throw error;
+        this.#loadedScripts.delete(sha);
+      }
+    }
+    const result = await this.#command("EVAL", [script, String(keys.length), ...keys, ...args]);
+    this.#loadedScripts.add(sha);
+    return result;
   }
 
   async #command(command: string, args: string[]): Promise<unknown> {

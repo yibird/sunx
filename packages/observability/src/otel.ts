@@ -45,6 +45,11 @@ export interface OtelHistogramLike {
   record(value: number, attributes?: TelemetryAttributes): void;
 }
 
+/** OpenTelemetry `Gauge` 最小结构化契约。 */
+export interface OtelGaugeLike {
+  record(value: number, attributes?: TelemetryAttributes): void;
+}
+
 /** OpenTelemetry `Meter` 最小结构化契约。 */
 export interface OtelMeterLike {
   createCounter(
@@ -55,6 +60,10 @@ export interface OtelMeterLike {
     name: string,
     options?: { readonly unit?: string; readonly description?: string },
   ): OtelHistogramLike;
+  createGauge?(
+    name: string,
+    options?: { readonly unit?: string; readonly description?: string },
+  ): OtelGaugeLike;
 }
 
 /** OpenTelemetry `context` 全局 API 最小结构化契约。 */
@@ -202,6 +211,7 @@ export function createOtelTelemetry(options: OtelTelemetryOptions = {}): Telemet
   const boundSpans = new WeakMap<TelemetrySpan, BoundSpanEntry>();
   const counters = new Map<string, OtelCounterLike>();
   const histograms = new Map<string, OtelHistogramLike>();
+  const gauges = new Map<string, OtelGaugeLike>();
 
   const startSpan =
     tracer === undefined
@@ -312,6 +322,18 @@ export function createOtelTelemetry(options: OtelTelemetryOptions = {}): Telemet
           instrument.record(value, sanitizeAttributes(attributes));
         };
 
+  const gauge =
+    typeof meter?.createGauge === "function"
+      ? (name: string, value: number, attributes?: TelemetryAttributes): void => {
+          let instrument = gauges.get(name);
+          if (instrument === undefined) {
+            instrument = meter.createGauge!(name);
+            gauges.set(name, instrument);
+          }
+          instrument.record(value, sanitizeAttributes(attributes));
+        }
+      : undefined;
+
   return {
     ...(startSpan === undefined ? {} : { startSpan }),
     ...(withSpan === undefined ? {} : { withSpan }),
@@ -319,6 +341,7 @@ export function createOtelTelemetry(options: OtelTelemetryOptions = {}): Telemet
     ...(injectContext === undefined ? {} : { injectContext }),
     ...(counter === undefined ? {} : { counter }),
     ...(histogram === undefined ? {} : { histogram }),
+    ...(gauge === undefined ? {} : { gauge }),
   };
 }
 

@@ -8,7 +8,12 @@ import {
   type HttpNext,
   type MetadataKey,
 } from "@sunxjs/http";
-import type { RateLimitDecision, ResiliencePolicy } from "./contracts.ts";
+import {
+  systemResilienceClock,
+  type RateLimitDecision,
+  type ResilienceClock,
+  type ResiliencePolicy,
+} from "./contracts.ts";
 import {
   BulkheadRejectedError,
   CircuitOpenError,
@@ -20,10 +25,19 @@ import {
 } from "./errors.ts";
 import { BulkheadPolicy, type BulkheadPolicyOptions } from "./policies/bulkhead.ts";
 import { CircuitBreakerPolicy, type CircuitBreakerOptions } from "./policies/circuit-breaker.ts";
-import { compose } from "./policies/compose.ts";
-import { RateLimiterPolicy, type RateLimiterOptions } from "./policies/rate-limiter.ts";
+import { compose, ResiliencePipeline } from "./policies/compose.ts";
+import {
+  EXECUTE_WITH_DECISION,
+  RateLimiterPolicy,
+  type RateLimiterOptions,
+} from "./policies/rate-limiter.ts";
 import { TimeoutPolicy, type TimeoutPolicyOptions } from "./policies/timeout.ts";
-import { resolvePolicyKeyName, type PolicyKey, type ResilienceRegistry } from "./registry.ts";
+import {
+  REGISTER_DISPOSABLE,
+  resolvePolicyKeyName,
+  type PolicyKey,
+  type ResilienceRegistry,
+} from "./registry.ts";
 
 /** 响应头风格：`"standard"` 使用 IETF `RateLimit-*`；`"legacy"` 使用 `X-RateLimit-*`。 */
 export type RateLimitHeaderStyle = "standard" | "legacy" | "both" | "none";
@@ -90,10 +104,11 @@ function buildRateLimitHeaders(
   decision: Pick<RateLimitDecision, "limit" | "remaining" | "resetAt" | "retryAfterMs">,
   style: RateLimitHeaderStyle,
   includeRetryAfter: boolean,
+  clock: ResilienceClock = systemResilienceClock,
 ): Array<readonly [string, string]> {
   if (style === "none" && !includeRetryAfter) return [];
   const headers: Array<readonly [string, string]> = [];
-  const resetSeconds = Math.max(0, Math.ceil((decision.resetAt - Date.now()) / 1000));
+  const resetSeconds = Math.max(0, Math.ceil((decision.resetAt - clock.now()) / 1000));
   const resetEpochSeconds = Math.ceil(decision.resetAt / 1000);
 
   if (style === "standard" || style === "both") {
@@ -144,9 +159,10 @@ function attachHeaders(
 export function resilienceErrorToHttp(
   error: unknown,
   headerStyle: RateLimitHeaderStyle = "standard",
+  clock: ResilienceClock = systemResilienceClock,
 ): HttpError | undefined {
   if (error instanceof RateLimitExceededError) {
-    const pairs = buildRateLimitHeaders(error, headerStyle, true);
+    const pairs = buildRateLimitHeaders(error, headerStyle, true, clock);
     return new HttpError(HttpStatus.TOO_MANY_REQUESTS, "Too Many Requests", {
       cause: error,
       headers: Object.fromEntries(pairs),
@@ -250,7 +266,10 @@ export function httpRateLimit(options: HttpRateLimitOptions): HttpMiddleware {
       if (!decision.allowed) {
         if (options.onRejected) {
           const custom = await options.onRejected(ctx, decision);
-          return attachHeaders(custom, buildRateLimitHeaders(decision, headerStyle, true));
+          return attachHeaders(
+            custom,
+            buildRateLimitHeaders(decision, headerStyle, true, limiter.clock),
+          );
         }
         const err = new RateLimitExceededError({
           limit: decision.limit,
@@ -260,11 +279,14 @@ export function httpRateLimit(options: HttpRateLimitOptions): HttpMiddleware {
           key,
           policyName: limiter.name,
         });
-        throw resilienceErrorToHttp(err, headerStyle)!;
+        throw resilienceErrorToHttp(err, headerStyle, limiter.clock)!;
       }
 
       const response = await next();
-      return attachHeaders(response, buildRateLimitHeaders(decision, headerStyle, false));
+      return attachHeaders(
+        response,
+        buildRateLimitHeaders(decision, headerStyle, false, limiter.clock),
+      );
     },
   };
 }
@@ -283,19 +305,108 @@ export interface HttpResilienceOptions {
   readonly mapErrors?: boolean;
   /** 限流响应头风格，默认 `"standard"`。 */
   readonly headers?: RateLimitHeaderStyle;
+  /** 可选时钟，用于计算 `RateLimit-Reset` 响应头（默认取 `registry.hooks.clock` 或系统时钟）。 */
+  readonly clock?: ResilienceClock;
+}
+
+/** `httpResilience()` 返回的可销毁 HTTP 中间件实例。 */
+export interface HttpResilienceMiddleware extends HttpMiddleware {
+  /** 幂等销毁所有由路由装饰器隐式创建的弹性策略实例。 */
+  dispose(): Promise<void>;
+}
+
+interface CachedRouteEntry {
+  readonly policy: ResiliencePolicy<any>;
+  readonly needsKey: boolean;
+  readonly needsSignal: boolean;
+  readonly rateLimiterClock: ResilienceClock | undefined;
+}
+
+function policyNeedsKey(policy: ResiliencePolicy<any>): boolean {
+  if (policy instanceof RateLimiterPolicy || policy.kind === "rate-limiter") return true;
+  if (policy instanceof ResiliencePipeline) {
+    return policy.policies.some(policyNeedsKey);
+  }
+  return false;
+}
+
+function policyNeedsSignal(policy: ResiliencePolicy<any>): boolean {
+  if (
+    policy.kind === "timeout" ||
+    policy.kind === "retry" ||
+    policy.kind === "hedge" ||
+    policy.kind === "fallback"
+  ) {
+    return true;
+  }
+  if (policy instanceof BulkheadPolicy) return policy.maxQueue > 0;
+  if (policy instanceof RateLimiterPolicy) return policy.mode === "wait";
+  if (policy instanceof ResiliencePipeline) {
+    return policy.policies.some(policyNeedsSignal);
+  }
+  if (policy.kind === "circuit-breaker") return false;
+  return true;
+}
+
+function wrapRateLimiterForHeaders(
+  limiter: RateLimiterPolicy,
+  headerStyle: RateLimitHeaderStyle,
+  clock: ResilienceClock,
+): ResiliencePolicy<any> {
+  return {
+    name: limiter.name,
+    kind: limiter.kind,
+    async execute(fn, execOptions) {
+      let captured: RateLimitDecision | undefined;
+      const result = await limiter[EXECUTE_WITH_DECISION](fn, execOptions, (decision) => {
+        captured = decision;
+      });
+      if (captured !== undefined && result instanceof Response && headerStyle !== "none") {
+        return attachHeaders(result, buildRateLimitHeaders(captured, headerStyle, false, clock));
+      }
+      return result;
+    },
+    snapshot: () => limiter.snapshot(),
+  };
 }
 
 /**
  * 统一 HTTP 弹性保护中间件：
  * - 自动发现并按路由缓存 `@UseResilience` / `@RateLimit` / `@CircuitBreaker` / `@Bulkhead` / `@Timeout` 装饰器声明；
- * - 将 `ctx.signal` 联动到所有弹性策略，自动把限流/熔断/舱壁/超时异常映射为标准 429/503/504 响应。
+ * - 仅在存在限流策略时评估 `keyGenerator(ctx)`，仅在策略需要协作取消时读取 `ctx.signal`；
+ * - 为 `@RateLimit()` 放行响应自动写入 `RateLimit-*` 头（使用 `ResilienceClock`），并在中间件或 `registry` 关闭时自动销毁装饰器创建的策略。
  */
-export function httpResilience(options: HttpResilienceOptions = {}): HttpMiddleware {
+export function httpResilience(options: HttpResilienceOptions = {}): HttpResilienceMiddleware {
   const registry = options.registry;
   const keyGenerator = options.keyGenerator ?? defaultHttpRateLimitKey;
   const mapErrors = options.mapErrors ?? true;
   const headerStyle = options.headers ?? "standard";
-  const routeCache = new WeakMap<object, ResiliencePolicy<any> | null>();
+  const defaultClock = options.clock ?? registry?.hooks.clock ?? systemResilienceClock;
+  const routeCache = new WeakMap<object, CachedRouteEntry | null>();
+  const ownedPolicies = new Set<ResiliencePolicy<any>>();
+
+  const dispose = async (): Promise<void> => {
+    const policies = [...ownedPolicies];
+    ownedPolicies.clear();
+    const errors: unknown[] = [];
+    for (const policy of policies) {
+      if (typeof policy.dispose === "function") {
+        try {
+          await policy.dispose();
+        } catch (error) {
+          errors.push(error);
+        }
+      }
+    }
+    if (errors.length === 1) throw errors[0];
+    if (errors.length > 1) {
+      throw new AggregateError(errors, "Failed to dispose decorator-created resilience policies.");
+    }
+  };
+
+  if (registry && typeof registry[REGISTER_DISPOSABLE] === "function") {
+    registry[REGISTER_DISPOSABLE](dispose);
+  }
 
   const resolveNamedOrInline = (
     ref: ResiliencePolicy<any> | PolicyKey<any> | string,
@@ -317,7 +428,7 @@ export function httpResilience(options: HttpResilienceOptions = {}): HttpMiddlew
     return registry.get(name);
   };
 
-  const buildRoutePolicy = (ctx: HttpContext): ResiliencePolicy<any> | null => {
+  const buildRouteEntry = (ctx: HttpContext): CachedRouteEntry | null => {
     const route = ctx.route;
     if (route && routeCache.has(route)) {
       return routeCache.get(route)!;
@@ -325,82 +436,119 @@ export function httpResilience(options: HttpResilienceOptions = {}): HttpMiddlew
 
     const hooks = registry?.hooks ?? {};
     const chain: ResiliencePolicy<any>[] = [];
+    let needsKey = false;
+    let needsSignal = false;
+    let rateLimiterClock: ResilienceClock | undefined;
 
     if (options.policy !== undefined) {
-      chain.push(resolveNamedOrInline(options.policy));
+      const p = resolveNamedOrInline(options.policy);
+      needsKey = needsKey || policyNeedsKey(p);
+      needsSignal = needsSignal || policyNeedsSignal(p);
+      chain.push(p);
+      if (p instanceof RateLimiterPolicy) {
+        rateLimiterClock = options.clock ?? p.clock;
+      }
     }
 
     const metadata = route?.metadata;
     if (metadata) {
       const explicit = metadata.get(RESILIENCE_POLICY_METADATA);
       if (explicit !== undefined) {
-        chain.push(resolveNamedOrInline(explicit));
+        const p = resolveNamedOrInline(explicit);
+        needsKey = needsKey || policyNeedsKey(p);
+        needsSignal = needsSignal || policyNeedsSignal(p);
+        chain.push(p);
+        if (p instanceof RateLimiterPolicy) {
+          rateLimiterClock = options.clock ?? p.clock;
+        }
       }
 
       const rlMeta = metadata.get(RATE_LIMIT_METADATA);
       if (rlMeta !== undefined) {
+        const isExisting = rlMeta instanceof RateLimiterPolicy;
+        const limiter = isExisting
+          ? rlMeta
+          : new RateLimiterPolicy({
+              ...hooks,
+              name: rlMeta.name ?? `${route.method} ${route.path}:rate-limit`,
+              ...rlMeta,
+            });
+        if (!isExisting) ownedPolicies.add(limiter);
+        needsKey = true;
+        needsSignal = needsSignal || limiter.mode === "wait";
+        const effectiveClock = options.clock ?? limiter.clock;
+        rateLimiterClock = effectiveClock;
         chain.push(
-          rlMeta instanceof RateLimiterPolicy
-            ? rlMeta
-            : new RateLimiterPolicy({
-                ...hooks,
-                name: rlMeta.name ?? `${route.method} ${route.path}:rate-limit`,
-                ...rlMeta,
-              }),
+          headerStyle === "none"
+            ? limiter
+            : wrapRateLimiterForHeaders(limiter, headerStyle, effectiveClock),
         );
       }
 
       const cbMeta = metadata.get(CIRCUIT_BREAKER_METADATA);
       if (cbMeta !== undefined) {
-        chain.push(
-          cbMeta instanceof CircuitBreakerPolicy
-            ? cbMeta
-            : new CircuitBreakerPolicy({
-                ...hooks,
-                name: cbMeta.name ?? `${route.method} ${route.path}:circuit-breaker`,
-                ...cbMeta,
-              }),
-        );
+        const isExisting = cbMeta instanceof CircuitBreakerPolicy;
+        const cb = isExisting
+          ? cbMeta
+          : new CircuitBreakerPolicy({
+              ...hooks,
+              name: cbMeta.name ?? `${route.method} ${route.path}:circuit-breaker`,
+              ...cbMeta,
+            });
+        if (!isExisting) ownedPolicies.add(cb);
+        chain.push(cb);
       }
 
       const bhMeta = metadata.get(BULKHEAD_METADATA);
       if (bhMeta !== undefined) {
-        chain.push(
-          bhMeta instanceof BulkheadPolicy
-            ? bhMeta
-            : new BulkheadPolicy({
-                ...hooks,
-                name: bhMeta.name ?? `${route.method} ${route.path}:bulkhead`,
-                ...bhMeta,
-              }),
-        );
+        const isExisting = bhMeta instanceof BulkheadPolicy;
+        const bh = isExisting
+          ? bhMeta
+          : new BulkheadPolicy({
+              ...hooks,
+              name: bhMeta.name ?? `${route.method} ${route.path}:bulkhead`,
+              ...bhMeta,
+            });
+        if (!isExisting) ownedPolicies.add(bh);
+        needsSignal = needsSignal || bh.maxQueue > 0;
+        chain.push(bh);
       }
 
       const toMeta = metadata.get(TIMEOUT_METADATA);
       if (toMeta !== undefined) {
-        chain.push(
-          toMeta instanceof TimeoutPolicy
-            ? toMeta
-            : typeof toMeta === "number"
-              ? new TimeoutPolicy({
-                  ...hooks,
-                  name: `${route.method} ${route.path}:timeout`,
-                  timeoutMs: toMeta,
-                })
-              : new TimeoutPolicy({
-                  ...hooks,
-                  name: toMeta.name ?? `${route.method} ${route.path}:timeout`,
-                  ...toMeta,
-                }),
-        );
+        const isExisting = toMeta instanceof TimeoutPolicy;
+        const to = isExisting
+          ? toMeta
+          : typeof toMeta === "number"
+            ? new TimeoutPolicy({
+                ...hooks,
+                name: `${route.method} ${route.path}:timeout`,
+                timeoutMs: toMeta,
+              })
+            : new TimeoutPolicy({
+                ...hooks,
+                name: toMeta.name ?? `${route.method} ${route.path}:timeout`,
+                ...toMeta,
+              });
+        if (!isExisting) ownedPolicies.add(to);
+        needsSignal = true;
+        chain.push(to);
       }
     }
 
-    const resolved = chain.length === 0 ? null : chain.length === 1 ? chain[0]! : compose(...chain);
+    const entry: CachedRouteEntry | null =
+      chain.length === 0
+        ? null
+        : {
+            policy: chain.length === 1 ? chain[0]! : compose(...chain),
+            needsKey,
+            needsSignal,
+            rateLimiterClock,
+          };
     if (route) {
-      routeCache.set(route, resolved);
+      routeCache.set(route, entry);
     }
-    return resolved;
+    return entry;
   };
 
   return {
@@ -408,20 +556,29 @@ export function httpResilience(options: HttpResilienceOptions = {}): HttpMiddlew
       if (options.skip && options.skip(ctx)) {
         return next();
       }
-      const policy = buildRoutePolicy(ctx);
-      if (!policy) {
+      const entry = buildRouteEntry(ctx);
+      if (!entry) {
         return next();
       }
 
-      const key = keyGenerator(ctx);
+      const execOptions =
+        entry.needsKey && entry.needsSignal
+          ? { key: keyGenerator(ctx), signal: ctx.signal }
+          : entry.needsKey
+            ? { key: keyGenerator(ctx) }
+            : entry.needsSignal
+              ? { signal: ctx.signal }
+              : undefined;
+
       try {
-        return await policy.execute(() => next(), {
-          signal: ctx.signal,
-          key,
-        });
+        return await entry.policy.execute(() => next(), execOptions);
       } catch (error) {
         if (mapErrors) {
-          const mapped = resilienceErrorToHttp(error, headerStyle);
+          const mapped = resilienceErrorToHttp(
+            error,
+            headerStyle,
+            entry.rateLimiterClock ?? defaultClock,
+          );
           if (mapped) {
             throw mapped;
           }
@@ -429,5 +586,6 @@ export function httpResilience(options: HttpResilienceOptions = {}): HttpMiddlew
         throw error;
       }
     },
+    dispose,
   };
 }

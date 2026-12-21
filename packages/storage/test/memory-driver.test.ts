@@ -173,4 +173,29 @@ describe("MemoryStorageDriver", () => {
     driver.close();
     expect(driver.size).toBe(0);
   });
+
+  test("supports custom maxKeyLength > 1024 and keeps lazily-sorted list index accurate across mutations", async () => {
+    const driver = new MemoryStorageDriver({ maxKeyLength: 2048 });
+    const longKey = `deep/${"a".repeat(1200)}.txt`;
+    await driver.put(longKey, "long-ok");
+    expect((await driver.stat(longKey))?.size).toBe(7);
+    await driver.delete(longKey);
+
+    await driver.put("c.txt", "3");
+    await driver.put("a.txt", "1");
+    await driver.put("b.txt", "2");
+    const p1 = await driver.list({ limit: 2 });
+    expect(p1.objects.map((o) => o.key)).toEqual(["a.txt", "b.txt"]);
+    expect(p1.truncated).toBe(true);
+
+    // Overwrite existing key (index stays valid) + insert earlier key + delete middle key
+    await driver.put("a.txt", "11");
+    await driver.put("0.txt", "0");
+    await driver.delete("b.txt");
+    const all = await driver.list({ limit: 10 });
+    expect(all.objects.map((o) => o.key)).toEqual(["0.txt", "a.txt", "c.txt"]);
+    expect(all.truncated).toBe(false);
+    const p2 = await driver.list({ limit: 2, cursor: p1.cursor });
+    expect(p2.objects.map((o) => o.key)).toEqual(["c.txt"]);
+  });
 });

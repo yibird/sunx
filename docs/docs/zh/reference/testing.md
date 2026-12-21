@@ -1,8 +1,177 @@
 # 测试与契约验证指南
 
-Sunx 从内核设计之初就把**零端口、零外部依赖、毫秒级确定性测试**作为一等公民：你可以在内存中完成 DI 替换、完整 HTTP 管线请求注入、结构化日志断言以及全栈基础设施模拟，也可以在实现自定义存储/队列/邮件驱动时直接复跑官方 `/testing` 契约验证套件。
+Sunx 从内核设计之初就把**零端口、零外部依赖、毫秒级确定性测试**作为一等公民：你可以使用零第三方运行时依赖的 `@sunxjs/testing` 测试底座完成模块覆盖、自动 Mock、链式 HTTP/Cookie 断言、事件录制与虚拟时钟控制，也可以在实现自定义存储/队列/邮件驱动时直接复跑各包自带的 `/testing` 契约验证套件。
 
-## 1. 使用 `overrides` 单元测试 DI 模块
+## 1. 使用 `@sunxjs/testing` 测试底座（推荐）
+
+`@sunxjs/testing` 是 Sunx 官方的一等测试包，**零第三方运行时依赖**（仅依赖 `@sunxjs/core`，`@sunxjs/http` 为可选 `peerDependencies`），与各基础设施包自带的 `@sunxjs/*/testing` 驱动契约套件**定位互补**，提供面向应用层单元测试与集成测试的完整工具链：
+
+- **`Test.createTestingModule()` / `createTestApp()`**：支持传入现有 `@Module` / `defineModule` / `DynamicModule`（保留原始根模块引用，私有 Provider 可直接通过 `app.get()` 获取），也支持传入内联 `{ controllers, providers, gateways, middleware, prefix, http }` 元数据（自动装配 `@sunxjs/http` 并注册 `TEST_CLOCK`）。
+- **编译期覆盖与自动 Mock**：链式 `.overrideProvider(token)`（`useValue` / `useClass` / `useFactory` / `useAlias`）、`.overrideModule(Target).useModule(Fake)`、`.useMocker(fn)` 与 `.useAutoMocker(custom?)`（基于 `createSpy()` / `createAutoMock()`，自动屏蔽 `then` 与生命周期钩子）。
+- **零端口链式 HTTP 客户端与会话代理**：`request(app)` 与持久化 `CookieJar` 的 `request.agent(app)`，支持 `.get()/.post()/.query()/.set()/.bearer()/.basicAuth()/.cookie()/.send()/.graphql()/.remoteAddress()` 与 `.expect()/.expectStatus()/.expectHeader()/.expectJson()/.expectText()/.expectCookie()`。
+- **真实随机端口测试服**：`createTestServer(app)` 或 `app.listen(0)` 绑定系统随机空闲端口（`127.0.0.1:0`），暴露 `port`、`url`、`httpUrl()`、`wsUrl()`、`request()`、`agent()`，适合 WebSocket / SSE 真实握手测试并支持 `await using` 自动关停。
+- **事件录制与统一虚拟时钟**：`app.eventsRecorder`（`createEventRecorder()`）提供 `expectEmitted()` / `expectNotEmitted()` / `waitFor()`；`app.clock` / `TEST_CLOCK`（`createTestClock()`）同时兼容 `() => number`（`@sunxjs/cache`）、`{ now(): number }`（`@sunxjs/auth` / `idempotency` / `resilience`）与 `QueueClock`（`@sunxjs/queue`）。
+
+### 示例 A：内联模块、Provider 覆盖与零端口 HTTP / Cookie 断言
+
+```ts
+import { describe, expect, test } from "bun:test";
+import { Injectable } from "@sunxjs/core";
+import { Controller, Get, Post, json, type HttpContext } from "@sunxjs/http";
+import { Test, request } from "@sunxjs/testing";
+
+@Injectable()
+class UsersService {
+  findAll() {
+    return [{ id: "u_real", name: "Alice" }];
+  }
+}
+
+@Injectable(UsersService)
+@Controller("/users")
+class UsersController {
+  constructor(private readonly users: UsersService) {}
+
+  @Get("/")
+  list() {
+    return this.users.findAll();
+  }
+
+  @Post("/login")
+  login() {
+    // 写入会话 Cookie，用于演示 request.agent() 自动持久化 CookieJar
+    const headers = new Headers();
+    headers.append("set-cookie", "sid=test_sid; Path=/; HttpOnly");
+    return json({ ok: true }, { status: 200, headers });
+  }
+
+  @Get("/me")
+  me(ctx: HttpContext) {
+    return {
+      cookie: ctx.headers.get("cookie") ?? "",
+      auth: ctx.headers.get("authorization") ?? "",
+    };
+  }
+}
+
+describe("Users API", () => {
+  test("overrides service and asserts HTTP & session cookies without opening a port", async () => {
+    // 内联 controllers 自动装配 @sunxjs/http 并注册 TEST_CLOCK，支持 `await using` 自动释放
+    await using app = await Test.createTestingModule({
+      prefix: "/api",
+      controllers: [UsersController],
+      providers: [UsersService],
+    })
+      .overrideProvider(UsersService)
+      .useValue({ findAll: () => [{ id: "u_mock", name: "Bob" }] })
+      .compile();
+
+    // 1. 零端口链式请求与 JSON 深度断言
+    await request(app)
+      .get("/api/users")
+      .expect(200, [{ id: "u_mock", name: "Bob" }])
+      .expectHeader("content-type", /application\/json/);
+
+    // 2. 会话型 Agent 自动保存 Set-Cookie 并在后续请求携带 Authorization 与 Cookie
+    const agent = request.agent(app).bearer("tok_demo");
+    await agent.post("/api/users/login").expectStatus(200).expectCookie("sid", "test_sid");
+
+    const me = await agent.get("/api/users/me").expect(200);
+    expect(me.json()).toEqual({ cookie: "sid=test_sid", auth: "Bearer tok_demo" });
+  });
+});
+```
+
+### 示例 B：整模块替换、自动 Mock、事件录制、虚拟时钟与随机端口服务
+
+```ts
+import { expect, test } from "bun:test";
+import { createToken, defineModule, EVENT_BUS, Injectable, type EventBus } from "@sunxjs/core";
+import { Controller, Get } from "@sunxjs/http";
+import {
+  Test,
+  createTestApp,
+  createTestClock,
+  createTestServer,
+  type SpyFn,
+} from "@sunxjs/testing";
+
+const DB = createToken<string>("DB");
+const AUDIT = createToken<{ record(action: string): void }>("AUDIT");
+
+const RealDbModule = defineModule({
+  name: "RealDb",
+  providers: [{ provide: DB, useValue: "postgres://prod" }],
+  exports: [DB],
+});
+const FakeDbModule = defineModule({
+  name: "FakeDb",
+  providers: [{ provide: DB, useValue: "memory://test" }],
+  exports: [DB],
+});
+
+@Injectable(DB, AUDIT, EVENT_BUS)
+@Controller("/orders")
+class OrdersController {
+  constructor(
+    private readonly db: string,
+    private readonly audit: { record(action: string): void },
+    private readonly events: EventBus<{ "order.created": { db: string } }>,
+  ) {}
+
+  @Get("/create")
+  create() {
+    this.audit.record("order.created");
+    this.events.emit("order.created", { db: this.db });
+    return { db: this.db };
+  }
+}
+
+test("combines overrideModule, auto-mocker, eventsRecorder, TestClock, and TestServer", async () => {
+  const clock = createTestClock(1_800_000_000_000);
+
+  await using app = await Test.createTestingModule({
+    imports: [RealDbModule],
+    controllers: [OrdersController],
+  })
+    // 整模块替换：把真实数据库模块替换为内存假模块
+    .overrideModule(RealDbModule)
+    .useModule(FakeDbModule)
+    // 自动 Mock：未显式注册的非可选依赖（AUDIT）自动生成 Spy Proxy
+    .useAutoMocker()
+    // 统一虚拟时钟：可通过 app.clock 或注入 TEST_CLOCK 获取
+    .useClock(clock)
+    .compile();
+
+  // 启动随机空闲端口（127.0.0.1:0）真实 HTTP/WS 测试服，支持 WebSocket / SSE 真实握手
+  await using server = await createTestServer(app);
+  await server.request().get("/orders/create").expect(200, { db: "memory://test" });
+
+  // 断言自动生成的 Spy 调用记录与录制到的事件
+  const audit = app.get(AUDIT);
+  expect((audit.record as unknown as SpyFn).lastArgs).toEqual(["order.created"]);
+  app.eventsRecorder.expectEmitted("order.created", (p) => p.db === "memory://test");
+
+  // 推进虚拟时钟（毫秒级、零等待）
+  clock.advance(5_000);
+  expect(clock.now()).toBe(1_800_000_005_000);
+
+  // 也可以用一步式 createTestApp() 快捷创建测试应用
+  await using quick = await createTestApp(RealDbModule, {
+    overrides: [{ provide: DB, useValue: "memory://quick" }],
+  });
+  expect(quick.get(DB)).toBe("memory://quick");
+});
+```
+
+:::tip `request(app).graphql()` 与 `app.listen(0)`
+
+- `request(app).graphql(query, variables?, operationName?, path?)` 默认向 `/graphql` 发送 POST JSON 请求，便于链式断言 GraphQL 响应。
+- 调用 `app.listen(0)` 与 `createTestServer(app)` 等价（当传入 `TestingApp` 时会登记到应用句柄中，在 `app.close()` / `await using` 退出时自动释放端口）。
+
+:::
+
+## 2. 使用 `overrides` 单元测试 DI 模块
 
 `createApp(root, { overrides })` 允许在不修改生产模块定义的前提下，**仅针对当前测试应用实例**替换任意已注册的 Provider（无论它位于根模块还是深层子模块）：
 
@@ -75,7 +244,7 @@ describe("CheckoutService", () => {
 });
 ```
 
-## 2. 零端口 HTTP API 集成测试
+## 3. 零端口 HTTP API 集成测试
 
 `HttpApp` 提供 `app.inject()`（底层委托给 `HttpServer.prototype.fetch()`），**无需绑定任何 TCP 端口**，首次调用时自动懒编译路由表，并让请求完整经过全局前缀、中间件链、Standard Schema 校验、`CookieJar`、`ctx.ip` 解析与 `ErrorFilter`：
 
@@ -156,7 +325,7 @@ describe("Orders API", () => {
 
 :::
 
-## 3. 结构化日志断言
+## 4. 结构化日志断言
 
 `@sunxjs/logger/testing` 导出的 `createTestLogger()` 会创建一个默认 `level: "debug"`、扁平 `jsonFormat()` 且挂载 `MemoryTransport` 的日志组合，让你在零磁盘/控制台 I/O 下精确断言 `event`、`package`、`traceId`、`error` 以及脱敏效果：
 
@@ -214,7 +383,7 @@ test("captures structured HTTP logs and verifies trace correlation", async () =>
 
 `MemoryTransport` 还暴露只读属性 `records`（`{ entry, formatted }`）、`entries`、`lines`、`size` 以及 `maxEntries` 环形容量限制，适合单测断言和调试期内存日志缓冲。
 
-## 4. 全栈内置内存替身参考
+## 5. 全栈内置内存替身参考
 
 Sunx 每个基础设施包都内置了零外部依赖、支持**可注入虚拟时钟**或**确定性检查 API** 的内存实现，在测试环境中无需启动 Redis、S3、SMTP 或 RabbitMQ 即可覆盖绝大多数业务链路：
 
@@ -228,7 +397,7 @@ Sunx 每个基础设施包都内置了零外部依赖、支持**可注入虚拟�
 | `@sunxjs/resilience` | `MemoryRateLimitStore` | 支持注入 `clock` 验证滑动窗口与令牌桶恢复，提供 `size`、`reset(key)`、`clear()` |
 | `@sunxjs/logger` | `MemoryTransport` & `createTestLogger()`（`/testing`） | 零 I/O 捕获 `entry` 与格式化文本行，提供 `findByEvent()`、`findByLevel()`、`clear()` |
 
-## 5. 自定义驱动与传输器的 `/testing` 契约套件
+## 6. 自定义驱动与传输器的 `/testing` 契约套件
 
 如果你为项目或社区编写自定义存储驱动（如 OSS / GCS）、缓存后端（如 Redis / Memcached）、队列驱动、邮件传输器或限流存储，可以直接运行各包 `/testing` 子路径导出的官方契约套件，一次性验证所有边界条件与错误语义。
 
@@ -309,7 +478,7 @@ verifyLogTransportContract("MyCustomTransport", async () => {
 });
 ```
 
-## 6. Bun 覆盖率与 `@sunxjs/transform/preload` 注意事项
+## 7. Bun 覆盖率与 `@sunxjs/transform/preload` 注意事项
 
 如果你同时启用了 `@sunxjs/transform/preload` 与 `bun test --coverage`，需要注意一个容易导致**函数覆盖率莫名偏低**的细节：
 

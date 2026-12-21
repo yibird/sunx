@@ -21,6 +21,7 @@ import {
 import {
   ACK_JOB_LUA,
   DEAD_LETTER_JOB_LUA,
+  ENQUEUE_BATCH_LUA,
   ENQUEUE_JOB_LUA,
   PROMOTE_DELAYED_LUA,
   REMOVE_JOB_LUA,
@@ -286,6 +287,8 @@ export class FakeRedisQueueClient implements RedisQueueClient {
         return this.#cmdXRange(args);
       case "XAUTOCLAIM":
         return this.#cmdXAutoClaim(args);
+      case "XCLAIM":
+        return this.#cmdXClaim(args);
       case "EVAL":
         return this.#cmdEval(args);
       case "EVALSHA":
@@ -548,12 +551,49 @@ export class FakeRedisQueueClient implements RedisQueueClient {
 
   #cmdXRange(args: string[]): unknown {
     const streamKey = args[0]!;
+    const start = args[1] ?? "-";
+    const end = args[2] ?? "+";
     const stream = this.#streams.get(streamKey) ?? [];
     const countIdx = args.findIndex((a) => a.toUpperCase() === "COUNT");
     const limit = countIdx !== -1 ? Number(args[countIdx + 1]!) : stream.length;
-    return stream
+    const filtered = stream.filter(
+      (item) => (start === "-" || item.id >= start) && (end === "+" || item.id <= end),
+    );
+    return filtered
       .slice(0, Math.max(0, limit))
       .map((item) => [item.id, this.#encodeFields(item.fields)]);
+  }
+
+  #cmdXClaim(args: string[]): unknown {
+    // XCLAIM key group consumer min-idle-time id [id ...] [JUSTID]
+    const streamKey = args[0]!;
+    const groupName = args[1]!;
+    const consumerName = args[2]!;
+    const minIdleMs = Number(args[3]!);
+    const justId = args.includes("JUSTID");
+    const ids = args.slice(4).filter((arg) => arg.toUpperCase() !== "JUSTID");
+
+    const stream = this.#getStream(streamKey);
+    const group = this.#getGroupMap(streamKey).get(groupName);
+    if (!group) return [];
+
+    const now = this.#clock.now();
+    const claimed: unknown[] = [];
+    for (const id of ids) {
+      const pelEntry = group.pel.get(id);
+      if (!pelEntry) continue;
+      if (now - pelEntry.deliveredAt >= minIdleMs) {
+        pelEntry.consumer = consumerName;
+        pelEntry.deliveredAt = now;
+        if (justId) {
+          claimed.push(id);
+        } else {
+          const item = stream.find((entry) => entry.id === id);
+          if (item) claimed.push([item.id, this.#encodeFields(item.fields)]);
+        }
+      }
+    }
+    return claimed;
   }
 
   #cmdXAutoClaim(args: string[]): unknown {
@@ -562,6 +602,7 @@ export class FakeRedisQueueClient implements RedisQueueClient {
     const groupName = args[1]!;
     const consumerName = args[2]!;
     const minIdleMs = Number(args[3]!);
+    const startCursor = args[4] ?? "0-0";
     const countIdx = args.indexOf("COUNT");
     const count = countIdx !== -1 ? Number(args[countIdx + 1]!) : 10;
 
@@ -570,9 +611,22 @@ export class FakeRedisQueueClient implements RedisQueueClient {
     if (!group) return ["0-0", []];
 
     const now = this.#clock.now();
+    const pelEntries = [...group.pel.values()].sort((a, b) =>
+      a.entryId < b.entryId ? -1 : a.entryId > b.entryId ? 1 : 0,
+    );
     const claimed: Array<[string, unknown]> = [];
-    for (const pelEntry of group.pel.values()) {
-      if (claimed.length >= count) break;
+    let nextCursor = "0-0";
+    let passedStart = startCursor === "0-0";
+    for (let i = 0; i < pelEntries.length; i++) {
+      const pelEntry = pelEntries[i]!;
+      if (!passedStart) {
+        if (pelEntry.entryId < startCursor) continue;
+        passedStart = true;
+      }
+      if (claimed.length >= count) {
+        nextCursor = pelEntry.entryId;
+        break;
+      }
       if (now - pelEntry.deliveredAt >= minIdleMs) {
         pelEntry.consumer = consumerName;
         pelEntry.deliveredAt = now;
@@ -582,7 +636,7 @@ export class FakeRedisQueueClient implements RedisQueueClient {
         }
       }
     }
-    return ["0-0", claimed];
+    return [nextCursor, claimed];
   }
 
   #cmdEval(args: string[]): unknown {
@@ -632,9 +686,8 @@ export class FakeRedisQueueClient implements RedisQueueClient {
       let count = 0;
       for (const [id] of due) {
         zset.delete(id);
-        const raw = jobs?.get(id);
-        if (raw !== undefined) {
-          this.#cmdXAdd([streamKey, "*", "jobId", id, "envelope", raw]);
+        if (jobs?.has(id)) {
+          this.#cmdXAdd([streamKey, "*", "jobId", id]);
           count += 1;
         }
       }
@@ -721,9 +774,49 @@ export class FakeRedisQueueClient implements RedisQueueClient {
       if (delayed) {
         this.#cmdZAdd(delayedKey, availableAt, jobId);
       } else {
-        this.#cmdXAdd([streamKey, "*", "jobId", jobId, "envelope", raw]);
+        this.#cmdXAdd([streamKey, "*", "jobId", jobId]);
       }
       return 1;
+    }
+
+    if (source === ENQUEUE_BATCH_LUA) {
+      const jobsKey = keys[0]!;
+      const delayedKey = keys[1]!;
+      const streamKey = keys[2]!;
+      const count = Number(argv[0] ?? 0);
+      const results: Array<string | number> = [];
+      let offset = 1;
+      for (let i = 0; i < count; i++) {
+        const id = argv[offset]!;
+        const raw = argv[offset + 1]!;
+        const availableAt = Number(argv[offset + 2] ?? 0);
+        const delayed = argv[offset + 3] === "1";
+        const dedupIdx = Number(argv[offset + 4] ?? 0);
+        const dedupTtl = argv[offset + 5]!;
+        offset += 6;
+        let dup: string | null = null;
+        if (dedupIdx > 0) {
+          const dedupKey = keys[2 + dedupIdx]!;
+          const existing = this.#cmdGet(dedupKey);
+          if (existing !== null) {
+            dup = existing;
+          } else {
+            this.#cmdSet([dedupKey, id, "PX", dedupTtl]);
+          }
+        }
+        if (dup !== null) {
+          results.push(dup);
+        } else {
+          this.#cmdHSet([jobsKey, id, raw]);
+          if (delayed) {
+            this.#cmdZAdd(delayedKey, availableAt, id);
+          } else {
+            this.#cmdXAdd([streamKey, "*", "jobId", id]);
+          }
+          results.push(1);
+        }
+      }
+      return results;
     }
 
     if (source === REQUEUE_JOB_LUA) {
@@ -745,7 +838,7 @@ export class FakeRedisQueueClient implements RedisQueueClient {
         if (delayed) {
           this.#cmdZAdd(delayedKey, availableAt, jobId);
         } else {
-          this.#cmdXAdd([streamKey, "*", "jobId", jobId, "envelope", updatedJson]);
+          this.#cmdXAdd([streamKey, "*", "jobId", jobId]);
         }
       }
       this.#cmdHIncrBy(statsKey, "active", -1);
@@ -777,7 +870,8 @@ export class FakeRedisQueueClient implements RedisQueueClient {
         this.#cmdZAdd(completedKey, finishedAt, jobId);
         this.#evictTerminal(jobsKey, completedKey, finishedAt, maxKeep, ttlMs);
       }
-      this.#cmdXAdd([
+      const dlqIndexKey = keys[5];
+      const dlqEntryId = this.#cmdXAdd([
         dlqKey,
         "MAXLEN",
         "~",
@@ -788,6 +882,9 @@ export class FakeRedisQueueClient implements RedisQueueClient {
         "record",
         recordJson,
       ]);
+      if (dlqIndexKey) {
+        this.#cmdHSet([dlqIndexKey, jobId, dlqEntryId]);
+      }
       this.#cmdHIncrBy(statsKey, "failed", 1);
       this.#cmdHIncrBy(statsKey, "active", -1);
       this.#cmdXAck([streamKey, groupName, entryId]);

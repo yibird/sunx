@@ -79,10 +79,20 @@ export async function readLimitedBytes(
   onTooLarge: (maxBytes: number, actualBytes: number) => Error,
 ): Promise<Uint8Array> {
   const declaredLen = request.headers.get("content-length");
-  if (declaredLen !== null) {
-    const parsed = Number(declaredLen);
+  const hasEncoding =
+    request.headers.has("transfer-encoding") || request.headers.has("content-encoding");
+  if (declaredLen !== null && !hasEncoding) {
+    const trimmed = declaredLen.trim();
+    const parsed = Number(trimmed);
     if (Number.isFinite(parsed) && parsed > maxBytes) {
       throw onTooLarge(maxBytes, parsed);
+    }
+    if (Number.isInteger(parsed) && parsed >= 0 && /^\d+$/.test(trimmed) && request.body) {
+      const bytes = await request.bytes();
+      if (bytes.byteLength > maxBytes) {
+        throw onTooLarge(maxBytes, bytes.byteLength);
+      }
+      return bytes;
     }
   }
   const body = request.body;

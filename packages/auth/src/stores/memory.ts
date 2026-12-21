@@ -47,6 +47,8 @@ export class MemoryAuthStore implements AuthStore, Disposable, AsyncDisposable {
   readonly #maxEntries: number;
   readonly #sessions = new Map<string, StoredEntry>();
   readonly #subjectIndex = new Map<string, Set<string>>();
+  readonly #revokedKeys = new Set<string>();
+  #sweepIter: MapIterator<[string, StoredEntry]> | undefined;
   #sweepTimer: ReturnType<typeof setInterval> | undefined;
   #writesSinceSweep = 0;
   #closed = false;
@@ -108,16 +110,17 @@ export class MemoryAuthStore implements AuthStore, Disposable, AsyncDisposable {
     const now = this.#clock.now();
     this.#writesSinceSweep++;
     if (this.#writesSinceSweep >= 256 || this.#sessions.size >= this.#maxEntries) {
-      this.sweep();
+      this.#sweepBatch(64, now);
       this.#writesSinceSweep = 0;
     }
 
     const key = sessionCompositeKey(record.realm, record.sessionId);
     if (!this.#sessions.has(key) && this.#sessions.size >= this.#maxEntries) {
-      const oldestKey = this.#sessions.keys().next().value;
-      if (oldestKey !== undefined) {
-        const oldest = this.#sessions.get(oldestKey);
-        if (oldest) this.#removeEntry(oldestKey, oldest.record);
+      const revokedKey = this.#revokedKeys.values().next().value;
+      const victimKey = revokedKey ?? this.#sessions.keys().next().value;
+      if (victimKey !== undefined) {
+        const victim = this.#sessions.get(victimKey);
+        if (victim) this.#removeEntry(victimKey, victim.record);
       }
     }
 
@@ -129,6 +132,7 @@ export class MemoryAuthStore implements AuthStore, Disposable, AsyncDisposable {
 
     const subjKey = subjectCompositeKey(frozen.realm, frozen.subjectId);
     if (frozen.status === "active") {
+      this.#revokedKeys.delete(key);
       let ids = this.#subjectIndex.get(subjKey);
       if (!ids) {
         ids = new Set<string>();
@@ -136,12 +140,54 @@ export class MemoryAuthStore implements AuthStore, Disposable, AsyncDisposable {
       }
       ids.add(frozen.sessionId);
     } else {
+      this.#revokedKeys.add(key);
       const ids = this.#subjectIndex.get(subjKey);
       if (ids) {
         ids.delete(frozen.sessionId);
         if (ids.size === 0) this.#subjectIndex.delete(subjKey);
       }
     }
+  }
+
+  async touchSession(
+    realm: string,
+    sessionId: string,
+    update: {
+      readonly lastActiveAt: number;
+      readonly expiresAt: number;
+      readonly activeExpiresAt?: number;
+    },
+    ttlMs: number,
+  ): Promise<boolean> {
+    this.#assertOpen();
+    if (!Number.isFinite(ttlMs) || ttlMs <= 0) return false;
+    const key = sessionCompositeKey(realm, sessionId);
+    const entry = this.#sessions.get(key);
+    if (!entry) return false;
+    const now = this.#clock.now();
+    if (now >= entry.storeExpiresAt) {
+      this.#removeEntry(key, entry.record);
+      return false;
+    }
+    const rec = entry.record;
+    if (
+      rec.status !== "active" ||
+      now >= rec.expiresAt ||
+      (rec.activeExpiresAt !== undefined && now >= rec.activeExpiresAt)
+    ) {
+      return false;
+    }
+    const updated: AuthSessionRecord = Object.freeze({
+      ...rec,
+      lastActiveAt: update.lastActiveAt,
+      expiresAt: update.expiresAt,
+      ...(update.activeExpiresAt !== undefined ? { activeExpiresAt: update.activeExpiresAt } : {}),
+    });
+    this.#sessions.set(key, {
+      record: updated,
+      storeExpiresAt: now + ttlMs,
+    });
+    return true;
   }
 
   async deleteSession(realm: string, sessionId: string, subjectId?: string): Promise<boolean> {
@@ -231,8 +277,10 @@ export class MemoryAuthStore implements AuthStore, Disposable, AsyncDisposable {
       clearInterval(this.#sweepTimer);
       this.#sweepTimer = undefined;
     }
+    this.#sweepIter = undefined;
     this.#sessions.clear();
     this.#subjectIndex.clear();
+    this.#revokedKeys.clear();
   }
 
   dispose(): Promise<void> {
@@ -243,8 +291,31 @@ export class MemoryAuthStore implements AuthStore, Disposable, AsyncDisposable {
     return this.close();
   }
 
+  #sweepBatch(maxScan: number, now: number): number {
+    if (this.#sessions.size === 0) {
+      this.#sweepIter = undefined;
+      return 0;
+    }
+    const iter = (this.#sweepIter ??= this.#sessions.entries());
+    let removed = 0;
+    for (let i = 0; i < maxScan; i++) {
+      const step = iter.next();
+      if (step.done) {
+        this.#sweepIter = undefined;
+        break;
+      }
+      const [key, entry] = step.value;
+      if (now >= entry.storeExpiresAt) {
+        this.#removeEntry(key, entry.record);
+        removed++;
+      }
+    }
+    return removed;
+  }
+
   #removeEntry(key: string, record: AuthSessionRecord): void {
     this.#sessions.delete(key);
+    this.#revokedKeys.delete(key);
     const subjKey = subjectCompositeKey(record.realm, record.subjectId);
     const ids = this.#subjectIndex.get(subjKey);
     if (ids) {

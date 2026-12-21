@@ -119,20 +119,23 @@ function assertConfigObject(value: unknown, file: string): Record<string, unknow
   return value;
 }
 
-/** 递归校验任意新增的普通对象与数组元素，防止嵌套层中的 `__proto__`/`prototype`/`constructor` 绕过检测。 */
-function validateConfigValue(value: unknown): void {
+/** 递归校验并克隆普通对象/数组，防止嵌套层中的原型污染键且隔离 ESM 模块导出引用。 */
+function cloneAndValidateConfigValue(value: unknown): unknown {
   if (Array.isArray(value)) {
-    for (let i = 0; i < value.length; i++) validateConfigValue(value[i]);
-    return;
+    const copy = new Array(value.length);
+    for (let i = 0; i < value.length; i++) copy[i] = cloneAndValidateConfigValue(value[i]);
+    return copy;
   }
-  if (!isPlainObject(value)) return;
+  if (!isPlainObject(value)) return value;
+  const copy: Record<string, unknown> = {};
   for (const key of Object.keys(value)) {
     if (FORBIDDEN_KEYS.has(key)) throw new ConfigError(`Forbidden configuration key "${key}".`);
-    validateConfigValue(value[key]);
+    copy[key] = cloneAndValidateConfigValue(value[key]);
   }
+  return copy;
 }
 
-/** 深度合并两份普通配置对象：普通对象递归合并，数组与非普通对象（含 Date/Map/标量）由后者整体替换。 */
+/** 深度合并两份普通配置对象：普通对象递归合并，数组与非普通对象（含 Date/Map/标量）由后者整体替换并克隆。 */
 function mergeConfig(
   base: Record<string, unknown>,
   override: Record<string, unknown>,
@@ -145,8 +148,7 @@ function mergeConfig(
     if (isPlainObject(previous) && isPlainObject(next)) {
       merged[key] = mergeConfig(previous, next);
     } else {
-      validateConfigValue(next);
-      merged[key] = next;
+      merged[key] = cloneAndValidateConfigValue(next);
     }
   }
   return merged;
@@ -355,8 +357,7 @@ async function validateWithSchema(
       throw new ConfigError(`Configuration validation failed: ${detail}`, { cause });
     }
     if (isPlainObject(output)) {
-      validateConfigValue(output);
-      return output;
+      return cloneAndValidateConfigValue(output) as Record<string, unknown>;
     }
     return values;
   }
@@ -384,8 +385,7 @@ async function validateWithSchema(
   const output =
     result && typeof result === "object" && "value" in result ? result.value : undefined;
   if (isPlainObject(output)) {
-    validateConfigValue(output);
-    return output;
+    return cloneAndValidateConfigValue(output) as Record<string, unknown>;
   }
   return values;
 }
@@ -406,7 +406,7 @@ export async function loadConfig<
   ) {
     throw new ConfigError('Configuration "as" option must be Config or a subclass of Config.');
   }
-  const [{ stat }, { join, resolve: resolvePath }] = await Promise.all([
+  const [{ readdir, stat }, { join, resolve: resolvePath }] = await Promise.all([
     import("node:fs/promises"),
     import("node:path"),
   ]);
@@ -422,15 +422,17 @@ export async function loadConfig<
         : undefined;
   const allowEmptyFiles = optional || envOptions !== undefined;
 
-  let directoryExists = true;
+  let directoryEntries: Set<string> | undefined;
   try {
     const info = await stat(directory);
     if (!info.isDirectory())
       throw new ConfigError(`Configuration path "${directory}" is not a directory.`);
+    // 单次 readdir 构建文件名索引，替代 18+ 次串行 Bun.file().exists() 系统调用。
+    directoryEntries = new Set(await readdir(directory));
   } catch (cause) {
     if (cause instanceof ConfigError) throw cause;
     if (optional && (cause as { code?: unknown })?.code === "ENOENT") {
-      directoryExists = false;
+      directoryEntries = undefined;
     } else {
       throw new ConfigError(`Configuration directory "${directory}" does not exist.`, { cause });
     }
@@ -438,15 +440,15 @@ export async function loadConfig<
 
   const sources: string[] = [];
   let values: Record<string, unknown> = {};
-  if (directoryExists) {
+  if (directoryEntries !== undefined) {
     const candidates: string[] = [];
-    for (const extension of extensions) candidates.push(join(directory, `config${extension}`));
+    for (const extension of extensions) candidates.push(`config${extension}`);
     for (const name of environment) {
-      for (const extension of extensions)
-        candidates.push(join(directory, `config.${name}${extension}`));
+      for (const extension of extensions) candidates.push(`config.${name}${extension}`);
     }
-    for (const file of candidates) {
-      if (!(await Bun.file(file).exists())) continue;
+    for (const filename of candidates) {
+      if (!directoryEntries.has(filename)) continue;
+      const file = join(directory, filename);
       values = mergeConfig(values, await loadFile(file, environment));
       sources.push(file);
     }

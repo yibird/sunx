@@ -27,20 +27,50 @@ export interface StandardSchemaV1<Input = unknown, Output = Input> {
   };
 }
 
+/** 零依赖 `@sunxjs/http` SchemaAdapter 结构化契约（如 `typebox(...)`）。 */
+export interface RpcSchemaAdapter<Output = unknown> {
+  readonly "~sunx.schema": "adapter";
+  readonly validate: (
+    value: unknown,
+    context: { readonly source: "body"; readonly request: Request; readonly route: unknown },
+  ) => StandardSchemaResult<Output> | Promise<StandardSchemaResult<Output>>;
+}
+
 /** 轻量函数式校验器（无第三方库时可直接传入纯 TypeScript 校验函数）。 */
 export type RpcValidatorFn<Output = unknown> = (value: unknown) => Output | Promise<Output>;
 
-/** RPC 过程支持的输入/输出 Schema 类型：Standard Schema v1 或纯校验函数。 */
+/** RPC 过程支持的输入/输出 Schema 类型：Standard Schema v1、SchemaAdapter 或纯校验函数。 */
 export type RpcSchema<Input = unknown, Output = Input> =
-  StandardSchemaV1<Input, Output> | RpcValidatorFn<Output>;
+  StandardSchemaV1<Input, Output> | RpcSchemaAdapter<Output> | RpcValidatorFn<Output>;
 
 /** 推导 RPC 过程输入类型（客户端传入类型）。 */
 export type InferRpcInput<S> =
-  S extends StandardSchemaV1<infer I, unknown> ? I : S extends RpcValidatorFn<infer O> ? O : void;
+  S extends StandardSchemaV1<infer I, unknown>
+    ? I
+    : S extends RpcSchemaAdapter<infer O>
+      ? O
+      : S extends RpcValidatorFn<infer O>
+        ? O
+        : void;
 
 /** 推导 RPC 过程输出类型（服务端处理器读取类型）。 */
 export type InferRpcOutput<S> =
-  S extends StandardSchemaV1<unknown, infer O> ? O : S extends RpcValidatorFn<infer O> ? O : void;
+  S extends StandardSchemaV1<unknown, infer O>
+    ? O
+    : S extends RpcSchemaAdapter<infer O>
+      ? O
+      : S extends RpcValidatorFn<infer O>
+        ? O
+        : void;
+
+function isSchemaAdapter(value: unknown): value is RpcSchemaAdapter {
+  return (
+    value !== null &&
+    (typeof value === "object" || typeof value === "function") &&
+    (value as { "~sunx.schema"?: unknown })["~sunx.schema"] === "adapter" &&
+    typeof (value as { validate?: unknown }).validate === "function"
+  );
+}
 
 export function isStandardSchema(value: unknown): value is StandardSchemaV1 {
   if (value === null || (typeof value !== "object" && typeof value !== "function")) return false;
@@ -54,9 +84,9 @@ export function isStandardSchema(value: unknown): value is StandardSchemaV1 {
 }
 
 export function assertRpcSchema(schema: unknown, label: string): asserts schema is RpcSchema {
-  if (isStandardSchema(schema) || typeof schema === "function") return;
+  if (isStandardSchema(schema) || isSchemaAdapter(schema) || typeof schema === "function") return;
   throw new RpcConfigurationError(
-    `RPC ${label} schema must be a Standard Schema v1 object (Zod/Valibot/ArkType) or a validator function.`,
+    `RPC ${label} schema must be a Standard Schema v1 object (Zod/Valibot/ArkType), a SchemaAdapter (~sunx.schema), or a validator function.`,
   );
 }
 
@@ -77,10 +107,16 @@ export async function validateRpcValue<T>(
   value: unknown,
   direction: "input" | "output",
 ): Promise<T> {
-  if (isStandardSchema(schema)) {
+  if (isStandardSchema(schema) || isSchemaAdapter(schema)) {
     let result: StandardSchemaResult<T>;
     try {
-      result = (await schema["~standard"].validate(value)) as StandardSchemaResult<T>;
+      result = (await (isStandardSchema(schema)
+        ? schema["~standard"].validate(value)
+        : schema.validate(value, {
+            source: "body",
+            request: undefined as unknown as Request,
+            route: undefined,
+          }))) as StandardSchemaResult<T>;
     } catch (error) {
       throw new RpcValidationError(
         direction,

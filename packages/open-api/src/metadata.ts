@@ -147,18 +147,60 @@ const securityOf = (value: unknown): readonly SecurityRequirement[] | undefined 
   return Object.freeze(output);
 };
 
+export interface ExternalAuthRouteMeta {
+  readonly public: boolean;
+  readonly realms?: readonly string[];
+  readonly roles?: readonly string[];
+  readonly permissions?: readonly string[];
+}
+
+export const AUTH_ROUTE_META_KEY = Symbol.for("sunx:auth:route");
+
+/** 读取 `@sunxjs/auth` 通过 `Symbol.for("sunx:auth:route")` 写入的跨包路由鉴权元数据。 */
+export const authRouteFor = (route: RouteInfo): ExternalAuthRouteMeta | undefined => {
+  const raw = (route.metadata as ReadonlyMap<symbol, unknown>).get(AUTH_ROUTE_META_KEY);
+  if (!isPlainObject(raw) || typeof raw["public"] !== "boolean") return undefined;
+  const realms = stringsOf(raw["realms"]);
+  const roles = stringsOf(raw["roles"]);
+  const permissions = stringsOf(raw["permissions"]);
+  return {
+    public: raw["public"],
+    ...(realms === undefined ? {} : { realms: Object.freeze([...realms]) }),
+    ...(roles === undefined ? {} : { roles: Object.freeze([...roles]) }),
+    ...(permissions === undefined ? {} : { permissions: Object.freeze([...permissions]) }),
+  };
+};
+
 /**
  * 方法级声明优先于类级。`undefined` 表示没有声明（继承文档默认），
  * `[]` 表示显式无认证。必须区分 key 是否存在，所以不能只读值。
  */
-export const securityFor = (route: RouteInfo): readonly SecurityRequirement[] | undefined => {
+export const securityFor = (
+  route: RouteInfo,
+  securitySchemes?: Readonly<Record<string, unknown>>,
+): readonly SecurityRequirement[] | undefined => {
   if (route.metadata.has(API_SECURITY_METHOD)) {
     return securityOf(route.metadata.get(API_SECURITY_METHOD));
   }
   if (route.metadata.has(API_SECURITY_CLASS)) {
     return securityOf(route.metadata.get(API_SECURITY_CLASS));
   }
-  return undefined;
+  const auth = authRouteFor(route);
+  if (auth === undefined) return undefined;
+  if (auth.public) return Object.freeze([]);
+  const schemeNames = securitySchemes ? Object.keys(securitySchemes) : [];
+  const defaultScheme = schemeNames.includes("bearerAuth")
+    ? "bearerAuth"
+    : (schemeNames[0] ?? "bearerAuth");
+  if (auth.realms && auth.realms.length > 0) {
+    return Object.freeze(
+      auth.realms.map((realm) => {
+        const scheme = schemeNames.includes(realm) ? realm : defaultScheme;
+        return Object.freeze({ [scheme]: Object.freeze([]) });
+      }),
+    );
+  }
+  return Object.freeze([Object.freeze({ [defaultScheme]: Object.freeze([]) })]);
 };
 
 export const isHidden = (route: RouteInfo): boolean => route.metadata.get(API_HIDDEN) === true;

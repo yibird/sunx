@@ -23,6 +23,7 @@
 
 | 包 | 作用 |
 |---|---|
+| `@sunxjs/cli` | 零依赖脚手架与开发 CLI（`sunx`）：支持 `bunx @sunxjs/cli new my-app` 创建项目、Feature-First 代码生成、开发启动与打包/编译 |
 | `@sunxjs/core` | Module/DI、12-Factor 配置（env/optional/schema）、`Injected<typeof TOKEN>`、事件、生命周期、作用域 |
 | `@sunxjs/transform` | 可选构建插件：从构造函数与 `Injected<typeof TOKEN>` 自动生成依赖元数据 |
 | `@sunxjs/http` | Controller、路由、全局前缀、`@Middleware`、`app.use`/`app.inject`、CORS/安全头/限流/健康检查、校验、SSE、WebSocket |
@@ -39,9 +40,19 @@
 | `@sunxjs/rpc` | 双模式 RPC：零依赖端到端类型安全 TS RPC（Unary + SSE 流式）与 Connect / gRPC-Web 协议支持（`@sunxjs/rpc/connect`） |
 | `@sunxjs/auth` | 零依赖认证与授权：多 Realm 会话（Stateful / JWT / Hybrid-JWT）、并发设备控制与踢下线、通配符 RBAC/策略、Bun 原生密码与 HTTP/RPC/Redis 集成 |
 
-全部 15 个核心与基础设施包均已提供完整实现、类型契约、构建产物与高覆盖率测试。
+全部 16 个核心、CLI 与基础设施包均已提供完整实现、类型契约、构建产物与高覆盖率测试。
 
 ## 快速开始
+
+一条命令创建新项目：
+
+```bash
+bunx @sunxjs/cli new my-app
+cd my-app
+bun run dev
+```
+
+或手动接入 `@sunxjs/core` 与 `@sunxjs/http`：
 
 ```ts
 import { createLogger, defineModule, Injectable } from "@sunxjs/core";

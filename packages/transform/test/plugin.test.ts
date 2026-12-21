@@ -163,7 +163,7 @@ test("files starting with the ignore directive are passed through untouched", as
 test("zero-dep fast path matches oxc-parser byte-for-byte and falls back safely on complex syntax", () => {
   const simple = `
     @Controller("/mw")
-    export class BenchController<T = unknown> implements Marker {
+    export class BenchController<T> implements Marker {
       @Get("/users/:id")
       user(ctx: { params: { id: string } }) {
         // comment with class Fake {}
@@ -181,7 +181,7 @@ test("zero-dep fast path matches oxc-parser byte-for-byte and falls back safely 
   expect(fast).toBeDefined();
   expect(fast).toBe(transformSource(simple, "bench.ts"));
 
-  // Must bail out to oxc-parser on constructor, extends, declare, template expressions, regex, nested classes, or TSX
+  // Must bail out to oxc-parser on constructor, extends, declare, template expressions, regex, nested classes, class expressions, generic defaults, BOM/shebang, or TSX
   for (const [src, file] of [
     ["export class A { constructor(a: B) {} }", "a.ts"],
     ["export class B extends A {}", "b.ts"],
@@ -191,7 +191,58 @@ test("zero-dep fast path matches oxc-parser byte-for-byte and falls back safely 
     ["export function f() { class Inner {} return Inner; }", "f.ts"],
     ["export const C = class Named {};", "g.ts"],
     ["export class View {}", "view.tsx"],
+    ["export class GenericDefault<T = () => { ok: boolean }> {}", "gen.ts"],
+    ["export class GenericSimple<T = unknown> {}", "gen2.ts"],
+    ["export class GenericParen<T extends (string)> {}", "gen3.ts"],
+    ["export class GenericObj<T extends { ok: boolean }> {}", "gen4.ts"],
+    ["export class GenericSemi<T extends { a: string; b: number }> {}", "gen5.ts"],
+    ["new class Inline {}();", "expr-new.ts"],
+    ["void class Inline {};", "expr-void.ts"],
+    ["typeof class Inline {};", "expr-typeof.ts"],
+    ["await class Inline {};", "expr-await.ts"],
+    ["throw class Inline {};", "expr-throw.ts"],
+    ["delete class Inline {};", "expr-delete.ts"],
+    ["export default return class Inline {};", "expr-return.ts"],
+    ["export default yield class Inline {};", "expr-yield.ts"],
+    ["export default case class Inline {};", "expr-case.ts"],
+    ["#!/usr/bin/env bun\nexport class Cli {}", "cli.ts"],
   ] as const) {
     expect(tryFastZeroDepTransform(src, file)).toBeUndefined();
+  }
+});
+
+test("plugin returns undefined for unchanged files and caches results keyed by stat", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "sunx-plugin-cache-"));
+  const plainFile = join(dir, "plain.ts");
+  const bomIgnored = join(dir, "bom-ignored.ts");
+  const svcFile = join(dir, "svc.ts");
+  try {
+    await Bun.write(plainFile, "export const n = 1;\n");
+    await Bun.write(
+      bomIgnored,
+      "\uFEFF#!/usr/bin/env bun\n// @sunxjs/transform-ignore\nexport class Ignored {}\n",
+    );
+    await Bun.write(svcFile, "export class Svc {}\n");
+
+    let handler!: (args: { path: string }) => Promise<unknown>;
+    const plugin = createTransformPlugin();
+    plugin.setup({
+      onLoad(_opts: unknown, cb: (args: { path: string }) => Promise<unknown>) {
+        handler = cb;
+      },
+    } as never);
+
+    expect(await handler({ path: plainFile })).toBeUndefined();
+    expect(await handler({ path: bomIgnored })).toBeUndefined();
+    const first = (await handler({ path: svcFile })) as { contents: string };
+    expect(first.contents).toContain("sunx:deps");
+    const second = (await handler({ path: svcFile })) as { contents: string };
+    expect(second.contents).toBe(first.contents);
+
+    await Bun.write(svcFile, "export class RenamedSvc {}\n");
+    const updated = (await handler({ path: svcFile })) as { contents: string };
+    expect(updated.contents).toContain("RenamedSvc");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 });

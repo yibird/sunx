@@ -1610,3 +1610,22 @@ test("lazy job.scope skips scope creation for function workers & singleton @Proc
 
   await app.close();
 });
+
+test("QueueModule.forRootAsync accepts optional() dependency and QueueManager supplies default logger to driver", async () => {
+  let injectedLogger: Logger | undefined;
+  const driver: QueueDriver & Record<symbol, unknown> = Object.assign(new MemoryQueueDriver(), {
+    [Symbol.for("sunx:queue:setDefaultLogger")](logger: Logger) {
+      injectedLogger = logger;
+    },
+  });
+  const OPT_QUEUE_CFG = createToken<{ prefix: string }>("test:opt-queue-cfg");
+  const mod = QueueModule.forRootAsync({
+    inject: [{ token: OPT_QUEUE_CFG, optional: true }] as const,
+    useFactory: () => ({ driver }),
+  });
+  const app = createApp({ name: "QueueOptDep", imports: [mod] });
+  await app.init();
+  expect(app.get(QueueManager)).toBeDefined();
+  expect(injectedLogger).toBeDefined();
+  await app.close();
+});

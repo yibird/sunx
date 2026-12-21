@@ -88,4 +88,7 @@ test("public error classes preserve names, inheritance, causes, and structured f
   expect(capability.capability).toBe("verify");
   expect(capability.transport).toBe("webhook");
   expect(capability.cause).toBe(cause);
+
+  class CustomEmailError extends email.EmailError {}
+  expect(new CustomEmailError("boom").name).toBe("CustomEmailError");
 });

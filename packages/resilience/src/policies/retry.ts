@@ -366,13 +366,15 @@ export class RetryPolicy implements ResiliencePolicy {
           this.#shouldRetryResult(result, attempt);
 
         if (!retryResult) {
-          this.#emitter.observe({
-            policy: this.name,
-            kind: this.kind,
-            outcome: "success",
-            attempt,
-            durationMs: Math.max(0, this.#emitter.clock.now() - startedAt),
-          });
+          if (this.#emitter.hasObservers) {
+            this.#emitter.observe({
+              policy: this.name,
+              kind: this.kind,
+              outcome: "success",
+              attempt,
+              durationMs: Math.max(0, this.#emitter.clock.now() - startedAt),
+            });
+          }
           return result;
         }
 
@@ -400,7 +402,7 @@ export class RetryPolicy implements ResiliencePolicy {
         if (!canRetry) {
           if (attempt > 1) {
             this.#emitExhausted(attempt, false, startedAt, error);
-          } else {
+          } else if (this.#emitter.hasObservers) {
             this.#emitter.observe({
               policy: this.name,
               kind: this.kind,
@@ -478,38 +480,44 @@ export class RetryPolicy implements ResiliencePolicy {
         // 隔离旁路异常
       }
     }
-    this.#emitter.emitEvent(RESILIENCE_EVENTS.RetryAttempted, {
-      policy: info.policy,
-      attempt: info.attempt,
-      maxAttempts: info.maxAttempts,
-      delayMs: info.delayMs,
-      reason: info.reason,
-    });
-    this.#emitter.observe({
-      policy: this.name,
-      kind: this.kind,
-      outcome: "retry",
-      attempt: info.attempt,
-      durationMs: info.delayMs,
-      event: RESILIENCE_EVENTS.RetryAttempted,
-      metadata: {
-        maxAttempts: info.maxAttempts,
-        delayMs: info.delayMs,
-        reason: info.reason,
-      },
-      ...(info.error !== undefined ? { error: info.error } : {}),
-    });
-    this.#emitter.logWarn(
-      `Resilience retry "${this.name}" attempt ${info.attempt}/${info.maxAttempts} scheduled in ${info.delayMs}ms`,
-      {
-        event: RESILIENCE_EVENTS.RetryAttempted,
-        policy: this.name,
+    if (this.#emitter.hasEventBus) {
+      this.#emitter.emitEvent(RESILIENCE_EVENTS.RetryAttempted, {
+        policy: info.policy,
         attempt: info.attempt,
         maxAttempts: info.maxAttempts,
         delayMs: info.delayMs,
         reason: info.reason,
-      },
-    );
+      });
+    }
+    if (this.#emitter.hasObservers) {
+      this.#emitter.observe({
+        policy: this.name,
+        kind: this.kind,
+        outcome: "retry",
+        attempt: info.attempt,
+        durationMs: info.delayMs,
+        event: RESILIENCE_EVENTS.RetryAttempted,
+        metadata: {
+          maxAttempts: info.maxAttempts,
+          delayMs: info.delayMs,
+          reason: info.reason,
+        },
+        ...(info.error !== undefined ? { error: info.error } : {}),
+      });
+    }
+    if (this.#emitter.hasLogger) {
+      this.#emitter.logWarn(
+        `Resilience retry "${this.name}" attempt ${info.attempt}/${info.maxAttempts} scheduled in ${info.delayMs}ms`,
+        {
+          event: RESILIENCE_EVENTS.RetryAttempted,
+          policy: this.name,
+          attempt: info.attempt,
+          maxAttempts: info.maxAttempts,
+          delayMs: info.delayMs,
+          reason: info.reason,
+        },
+      );
+    }
   }
 
   #emitExhausted(
@@ -519,31 +527,37 @@ export class RetryPolicy implements ResiliencePolicy {
     error?: unknown,
   ): void {
     const durationMs = Math.max(0, this.#emitter.clock.now() - startedAt);
-    this.#emitter.emitEvent(RESILIENCE_EVENTS.RetryExhausted, {
-      policy: this.name,
-      attempts,
-      budgetDenied,
-    });
-    this.#emitter.observe({
-      policy: this.name,
-      kind: this.kind,
-      outcome: "failure",
-      attempt: attempts,
-      durationMs,
-      event: RESILIENCE_EVENTS.RetryExhausted,
-      metadata: { attempts, budgetDenied },
-      ...(error !== undefined ? { error } : {}),
-    });
-    this.#emitter.logWarn(
-      `Resilience retry "${this.name}" exhausted after ${attempts} attempts${budgetDenied ? " (budget denied)" : ""}`,
-      {
-        event: RESILIENCE_EVENTS.RetryExhausted,
+    if (this.#emitter.hasEventBus) {
+      this.#emitter.emitEvent(RESILIENCE_EVENTS.RetryExhausted, {
         policy: this.name,
         attempts,
         budgetDenied,
+      });
+    }
+    if (this.#emitter.hasObservers) {
+      this.#emitter.observe({
+        policy: this.name,
+        kind: this.kind,
+        outcome: "failure",
+        attempt: attempts,
         durationMs,
-      },
-    );
+        event: RESILIENCE_EVENTS.RetryExhausted,
+        metadata: { attempts, budgetDenied },
+        ...(error !== undefined ? { error } : {}),
+      });
+    }
+    if (this.#emitter.hasLogger) {
+      this.#emitter.logWarn(
+        `Resilience retry "${this.name}" exhausted after ${attempts} attempts${budgetDenied ? " (budget denied)" : ""}`,
+        {
+          event: RESILIENCE_EVENTS.RetryExhausted,
+          policy: this.name,
+          attempts,
+          budgetDenied,
+          durationMs,
+        },
+      );
+    }
   }
 }
 

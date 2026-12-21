@@ -55,6 +55,8 @@ export class HttpFactory {
       "events",
       "closeTimeout",
       "overrides",
+      "moduleOverrides",
+      "mocker",
     ]);
     const { port, shutdownHooks, ...appOptions } = options;
     const app = createApp<C, E>(root, appOptions);

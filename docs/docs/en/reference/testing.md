@@ -1,8 +1,177 @@
 # Testing & Contract Suites
 
-Sunx treats **zero-port, zero-external-dependency, millisecond deterministic testing** as a first-class design requirement. You can swap DI providers per test, drive the full HTTP pipeline in memory, assert structured logs, substitute every infrastructure layer with built-in in-memory doubles, and verify custom drivers against official `/testing` contract suites.
+Sunx treats **zero-port, zero-external-dependency, millisecond deterministic testing** as a first-class design requirement. Use the zero-third-party-runtime-dependency `@sunxjs/testing` harness for module overrides, auto-mocking, fluent HTTP/cookie assertions, event recording, and virtual clock control — and pair it with each package's built-in `/testing` contract suites when verifying custom drivers.
 
-## 1. Unit Testing DI Modules with `overrides`
+## 1. Application Testing with `@sunxjs/testing` (Recommended)
+
+`@sunxjs/testing` is Sunx's first-party testing harness with **zero third-party runtime dependencies** (`@sunxjs/core` runtime dependency, `@sunxjs/http` optional `peerDependencies`). It complements the per-package `@sunxjs/*/testing` driver contract suites by covering unit and integration testing across applications:
+
+- **`Test.createTestingModule()` / `createTestApp()`**: accepts either an existing `@Module` / `defineModule` / `DynamicModule` (kept unwrapped so `app.get(RootPrivateProvider)` matches `createApp(Root)`) or inline `{ controllers, providers, gateways, middleware, prefix, http }` metadata (auto-wires `@sunxjs/http` and registers `TEST_CLOCK`).
+- **Compile-time overrides & auto-mocking**: fluent `.overrideProvider(token)` (`useValue` / `useClass` / `useFactory` / `useAlias`), `.overrideModule(Target).useModule(Fake)`, `.useMocker(fn)`, and `.useAutoMocker(custom?)` (built on `createSpy()` / `createAutoMock()`, keeping `then` and lifecycle hooks `undefined`).
+- **Zero-port fluent HTTP client & stateful agent**: `request(app)` and cookie-persisting `request.agent(app)` with `.get()/.post()/.query()/.set()/.bearer()/.basicAuth()/.cookie()/.send()/.graphql()/.remoteAddress()` and `.expect()/.expectStatus()/.expectHeader()/.expectJson()/.expectText()/.expectCookie()`.
+- **Ephemeral live test server**: `createTestServer(app)` or `app.listen(0)` binds `127.0.0.1:0` and exposes `port`, `url`, `httpUrl()`, `wsUrl()`, `request()`, and `agent()` for real TCP / WebSocket / SSE handshakes with `await using` cleanup.
+- **Event recorder & unified virtual clock**: `app.eventsRecorder` (`createEventRecorder()`) provides `expectEmitted()` / `expectNotEmitted()` / `waitFor()`; `app.clock` / `TEST_CLOCK` (`createTestClock()`) simultaneously satisfies `() => number` (`@sunxjs/cache`), `{ now(): number }` (`@sunxjs/auth` / `idempotency` / `resilience`), and `QueueClock` (`@sunxjs/queue`).
+
+### Example A: Inline Module, Provider Override & Zero-Port HTTP / Cookie Assertions
+
+```ts
+import { describe, expect, test } from "bun:test";
+import { Injectable } from "@sunxjs/core";
+import { Controller, Get, Post, json, type HttpContext } from "@sunxjs/http";
+import { Test, request } from "@sunxjs/testing";
+
+@Injectable()
+class UsersService {
+  findAll() {
+    return [{ id: "u_real", name: "Alice" }];
+  }
+}
+
+@Injectable(UsersService)
+@Controller("/users")
+class UsersController {
+  constructor(private readonly users: UsersService) {}
+
+  @Get("/")
+  list() {
+    return this.users.findAll();
+  }
+
+  @Post("/login")
+  login() {
+    // Emit a session cookie to demonstrate automatic CookieJar persistence in request.agent()
+    const headers = new Headers();
+    headers.append("set-cookie", "sid=test_sid; Path=/; HttpOnly");
+    return json({ ok: true }, { status: 200, headers });
+  }
+
+  @Get("/me")
+  me(ctx: HttpContext) {
+    return {
+      cookie: ctx.headers.get("cookie") ?? "",
+      auth: ctx.headers.get("authorization") ?? "",
+    };
+  }
+}
+
+describe("Users API", () => {
+  test("overrides service and asserts HTTP & session cookies without opening a port", async () => {
+    // Inline controllers auto-wire @sunxjs/http and TEST_CLOCK; `await using` disposes cleanly
+    await using app = await Test.createTestingModule({
+      prefix: "/api",
+      controllers: [UsersController],
+      providers: [UsersService],
+    })
+      .overrideProvider(UsersService)
+      .useValue({ findAll: () => [{ id: "u_mock", name: "Bob" }] })
+      .compile();
+
+    // 1. Zero-port fluent request and deep JSON assertion
+    await request(app)
+      .get("/api/users")
+      .expect(200, [{ id: "u_mock", name: "Bob" }])
+      .expectHeader("content-type", /application\/json/);
+
+    // 2. Stateful agent persists Set-Cookie and forwards default Authorization header
+    const agent = request.agent(app).bearer("tok_demo");
+    await agent.post("/api/users/login").expectStatus(200).expectCookie("sid", "test_sid");
+
+    const me = await agent.get("/api/users/me").expect(200);
+    expect(me.json()).toEqual({ cookie: "sid=test_sid", auth: "Bearer tok_demo" });
+  });
+});
+```
+
+### Example B: Module Override, Auto-Mocker, Events Recorder, Virtual Clock & Ephemeral Server
+
+```ts
+import { expect, test } from "bun:test";
+import { createToken, defineModule, EVENT_BUS, Injectable, type EventBus } from "@sunxjs/core";
+import { Controller, Get } from "@sunxjs/http";
+import {
+  Test,
+  createTestApp,
+  createTestClock,
+  createTestServer,
+  type SpyFn,
+} from "@sunxjs/testing";
+
+const DB = createToken<string>("DB");
+const AUDIT = createToken<{ record(action: string): void }>("AUDIT");
+
+const RealDbModule = defineModule({
+  name: "RealDb",
+  providers: [{ provide: DB, useValue: "postgres://prod" }],
+  exports: [DB],
+});
+const FakeDbModule = defineModule({
+  name: "FakeDb",
+  providers: [{ provide: DB, useValue: "memory://test" }],
+  exports: [DB],
+});
+
+@Injectable(DB, AUDIT, EVENT_BUS)
+@Controller("/orders")
+class OrdersController {
+  constructor(
+    private readonly db: string,
+    private readonly audit: { record(action: string): void },
+    private readonly events: EventBus<{ "order.created": { db: string } }>,
+  ) {}
+
+  @Get("/create")
+  create() {
+    this.audit.record("order.created");
+    this.events.emit("order.created", { db: this.db });
+    return { db: this.db };
+  }
+}
+
+test("combines overrideModule, auto-mocker, eventsRecorder, TestClock, and TestServer", async () => {
+  const clock = createTestClock(1_800_000_000_000);
+
+  await using app = await Test.createTestingModule({
+    imports: [RealDbModule],
+    controllers: [OrdersController],
+  })
+    // Swap the entire imported module graph with a fake implementation
+    .overrideModule(RealDbModule)
+    .useModule(FakeDbModule)
+    // Auto-mock unregistered non-optional tokens (AUDIT) with spy proxies
+    .useAutoMocker()
+    // Provide a deterministic clock accessible via app.clock or TEST_CLOCK
+    .useClock(clock)
+    .compile();
+
+  // Bind an ephemeral OS port (127.0.0.1:0) for real HTTP/WebSocket/SSE tests
+  await using server = await createTestServer(app);
+  await server.request().get("/orders/create").expect(200, { db: "memory://test" });
+
+  // Verify auto-mocked spy calls and recorded domain events
+  const audit = app.get(AUDIT);
+  expect((audit.record as unknown as SpyFn).lastArgs).toEqual(["order.created"]);
+  app.eventsRecorder.expectEmitted("order.created", (p) => p.db === "memory://test");
+
+  // Advance virtual time deterministically in 0ms
+  clock.advance(5_000);
+  expect(clock.now()).toBe(1_800_000_005_000);
+
+  // Or construct a test app in a single call with createTestApp()
+  await using quick = await createTestApp(RealDbModule, {
+    overrides: [{ provide: DB, useValue: "memory://quick" }],
+  });
+  expect(quick.get(DB)).toBe("memory://quick");
+});
+```
+
+:::tip `request(app).graphql()` and `app.listen(0)`
+
+- `request(app).graphql(query, variables?, operationName?, path?)` sends a POST JSON payload to `/graphql` by default for fluent GraphQL assertions.
+- `app.listen(0)` mirrors `createTestServer(app)` and tracks the listener on `TestingApp` so `app.close()` / `await using` tears it down automatically.
+
+:::
+
+## 2. Unit Testing DI Modules with `overrides`
 
 `createApp(root, { overrides })` replaces any registered provider **solely for the current application instance** without altering production module definitions:
 
@@ -75,7 +244,7 @@ describe("CheckoutService", () => {
 });
 ```
 
-## 2. Zero-Port HTTP API Integration Testing
+## 3. Zero-Port HTTP API Integration Testing
 
 `HttpApp.inject()` (which delegates to `HttpServer.fetch()`) compiles routes lazily on first call and dispatches requests **without binding a TCP port** — exercising the full global prefix, middleware stack, Standard Schema validation, `CookieJar`, `ctx.ip` resolution, and `ErrorFilter`:
 
@@ -156,7 +325,7 @@ describe("Orders API", () => {
 
 :::
 
-## 3. Structured Log Assertions
+## 4. Structured Log Assertions
 
 `createTestLogger()` from `@sunxjs/logger/testing` pairs a `level: "debug"` structured logger using `jsonFormat()` with an in-memory `MemoryTransport`, enabling zero-I/O assertions on `event`, `package`, `traceId`, `error`, and redaction rules:
 
@@ -214,7 +383,7 @@ test("captures structured HTTP logs and verifies trace correlation", async () =>
 
 `MemoryTransport` also exposes `records` (`{ entry, formatted }`), `entries`, `lines`, `size`, and an optional bounded ring buffer (`maxEntries`).
 
-## 4. Full-Stack In-Memory Test Doubles
+## 5. Full-Stack In-Memory Test Doubles
 
 Every infrastructure package ships a zero-dependency in-memory implementation with deterministic inspection helpers and/or injectable virtual clocks, so you can exercise end-to-end workflows without running Redis, S3, SMTP, or RabbitMQ:
 
@@ -228,7 +397,7 @@ Every infrastructure package ships a zero-dependency in-memory implementation wi
 | `@sunxjs/resilience` | `MemoryRateLimitStore` | Injectable `clock` for sliding-window & token-bucket recovery tests, plus `size`, `reset(key)`, and `clear()` |
 | `@sunxjs/logger` | `MemoryTransport` & `createTestLogger()` (`/testing`) | Zero-I/O capture of structured `LogEntry` and formatted output lines with `findByEvent()`, `findByLevel()`, and `clear()` |
 
-## 5. Reusable `/testing` Contract Suites
+## 6. Reusable `/testing` Contract Suites
 
 When implementing a custom adapter (such as a Redis cache store, GCS/OSS storage driver, custom queue backend, email provider, or distributed rate-limit store), run the corresponding `/testing` contract suite to verify all edge cases and error semantics automatically.
 
@@ -309,7 +478,7 @@ verifyLogTransportContract("MyCustomTransport", async () => {
 });
 ```
 
-## 6. Clean Bun Coverage with `@sunxjs/transform/preload`
+## 7. Clean Bun Coverage with `@sunxjs/transform/preload`
 
 When combining `bun test --coverage` with `@sunxjs/transform/preload`, there is an important subtlety that can artificially depress per-file **function coverage**:
 

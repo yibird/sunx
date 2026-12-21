@@ -1,5 +1,6 @@
 import type { EventBus } from "@sunxjs/core";
 import { QUEUE_EVENTS, type QueueObservationKind, type QueueObserver } from "@sunxjs/queue";
+import { createBoundedCache, type BoundedCache } from "./internal.ts";
 import {
   errorTypeOf,
   safeTelemetry,
@@ -64,20 +65,25 @@ function resolveBaseAttributes(options: QueueTelemetryOptions): {
   const driver = nonEmptyString(options.driver);
   const base: TelemetryAttributes | undefined =
     options.attributes !== undefined || driver !== undefined
-      ? {
+      ? Object.freeze({
           ...options.attributes,
           ...(driver === undefined ? {} : { "queue.driver": driver }),
-        }
+        })
       : undefined;
   return { driver, base };
 }
 
-/** 将静态基础属性与内置指标属性合并，确保内置属性始终优先生效。 */
+/** 将静态基础属性与内置指标属性合并并冻结，确保内置属性始终优先生效。 */
 function mergeAttributes(
   base: TelemetryAttributes | undefined,
   builtIn: TelemetryAttributes,
 ): TelemetryAttributes {
-  return base === undefined ? builtIn : { ...base, ...builtIn };
+  return Object.freeze(base === undefined ? builtIn : { ...base, ...builtIn });
+}
+
+interface JobMetricCaches {
+  readonly attrs: BoundedCache<TelemetryAttributes>;
+  readonly errorAttrs: BoundedCache<TelemetryAttributes>;
 }
 
 interface JobMetricInput {
@@ -93,13 +99,23 @@ interface JobMetricInput {
 function recordJobMetrics(
   telemetry: Telemetry,
   base: TelemetryAttributes | undefined,
+  caches: JobMetricCaches,
   input: JobMetricInput,
 ): void {
-  const attributes = mergeAttributes(base, {
-    "queue.name": nonEmptyOrUnknown(input.queue),
-    "queue.job": nonEmptyOrUnknown(input.jobName),
-    "queue.outcome": input.kind,
-  });
+  const queueName = nonEmptyOrUnknown(input.queue);
+  const jobName = nonEmptyOrUnknown(input.jobName);
+  const cacheKey = `${queueName}\0${jobName}\0${input.kind}`;
+  let attributes = caches.attrs.get(cacheKey);
+  if (attributes === undefined) {
+    attributes = caches.attrs.set(
+      cacheKey,
+      mergeAttributes(base, {
+        "queue.name": queueName,
+        "queue.job": jobName,
+        "queue.outcome": input.kind,
+      }),
+    );
+  }
 
   safeTelemetry(() => telemetry.counter?.("queue.jobs", 1, attributes));
 
@@ -115,8 +131,16 @@ function recordJobMetrics(
 
   if (isErrorOutcome(input.kind)) {
     const errorType = errorTypeOf(input.error);
-    const errorAttributes: TelemetryAttributes =
-      errorType === undefined ? attributes : { ...attributes, "error.type": errorType };
+    let errorAttributes: TelemetryAttributes;
+    if (errorType === undefined) {
+      errorAttributes = attributes;
+    } else {
+      const errKey = `${cacheKey}\0${errorType}`;
+      const hit = caches.errorAttrs.get(errKey);
+      errorAttributes =
+        hit ??
+        caches.errorAttrs.set(errKey, Object.freeze({ ...attributes, "error.type": errorType }));
+    }
     safeTelemetry(() => telemetry.counter?.("queue.errors", 1, errorAttributes));
   }
 }
@@ -135,10 +159,14 @@ export function queueTelemetry(
   options: QueueTelemetryOptions = {},
 ): QueueObserver {
   const { base } = resolveBaseAttributes(options);
+  const caches: JobMetricCaches = {
+    attrs: createBoundedCache<TelemetryAttributes>(512),
+    errorAttrs: createBoundedCache<TelemetryAttributes>(512),
+  };
 
   return {
     record(observation): void {
-      recordJobMetrics(telemetry, base, {
+      recordJobMetrics(telemetry, base, caches, {
         kind: observation.kind,
         queue: observation.queue,
         jobName: observation.jobName,
@@ -166,6 +194,11 @@ export function queueEventsTelemetry(
   options: QueueTelemetryOptions = {},
 ): () => void {
   const { driver: configuredDriver, base } = resolveBaseAttributes(options);
+  const caches: JobMetricCaches = {
+    attrs: createBoundedCache<TelemetryAttributes>(512),
+    errorAttrs: createBoundedCache<TelemetryAttributes>(512),
+  };
+  const workerAttrsCache = createBoundedCache<TelemetryAttributes>(256);
 
   const reportJob =
     (kind: QueueObservationKind) =>
@@ -173,7 +206,7 @@ export function queueEventsTelemetry(
       const record = payloadOf(payload);
       const durationMs =
         kind === "timedOut" && record.durationMs === undefined ? record.timeout : record.durationMs;
-      recordJobMetrics(telemetry, base, {
+      recordJobMetrics(telemetry, base, caches, {
         kind,
         queue: record.queue,
         jobName: record.jobName,
@@ -187,12 +220,20 @@ export function queueEventsTelemetry(
     (action: "started" | "stopped") =>
     (payload: unknown): void => {
       const record = payloadOf(payload);
+      const queueName = nonEmptyOrUnknown(record.queue);
       const resolvedDriver = configuredDriver ?? nonEmptyString(record.driver);
-      const attributes = mergeAttributes(base, {
-        "queue.name": nonEmptyOrUnknown(record.queue),
-        "queue.worker.action": action,
-        ...(resolvedDriver === undefined ? {} : { "queue.driver": resolvedDriver }),
-      });
+      const cacheKey = `${queueName}\0${action}\0${resolvedDriver ?? ""}`;
+      let attributes = workerAttrsCache.get(cacheKey);
+      if (attributes === undefined) {
+        attributes = workerAttrsCache.set(
+          cacheKey,
+          mergeAttributes(base, {
+            "queue.name": queueName,
+            "queue.worker.action": action,
+            ...(resolvedDriver === undefined ? {} : { "queue.driver": resolvedDriver }),
+          }),
+        );
+      }
       safeTelemetry(() => telemetry.counter?.("queue.worker.lifecycle", 1, attributes));
     };
 

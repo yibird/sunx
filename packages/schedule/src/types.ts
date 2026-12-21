@@ -4,6 +4,19 @@ export type ScheduleKind = "cron" | "interval" | "once";
 /** 上一次执行尚未结束时，新触发到达的处理策略。 */
 export type OverlapPolicy = "skip" | "allow";
 
+/** 分布式锁租约句柄。 */
+export interface ScheduleLockLease {
+  release(): void | Promise<void>;
+}
+
+/** 可选分布式锁接口，用于在多实例部署中协调单节点执行互斥。 */
+export interface ScheduleLock {
+  acquire(
+    scheduleName: string,
+    context: ScheduleTaskContext,
+  ): Promise<ScheduleLockLease | null | undefined>;
+}
+
 /** 各类调度共享的可选配置。 */
 export interface CommonScheduleOptions {
   /** 稳定的任务唯一标识；装饰器任务省略时默认为 `${ProviderName}.${methodName}`。 */
@@ -16,6 +29,8 @@ export interface CommonScheduleOptions {
   readonly maxConcurrent?: number;
   /** 单次执行超时时间（毫秒）；省略表示不限制。 */
   readonly timeout?: number;
+  /** 可选分布式锁实现，覆盖模块级 `lock`。 */
+  readonly lock?: ScheduleLock;
   /** 诊断用任务描述，不参与唯一性校验。 */
   readonly description?: string;
 }
@@ -47,6 +62,8 @@ export interface BaseScheduleDefinition {
   readonly maxConcurrent?: number;
   /** 单次执行超时时间（毫秒）。 */
   readonly timeout?: number;
+  /** 可选分布式锁实现，覆盖模块级 `lock`。 */
+  readonly lock?: ScheduleLock;
   /** 诊断用任务描述。 */
   readonly description?: string;
 }
@@ -90,6 +107,7 @@ export interface NormalizedScheduleBase {
   readonly overlap: OverlapPolicy;
   readonly maxConcurrent: number;
   readonly timeout?: number;
+  readonly lock?: ScheduleLock;
   readonly description?: string;
   readonly source: ScheduleSource;
 }
@@ -229,7 +247,7 @@ export type ScheduleRunResult =
       readonly finishedAt?: undefined;
       readonly durationMs?: undefined;
       readonly error?: undefined;
-      readonly skipReason: "overlap" | "max-concurrency";
+      readonly skipReason: "overlap" | "max-concurrency" | "wrapper" | "lock";
     });
 
 /** 传给模块级 `onError` 钩子的失败/超时上下文。 */

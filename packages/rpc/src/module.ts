@@ -45,10 +45,12 @@ export type RpcModuleAsyncOptions<D extends readonly ProviderDependency[] = read
  */
 @Injectable(RpcServer)
 export class RpcMiddleware implements RpcHttpMiddleware {
+  readonly pathPrefix?: string;
   readonly #handler: RpcHttpMiddleware;
 
   constructor(server: RpcServer) {
     this.#handler = server.middleware();
+    if (this.#handler.pathPrefix !== undefined) this.pathPrefix = this.#handler.pathPrefix;
   }
 
   handle(ctx: RpcHttpContextLike, next: () => Promise<Response>): Promise<Response> {

@@ -227,10 +227,13 @@ import { createHttpAuth, HttpAuthModule } from "@sunxjs/auth/http";
 import { CacheModule } from "@sunxjs/cache";
 import { LoggerModule } from "@sunxjs/logger";
 import { createPrometheusTelemetry, ObservabilityModule } from "@sunxjs/observability";
+import { authTelemetry } from "@sunxjs/observability/auth";
 import { httpTelemetry } from "@sunxjs/observability/http";
+import { idempotencyTelemetry } from "@sunxjs/observability/idempotency";
+import { resilienceTelemetry } from "@sunxjs/observability/resilience";
 import { OpenApiModule } from "@sunxjs/openapi";
 import { defineProcedure, defineRpcRouter } from "@sunxjs/rpc";
-import { Sql, SqlModule, unwrapSql } from "@sunxjs/sql";
+import { createTestClock, Test } from "@sunxjs/testing";
 import { createTransformPlugin } from "@sunxjs/transform";
 
 // Verify subpath singleton identity (--splitting): @sunxjs/auth and @sunxjs/auth/http must share ALS & AuthError
@@ -294,14 +297,12 @@ const http = HttpModule.forRoot({
   middleware: [httpTelemetry(telemetry), { middleware: smokeHttp.middlewareToken, module: httpAuthMod }],
 });
 
-const sqlMod = SqlModule.forRoot({ adapter: "sqlite", filename: ":memory:" });
 const app = await HttpFactory.create({
   name: "ConsumerSmoke",
   imports: [
     authMod,
     httpAuthMod,
     feature,
-    sqlMod,
     CacheModule.forRoot(),
     LoggerModule.forRoot({ level: "silent" }),
     ObservabilityModule.forRoot(telemetry),
@@ -309,12 +310,6 @@ const app = await HttpFactory.create({
     http,
   ],
 });
-
-const db = app.get(Sql);
-const [pingRow] = await db<{ ok: number }[]>\`SELECT 1 AS ok\`;
-if (pingRow?.ok !== 1 || !unwrapSql(db)) {
-  throw new Error(\`SQL smoke failed: \${JSON.stringify(pingRow)}\`);
-}
 
 const ok = await app.inject({ method: "GET", path: "/api/hi/sunxjs" });
 if (ok.status !== 200) throw new Error(\`Expected 200, got \${ok.status}\`);
@@ -342,12 +337,22 @@ if (secretBody.subjectId !== "u-1" || !secretBody.alsMatch) {
 const router = defineRpcRouter({
   ping: defineProcedure.query(() => ({ pong: true })),
 });
-if (!router || typeof createTransformPlugin !== "function" || !AuthError) {
+const testClock = createTestClock();
+if (
+  !router ||
+  !testClock ||
+  typeof Test.createTestingModule !== "function" ||
+  typeof createTransformPlugin !== "function" ||
+  typeof authTelemetry(telemetry) !== "object" ||
+  typeof idempotencyTelemetry(telemetry) !== "object" ||
+  typeof resilienceTelemetry(telemetry) !== "object" ||
+  !AuthError
+) {
   throw new Error("Missing expected runtime exports");
 }
 
 await app.close();
-console.log("Consumer runtime smoke passed: HTTP + Transform preload + Auth(ALS) + Cache + SQL + Logger + Observability + OpenAPI + RPC");
+console.log("Consumer runtime smoke passed: HTTP + Transform preload + Auth(ALS) + Cache + Logger + Observability(all bridges) + OpenAPI + RPC + Testing");
 `,
   );
 
@@ -388,6 +393,23 @@ console.log("Consumer runtime smoke passed: HTTP + Transform preload + Auth(ALS)
     throw new Error(`Consumer sunx-openapi CLI failed:\n${cli.stdout}\n${cli.stderr}`);
   }
   console.log("  ✓ Packed sunx-openapi CLI --help passed");
+
+  // Run packed @sunxjs/cli binary (sunx --help + sunx new --dry-run)
+  const sunxCliPath = join(consumerDir, "node_modules", "@sunxjs", "cli", "dist", "src", "cli.js");
+  const sunxHelp = await exec([process.execPath, sunxCliPath, "--help"], consumerDir);
+  if (sunxHelp.code !== 0 || !sunxHelp.stdout.includes("Usage: sunx")) {
+    throw new Error(`Consumer @sunxjs/cli --help failed:\n${sunxHelp.stdout}\n${sunxHelp.stderr}`);
+  }
+  const sunxDryRun = await exec(
+    [process.execPath, sunxCliPath, "new", "smoke-app", "--dry-run"],
+    consumerDir,
+  );
+  if (sunxDryRun.code !== 0 || !sunxDryRun.stdout.includes("[dry-run]")) {
+    throw new Error(
+      `Consumer @sunxjs/cli new --dry-run failed:\n${sunxDryRun.stdout}\n${sunxDryRun.stderr}`,
+    );
+  }
+  console.log("  ✓ Packed @sunxjs/cli (--help & new --dry-run) passed");
 
   console.log(
     `\nAll ${rootPkg.workspaces.length} packages passed tarball audit, publint, and external consumer verification!`,

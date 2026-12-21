@@ -5,6 +5,7 @@ const PROBE_EXPRESSION = "0 12 * * *";
 const PROBE_ZONE = "Asia/Kolkata";
 
 let timezoneSupport: boolean | undefined;
+const validatedTimezones = new Set<string>();
 
 /** 检测当前 Bun 运行时是否真正支持 `Bun.cron.parse` 的 `tz` 选项，结果按进程缓存。 */
 export function supportsTimezone(): boolean {
@@ -25,10 +26,13 @@ export function timezoneProblem(zone: unknown): string | undefined {
     return "timezone must be a non-empty IANA name.";
   // 拒绝类似 "+08:00" 的纯偏移写法，强制使用标准 IANA 时区名以正确处理夏令时与历史规则。
   if (/^[+-]/.test(zone)) return `"${zone}" is not an IANA time zone name.`;
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone: zone });
-  } catch {
-    return `"${zone}" is not a valid IANA time zone.`;
+  if (!validatedTimezones.has(zone)) {
+    try {
+      new Intl.DateTimeFormat("en-US", { timeZone: zone });
+    } catch {
+      return `"${zone}" is not a valid IANA time zone.`;
+    }
+    validatedTimezones.add(zone);
   }
   if (zone !== "UTC" && !supportsTimezone()) {
     return `this Bun (${Bun.version}) ignores Bun.cron's timezone option; use UTC or upgrade to Bun >= 1.5.0.`;

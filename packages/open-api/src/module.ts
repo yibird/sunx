@@ -159,7 +159,7 @@ const setup = (
     exports: Object.freeze([OpenApiExplorer]),
   });
 
-  return Object.freeze({ module });
+  return Object.freeze({ module, rootToken: OpenApiExplorer });
 };
 
 export class OpenApiModule {

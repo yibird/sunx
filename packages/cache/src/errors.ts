@@ -6,7 +6,7 @@
 export class CacheError extends Error {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
-    this.name = "CacheError";
+    this.name = new.target.name;
   }
 }
 
@@ -14,7 +14,6 @@ export class CacheError extends Error {
 export class CacheConfigurationError extends CacheError {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
-    this.name = "CacheConfigurationError";
   }
 }
 
@@ -22,7 +21,6 @@ export class CacheConfigurationError extends CacheError {
 export class CacheKeyError extends CacheError {
   constructor(message: string) {
     super(message);
-    this.name = "CacheKeyError";
   }
 }
 
@@ -35,7 +33,6 @@ export class CacheStoreError extends CacheError {
     options?: ErrorOptions,
   ) {
     super(`Cache ${operation} failed for store "${store}".`, options);
-    this.name = "CacheStoreError";
   }
 }
 
@@ -46,7 +43,6 @@ export class CacheSerializationError extends CacheError {
     options?: ErrorOptions,
   ) {
     super(`Cache ${operation} failed.`, options);
-    this.name = "CacheSerializationError";
   }
 }
 
@@ -57,6 +53,5 @@ export class CacheNotifierError extends CacheError {
     options?: ErrorOptions,
   ) {
     super(`Cache notifier ${operation} failed.`, options);
-    this.name = "CacheNotifierError";
   }
 }

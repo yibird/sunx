@@ -63,6 +63,8 @@ import type {
   ScheduleExecutionWrapContext,
   ScheduleExecutionWrapper,
   ScheduleFailureContext,
+  ScheduleLock,
+  ScheduleLockLease,
   ScheduleRunResult,
   ScheduleSnapshot,
   ScheduleSource,
@@ -123,7 +125,12 @@ interface EntryRuntime {
   onceStarted: boolean;
   onceTerminal: "completed" | "failed" | undefined;
   readonly activeRuns: Map<string, ActiveRun>;
+  lastSkipWarnAt: number;
+  suppressedSkipWarns: number;
 }
+
+/** 重复重叠跳过 WARN 日志节流窗口（毫秒）。 */
+const SKIP_WARN_THROTTLE_MS = 60_000;
 
 /** 内部依赖注入扩展点，供单元测试替换虚拟时钟与触发引擎。 */
 export interface SchedulerInternals {
@@ -723,6 +730,8 @@ export class Scheduler
       onceStarted: false,
       onceTerminal: undefined,
       activeRuns: new Map(),
+      lastSkipWarnAt: Number.NEGATIVE_INFINITY,
+      suppressedSkipWarns: 0,
     };
   }
 
@@ -848,16 +857,35 @@ export class Scheduler
           oldest = activeRun.startedAt;
         }
       }
-      this.#logWarn(
-        "schedule.skipped",
-        `Schedule "${definition.id}" skipped: ${reason === "overlap" ? "previous run is still active" : "max concurrency reached"}.`,
-        {
-          schedule: definition.id,
-          reason,
-          activeRuns: active,
-          ...(oldest === undefined ? {} : { oldestRunAgeMs: this.#clock.now() - oldest }),
-        },
-      );
+      const now = this.#clock.now();
+      if (now - entry.lastSkipWarnAt >= SKIP_WARN_THROTTLE_MS) {
+        const suppressed = entry.suppressedSkipWarns;
+        entry.lastSkipWarnAt = now;
+        entry.suppressedSkipWarns = 0;
+        this.#logWarn(
+          "schedule.skipped",
+          `Schedule "${definition.id}" skipped: ${reason === "overlap" ? "previous run is still active" : "max concurrency reached"}.`,
+          {
+            schedule: definition.id,
+            reason,
+            activeRuns: active,
+            ...(oldest === undefined ? {} : { oldestRunAgeMs: now - oldest }),
+            ...(suppressed > 0 ? { suppressedCount: suppressed } : {}),
+          },
+        );
+      } else {
+        entry.suppressedSkipWarns++;
+        this.#logDebug(
+          "schedule.skipped",
+          `Schedule "${definition.id}" skipped (throttled): ${reason === "overlap" ? "previous run is still active" : "max concurrency reached"}.`,
+          {
+            schedule: definition.id,
+            reason,
+            activeRuns: active,
+            ...(oldest === undefined ? {} : { oldestRunAgeMs: now - oldest }),
+          },
+        );
+      }
       this.#emit(SCHEDULE_EVENTS.ScheduleSkipped, { id: definition.id, runId, reason });
       if (!awaitResult) return undefined;
       return Promise.resolve(
@@ -944,6 +972,12 @@ export class Scheduler
     });
 
     const wrapExecution = this.#options.wrapExecution;
+    const lock = definition.lock;
+    if (lock !== undefined) {
+      this.#executeWithLock(entry, run, task, context, lock, wrapExecution);
+      return result?.promise;
+    }
+
     if (wrapExecution !== undefined) {
       this.#executeWithWrapper(entry, run, task, context, wrapExecution);
       return result?.promise;
@@ -971,10 +1005,126 @@ export class Scheduler
     return result?.promise;
   }
 
+  #executeWithLock(
+    entry: EntryRuntime,
+    run: ActiveRun,
+    task: ScheduleTask,
+    context: ScheduleTaskContext,
+    lock: ScheduleLock,
+    wrapExecution: ScheduleExecutionWrapper | undefined,
+  ): void {
+    let acquirePromise: Promise<ScheduleLockLease | null | undefined>;
+    try {
+      acquirePromise = Promise.resolve(lock.acquire(entry.definition.id, context));
+    } catch (cause) {
+      this.#settle(entry, run, true, cause);
+      return;
+    }
+
+    void acquirePromise.then(
+      (lease) => {
+        if (lease === null || lease === undefined) {
+          this.#settleSkipped(entry, run, "lock");
+          return;
+        }
+        if (run.timedOut || this.#disposed) {
+          this.#releaseLock(entry, run, lease);
+          this.#settle(entry, run, true, undefined);
+          return;
+        }
+        const guardedTask: ScheduleTask = async (taskContext) => {
+          try {
+            await task(taskContext);
+          } finally {
+            await this.#releaseLock(entry, run, lease);
+          }
+        };
+        if (wrapExecution !== undefined) {
+          this.#executeWithWrapper(entry, run, guardedTask, context, wrapExecution, () =>
+            this.#releaseLock(entry, run, lease),
+          );
+          return;
+        }
+        let output: unknown;
+        let asyncOutput: boolean;
+        try {
+          output = guardedTask(context);
+          asyncOutput = isThenable(output);
+        } catch (cause) {
+          this.#settle(entry, run, true, cause);
+          return;
+        }
+        if (asyncOutput) {
+          void Promise.resolve(output).then(
+            () => this.#settle(entry, run, false, undefined),
+            (cause) => this.#settle(entry, run, true, cause),
+          );
+        } else {
+          this.#settle(entry, run, false, undefined);
+        }
+      },
+      (cause) => {
+        this.#settle(entry, run, true, cause);
+      },
+    );
+  }
+
+  async #releaseLock(entry: EntryRuntime, run: ActiveRun, lease: ScheduleLockLease): Promise<void> {
+    try {
+      await lease.release();
+    } catch (cause) {
+      this.#logError(
+        "schedule.lockReleaseFailed",
+        `Schedule "${entry.definition.id}" failed to release its distributed lock.`,
+        cause,
+        { schedule: entry.definition.id, runId: run.runId },
+      );
+    }
+  }
+
+  #settleSkipped(entry: EntryRuntime, run: ActiveRun, reason: "wrapper" | "lock"): void {
+    if (run.physicalSettled) return;
+    run.physicalSettled = true;
+    this.#clearTimeoutTimer(run);
+    entry.activeRuns.delete(run.runId);
+    this.#activeRuns.delete(run);
+    run.resolvePhysical?.();
+
+    if (run.timedOut) {
+      if (entry.onceTerminal !== undefined) this.#releaseTaskIfIdle(entry);
+      return;
+    }
+
+    entry.stats.runs = Math.max(0, entry.stats.runs - 1);
+    entry.stats.skipped++;
+    this.#emit(SCHEDULE_EVENTS.ScheduleSkipped, {
+      id: entry.definition.id,
+      runId: run.runId,
+      reason,
+    });
+    if (!run.logicalFinished) {
+      run.logicalFinished = true;
+      if (run.resolveResult !== undefined) {
+        run.resolveResult(
+          freezeRunResult({
+            id: entry.definition.id,
+            runId: run.runId,
+            trigger: run.trigger,
+            status: "skipped",
+            scheduledAt: run.scheduledAt,
+            skipReason: reason,
+          }),
+        );
+      }
+    }
+    this.#releaseTaskIfIdle(entry);
+  }
+
   /**
    * 在可选 `wrapExecution` 钩子环绕下执行单次任务：
    * - `next()` 幂等且仅触发一次真实任务，并准确记录任务自身的成功/失败结果；
-   * - 钩子在调用 `next()` 前同步抛错、异步拒绝或忘记调用 `next()` 时记录日志并自动回退直接执行任务；
+   * - 钩子正常返回/resolve 且未调用 `next()` 时视为有意跳过本次执行，不再强制补跑；
+   * - 钩子在调用 `next()` 前同步抛错或异步拒绝时记录日志并自动回退直接执行任务；
    * - 钩子在调用 `next()` 后抛错或拒绝时仅记录日志，不覆盖任务真实结果且绝不重复执行任务。
    */
   #executeWithWrapper(
@@ -983,6 +1133,7 @@ export class Scheduler
     task: ScheduleTask,
     context: ScheduleTaskContext,
     wrapExecution: ScheduleExecutionWrapper,
+    onSkipped?: () => void | Promise<void>,
   ): void {
     let invoked = false;
     let taskSettled = false;
@@ -1061,11 +1212,16 @@ export class Scheduler
     void Promise.resolve(wrapped).then(
       () => {
         if (!invoked) {
-          this.#logWarn(
+          this.#logDebug(
             "schedule.wrapExecutionSkippedNext",
-            `Schedule "${entry.definition.id}" wrapExecution hook completed without calling next(); falling back to direct execution.`,
+            `Schedule "${entry.definition.id}" wrapExecution hook completed without calling next(); skipping run.`,
             { schedule: entry.definition.id, runId: run.runId },
           );
+          if (onSkipped) {
+            void Promise.resolve(onSkipped()).catch(() => undefined);
+          }
+          this.#settleSkipped(entry, run, "wrapper");
+          return;
         }
         settleFromTask();
       },

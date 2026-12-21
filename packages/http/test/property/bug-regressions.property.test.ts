@@ -672,11 +672,11 @@ test("cors allowlist reflection, csrf double-submit, etag 304, and rateLimit act
   expect(bigStream.headers.get("etag")).toBeNull();
   expect((await bigStream.text()).length).toBe(48);
 
-  // rateLimit maxEntries=3 saturated (c1, c2, c3 active): new key c4 gets 429 without evicting c1's active quota
-  const c4Blocked = await server.fetch({ path: "/sec/data", headers: { "x-client": "c4" } });
-  expect(c4Blocked.status).toBe(429);
-  const c1StillLimited = await server.fetch({ path: "/sec/data", headers: { "x-client": "c1" } });
-  expect(c1StillLimited.status).toBe(429);
+  // rateLimit maxEntries=3 saturated (LRU order: c1, c2, c3): new key c4 evicts oldest LRU key c1 instead of global 429
+  const c4Allowed = await server.fetch({ path: "/sec/data", headers: { "x-client": "c4" } });
+  expect(c4Allowed.status).toBe(200);
+  const c3StillTracked = await server.fetch({ path: "/sec/data", headers: { "x-client": "c3" } });
+  expect(c3StillTracked.status).toBe(200);
 });
 
 // ---------------------------------------------------------------------------

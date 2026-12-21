@@ -60,8 +60,60 @@ function reportInternalError(state: RootLoggerState, error: unknown, source: str
   }
 }
 
+let lastTimestampMs = -1;
+let lastTimestampIso = "";
+
 function defaultTimestamp(): string {
-  return new Date().toISOString();
+  const now = Date.now();
+  if (now !== lastTimestampMs) {
+    lastTimestampMs = now;
+    lastTimestampIso = new Date(now).toISOString();
+  }
+  return lastTimestampIso;
+}
+
+const RESERVED_KEYS = new Set([
+  "timestamp",
+  "level",
+  "message",
+  "event",
+  "package",
+  "traceId",
+  "spanId",
+  "requestId",
+  "error",
+]);
+
+function cloneSanitizedValue(value: unknown): unknown {
+  if (value === null || typeof value !== "object") return value;
+  if (Array.isArray(value)) return value.map(cloneSanitizedValue);
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(value)) {
+    setProp(out, key, cloneSanitizedValue((value as Record<string, unknown>)[key]));
+  }
+  return out;
+}
+
+/** 创建期预脱敏静态上下文非保留、非序列化键，并隔离外部对象变更。 */
+function copyAndPreSanitizeInto(
+  target: Record<string, unknown>,
+  source: LogContext | undefined,
+  state: Pick<RootLoggerState, "sanitizer" | "serializers">,
+  cleanKeys: Set<string>,
+): void {
+  if (!source) return;
+  for (const key of Object.keys(source)) {
+    const value = source[key];
+    if (value === undefined) continue;
+    if (RESERVED_KEYS.has(key) || state.serializers.has(key)) {
+      setProp(target, key, value);
+      cleanKeys.delete(key);
+    } else {
+      const sanitized = state.sanitizer.sanitizeValue(value, key);
+      setProp(target, key, cloneSanitizedValue(sanitized));
+      cleanKeys.add(key);
+    }
+  }
 }
 
 /** 从上下文对象提取所有非 `undefined` 自有键并写入目标字典。 */
@@ -163,10 +215,6 @@ export function createStructuredLogger(options: StructuredLoggerOptions = {}): S
     }
   }
 
-  const base: Record<string, unknown> = {};
-  copyContextInto(base, options.base);
-  const hasBase = hasOwnKeys(base);
-
   const defaultFormat = options.format ?? jsonFormat();
   const transports: readonly LogTransport[] =
     options.transports === undefined ? [new ConsoleTransport()] : [...options.transports];
@@ -194,6 +242,10 @@ export function createStructuredLogger(options: StructuredLoggerOptions = {}): S
   }
   const errorSerializer = serializers.get("error") ?? serializeError;
   const sanitizer = createSanitizer(options.mask, options.sanitize);
+  const base: Record<string, unknown> = {};
+  const baseCleanKeys = new Set<string>();
+  copyAndPreSanitizeInto(base, options.base, { sanitizer, serializers }, baseCleanKeys);
+  const hasBase = hasOwnKeys(base);
 
   const state: RootLoggerState = {
     level: initialLevel,
@@ -215,13 +267,14 @@ export function createStructuredLogger(options: StructuredLoggerOptions = {}): S
     closing: undefined,
   };
 
-  return buildLoggerInstance(state, base, undefined);
+  return buildLoggerInstance(state, base, undefined, baseCleanKeys);
 }
 
 function buildLoggerInstance(
   state: RootLoggerState,
   staticContext: Readonly<Record<string, unknown>>,
   childContext: Readonly<Record<string, unknown>> | undefined,
+  staticCleanKeys: ReadonlySet<string>,
 ): StructuredLogger {
   // 静态上下文已在创建期预合并（base + childContext），热路径不再重复合并两份对象。
   const hasStatic = hasOwnKeys(staticContext);
@@ -436,10 +489,13 @@ function buildLoggerInstance(
     const requestId = resolveCorrelation("requestId", authRequestId, hasRequestId, rawRequestId);
 
     // 阶段 3：字段级序列化（在 Filter 与脱敏前投影 Error / Request / Response 等复杂对象）。
+    let errorIsBuiltinClean = false;
     let serializedError = rawError;
     if (serializedError !== undefined) {
+      const errorWasInstance = serializedError instanceof Error;
       try {
         serializedError = state.errorSerializer(serializedError);
+        errorIsBuiltinClean = state.errorSerializer === serializeError && errorWasInstance;
       } catch (error) {
         reportInternalError(state, error, "serializer.error");
       }
@@ -480,13 +536,19 @@ function buildLoggerInstance(
     let finalEntry: LogEntry;
 
     if (state.filters.length === 0) {
-      // 无 Filter 快路径：直接单趟脱敏清洗并一次性构造最终 LogEntry，省去中间对象分配。
-      const sanitizedContext = state.sanitizer.sanitizeRecord(context);
+      // 无 Filter 快路径：静态预脱敏字段直接复用；仅对动态键运行写时复制清洗并一次性构造最终 LogEntry。
+      const sanitizedContext =
+        staticCleanKeys.size > 0 && hasStatic
+          ? state.sanitizer.sanitizeRecord(context, staticContext, staticCleanKeys)
+          : state.sanitizer.sanitizeRecord(context);
       const sanitizedCollisions =
         collisions !== undefined ? state.sanitizer.sanitizeRecord(collisions) : undefined;
+      // 内置 serializeError 已完成循环/深度防护；若输出为干净扁平结构，直接跳过二次遍历清洗。
       const sanitizedError =
         serializedError !== undefined
-          ? state.sanitizer.sanitizeValue(serializedError, "error")
+          ? errorIsBuiltinClean && state.sanitizer.isCleanSerializedError(serializedError)
+            ? serializedError
+            : state.sanitizer.sanitizeValue(serializedError, "error")
           : undefined;
 
       finalEntry = buildLogEntry(
@@ -663,8 +725,9 @@ function buildLoggerInstance(
 
     child(context: LogContext): StructuredLogger {
       const nextStatic: Record<string, unknown> = {};
+      const nextCleanKeys = new Set<string>(staticCleanKeys);
       copyContextInto(nextStatic, staticContext);
-      copyContextInto(nextStatic, context);
+      copyAndPreSanitizeInto(nextStatic, context, state, nextCleanKeys);
       let nextChild: Record<string, unknown>;
       if (state.hasBase) {
         nextChild = {};
@@ -673,7 +736,7 @@ function buildLoggerInstance(
       } else {
         nextChild = nextStatic;
       }
-      return buildLoggerInstance(state, nextStatic, nextChild);
+      return buildLoggerInstance(state, nextStatic, nextChild, nextCleanKeys);
     },
 
     setLevel(level: LogLevel): void {

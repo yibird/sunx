@@ -3,13 +3,17 @@ import {
   defineModule,
   LOGGER,
   type DynamicModule,
-  type InjectionToken,
   type Logger,
+  type ProviderDependency,
   type ResolvedDependencies,
 } from "@sunxjs/core";
 import { Cache, createCache } from "./cache.ts";
 import { CacheConfigurationError } from "./errors.ts";
-import type { CacheModuleAsyncOptions, CacheModuleOptions } from "./options.ts";
+import {
+  normalizeCacheOptions,
+  type CacheModuleAsyncOptions,
+  type CacheModuleOptions,
+} from "./options.ts";
 
 /** 模块内部用于传递缓存选项的私有 Token。 */
 const CACHE_OPTIONS = createToken<CacheModuleOptions | undefined>("sunx:cache:options");
@@ -42,8 +46,9 @@ const cacheProvider = {
  * - `app.stop()` / `app.close()` 以及 `app.init()` / `app.start()` 失败回滚都会自动关闭托管缓存资源。
  */
 export class CacheModule {
-  /** 使用静态配置注册缓存模块。 */
+  /** 使用静态配置注册缓存模块，并即刻校验配置合法性。 */
   static forRoot(options: CacheModuleOptions = {}): DynamicModule {
+    normalizeCacheOptions(options);
     return {
       module: CACHE_BASE_MODULE,
       rootToken: Cache,
@@ -56,7 +61,7 @@ export class CacheModule {
    * 从 Core 容器依赖异步构造缓存配置并注册缓存模块。
    * 调用时即刻校验外层异步配置结构，防止非法 `useFactory` / `imports` / `inject` 延迟到容器启动期才暴露。
    */
-  static forRootAsync<const D extends readonly InjectionToken[] = readonly []>(
+  static forRootAsync<const D extends readonly ProviderDependency[] = readonly []>(
     options: CacheModuleAsyncOptions<D>,
   ): DynamicModule {
     if (typeof options !== "object" || options === null || Array.isArray(options)) {
@@ -78,7 +83,7 @@ export class CacheModule {
       providers: [
         {
           provide: CACHE_OPTIONS,
-          inject: (options.inject ?? []) as readonly InjectionToken[],
+          inject: (options.inject ?? []) as readonly ProviderDependency[],
           useFactory: async (...dependencies: unknown[]) =>
             await options.useFactory(...(dependencies as ResolvedDependencies<D>)),
         },

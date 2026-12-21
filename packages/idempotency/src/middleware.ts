@@ -1,6 +1,13 @@
 import { createToken, Injectable, type Logger } from "@sunxjs/core";
-import { HttpError, type HttpContext, type HttpMiddleware, type HttpNext } from "@sunxjs/http";
-import type { SerializedHttpResponse } from "./contracts.ts";
+import {
+  createStateKey,
+  HttpError,
+  type HttpContext,
+  type HttpMiddleware,
+  type HttpNext,
+  type RouteInfo,
+} from "@sunxjs/http";
+import type { IdempotencyMode, SerializedHttpResponse } from "./contracts.ts";
 import {
   getIdempotencyMetadata,
   IDEMPOTENCY_HANDLERS,
@@ -31,7 +38,28 @@ export const IDEMPOTENCY_HTTP_OPTIONS = createToken<IdempotencyMiddlewareOptions
   "sunx:idempotency:http:options",
 );
 
-const REQUEST_IDEMPOTENCY_STATE_KEY = Symbol.for("sunx.idempotency.http.context");
+const REQUEST_IDEMPOTENCY_STATE_KEY = createStateKey<HttpIdempotencyContext>(
+  "sunx.idempotency.http.context",
+);
+
+interface CachedRouteConfig {
+  readonly opts: IdempotencyMiddlewareOptions;
+  readonly headerName: string;
+  readonly required: boolean;
+  readonly scopeByRoute: boolean;
+  readonly maxKeyLength: number;
+  readonly maxBodyBytes: number;
+  readonly maxResponseBytes: number;
+  readonly onResponseTooLarge: "skip" | "error";
+  readonly shouldCacheStatus: (status: number) => boolean;
+  readonly exposeReplayedHeader: boolean;
+  readonly replayedHeader: string;
+  readonly exposeKeyHeader: boolean;
+  readonly retryAfterSeconds: number;
+  readonly mode: IdempotencyMode;
+  readonly ignoredHeaders: ReadonlySet<string>;
+  readonly allowedHeaders: ReadonlySet<string> | undefined;
+}
 
 /** 绑定到当前 HTTP 请求的幂等上下文信息，供下游业务处理器或日志中间件读取。 */
 export interface HttpIdempotencyContext {
@@ -83,7 +111,17 @@ function buildAllowedHeaderSet(
 
 /** 读取当前 HTTP 请求已解析的幂等上下文信息。 */
 export function getIdempotencyContext(ctx: HttpContext): HttpIdempotencyContext | undefined {
-  return ctx.state.get(REQUEST_IDEMPOTENCY_STATE_KEY) as HttpIdempotencyContext | undefined;
+  return typeof ctx.get === "function"
+    ? ctx.get(REQUEST_IDEMPOTENCY_STATE_KEY)
+    : (ctx.state.get(REQUEST_IDEMPOTENCY_STATE_KEY) as HttpIdempotencyContext | undefined);
+}
+
+function setIdempotencyContext(ctx: HttpContext, value: HttpIdempotencyContext): void {
+  if (typeof ctx.set === "function") {
+    ctx.set(REQUEST_IDEMPOTENCY_STATE_KEY, value);
+  } else {
+    ctx.state.set(REQUEST_IDEMPOTENCY_STATE_KEY, value);
+  }
 }
 
 /** 将幂等领域错误映射为语义准确的 `@sunxjs/http` `HttpError`。 */
@@ -139,6 +177,7 @@ function mapIdempotencyErrorToHttp(error: unknown, retryAfterSeconds: number): n
 export class IdempotencyMiddleware implements HttpMiddleware {
   readonly #service: IdempotencyService;
   readonly #defaults: IdempotencyMiddlewareOptions;
+  readonly #routeCache = new WeakMap<RouteInfo, CachedRouteConfig | null>();
 
   constructor(service: IdempotencyService, defaults: IdempotencyMiddlewareOptions = {}) {
     validateIdempotentOptions(defaults);
@@ -147,26 +186,62 @@ export class IdempotencyMiddleware implements HttpMiddleware {
     IDEMPOTENCY_HANDLERS.add(this);
   }
 
-  async handle(ctx: HttpContext, next: HttpNext): Promise<Response> {
-    const routeMeta = getIdempotencyMetadata(ctx.route);
+  #resolveRouteConfig(route: RouteInfo): CachedRouteConfig | null {
+    if (this.#routeCache.has(route)) {
+      return this.#routeCache.get(route)!;
+    }
+    const routeMeta = getIdempotencyMetadata(route);
     if (routeMeta === undefined) {
+      this.#routeCache.set(route, null);
+      return null;
+    }
+    const opts: IdempotencyMiddlewareOptions = { ...this.#defaults, ...routeMeta };
+    const cached: CachedRouteConfig = {
+      opts,
+      headerName: opts.header ?? DEFAULT_HEADER,
+      required: opts.required ?? true,
+      scopeByRoute: opts.scopeByRoute ?? true,
+      maxKeyLength: opts.maxKeyLength ?? this.#service.maxKeyLength,
+      maxBodyBytes: opts.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES,
+      maxResponseBytes: opts.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES,
+      onResponseTooLarge: opts.onResponseTooLarge ?? "skip",
+      shouldCacheStatus: opts.shouldCacheStatus ?? defaultShouldCacheStatus,
+      exposeReplayedHeader: opts.exposeReplayedHeader ?? true,
+      replayedHeader: opts.replayedHeader ?? DEFAULT_REPLAYED_HEADER,
+      exposeKeyHeader: opts.exposeKeyHeader ?? false,
+      retryAfterSeconds: opts.retryAfterSeconds ?? DEFAULT_RETRY_AFTER_SECONDS,
+      mode: opts.mode ?? "replay",
+      ignoredHeaders: buildHeaderSet(opts.ignoredResponseHeaders),
+      allowedHeaders: buildAllowedHeaderSet(opts.allowedResponseHeaders),
+    };
+    this.#routeCache.set(route, cached);
+    return cached;
+  }
+
+  async handle(ctx: HttpContext, next: HttpNext): Promise<Response> {
+    const config = this.#resolveRouteConfig(ctx.route);
+    if (config === null) {
       return next();
     }
 
-    const opts: IdempotencyMiddlewareOptions = { ...this.#defaults, ...routeMeta };
-    const headerName = opts.header ?? DEFAULT_HEADER;
-    const required = opts.required ?? true;
-    const scopeByRoute = opts.scopeByRoute ?? true;
-    const maxKeyLength = opts.maxKeyLength ?? this.#service.maxKeyLength;
-    const maxBodyBytes = opts.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
-    const maxResponseBytes = opts.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
-    const onResponseTooLarge = opts.onResponseTooLarge ?? "skip";
-    const shouldCacheStatus = opts.shouldCacheStatus ?? defaultShouldCacheStatus;
-    const exposeReplayedHeader = opts.exposeReplayedHeader ?? true;
-    const replayedHeader = opts.replayedHeader ?? DEFAULT_REPLAYED_HEADER;
-    const exposeKeyHeader = opts.exposeKeyHeader ?? false;
-    const retryAfterSeconds = opts.retryAfterSeconds ?? DEFAULT_RETRY_AFTER_SECONDS;
-    const mode = opts.mode ?? "replay";
+    const {
+      opts,
+      headerName,
+      required,
+      scopeByRoute,
+      maxKeyLength,
+      maxBodyBytes,
+      maxResponseBytes,
+      onResponseTooLarge,
+      shouldCacheStatus,
+      exposeReplayedHeader,
+      replayedHeader,
+      exposeKeyHeader,
+      retryAfterSeconds,
+      mode,
+      ignoredHeaders,
+      allowedHeaders,
+    } = config;
 
     // 1. 提取原始幂等键（自定义函数优先，否则读取请求头）
     let rawKeyInput: string | null | undefined;
@@ -212,7 +287,7 @@ export class IdempotencyMiddleware implements HttpMiddleware {
       fingerprint = await fingerprintOpt(ctx);
     }
 
-    // 4. 尝试原子进入幂等执行
+    // 4. 尝试原子进入幂等执行（仅在 onConflict === "wait" 时读取 ctx.signal，避免无谓分配 AbortController）
     let began;
     try {
       began = await this.#service.begin<SerializedHttpResponse>({
@@ -226,7 +301,7 @@ export class IdempotencyMiddleware implements HttpMiddleware {
         ...(opts.waitTimeoutMs === undefined ? {} : { waitTimeoutMs: opts.waitTimeoutMs }),
         ...(opts.pollIntervalMs === undefined ? {} : { pollIntervalMs: opts.pollIntervalMs }),
         ...(opts.failureMode === undefined ? {} : { failureMode: opts.failureMode }),
-        signal: ctx.signal,
+        ...(opts.onConflict === "wait" ? { signal: ctx.signal } : {}),
       });
     } catch (error) {
       mapIdempotencyErrorToHttp(error, retryAfterSeconds);
@@ -234,8 +309,8 @@ export class IdempotencyMiddleware implements HttpMiddleware {
 
     // 5. 命中已完成缓存：还原并重放原始 HTTP 响应
     if (began.status === "replayed") {
-      ctx.state.set(
-        REQUEST_IDEMPOTENCY_STATE_KEY,
+      setIdempotencyContext(
+        ctx,
         Object.freeze({
           rawKey,
           storageKey,
@@ -260,8 +335,8 @@ export class IdempotencyMiddleware implements HttpMiddleware {
 
     // 6. fail-open 降级直通
     if (began.status === "bypassed") {
-      ctx.state.set(
-        REQUEST_IDEMPOTENCY_STATE_KEY,
+      setIdempotencyContext(
+        ctx,
         Object.freeze({
           rawKey,
           storageKey,
@@ -274,8 +349,8 @@ export class IdempotencyMiddleware implements HttpMiddleware {
 
     // 7. 首次获取锁：执行下游控制器与校验链
     const { lock } = began;
-    ctx.state.set(
-      REQUEST_IDEMPOTENCY_STATE_KEY,
+    setIdempotencyContext(
+      ctx,
       Object.freeze({
         rawKey,
         storageKey,
@@ -316,8 +391,9 @@ export class IdempotencyMiddleware implements HttpMiddleware {
 
       const serializedResult = await serializeHttpResponse(response, {
         maxResponseBytes,
-        ignoredHeaders: buildHeaderSet(opts.ignoredResponseHeaders),
-        allowedHeaders: buildAllowedHeaderSet(opts.allowedResponseHeaders),
+        ignoredHeaders,
+        allowedHeaders,
+        preferRawBytes: this.#service.storeName === "memory",
       });
 
       if (serializedResult.tooLarge) {

@@ -87,6 +87,8 @@ export default defineConfig({
       "observability",
       "idempotency",
       "resilience",
+      "testing",
+      "cli",
       "docs",
       "ci",
       "deps",

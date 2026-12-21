@@ -133,6 +133,7 @@ function isRetryableHttpStatus(status: number): boolean {
  */
 export class ResendEmailTransport implements EmailTransport {
   readonly name: string;
+  readonly maxBatchSize = RESEND_BATCH_CHUNK_SIZE;
   readonly #authHeader: string;
   readonly #baseUrl: string;
   readonly #timeoutMs: number;
@@ -248,14 +249,31 @@ export class ResendEmailTransport implements EmailTransport {
           ? totalChunks > 1
             ? `${firstKey}:${chunkIndex}`
             : firstKey
-          : undefined;
+          : crypto.randomUUID();
 
-      const responseData = await this.#postJson(
-        "/emails/batch",
-        chunk.map(toResendPayload),
-        chunkIdempotencyKey,
-        [...uniqueSignals],
-      );
+      let responseData: unknown;
+      try {
+        responseData = await this.#postJson(
+          "/emails/batch",
+          chunk.map(toResendPayload),
+          chunkIdempotencyKey,
+          [...uniqueSignals],
+        );
+      } catch (error) {
+        if (error instanceof EmailTransportError) {
+          throw new EmailTransportError(error.transport, error.message, {
+            retryable: error.retryable,
+            statusCode: error.statusCode,
+            cause: error.cause ?? error,
+            results,
+          });
+        }
+        throw new EmailTransportError(this.name, "Resend batch API request failed.", {
+          retryable: false,
+          cause: error,
+          results,
+        });
+      }
 
       const items = Array.isArray(responseData)
         ? responseData
@@ -269,7 +287,7 @@ export class ResendEmailTransport implements EmailTransport {
         throw new EmailTransportError(
           this.name,
           "Resend batch API response length did not match request batch size.",
-          { retryable: false },
+          { retryable: false, results },
         );
       }
 
@@ -287,7 +305,7 @@ export class ResendEmailTransport implements EmailTransport {
           throw new EmailTransportError(
             this.name,
             `Resend batch API item at index ${start + i} did not include a valid email id.`,
-            { retryable: false },
+            { retryable: false, results },
           );
         }
         results.push(

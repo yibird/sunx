@@ -118,6 +118,32 @@ describe("MemoryEmailTransport", () => {
     expect(unbounded.outbox[0]?.message.subject).toBe("Mail #0");
     expect(unbounded.last()?.message.subject).toBe("Mail #1004");
   });
+
+  test("ring buffer wraps cleanly and enforces maxBytes eviction with accurate usedBytes", async () => {
+    const transport = new MemoryEmailTransport({ maxMessages: 3, maxBytes: 1_000 });
+    expect(transport.usedBytes).toBe(0);
+    for (let i = 0; i < 6; i++) {
+      await transport.send(await makeNormalized({ subject: `Ring-${i}`, text: "x".repeat(50) }));
+    }
+    expect(transport.size).toBe(3);
+    expect(transport.outbox.map((r) => r.message.subject)).toEqual(["Ring-3", "Ring-4", "Ring-5"]);
+    expect(transport.usedBytes).toBeGreaterThan(0);
+
+    // maxBytes evicts oldest messages while retaining the newest message
+    const byteBounded = new MemoryEmailTransport({ maxMessages: 100, maxBytes: 300 });
+    await byteBounded.send(await makeNormalized({ subject: "A", text: "a".repeat(120) }));
+    await byteBounded.send(await makeNormalized({ subject: "B", text: "b".repeat(120) }));
+    const bytesAfterTwo = byteBounded.usedBytes;
+    await byteBounded.send(await makeNormalized({ subject: "C", text: "c".repeat(120) }));
+    expect(byteBounded.usedBytes).toBeLessThanOrEqual(bytesAfterTwo);
+    expect(byteBounded.size).toBe(2);
+    expect(byteBounded.outbox.map((r) => r.message.subject)).toEqual(["B", "C"]);
+
+    byteBounded.clear();
+    expect(byteBounded.usedBytes).toBe(0);
+    expect(() => new MemoryEmailTransport({ maxBytes: 0 })).toThrow(EmailConfigurationError);
+    expect(() => new MemoryEmailTransport({ maxBytes: 1.5 })).toThrow(EmailConfigurationError);
+  });
 });
 
 describe("ResendEmailTransport", () => {
@@ -272,6 +298,45 @@ describe("ResendEmailTransport", () => {
     expect(results).toHaveLength(205);
     expect(chunkSizes).toEqual([100, 100, 5]);
     expect(chunkKeys).toEqual(["batch-key:0", "batch-key:1", "batch-key:2"]);
+  });
+
+  test("ResendEmailTransport.sendBatch attaches stable per-chunk idempotency keys and partial results on failure", async () => {
+    const seenKeys: Array<string | undefined> = [];
+    let callIndex = 0;
+    const transport = new ResendEmailTransport({
+      apiKey: "re_batch_partial",
+      fetch: async (_input, init) => {
+        const idx = callIndex++;
+        const items = JSON.parse(String(init?.body)) as unknown[];
+        seenKeys.push((init?.headers as Record<string, string>)["Idempotency-Key"]);
+        if (idx === 1) {
+          return new Response(JSON.stringify({ message: "rate limit" }), { status: 429 });
+        }
+        return new Response(
+          JSON.stringify({ data: items.map((_, i) => ({ id: `c${idx}_${i}` })) }),
+          { status: 200 },
+        );
+      },
+    });
+    const messages = await Promise.all(
+      Array.from({ length: 150 }, (_, idx) =>
+        makeNormalized({ to: `u${idx}@example.com`, subject: `B${idx}` }),
+      ),
+    );
+    let caught: unknown;
+    try {
+      await transport.sendBatch(messages);
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(EmailTransportError);
+    const err = caught as EmailTransportError;
+    expect(err.retryable).toBe(true);
+    expect(err.statusCode).toBe(429);
+    expect(err.results).toHaveLength(100);
+    expect(seenKeys[0]).toBeTruthy();
+    expect(seenKeys[1]).toBeTruthy();
+    expect(seenKeys[0]).not.toBe(seenKeys[1]);
   });
 
   test("classifies 429, 5xx, 408, network, timeout as retryable and 4xx, caller abort, bad JSON as non-retryable", async () => {

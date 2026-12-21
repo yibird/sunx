@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import {
+  Cache,
   CacheConfigurationError,
   CacheError,
   CacheKeyError,
@@ -7,7 +8,6 @@ import {
   CacheStoreError,
   createCache,
   MemoryStore,
-  type Cache,
   type CacheObservation,
   type CacheOptions,
   type CacheSerializer,
@@ -780,4 +780,47 @@ test("Cache.scope isolates prefixed keys, nested scopes, mget/mset/clear without
   expect(await root.get("global")).toBe(1);
   expect(() => root.scope("")).toThrow(CacheKeyError);
   expect(() => root.scope("bad*")).toThrow(CacheKeyError);
+});
+
+test("direct new Cache(options) normalizes options, works synchronously with MemoryStore, and guards notifier", async () => {
+  const local = new MemoryStore();
+  const direct = new Cache({ namespace: "direct", local: { store: local } });
+  caches.push(direct);
+  await direct.set("k", { ok: true });
+  expect(await direct.get<{ ok: boolean }>("k")).toEqual({ ok: true });
+  expect(await local.has("direct:k")).toBe(true);
+
+  const defaultDirect = new Cache();
+  caches.push(defaultDirect);
+  await defaultDirect.set("a", 123);
+  expect(await defaultDirect.get<number>("a")).toBe(123);
+
+  // Direct call with extra unrecognized field `{ store }` still normalizes cleanly instead of crashing.
+  const storeField = new Cache({ store: local } as unknown as CacheOptions);
+  caches.push(storeField);
+  await storeField.set("x", "y");
+  expect(await storeField.get<string>("x")).toBe("y");
+
+  expect(() => new Cache({ namespace: "bad:ns" })).toThrow(CacheConfigurationError);
+  expect(
+    () =>
+      new Cache({
+        local: { store: new TestStore() },
+        remote: { store: new TestStore() },
+        consistency: { notifier: new TestNotifier() },
+      }),
+  ).toThrow(CacheConfigurationError);
+});
+
+test("local-only MemoryStore bypasses #localTail while preserving epoch protection", async () => {
+  const local = new MemoryStore();
+  const instance = await cache({ local: { store: local } });
+  const order: string[] = [];
+  const p1 = instance.set("k", "v1").then(() => order.push("s1"));
+  const p2 = instance.set("k", "v2").then(() => order.push("s2"));
+  await Promise.all([p1, p2]);
+  expect(order).toEqual(["s1", "s2"]);
+  expect(await instance.get<string>("k")).toBe("v2");
+  expect(await instance.del("k")).toBe(true);
+  expect(await instance.get("k")).toBeUndefined();
 });

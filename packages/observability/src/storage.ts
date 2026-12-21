@@ -1,4 +1,5 @@
 import type { StorageObserver } from "@sunxjs/storage";
+import { createBoundedCache } from "./internal.ts";
 import {
   errorTypeOf,
   safeTelemetry,
@@ -40,14 +41,56 @@ export function storageTelemetry(
 ): StorageObserver {
   const disk =
     typeof options.disk === "string" && options.disk.length > 0 ? options.disk : undefined;
-  // 初始化期一次性冻结静态基础属性快照，避免热路径重复合并且隔离外部后续修改。
+  // 初始化期一次性冻结静态基础属性快照，并在有界缓存中复用冻结元组以命中 PrometheusTelemetry WeakMap。
   const base: TelemetryAttributes | undefined =
     options.attributes !== undefined || disk !== undefined
-      ? {
+      ? Object.freeze({
           ...options.attributes,
           ...(disk === undefined ? {} : { "storage.disk": disk }),
-        }
+        })
       : undefined;
+  const attrsCache = createBoundedCache<TelemetryAttributes>(256);
+  const errorAttrsCache = createBoundedCache<TelemetryAttributes>(256);
+
+  const getAttributes = (
+    operation: string,
+    driver: string,
+    outcome: string,
+  ): TelemetryAttributes => {
+    const key = `${operation}\0${driver}\0${outcome}`;
+    const hit = attrsCache.get(key);
+    if (hit !== undefined) return hit;
+    return attrsCache.set(
+      key,
+      Object.freeze(
+        base === undefined
+          ? {
+              "storage.operation": operation,
+              "storage.driver": driver,
+              "storage.outcome": outcome,
+            }
+          : {
+              ...base,
+              "storage.operation": operation,
+              "storage.driver": driver,
+              "storage.outcome": outcome,
+            },
+      ),
+    );
+  };
+
+  const getErrorAttributes = (
+    operation: string,
+    driver: string,
+    outcome: string,
+    errorType: string,
+    fallback: TelemetryAttributes,
+  ): TelemetryAttributes => {
+    const key = `${operation}\0${driver}\0${outcome}\0${errorType}`;
+    const hit = errorAttrsCache.get(key);
+    if (hit !== undefined) return hit;
+    return errorAttrsCache.set(key, Object.freeze({ ...fallback, "error.type": errorType }));
+  };
 
   return {
     onOperation(observation): void {
@@ -55,19 +98,7 @@ export function storageTelemetry(
         typeof observation.driver === "string" && observation.driver.length > 0
           ? observation.driver
           : "<unknown>";
-      const attributes: TelemetryAttributes =
-        base === undefined
-          ? {
-              "storage.operation": observation.operation,
-              "storage.driver": driver,
-              "storage.outcome": observation.outcome,
-            }
-          : {
-              ...base,
-              "storage.operation": observation.operation,
-              "storage.driver": driver,
-              "storage.outcome": observation.outcome,
-            };
+      const attributes = getAttributes(observation.operation, driver, observation.outcome);
 
       safeTelemetry(() => telemetry.counter?.("storage.operations", 1, attributes));
 
@@ -85,8 +116,16 @@ export function storageTelemetry(
 
       if (observation.outcome === "error") {
         const errorType = errorTypeOf(observation.error);
-        const errorAttributes: TelemetryAttributes =
-          errorType === undefined ? attributes : { ...attributes, "error.type": errorType };
+        const errorAttributes =
+          errorType === undefined
+            ? attributes
+            : getErrorAttributes(
+                observation.operation,
+                driver,
+                observation.outcome,
+                errorType,
+                attributes,
+              );
         safeTelemetry(() => telemetry.counter?.("storage.errors", 1, errorAttributes));
       }
     },

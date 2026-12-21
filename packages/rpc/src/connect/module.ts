@@ -34,10 +34,12 @@ export type ConnectModuleAsyncOptions<D extends readonly ProviderDependency[] = 
  */
 @Injectable(ConnectServer)
 export class ConnectMiddleware implements RpcHttpMiddleware {
+  readonly pathPrefix?: string;
   readonly #handler: RpcHttpMiddleware;
 
   constructor(server: ConnectServer) {
     this.#handler = server.middleware();
+    if (this.#handler.pathPrefix !== undefined) this.pathPrefix = this.#handler.pathPrefix;
   }
 
   handle(ctx: RpcHttpContextLike, next: () => Promise<Response>): Promise<Response> {
@@ -81,6 +83,7 @@ export class ConnectModule {
     }
     const dynamicModule: DynamicModule = {
       module: CONNECT_BASE_MODULE,
+      rootToken: ConnectServer,
       imports: [...(options.imports ?? [])],
       providers: [
         { provide: CONNECT_OPTIONS, useValue: options },
@@ -111,6 +114,7 @@ export class ConnectModule {
     }
     const dynamicModule: DynamicModule = {
       module: CONNECT_BASE_MODULE,
+      rootToken: ConnectServer,
       imports: [...(options.imports ?? [])],
       providers: [
         {

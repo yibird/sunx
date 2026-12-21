@@ -40,8 +40,68 @@ interface FakeSetEntry {
 export function createFakeRedisAuthClient(clock: AuthClock = systemAuthClock): FakeRedisAuthClient {
   const strings = new Map<string, FakeStringEntry>();
   const sets = new Map<string, FakeSetEntry>();
+  const loadedScripts = new Map<string, string>();
   const commands: string[] = [];
   let closed = false;
+
+  const execScript = (script: string, keys: readonly string[], argv: readonly string[]) => {
+    if (script === SET_SESSION_LUA) {
+      const ttl = Number(argv[1]);
+      setString(keys[0]!, argv[0]!, ttl);
+      if (argv[3] === "1") {
+        sadd(keys[1]!, [argv[2]!]);
+        const cur = pttl(keys[1]!);
+        if (cur < ttl) {
+          pexpire(keys[1]!, ttl);
+        }
+      } else {
+        srem(keys[1]!, [argv[2]!]);
+      }
+      return 1;
+    }
+
+    if (script === DELETE_SESSION_LUA) {
+      const existing = getString(keys[0]!);
+      let subjectId = argv[2] ?? "";
+      if (existing && subjectId.length === 0) {
+        try {
+          const decoded = JSON.parse(existing) as { subjectId?: unknown };
+          if (typeof decoded.subjectId === "string") {
+            subjectId = decoded.subjectId;
+          }
+        } catch {
+          // ignore malformed
+        }
+      }
+      const deleted = delKey(keys[0]!);
+      if (subjectId.length > 0) {
+        srem(`${argv[0]!}${subjectId}`, [argv[1]!]);
+      }
+      return deleted;
+    }
+
+    if (script.includes("rec.lastActiveAt = tonumber(ARGV[2])")) {
+      const raw = getString(keys[0]!);
+      if (!raw) return 0;
+      const rec = JSON.parse(raw) as Record<string, unknown>;
+      if (rec.status !== "active") return 0;
+      const now = Number(argv[0]);
+      if (typeof rec.expiresAt === "number" && now >= rec.expiresAt) return 0;
+      if (typeof rec.activeExpiresAt === "number" && now >= rec.activeExpiresAt) return 0;
+      rec.lastActiveAt = Number(argv[1]);
+      rec.expiresAt = Number(argv[2]);
+      if (argv[3] !== "") rec.activeExpiresAt = Number(argv[3]);
+      const ttl = Number(argv[4]);
+      setString(keys[0]!, JSON.stringify(rec), ttl);
+      if (typeof rec.subjectId === "string" && rec.subjectId.length > 0) {
+        const subjKey = `${argv[5]!}${rec.subjectId}`;
+        if (pttl(subjKey) < ttl) pexpire(subjKey, ttl);
+      }
+      return 1;
+    }
+
+    throw new Error(`Unsupported EVAL script in FakeRedisAuthClient.`);
+  };
 
   const isExpired = (expiresAt: number | undefined): boolean =>
     expiresAt !== undefined && clock.now() >= expiresAt;
@@ -193,48 +253,25 @@ export function createFakeRedisAuthClient(clock: AuthClock = systemAuthClock): F
           return pttl(args[0]!);
         case "PEXPIRE":
           return pexpire(args[0]!, Number(args[1]));
-        case "EVAL": {
-          const script = args[0]!;
+        case "EVALSHA": {
+          const sha = args[0]!;
+          const script = loadedScripts.get(sha);
+          if (!script) {
+            throw new Error(`NOSCRIPT No matching script. Please use EVAL.`);
+          }
           const numKeys = Number(args[1]);
           const keys = args.slice(2, 2 + numKeys);
           const argv = args.slice(2 + numKeys);
-
-          if (script === SET_SESSION_LUA) {
-            const ttl = Number(argv[1]);
-            setString(keys[0]!, argv[0]!, ttl);
-            if (argv[3] === "1") {
-              sadd(keys[1]!, [argv[2]!]);
-              const cur = pttl(keys[1]!);
-              if (cur < ttl) {
-                pexpire(keys[1]!, ttl);
-              }
-            } else {
-              srem(keys[1]!, [argv[2]!]);
-            }
-            return 1;
-          }
-
-          if (script === DELETE_SESSION_LUA) {
-            const existing = getString(keys[0]!);
-            let subjectId = argv[2] ?? "";
-            if (existing && subjectId.length === 0) {
-              try {
-                const decoded = JSON.parse(existing) as { subjectId?: unknown };
-                if (typeof decoded.subjectId === "string") {
-                  subjectId = decoded.subjectId;
-                }
-              } catch {
-                // ignore malformed
-              }
-            }
-            const deleted = delKey(keys[0]!);
-            if (subjectId.length > 0) {
-              srem(`${argv[0]!}${subjectId}`, [argv[1]!]);
-            }
-            return deleted;
-          }
-
-          throw new Error(`Unsupported EVAL script in FakeRedisAuthClient.`);
+          return execScript(script, keys, argv);
+        }
+        case "EVAL": {
+          const script = args[0]!;
+          const sha = new Bun.CryptoHasher("sha1").update(script).digest("hex");
+          loadedScripts.set(sha, script);
+          const numKeys = Number(args[1]);
+          const keys = args.slice(2, 2 + numKeys);
+          const argv = args.slice(2 + numKeys);
+          return execScript(script, keys, argv);
         }
         default:
           throw new Error(`Unsupported Redis command "${cmd}" in FakeRedisAuthClient.`);

@@ -9,10 +9,11 @@ import type {
   ModuleExport,
   ModuleInput,
   ModuleConstructor,
-  OptionalDependency,
+  ModuleOverride,
   Provider,
   ProviderDependency,
   ProviderLike,
+  ProviderMocker,
   ProviderScope,
 } from "./contracts.ts";
 import {
@@ -26,7 +27,13 @@ import {
 } from "./error.ts";
 import { readClassDependencies } from "./metadata.ts";
 import type { ScopeContext, ScopeKind } from "./scope.ts";
-import { createToken, getTokenName, isConstructor, isToken } from "./token.ts";
+import {
+  createToken,
+  getTokenName,
+  isConstructor,
+  isOptionalDependency,
+  isToken,
+} from "./token.ts";
 
 /** 保留模块定义的类型和对象身份；重复导入同一对象会共享模块，调用本函数不会注册或创建实例。 */
 export function defineModule<const T extends ModuleDefinition>(
@@ -185,6 +192,7 @@ export interface CompiledGraph {
   readonly modules: readonly CompiledModule[];
   readonly order: readonly CompiledProvider[];
   readonly definitions: ReadonlyMap<ModuleInput, CompiledModule>;
+  readonly mock?: (token: InjectionToken) => CompiledProvider | undefined;
 }
 
 /** 模块上下文解析句柄：只能访问该模块的可见 Provider，不暴露容器内部。 */
@@ -235,10 +243,14 @@ export function findClassProviderModules(
 ): readonly ModuleInput[] {
   const descriptors = readClassProviders(source);
   const matchConstructor = options?.matchConstructor === true;
+  const seen = new Set<ModuleInput>();
   const result: ModuleInput[] = [];
   for (const descriptor of descriptors) {
     if (descriptor.token !== target && (!matchConstructor || descriptor.ctor !== target)) continue;
-    if (!result.includes(descriptor.module)) result.push(descriptor.module);
+    if (!seen.has(descriptor.module)) {
+      seen.add(descriptor.module);
+      result.push(descriptor.module);
+    }
   }
   return Object.freeze(result);
 }
@@ -271,30 +283,33 @@ export function providerName(p: CompiledProvider): string {
   return p.name;
 }
 
+/** 无异常快速查找：返回可见 Provider，或标明是未导出私有 Provider 还是完全缺失。 */
+export function tryLookup(
+  module: CompiledModule,
+  token: InjectionToken,
+):
+  | { readonly found: true; readonly provider: CompiledProvider }
+  | { readonly found: false; readonly privateOwner?: CompiledModule } {
+  const provider = module.visible.get(token);
+  if (provider) return { found: true, provider };
+  const privateOwner = module.imports.find((m) => m.local.has(token));
+  return privateOwner ? { found: false, privateOwner } : { found: false };
+}
+
 /** 在模块的可见范围内查找 Provider；导入但未导出的 Token 会得到专门的错误。 */
 export function lookup(
   module: CompiledModule,
   token: InjectionToken,
   stack: readonly CompiledProvider[],
 ): CompiledProvider {
-  const provider = module.visible.get(token);
-  if (provider) return provider;
+  const result = tryLookup(module, token);
+  if (result.found) return result.provider;
   const name = getTokenName(token);
   const path = [...stack.map(providerName), `${module.name}.${name}`];
-  const privateOwner = module.imports.find((m) => m.local.has(token));
-  if (privateOwner) throw new ProviderNotExportedError(name, module.name, path, privateOwner.name);
+  if (result.privateOwner) {
+    throw new ProviderNotExportedError(name, module.name, path, result.privateOwner.name);
+  }
   throw new ProviderNotFoundError(name, module.name, path);
-}
-
-function isOptionalDependency(value: unknown): value is OptionalDependency {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "optional" in value &&
-    value.optional === true &&
-    "token" in value &&
-    isToken(value.token)
-  );
 }
 
 function isDependencyInput(value: unknown): value is ProviderDependency {
@@ -373,12 +388,22 @@ export class ModuleCompiler {
   private readonly modules = new Map<ModuleInput, CompiledModule>();
   private readonly moduleOrder: CompiledModule[] = [];
   private readonly importing = new Set<ModuleInput>();
-  private readonly metadata = new WeakMap<RuntimeConstructor, readonly InjectionToken[]>();
+  private readonly metadata = new WeakMap<RuntimeConstructor, readonly ProviderDependency[]>();
   private readonly overrides = new Map<InjectionToken, ProviderLike>();
   private readonly usedOverrides = new Set<InjectionToken>();
+  private readonly moduleOverrides = new Map<ModuleInput, ModuleInput>();
+  private readonly usedModuleOverrides = new Set<ModuleInput>();
+  private readonly mocker: ProviderMocker | undefined;
+  private readonly mockedProviders = new Map<InjectionToken, CompiledProvider>();
   private readonly rootTokens = new Set<InjectionToken>();
 
-  constructor(overrides: readonly ProviderLike[] = []) {
+  constructor(
+    overrides: readonly ProviderLike[] = [],
+    options: {
+      readonly moduleOverrides?: readonly ModuleOverride[];
+      readonly mocker?: ProviderMocker;
+    } = {},
+  ) {
     for (const raw of overrides) {
       const token = typeof raw === "function" ? raw : (raw as Provider | undefined)?.provide;
       if (!isToken(token))
@@ -389,13 +414,71 @@ export class ModuleCompiler {
         throw new ProviderRegistrationError(`Duplicate override token "${getTokenName(token)}".`);
       this.overrides.set(token, raw);
     }
+    if (options.moduleOverrides !== undefined) {
+      if (!Array.isArray(options.moduleOverrides)) {
+        throw new ModuleDefinitionError("moduleOverrides must be an array.");
+      }
+      for (const item of options.moduleOverrides) {
+        if (!item || typeof item !== "object") {
+          throw new ModuleDefinitionError(
+            "Invalid module override: expected { target, replacement }.",
+          );
+        }
+        readModuleDefinition(item.target);
+        readModuleDefinition(item.replacement);
+        if (item.target === item.replacement) {
+          throw new ModuleDefinitionError(
+            "Invalid module override: target and replacement cannot be the same module.",
+          );
+        }
+        if (this.moduleOverrides.has(item.target)) {
+          const def = readModuleDefinition(item.target);
+          throw new ModuleDefinitionError(
+            `Duplicate module override target "${moduleName(item.target, def)}".`,
+          );
+        }
+        this.moduleOverrides.set(item.target, item.replacement);
+      }
+    }
+    if (options.mocker !== undefined && typeof options.mocker !== "function") {
+      throw new TypeError("Application mocker option must be a function.");
+    }
+    this.mocker = options.mocker;
+  }
+
+  private resolveModuleOverride(def: ModuleInput): {
+    effective: ModuleInput;
+    matchedKey?: ModuleInput;
+  } {
+    const direct = this.moduleOverrides.get(def);
+    if (direct !== undefined) {
+      return { effective: direct, matchedKey: def };
+    }
+    const raw = (moduleClassDefinition(def) ?? (def as ModuleDefinition)) as Partial<DynamicModule>;
+    if (raw && typeof raw === "object" && raw.module !== undefined) {
+      const baseReplacement = this.moduleOverrides.get(raw.module);
+      if (baseReplacement !== undefined) {
+        return { effective: baseReplacement, matchedKey: raw.module };
+      }
+    }
+    return { effective: def };
   }
 
   /** `builtins` 不对用户模块声明产生依赖，但会作为所有模块可见的内建 Provider 参与链接与快照。 */
   compile(root: ModuleInput, builtins: readonly ProviderLike[] = []): CompiledGraph {
     const compiledRoot = this.visit(root);
-    if (builtins.length) {
-      const core: CompiledModule = {
+    for (const target of this.moduleOverrides.keys()) {
+      if (!this.usedModuleOverrides.has(target)) {
+        const def = readModuleDefinition(target);
+        const label = moduleName(target, def);
+        throw new ModuleDefinitionError(
+          `Module override target "${label}" is not imported in this application.`,
+        );
+      }
+    }
+    let core: CompiledModule | undefined;
+    if (builtins.length || this.mocker !== undefined) {
+      core = {
         name: "Core",
         imports: [],
         local: new Map(),
@@ -416,6 +499,41 @@ export class ModuleCompiler {
         }
       }
     }
+    const mocker = this.mocker;
+    const mockedProviders = this.mockedProviders;
+    const moduleOrder = this.moduleOrder;
+    const coreModule = core;
+    // 仅捕获编译结果与局部表，避免闭包持有 ModuleCompiler 实例阻止其余编译期表被 GC。
+    const mockToken =
+      mocker !== undefined && coreModule !== undefined
+        ? (token: InjectionToken): CompiledProvider | undefined => {
+            const existing = mockedProviders.get(token);
+            if (existing !== undefined) return existing;
+            const value = mocker(token);
+            if (value === undefined) return undefined;
+            const mocked: CompiledProvider = {
+              token,
+              name: `Mocker.${getTokenName(token)}`,
+              module: coreModule,
+              inputs: [],
+              dependencies: [],
+              scope: "singleton",
+              eager: true,
+              strategy: "value",
+              recipe: { kind: "value", value },
+            };
+            mockedProviders.set(token, mocked);
+            coreModule.local.set(token, mocked);
+            coreModule.visible.set(token, mocked);
+            coreModule.exported.set(token, mocked);
+            for (const target of moduleOrder) {
+              if (target !== coreModule && !target.visible.has(token)) {
+                target.visible.set(token, mocked);
+              }
+            }
+            return mocked;
+          }
+        : undefined;
     for (const token of this.overrides.keys()) {
       if (!this.usedOverrides.has(token)) {
         throw new ProviderRegistrationError(
@@ -437,15 +555,35 @@ export class ModuleCompiler {
       active.add(provider);
       for (const input of provider.inputs) {
         let dependency: CompiledProvider | undefined;
-        try {
-          dependency = lookup(provider.module, input.token, stack);
-        } catch (error) {
-          if (
-            !input.optional ||
-            !(error instanceof ProviderNotFoundError || error instanceof ProviderNotExportedError)
-          )
-            throw error;
+        const found = tryLookup(provider.module, input.token);
+        if (found.found) {
+          dependency = found.provider;
+        } else if (found.privateOwner) {
+          if (input.optional) {
+            dependency = undefined;
+          } else {
+            const name = getTokenName(input.token);
+            const path = [...stack.map(providerName), `${provider.module.name}.${name}`];
+            throw new ProviderNotExportedError(
+              name,
+              provider.module.name,
+              path,
+              found.privateOwner.name,
+            );
+          }
+        } else if (input.optional) {
           dependency = undefined;
+        } else if (mockToken) {
+          dependency = mockToken(input.token);
+          if (dependency === undefined) {
+            const name = getTokenName(input.token);
+            const path = [...stack.map(providerName), `${provider.module.name}.${name}`];
+            throw new ProviderNotFoundError(name, provider.module.name, path);
+          }
+        } else {
+          const name = getTokenName(input.token);
+          const path = [...stack.map(providerName), `${provider.module.name}.${name}`];
+          throw new ProviderNotFoundError(name, provider.module.name, path);
         }
         provider.dependencies.push(dependency);
         if (!dependency) continue;
@@ -512,7 +650,13 @@ export class ModuleCompiler {
         );
       }
     }
-    return { root: compiledRoot, modules: [...this.moduleOrder], order, definitions: this.modules };
+    return {
+      root: compiledRoot,
+      modules: [...this.moduleOrder],
+      order,
+      definitions: this.modules,
+      ...(mockToken ? { mock: mockToken } : {}),
+    };
   }
 
   /** 将单个 Provider 定义（含 override 替换）编译为执行描述，并完成元数据读取与 lazy 启动钩子校验。 */
@@ -539,22 +683,25 @@ export class ModuleCompiler {
     let inputs: readonly CompiledInput[] = [],
       eager = true,
       recipe: Recipe;
+    const scope: ProviderScope = "scope" in p && p.scope !== undefined ? p.scope : "singleton";
     if ("useClass" in p) {
       const ctor = p.useClass;
       if (p.inject !== undefined) {
         inputs = p.inject.map(toCompiledInput);
       } else {
-        const tokens = this.metadata.get(ctor) ?? readClassDependencies(ctor, module.name);
-        this.metadata.set(ctor, tokens);
-        inputs = tokens.map((token) => ({ token, optional: false }));
+        const deps = this.metadata.get(ctor) ?? readClassDependencies(ctor, module.name);
+        this.metadata.set(ctor, deps);
+        inputs = deps.map(toCompiledInput);
       }
       eager = p.eager ?? true;
-      if (!eager) {
+      if (!eager || scope !== "singleton") {
         const prototype = ctor.prototype as Record<string, unknown> | undefined;
         for (const hook of STARTUP_HOOKS) {
           if (prototype && typeof prototype[hook] === "function") {
             throw new ProviderRegistrationError(
-              `Lazy provider "${getTokenName(p.provide)}" implements ${hook}; mark it eager or remove the startup hook.`,
+              scope !== "singleton"
+                ? `${scope === "scoped" ? "Scoped" : "Transient"} provider "${getTokenName(p.provide)}" implements ${hook}; startup hooks are only supported on eager singleton providers.`
+                : `Lazy provider "${getTokenName(p.provide)}" implements ${hook}; mark it eager or remove the startup hook.`,
             );
           }
         }
@@ -571,7 +718,6 @@ export class ModuleCompiler {
     } else {
       recipe = { kind: "value", value: p.useValue };
     }
-    const scope: ProviderScope = "scope" in p && p.scope !== undefined ? p.scope : "singleton";
     const strategy: ProviderStrategy =
       recipe.kind === "value" ? "value" : recipe.kind === "alias" ? "alias" : scope;
     const name = `${module.name}.${getTokenName(p.provide)}`;
@@ -589,7 +735,9 @@ export class ModuleCompiler {
   }
 
   /** 递归访问模块图：校验定义、检测模块循环、合并动态模块字段并建立本地/可见/导出索引。 */
-  private visit(def: ModuleInput): CompiledModule {
+  private visit(originalDef: ModuleInput): CompiledModule {
+    const { effective: def, matchedKey } = this.resolveModuleOverride(originalDef);
+    if (matchedKey !== undefined) this.usedModuleOverrides.add(matchedKey);
     const classDefinition = moduleClassDefinition(def);
     const definition = classDefinition ?? (def as ModuleDefinition);
     if (!definition || typeof definition !== "object" || Array.isArray(definition)) {
@@ -613,7 +761,10 @@ export class ModuleCompiler {
       throw new ModuleCircularDependencyError([...this.importing, def].map(labelOf));
     }
     const previous = this.modules.get(def);
-    if (previous) return previous;
+    if (previous) {
+      if (originalDef !== def) this.modules.set(originalDef, previous);
+      return previous;
+    }
 
     const dynamic = (definition as Partial<DynamicModule>).module;
     let base: ModuleInput | undefined;
@@ -711,7 +862,11 @@ export class ModuleCompiler {
             continue;
           }
           if (isModuleClass || (entry && typeof entry === "object" && !Array.isArray(entry))) {
-            const target = imports.find((imported) => imported.definition === entry);
+            const target = imports.find(
+              (imported) =>
+                imported.definition === entry ||
+                this.modules.get(entry as ModuleInput) === imported,
+            );
             if (!target)
               throw new ModuleDefinitionError(
                 `Module "${module.name}" can only re-export a module it imports: ${(entry as { name?: string }).name ?? "<anonymous>"}.`,
@@ -754,6 +909,7 @@ export class ModuleCompiler {
       this.importing.delete(def);
     }
     this.modules.set(def, module);
+    if (originalDef !== def) this.modules.set(originalDef, module);
     this.moduleOrder.push(module);
     return module;
   }

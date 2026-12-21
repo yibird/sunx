@@ -1,6 +1,13 @@
 import { Config } from "./config/config.ts";
 import { loadConfig, type ConfigLoadOptions } from "./config/loader.ts";
-import type { InjectionToken, ModuleInput, Provider, ProviderLike } from "./contracts.ts";
+import type {
+  InjectionToken,
+  ModuleInput,
+  ModuleOverride,
+  Provider,
+  ProviderLike,
+  ProviderMocker,
+} from "./contracts.ts";
 import type { DependencyGraphSnapshot, DiagnosticEvent } from "./diagnostics.ts";
 import { reportDiagnostic } from "./diagnostics.ts";
 import {
@@ -37,6 +44,10 @@ export type ApplicationState =
 export interface ApplicationOptions<C extends Config<any> = Config, E extends object = EventMap> {
   /** 仅在当前应用内替换已注册的 Provider；未知或重复的 Token 会在 `init()` 报错。 */
   readonly overrides?: readonly ProviderLike[];
+  /** 编译期整模块替换；未匹配或重复的 target 会在 `init()` 报错。 */
+  readonly moduleOverrides?: readonly ModuleOverride[];
+  /** 缺失非可选依赖时的兜底 Mock 工厂（返回 `undefined` 表示不接管）。 */
+  readonly mocker?: ProviderMocker;
   /** 结构化诊断回调；回调异常会被隔离，不影响容器。 */
   readonly diagnostics?: (event: DiagnosticEvent) => void;
   /** 自定义 Logger；默认是静默的控制台实现。诊断事件按 debug / error 级别转发给该实例。 */
@@ -171,9 +182,24 @@ export function createApp<C extends Config<any> = Config, E extends object = Eve
   let configInstance: Config<any> | undefined = providedConfig;
   // Core 是内核库，默认不向控制台输出；需要日志时传入 createLogger() 或自定义实现。
   const logger = options.logger ?? createLogger({ level: "silent" });
-  const events = options.events ?? createEventBus<E>();
+  const events =
+    options.events ??
+    createEventBus<E>({
+      onAsyncError(error, eventName) {
+        if (logger.level === "silent") return;
+        try {
+          logger.error(`Async listener for event "${eventName}" failed.`, error, {
+            event: "eventBus.listenerFailed",
+            eventName,
+          });
+        } catch {
+          // Logger 是旁路能力，失败不影响运行。
+        }
+      },
+    });
   const ownsEvents = options.events === undefined;
   const lifecycleController = new AbortController();
+  const NOOP = (): void => {};
   const readyCallbacks: Array<{ callback: () => void; active: boolean }> = [];
   let ready = false;
   let starting = false;
@@ -184,8 +210,6 @@ export function createApp<C extends Config<any> = Config, E extends object = Eve
     if (!lifecycleController.signal.aborted) lifecycleController.abort();
   };
   const diagnostics = options.diagnostics;
-  const debugDiagnostics = diagnostics !== undefined || logger.level === "debug";
-  const errorLogging = logger.level !== "silent";
   const report = (event: DiagnosticEvent): void => {
     if (event.type === "lifecycle.hook.failed") {
       if (diagnostics) reportDiagnostic(diagnostics, event);
@@ -196,7 +220,9 @@ export function createApp<C extends Config<any> = Config, E extends object = Eve
     if (diagnostics) reportDiagnostic(diagnostics, event);
     if (logger.level === "debug") logDiagnostic(logger, event);
   };
-  const injectorDiagnostics = debugDiagnostics || errorLogging ? report : undefined;
+  // 只要用户传入了 logger 或 diagnostics 就动态读取 logger.level，确保运行时 setLevel() 即时生效。
+  const injectorDiagnostics =
+    diagnostics !== undefined || options.logger !== undefined ? report : undefined;
   /**
    * 按注册顺序同步执行全部 `onReady` 回调；若回调期间重入注册新回调，仍按队列顺序执行。
    * 任一回调抛错时立即中止生命周期信号、上报诊断并包装为 `LifecycleError`。
@@ -236,6 +262,7 @@ export function createApp<C extends Config<any> = Config, E extends object = Eve
       readyCallbacks.push(entry);
       return () => {
         entry.active = false;
+        entry.callback = NOOP;
       };
     },
   });
@@ -300,7 +327,10 @@ export function createApp<C extends Config<any> = Config, E extends object = Eve
             useValue: configuration,
           });
         }
-        const graph = new ModuleCompiler(options.overrides).compile(rootDefinition, builtins);
+        const graph = new ModuleCompiler(options.overrides, {
+          moduleOverrides: options.moduleOverrides,
+          mocker: options.mocker,
+        }).compile(rootDefinition, builtins);
         if (diagnostics !== undefined || logger.level === "debug") {
           for (const module of graph.modules)
             report({ type: "module.compiled", module: module.name });

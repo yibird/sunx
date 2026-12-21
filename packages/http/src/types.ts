@@ -2,7 +2,12 @@ import type { BunRequest } from "bun";
 import type { ScopeContext } from "@sunxjs/core";
 import type { CookieJar } from "./cookies.ts";
 import type { SseStream } from "./realtime.ts";
-import type { RouteInputJsonSchemas, SchemaSource } from "./validation.ts";
+import type {
+  HttpSchema,
+  MultipartLimits,
+  RouteInputJsonSchemas,
+  SchemaSource,
+} from "./validation.ts";
 
 export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS";
 declare const metadataBrand: unique symbol;
@@ -23,6 +28,8 @@ export interface RouteInfo {
   readonly jsonSchema?: RouteInputJsonSchemas;
   readonly jsonSchemaMissing?: readonly SchemaSource[];
   readonly status?: number;
+  readonly limits?: MultipartLimits;
+  readonly response?: HttpSchema | Readonly<Record<number, HttpSchema>>;
 }
 export type RouteResult = Response | SseStream | object | string | null | undefined;
 export type HttpNext = () => Promise<Response>;
@@ -52,8 +59,14 @@ export interface HttpContext<P = Readonly<Record<string, string>>> {
   redirect(url: string, status?: number): Response;
   noContent(init?: ResponseInit): Response;
 }
-export type HttpMiddlewareFn = (ctx: HttpContext, next: HttpNext) => Response | Promise<Response>;
+export type HttpMiddlewareFn = ((
+  ctx: HttpContext,
+  next: HttpNext,
+) => Response | Promise<Response>) & {
+  readonly pathPrefix?: string;
+};
 export interface HttpMiddleware {
+  readonly pathPrefix?: string;
   handle(ctx: HttpContext, next: HttpNext): Response | Promise<Response>;
 }
 export interface UpgradeContext {

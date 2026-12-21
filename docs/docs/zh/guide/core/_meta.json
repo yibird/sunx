@@ -6,13 +6,48 @@
   },
   {
     "type": "file",
+    "name": "custom-providers",
+    "label": "自定义提供者"
+  },
+  {
+    "type": "file",
+    "name": "async-providers",
+    "label": "异步提供者"
+  },
+  {
+    "type": "file",
+    "name": "dynamic-modules",
+    "label": "动态模块"
+  },
+  {
+    "type": "file",
     "name": "modules-and-di",
-    "label": "模块边界与依赖注入"
+    "label": "模块可见性与边界"
   },
   {
     "type": "file",
     "name": "scopes-and-lifecycle",
-    "label": "作用域与生命周期"
+    "label": "注入作用域"
+  },
+  {
+    "type": "file",
+    "name": "circular-dependency",
+    "label": "循环依赖"
+  },
+  {
+    "type": "file",
+    "name": "module-reference",
+    "label": "模块引用与发现"
+  },
+  {
+    "type": "file",
+    "name": "lifecycle-events",
+    "label": "生命周期事件"
+  },
+  {
+    "type": "file",
+    "name": "cancellation",
+    "label": "请求取消与超时"
   },
   {
     "type": "file",
@@ -38,5 +73,10 @@
     "type": "file",
     "name": "transform",
     "label": "自动依赖注入"
+  },
+  {
+    "type": "file",
+    "name": "testing",
+    "label": "测试"
   }
 ]

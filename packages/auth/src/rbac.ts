@@ -50,31 +50,36 @@ export function matchPermission(granted: string, required: string): boolean {
   const rSegs = required.split(":");
   if (rSegs.some((seg) => seg.length === 0)) return false;
 
+  const gLen = gSegs.length;
+  const rLen = rSegs.length;
+  const visited = gSegs.includes("**") ? new Uint8Array((gLen + 1) * (rLen + 1)) : undefined;
+
   const matchFrom = (gi: number, ri: number): boolean => {
-    if (gi === gSegs.length && ri === rSegs.length) return true;
-    if (gi === gSegs.length || ri === rSegs.length) return false;
+    if (gi === gLen && ri === rLen) return true;
+    if (gi === gLen || ri === rLen) return false;
+
+    const memoIdx = visited !== undefined ? gi * (rLen + 1) + ri : -1;
+    if (visited !== undefined && visited[memoIdx] === 1) return false;
 
     const g = gSegs[gi]!;
     const r = rSegs[ri]!;
+    let ok = false;
 
     if (g === "**") {
-      for (let nextR = ri + 1; nextR <= rSegs.length; nextR++) {
-        if (matchFrom(gi + 1, nextR)) return true;
+      for (let nextR = ri + 1; nextR <= rLen; nextR++) {
+        if (matchFrom(gi + 1, nextR)) {
+          ok = true;
+          break;
+        }
       }
-      return false;
+    } else if (g === "*") {
+      ok = gi === gLen - 1 ? true : matchFrom(gi + 1, ri + 1);
+    } else if (matchSegmentWildcard(g, r)) {
+      ok = matchFrom(gi + 1, ri + 1);
     }
 
-    if (g === "*") {
-      if (gi === gSegs.length - 1) {
-        return true;
-      }
-      return matchFrom(gi + 1, ri + 1);
-    }
-
-    if (matchSegmentWildcard(g, r)) {
-      return matchFrom(gi + 1, ri + 1);
-    }
-    return false;
+    if (!ok && visited !== undefined) visited[memoIdx] = 1;
+    return ok;
   };
 
   return matchFrom(0, 0);

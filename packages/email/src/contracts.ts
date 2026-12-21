@@ -190,9 +190,11 @@ export interface EmailRetryOptions {
 export interface EmailTransport {
   /** 传输器稳定标识名（例如 `"memory"`、`"log"`、`"resend"`、`"webhook"`、`"smtp"`）。 */
   readonly name: string;
+  /** 可选单批最大发送封数（供 `Mailer.sendBatch()` 分片与逐片重试使用）。 */
+  readonly maxBatchSize?: number;
   /** 发送单封已规范化邮件。 */
   send(message: NormalizedEmailMessage): Promise<EmailSendResult>;
-  /** 可选原生批量发送能力；未实现时由 `Mailer` 顺序逐封回退。 */
+  /** 可选原生批量发送能力；未实现时由 `Mailer` 按有界并发回退。 */
   sendBatch?(messages: readonly NormalizedEmailMessage[]): Promise<readonly EmailSendResult[]>;
   /** 可选连通性/鉴权校验；不支持时省略或抛出 `EmailCapabilityError`。 */
   verify?(): Promise<void>;

@@ -45,12 +45,13 @@ describe("MemoryIdempotencyStore specifics", () => {
     expect((await store.get("k2"))?.state).toBe("processing");
     expect((await store.get("k3"))?.state).toBe("processing");
 
-    // 全部为 processing 时淘汰最旧的 k2 保持有界
-    await store.acquire({ key: "k4", lockToken: "t4", lockTtlMs: 5_000 });
+    // 全部为未过期 processing 锁时严禁淘汰在途锁，应显式抛出 IdempotencyStoreError
+    await expect(store.acquire({ key: "k4", lockToken: "t4", lockTtlMs: 5_000 })).rejects.toThrow(
+      /processing locks/,
+    );
     expect(store.size).toBe(2);
-    expect(await store.get("k2")).toBeUndefined();
-    expect(await store.get("k3")).toBeDefined();
-    expect(await store.get("k4")).toBeDefined();
+    expect((await store.get("k2"))?.state).toBe("processing");
+    expect((await store.get("k3"))?.state).toBe("processing");
 
     // 过期清理优先于淘汰
     now += 6_000;

@@ -222,7 +222,7 @@ function normalizeStorageConfig(
   let driver: StorageDriver;
   let ownsDriver: boolean;
   if (options.driver === undefined) {
-    driver = new MemoryStorageDriver();
+    driver = new MemoryStorageDriver({ maxKeyLength });
     ownsDriver = options.ownsDriver ?? true;
   } else {
     assertDriver(options.driver);

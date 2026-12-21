@@ -1,4 +1,10 @@
-import type { AsyncModuleConfig, InjectionToken, Logger, ModuleInput } from "@sunxjs/core";
+import type {
+  AsyncModuleConfig,
+  InjectionToken,
+  Logger,
+  ModuleInput,
+  ProviderDependency,
+} from "@sunxjs/core";
 import { MAX_BACKOFF_DELAY_MS, normalizeBackoffOptions } from "./backoff.ts";
 import {
   systemQueueClock,
@@ -137,7 +143,7 @@ export interface QueueModuleOptions {
 }
 
 /** `QueueModule.forRootAsync()` 配置类型。 */
-export type QueueModuleAsyncOptions<D extends readonly InjectionToken[] = readonly []> =
+export type QueueModuleAsyncOptions<D extends readonly ProviderDependency[] = readonly []> =
   AsyncModuleConfig<Omit<QueueModuleOptions, "imports">, D>;
 
 /** 归一化后的队列模块内部配置。 */

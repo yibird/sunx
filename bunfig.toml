@@ -69,6 +69,7 @@ files = [
   "packages/core/src/logger.ts",
   "packages/logger/src/transports/console.ts",
   "packages/open-api/src/cli.ts",
+  "packages/cli/src/io.ts",
 ]
 [lint.overrides.rules]
 "no-console" = "off"

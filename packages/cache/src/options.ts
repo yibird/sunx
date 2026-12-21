@@ -1,4 +1,4 @@
-import type { AsyncModuleConfig, InjectionToken, Logger } from "@sunxjs/core";
+import type { AsyncModuleConfig, Logger, ProviderDependency } from "@sunxjs/core";
 import type {
   CacheNotifier,
   CacheObserver,
@@ -107,7 +107,7 @@ export interface CacheOptions<Value = JsonValue> {
 export type CacheModuleOptions = CacheOptions;
 
 /** `CacheModule.forRootAsync()` 异步配置类型；`imports` 用于引入工厂依赖所在模块。 */
-export type CacheModuleAsyncOptions<D extends readonly InjectionToken[] = readonly []> =
+export type CacheModuleAsyncOptions<D extends readonly ProviderDependency[] = readonly []> =
   AsyncModuleConfig<CacheModuleOptions, D>;
 
 /** 经过完整校验与默认值填充后的内部规范化配置。 */

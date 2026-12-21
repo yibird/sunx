@@ -1,4 +1,5 @@
 import type { EmailObserver } from "@sunxjs/email";
+import { createBoundedCache } from "./internal.ts";
 import {
   errorTypeOf,
   safeTelemetry,
@@ -58,9 +59,10 @@ export function emailTelemetry(
 ): EmailObserver {
   const configuredTransport = nonEmptyString(options.transport);
   const configuredTemplate = nonEmptyString(options.template);
-  // 初始化期一次性拷贝静态基础属性快照，避免热路径重复合并且隔离外部后续修改。
+  // 初始化期一次性冻结静态基础属性快照，并在有界缓存中复用冻结元组以命中 PrometheusTelemetry WeakMap。
   const base: TelemetryAttributes | undefined =
-    options.attributes !== undefined ? { ...options.attributes } : undefined;
+    options.attributes !== undefined ? Object.freeze({ ...options.attributes }) : undefined;
+  const attrsCache = createBoundedCache<TelemetryAttributes>(512);
 
   return {
     onOperation(observation): void {
@@ -71,15 +73,21 @@ export function emailTelemetry(
       const errorType =
         observation.outcome === "error" ? errorTypeOf(observation.error) : undefined;
 
-      const builtIn: TelemetryAttributes = {
-        "email.operation": observation.operation,
-        "email.outcome": observation.outcome,
-        ...(transport === undefined ? {} : { "email.transport": transport }),
-        ...(template === undefined ? {} : { "email.template": template }),
-        ...(errorType === undefined ? {} : { "error.type": errorType }),
-      };
-      const attributes: TelemetryAttributes =
-        base === undefined ? builtIn : { ...base, ...builtIn };
+      const cacheKey = `${observation.operation}\0${observation.outcome}\0${transport ?? ""}\0${template ?? ""}\0${errorType ?? ""}`;
+      let attributes = attrsCache.get(cacheKey);
+      if (attributes === undefined) {
+        const builtIn: TelemetryAttributes = {
+          "email.operation": observation.operation,
+          "email.outcome": observation.outcome,
+          ...(transport === undefined ? {} : { "email.transport": transport }),
+          ...(template === undefined ? {} : { "email.template": template }),
+          ...(errorType === undefined ? {} : { "error.type": errorType }),
+        };
+        attributes = attrsCache.set(
+          cacheKey,
+          Object.freeze(base === undefined ? builtIn : { ...base, ...builtIn }),
+        );
+      }
 
       safeTelemetry(() => telemetry.counter?.("email.operations", 1, attributes));
 

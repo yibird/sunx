@@ -93,8 +93,6 @@ export const SLIDING_WINDOW_LUA = [
   "  local remaining = math.max(0, math.floor(limit - (estimated + cost)))",
   "  return {1, remaining, resetAt, 0}",
   "end",
-  "redis.call('HSET', KEYS[1], 'windowStart', tostring(windowStart), 'prev', tostring(prev), 'curr', tostring(curr))",
-  "redis.call('PEXPIRE', KEYS[1], ttlMs)",
   "local deficit = estimated + cost - limit",
   "local retryAfterMs = math.ceil(windowMs - elapsed)",
   "if prev > 0 and (curr + cost) <= limit then",
@@ -142,8 +140,6 @@ export const TOKEN_BUCKET_LUA = [
   "  local resetAt = now + math.ceil((capacity - tokens) / tokensPerMs)",
   "  return {1, remaining, resetAt, 0}",
   "end",
-  "redis.call('HSET', KEYS[1], 'tokens', tostring(tokens), 'lastRefillAt', tostring(lastRefillAt))",
-  "redis.call('PEXPIRE', KEYS[1], ttlMs)",
   "local retryAfterMs = math.max(1, math.ceil((cost - tokens) / tokensPerMs))",
   "local resetAt = now + math.ceil((capacity - tokens) / tokensPerMs)",
   "return {0, math.max(0, math.floor(tokens)), resetAt, retryAfterMs}",
@@ -156,6 +152,21 @@ function assertPrefix(value: unknown, label: string): string {
     );
   }
   return value;
+}
+
+const SCRIPT_SHAS = new Map<string, string>();
+
+function scriptSha(script: string): string {
+  const hit = SCRIPT_SHAS.get(script);
+  if (hit !== undefined) return hit;
+  const sha = new Bun.CryptoHasher("sha1").update(script).digest("hex");
+  SCRIPT_SHAS.set(script, sha);
+  return sha;
+}
+
+function isNoScriptError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  return message.includes("NOSCRIPT");
 }
 
 function toNumber(raw: unknown): number {
@@ -177,6 +188,7 @@ export class RedisRateLimitStore implements RateLimitStore {
   readonly #ownsClient: boolean;
   readonly #keyPrefix: string;
   readonly #clock: ResilienceClock;
+  readonly #loadedScripts = new Set<string>();
   #closed = false;
 
   constructor(options: RedisRateLimitStoreOptions = {}) {
@@ -322,7 +334,18 @@ export class RedisRateLimitStore implements RateLimitStore {
   }
 
   async #eval(script: string, keys: readonly string[], args: readonly string[]): Promise<unknown> {
-    return this.#command("EVAL", [script, String(keys.length), ...keys, ...args]);
+    const sha = scriptSha(script);
+    if (this.#loadedScripts.has(sha)) {
+      try {
+        return await this.#command("EVALSHA", [sha, String(keys.length), ...keys, ...args]);
+      } catch (error) {
+        if (!isNoScriptError(error)) throw error;
+        this.#loadedScripts.delete(sha);
+      }
+    }
+    const result = await this.#command("EVAL", [script, String(keys.length), ...keys, ...args]);
+    this.#loadedScripts.add(sha);
+    return result;
   }
 
   async #command(command: string, args: string[]): Promise<unknown> {
