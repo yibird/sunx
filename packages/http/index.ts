@@ -7,9 +7,13 @@ export type {
 } from "./src/module.ts";
 export type { MiddlewareEntry, MiddlewareInput } from "./src/module.ts";
 
-export { HttpFactory, serve } from "./src/application.ts";
-export type { HttpApp, HttpFactoryOptions, ListeningHttpServer } from "./src/application.ts";
-export type { ServeOptions, ShutdownHooksOptions } from "./src/application.ts";
+export { HttpFactory } from "./src/application.ts";
+export type {
+  HttpApp,
+  HttpFactoryOptions,
+  ListeningHttpServer,
+  ShutdownHooksOptions,
+} from "./src/application.ts";
 
 export { HttpServer } from "./src/server.ts";
 export type { HttpServerSettings, HttpServerState, InjectRequestOptions } from "./src/server.ts";
@@ -25,6 +29,7 @@ export type {
   HttpHandler,
   InferSchemaOutput,
   Input,
+  RouteContext,
   RouteParams,
 } from "./src/routing.ts";
 
@@ -59,15 +64,21 @@ export type { ErrorFilterClass, ErrorFilterOptions } from "./src/errors.ts";
 export type { HttpErrorOptions, HttpStatusCode, HttpStatusName } from "./src/errors.ts";
 export type { HttpStatusReason, HttpStatusTextMap } from "./src/errors.ts";
 
-export { createSchemaAdapter } from "./src/validation.ts";
+export {
+  createSchemaAdapter,
+  extractJsonSchema,
+  registerJsonSchemaConverter,
+} from "./src/validation.ts";
 export type {
   HttpSchema,
   HttpValidationIssue,
   JsonSchema,
+  JsonSchemaConverterFn,
   MultipartLimits,
 } from "./src/validation.ts";
 export type { RouteInputJsonSchemaReport, RouteInputJsonSchemas } from "./src/validation.ts";
 export type {
+  ResponseSchemaMode,
   RouteSchemas,
   SchemaAdapter,
   SchemaContext,

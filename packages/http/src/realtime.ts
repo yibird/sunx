@@ -387,7 +387,8 @@ export const OnPong =
 
 const EMPTY_DATA: Readonly<Record<string, unknown>> = Object.freeze({});
 export interface GatewaySocketData {
-  readonly gateway: GatewayRuntime;
+  readonly gatewayId?: number;
+  readonly gateway?: GatewayRuntime;
   readonly data?: Readonly<Record<string, unknown>>;
 }
 export interface GatewayRuntime {
@@ -468,7 +469,9 @@ class SocketRuntime implements SocketContext {
 
 export const createSocketRuntime = (
   ws: ServerWebSocket<GatewaySocketData>,
-): SocketContext & { dispose(): Promise<void> } => new SocketRuntime(ws, ws.data.gateway);
+  runtime?: GatewayRuntime,
+): SocketContext & { dispose(): Promise<void> } =>
+  new SocketRuntime(ws, runtime ?? ws.data.gateway!);
 
 export function discoverGateway(
   instance: object,

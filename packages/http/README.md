@@ -73,8 +73,7 @@ console.log(server.url);          // http://localhost:3000/
 ```
 
 - `HttpFactory.create()` 返回 `HttpApp`，它本身就是 Core `Application`，额外提供 `use(...)`、`inject(...)`、`publish(...)`、`listen(port?)`、`enableShutdownHooks()`、`drain()`、`server`、`[Symbol.asyncDispose]()` 与幂等 `close()`。
-- `listen()` 返回 `HttpServer` 实例（附加 `server.app` 与幂等 `server.close()`）；重复调用返回同一实例。端口优先级：`listen(port)` > `HttpFactory.create({ port })` > `HttpModule` 的 `server.port`。
-- 需要单次调用时仍可使用 `serve(root, { application, signals, port })`，它内部就是 `create()` + `listen()`。
+- `listen()` 返回 `HttpServer` 实例（附加 `server.app` 与幂等 `server.close()`）；重复调用返回同一实例。端口优先级：`listen(port)` > `HttpFactory.create({ port })` > `HttpModule` 的 `server.port`。`server.reusePort` 可透传给 `Bun.serve` 开启多进程端口复用。
 - Controller 的声明模块必须进入依赖图（根模块导入，或写进 `HttpModuleOptions.imports`）。Controller 不需要导出给其他模块。
 - `HttpModule.forRoot({ prefix: "/api/v1" })` 可为所有已发现的 HTTP 路由自动拼接全局前缀；无端口单元测试直接调用 `app.inject("/api/v1/users")` 或 `server.fetch(request)`，懒编译路由且不占用 TCP 端口。
 
@@ -407,7 +406,7 @@ app.enableShutdownHooks({
 });
 ```
 
-- `onApplicationReady` 阶段开始监听：所有业务 `onApplicationBootstrap` 成功后才会接收流量。`HttpApp.listen()` / `serve()` 返回的 `HttpServer` 已处于 listening。
+- `onApplicationReady` 阶段开始监听：所有业务 `onApplicationBootstrap` 成功后才会接收流量。`HttpApp.listen()` 返回的 `HttpServer` 已处于 listening。
 - 请求超时返回 504 并中止 `input.signal`（中间件中为 `ctx.signal`）；SSE 与 WebSocket 不受请求超时影响。
 - `app.stop()` 进入 drain：新请求默认 503（内置 `healthCheck()` 的 liveness 路径及 `shutdown.allowDuringDrain` 返回 `true` 的请求自动豁免），在途请求完成后关闭服务器、SSE 与 WebSocket。
 - `HttpServer` 与 `HttpApp` 均实现 `[Symbol.asyncDispose]()`，支持 `await using` 语法。

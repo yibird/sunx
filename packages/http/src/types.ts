@@ -41,6 +41,19 @@ export interface HttpContext<P = Readonly<Record<string, string>>> {
   readonly params: P;
   readonly query: URLSearchParams;
   readonly headers: Headers;
+  /** 始终为原始路由参数（不受 `params` Schema 校验结果覆盖）。 */
+  readonly rawParams: Readonly<Record<string, string>>;
+  /** 始终为原始 `URLSearchParams`（不受 `query` Schema 校验结果覆盖）。 */
+  readonly searchParams: URLSearchParams;
+  /** 始终为原始请求 `Headers`（不受 `headers` Schema 校验结果覆盖）。 */
+  readonly requestHeaders: Headers;
+  /** 经 Schema 校验后的强类型输入集合（仅当路由声明对应 Schema 时存在对应字段）。 */
+  readonly valid?: Readonly<{
+    readonly params?: unknown;
+    readonly query?: unknown;
+    readonly headers?: unknown;
+    readonly body?: unknown;
+  }>;
   readonly route: RouteInfo;
   readonly state: Map<symbol, unknown>;
   get<T>(key: StateKey<T>): T | undefined;

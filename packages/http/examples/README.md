@@ -16,7 +16,7 @@ bun install
 bun --preload @sunxjs/transform/preload packages/http/examples/<file>.ts
 ```
 
-默认端口为 `3000`；可设置 `PORT` 改端口。多个服务器示例请一次运行一个，或使用不同端口。`basic.ts` 与 `_shared.ts` 都使用 `serve()` 一键完成 init/start，并自动处理关闭。
+默认端口为 `3000`；可设置 `PORT` 改端口。多个服务器示例请一次运行一个，或使用不同端口。`basic.ts` 与 `_shared.ts` 都使用统一的 `HttpFactory.create()` + `app.listen()` 启动，并开启 `shutdownHooks: true` 自动优雅关闭。
 
 ## 示例索引
 

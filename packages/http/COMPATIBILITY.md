@@ -17,8 +17,8 @@
 - `HttpApp` 本身是 Core `Application`，额外提供 `server`、`use(...)`、`inject(...)`、`publish(...)`、`enableShutdownHooks()`、`drain()`、`[Symbol.asyncDispose]()` 与幂等的 `close()`（先 stop 再 close）。
 - `shutdownHooks: true` 在 create 时立即安装 SIGINT/SIGTERM；`enableShutdownHooks({ signals, onAfterClose })` 或直接传入 `signals` 数组可自定义信号与关闭后收尾钩子。`close()` 会移除监听器并执行一次 `onAfterClose`。
 - `app.inject(input)` / `server.fetch(input)` 支持零端口内存请求分发，未监听时懒编译路由并复用完整路由匹配、中间件、校验与 `ErrorFilter` 管线。
-- Root 必须导入 `HttpModule.forRoot()` / `forRootAsync()`；create/listen 失败时会关闭应用再抛出原始错误。
-- `serve(root, { application?, signals?, port? })` 是单次调用便捷入口，内部等价于 `HttpFactory.create()` + `listen()`，返回同一个 `ListeningHttpServer`。
+- Root 必须导入 `HttpModule.forRoot()` / `forRootAsync()`；create/listen 失败时会关闭应用再抛出原始错误。`HttpFactory.create()` 是 `@sunxjs/http` 的唯一标准启动入口。
+- `HttpModule.forRoot({ server: { reusePort } })` 支持布尔值 `reusePort` 并透传给 `Bun.serve`。
 - 仍支持手动 `createApp` + `init/start/close`，用于需要完全自定义生命周期控制的场景。
 
 ## 模块接入
@@ -43,7 +43,8 @@
 
 ## 输入校验
 
-- 路由声明直接作为 `@Get`/`@Post`/... 的第二个参数：`{ params?, query?, headers?, body?, status?, responseHeaders?, timeoutMs?, preserveRawBody?, limits? }`。输入源可以是 Standard Schema v1 兼容 schema，或 `createSchemaAdapter` 创建的 Adapter；装饰器执行时拒绝其他对象，并给出迁移错误提示。
+- 路由声明直接作为 `@Get`/`@Post`/... 的第二个参数（或单参数 `{ path, ... }`）：`{ path?, params?, query?, headers?, body?, response?, responseMode?, status?, responseHeaders?, timeoutMs?, preserveRawBody?, limits? }`。输入/输出源可以是 Standard Schema v1 兼容 schema，或 `createSchemaAdapter` 创建的 Adapter；装饰器执行时拒绝其他对象，并给出迁移错误提示。
+- `response` 支持单 `HttpSchema`（作用于当前路由默认/显式 2xx 成功状态码）或状态码映射表 `{ 200: SchemaA, 201: SchemaB }`。运行期策略由 `HttpModuleOptions.responseMode`（全局默认 `"strip"`）与 `RouteSchemas.responseMode`（单路由覆盖）共同控制：`"strip"` 按提取的 JSON Schema 预编译单趟白名单序列化器，自动剥离未声明敏感字段并直出 JSON；`"validate"` 先执行完整运行期响应校验（失败抛 `500` 且 `expose: false`），再按白名单序列化；`"none"` 仅用于 OpenAPI 生成，运行期零介入。
 - 框架不包含验证器，也不依赖任何验证器包。Zod、Valibot、ArkType 等通过 Standard Schema 自动接入；用户自行安装。
 - 校验结果是处理器参数的顶层字段：`Input<S, Path>` 的条件字段 `params` / `query` / `headers` / `body`。未声明的源保持原始形式（`params` 来自路径模板、`query` 是 `URLSearchParams`、`headers` 是 `Headers`、没有 `body`）；原始请求通过 `Input.req` 读取。默认直接消费请求体，需保留原始体时启用 `preserveRawBody: true`；multipart 上传可通过 `limits` 约束 `maxFileSize` / `maxFiles` / `allowedMimeTypes`（超限返回 413/415）。中间件接收 `HttpContext`，始终看到校验前的原始值。
 - query 转普通对象：单值字符串、重复键数组；headers 键小写。未声明的输入源不读取、不解析。

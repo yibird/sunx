@@ -27,6 +27,7 @@ import {
 import { assertOptionKeys, type ControllerEntry, type GatewayEntry } from "./module.ts";
 import type { HttpModuleOptions, MiddlewareEntry, MiddlewareInput } from "./module.ts";
 import {
+  buildSerializedJsonResponse,
   compileRouteMatcher,
   discoverController,
   getControllerMetadata,
@@ -50,7 +51,13 @@ import {
 } from "./realtime.ts";
 import type { HttpContext, HttpMethod, HttpMiddleware, HttpMiddlewareFn } from "./types.ts";
 import type { ReadonlyMetadataMap, RouteInfo, UpgradeContext, UpgradeDecision } from "./types.ts";
-import { assertRouteSchemas, validateRouteInput } from "./validation.ts";
+import {
+  assertRouteSchemas,
+  compileResponseProcessor,
+  compileRouteValidator,
+  type ResponseSchemaMode,
+  type SyncResponseSerializer,
+} from "./validation.ts";
 
 export type TrustedProxiesOption =
   boolean | number | readonly string[] | ((remoteAddress: string, request: Request) => boolean);
@@ -58,6 +65,7 @@ export type TrustedProxiesOption =
 export interface HttpServerSettings {
   readonly port?: number;
   readonly hostname?: string;
+  readonly reusePort?: boolean;
   readonly tls?: Bun.TLSOptions;
   readonly idleTimeout?: number;
   readonly maxRequestBodySize?: number;
@@ -69,11 +77,17 @@ export interface TrackedRequest {
   abort(reason?: unknown): void;
 }
 
-interface WheelSlot {
+export interface WheelSlot {
   deadline: number;
   epoch: number;
   gen: number;
+  /** 0 = pending, 1 = settled/cancelled, 2 = timedOut */
+  state: 0 | 1 | 2;
   onTimeout: (() => void) | undefined;
+  host: ((slot: WheelSlot) => void) | undefined;
+  ctx: unknown;
+  resolve: ((res: Response) => void) | undefined;
+  timer: ReturnType<typeof setTimeout> | undefined;
   prev: WheelSlot | undefined;
   next: WheelSlot | undefined;
   free: WheelSlot | undefined;
@@ -82,6 +96,23 @@ interface WheelSlot {
 const COARSE_MS = 1_000;
 const TICK_MS = 250;
 const MAX_FREE = 4_096;
+const RING_SIZE = 256;
+const RING_MASK = RING_SIZE - 1;
+
+class WheelSlotNode implements WheelSlot {
+  deadline = 0;
+  epoch = -1;
+  gen = 0;
+  state: 0 | 1 | 2 = 0;
+  onTimeout: (() => void) | undefined = undefined;
+  host: ((slot: WheelSlot) => void) | undefined = undefined;
+  ctx: unknown = undefined;
+  resolve: ((res: Response) => void) | undefined = undefined;
+  timer: ReturnType<typeof setTimeout> | undefined = undefined;
+  prev: WheelSlot | undefined = undefined;
+  next: WheelSlot | undefined = undefined;
+  free: WheelSlot | undefined = undefined;
+}
 
 interface TrackedWithSlot extends TrackedRequest {
   _trackIdx?: number;
@@ -91,7 +122,7 @@ interface TrackedWithSlot extends TrackedRequest {
 export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
   readonly #activeList: T[] = [];
   #fallbackIdx: Map<T, number> | undefined;
-  readonly #buckets = new Map<number, WheelSlot>();
+  readonly #ring: Array<WheelSlot | undefined> = new Array(RING_SIZE);
   readonly #now: () => number;
   #count = 0;
   #free: WheelSlot | undefined;
@@ -190,6 +221,81 @@ export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
     for (let i = 0; i < snap.length; i++) snap[i]!.abort(reason);
   }
 
+  #allocSlot(): WheelSlot {
+    const slot = this.#free;
+    if (slot) {
+      this.#free = slot.free;
+      this.#freeSize--;
+      slot.free = undefined;
+      return slot;
+    }
+    return new WheelSlotNode();
+  }
+
+  #ensureWheelTicker(): void {
+    this.#idleTicks = 0;
+    if (this.#ticker === undefined) {
+      this.#baseTime = this.#now();
+      this.#epoch = 0;
+      this.#ticker = setInterval(() => this.tick(), TICK_MS);
+      this.#ticker.unref?.();
+    }
+  }
+
+  /**
+   * Zero-closure pooled request timeout registration for `HttpServer.#withTimeout`.
+   * Eliminates `onTimeout` closure, `cancel` closure, `finishAfterTimeout` closure, and `Map` churn.
+   */
+  acquireRequestTimeout(
+    timeoutMs: number,
+    host: (slot: WheelSlot) => void,
+    ctx: unknown,
+    resolve: (res: Response) => void,
+  ): WheelSlot {
+    const entry = this.#allocSlot();
+    const gen = ++this.#gen;
+    entry.gen = gen;
+    entry.state = 0;
+    entry.onTimeout = undefined;
+    entry.host = host;
+    entry.ctx = ctx;
+    entry.resolve = resolve;
+    if (timeoutMs < COARSE_MS) {
+      entry.epoch = -1;
+      const t = setTimeout(() => {
+        if (entry.gen !== gen || entry.state !== 0) return;
+        entry.state = 2;
+        entry.timer = undefined;
+        const fn = entry.host;
+        entry.host = undefined;
+        fn?.(entry);
+      }, timeoutMs);
+      t.unref?.();
+      entry.timer = t;
+      return entry;
+    }
+    this.#ensureWheelTicker();
+    entry.timer = undefined;
+    entry.deadline = this.#now() + timeoutMs;
+    this.#pending++;
+    this.#place(entry, this.#epochFor(entry.deadline));
+    return entry;
+  }
+
+  /** Cancels an active `acquireRequestTimeout` slot before it fires and returns it to the free pool. */
+  cancelRequestTimeout(entry: WheelSlot): void {
+    if (entry.state !== 0) return;
+    entry.state = 1;
+    if (entry.timer !== undefined) {
+      clearTimeout(entry.timer);
+      entry.timer = undefined;
+    } else if (entry.epoch >= 0) {
+      this.#unlink(entry);
+      this.#pending--;
+    }
+    this.#release(entry);
+  }
+
   scheduleTimeout(timeoutMs: number, onTimeout: () => void): () => void {
     if (timeoutMs < COARSE_MS) {
       let active = true;
@@ -207,43 +313,28 @@ export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
         }
       };
     }
-    this.#idleTicks = 0;
-    if (this.#ticker === undefined) {
-      this.#baseTime = this.#now();
-      this.#epoch = 0;
-      this.#ticker = setInterval(() => this.tick(), TICK_MS);
-      this.#ticker.unref?.();
-    }
-    const slot = this.#free;
-    let entry: WheelSlot;
-    if (slot) {
-      this.#free = slot.free;
-      this.#freeSize--;
-      slot.free = undefined;
-      entry = slot;
-    } else {
-      entry = {
-        deadline: 0,
-        epoch: -1,
-        gen: 0,
-        onTimeout: undefined,
-        prev: undefined,
-        next: undefined,
-        free: undefined,
-      };
-    }
+    this.#ensureWheelTicker();
+    const entry = this.#allocSlot();
     const gen = ++this.#gen;
     entry.gen = gen;
+    entry.state = 0;
     entry.deadline = this.#now() + timeoutMs;
     entry.onTimeout = onTimeout;
+    entry.host = undefined;
+    entry.ctx = undefined;
+    entry.resolve = undefined;
+    entry.timer = undefined;
     this.#pending++;
     this.#place(entry, this.#epochFor(entry.deadline));
     return () => {
-      if (entry.gen !== gen || entry.onTimeout === undefined) return;
+      if (entry.gen !== gen || entry.state !== 0) return;
+      entry.state = 1;
       entry.onTimeout = undefined;
-      this.#unlink(entry);
-      this.#pending--;
-      this.#release(entry);
+      if (entry.epoch >= 0) {
+        this.#unlink(entry);
+        this.#pending--;
+        this.#release(entry);
+      }
     };
   }
 
@@ -255,7 +346,7 @@ export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
     this.#activeList.length = 0;
     this.#fallbackIdx?.clear();
     this.#count = 0;
-    this.#buckets.clear();
+    this.#ring.fill(undefined);
     this.#free = undefined;
     this.#freeSize = this.#pending = this.#idleTicks = this.#epoch = 0;
     this.#stopTicker();
@@ -267,11 +358,15 @@ export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
     const targetEnd = Math.max(this.#epoch, Math.floor((now - this.#baseTime) / TICK_MS) - 1);
     const startEpoch = this.#epoch;
     this.#epoch = targetEnd + 1;
-    if (targetEnd - startEpoch < 64) {
-      for (let e = startEpoch; e <= targetEnd; e++) this.#drainBucket(e, now);
-    } else if (this.#buckets.size > 0) {
-      const overdue = [...this.#buckets.keys()].filter((k) => k <= targetEnd).sort((a, b) => a - b);
-      for (let i = 0; i < overdue.length; i++) this.#drainBucket(overdue[i]!, now);
+    const span = targetEnd - startEpoch;
+    if (span < RING_SIZE) {
+      for (let e = startEpoch; e <= targetEnd; e++) {
+        if (this.#ring[e & RING_MASK] !== undefined) this.#drainRingSlot(e & RING_MASK, e, now);
+      }
+    } else if (this.#pending > 0) {
+      for (let idx = 0; idx < RING_SIZE; idx++) {
+        if (this.#ring[idx] !== undefined) this.#drainRingSlot(idx, targetEnd, now);
+      }
     }
     if (this.#pending !== 0) {
       this.#idleTicks = 0;
@@ -280,29 +375,69 @@ export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
     if (++this.#idleTicks >= 4) this.#stopTicker();
   }
 
-  #drainBucket(epoch: number, now: number): void {
+  #drainRingSlot(idx: number, maxEpoch: number, now: number): void {
+    let deferred: WheelSlot | undefined;
     try {
-      while (true) {
-        const e = this.#buckets.get(epoch);
-        if (e === undefined) return;
-        this.#unlink(e);
-        if (e.onTimeout === undefined) continue;
-        if (e.deadline > now) {
-          this.#place(e, this.#epochFor(e.deadline));
+      let cur = this.#ring[idx];
+      while (cur !== undefined) {
+        const next = cur.next;
+        if (cur.epoch > maxEpoch) {
+          cur = next;
           continue;
         }
-        const cb = e.onTimeout;
-        e.onTimeout = undefined;
+        this.#unlink(cur);
+        if (cur.state !== 0) {
+          this.#release(cur);
+          cur = next;
+          continue;
+        }
+        if (cur.deadline > now) {
+          cur.free = deferred;
+          deferred = cur;
+          cur = next;
+          continue;
+        }
+        cur.state = 2;
         this.#pending--;
-        this.#release(e);
-        cb();
+        const cb = cur.onTimeout;
+        if (cb !== undefined) {
+          cur.onTimeout = undefined;
+          this.#release(cur);
+          cb();
+        } else {
+          const host = cur.host;
+          cur.host = undefined;
+          host?.(cur);
+        }
+        // Re-read head if callback mutated ring slot, otherwise advance safely
+        cur = next !== undefined && next.epoch >= 0 ? next : this.#ring[idx];
       }
     } finally {
-      let rem = this.#buckets.get(epoch);
+      // If callback threw mid-scan, move remaining overdue-epoch items into deferred so they reschedule at >= #epoch
+      let rem = this.#ring[idx];
       while (rem !== undefined) {
-        this.#unlink(rem);
-        if (rem.onTimeout !== undefined) this.#place(rem, this.#epochFor(rem.deadline));
-        rem = this.#buckets.get(epoch);
+        const next = rem.next;
+        if (rem.epoch <= maxEpoch) {
+          this.#unlink(rem);
+          if (rem.state === 0) {
+            rem.free = deferred;
+            deferred = rem;
+          } else {
+            this.#release(rem);
+          }
+        }
+        rem = next;
+      }
+      while (deferred !== undefined) {
+        const next = deferred.free;
+        deferred.free = undefined;
+        if (deferred.state === 0) {
+          this.#place(deferred, this.#epochFor(deferred.deadline));
+        } else {
+          this.#pending--;
+          this.#release(deferred);
+        }
+        deferred = next;
       }
     }
   }
@@ -310,13 +445,11 @@ export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
   #unlink(entry: WheelSlot): void {
     const epoch = entry.epoch;
     if (epoch < 0) return;
+    const idx = epoch & RING_MASK;
     const prev = entry.prev;
     const next = entry.next;
     if (prev !== undefined) prev.next = next;
-    else if (this.#buckets.get(epoch) === entry) {
-      if (next !== undefined) this.#buckets.set(epoch, next);
-      else this.#buckets.delete(epoch);
-    }
+    else if (this.#ring[idx] === entry) this.#ring[idx] = next;
     if (next !== undefined) next.prev = prev;
     entry.prev = undefined;
     entry.next = undefined;
@@ -326,6 +459,11 @@ export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
   #release(entry: WheelSlot): void {
     entry.prev = undefined;
     entry.next = undefined;
+    entry.onTimeout = undefined;
+    entry.host = undefined;
+    entry.ctx = undefined;
+    entry.resolve = undefined;
+    entry.timer = undefined;
     entry.epoch = -1;
     if (this.#freeSize >= MAX_FREE) return;
     entry.free = this.#free;
@@ -335,11 +473,12 @@ export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
 
   #place(entry: WheelSlot, epoch: number): void {
     entry.epoch = epoch;
-    const head = this.#buckets.get(epoch);
+    const idx = epoch & RING_MASK;
+    const head = this.#ring[idx];
     entry.prev = undefined;
     entry.next = head;
     if (head !== undefined) head.prev = entry;
-    this.#buckets.set(epoch, entry);
+    this.#ring[idx] = entry;
   }
 
   #epochFor(deadline: number): number {
@@ -353,7 +492,6 @@ export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
       this.#ticker = undefined;
     }
     if (this.#pending === 0) {
-      this.#buckets.clear();
       this.#epoch = 0;
     }
   }
@@ -380,13 +518,14 @@ export interface InjectRequestOptions {
   readonly signal?: AbortSignal;
 }
 
-interface RouteRuntime {
+class RouteRuntimeRecord {
   readonly info: RouteInfo;
   readonly timeoutMs: number;
   readonly moduleRef: ModuleRef;
   readonly preparedHeaders: PreparedResponseHeaders | undefined;
   readonly status: number | undefined;
   readonly defaultStatus: number;
+  readonly syncResponseSerializer: SyncResponseSerializer | undefined;
   readonly chain: MiddlewareHandler | undefined;
   readonly invoke: (input: HttpContext) => unknown | Promise<unknown>;
   readonly invokeZero: (() => unknown | Promise<unknown>) | undefined;
@@ -394,9 +533,43 @@ interface RouteRuntime {
   readonly captureBodyLength: boolean;
   readonly liveTpl: RouteContextTemplate;
   readonly injectTpl: RouteContextTemplate;
-  liveHeadTpl?: RouteContextTemplate;
-  injectHeadTpl?: RouteContextTemplate;
+  liveHeadTpl: RouteContextTemplate | undefined = undefined;
+  injectHeadTpl: RouteContextTemplate | undefined = undefined;
+
+  constructor(
+    info: RouteInfo,
+    timeoutMs: number,
+    moduleRef: ModuleRef,
+    preparedHeaders: PreparedResponseHeaders | undefined,
+    status: number | undefined,
+    defaultStatus: number,
+    syncResponseSerializer: SyncResponseSerializer | undefined,
+    chain: MiddlewareHandler | undefined,
+    invoke: (input: HttpContext) => unknown | Promise<unknown>,
+    invokeZero: (() => unknown | Promise<unknown>) | undefined,
+    fast: boolean,
+    captureBodyLength: boolean,
+    liveTpl: RouteContextTemplate,
+    injectTpl: RouteContextTemplate,
+  ) {
+    this.info = info;
+    this.timeoutMs = timeoutMs;
+    this.moduleRef = moduleRef;
+    this.preparedHeaders = preparedHeaders;
+    this.status = status;
+    this.defaultStatus = defaultStatus;
+    this.syncResponseSerializer = syncResponseSerializer;
+    this.chain = chain;
+    this.invoke = invoke;
+    this.invokeZero = invokeZero;
+    this.fast = fast;
+    this.captureBodyLength = captureBodyLength;
+    this.liveTpl = liveTpl;
+    this.injectTpl = injectTpl;
+  }
 }
+
+type RouteRuntime = RouteRuntimeRecord;
 
 type BunRouteHandler = (
   req: BunRequest,
@@ -405,7 +578,11 @@ type BunRouteHandler = (
 type SocketEvent = "open" | "message" | "close" | "ping" | "pong";
 
 const EMPTY_META: ReadonlyMetadataMap = new Map() as ReadonlyMetadataMap;
-const CLASS_RE = /^class[\s{]/;
+
+function isEsClass(fn: Function): boolean {
+  const desc = Object.getOwnPropertyDescriptor(fn, "prototype");
+  return desc !== undefined && desc.writable === false;
+}
 
 const NATIVE_METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
 const NATIVE_SEG = /^(?:[A-Za-z0-9._~!$&'()+,;=@-]+|:[A-Za-z_$][\w$]*)$/;
@@ -583,6 +760,17 @@ function toInjectRequest(input: Request | string | InjectRequestOptions): {
   };
 }
 
+const AUTO_MIDDLEWARE = Symbol.for("sunx:http:auto-middleware");
+const TELEMETRY_KIND = Symbol.for("sunx:telemetry:kind");
+const TELEMETRY_ATTACH = Symbol.for("sunx:telemetry:attach");
+const TELEMETRY_SOURCE = Symbol.for("sunx:telemetry:source");
+export const ATTACH_HTTP_APP = Symbol("sunx.http.attachApp");
+
+interface AutoMiddlewareMeta {
+  readonly enabled: boolean;
+  readonly order?: number;
+}
+
 export class HttpServer {
   readonly #options: HttpModuleOptions;
   readonly #modules: ModuleRegistry;
@@ -592,6 +780,7 @@ export class HttpServer {
   readonly #trustedProxies: CompiledTrustedProxies;
   #errorFilter: ErrorFilter;
   readonly #timeout: number;
+  readonly #responseMode: ResponseSchemaMode;
   readonly #drainDelay: number;
   readonly #shutdownTimeout: number;
   readonly #tracker = new RequestTracker<RequestContext>();
@@ -602,6 +791,8 @@ export class HttpServer {
   readonly #pendingSocketCleanups = new Set<Promise<void>>();
   readonly #streams = new Map<SseStream, RequestContext>();
   readonly #extraMiddleware: MiddlewareInput[] = [];
+  readonly #telemetryMiddleware: HttpMiddleware[] = [];
+  readonly #telemetrySources = new Set<unknown>();
   readonly #drainAllowedPaths = new Set<string>();
   readonly #serverRef: { current: Server<GatewaySocketData> | undefined } = { current: undefined };
   #server: Server<GatewaySocketData> | undefined;
@@ -622,6 +813,8 @@ export class HttpServer {
   #url: string | undefined;
   #port: number | undefined;
   #requestedPort: number;
+  #app: unknown = undefined;
+  #closeApp: (() => Promise<void>) | undefined = undefined;
 
   constructor(
     options: HttpModuleOptions,
@@ -640,11 +833,13 @@ export class HttpServer {
       "shutdown",
       "onError",
       "timeout",
+      "responseMode",
     ]);
     if (options.server !== undefined) {
       assertOptionKeys("HttpModule.server", options.server, [
         "port",
         "hostname",
+        "reusePort",
         "tls",
         "idleTimeout",
         "maxRequestBodySize",
@@ -675,8 +870,17 @@ export class HttpServer {
       throw new HttpDefinitionError("shutdown.allowDuringDrain must be a function.");
     }
     if (options.server?.port !== undefined) checkPort(options.server.port);
+    if (options.server?.reusePort !== undefined && typeof options.server.reusePort !== "boolean") {
+      throw new HttpDefinitionError("HttpModule.server.reusePort must be a boolean.");
+    }
     if (options.prefix !== undefined && typeof options.prefix !== "string") {
       throw new HttpDefinitionError("HttpModuleOptions.prefix must be a string.");
+    }
+    const responseMode = options.responseMode ?? "strip";
+    if (responseMode !== "strip" && responseMode !== "validate" && responseMode !== "none") {
+      throw new HttpDefinitionError(
+        'HttpModuleOptions.responseMode must be "strip", "validate", or "none".',
+      );
     }
     const normPrefix = options.prefix ? normalizePrefix(options.prefix) : undefined;
     this.#options = options;
@@ -688,8 +892,24 @@ export class HttpServer {
     this.#trustedProxies = compileTrustedProxies(options.server?.trustedProxies);
     this.#errorFilter = new ErrorFilter(logger);
     this.#timeout = timeout;
+    this.#responseMode = responseMode;
     this.#drainDelay = drainDelay;
     this.#shutdownTimeout = shutdownTimeout;
+  }
+
+  get [TELEMETRY_KIND](): string {
+    return "http";
+  }
+  get app(): unknown {
+    return this.#app;
+  }
+  /** @internal 供 `HttpFactory.create()` 挂载应用句柄与幂等 `close()`，避免对实例执行 `Object.defineProperty`。 */
+  [ATTACH_HTTP_APP](app: unknown, close: () => Promise<void>): void {
+    this.#app = app;
+    this.#closeApp = close;
+  }
+  close(): Promise<void> {
+    return this.#closeApp !== undefined ? this.#closeApp() : this.dispose();
   }
 
   get requestedPort(): number {
@@ -728,6 +948,34 @@ export class HttpServer {
     }
     this.#extraMiddleware.push(...middlewares);
     return this;
+  }
+
+  /** @internal 供 `@sunxjs/observability` 等桥接包在编译前动态挂载最外层 HTTP 中间件，按 source 去重。 */
+  [TELEMETRY_ATTACH](middleware: HttpMiddleware): void {
+    if (this.#state !== "idle" || this.#compiled || this.#compiling !== undefined) {
+      throw new HttpDefinitionError(
+        `Cannot attach telemetry middleware after routes have been compiled or in state "${this.#state}".`,
+      );
+    }
+    if (!middleware || typeof middleware.handle !== "function") {
+      throw new HttpDefinitionError("Telemetry middleware must implement handle().");
+    }
+    const source = (middleware as unknown as Record<PropertyKey, unknown>)[TELEMETRY_SOURCE];
+    if (source !== undefined) {
+      if (this.#telemetrySources.has(source)) return;
+      this.#telemetrySources.add(source);
+    } else if (this.#telemetryMiddleware.includes(middleware)) {
+      return;
+    }
+    this.#telemetryMiddleware.push(middleware);
+  }
+
+  /** 仅编译路由、中间件与网关（不绑定 TCP 端口）；幂等，后续 `onApplicationReady()` 直接复用。 */
+  async bootstrap(): Promise<void> {
+    if (this.#state === "stopped") {
+      throw new HttpDefinitionError('Cannot bootstrap HTTP server in state "stopped".');
+    }
+    await this.#ensureCompiled();
   }
 
   publish(topic: string, data: string | ArrayBufferView | ArrayBuffer, compress?: boolean): number {
@@ -974,7 +1222,55 @@ export class HttpServer {
 
     const mwFor = (list: readonly MiddlewareInput[] | undefined) =>
       this.#resolveMiddleware(modRef, resolveMod, classModules, list);
-    const globalMw = await mwFor([...(this.#options.middleware ?? []), ...this.#extraMiddleware]);
+    const explicitGlobalInputs = [...(this.#options.middleware ?? []), ...this.#extraMiddleware];
+    const explicitGlobalMw = await mwFor(explicitGlobalInputs);
+    const explicitSet = new Set<HttpMiddleware>(explicitGlobalMw);
+    const explicitSources = new Set<unknown>();
+    for (const mw of explicitGlobalMw) {
+      const source = (mw as unknown as Record<PropertyKey, unknown>)[TELEMETRY_SOURCE];
+      if (source !== undefined) explicitSources.add(source);
+    }
+    const dedupedTelemetryMw = this.#telemetryMiddleware.filter((mw) => {
+      if (explicitSet.has(mw)) return false;
+      const source = (mw as unknown as Record<PropertyKey, unknown>)[TELEMETRY_SOURCE];
+      return source === undefined || !explicitSources.has(source);
+    });
+    const explicitTokens = new Set<InjectionToken>();
+    for (const inp of explicitGlobalInputs) {
+      if (typeof inp === "function" || typeof inp === "string" || typeof inp === "symbol") {
+        explicitTokens.add(inp as InjectionToken);
+      } else if (inp && typeof inp === "object" && "middleware" in inp) {
+        explicitTokens.add((inp as MiddlewareEntry).middleware);
+      }
+    }
+    const autoCandidates: Array<{ readonly mw: HttpMiddleware; readonly order: number }> = [];
+    for (const d of classProviders) {
+      const classMeta = Object.getOwnPropertyDescriptor(d.ctor, AUTO_MIDDLEWARE)?.value as
+        Partial<AutoMiddlewareMeta> | undefined;
+      if (!classMeta || typeof classMeta !== "object" || classMeta.enabled !== true) continue;
+      if (explicitTokens.has(d.token) || explicitTokens.has(d.ctor as InjectionToken)) continue;
+      const inst = await modRef(d.module).resolve(d.token);
+      if (!inst || typeof (inst as HttpMiddleware).handle !== "function") continue;
+      const mwInst = inst as HttpMiddleware;
+      if (explicitSet.has(mwInst)) continue;
+      const instMeta = Object.getOwnPropertyDescriptor(mwInst, AUTO_MIDDLEWARE)?.value as
+        Partial<AutoMiddlewareMeta> | undefined;
+      if (instMeta?.enabled === false) continue;
+      explicitSet.add(mwInst);
+      const order =
+        typeof instMeta?.order === "number"
+          ? instMeta.order
+          : typeof classMeta.order === "number"
+            ? classMeta.order
+            : 1000;
+      autoCandidates.push({ mw: mwInst, order });
+    }
+    autoCandidates.sort((a, b) => a.order - b.order);
+    const globalMw = [
+      ...dedupedTelemetryMw,
+      ...explicitGlobalMw,
+      ...autoCandidates.map((c) => c.mw),
+    ];
     this.#drainAllowedPaths.clear();
     for (const mw of globalMw) {
       const lp = (mw as HealthCheckMiddleware)[HEALTH_LIVENESS_PATH];
@@ -1069,23 +1365,39 @@ export class HttpServer {
 
   async #start(): Promise<void> {
     await this.#ensureCompiled();
-    const table: Record<string, Record<string, BunRouteHandler>> = {};
+    const tableMap = new Map<string, Map<string, BunRouteHandler>>();
     for (const { path, method, route } of nativeRoutes(this.#runtimes)) {
-      (table[path] ??= {})[method] = this.#nativeHandler(route, method);
+      let byMethod = tableMap.get(path);
+      if (byMethod === undefined) {
+        byMethod = new Map();
+        tableMap.set(path, byMethod);
+      }
+      byMethod.set(method, this.#nativeHandler(route, method));
     }
-    for (const gw of this.#gatewayRuntimes)
-      (table[gw.path] ??= {}).GET = (req, srv) => this.#upgrade(gw, req, srv);
+    for (let gwId = 0; gwId < this.#gatewayRuntimes.length; gwId++) {
+      const gw = this.#gatewayRuntimes[gwId]!;
+      let byMethod = tableMap.get(gw.path);
+      if (byMethod === undefined) {
+        byMethod = new Map();
+        tableMap.set(gw.path, byMethod);
+      }
+      byMethod.set("GET", (req, srv) => this.#upgrade(gw, gwId, req, srv));
+    }
+    const hasTable = tableMap.size > 0;
+    const table: Record<string, Record<string, BunRouteHandler>> | undefined = hasTable
+      ? Object.fromEntries(Array.from(tableMap, ([p, methods]) => [p, Object.fromEntries(methods)]))
+      : undefined;
     const s: HttpServerSettings = this.#options.server ?? {};
     const hasGw = this.#gatewayRuntimes.length > 0;
-    const hasTable = Object.keys(table).length > 0;
     this.#server = Bun.serve<GatewaySocketData>({
       port: this.#requestedPort,
       ...(s.hostname === undefined ? {} : { hostname: s.hostname }),
+      ...(s.reusePort === undefined ? {} : { reusePort: s.reusePort }),
       ...(s.tls === undefined ? {} : { tls: s.tls }),
       ...(s.idleTimeout === undefined ? {} : { idleTimeout: s.idleTimeout }),
       ...(s.maxRequestBodySize === undefined ? {} : { maxRequestBodySize: s.maxRequestBodySize }),
       ...(s.development === undefined ? {} : { development: s.development }),
-      ...(hasTable ? { routes: table as never } : {}),
+      ...(table !== undefined ? { routes: table as never } : {}),
       ...(hasGw ? { websocket: this.#websocketHandler() as never } : {}),
       fetch: this.#dispatch.bind(this) as never,
     });
@@ -1113,6 +1425,7 @@ export class HttpServer {
       const prepared = route.preparedHeaders;
       const status = route.status;
       const defStatus = route.defaultStatus;
+      const syncResp = route.syncResponseSerializer;
       return (req, srv) => {
         if (this.#draining)
           return this.#handleRoute(route, req, req.method as HttpMethod, undefined, undefined, srv);
@@ -1130,7 +1443,7 @@ export class HttpServer {
         if (res instanceof Response) return res;
         if (!isThenable(res) && !(res instanceof SseStream)) {
           try {
-            return normalizeResult(res as never, prepared, status, defStatus);
+            return normalizeResult(res as never, prepared, status, defStatus, syncResp);
           } catch (err) {
             return this.#beginFail(
               this.#newCtx(route, req, req.method as HttpMethod, undefined, srv, undefined),
@@ -1259,59 +1572,106 @@ export class HttpServer {
       throw new HttpDefinitionError("Route timeout must be a non-negative number.");
     const schemas = route.schemas;
     assertRouteSchemas(schemas);
-    const hasSchema = !!(
+    const hasInputSchema = !!(
       schemas &&
       (schemas.params || schemas.query || schemas.headers || schemas.body)
     );
+    const isSse = route.sse;
+    const handlerFn = route.handler;
+    const zeroArgFn = route.zeroArgHandler;
     const status = route.info.status;
-    const defaultStatus = route.sse ? 200 : defaultStatusFor(route.info.method);
+    const defaultStatus = isSse ? 200 : defaultStatusFor(route.info.method);
     const preparedHeaders = prepareResponseHeaders(route.responseHeaders);
-    const fast = mw.length === 0 && !route.sse && !hasSchema;
+    const effectiveResponseMode = schemas?.responseMode ?? this.#responseMode;
+    const compiledResponse = compileResponseProcessor(
+      schemas?.response,
+      effectiveResponseMode,
+      status,
+      defaultStatus,
+      isSse,
+    );
+    const syncResponseSerializer = compiledResponse?.syncSerializer;
+    const asyncResponseProcessor = compiledResponse?.processAndSerialize;
+    const fast =
+      mw.length === 0 && !isSse && !hasInputSchema && asyncResponseProcessor === undefined;
     let chain: MiddlewareHandler | undefined;
     if (!fast) {
-      const respond = (ctx: HttpContext, res: unknown): Response => {
-        if (!route.sse && res instanceof Response) return res;
-        const out = route.sse
+      const respond = (ctx: HttpContext, res: unknown): Response | Promise<Response> => {
+        if (!isSse && res instanceof Response) return res;
+        const out = isSse
           ? this.#prepareSse(res, ctx as RequestContext, preparedHeaders?.raw)
           : res instanceof SseStream
             ? this.#trackSse(res, ctx as RequestContext, preparedHeaders?.raw)
             : res;
-        return normalizeResult(out as never, preparedHeaders, status, defaultStatus);
+        if (
+          asyncResponseProcessor !== undefined &&
+          !(out instanceof Response) &&
+          !(out instanceof SseStream)
+        ) {
+          const resolvedStatus =
+            out === null || out === undefined ? (status ?? 204) : (status ?? defaultStatus);
+          if (resolvedStatus !== 204 && resolvedStatus !== 304) {
+            const serialized = asyncResponseProcessor(out, resolvedStatus, ctx);
+            if (isThenable(serialized)) {
+              return Promise.resolve(serialized).then((body) =>
+                body === null
+                  ? normalizeResult(out as never, preparedHeaders, status, defaultStatus)
+                  : buildSerializedJsonResponse(body, resolvedStatus, preparedHeaders),
+              );
+            }
+            if (serialized !== null) {
+              return buildSerializedJsonResponse(serialized, resolvedStatus, preparedHeaders);
+            }
+          }
+        }
+        return normalizeResult(
+          out as never,
+          preparedHeaders,
+          status,
+          defaultStatus,
+          syncResponseSerializer,
+        );
       };
-      if (!hasSchema && !route.sse) {
-        const invokeTerm = route.zeroArgHandler ?? route.handler;
+      const finishRespond = (ctx: HttpContext, val: unknown): Response | Promise<Response> => {
+        const out = respond(ctx, val);
+        return out instanceof Promise ? out.catch((e) => this.#mapError(e, ctx)) : out;
+      };
+      if (!hasInputSchema && !isSse) {
+        const invokeTerm = zeroArgFn ?? handlerFn;
         chain = composeMiddleware(mw, (ctx) => {
           try {
             const res = invokeTerm(ctx);
             if (res instanceof Response) return res;
             return isThenable(res)
               ? Promise.resolve(res)
-                  .then((v) => respond(ctx, v))
+                  .then((v) => finishRespond(ctx, v))
                   .catch((e) => this.#mapError(e, ctx))
-              : respond(ctx, res);
+              : finishRespond(ctx, res);
           } catch (e) {
             return this.#mapError(e, ctx);
           }
         });
       } else {
+        const compiledValidator =
+          hasInputSchema && schemas ? compileRouteValidator(schemas) : undefined;
         chain = composeMiddleware(mw, (ctx) => {
           try {
             let res: unknown;
-            if (hasSchema && schemas) {
-              const validated = validateRouteInput(schemas, ctx);
+            if (compiledValidator !== undefined) {
+              const validated = compiledValidator(ctx);
               res = isThenable(validated)
                 ? Promise.resolve(validated).then((inp) =>
-                    route.handler(createHandlerInput(ctx as RequestContext, inp)),
+                    handlerFn(createHandlerInput(ctx as RequestContext, inp)),
                   )
-                : route.handler(createHandlerInput(ctx as RequestContext, validated));
+                : handlerFn(createHandlerInput(ctx as RequestContext, validated));
             } else {
-              res = route.handler(ctx);
+              res = handlerFn(ctx);
             }
             return isThenable(res)
               ? Promise.resolve(res)
-                  .then((v) => respond(ctx, v))
+                  .then((v) => finishRespond(ctx, v))
                   .catch((e) => this.#mapError(e, ctx))
-              : respond(ctx, res);
+              : finishRespond(ctx, res);
           } catch (e) {
             return this.#mapError(e, ctx);
           }
@@ -1338,21 +1698,22 @@ export class HttpServer {
       false,
       this.#tracker,
     );
-    return {
-      info: route.info,
-      timeoutMs: timeout,
+    return new RouteRuntimeRecord(
+      route.info,
+      timeout,
       moduleRef,
       preparedHeaders,
       status,
       defaultStatus,
+      syncResponseSerializer,
       chain,
-      invoke: route.handler,
-      invokeZero: fast && timeout === 0 ? route.zeroArgHandler : undefined,
+      handlerFn,
+      fast && timeout === 0 ? zeroArgFn : undefined,
       fast,
-      captureBodyLength: !fast && usesBodyLimit(mw),
+      !fast && usesBodyLimit(mw),
       liveTpl,
       injectTpl,
-    };
+    );
   }
 
   async #resolveMiddleware(
@@ -1377,7 +1738,7 @@ export class HttpServer {
         if (
           !(proto && typeof proto.handle === "function") &&
           !classModules.has(inp as InjectionToken) &&
-          !CLASS_RE.test(Function.prototype.toString.call(inp))
+          !isEsClass(inp)
         ) {
           const fn = inp as HttpMiddlewareFn;
           out.push(
@@ -1539,10 +1900,11 @@ export class HttpServer {
       : false;
     if (draining && !allow) return unavailable();
 
-    if (route.invokeZero !== undefined) {
+    const invokeZero = route.invokeZero;
+    if (invokeZero !== undefined) {
       let res: unknown;
       try {
-        res = route.invokeZero();
+        res = invokeZero();
       } catch (err) {
         return this.#beginFail(this.#newCtx(route, req, method, params, srv, ip), 0, allow, err);
       }
@@ -1554,6 +1916,7 @@ export class HttpServer {
             route.preparedHeaders,
             route.status,
             route.defaultStatus,
+            route.syncResponseSerializer,
           );
         } catch (err) {
           return this.#beginFail(this.#newCtx(route, req, method, params, srv, ip), 0, allow, err);
@@ -1567,9 +1930,10 @@ export class HttpServer {
 
     const ctx = this.#newCtx(route, req, method, params, srv, ip);
     if (route.fast) {
+      const invoke = route.invoke;
       let res: unknown;
       try {
-        res = route.invoke(ctx);
+        res = invoke(ctx);
       } catch (err) {
         return this.#beginFail(ctx, route.timeoutMs, allow, err);
       }
@@ -1619,6 +1983,7 @@ export class HttpServer {
                 route.preparedHeaders,
                 route.status,
                 route.defaultStatus,
+                route.syncResponseSerializer,
               ),
             ),
           );
@@ -1640,7 +2005,13 @@ export class HttpServer {
       const out =
         res instanceof SseStream ? this.#trackSse(res, ctx, route.preparedHeaders?.raw) : res;
       const response = ctx.applyCookies(
-        normalizeResult(out as never, route.preparedHeaders, route.status, route.defaultStatus),
+        normalizeResult(
+          out as never,
+          route.preparedHeaders,
+          route.status,
+          route.defaultStatus,
+          route.syncResponseSerializer,
+        ),
       );
       if (ctx.deferred) return response;
       const disposal = ctx.dispose();
@@ -1770,41 +2141,51 @@ export class HttpServer {
     return undefined;
   }
 
-  #withTimeout(work: Promise<Response>, ctx: RequestContext, timeoutMs: number): Promise<Response> {
-    const { promise, resolve } = Promise.withResolvers<Response>();
-    let settled = false;
-    let timedOut = false;
-    const cancel = this.#tracker.scheduleTimeout(timeoutMs, () => {
-      if (settled) return;
-      settled = true;
-      timedOut = true;
-      const err = new HttpError(504, "Request timed out");
-      ctx.abort(err);
-      void this.#mapError(err, ctx).then((res) => {
-        resolve(this.#safeCookies(ctx, res));
-      });
+  readonly #onRequestTimeout = (slot: WheelSlot): void => {
+    const ctx = slot.ctx as RequestContext | undefined;
+    const resolve = slot.resolve;
+    slot.resolve = undefined;
+    if (!ctx || !resolve) return;
+    const err = new HttpError(504, "Request timed out");
+    ctx.abort(err);
+    void this.#mapError(err, ctx).then((res) => {
+      resolve(this.#safeCookies(ctx, res));
     });
-    const finishAfterTimeout = () => {
-      if (!ctx.deferred) this.#logDispose(ctx.dispose());
-      this.#tracker.finish(ctx);
-    };
+  };
+
+  #finishAfterTimeout(ctx: RequestContext): void {
+    if (!ctx.deferred) this.#logDispose(ctx.dispose());
+    this.#tracker.finish(ctx);
+  }
+
+  #withTimeout(work: Promise<Response>, ctx: RequestContext, timeoutMs: number): Promise<Response> {
+    let slot!: WheelSlot;
+    const promise = new Promise<Response>((resolve) => {
+      slot = this.#tracker.acquireRequestTimeout(timeoutMs, this.#onRequestTimeout, ctx, resolve);
+    });
     work.then(
       (res) => {
-        if (!settled) {
-          settled = true;
-          cancel();
+        if (slot.state === 0) {
+          const resolve = slot.resolve!;
+          this.#tracker.cancelRequestTimeout(slot);
           resolve(res);
           return;
         }
-        if (timedOut) finishAfterTimeout();
+        if (slot.state === 2) {
+          slot.ctx = undefined;
+          this.#finishAfterTimeout(ctx);
+        }
       },
       (err) => {
-        if (settled) {
-          if (timedOut) finishAfterTimeout();
+        if (slot.state !== 0) {
+          if (slot.state === 2) {
+            slot.ctx = undefined;
+            this.#finishAfterTimeout(ctx);
+          }
           return;
         }
-        settled = true;
-        cancel();
+        const resolve = slot.resolve!;
+        this.#tracker.cancelRequestTimeout(slot);
         void this.#mapError(err, ctx).then((res) => {
           const applied = this.#safeCookies(ctx, res);
           this.#tracker.finish(ctx);
@@ -1850,13 +2231,15 @@ export class HttpServer {
 
   async #upgrade(
     gw: GatewayRuntime,
+    gwId: number,
     req: BunRequest,
     srv: Server<GatewaySocketData>,
   ): Promise<Response | undefined> {
     if (this.#state !== "listening" || this.#tracker.draining) return unavailable();
     let customData: Readonly<Record<string, unknown>> | undefined;
     try {
-      if (gw.upgrade) {
+      const upgradeFn = gw.upgrade;
+      if (upgradeFn) {
         let query: URLSearchParams | undefined,
           cookies: CookieJar | undefined,
           ipDone = false,
@@ -1881,7 +2264,7 @@ export class HttpServer {
             return ipVal;
           },
         };
-        const res = await gw.upgrade(uctx);
+        const res = await upgradeFn(uctx);
         if (res instanceof Response) return res;
         if (res === false) return new Response("Forbidden", { status: 403 });
         if (res && typeof res === "object" && "allow" in res) {
@@ -1900,7 +2283,7 @@ export class HttpServer {
     }
     if (this.#state !== "listening" || this.#tracker.draining) return unavailable();
     return srv.upgrade(req, {
-      data: { gateway: gw, ...(customData === undefined ? {} : { data: customData }) },
+      data: { gatewayId: gwId, data: customData },
     })
       ? undefined
       : new Response("WebSocket upgrade failed", { status: 400 });
@@ -1910,7 +2293,12 @@ export class HttpServer {
     const bytes = (d: Buffer) => (d instanceof Uint8Array ? d : new Uint8Array(d));
     return {
       open: (ws: ServerWebSocket<GatewaySocketData>) => {
-        const ctx = createSocketRuntime(ws);
+        const rt =
+          ws.data.gatewayId !== undefined
+            ? this.#gatewayRuntimes[ws.data.gatewayId]
+            : ws.data.gateway;
+        if (!rt) return;
+        const ctx = createSocketRuntime(ws, rt);
         this.#socketContexts.set(ws, ctx);
         void this.#invokeSocket("open", ctx, ws);
       },
@@ -1950,7 +2338,9 @@ export class HttpServer {
     ws: ServerWebSocket<GatewaySocketData>,
     ...args: unknown[]
   ): Promise<void> | undefined {
-    const rt = ws.data.gateway;
+    const rt =
+      ws.data.gatewayId !== undefined ? this.#gatewayRuntimes[ws.data.gatewayId] : ws.data.gateway;
+    if (!rt) return undefined;
     const h = rt[kind];
     if (!h) return undefined;
     const logErr = (c: unknown) =>
@@ -1960,7 +2350,8 @@ export class HttpServer {
         kind,
       });
     try {
-      const res = (h as (...a: unknown[]) => unknown)(ctx, ...args);
+      const fn = h as (...a: unknown[]) => unknown;
+      const res = fn(ctx, ...args);
       if (isThenable(res)) return Promise.resolve(res).then(() => undefined, logErr);
     } catch (c) {
       logErr(c);

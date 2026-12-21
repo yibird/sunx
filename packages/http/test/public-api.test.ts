@@ -54,14 +54,15 @@ const RUNTIME_EXPORTS = [
   "defineRouteSchemas",
   "describeController",
   "etag",
+  "extractJsonSchema",
   "healthCheck",
   "html",
   "json",
   "noContent",
   "rateLimit",
   "redirect",
+  "registerJsonSchemaConverter",
   "securityHeaders",
-  "serve",
   "text",
 ].sort();
 
@@ -82,6 +83,7 @@ test("internal router, server and context classes stay private", () => {
     "discoverController",
     "discoverGateway",
     "markController",
+    "serve",
   ];
   for (const name of internals) expect(name in http).toBe(false);
 });

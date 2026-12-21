@@ -6,7 +6,12 @@ import { SseStream, type SseEvent } from "./realtime.ts";
 import type { HttpContext, HttpMethod, HttpMiddleware, MetadataKey } from "./types.ts";
 import type { ReadonlyMetadataMap, RouteInfo, RouteResult } from "./types.ts";
 import { assertRouteSchemas, inputJsonSchemaReport } from "./validation.ts";
-import type { RouteSchemas, SchemaAdapter, StandardSchemaV1 } from "./validation.ts";
+import type {
+  RouteSchemas,
+  SchemaAdapter,
+  StandardSchemaV1,
+  SyncResponseSerializer,
+} from "./validation.ts";
 
 export type InferSchemaOutput<S> =
   S extends StandardSchemaV1<any, infer Output>
@@ -25,15 +30,20 @@ type ParseRouteParams<Path extends string> = Path extends `${string}/:${infer P}
 export type RouteParams<Path extends string> = string extends Path
   ? Readonly<Record<string, string>>
   : ParseRouteParams<`/${Path}`>;
+type EffectivePath<S extends RouteSchemas, Path extends string> = string extends Path
+  ? S extends { readonly path: infer SP extends string }
+    ? SP
+    : string
+  : Path;
 export type Input<S extends RouteSchemas = {}, Path extends string = string> = Omit<
   HttpContext,
-  "params" | "query" | "headers"
+  "params" | "query" | "headers" | "valid"
 > & {
   readonly params: S extends { params: infer P }
     ? [NonNullable<P>] extends [never]
-      ? RouteParams<Path>
+      ? RouteParams<EffectivePath<S, Path>>
       : InferSchemaOutput<NonNullable<P>>
-    : RouteParams<Path>;
+    : RouteParams<EffectivePath<S, Path>>;
   readonly query: S extends { query: infer Q }
     ? [NonNullable<Q>] extends [never]
       ? URLSearchParams
@@ -44,11 +54,35 @@ export type Input<S extends RouteSchemas = {}, Path extends string = string> = O
       ? Headers
       : InferSchemaOutput<NonNullable<H>>
     : Headers;
+  readonly valid: {
+    readonly params: S extends { params: infer P }
+      ? [NonNullable<P>] extends [never]
+        ? undefined
+        : InferSchemaOutput<NonNullable<P>>
+      : undefined;
+    readonly query: S extends { query: infer Q }
+      ? [NonNullable<Q>] extends [never]
+        ? undefined
+        : InferSchemaOutput<NonNullable<Q>>
+      : undefined;
+    readonly headers: S extends { headers: infer H }
+      ? [NonNullable<H>] extends [never]
+        ? undefined
+        : InferSchemaOutput<NonNullable<H>>
+      : undefined;
+    readonly body: S extends { body: infer B }
+      ? [NonNullable<B>] extends [never]
+        ? undefined
+        : InferSchemaOutput<NonNullable<B>>
+      : undefined;
+  };
 } & (S extends { body: infer B }
     ? [NonNullable<B>] extends [never]
       ? {}
       : { readonly body: InferSchemaOutput<NonNullable<B>> }
     : {});
+/** 无 Schema 时按路径模板推导的纯路由上下文类型。 */
+export type RouteContext<Path extends string = "/"> = Input<{}, Path>;
 export type HttpHandler<S extends RouteSchemas = {}, Path extends string = string> = (
   input: Input<S, Path>,
 ) => RouteResult | Promise<RouteResult>;
@@ -331,18 +365,63 @@ function registerRoute<H>(
     );
   }
   assertRouteSchemas(schemas);
+  if (schemas?.path !== undefined && schemas.path !== path) {
+    throw new HttpDefinitionError(
+      `Route path "${path}" conflicts with schemas.path "${schemas.path}".`,
+    );
+  }
   markRoute(value as unknown as Function, { method, path, schemas, sse, handlerName: ctx.name });
   return value;
 }
 
-const verb =
-  (method: HttpMethod) =>
+function resolveDecoratorArgs(
+  label: string,
+  pathOrSchemas: string | RouteSchemas = "/",
+  maybeSchemas?: RouteSchemas,
+): { readonly path: string; readonly schemas: RouteSchemas | undefined } {
+  if (typeof pathOrSchemas === "string") {
+    return { path: pathOrSchemas, schemas: maybeSchemas };
+  }
+  if (pathOrSchemas && typeof pathOrSchemas === "object" && !Array.isArray(pathOrSchemas)) {
+    if (maybeSchemas !== undefined) {
+      throw new HttpDefinitionError(`${label}(schemas) does not accept a second argument.`);
+    }
+    if (typeof pathOrSchemas.path !== "string") {
+      throw new HttpDefinitionError(
+        `Single-argument ${label}(schemas) requires a string "path" property.`,
+      );
+    }
+    return { path: pathOrSchemas.path, schemas: pathOrSchemas };
+  }
+  throw new HttpDefinitionError(
+    `${label}() expects a path string or a route schemas object with a "path" property.`,
+  );
+}
+
+interface VerbDecorator {
+  <const S extends RouteSchemas & { readonly path: string }>(
+    schemas: S,
+  ): <H extends (input: Input<S, S["path"]>) => unknown>(
+    value: H,
+    ctx: ClassMethodDecoratorContext,
+  ) => H;
   <const Path extends string = "/", const S extends RouteSchemas = {}>(
-    path: Path = "/" as Path,
+    path?: Path,
     schemas?: S,
-  ) =>
-  <H extends (input: Input<S, Path>) => unknown>(value: H, ctx: ClassMethodDecoratorContext): H =>
-    registerRoute(method, path, schemas, false, value, ctx);
+  ): <H extends (input: Input<S, Path>) => unknown>(
+    value: H,
+    ctx: ClassMethodDecoratorContext,
+  ) => H;
+}
+
+const verb = (method: HttpMethod): VerbDecorator => {
+  const label = `@${method[0]}${method.slice(1).toLowerCase()}`;
+  return ((pathOrSchemas: string | RouteSchemas = "/", maybeSchemas?: RouteSchemas) => {
+    const { path, schemas } = resolveDecoratorArgs(label, pathOrSchemas, maybeSchemas);
+    return <H>(value: H, ctx: ClassMethodDecoratorContext): H =>
+      registerRoute(method, path, schemas, false, value, ctx);
+  }) as VerbDecorator;
+};
 
 export const Get = verb("GET");
 export const Post = verb("POST");
@@ -353,11 +432,22 @@ export const Head = verb("HEAD");
 export const Options = verb("OPTIONS");
 
 type SseResult = SseStream | AsyncIterable<SseEvent> | Response;
+export function Sse<const S extends RouteSchemas & { readonly path: string }>(
+  schemas: S,
+): <H extends (input: Input<S, S["path"]>) => SseResult | Promise<SseResult>>(
+  value: H,
+  ctx: ClassMethodDecoratorContext,
+) => H;
 export function Sse<const Path extends string = "/", const S extends RouteSchemas = {}>(
-  path: Path = "/" as Path,
+  path?: Path,
   schemas?: S,
-) {
-  return <H extends (input: Input<S, Path>) => SseResult | Promise<SseResult>>(
+): <H extends (input: Input<S, Path>) => SseResult | Promise<SseResult>>(
+  value: H,
+  ctx: ClassMethodDecoratorContext,
+) => H;
+export function Sse(pathOrSchemas: string | RouteSchemas = "/", maybeSchemas?: RouteSchemas) {
+  const { path, schemas } = resolveDecoratorArgs("@Sse", pathOrSchemas, maybeSchemas);
+  return <H extends (input: Input<any, string>) => SseResult | Promise<SseResult>>(
     value: H,
     ctx: ClassMethodDecoratorContext,
   ): H => registerRoute("GET", path, schemas, true, value, ctx);
@@ -433,11 +523,16 @@ export interface DiscoverControllerOptions {
   readonly prefix?: string;
 }
 
+/** 可选标记：显式声明无参控制器方法不读取 `HttpContext`（兼容 `bun compile --no-compile-function-source`）。 */
+export const ELIDE_CONTEXT_METADATA = Symbol.for("sunx:http:elide-context");
+
 const ZERO_ARG_SIG = /^(?:async\s+)?(?:function(?:\s*\*)?\s*[\w$]*|[\w$]+)?\s*\(\s*\)/;
 const ARGUMENTS_RE = /\barguments\b/;
 export const canElideContext = (fn: Function): boolean => {
+  if (Object.getOwnPropertyDescriptor(fn, ELIDE_CONTEXT_METADATA)?.value === true) return true;
   if (fn.length !== 0) return false;
-  const src = Function.prototype.toString.call(fn);
+  const src = String(Function.prototype.toString.call(fn));
+  if (src.includes("[native code]")) return false;
   return ZERO_ARG_SIG.test(src) && !ARGUMENTS_RE.test(src);
 };
 
@@ -632,11 +727,34 @@ function withCt(source: Bun.HeadersInit, ct: string): Headers {
   return h;
 }
 
+export function buildSerializedJsonResponse(
+  body: string | undefined,
+  status: number,
+  prepared: PreparedResponseHeaders | undefined,
+  raw?: Bun.HeadersInit,
+): Response {
+  if (body === undefined) {
+    throw new HttpError(500, "Route handler returned a non-JSON-serializable value.", {
+      expose: false,
+    });
+  }
+  if (!prepared && raw === undefined) {
+    const res = status === 200 ? new Response(body) : new Response(body, { status });
+    res.headers.set("content-type", JSON_CT);
+    return res;
+  }
+  return new Response(body, {
+    status,
+    headers: prepared ? prepared.json : withCt(raw!, JSON_CT),
+  });
+}
+
 export function normalizeResult(
   result: RouteResult,
   responseHeaders?: Bun.HeadersInit | PreparedResponseHeaders,
   explicitStatus?: number,
   defaultStatus = 200,
+  responseSerializer?: SyncResponseSerializer,
 ): Response {
   if (result instanceof Response) return result;
   const prepared = isPrepared(responseHeaders) ? responseHeaders : undefined;
@@ -651,6 +769,12 @@ export function normalizeResult(
     return headers === undefined
       ? new Response(null, { status })
       : new Response(null, { status, headers });
+  }
+  if (responseSerializer !== undefined) {
+    const serialized = responseSerializer(result, status);
+    if (serialized !== null) {
+      return buildSerializedJsonResponse(serialized, status, prepared, raw);
+    }
   }
   const isStr = typeof result === "string";
   const body = isStr ? result : JSON.stringify(result);

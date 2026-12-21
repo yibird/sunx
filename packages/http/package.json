@@ -54,6 +54,7 @@
     "test": "bun test --preload @sunxjs/transform/preload ./test",
     "test:coverage": "bun test --preload @sunxjs/transform/preload --coverage ./test",
     "bench:http": "bun run ./bench/http-framework.bench.ts",
+    "bench:http:aot": "bun run ./bench/http-framework.bench.ts --aot",
     "example": "bun --preload @sunxjs/transform/preload examples/basic.ts"
   },
   "dependencies": {

@@ -1,34 +1,39 @@
+import { dlopen, FFIType, ptr } from "bun:ffi";
+import { statSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { arch, cpus, platform, release, tmpdir, totalmem } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 /**
- * 同机、同 Bun 版本的 HTTP 框架对比基准。
+ * 同机、同 Bun 版本的 HTTP 框架对比基准（支持非 AOT / JIT 与 Bun 1.5 AOT 原生单文件编译两种独立模式）。
  *
  * - 第三方框架只安装到系统临时目录，不写入仓库依赖。
  * - 每个框架启动独立进程，统一监听 127.0.0.1:0，使用同一个 oha 负载生成器。
  * - 先校验响应，再预热，按多个并发级别交错采样。
  *
- * 运行：bun --cwd packages/http bench:http
- * 快速校验：BENCH_QUICK=1 bun --cwd packages/http bench:http
+ * 运行（JIT）：bun --cwd packages/http bench:http
+ * 运行（AOT）：bun packages/http/bench/http-framework.bench.ts --aot
+ * 快速校验：BENCH_QUICK=1 bun --cwd packages/http bench:http [--aot]
  */
 
 const PINNED = {
-  "@dunx/core": "3.10.6",
-  "@dunx/http": "3.10.6",
-  "@dunx/transform": "3.10.6",
-  elysia: "2.0.0-rc.7",
-  hono: "5.0.1",
-  "@nestjs/core": "12.6.3",
-  "@nestjs/common": "12.6.3",
-  "@nestjs/platform-express": "12.6.3",
+  "@dunx/core": "3.10.8",
+  "@dunx/http": "3.10.8",
+  "@dunx/transform": "3.10.8",
+  elysia: "2.0.0-rc.10",
+  hono: "5.0.4",
+  "@nestjs/core": "12.7.4",
+  "@nestjs/common": "12.7.4",
+  "@nestjs/platform-express": "12.7.4",
   "reflect-metadata": "0.2.2",
   rxjs: "7.8.2",
 } as const;
 
+const AOT_MODE = Bun.argv.includes("--aot") || Bun.env.BENCH_MODE === "aot";
+const MODE: "jit" | "aot" = AOT_MODE ? "aot" : "jit";
 const QUICK = Bun.env.BENCH_QUICK === "1";
-const SAMPLES = Number(Bun.env.BENCH_SAMPLES ?? (QUICK ? 1 : 5));
+const SAMPLES = Number(Bun.env.BENCH_SAMPLES ?? (QUICK ? 1 : 3));
 const DURATION_SECONDS = Number(Bun.env.BENCH_DURATION ?? (QUICK ? 1 : 1.5));
 const WARMUP_SECONDS = Number(Bun.env.BENCH_WARMUP ?? (QUICK ? 0.5 : 1));
 const CONCURRENCY = (Bun.env.BENCH_CONCURRENCY ?? (QUICK ? "10" : "10,50,100,1000"))
@@ -38,9 +43,183 @@ const CONCURRENCY = (Bun.env.BENCH_CONCURRENCY ?? (QUICK ? "10" : "10,50,100,100
 // c=1000 每次 oha 占用 1000 个客户端临时端口；Windows 默认范围仅 16384。
 // 通过减少高并发采样数并按批等待 TIME_WAIT 过期，避免 socket 缓冲区耗尽（10055）。
 const HEAVY_CONCURRENCY_FLOOR = 1000;
-const HEAVY_SAMPLES = Number(Bun.env.BENCH_HEAVY_SAMPLES ?? (QUICK ? 0 : 2));
-const HEAVY_BATCH = Number(Bun.env.BENCH_HEAVY_BATCH ?? 12);
-const HEAVY_COOLDOWN_MS = Number(Bun.env.BENCH_HEAVY_COOLDOWN_MS ?? 250_000);
+const HEAVY_SAMPLES = Number(Bun.env.BENCH_HEAVY_SAMPLES ?? (QUICK ? 0 : 1));
+const HEAVY_BATCH = Number(Bun.env.BENCH_HEAVY_BATCH ?? 10);
+const HEAVY_COOLDOWN_MS = Number(Bun.env.BENCH_HEAVY_COOLDOWN_MS ?? 245_000);
+const INITIAL_HEAVY_COOLDOWN = Bun.env.BENCH_INITIAL_COOLDOWN === "1";
+const PIN_CPU =
+  !Bun.argv.includes("--no-pin") &&
+  Bun.env.BENCH_PIN_CPU !== "0" &&
+  Bun.env.BENCH_PIN_CPU !== "false";
+
+interface CpuPinningPlan {
+  readonly enabled: boolean;
+  readonly hybrid: boolean;
+  readonly totalPhysicalCores: number;
+  readonly activePhysicalCores: number;
+  readonly serverMaskHex: string;
+  readonly clientMaskHex: string;
+  readonly serverLogicalCpus: readonly number[];
+  readonly clientLogicalCpus: readonly number[];
+  readonly priority: "high" | "normal";
+  readonly ecoQosDisabled: boolean;
+  readonly pinServer: (pid: number) => void;
+  readonly pinClient: (pid: number) => void;
+}
+
+function maskToCpuList(mask: bigint): number[] {
+  const list: number[] = [];
+  for (let bit = 0; bit < 64; bit++) {
+    if ((mask & (1n << BigInt(bit))) !== 0n) list.push(bit);
+  }
+  return list;
+}
+
+function detectCpuPinningPlan(): CpuPinningPlan {
+  const noopPlan: CpuPinningPlan = {
+    enabled: false,
+    hybrid: false,
+    totalPhysicalCores: 0,
+    activePhysicalCores: 0,
+    serverMaskHex: "0x0",
+    clientMaskHex: "0x0",
+    serverLogicalCpus: [],
+    clientLogicalCpus: [],
+    priority: "normal",
+    ecoQosDisabled: false,
+    pinServer: () => {},
+    pinClient: () => {},
+  };
+  if (!PIN_CPU || process.platform !== "win32") return noopPlan;
+
+  try {
+    const kernel32 = dlopen("kernel32.dll", {
+      GetLogicalProcessorInformationEx: {
+        args: [FFIType.u32, FFIType.ptr, FFIType.ptr],
+        returns: FFIType.bool,
+      },
+      OpenProcess: {
+        args: [FFIType.u32, FFIType.bool, FFIType.u32],
+        returns: FFIType.ptr,
+      },
+      SetProcessAffinityMask: {
+        args: [FFIType.ptr, FFIType.u64],
+        returns: FFIType.bool,
+      },
+      SetPriorityClass: {
+        args: [FFIType.ptr, FFIType.u32],
+        returns: FFIType.bool,
+      },
+      SetProcessInformation: {
+        args: [FFIType.ptr, FFIType.u32, FFIType.ptr, FFIType.u32],
+        returns: FFIType.bool,
+      },
+      CloseHandle: {
+        args: [FFIType.ptr],
+        returns: FFIType.bool,
+      },
+    });
+
+    const lenBuf = new Uint32Array(1);
+    kernel32.symbols.GetLogicalProcessorInformationEx(0, null, ptr(lenBuf));
+    const byteLen = lenBuf[0] ?? 0;
+    if (byteLen <= 0) return noopPlan;
+
+    const raw = new Uint8Array(byteLen);
+    const view = new DataView(raw.buffer);
+    if (!kernel32.symbols.GetLogicalProcessorInformationEx(0, ptr(raw), ptr(lenBuf))) {
+      return noopPlan;
+    }
+
+    const allCores: { efficiencyClass: number; mask: bigint }[] = [];
+    let offset = 0;
+    while (offset + 8 <= byteLen) {
+      const relation = view.getUint32(offset, true);
+      const size = view.getUint32(offset + 4, true);
+      if (size <= 0 || offset + size > byteLen) break;
+      if (relation === 0 && size >= 48) {
+        const efficiencyClass = view.getUint8(offset + 9);
+        const group = view.getUint16(offset + 40, true);
+        const mask = view.getBigUint64(offset + 32, true);
+        if (group === 0 && mask !== 0n) {
+          allCores.push({ efficiencyClass, mask });
+        }
+      }
+      offset += size;
+    }
+    if (allCores.length < 2) return noopPlan;
+
+    let maxEfficiency = 0;
+    let minEfficiency = Number.POSITIVE_INFINITY;
+    for (const core of allCores) {
+      if (core.efficiencyClass > maxEfficiency) maxEfficiency = core.efficiencyClass;
+      if (core.efficiencyClass < minEfficiency) minEfficiency = core.efficiencyClass;
+    }
+    const hybrid = maxEfficiency > minEfficiency;
+    const fastCores = allCores.filter((core) => core.efficiencyClass === maxEfficiency);
+    const selectedCores = fastCores.length >= 2 ? fastCores : allCores;
+    const serverCoreCount = Math.max(1, Math.floor(selectedCores.length / 3));
+
+    let serverMask = 0n;
+    let clientMask = 0n;
+    for (let i = 0; i < selectedCores.length; i++) {
+      const mask = selectedCores[i]?.mask ?? 0n;
+      if (i < serverCoreCount) serverMask |= mask;
+      else clientMask |= mask;
+    }
+    if (serverMask === 0n || clientMask === 0n) return noopPlan;
+
+    // PROCESS_SET_INFORMATION (0x0200) | PROCESS_QUERY_LIMITED_INFORMATION (0x1000)
+    const PROCESS_ACCESS = 0x1200;
+    // HIGH_PRIORITY_CLASS (0x00000080)
+    const HIGH_PRIORITY = 0x80;
+    // ProcessPowerThrottling = 4; Version = 1, ControlMask = 1 (EXECUTION_SPEED), StateMask = 0 (disable EcoQoS)
+    const throttleBuf = new Uint32Array([1, 1, 0]);
+    const throttlePtr = ptr(throttleBuf);
+    const throttleLen = throttleBuf.byteLength;
+
+    const applyPin = (pid: number, affinityMask: bigint) => {
+      if (!Number.isInteger(pid) || pid <= 0) return;
+      const handle = kernel32.symbols.OpenProcess(PROCESS_ACCESS, false, pid);
+      if (!handle) return;
+      try {
+        kernel32.symbols.SetProcessInformation(handle, 4, throttlePtr, throttleLen);
+        kernel32.symbols.SetPriorityClass(handle, HIGH_PRIORITY);
+        kernel32.symbols.SetProcessAffinityMask(handle, affinityMask);
+      } finally {
+        kernel32.symbols.CloseHandle(handle);
+      }
+    };
+
+    const serverMaskHex = `0x${serverMask.toString(16).padStart(4, "0")}`;
+    const clientMaskHex = `0x${clientMask.toString(16).padStart(4, "0")}`;
+    return {
+      enabled: true,
+      hybrid,
+      totalPhysicalCores: allCores.length,
+      activePhysicalCores: selectedCores.length,
+      serverMaskHex,
+      clientMaskHex,
+      serverLogicalCpus: maskToCpuList(serverMask),
+      clientLogicalCpus: maskToCpuList(clientMask),
+      priority: "high",
+      ecoQosDisabled: true,
+      pinServer: (pid: number) => applyPin(pid, serverMask),
+      pinClient: (pid: number) => applyPin(pid, clientMask),
+    };
+  } catch {
+    return noopPlan;
+  }
+}
+
+const cpuPinning = detectCpuPinningPlan();
+if (cpuPinning.enabled) {
+  console.log(
+    `[CPU Pinning] ${cpuPinning.hybrid ? "Hybrid P-Core isolation" : "Physical core isolation"} active: ` +
+      `server CPUs [${cpuPinning.serverLogicalCpus.join(",")}] (${cpuPinning.serverMaskHex}), ` +
+      `oha CPUs [${cpuPinning.clientLogicalCpus.join(",")}] (${cpuPinning.clientMaskHex}), priority=HIGH, EcoQoS=off`,
+  );
+}
 
 if (!Number.isInteger(SAMPLES) || SAMPLES < 1)
   throw new Error("BENCH_SAMPLES must be a positive integer.");
@@ -90,6 +269,9 @@ interface Framework {
   args: string[];
   version: string;
   readyMs?: number;
+  executablePath?: string;
+  compileMs?: number;
+  binaryMiB?: number;
 }
 
 const frameworks: Framework[] = [
@@ -157,15 +339,63 @@ await Bun.write(join(serversDir, "dunx.ts"), dunxServer());
 await Bun.write(join(serversDir, "elysia.ts"), elysiaServer());
 await Bun.write(join(serversDir, "hono.ts"), honoServer());
 await Bun.write(join(serversDir, "nest.ts"), nestServer());
+const nestTsconfigPath = join(workDir, "nest.tsconfig.json");
 await Bun.write(
-  join(workDir, "nest.tsconfig.json"),
+  nestTsconfigPath,
   JSON.stringify({
     compilerOptions: { experimentalDecorators: true, emitDecoratorMetadata: true },
   }),
 );
 
-frameworks[1]!.args = ["--preload", sunxPreload];
-frameworks[2]!.args = ["--preload", "@dunx/transform/preload"];
+if (AOT_MODE) {
+  const binDir = join(workDir, "bin");
+  await mkdir(binDir, { recursive: true });
+  const ext = process.platform === "win32" ? ".exe" : "";
+  const { createTransformPlugin } = (await import(
+    pathToFileURL(join(repoRoot, "packages/transform/src/index.ts")).href
+  )) as { readonly createTransformPlugin: () => Bun.BunPlugin };
+  const dunxTransformEntry = Bun.resolveSync("@dunx/transform", workDir);
+  const dunxTransformMod = (await import(pathToFileURL(dunxTransformEntry).href)) as {
+    readonly depsPlugin?: () => Bun.BunPlugin;
+  };
+  for (const framework of frameworks) {
+    const outfile = join(binDir, `${framework.key}${ext}`);
+    const plugins: Bun.BunPlugin[] =
+      framework.key === "sunx"
+        ? [createTransformPlugin()]
+        : framework.key === "dunx" && typeof dunxTransformMod.depsPlugin === "function"
+          ? [dunxTransformMod.depsPlugin()]
+          : [];
+    console.log(`[AOT] Compiling ${framework.label} (${framework.version}) -> ${outfile}`);
+    const t0 = performance.now();
+    const res = await Bun.build({
+      entrypoints: [join(serversDir, framework.file)],
+      target: "bun",
+      ...(framework.key === "nest" ? { tsconfig: nestTsconfigPath } : {}),
+      plugins,
+      compile: {
+        outfile,
+        aot: true,
+        trim: true,
+      } as never,
+    });
+    const compileMs = performance.now() - t0;
+    if (!res.success) {
+      const details = res.logs.map((l) => l.message).join("\n");
+      throw new Error(`AOT compilation failed for ${framework.label}:\n${details}`);
+    }
+    const sizeBytes = statSync(outfile).size;
+    framework.executablePath = outfile;
+    framework.compileMs = compileMs;
+    framework.binaryMiB = sizeBytes / 1024 ** 2;
+    console.log(
+      `[AOT] Compiled ${framework.label} in ${compileMs.toFixed(0)}ms (${framework.binaryMiB.toFixed(1)} MiB)`,
+    );
+  }
+} else {
+  frameworks[1]!.args = ["--preload", sunxPreload];
+  frameworks[2]!.args = ["--preload", "@dunx/transform/preload"];
+}
 
 interface OhaSample {
   readonly rps: number;
@@ -243,13 +473,17 @@ async function readProcessMemory(pid: number): Promise<ProcessMemory | undefined
 
 async function startServer(framework: Framework): Promise<RunningServer> {
   const started = performance.now();
+  const cmd = framework.executablePath
+    ? [framework.executablePath]
+    : [process.execPath, ...framework.args, join(serversDir, framework.file)];
   const child = Bun.spawn({
-    cmd: [process.execPath, ...framework.args, join(serversDir, framework.file)],
+    cmd,
     cwd: workDir,
     stdout: "pipe",
     stderr: "pipe",
     env: { ...process.env, NODE_ENV: "production", NO_COLOR: "1" },
   });
+  cpuPinning.pinServer(child.pid);
   let stdout = "";
   let stderr = "";
   let url: string | undefined;
@@ -396,6 +630,7 @@ async function runOha(
     stderr: "pipe",
     env: { ...process.env, NO_COLOR: "1" },
   });
+  cpuPinning.pinClient(child.pid);
   const [stdout, stderr, code] = await Promise.all([
     new Response(child.stdout as ReadableStream<Uint8Array>).text(),
     new Response(child.stderr as ReadableStream<Uint8Array>).text(),
@@ -490,7 +725,10 @@ let heavyRuns = 0;
 
 async function beforeHeavyMeasurement(concurrency: number): Promise<void> {
   if (concurrency < HEAVY_CONCURRENCY_FLOOR) return;
-  if (heavyRuns % HEAVY_BATCH === 0) {
+  if (
+    (heavyRuns > 0 && heavyRuns % HEAVY_BATCH === 0) ||
+    (heavyRuns === 0 && INITIAL_HEAVY_COOLDOWN)
+  ) {
     console.log(
       `[cooldown] waiting ${Math.round(HEAVY_COOLDOWN_MS / 1000)}s for TIME_WAIT ports before c=${concurrency} batch...`,
     );
@@ -581,6 +819,7 @@ for (const row of summary) {
 }
 
 const meta = {
+  mode: MODE,
   date: new Date().toISOString(),
   bun: Bun.version,
   oha: ohaVersion.trim(),
@@ -591,6 +830,7 @@ const meta = {
   logicalCpus: cpus().length,
   totalMemoryBytes: totalmem(),
   config: {
+    mode: MODE,
     samples: SAMPLES,
     durationSeconds: DURATION_SECONDS,
     warmupSeconds: WARMUP_SECONDS,
@@ -600,6 +840,20 @@ const meta = {
     heavyCooldownMs: HEAVY_COOLDOWN_MS,
     host: "127.0.0.1:0",
     httpVersion: "HTTP/1.1 keep-alive",
+    ...(cpuPinning.enabled
+      ? {
+          cpuPinning: {
+            hybrid: cpuPinning.hybrid,
+            serverMask: cpuPinning.serverMaskHex,
+            clientMask: cpuPinning.clientMaskHex,
+            serverLogicalCpus: cpuPinning.serverLogicalCpus,
+            clientLogicalCpus: cpuPinning.clientLogicalCpus,
+            priority: cpuPinning.priority,
+            ecoQosDisabled: cpuPinning.ecoQosDisabled,
+          },
+        }
+      : {}),
+    ...(AOT_MODE ? { aot: true, trim: true } : {}),
   },
   versions: {
     "@sunxjs/http": "workspace (pre-1.0)",
@@ -611,6 +865,15 @@ const meta = {
   startupMs: Object.fromEntries(
     frameworks.map((framework) => [framework.key, framework.readyMs ?? null]),
   ),
+  ...(AOT_MODE
+    ? {
+        aotArtifacts: frameworks.map((framework) => ({
+          framework: framework.key,
+          compileMs: framework.compileMs ?? 0,
+          binaryMiB: framework.binaryMiB ?? 0,
+        })),
+      }
+    : {}),
   memory: frameworks.flatMap((framework) => {
     const rows = memorySamples.filter((row) => row.framework === framework.key);
     if (rows.length === 0) return [];
@@ -658,10 +921,10 @@ if (Bun.argv.includes("--update-docs")) {
     samples: undefined,
     frameworks: frameworks.map(({ key, label, version }) => ({ key, label, version })),
   };
-  await Bun.write(
-    join(repoRoot, "docs/components/http-benchmark.json"),
-    JSON.stringify(snapshot, null, 2) + "\n",
-  );
+  const targetDocFile = AOT_MODE
+    ? "docs/components/http-benchmark-aot.json"
+    : "docs/components/http-benchmark.json";
+  await Bun.write(join(repoRoot, targetDocFile), JSON.stringify(snapshot, null, 2) + "\n");
 }
 const markdown = renderMarkdown(meta);
 await Bun.write(join(workDir, "results.json"), JSON.stringify(meta, null, 2) + "\n");
@@ -726,8 +989,9 @@ function renderMarkdown(meta: {
     WORKLOADS.find((workload) => workload.key === key)?.name ?? key;
 
   const lines = [
-    "# Sunx HTTP framework benchmark",
+    `# Sunx HTTP framework benchmark (${AOT_MODE ? "Bun 1.5 AOT Standalone Native Binary" : "Non-AOT / JIT Runtime"})`,
     "",
+    `- 模式: ${AOT_MODE ? "AOT (`Bun.build({ compile: { aot: true, trim: true } })` 单文件原生二进制)" : "非 AOT（JIT，`bun run` 直接运行源码）"}`,
     `- 日期: ${meta.date}`,
     `- 机器: ${meta.platform} ${meta.release} ${meta.arch}, ${meta.logicalCpus} logical CPUs, ${(meta.totalMemoryBytes / 1024 ** 3).toFixed(1)} GiB`,
     `- CPU: ${meta.cpu}`,
@@ -737,16 +1001,31 @@ function renderMarkdown(meta: {
       .map(([name, version]) => `${name}=${version}`)
       .join(", ")}`,
     `- 配置: ${meta.config.samples} samples × ${meta.config.durationSeconds}s, warmup ${meta.config.warmupSeconds}s, concurrency ${meta.config.concurrency.join("/")}${meta.config.heavySamples === undefined ? "" : `（c≥1000 使用 ${meta.config.heavySamples} 个采样）`}, ${meta.config.host}, ${meta.config.httpVersion}`,
+    ...(cpuPinning.enabled
+      ? [
+          `- CPU 绑核与调度控制: ${cpuPinning.hybrid ? "混合架构仅启用 P 核隔离" : "物理核隔离"}（Server CPUs=[${cpuPinning.serverLogicalCpus.join(",")}] ${cpuPinning.serverMaskHex}，oha CPUs=[${cpuPinning.clientLogicalCpus.join(",")}] ${cpuPinning.clientMaskHex}，Priority=HIGH，EcoQoS=Disabled）`,
+        ]
+      : []),
     `- 启动到 READY（单次观测，不参与吞吐统计）: ${Object.entries(meta.startupMs)
       .map(([key, value]) => `${key}=${value === null ? "n/a" : `${value.toFixed(0)}ms`}`)
       .join(", ")}`,
+    ...(AOT_MODE
+      ? [
+          `- AOT 编译耗时与单文件体积: ${frameworks
+            .map(
+              (f) =>
+                `${f.key}=${(f.compileMs ?? 0).toFixed(0)}ms/${(f.binaryMiB ?? 0).toFixed(1)}MiB`,
+            )
+            .join(", ")}`,
+        ]
+      : []),
     "",
     "## Startup / shutdown / differences",
     "",
     "| Framework | Startup | Shutdown | DI | Middleware | Default logging |",
     "|---|---|---|---|---|---|",
     "| Bun.serve | `Bun.serve({ routes, fetch })` | `server.stop(false)` on SIGTERM | 无 | 手工组合 3 层包装 | 无 |",
-    "| @sunxjs/http | `createApp().init()/start()`，`HttpModule` bootstrap 构建路由表 | `app.stop()` drain + `app.close()` | Core 模块/构造注入 | `HttpMiddleware`，Controller 级 3 层 | 应用 Logger 默认 silent；启动一条 info |",
+    "| @sunxjs/http | `HttpFactory.create()` + `app.listen()` 构建原生与 Trie 路由表 | `app.close()` drain + stop | Core 模块/构造注入 | `HttpMiddleware`，Controller 级 3 层 | 应用 Logger 默认 silent；启动一条 info |",
     "| @dunx/http | `HttpFactory.create()` 编译 DI/路由，`listen(0)` | `app.shutdown()` | @dunx/core DI | `Middleware`，模块级 3 层 | 评测关闭 requestLogging/bootLogging |",
     "| NestJS (Express) | `NestFactory.create()` + `app.listen(0)` | `app.close()` | Nest 模块/Controller DI | `MiddlewareConsumer.apply`，仅 /mw 三层 | `logger: false` |",
     "| ElysiaJS 2 RC | `new Elysia()` 链式注册，`listen({ port, hostname })` | `app.stop()` | 无容器（插件/装饰器） | 路由级 `afterHandle` ×3，非 next 风格 | 无 |",
@@ -797,7 +1076,7 @@ function renderMarkdown(meta: {
     "## Fairness / limitations",
     "",
     "- 本机 loopback、HTTP/1.1 keep-alive、无 TLS、无压缩；请求/响应都是极小 JSON，不包含数据库或外部 I/O。结果只测量框架在该配置下的运行时开销，不能外推为整体框架性能。",
-    "- 同机仅启动一个被测服务，每轮轮换框架顺序。没有 CPU pinning，oha 与服务器同机竞争 CPU，微小差异不代表稳定排名。c=100/1000 时单个 oha 进程可能先于服务端饱和，吞吐绝对值主要反映负载生成器上限。",
+    "- 同机仅启动一个被测服务，每轮轮换框架顺序。在 Windows 混合大小核 CPU 上默认开启 P 核隔离绑核（服务端与 oha 分别绑定互不重叠的物理 P 核簇、禁用后台 EcoQoS 节流并启用 High 优先级），消除 P/E 核随机迁移抖动；可通过 BENCH_PIN_CPU=0 关闭。c=100/1000 时单个 oha 进程可能先于服务端饱和，吞吐绝对值同时受回环网络栈与负载生成器上限约束。",
     "- 内存为操作系统 RSS，包含 Bun 运行时、框架与已加载依赖的常驻集；Ready 在启动与响应校验后读取，Peak 使用 OS 峰值计数器（Windows PeakWorkingSet64 / Linux VmHWM，macOS 取观测最大值）。GC 时机与分配器策略会影响结果，不能外推为堆内存或生产容量。",
     "- 校验所有响应的状态码、JSON 字节、Content-Type 及 /mw 的三个响应头。Nest 使用默认 Express 适配器解析请求体并序列化 Controller 返回的对象；其他处理器手工构造 JSON Response。结果包含相应适配器成本，不是单测路由器。",
     "- Nest 使用 Bun 运行（非 Node.js），仅 /mw 通过三个设置响应头后调用 next() 的 Express 中间件，关闭 Nest 日志。",
@@ -846,12 +1125,12 @@ process.on("SIGTERM", async () => { await server.stop(false); process.exit(0); }
 }
 
 function sunxServer(coreUrl: string, httpUrl: string): string {
-  return `import { createApp, defineModule } from ${JSON.stringify(coreUrl)};
+  return `import { defineModule } from ${JSON.stringify(coreUrl)};
 import {
   Controller,
   Get,
+  HttpFactory,
   HttpModule,
-  HttpServer,
   Post,
   type HttpContext,
   type HttpMiddleware,
@@ -920,16 +1199,12 @@ const http = HttpModule.forRoot({
   server: { port: 0, hostname: "127.0.0.1" },
   timeout: 0,
 });
-const app = createApp({ name: "Root", imports: [feature, http] });
-
-await app.init();
-await app.start();
-const server = app.get(HttpServer);
+const app = await HttpFactory.create({ name: "Root", imports: [feature, http] });
+const server = await app.listen();
 console.log("READY " + server.url);
 
 process.on("SIGTERM", async () => {
-  try { await app.stop(); } catch {}
-  await app.close();
+  await server.close();
   process.exit(0);
 });
 `;
@@ -1034,10 +1309,6 @@ function elysiaServer(): string {
 const headers = { "content-type": "application/json" };
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers });
 
-const after1 = ({ set }: { set: { headers: Record<string, string> } }) => { set.headers["x-mw-1"] = "1"; };
-const after2 = ({ set }: { set: { headers: Record<string, string> } }) => { set.headers["x-mw-2"] = "1"; };
-const after3 = ({ set }: { set: { headers: Record<string, string> } }) => { set.headers["x-mw-3"] = "1"; };
-
 const app = new Elysia()
   .get("/json", () => json({ ok: true }))
   .get("/users/:id", ({ params }) => json({ id: params.id }))
@@ -1047,7 +1318,13 @@ const app = new Elysia()
   })
   .get(
     "/mw",
-    { afterHandle: [after1, after2, after3] },
+    {
+      afterHandle: [
+        ({ set }) => { set.headers["x-mw-1"] = "1"; },
+        ({ set }) => { set.headers["x-mw-2"] = "1"; },
+        ({ set }) => { set.headers["x-mw-3"] = "1"; },
+      ],
+    },
     () => json({ ok: true, mw: 3 }),
   );
 
@@ -1073,8 +1350,8 @@ class BenchController {
 
 @Module({ controllers: [BenchController] })
 class AppModule {
-  configure(consumer) {
-    const layers = [1, 2, 3].map(i => (_req, res, next) => {
+  configure(consumer: any) {
+    const layers = [1, 2, 3].map((i) => (_req: any, res: any, next: any) => {
       res.setHeader("x-mw-" + i, "1");
       next();
     });

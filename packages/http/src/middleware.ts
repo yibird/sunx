@@ -204,16 +204,39 @@ function mutateHeaders(res: Response, apply: (h: Headers) => void): Response {
   }
 }
 
-function appendVary(headers: Headers, field: string): void {
+function asciiTokenEqualsIgnoreCase(
+  src: string,
+  start: number,
+  end: number,
+  lower: string,
+): boolean {
+  if (end - start !== lower.length) return false;
+  for (let i = 0; i < lower.length; i++) {
+    let c = src.charCodeAt(start + i);
+    if (c >= 65 && c <= 90) c += 32;
+    if (c !== lower.charCodeAt(i)) return false;
+  }
+  return true;
+}
+
+function appendVary(headers: Headers, field: string, lowerField = field.toLowerCase()): void {
   const existing = headers.get("vary");
   if (!existing) {
     headers.set("vary", field);
     return;
   }
-  const lower = field.toLowerCase();
-  for (const part of existing.split(",")) {
-    const t = part.trim();
-    if (t === "*" || t.toLowerCase() === lower) return;
+  const len = existing.length;
+  let pos = 0;
+  while (pos < len) {
+    let comma = existing.indexOf(",", pos);
+    if (comma === -1) comma = len;
+    let s = pos;
+    let e = comma;
+    while (s < e && existing.charCodeAt(s) <= 32) s++;
+    while (e > s && existing.charCodeAt(e - 1) <= 32) e--;
+    if (e - s === 1 && existing.charCodeAt(s) === 42) return;
+    if (asciiTokenEqualsIgnoreCase(existing, s, e, lowerField)) return;
+    pos = comma + 1;
   }
   headers.set("vary", `${existing}, ${field}`);
 }
@@ -298,35 +321,58 @@ export interface CorsOptions {
   readonly preflightContinue?: boolean;
 }
 
-async function resolveOrigin(
+type ResolvedCorsOrigin = { readonly value?: string; readonly vary: boolean };
+const CORS_NONE: ResolvedCorsOrigin = Object.freeze({ vary: false });
+const CORS_WILDCARD: ResolvedCorsOrigin = Object.freeze({ value: "*", vary: false });
+const CORS_VARY_ONLY: ResolvedCorsOrigin = Object.freeze({ vary: true });
+
+const isThenable = <T = unknown>(v: unknown): v is PromiseLike<T> =>
+  typeof v === "object" && v !== null && typeof (v as { then?: unknown }).then === "function";
+
+function resolveOriginResult(
+  reqOrigin: string,
+  r: boolean | string | null | undefined,
+): ResolvedCorsOrigin {
+  return {
+    value: r === true ? reqOrigin : typeof r === "string" && r ? r : undefined,
+    vary: true,
+  };
+}
+
+function resolveOrigin(
   opt: CorsOriginOption,
   reqOrigin: string | null,
   creds: boolean,
   ctx: HttpContext,
-): Promise<{ readonly value?: string; readonly vary: boolean }> {
-  if (opt === false) return { vary: false };
+): ResolvedCorsOrigin | Promise<ResolvedCorsOrigin> {
+  if (opt === false) return CORS_NONE;
   if (opt === "*")
-    return creds ? { value: reqOrigin ?? undefined, vary: true } : { value: "*", vary: false };
-  if (opt === true) return { value: reqOrigin ?? undefined, vary: true };
-  if (typeof opt === "string") return { value: reqOrigin === opt ? opt : undefined, vary: true };
+    return creds
+      ? reqOrigin !== null
+        ? { value: reqOrigin, vary: true }
+        : CORS_VARY_ONLY
+      : CORS_WILDCARD;
+  if (opt === true) return reqOrigin !== null ? { value: reqOrigin, vary: true } : CORS_VARY_ONLY;
+  if (typeof opt === "string")
+    return reqOrigin === opt ? { value: opt, vary: true } : CORS_VARY_ONLY;
   if (Array.isArray(opt))
-    return {
-      value: reqOrigin !== null && matchPatterns(reqOrigin, opt) ? reqOrigin : undefined,
-      vary: true,
-    };
+    return reqOrigin !== null && matchPatterns(reqOrigin, opt)
+      ? { value: reqOrigin, vary: true }
+      : CORS_VARY_ONLY;
   if (opt instanceof RegExp) {
     opt.lastIndex = 0;
-    return { value: reqOrigin !== null && opt.test(reqOrigin) ? reqOrigin : undefined, vary: true };
+    return reqOrigin !== null && opt.test(reqOrigin)
+      ? { value: reqOrigin, vary: true }
+      : CORS_VARY_ONLY;
   }
   if (typeof opt === "function") {
-    if (reqOrigin === null) return { vary: true };
-    const r = await opt(reqOrigin, ctx);
-    return {
-      value: r === true ? reqOrigin : typeof r === "string" && r ? r : undefined,
-      vary: true,
-    };
+    if (reqOrigin === null) return CORS_VARY_ONLY;
+    const r = opt(reqOrigin, ctx);
+    return isThenable(r)
+      ? Promise.resolve(r).then((v) => resolveOriginResult(reqOrigin, v))
+      : resolveOriginResult(reqOrigin, r);
   }
-  return { vary: false };
+  return CORS_NONE;
 }
 
 export function cors(options: CorsOptions = {}): HttpMiddleware {
@@ -348,57 +394,88 @@ export function cors(options: CorsOptions = {}): HttpMiddleware {
   const allowedHeaders = joinList(options.allowedHeaders);
   const exposedHeaders = joinList(options.exposedHeaders);
   checkNonNegInt(options.maxAge, "cors maxAge must be a non-negative integer.");
+  const maxAgeStr = options.maxAge !== undefined ? String(options.maxAge) : undefined;
   const optStatus = options.optionsSuccessStatus ?? 204;
   if (!Number.isInteger(optStatus) || optStatus < 200 || optStatus > 299) {
     throw new HttpDefinitionError("cors optionsSuccessStatus must be a 2xx integer status code.");
   }
-  const applyCommon = (h: Headers, r: { readonly value?: string; readonly vary: boolean }) => {
-    if (r.vary) appendVary(h, "Origin");
+  const preflightContinue = options.preflightContinue === true;
+  const applyCommon = (h: Headers, r: ResolvedCorsOrigin) => {
+    if (r.vary) appendVary(h, "Origin", "origin");
     if (r.value !== undefined) {
       h.set("access-control-allow-origin", r.value);
       if (creds) h.set("access-control-allow-credentials", "true");
     }
   };
-  return {
-    async handle(ctx, next) {
-      const reqOrigin = ctx.headers.get("origin");
-      const r = await resolveOrigin(originOpt, reqOrigin, creds, ctx);
-      if (
-        ctx.method === "OPTIONS" &&
-        (ctx.headers.has("access-control-request-method") || reqOrigin !== null)
-      ) {
-        const applyPre = (h: Headers) => {
-          applyCommon(h, r);
-          appendVary(h, "Access-Control-Request-Method");
-          if (r.value === undefined) return;
-          h.set("access-control-allow-methods", methods);
-          if (allowedHeaders !== undefined) h.set("access-control-allow-headers", allowedHeaders);
-          else {
-            const reqH = ctx.headers.get("access-control-request-headers");
-            if (reqH) {
-              h.set("access-control-allow-headers", reqH);
-              appendVary(h, "Access-Control-Request-Headers");
-            }
+  const applyWildcardResponse = (res: Response): Response =>
+    mutateHeaders(res, (h) => {
+      h.set("access-control-allow-origin", "*");
+      if (exposedHeaders) h.set("access-control-expose-headers", exposedHeaders);
+    });
+
+  const finishCors = (
+    ctx: HttpContext,
+    next: HttpNext,
+    reqOrigin: string | null,
+    r: ResolvedCorsOrigin,
+  ): Response | Promise<Response> => {
+    if (
+      ctx.method === "OPTIONS" &&
+      (reqOrigin !== null || ctx.headers.has("access-control-request-method"))
+    ) {
+      const applyPre = (h: Headers) => {
+        applyCommon(h, r);
+        appendVary(h, "Access-Control-Request-Method", "access-control-request-method");
+        if (r.value === undefined) return;
+        h.set("access-control-allow-methods", methods);
+        if (allowedHeaders !== undefined) h.set("access-control-allow-headers", allowedHeaders);
+        else {
+          const reqH = ctx.headers.get("access-control-request-headers");
+          if (reqH) {
+            h.set("access-control-allow-headers", reqH);
+            appendVary(h, "Access-Control-Request-Headers", "access-control-request-headers");
           }
-          if (pna && ctx.headers.get("access-control-request-private-network") === "true") {
-            h.set("access-control-allow-private-network", "true");
-          }
-          if (options.maxAge !== undefined) h.set("access-control-max-age", String(options.maxAge));
-        };
-        if (options.preflightContinue !== true) {
-          const headers = new Headers();
-          applyPre(headers);
-          return new Response(null, { status: optStatus, headers });
         }
-        return mutateHeaders(await next(), applyPre);
+        if (pna && ctx.headers.get("access-control-request-private-network") === "true") {
+          h.set("access-control-allow-private-network", "true");
+        }
+        if (maxAgeStr !== undefined) h.set("access-control-max-age", maxAgeStr);
+      };
+      if (!preflightContinue) {
+        const headers = new Headers();
+        applyPre(headers);
+        return new Response(null, { status: optStatus, headers });
       }
-      const res = await next();
-      if (!r.vary && r.value === undefined) return res;
-      return mutateHeaders(res, (h) => {
+      return next().then((res) => mutateHeaders(res, applyPre));
+    }
+    if (!r.vary && r.value === undefined) return next();
+    return next().then((res) =>
+      mutateHeaders(res, (h) => {
         applyCommon(h, r);
         if (r.value !== undefined && exposedHeaders)
           h.set("access-control-expose-headers", exposedHeaders);
-      });
+      }),
+    );
+  };
+
+  if (originOpt === "*" && !creds) {
+    return {
+      handle(ctx, next) {
+        if (ctx.method !== "OPTIONS") {
+          return next().then(applyWildcardResponse);
+        }
+        return finishCors(ctx, next, ctx.headers.get("origin"), CORS_WILDCARD);
+      },
+    };
+  }
+
+  return {
+    handle(ctx, next) {
+      const reqOrigin = ctx.headers.get("origin");
+      const r = resolveOrigin(originOpt, reqOrigin, creds, ctx);
+      return isThenable(r)
+        ? r.then((resolved) => finishCors(ctx, next, reqOrigin, resolved))
+        : finishCors(ctx, next, reqOrigin, r);
     },
   };
 }
@@ -461,14 +538,23 @@ export function securityHeaders(options: SecurityHeadersOptions = {}): HttpMiddl
   add("strict-transport-security", hstsVal);
   add("content-security-policy", options.csp);
   add("permissions-policy", options.permissionsPolicy);
+  if (entries.length === 0) {
+    return {
+      handle(_ctx, next) {
+        return next();
+      },
+    };
+  }
+  const applyHeaders = (h: Headers): void => {
+    for (let i = 0; i < entries.length; i++) {
+      const pair = entries[i]!;
+      if (!h.has(pair[0])) h.set(pair[0], pair[1]);
+    }
+  };
+  const applyResponse = (res: Response): Response => mutateHeaders(res, applyHeaders);
   return {
-    async handle(_ctx, next) {
-      const res = await next();
-      return entries.length === 0
-        ? res
-        : mutateHeaders(res, (h) => {
-            for (const [k, v] of entries) if (!h.has(k)) h.set(k, v);
-          });
+    handle(_ctx, next) {
+      return next().then(applyResponse);
     },
   };
 }
@@ -561,14 +647,15 @@ export function rateLimit(options: RateLimitOptions): HttpMiddleware {
   const store = options.store ?? new MemoryRateLimitStore(maxEntries, windowMs);
   const limH = String(options.limit);
 
-  return {
-    async handle(ctx, next) {
-      if (options.skip && (await options.skip(ctx))) return next();
-      const { count, resetAt } = await store.consume(await keyGen(ctx), windowMs);
-      const resetSec = Math.max(0, Math.ceil((resetAt - Date.now()) / 1_000));
-      if (count > options.limit) {
-        const retryAfter = String(Math.max(1, resetSec));
-        throw new TooManyRequestsError(msg, {
+  const limit = options.limit;
+  const skip = options.skip;
+  const finishConsume = (consumed: RateLimitConsumeResult, next: HttpNext): Promise<Response> => {
+    const { count, resetAt } = consumed;
+    const resetSec = Math.max(0, Math.ceil((resetAt - Date.now()) / 1_000));
+    if (count > limit) {
+      const retryAfter = String(Math.max(1, resetSec));
+      return Promise.reject(
+        new TooManyRequestsError(msg, {
           headers: includeHeaders
             ? {
                 "ratelimit-limit": limH,
@@ -577,17 +664,52 @@ export function rateLimit(options: RateLimitOptions): HttpMiddleware {
                 "retry-after": retryAfter,
               }
             : { "retry-after": retryAfter },
-        });
-      }
-      const res = await next();
-      if (!includeHeaders) return res;
-      const remH = String(Math.max(0, options.limit - count));
-      const resH = String(resetSec);
-      return mutateHeaders(res, (h) => {
+        }),
+      );
+    }
+    if (!includeHeaders) return next();
+    const remH = String(Math.max(0, limit - count));
+    const resH = String(resetSec);
+    return next().then((res) =>
+      mutateHeaders(res, (h) => {
         h.set("ratelimit-limit", limH);
         h.set("ratelimit-remaining", remH);
         h.set("ratelimit-reset", resH);
+      }),
+    );
+  };
+  const runConsume = (ctx: HttpContext, next: HttpNext): Promise<Response> => {
+    const key = keyGen(ctx);
+    if (isThenable(key)) {
+      return Promise.resolve(key).then((k) => {
+        const c = store.consume(k, windowMs);
+        return isThenable(c)
+          ? Promise.resolve(c).then((r) => finishConsume(r, next))
+          : finishConsume(c, next);
       });
+    }
+    const c = store.consume(key, windowMs);
+    return isThenable(c)
+      ? Promise.resolve(c).then((r) => finishConsume(r, next))
+      : finishConsume(c, next);
+  };
+
+  const awaitSkipAndConsume = async (
+    pendingSkip: PromiseLike<boolean>,
+    ctx: HttpContext,
+    proceed: HttpNext,
+  ): Promise<Response> => ((await pendingSkip) ? proceed() : runConsume(ctx, proceed));
+
+  return {
+    handle(ctx, next) {
+      if (skip) {
+        const s = skip(ctx);
+        if (isThenable(s)) {
+          return awaitSkipAndConsume(s, ctx, next);
+        }
+        if (s) return next();
+      }
+      return runConsume(ctx, next);
     },
   };
 }
@@ -826,22 +948,29 @@ export interface BodyLimitOptions {
 export function bodyLimit(options: BodyLimitOptions): HttpMiddleware {
   assertOptionKeys("bodyLimit", options, ["maxBytes", "message"]);
   checkPosInt(options.maxBytes, "bodyLimit maxBytes must be a positive integer.");
+  const maxBytes = options.maxBytes;
   const msg = options.message ?? "Request body exceeds limit";
+  const scanStreamLimit = async (ctx: HttpContext, proceed: HttpNext): Promise<Response> => {
+    const total = await scanBody(ctx.request.clone().body, maxBytes);
+    if (total === -2) {
+      void ctx.request.body?.cancel().catch(() => undefined);
+      throw new HttpError(413, msg);
+    }
+    return proceed();
+  };
   const mw: HttpMiddleware = {
-    async handle(ctx, next) {
+    handle(ctx, next) {
       if (ctx instanceof RequestContext && ctx.transportBodyLength !== undefined) {
-        if (ctx.transportBodyLength > options.maxBytes) throw new HttpError(413, msg);
-        return next();
+        return ctx.transportBodyLength > maxBytes
+          ? Promise.reject(new HttpError(413, msg))
+          : next();
       }
       const cl = ctx.headers.get("content-length");
-      if (cl !== null && !ctx.headers.get("transfer-encoding") && Number(cl) > options.maxBytes) {
-        throw new HttpError(413, msg);
+      if (cl !== null && !ctx.headers.has("transfer-encoding") && Number(cl) > maxBytes) {
+        return Promise.reject(new HttpError(413, msg));
       }
       if (ctx.request.body !== null && !ctx.request.bodyUsed) {
-        if ((await scanBody(ctx.request.clone().body, options.maxBytes)) === -2) {
-          void ctx.request.body.cancel().catch(() => undefined);
-          throw new HttpError(413, msg);
-        }
+        return scanStreamLimit(ctx, next);
       }
       return next();
     },

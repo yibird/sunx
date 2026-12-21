@@ -373,11 +373,11 @@ before/after 各自独立进程，响应字节校验通过，单服务器轮换�
 
 同配置共完成两轮最终 A/B：另一轮为 after/before 105–126%、after/native 95–108%。两轮都显示请求路径提升约 4–26%，GET 路由与 POST 基本追平 native，3 中间件仍低约 0–8%；表中个别单元（如 params c=10 的 92.3%）受同机后台负载影响，应结合两轮区间看。收益主要来自去掉多余 Promise/URL-Cookie-Abort 分配。
 
-## 当前六方对比
+## 当前六方对比（Bun 1.5.0：非 AOT 与 AOT 独立快照）
 
-最新实测见[中文文档](../../../docs/docs/zh/reference/benchmarks.mdx)及[共用数据快照](../../../docs/components/http-benchmark.json)。对比包括 Elysia `2.0.0-rc.7`、Hono `5.0.1`、NestJS `12.6.3`（Express），以及 Bun.serve、Sunx、dunx；并发覆盖 `10/50/100/1000`。
+最新实测见[中文文档](../../../docs/docs/zh/reference/benchmarks.mdx)、[非 AOT（JIT）数据快照](../../../docs/components/http-benchmark.json)与[AOT 单文件二进制数据快照](../../../docs/components/http-benchmark-aot.json)。两套基准完全分开测量、互不混用，对比版本包括 Bun `1.5.0`、`@sunxjs/http`（`workspace`）、`@dunx/http 3.10.8`、ElysiaJS `2.0.0-rc.10`、Hono `5.0.4`、NestJS `12.7.4`（Express）与原生 `Bun.serve`；并发覆盖 `10/50/100/1000`。
 
-基准同时记录每个独立进程的 Ready RSS 与峰值 RSS（Windows `PeakWorkingSet64` / Linux `VmHWM`）。`c=1000` 每次采样创建 1000 个客户端连接，Windows 默认临时端口不足以连续运行，因此使用较少的高并发独立采样，并按批等待 TIME_WAIT 过期；快照中的 `config.heavySamples` / `heavyBatch` / `heavyCooldownMs` 记录实际口径。运行 `bun run --cwd packages/http bench:http --update-docs` 可重新生成图表和表格使用的数据。
+基准同时记录每个独立进程的 Ready RSS 与峰值 RSS（Windows `PeakWorkingSet64` / Linux `VmHWM`），AOT 模式额外记录 `Bun.build({ compile: { aot: true, trim: true } })` 的编译耗时与单文件体积。`c=1000` 每次采样创建 1000 个客户端连接，Windows 默认临时端口不足以连续运行，因此使用较少的高并发独立采样，并按批等待 TIME_WAIT 过期；快照中的 `config.heavySamples` / `heavyBatch` / `heavyCooldownMs` 记录实际口径。运行 `bun run --cwd packages/http bench:http --update-docs`（非 AOT / JIT）或 `bun run --cwd packages/http bench:http:aot --update-docs`（Bun 1.5 AOT）可分别重新生成各自章节使用的快照数据。
 
 ### 历史快照：2026-12-11 运行要点（快照：`2026-12-11T04:34:59.789Z`，已被上方 2026-12-14 快照替代）
 
@@ -429,42 +429,42 @@ before/after 各自独立进程，响应字节校验通过，单服务器轮换�
 | Workload | Concurrency | Framework | req/s (median) | vs native | p50 ms | p95 ms | p99 ms | error rate |
 |---|---:|---|---:|---:|---:|---:|---:|---:|
 | GET JSON | 10 | Bun.serve Bun 1.4.4 | 25,771 | 100% | 0.366 | 0.505 | 0.716 | 0.000% |
-| GET JSON | 10 | @sunxjs/http workspace | 25,530 | 99% | 0.367 | 0.508 | 0.793 | 0.000% |
+| GET JSON | 10 | @sunxjs/http 0.0.1 | 25,530 | 99% | 0.367 | 0.508 | 0.793 | 0.000% |
 | GET JSON | 10 | @dunx/http 3.10.6 | 25,971 | 101% | 0.360 | 0.504 | 0.709 | 0.000% |
 | GET JSON | 10 | ElysiaJS 2.0.0-beta.32 | 25,421 | 99% | 0.371 | 0.508 | 0.708 | 0.000% |
 | GET JSON | 10 | Hono 4.13.22 | 25,185 | 98% | 0.374 | 0.512 | 0.698 | 0.000% |
 | GET JSON | 50 | Bun.serve Bun 1.4.4 | 14,974 | 100% | 3.092 | 4.871 | 6.466 | 0.000% |
-| GET JSON | 50 | @sunxjs/http workspace | 15,164 | 101% | 3.058 | 4.949 | 6.256 | 0.000% |
+| GET JSON | 50 | @sunxjs/http 0.0.1 | 15,164 | 101% | 3.058 | 4.949 | 6.256 | 0.000% |
 | GET JSON | 50 | @dunx/http 3.10.6 | 14,895 | 99% | 3.040 | 5.100 | 8.211 | 0.000% |
 | GET JSON | 50 | ElysiaJS 2.0.0-beta.32 | 13,192 | 88% | 3.396 | 5.833 | 7.646 | 0.000% |
 | GET JSON | 50 | Hono 4.13.22 | 14,169 | 95% | 3.253 | 5.351 | 6.994 | 0.000% |
 | GET route params | 10 | Bun.serve Bun 1.4.4 | 25,519 | 100% | 0.371 | 0.506 | 0.673 | 0.000% |
-| GET route params | 10 | @sunxjs/http workspace | 25,607 | 100% | 0.370 | 0.505 | 0.683 | 0.000% |
+| GET route params | 10 | @sunxjs/http 0.0.1 | 25,607 | 100% | 0.370 | 0.505 | 0.683 | 0.000% |
 | GET route params | 10 | @dunx/http 3.10.6 | 28,805 | 113% | 0.328 | 0.453 | 0.649 | 0.000% |
 | GET route params | 10 | ElysiaJS 2.0.0-beta.32 | 25,213 | 99% | 0.375 | 0.508 | 0.716 | 0.000% |
 | GET route params | 10 | Hono 4.13.22 | 24,909 | 98% | 0.379 | 0.524 | 0.724 | 0.000% |
 | GET route params | 50 | Bun.serve Bun 1.4.4 | 25,308 | 100% | 1.899 | 2.369 | 2.722 | 0.000% |
-| GET route params | 50 | @sunxjs/http workspace | 25,161 | 99% | 1.896 | 2.433 | 2.825 | 0.000% |
+| GET route params | 50 | @sunxjs/http 0.0.1 | 25,161 | 99% | 1.896 | 2.433 | 2.825 | 0.000% |
 | GET route params | 50 | @dunx/http 3.10.6 | 25,536 | 101% | 1.880 | 2.366 | 2.777 | 0.000% |
 | GET route params | 50 | ElysiaJS 2.0.0-beta.32 | 24,874 | 98% | 1.932 | 2.441 | 2.840 | 0.000% |
 | GET route params | 50 | Hono 4.13.22 | 24,447 | 97% | 1.959 | 2.470 | 2.856 | 0.000% |
 | POST JSON | 10 | Bun.serve Bun 1.4.4 | 24,166 | 100% | 0.387 | 0.544 | 0.761 | 0.000% |
-| POST JSON | 10 | @sunxjs/http workspace | 24,212 | 100% | 0.386 | 0.545 | 0.768 | 0.000% |
+| POST JSON | 10 | @sunxjs/http 0.0.1 | 24,212 | 100% | 0.386 | 0.545 | 0.768 | 0.000% |
 | POST JSON | 10 | @dunx/http 3.10.6 | 24,638 | 102% | 0.381 | 0.537 | 0.763 | 0.000% |
 | POST JSON | 10 | ElysiaJS 2.0.0-beta.32 | 23,842 | 99% | 0.393 | 0.549 | 0.783 | 0.000% |
 | POST JSON | 10 | Hono 4.13.22 | 23,747 | 98% | 0.396 | 0.554 | 0.771 | 0.000% |
 | POST JSON | 50 | Bun.serve Bun 1.4.4 | 23,552 | 100% | 2.034 | 2.635 | 3.047 | 0.000% |
-| POST JSON | 50 | @sunxjs/http workspace | 23,351 | 99% | 2.042 | 2.708 | 3.109 | 0.000% |
+| POST JSON | 50 | @sunxjs/http 0.0.1 | 23,351 | 99% | 2.042 | 2.708 | 3.109 | 0.000% |
 | POST JSON | 50 | @dunx/http 3.10.6 | 23,846 | 101% | 1.997 | 2.595 | 2.926 | 0.000% |
 | POST JSON | 50 | ElysiaJS 2.0.0-beta.32 | 23,007 | 98% | 2.067 | 2.731 | 3.196 | 0.000% |
 | POST JSON | 50 | Hono 4.13.22 | 13,250 | 56% | 3.617 | 5.762 | 8.975 | 0.000% |
 | GET + 3 middleware | 10 | Bun.serve Bun 1.4.4 | 13,965 | 100% | 0.638 | 1.226 | 1.904 | 0.000% |
-| GET + 3 middleware | 10 | @sunxjs/http workspace | 12,897 | 92% | 0.664 | 1.405 | 2.236 | 0.000% |
+| GET + 3 middleware | 10 | @sunxjs/http 0.0.1 | 12,897 | 92% | 0.664 | 1.405 | 2.236 | 0.000% |
 | GET + 3 middleware | 10 | @dunx/http 3.10.6 | 13,646 | 98% | 0.640 | 1.199 | 1.946 | 0.000% |
 | GET + 3 middleware | 10 | ElysiaJS 2.0.0-beta.32 | 12,788 | 92% | 0.684 | 1.412 | 2.069 | 0.000% |
 | GET + 3 middleware | 10 | Hono 4.13.22 | 11,742 | 84% | 0.723 | 1.573 | 2.457 | 0.000% |
 | GET + 3 middleware | 50 | Bun.serve Bun 1.4.4 | 12,932 | 100% | 3.472 | 6.135 | 7.854 | 0.000% |
-| GET + 3 middleware | 50 | @sunxjs/http workspace | 12,578 | 97% | 3.662 | 6.269 | 8.597 | 0.000% |
+| GET + 3 middleware | 50 | @sunxjs/http 0.0.1 | 12,578 | 97% | 3.662 | 6.269 | 8.597 | 0.000% |
 | GET + 3 middleware | 50 | @dunx/http 3.10.6 | 13,031 | 101% | 3.531 | 5.646 | 7.415 | 0.000% |
 | GET + 3 middleware | 50 | ElysiaJS 2.0.0-beta.32 | 12,077 | 93% | 3.817 | 6.242 | 8.872 | 0.000% |
 | GET + 3 middleware | 50 | Hono 4.13.22 | 12,130 | 94% | 3.962 | 6.787 | 8.497 | 0.000% |

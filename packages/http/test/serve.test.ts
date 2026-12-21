@@ -4,9 +4,9 @@ import {
   Controller,
   Get,
   HttpDefinitionError,
+  HttpFactory,
   HttpModule,
   HttpServer,
-  serve,
   type ListeningHttpServer,
 } from "../index.ts";
 import { localMetadata } from "./support.ts";
@@ -23,37 +23,42 @@ afterEach(async () => {
 });
 
 @Controller("/hello")
-class ServeController {
+class BootstrapController {
   @Get("/")
   read() {
-    return { serve: true };
+    return { ready: true };
   }
 }
-localMetadata(ServeController);
+localMetadata(BootstrapController);
 
-function appModule(): ReturnType<typeof defineModule> {
+function appModule(reusePort?: boolean): ReturnType<typeof defineModule> {
   const feature = defineModule({
-    name: "ServeFeature",
-    providers: [ServeController],
+    name: "BootstrapFeature",
+    providers: [BootstrapController],
   });
   const http = HttpModule.forRoot({
     modules: [feature],
-    server: { port: 0 },
+    server: {
+      port: 0,
+      ...(reusePort === undefined ? {} : { reusePort }),
+    },
   });
   return defineModule({ name: "Root", imports: [feature, http] });
 }
 
-test("serve initializes, starts, returns the HttpServer and closes idempotently", async () => {
-  const server = await serve(appModule(), {
-    application: { logger: createLogger({ level: "silent" }) },
+test("HttpFactory.create + listen initializes, starts, returns ListeningHttpServer and closes idempotently", async () => {
+  const app = await HttpFactory.create(appModule(false), {
+    logger: createLogger({ level: "silent" }),
   });
+  const server = await app.listen();
   servers.push(server);
 
   expect(server).toBeInstanceOf(HttpServer);
+  expect(server.app).toBe(app);
   expect(server.app.get(HttpServer)).toBe(server);
   expect(server.state).toBe("listening");
   expect(server.port).toBeGreaterThan(0);
-  expect(await (await fetch(new URL("/hello", server.url))).json()).toEqual({ serve: true });
+  expect(await (await fetch(new URL("/hello", server.url))).json()).toEqual({ ready: true });
 
   await server.close();
   await server.close();
@@ -61,17 +66,27 @@ test("serve initializes, starts, returns the HttpServer and closes idempotently"
   expect(server.app.state).toBe("stopped");
 });
 
-test("serve installs and removes signal handlers only when requested", async () => {
+test("HttpModule.server validates reusePort boolean option", async () => {
+  await expect(
+    HttpFactory.create({
+      imports: [HttpModule.forRoot({ server: { port: 0, reusePort: "yes" as never } })],
+    }),
+  ).rejects.toThrow(/reusePort must be a boolean/i);
+});
+
+test("HttpFactory.create installs and removes signal handlers only when shutdownHooks is enabled", async () => {
   const sigint = process.listenerCount("SIGINT");
   const sigterm = process.listenerCount("SIGTERM");
   const existing = new Set(process.listeners("SIGINT"));
 
-  const withoutSignals = await serve(appModule());
+  const withoutSignalsApp = await HttpFactory.create(appModule());
+  const withoutSignals = await withoutSignalsApp.listen();
   servers.push(withoutSignals);
   expect(process.listenerCount("SIGINT")).toBe(sigint);
   expect(process.listenerCount("SIGTERM")).toBe(sigterm);
 
-  const withSignals = await serve(appModule(), { signals: true });
+  const withSignalsApp = await HttpFactory.create(appModule(), { shutdownHooks: true });
+  const withSignals = await withSignalsApp.listen();
   servers.push(withSignals);
   expect(process.listenerCount("SIGINT")).toBe(sigint + 1);
   expect(process.listenerCount("SIGTERM")).toBe(sigterm + 1);
@@ -84,15 +99,15 @@ test("serve installs and removes signal handlers only when requested", async () 
   expect(process.listenerCount("SIGTERM")).toBe(sigterm);
 });
 
-test("serve closes the application and explains a root module without HttpModule", async () => {
+test("HttpFactory.create closes the application and explains a root module without HttpModule", async () => {
   const feature = defineModule({
     name: "NoHttp",
-    providers: [ServeController],
+    providers: [BootstrapController],
   });
-  await expect(serve(feature)).rejects.toBeInstanceOf(HttpDefinitionError);
+  await expect(HttpFactory.create(feature)).rejects.toBeInstanceOf(HttpDefinitionError);
 });
 
-test("serve isolates and logs close failures triggered by a signal", async () => {
+test("HttpFactory shutdown signal handler isolates and logs close failures", async () => {
   class ShutdownFailure {
     static readonly inject = [] as const;
     onApplicationShutdown(): void {
@@ -102,9 +117,10 @@ test("serve isolates and logs close failures triggered by a signal", async () =>
   const existing = new Set(process.listeners("SIGINT"));
   const feature = defineModule({ providers: [ShutdownFailure] });
   const http = HttpModule.forRoot({ server: { port: 0 } });
-  const server = await serve(defineModule({ name: "Root", imports: [feature, http] }), {
-    signals: true,
+  const app = await HttpFactory.create(defineModule({ name: "Root", imports: [feature, http] }), {
+    shutdownHooks: true,
   });
+  const server = await app.listen();
   servers.push(server);
 
   const added = process.listeners("SIGINT").filter((listener) => !existing.has(listener));
@@ -113,33 +129,44 @@ test("serve isolates and logs close failures triggered by a signal", async () =>
   await expect(server.close()).rejects.toBeInstanceOf(AggregateError);
 });
 
-test("serve closes the application when init or bootstrap fails", async () => {
+test("HttpFactory.create and listen() close the application when init or bootstrap fails", async () => {
   class InitFailure {
     static readonly inject = [] as const;
     constructor() {
       throw new Error("init failed");
     }
   }
-  await expect(serve(defineModule({ providers: [InitFailure] }))).rejects.toThrow("init failed");
+  await expect(HttpFactory.create(defineModule({ providers: [InitFailure] }))).rejects.toThrow(
+    "init failed",
+  );
 
+  let destroyed = false;
   class BootstrapFailure {
     static readonly inject = [] as const;
     onApplicationBootstrap(): void {
       throw new Error("bootstrap failed");
     }
+    onModuleDestroy(): void {
+      destroyed = true;
+    }
   }
+  const sigintBefore = process.listenerCount("SIGINT");
+  const sigtermBefore = process.listenerCount("SIGTERM");
   const feature = defineModule({ providers: [BootstrapFailure] });
-  await expect(
-    serve(
-      defineModule({
-        name: "Root",
-        imports: [feature, HttpModule.forRoot({ server: { port: 0 } })],
-      }),
-    ),
-  ).rejects.toThrow("bootstrap failed");
+  const app = await HttpFactory.create(
+    defineModule({
+      name: "Root",
+      imports: [feature, HttpModule.forRoot({ server: { port: 0 } })],
+    }),
+    { shutdownHooks: true },
+  );
+  await expect(app.listen()).rejects.toThrow("bootstrap failed");
+  expect(destroyed).toBe(true);
+  expect(process.listenerCount("SIGINT")).toBe(sigintBefore);
+  expect(process.listenerCount("SIGTERM")).toBe(sigtermBefore);
 });
 
-test("serve closes initialized singletons and removes signal listeners when listen() rejects", async () => {
+test("HttpFactory.create closes initialized singletons when factory port option is invalid", async () => {
   let destroyed = false;
   class TrackedResource {
     static readonly inject = [] as const;
@@ -149,15 +176,18 @@ test("serve closes initialized singletons and removes signal listeners when list
   }
   const sigintBefore = process.listenerCount("SIGINT");
   const sigtermBefore = process.listenerCount("SIGTERM");
-  const feature = defineModule({ name: "Tracked", providers: [TrackedResource, ServeController] });
+  const feature = defineModule({
+    name: "Tracked",
+    providers: [TrackedResource, BootstrapController],
+  });
   const rootModule = defineModule({
     name: "Root",
     imports: [feature, HttpModule.forRoot({ server: { port: 0 } })],
   });
 
-  await expect(serve(rootModule, { port: 70_000, signals: true })).rejects.toBeInstanceOf(
-    HttpDefinitionError,
-  );
+  await expect(
+    HttpFactory.create(rootModule, { port: 70_000, shutdownHooks: true }),
+  ).rejects.toBeInstanceOf(HttpDefinitionError);
   expect(destroyed).toBe(true);
   expect(process.listenerCount("SIGINT")).toBe(sigintBefore);
   expect(process.listenerCount("SIGTERM")).toBe(sigtermBefore);

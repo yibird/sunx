@@ -816,8 +816,8 @@ test("RequestTracker supports multiple concurrent waitForIdle waiters and idempo
   expect(tracker.size).toBe(0);
 });
 
-test("serve cleans up initialized singletons and signal handlers when listen fails on invalid port", async () => {
-  const { serve, HttpFactory } = await import("../index.ts");
+test("HttpFactory.create cleans up initialized singletons and signal handlers when port option is invalid", async () => {
+  const { HttpFactory } = await import("../index.ts");
   let destroyed = false;
   class TrackedSingleton {
     static readonly inject = [] as const;
@@ -833,9 +833,9 @@ test("serve cleans up initialized singletons and signal handlers when listen fai
     imports: [feature, HttpModule.forRoot({ server: { port: 0 } })],
   });
 
-  await expect(serve(rootModule, { port: 70_000, signals: true })).rejects.toBeInstanceOf(
-    HttpDefinitionError,
-  );
+  await expect(
+    HttpFactory.create(rootModule, { port: 70_000, shutdownHooks: true }),
+  ).rejects.toBeInstanceOf(HttpDefinitionError);
   expect(destroyed).toBe(true);
   expect(process.listenerCount("SIGINT")).toBe(sigintBefore);
   expect(process.listenerCount("SIGTERM")).toBe(sigtermBefore);

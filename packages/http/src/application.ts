@@ -1,9 +1,22 @@
 // @sunxjs/transform-ignore
-import { ApplicationStateError, createApp } from "@sunxjs/core";
-import type { Application, ApplicationOptions, Config, EventMap, ModuleInput } from "@sunxjs/core";
+import { ApplicationStateError, Config, createApp } from "@sunxjs/core";
+import type {
+  Application,
+  ApplicationOptions,
+  ApplicationState,
+  DependencyGraphSnapshot,
+  EventBus,
+  EventMap,
+  InjectionToken,
+  Logger,
+  ModuleInput,
+  ModuleRef,
+  ScopeContext,
+  ScopeKind,
+} from "@sunxjs/core";
 import { HttpDefinitionError } from "./errors.ts";
 import { assertOptionKeys, type MiddlewareInput } from "./module.ts";
-import { HttpServer, type InjectRequestOptions } from "./server.ts";
+import { ATTACH_HTTP_APP, HttpServer, type InjectRequestOptions } from "./server.ts";
 
 export interface ShutdownHooksOptions {
   readonly signals?: readonly NodeJS.Signals[];
@@ -14,6 +27,8 @@ export interface HttpFactoryOptions<
   E extends object = EventMap,
 > extends ApplicationOptions<C, E> {
   readonly port?: number;
+  /** 为 `true` 时在 `HttpFactory.create()` 返回前预编译路由与中间件（不绑定端口），默认 `false`。 */
+  readonly autoBootstrap?: boolean;
   readonly shutdownHooks?: boolean | ShutdownHooksOptions | readonly NodeJS.Signals[];
 }
 export type ListeningHttpServer<
@@ -26,6 +41,8 @@ export interface HttpApp<
 > extends Application<C, E> {
   readonly server: ListeningHttpServer<C, E>;
   use(...middlewares: readonly MiddlewareInput[]): this;
+  /** 仅编译路由、中间件与网关（不绑定 TCP 端口）；幂等，后续 `listen()` 直接复用。 */
+  bootstrap(): Promise<this>;
   inject(input: Request | string | InjectRequestOptions): Promise<Response>;
   publish(topic: string, data: string | ArrayBufferView | ArrayBuffer, compress?: boolean): number;
   listen(port?: number): Promise<ListeningHttpServer<C, E>>;
@@ -33,13 +50,249 @@ export interface HttpApp<
   drain(): Promise<void>;
   [Symbol.asyncDispose](): Promise<void>;
 }
-export interface ServeOptions<C extends Config<any> = Config, E extends object = EventMap> {
-  readonly application?: ApplicationOptions<C, E>;
-  readonly signals?: boolean;
-  readonly port?: number;
-}
 
 const DEFAULT_SIGNALS: readonly NodeJS.Signals[] = Object.freeze(["SIGINT", "SIGTERM"]);
+
+/**
+ * 固定对象形态（Monomorphic Shape）的 HTTP 应用封装类：
+ * 杜绝在运行期通过 `Object.defineProperty` 动态修改 `Application` / `HttpServer` 实例结构，
+ * 让 Bun 1.5 AOT 与 JSC JIT 直接编译为静态偏移量访问与原型链单态内联。
+ */
+class HttpApplication<
+  C extends Config<any> = Config,
+  E extends object = EventMap,
+> implements HttpApp<C, E> {
+  readonly #core: Application<C, E>;
+  readonly #httpServer: HttpServer;
+  readonly #defaultPort: number | undefined;
+  readonly server: ListeningHttpServer<C, E>;
+  #closing: Promise<void> | undefined = undefined;
+  #listening: Promise<ListeningHttpServer<C, E>> | undefined = undefined;
+  #starting: Promise<void> | undefined = undefined;
+  #removeSignals: (() => void) | undefined = undefined;
+  #afterClose: (() => void | Promise<void>) | undefined = undefined;
+  #afterCloseRan = false;
+  readonly #installedSignals: NodeJS.Signals[] = [];
+
+  constructor(core: Application<C, E>, httpServer: HttpServer, defaultPort: number | undefined) {
+    this.#core = core;
+    this.#httpServer = httpServer;
+    this.#defaultPort = defaultPort;
+    const attached = httpServer as ListeningHttpServer<C, E>;
+    this.server = attached;
+    httpServer[ATTACH_HTTP_APP](this, () => this.close());
+  }
+
+  get state(): ApplicationState {
+    return this.#core.state;
+  }
+  get logger(): Logger {
+    return this.#core.logger;
+  }
+  get config(): C {
+    return this.#core.config;
+  }
+  get events(): EventBus<E> {
+    return this.#core.events;
+  }
+
+  init(): Promise<void> {
+    return this.#core.init();
+  }
+  start(): Promise<void> {
+    return this.#core.start();
+  }
+  stop(): Promise<void> {
+    return this.#core.stop();
+  }
+
+  get(token: typeof Config): Config;
+  get<T>(token: InjectionToken<T>): T;
+  get<T>(token: InjectionToken<T>): T {
+    return this.#core.get(token);
+  }
+
+  resolve(token: typeof Config): Promise<Config>;
+  resolve<T>(token: InjectionToken<T>): Promise<T>;
+  resolve<T>(token: InjectionToken<T>): Promise<T> {
+    return this.#core.resolve(token);
+  }
+
+  createScope(kind?: ScopeKind): ScopeContext {
+    return this.#core.createScope(kind);
+  }
+  graph(): DependencyGraphSnapshot {
+    return this.#core.graph();
+  }
+  module(definition: ModuleInput): ModuleRef {
+    return this.#core.module(definition);
+  }
+
+  use(...middlewares: readonly MiddlewareInput[]): this {
+    this.#httpServer.use(...middlewares);
+    return this;
+  }
+
+  async bootstrap(): Promise<this> {
+    await this.#httpServer.bootstrap();
+    return this;
+  }
+
+  inject(input: Request | string | InjectRequestOptions): Promise<Response> {
+    return this.#httpServer.fetch(input);
+  }
+
+  publish(topic: string, data: string | ArrayBufferView | ArrayBuffer, compress?: boolean): number {
+    return this.#httpServer.publish(topic, data, compress);
+  }
+
+  drain(): Promise<void> {
+    return this.#httpServer.drain();
+  }
+
+  [Symbol.asyncDispose](): Promise<void> {
+    return this.close();
+  }
+
+  close(): Promise<void> {
+    if (this.#closing !== undefined) return this.#closing;
+    const core = this.#core;
+    if (
+      this.#starting === undefined &&
+      (core.state === "initializing" || core.state === "starting")
+    ) {
+      return Promise.reject(
+        new ApplicationStateError(`Cannot close application in state "${core.state}".`),
+      );
+    }
+    this.#listening = undefined;
+    const pendingStart = this.#starting;
+    let run: Promise<void> | undefined;
+    // eslint-disable-next-line prefer-const -- self-referenced after await inside IIFE
+    run = (async () => {
+      const detach = this.#removeSignals;
+      this.#removeSignals = undefined;
+      detach?.();
+      if (pendingStart !== undefined) await pendingStart;
+      let primary: unknown;
+      let hasPrimary = false;
+      try {
+        await core.close();
+      } catch (cause) {
+        if (cause instanceof ApplicationStateError && this.#closing === run) {
+          this.#closing = undefined;
+          throw cause;
+        }
+        primary = cause;
+        hasPrimary = true;
+      }
+      const afterClose = this.#afterClose;
+      if (afterClose !== undefined && !this.#afterCloseRan) {
+        this.#afterCloseRan = true;
+        try {
+          await afterClose();
+        } catch (err) {
+          if (hasPrimary) {
+            core.logger.error("HTTP application onAfterClose hook failed.", err, {
+              package: "http",
+              event: "http.app.afterCloseFailed",
+            });
+          } else {
+            throw err;
+          }
+        }
+      }
+      if (hasPrimary) throw primary;
+    })();
+    this.#closing = run;
+    return run;
+  }
+
+  listen(listenPort?: number): Promise<ListeningHttpServer<C, E>> {
+    const core = this.#core;
+    const server = this.#httpServer;
+    const attached = this.server;
+    if (core.state === "starting" || core.state === "running") {
+      const existing = this.#listening ?? (server.url ? Promise.resolve(attached) : undefined);
+      if (existing !== undefined) {
+        if (listenPort === undefined || (listenPort === 0 && server.requestedPort === 0)) {
+          return existing;
+        }
+        return existing.then((bound) => {
+          if (bound.port !== listenPort) {
+            throw new HttpDefinitionError(
+              `HTTP server is listening on port ${bound.port}; cannot listen on ${listenPort}.`,
+            );
+          }
+          return bound;
+        });
+      }
+    }
+    if (core.state !== "initialized") {
+      return Promise.reject(
+        new ApplicationStateError(`Cannot listen in application state "${core.state}".`),
+      );
+    }
+    const target = listenPort ?? this.#defaultPort;
+    if (target !== undefined) {
+      try {
+        server.setPort(target);
+      } catch (cause) {
+        return Promise.reject(cause);
+      }
+    }
+    const startP = core.start();
+    const settled = startP.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.#starting = settled;
+    let cur: Promise<ListeningHttpServer<C, E>> | undefined;
+    // eslint-disable-next-line prefer-const -- self-referenced after await inside IIFE
+    cur = (async () => {
+      try {
+        await startP;
+        if (!server.url) throw new HttpDefinitionError("HTTP server started without a URL.");
+        return attached;
+      } catch (cause) {
+        await this.close().catch(() => undefined);
+        throw cause;
+      } finally {
+        if (this.#starting === settled) this.#starting = undefined;
+        if (this.#listening === cur && core.state !== "running") this.#listening = undefined;
+      }
+    })();
+    this.#listening = cur;
+    return cur;
+  }
+
+  enableShutdownHooks(opts?: ShutdownHooksOptions | readonly NodeJS.Signals[]): this {
+    const norm: ShutdownHooksOptions = Array.isArray(opts)
+      ? { signals: opts as readonly NodeJS.Signals[] }
+      : ((opts ?? {}) as ShutdownHooksOptions);
+    if (norm.onAfterClose !== undefined && this.#afterClose === undefined) {
+      this.#afterClose = norm.onAfterClose;
+    }
+    if (this.#installedSignals.length > 0) return this;
+    const sigs = norm.signals ?? DEFAULT_SIGNALS;
+    if (sigs.length === 0) return this;
+    const onSig = () =>
+      void this.close().catch((c) =>
+        this.#core.logger.error("HTTP application shutdown failed.", c, {
+          package: "http",
+          event: "http.app.shutdownFailed",
+        }),
+      );
+    for (const s of sigs) {
+      process.once(s, onSig);
+      this.#installedSignals.push(s);
+    }
+    this.#removeSignals = () => {
+      for (const s of this.#installedSignals.splice(0)) process.off(s, onSig);
+    };
+    return this;
+  }
+}
 
 export class HttpFactory {
   static async create<C extends Config<any> = Config, E extends object = EventMap>(
@@ -48,6 +301,7 @@ export class HttpFactory {
   ): Promise<HttpApp<C, E>> {
     assertOptionKeys("HttpFactory.create", options, [
       "port",
+      "autoBootstrap",
       "shutdownHooks",
       "logger",
       "diagnostics",
@@ -58,21 +312,21 @@ export class HttpFactory {
       "moduleOverrides",
       "mocker",
     ]);
-    const { port, shutdownHooks, ...appOptions } = options;
-    const app = createApp<C, E>(root, appOptions);
+    const { port, autoBootstrap, shutdownHooks, ...appOptions } = options;
+    const coreApp = createApp<C, E>(root, appOptions);
     try {
-      await app.init();
+      await coreApp.init();
     } catch (cause) {
-      await app.close().catch(() => undefined);
+      await coreApp.close().catch(() => undefined);
       throw cause;
     }
 
     let server: HttpServer;
     try {
-      server = app.get(HttpServer);
+      server = coreApp.get(HttpServer);
       if (port !== undefined) server.setPort(port);
     } catch (cause) {
-      await app.close().catch(() => undefined);
+      await coreApp.close().catch(() => undefined);
       if (cause instanceof HttpDefinitionError) throw cause;
       throw new HttpDefinitionError(
         "HttpFactory.create() requires the root module to import HttpModule.forRoot()/forRootAsync().",
@@ -80,179 +334,18 @@ export class HttpFactory {
       );
     }
 
-    let closing: Promise<void> | undefined;
-    let listening: Promise<ListeningHttpServer<C, E>> | undefined;
-    let starting: Promise<void> | undefined;
-    let removeSignals = (): void => {};
-    let afterClose: (() => void | Promise<void>) | undefined;
-    let afterCloseRan = false;
-    const installed: NodeJS.Signals[] = [];
-    const closeApp = app.close.bind(app);
-    const httpApp = app as HttpApp<C, E>;
-    const attached = server as ListeningHttpServer<C, E>;
-
-    const close = (): Promise<void> => {
-      if (closing) return closing;
-      if (!starting && (app.state === "initializing" || app.state === "starting")) {
-        return Promise.reject(
-          new ApplicationStateError(`Cannot close application in state "${app.state}".`),
-        );
+    const httpApp = new HttpApplication<C, E>(coreApp, server, port);
+    if (shutdownHooks) {
+      httpApp.enableShutdownHooks(shutdownHooks === true ? undefined : shutdownHooks);
+    }
+    if (autoBootstrap === true) {
+      try {
+        await server.bootstrap();
+      } catch (cause) {
+        await httpApp.close().catch(() => undefined);
+        throw cause;
       }
-      listening = undefined;
-      const pendingStart = starting;
-      let run: Promise<void> | undefined;
-      // eslint-disable-next-line prefer-const -- self-referenced after await inside IIFE
-      run = (async () => {
-        removeSignals();
-        if (pendingStart) await pendingStart;
-        let primary: unknown,
-          hasPrimary = false;
-        try {
-          await closeApp();
-        } catch (cause) {
-          if (cause instanceof ApplicationStateError && closing === run) {
-            closing = undefined;
-            throw cause;
-          }
-          primary = cause;
-          hasPrimary = true;
-        }
-        if (afterClose && !afterCloseRan) {
-          afterCloseRan = true;
-          try {
-            await afterClose();
-          } catch (err) {
-            if (hasPrimary)
-              app.logger.error("HTTP application onAfterClose hook failed.", err, {
-                package: "http",
-                event: "http.app.afterCloseFailed",
-              });
-            else throw err;
-          }
-        }
-        if (hasPrimary) throw primary;
-      })();
-      return (closing = run);
-    };
-
-    Object.defineProperty(server, "app", { value: httpApp });
-    Object.defineProperty(server, "close", { value: () => close() });
-
-    const listen = (listenPort?: number): Promise<ListeningHttpServer<C, E>> => {
-      if (app.state === "starting" || app.state === "running") {
-        const existing = listening ?? (server.url ? Promise.resolve(attached) : undefined);
-        if (existing) {
-          if (listenPort === undefined || (listenPort === 0 && server.requestedPort === 0))
-            return existing;
-          return existing.then((bound) => {
-            if (bound.port !== listenPort) {
-              throw new HttpDefinitionError(
-                `HTTP server is listening on port ${bound.port}; cannot listen on ${listenPort}.`,
-              );
-            }
-            return bound;
-          });
-        }
-      }
-      if (app.state !== "initialized") {
-        return Promise.reject(
-          new ApplicationStateError(`Cannot listen in application state "${app.state}".`),
-        );
-      }
-      const target = listenPort ?? port;
-      if (target !== undefined) {
-        try {
-          server.setPort(target);
-        } catch (cause) {
-          return Promise.reject(cause);
-        }
-      }
-      const startP = app.start();
-      const settled = startP.then(
-        () => undefined,
-        () => undefined,
-      );
-      starting = settled;
-      let cur: Promise<ListeningHttpServer<C, E>> | undefined;
-      // eslint-disable-next-line prefer-const -- self-referenced after await inside IIFE
-      cur = (async () => {
-        try {
-          await startP;
-          if (!server.url) throw new HttpDefinitionError("HTTP server started without a URL.");
-          return attached;
-        } catch (cause) {
-          await close().catch(() => undefined);
-          throw cause;
-        } finally {
-          if (starting === settled) starting = undefined;
-          if (listening === cur && app.state !== "running") listening = undefined;
-        }
-      })();
-      return (listening = cur);
-    };
-
-    const enableShutdownHooks = (
-      opts?: ShutdownHooksOptions | readonly NodeJS.Signals[],
-    ): HttpApp<C, E> => {
-      const norm: ShutdownHooksOptions = Array.isArray(opts)
-        ? { signals: opts as readonly NodeJS.Signals[] }
-        : ((opts ?? {}) as ShutdownHooksOptions);
-      if (norm.onAfterClose !== undefined && afterClose === undefined)
-        afterClose = norm.onAfterClose;
-      if (installed.length > 0) return httpApp;
-      const sigs = norm.signals ?? DEFAULT_SIGNALS;
-      if (!sigs.length) return httpApp;
-      const onSig = () =>
-        void close().catch((c) =>
-          app.logger.error("HTTP application shutdown failed.", c, {
-            package: "http",
-            event: "http.app.shutdownFailed",
-          }),
-        );
-      for (const s of sigs) {
-        process.once(s, onSig);
-        installed.push(s);
-      }
-      removeSignals = () => {
-        for (const s of installed.splice(0)) process.off(s, onSig);
-      };
-      return httpApp;
-    };
-
-    Object.defineProperty(app, "server", { value: attached, enumerable: true });
-    const members: Record<PropertyKey, unknown> = {
-      use: (...mws: readonly MiddlewareInput[]) => {
-        server.use(...mws);
-        return httpApp;
-      },
-      inject: (i: Request | string | InjectRequestOptions) => server.fetch(i),
-      publish: (t: string, d: string | ArrayBufferView | ArrayBuffer, c?: boolean) =>
-        server.publish(t, d, c),
-      close,
-      [Symbol.asyncDispose]: () => close(),
-      listen,
-      enableShutdownHooks,
-      drain: () => server.drain(),
-    };
-    for (const k of Reflect.ownKeys(members)) Object.defineProperty(app, k, { value: members[k] });
-    if (shutdownHooks) enableShutdownHooks(shutdownHooks === true ? undefined : shutdownHooks);
+    }
     return httpApp;
-  }
-}
-
-export async function serve<C extends Config<any> = Config, E extends object = EventMap>(
-  root: ModuleInput,
-  options: ServeOptions<C, E> = {},
-): Promise<ListeningHttpServer<C, E>> {
-  const app = await HttpFactory.create<C, E>(root, {
-    ...options.application,
-    ...(options.port === undefined ? {} : { port: options.port }),
-    shutdownHooks: options.signals ?? false,
-  });
-  try {
-    return await app.listen(options.port);
-  } catch (cause) {
-    await app.close().catch(() => undefined);
-    throw cause;
   }
 }

@@ -174,39 +174,68 @@ export class HttpError extends Error {
   }
 }
 
-function statusError(status: number, name: string, defaultExpose = true) {
-  class Sub extends HttpError {
-    constructor(message?: string, options?: HttpErrorOptions) {
-      super(
-        status,
-        message,
-        defaultExpose ? options : { ...options, expose: options?.expose ?? false },
-      );
-      this.name = name;
-    }
-  }
-  Object.defineProperty(Sub, "name", { value: name });
-  return Sub;
+function withUnexposedDefault(options?: HttpErrorOptions): HttpErrorOptions {
+  return options === undefined
+    ? { expose: false }
+    : options.expose === undefined
+      ? { ...options, expose: false }
+      : options;
 }
 
-export const BadRequestError = statusError(400, "BadRequestError");
-export type BadRequestError = HttpError;
-export const UnauthorizedError = statusError(401, "UnauthorizedError");
-export type UnauthorizedError = HttpError;
-export const ForbiddenError = statusError(403, "ForbiddenError");
-export type ForbiddenError = HttpError;
-export const NotFoundError = statusError(404, "NotFoundError");
-export type NotFoundError = HttpError;
-export const ConflictError = statusError(409, "ConflictError");
-export type ConflictError = HttpError;
-export const UnprocessableEntityError = statusError(422, "UnprocessableEntityError");
-export type UnprocessableEntityError = HttpError;
-export const TooManyRequestsError = statusError(429, "TooManyRequestsError");
-export type TooManyRequestsError = HttpError;
-export const InternalServerError = statusError(500, "InternalServerError", false);
-export type InternalServerError = HttpError;
-export const ServiceUnavailableError = statusError(503, "ServiceUnavailableError");
-export type ServiceUnavailableError = HttpError;
+export class BadRequestError extends HttpError {
+  constructor(message?: string, options?: HttpErrorOptions) {
+    super(400, message, options);
+    this.name = "BadRequestError";
+  }
+}
+export class UnauthorizedError extends HttpError {
+  constructor(message?: string, options?: HttpErrorOptions) {
+    super(401, message, options);
+    this.name = "UnauthorizedError";
+  }
+}
+export class ForbiddenError extends HttpError {
+  constructor(message?: string, options?: HttpErrorOptions) {
+    super(403, message, options);
+    this.name = "ForbiddenError";
+  }
+}
+export class NotFoundError extends HttpError {
+  constructor(message?: string, options?: HttpErrorOptions) {
+    super(404, message, options);
+    this.name = "NotFoundError";
+  }
+}
+export class ConflictError extends HttpError {
+  constructor(message?: string, options?: HttpErrorOptions) {
+    super(409, message, options);
+    this.name = "ConflictError";
+  }
+}
+export class UnprocessableEntityError extends HttpError {
+  constructor(message?: string, options?: HttpErrorOptions) {
+    super(422, message, options);
+    this.name = "UnprocessableEntityError";
+  }
+}
+export class TooManyRequestsError extends HttpError {
+  constructor(message?: string, options?: HttpErrorOptions) {
+    super(429, message, options);
+    this.name = "TooManyRequestsError";
+  }
+}
+export class InternalServerError extends HttpError {
+  constructor(message?: string, options?: HttpErrorOptions) {
+    super(500, message, withUnexposedDefault(options));
+    this.name = "InternalServerError";
+  }
+}
+export class ServiceUnavailableError extends HttpError {
+  constructor(message?: string, options?: HttpErrorOptions) {
+    super(503, message, options);
+    this.name = "ServiceUnavailableError";
+  }
+}
 
 export class HttpValidationError extends HttpError {
   readonly issues: readonly HttpValidationIssue[];

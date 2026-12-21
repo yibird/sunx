@@ -14,6 +14,7 @@ import { HttpDefinitionError, type ErrorFilterClass } from "./errors.ts";
 import { getControllerMetadata } from "./routing.ts";
 import { HttpServer, type HttpServerSettings } from "./server.ts";
 import type { HttpMiddleware, HttpMiddlewareFn } from "./types.ts";
+import type { ResponseSchemaMode } from "./validation.ts";
 
 export function assertOptionKeys<T extends object>(
   name: string,
@@ -65,6 +66,8 @@ export interface HttpModuleOptions {
   readonly shutdown?: HttpShutdownOptions;
   readonly onError?: ErrorFilterClass;
   readonly timeout?: number;
+  /** 全局默认响应 Schema 运行期策略（`"strip"` | `"validate"` | `"none"`，默认 `"strip"`）。 */
+  readonly responseMode?: ResponseSchemaMode;
 }
 export type HttpModuleAsyncOptions<D extends readonly ProviderDependency[] = readonly []> =
   AsyncModuleConfig<Omit<HttpModuleOptions, "imports"> | undefined | void, D>;
