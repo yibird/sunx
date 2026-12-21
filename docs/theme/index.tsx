@@ -10,6 +10,8 @@ import { Button, Link, renderHtmlOrText } from "@rspress/core/theme-original";
 import clsx from "clsx";
 import type { ReactNode } from "react";
 import { SunxWordmark } from "./SunxWordmark";
+import "@rspress/core/dist/theme/components/HomeHero/index.css";
+import "@rspress/core/dist/theme/components/NavTitle/index.css";
 import "./custom.css";
 
 export * from "@rspress/core/theme-original";
