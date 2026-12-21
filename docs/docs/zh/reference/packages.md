@@ -17,6 +17,7 @@ Sunx 采用**微内核 + 正交基础设施包**架构，共包含 **17 个独�
 | `@sunxjs/observability` | 7 大子系统 Metrics/Tracing 桥接、鸭子类型 OTel 适配与 Prometheus 0.0.4 导出（[指标与追踪](/ops/observability)） | `.`、`./http`、`./rpc`、`./cache`、`./schedule`、`./storage`、`./queue`、`./email`、`./otel`、`./prometheus` | `@sunxjs/core`、`@sunxjs/http`、`@sunxjs/rpc`、`@sunxjs/cache`、`@sunxjs/schedule`、`@sunxjs/storage`、`@sunxjs/queue`、`@sunxjs/email` | 无第三方依赖（OTel 适配器按接口鸭子类型对接 `@opentelemetry/api`） |
 | `@sunxjs/sql` | 原生 `Bun.SQL`、连接校验、健康检查、命名多连接、单遍脱敏追踪（[SQL](/data/sql)） | `.` | `@sunxjs/core` | — |
 | `@sunxjs/drizzle` | Drizzle ORM 1.0 集成、Bun 原生驱动、复用 `@sunxjs/sql` 连接池、SQLite 串行队列、`@Transactional()` 与 `drizzleInMemory()`（[Drizzle](/data/drizzle)） | `.` | `@sunxjs/core` | `drizzle-orm`（`1.0.0-rc.6` / `^1.0.0`）、`@sunxjs/sql`（可选） |
+| `@sunxjs/prisma` | Prisma 8（contract-based）集成、`@prisma/orm-postgres` / `@prisma/orm-sqlite` 惰性加载、`@Transactional()`、错误分类与健康检查（[Prisma](/data/prisma)） | `.` | `@sunxjs/core` | `@prisma/orm-postgres >= 8.0.0-rc.1`（可选）、`@prisma/orm-sqlite >= 8.0.0-rc.1`（可选）、`@sunxjs/sql`（可选） |
 | `@sunxjs/cache` | L1/L2 多级缓存、O(1) LRU `MemoryStore`、Singleflight、代际失效与批量读写（[多级缓存](/data/cache)） | `.`、`./testing` | `@sunxjs/core` | — |
 | `@sunxjs/storage` | 统一对象/文件存储：Memory、LocalFs（原子写/软链防护）、Bun 原生 S3、多磁盘管理（[对象存储](/infra/storage)） | `.`、`./testing` | `@sunxjs/core` | — |
 | `@sunxjs/queue` | 后台任务队列：Memory、Bun 原生 Redis Streams（Lua/EVALSHA）、BullMQ、RabbitMQ、DLQ（[任务队列](/infra/queue)） | `.`、`./redis`、`./bullmq`、`./rabbitmq`、`./testing` | `@sunxjs/core` | `bullmq >= 5.0.0`（可选）、`amqplib >= 0.10.0`（可选） |
@@ -128,6 +129,7 @@ Sunx 通过严格的 `package.json` `exports` 映射控制公共 API 边界。**
 |---|---|
 | `@sunxjs/cache` | `CacheModule`、`Cache`、`MemoryStore`、`CacheError` 系列、多级缓存与失效契约 |
 | `@sunxjs/drizzle` | `DrizzleModule`、`@InjectDrizzle`、`@InjectTransactionHost`、`@Transactional`、`DrizzleTransactionHost`、`bunSqlOf`、`classifySqlError`、`drizzleCheck`、`drizzleInMemory`、`DRIZZLE_EVENTS` |
+| `@sunxjs/prisma` | `PrismaModule`、`@InjectPrisma`、`@InjectTransactionHost`、`@Transactional`、`PrismaTransactionHost`、`classifyPrismaError`、`prismaErrors`、`prismaCheck`、`PRISMA_EVENTS` |
 | `@sunxjs/cache/testing` | `verifyCacheStoreContract()`、`verifyCacheNotifierContract()` |
 | `@sunxjs/storage` | `StorageModule`、`Storage`、`StorageManager`、`MemoryStorageDriver`、`LocalStorageDriver`、`S3StorageDriver`、`StorageError` 系列 |
 | `@sunxjs/storage/testing` | `verifyStorageDriverContract()` |

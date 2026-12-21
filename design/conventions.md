@@ -37,6 +37,7 @@
 | `@sunxjs/auth` | `AUTH_EVENTS` | `auth.session.*`、`auth.token.*`、`auth.authz.*`、`auth.store.*` |
 | `@sunxjs/sql` | `SQL_EVENTS` | `sql.connection.*` |
 | `@sunxjs/drizzle` | `DRIZZLE_EVENTS` | `drizzle.database.*`、`drizzle.transaction.*` |
+| `@sunxjs/prisma` | `PRISMA_EVENTS` | `prisma.client.*`、`prisma.transaction.*` |
 
 Core 诊断事件的 `type` 使用同一命名规则；诊断不是 EventBus 事件，但字段约定相同。
 

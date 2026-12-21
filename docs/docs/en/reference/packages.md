@@ -17,6 +17,7 @@ Sunx follows a **microkernel + orthogonal infrastructure packages** architecture
 | `@sunxjs/observability` | Metrics/Tracing bridges for 7 subsystems, duck-typed OTel adapter, Prometheus 0.0.4 exporter ([Metrics & Tracing](/en/ops/observability)) | `.`, `./http`, `./rpc`, `./cache`, `./schedule`, `./storage`, `./queue`, `./email`, `./otel`, `./prometheus` | `@sunxjs/core`, `@sunxjs/http`, `@sunxjs/rpc`, `@sunxjs/cache`, `@sunxjs/schedule`, `@sunxjs/storage`, `@sunxjs/queue`, `@sunxjs/email` | Zero third-party deps (OTel adapter duck-types `@opentelemetry/api`) |
 | `@sunxjs/sql` | Native `Bun.SQL`, startup verification, health checks, named connections, sanitized tracing ([SQL](/en/data/sql)) | `.` | `@sunxjs/core` | — |
 | `@sunxjs/drizzle` | Drizzle ORM 1.0 integration, Bun native drivers, shared `@sunxjs/sql` pools, SQLite turn serialization, `@Transactional()` & `drizzleInMemory()` ([Drizzle](/en/data/drizzle)) | `.` | `@sunxjs/core` | `drizzle-orm` (`1.0.0-rc.6` / `^1.0.0`), `@sunxjs/sql` (optional) |
+| `@sunxjs/prisma` | Prisma 8 (contract-based) integration, lazy `@prisma/orm-postgres` / `@prisma/orm-sqlite` loading, `@Transactional()`, error classification & health checks ([Prisma](/en/data/prisma)) | `.` | `@sunxjs/core` | `@prisma/orm-postgres >= 8.0.0-rc.1` (optional), `@prisma/orm-sqlite >= 8.0.0-rc.1` (optional), `@sunxjs/sql` (optional) |
 | `@sunxjs/cache` | Multi-level L1/L2 caching, O(1) LRU `MemoryStore`, Singleflight, generational invalidation, batch ops ([Caching](/en/data/cache)) | `.`, `./testing` | `@sunxjs/core` | — |
 | `@sunxjs/storage` | Unified object/file storage: Memory, LocalFs (atomic writes & symlink guard), Bun-native S3, multi-disk manager ([Object Storage](/en/infra/storage)) | `.`, `./testing` | `@sunxjs/core` | — |
 | `@sunxjs/queue` | Reliable job queues: Memory, Bun-native Redis Streams (Lua/EVALSHA), BullMQ, RabbitMQ, DLQ ([Job Queue](/en/infra/queue)) | `.`, `./redis`, `./bullmq`, `./rabbitmq`, `./testing` | `@sunxjs/core` | `bullmq >= 5.0.0` (optional), `amqplib >= 0.10.0` (optional) |
@@ -128,6 +129,7 @@ Sunx enforces public API boundaries strictly through `package.json` `exports`. *
 |---|---|
 | `@sunxjs/cache` | `CacheModule`, `Cache`, `MemoryStore`, `CacheError` hierarchy, multi-level & invalidation contracts |
 | `@sunxjs/drizzle` | `DrizzleModule`, `@InjectDrizzle`, `@InjectTransactionHost`, `@Transactional`, `DrizzleTransactionHost`, `bunSqlOf`, `classifySqlError`, `drizzleCheck`, `drizzleInMemory`, `DRIZZLE_EVENTS` |
+| `@sunxjs/prisma` | `PrismaModule`, `@InjectPrisma`, `@InjectTransactionHost`, `@Transactional`, `PrismaTransactionHost`, `classifyPrismaError`, `prismaErrors`, `prismaCheck`, `PRISMA_EVENTS` |
 | `@sunxjs/cache/testing` | `verifyCacheStoreContract()`, `verifyCacheNotifierContract()` |
 | `@sunxjs/storage` | `StorageModule`, `Storage`, `StorageManager`, `MemoryStorageDriver`, `LocalStorageDriver`, `S3StorageDriver`, `StorageError` hierarchy |
 | `@sunxjs/storage/testing` | `verifyStorageDriverContract()` |

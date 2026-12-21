@@ -79,6 +79,7 @@ export default defineConfig({
       "openapi",
       "auth",
       "drizzle",
+      "prisma",
       "cache",
       "storage",
       "sql",

@@ -1,0 +1,79 @@
+{
+  "name": "@sunxjs/prisma",
+  "version": "0.0.1",
+  "description": "Prisma 8 integration for @sunxjs/core and Bun: registers @prisma/orm-postgres and @prisma/orm-sqlite runtimes, propagates AsyncLocalStorage transactions via @Transactional() and PrismaTransactionHost, maps Prisma errors, and exposes health checks",
+  "keywords": [
+    "sunx",
+    "bun",
+    "prisma",
+    "prisma-8",
+    "orm",
+    "database",
+    "postgres",
+    "sqlite",
+    "transactions"
+  ],
+  "license": "MIT",
+  "author": "zchengfeng",
+  "homepage": "https://github.com/yibird/sunx#readme",
+  "bugs": {
+    "url": "https://github.com/yibird/sunx/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yibird/sunx.git",
+    "directory": "packages/prisma"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "bun": ">=1.5.0"
+  },
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "typecheck": "bun check",
+    "test": "bun test ./test",
+    "test:coverage": "bun test --coverage ./test"
+  },
+  "dependencies": {
+    "@sunxjs/core": "workspace:*"
+  },
+  "peerDependencies": {
+    "@prisma/orm-postgres": ">=8.0.0-rc.1",
+    "@prisma/orm-sqlite": ">=8.0.0-rc.1",
+    "@sunxjs/sql": "workspace:*"
+  },
+  "peerDependenciesMeta": {
+    "@prisma/orm-postgres": {
+      "optional": true
+    },
+    "@prisma/orm-sqlite": {
+      "optional": true
+    },
+    "@sunxjs/sql": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@prisma/orm-postgres": "8.0.0-rc.29",
+    "@prisma/orm-sqlite": "8.0.0-rc.29",
+    "@sunxjs/sql": "workspace:*",
+    "@types/bun": "^1.5.0"
+  }
+}

@@ -12,6 +12,7 @@ Sunx groups database clients and caching under **Data**. Every module shares the
 |---|---|---|
 | Raw SQL, maximum speed, zero dependencies | [`@sunxjs/sql`](./sql) | Exposes the real `Bun.SQL` client (`instanceof SQL`), startup `SELECT 1` verification, health checks, named connections, sanitized query tracing, and `unwrapSql` / `bindSqlHandle` |
 | Type-safe SQL builder, relational queries & Bun native drivers | [`@sunxjs/drizzle`](./drizzle) | Drizzle ORM `1.0.0-rc.6` over `bun-sql/*` & `bun-sqlite`, shared `@sunxjs/sql` pools, `DrizzleTransactionHost`, `@Transactional()`, SQLite async guard & `drizzleInMemory()` |
+| Contract-based pure-TS ORM & interactive transactions | [`@sunxjs/prisma`](./prisma) | Prisma 8 (`@prisma/orm-postgres` / `@prisma/orm-sqlite`), lazy runtime loading, `PrismaTransactionHost`, `@Transactional()`, error classification & health checks |
 | Hot-key caching, thundering-herd coalescing, L1/L2 consistency | [`@sunxjs/cache`](./cache) | Zero-dependency `MemoryStore` (O(1) LRU), Singleflight coalescing, cross-node invalidation, and pluggable remote stores |
 
 ## Shared Lifecycle & Observability

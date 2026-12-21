@@ -25,7 +25,8 @@
     "packages/auth",
     "packages/testing",
     "packages/cli",
-    "packages/drizzle"
+    "packages/drizzle",
+    "packages/prisma"
   ],
   "scripts": {
     "prepare": "simple-git-hooks",
