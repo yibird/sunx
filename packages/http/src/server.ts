@@ -1761,6 +1761,19 @@ export class HttpServer {
         ? this.#settleFastWithTimeout(res, route, ctx, route.timeoutMs)
         : this.#settleFast(res, route, ctx);
     }
+    if (!isThenable(res) && !(res instanceof SseStream) && ctx.fastClose()) {
+      try {
+        return normalizeResult(
+          res as never,
+          route.preparedHeaders,
+          route.status,
+          route.defaultStatus,
+          route.syncResponseSerializer,
+        );
+      } catch (err) {
+        return this.#beginFail(ctx, route.timeoutMs, false, err);
+      }
+    }
     return isThenable(res)
       ? this.#startAsyncFast(route, ctx, res, false)
       : this.#finishSync(route, ctx, res, false);
@@ -1915,8 +1928,32 @@ export class HttpServer {
     );
     const syncResponseSerializer = compiledResponse?.syncSerializer;
     const asyncResponseProcessor = compiledResponse?.processAndSerialize;
-    const fast =
-      mw.length === 0 && !isSse && !hasInputSchema && asyncResponseProcessor === undefined;
+    const compiledValidator =
+      hasInputSchema && schemas ? compileRouteValidator(schemas) : undefined;
+    const fast = mw.length === 0 && !isSse && asyncResponseProcessor === undefined;
+    let effectiveInvoke: (input: HttpContext) => unknown = handlerFn;
+    if (fast && compiledValidator !== undefined) {
+      if (zeroArgFn !== undefined) {
+        const settleZero = (validated: PromiseLike<RouteInput>): Promise<unknown> =>
+          Promise.resolve(validated).then(() => zeroArgFn());
+        effectiveInvoke = (ctx) => {
+          const validated = compiledValidator(ctx);
+          return isThenable(validated) ? settleZero(validated) : zeroArgFn();
+        };
+      } else {
+        const settleInput = (
+          validated: PromiseLike<RouteInput>,
+          ctx: RequestContext,
+        ): Promise<unknown> =>
+          Promise.resolve(validated).then((inp) => handlerFn(createHandlerInput(ctx, inp)));
+        effectiveInvoke = (ctx) => {
+          const validated = compiledValidator(ctx);
+          return isThenable(validated)
+            ? settleInput(validated, ctx as RequestContext)
+            : handlerFn(createHandlerInput(ctx as RequestContext, validated));
+        };
+      }
+    }
     let chain: MiddlewareHandler | undefined;
     if (!fast) {
       const respond = (ctx: HttpContext, res: unknown): Response | Promise<Response> => {
@@ -1996,8 +2033,6 @@ export class HttpServer {
           });
         }
       } else {
-        const compiledValidator =
-          hasInputSchema && schemas ? compileRouteValidator(schemas) : undefined;
         const invokeAfterAsyncValidate = (
           validated: PromiseLike<RouteInput>,
           ctx: HttpContext,
@@ -2042,8 +2077,8 @@ export class HttpServer {
       defaultStatus,
       syncResponseSerializer,
       chain,
-      handlerFn,
-      fast ? zeroArgFn : undefined,
+      effectiveInvoke,
+      fast && !hasInputSchema ? zeroArgFn : undefined,
       fast,
       !fast && usesBodyLimit(mw),
       liveTpl,
@@ -2296,6 +2331,19 @@ export class HttpServer {
         return this.#beginFail(ctx, route.timeoutMs, allow, err);
       }
       if (res instanceof Response && ctx.fastClose()) return res;
+      if (!isThenable(res) && !(res instanceof SseStream) && ctx.fastClose()) {
+        try {
+          return normalizeResult(
+            res as never,
+            route.preparedHeaders,
+            route.status,
+            route.defaultStatus,
+            route.syncResponseSerializer,
+          );
+        } catch (err) {
+          return this.#beginFail(ctx, route.timeoutMs, allow, err);
+        }
+      }
       return isThenable(res)
         ? this.#startAsyncFast(route, ctx, res, allow)
         : this.#finishSync(route, ctx, res, allow);

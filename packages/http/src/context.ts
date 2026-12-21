@@ -575,11 +575,6 @@ export class HandlerInput implements HttpContext {
   readonly #query: unknown;
   readonly #headers: unknown;
   readonly valid: Readonly<RouteInput>;
-  readonly req: BunRequest;
-  readonly request: BunRequest;
-  readonly method: HttpMethod;
-  readonly path: string;
-  readonly route: RouteInfo;
   json(v: unknown, i?: ResponseInit): Response {
     return json(v, i);
   }
@@ -596,17 +591,33 @@ export class HandlerInput implements HttpContext {
     return noContent(i);
   }
 
-  constructor(ctx: RequestContext, input: RouteInput) {
+  constructor(ctx: RequestContext, input: RouteInput, checkBody = true) {
     this.#ctx = ctx;
-    this.req = this.request = ctx.request;
-    this.method = ctx.method;
-    this.path = ctx.path;
-    this.route = ctx.route;
-    this.#params = "params" in input ? input.params : UNSET;
-    this.#query = "query" in input ? input.query : UNSET;
-    this.#headers = "headers" in input ? input.headers : UNSET;
+    const p = input.params;
+    const q = input.query;
+    const h = input.headers;
+    this.#params = p !== undefined || "params" in input ? p : UNSET;
+    this.#query = q !== undefined || "query" in input ? q : UNSET;
+    this.#headers = h !== undefined || "headers" in input ? h : UNSET;
     this.valid = input;
-    if ("body" in input) (this as { body?: unknown }).body = input.body;
+    if (checkBody && (input.body !== undefined || "body" in input)) {
+      (this as { body?: unknown }).body = input.body;
+    }
+  }
+  get req(): BunRequest {
+    return this.#ctx.request;
+  }
+  get request(): BunRequest {
+    return this.#ctx.request;
+  }
+  get method(): HttpMethod {
+    return this.#ctx.method;
+  }
+  get path(): string {
+    return this.#ctx.path;
+  }
+  get route(): RouteInfo {
+    return this.#ctx.route;
   }
   /** @internal */
   get [HTTP_MODULE_REF](): ModuleRef | undefined {
@@ -667,5 +678,15 @@ export class HandlerInput implements HttpContext {
   }
 }
 
+class HandlerBodyInput extends HandlerInput {
+  readonly body: unknown;
+  constructor(ctx: RequestContext, input: RouteInput) {
+    super(ctx, input, false);
+    this.body = input.body;
+  }
+}
+
 export const createHandlerInput = (ctx: RequestContext, input: RouteInput): HttpContext =>
-  new HandlerInput(ctx, input);
+  input.body !== undefined || "body" in input
+    ? new HandlerBodyInput(ctx, input)
+    : new HandlerInput(ctx, input, false);
