@@ -2,17 +2,31 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { HttpContext, StateKey } from "@sunxjs/http";
 import {
+  Controller,
+  Get,
+  HttpFactory,
+  HttpModule,
+  type HttpContext,
+  type StateKey,
+} from "@sunxjs/http";
+import { createApp, defineModule, Injectable, LOGGER, type Logger } from "@sunxjs/core";
+import {
+  buildFlatRecord,
   createSanitizer,
   createStructuredLogger,
   FileTransport,
+  jsonFormat,
   LoggerConfigurationError,
+  LoggerModule,
   MemoryTransport,
+  parseTraceparent,
+  safeJsonStringify,
   serializeError,
   StreamTransport,
+  STRUCTURED_LOGGER,
 } from "../index.ts";
-import { httpLogging } from "../src/http.ts";
+import { getRequestLogger, getRequestTrace, httpLogging } from "../src/http.ts";
 
 const tempDirs: string[] = [];
 
@@ -238,5 +252,258 @@ describe("@sunxjs/logger regressions", () => {
     expect((parsed.nested as Record<string, unknown>).ok).toBe(true);
     expect(parsed.accessToken).toBe("[REDACTED]");
     expect(parsed.region).toBe("cn");
+  });
+
+  it("LoggerModule defaults to global=true and replaceAppLogger=true, validates options, and supports opt-out", async () => {
+    expect(() => LoggerModule.forRoot({ global: "yes" as never })).toThrow(
+      LoggerConfigurationError,
+    );
+    expect(() => LoggerModule.forRoot({}, { replaceAppLogger: 1 as never })).toThrow(
+      LoggerConfigurationError,
+    );
+    expect(() =>
+      LoggerModule.forRootAsync({ useFactory: () => ({}), global: "no" as never }),
+    ).toThrow(LoggerConfigurationError);
+    expect(() =>
+      LoggerModule.forRootAsync({ useFactory: () => ({}), replaceAppLogger: 0 as never }),
+    ).toThrow(LoggerConfigurationError);
+
+    const memory = new MemoryTransport();
+    const defaultMod = LoggerModule.forRoot({ level: "info", transports: [memory] });
+    expect(defaultMod.global).toBe(true);
+    expect(defaultMod.exports).toContain(STRUCTURED_LOGGER);
+    expect(defaultMod.exports).toContain(LOGGER);
+
+    @Injectable(LOGGER)
+    class ChildConsumer {
+      constructor(readonly log: Logger) {}
+    }
+    const ChildMod = defineModule({
+      name: "ChildMod",
+      providers: [ChildConsumer],
+      exports: [ChildConsumer],
+    });
+    const app = createApp(
+      defineModule({
+        name: "LoggerGlobalApp",
+        imports: [defaultMod, ChildMod],
+      }),
+    );
+    await app.init();
+    const structured = app.get(STRUCTURED_LOGGER);
+    expect(app.get(LOGGER)).toBe(structured);
+    expect(app.logger).toBe(structured);
+    expect(app.module(ChildMod).get(ChildConsumer).log).toBe(structured);
+    await app.close();
+
+    const optOutMod = LoggerModule.forRoot(
+      { level: "info", transports: [memory] },
+      { global: false, replaceAppLogger: false },
+    );
+    expect(optOutMod.global).toBe(false);
+    expect(optOutMod.exports).toEqual([STRUCTURED_LOGGER]);
+
+    const asyncOptOutMod = LoggerModule.forRootAsync({
+      global: false,
+      replaceAppLogger: false,
+      useFactory: () => ({ level: "warn", transports: [memory] }),
+    });
+    expect(asyncOptOutMod.global).toBe(false);
+    expect(asyncOptOutMod.exports).toEqual([STRUCTURED_LOGGER]);
+
+    const asyncApp = createApp(
+      defineModule({
+        name: "LoggerAsyncGlobalApp",
+        imports: [
+          LoggerModule.forRootAsync({
+            useFactory: () => ({ level: "info", transports: [memory] }),
+          }),
+        ],
+      }),
+    );
+    await asyncApp.init();
+    expect(asyncApp.logger).toBe(asyncApp.get(STRUCTURED_LOGGER));
+    await asyncApp.close();
+  });
+
+  it("httpLogging() zero-logger overload lazily resolves LOGGER from ctx.scope and degrades gracefully", async () => {
+    const memory = new MemoryTransport();
+    const logger = createStructuredLogger({ level: "info", transports: [memory] });
+    const mw = httpLogging();
+
+    const state = new Map<symbol, unknown>();
+    const makeCtx = (scope: unknown): HttpContext =>
+      ({
+        req: { url: "http://localhost:3000/items/1" },
+        method: "GET",
+        path: "/items/:id",
+        query: new URLSearchParams(),
+        headers: new Headers(),
+        route: { method: "GET", path: "/items/:id" },
+        state,
+        scope,
+        get: <T>(k: StateKey<T>) => state.get(k) as T | undefined,
+        set: <T>(k: StateKey<T>, v: T) => state.set(k, v),
+        onAbort: () => () => {},
+      }) as unknown as HttpContext;
+
+    const okRes = await mw.handle(
+      makeCtx({
+        resolve: async (token: unknown) => {
+          expect(token).toBe(LOGGER);
+          return logger;
+        },
+      }),
+      async () => new Response("ok", { status: 200 }),
+    );
+    expect(okRes.status).toBe(200);
+    expect(memory.findByEvent("http.request.completed")).toHaveLength(1);
+
+    // 缺失或异常 scope 时安全放行 next()，不抛错。
+    const missingScopeRes = await mw.handle(makeCtx(undefined), async () => new Response("ok"));
+    expect(missingScopeRes.status).toBe(200);
+    const brokenScopeRes = await mw.handle(
+      makeCtx({
+        resolve: async () => {
+          throw new Error("scope disposed");
+        },
+      }),
+      async () => new Response("ok"),
+    );
+    expect(brokenScopeRes.status).toBe(200);
+  });
+
+  it("direct jsonFormat, zero-split parseTraceparent, and zero-scope httpLogging preserve exact parity", async () => {
+    const fmt = jsonFormat();
+    const circular: Record<string, unknown> = { tag: "c" };
+    circular.self = circular;
+
+    const entries = [
+      {
+        timestamp: "2026-12-21T00:00:00.000Z",
+        level: "info" as const,
+        message: 'hello "world" \\ \n 中文',
+        event: "order.paid",
+        package: "orders",
+        traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+        spanId: "00f067aa0ba902b7",
+        requestId: "req-1",
+        context: {
+          count: 42,
+          negZero: -0,
+          nanVal: Number.NaN,
+          flag: true,
+          nil: null,
+          unicode: "☀️ sunx",
+          big: 9007199254740993n,
+          circ: circular,
+          ignoredFn: () => {},
+          ignoredUndef: undefined,
+        },
+      },
+      {
+        timestamp: "2026-12-21T00:00:00.000Z",
+        level: "warn" as const,
+        message: "late filter collision",
+        context: { level: "spoofed", ok: 1 },
+      },
+      {
+        timestamp: "2026-12-21T00:00:00.000Z",
+        level: "error" as const,
+        message: "with collision",
+        context: { userId: "u1" },
+        collisions: { message: "user-msg" },
+        error: { name: "Error", message: "boom" },
+      },
+    ];
+
+    for (const entry of entries) {
+      expect(JSON.parse(fmt(entry))).toEqual(JSON.parse(safeJsonStringify(buildFlatRecord(entry))));
+    }
+
+    expect(parseTraceparent("  00-4BF92F3577B34DA6A3CE929D0E0E4736-00F067AA0BA902B7-01  ")).toEqual(
+      {
+        version: "00",
+        traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+        spanId: "00f067aa0ba902b7",
+        traceFlags: "01",
+      },
+    );
+    expect(
+      parseTraceparent("01-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01-vendor"),
+    ).toEqual({
+      version: "01",
+      traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+      spanId: "00f067aa0ba902b7",
+      traceFlags: "01",
+    });
+    expect(
+      parseTraceparent("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01-extra"),
+    ).toBeUndefined();
+    expect(
+      parseTraceparent("01-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01extra"),
+    ).toBeUndefined();
+    expect(
+      parseTraceparent("ff-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"),
+    ).toBeUndefined();
+    expect(
+      parseTraceparent("00-00000000000000000000000000000000-00f067aa0ba902b7-01"),
+    ).toBeUndefined();
+    expect(
+      parseTraceparent("00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000000-01"),
+    ).toBeUndefined();
+
+    // Shared zero-arg httpLogging() across two independent HttpFactory apps resolves each app's LOGGER via ModuleRef without touching ctx.scope or ctx.state
+    const sharedMw = httpLogging();
+    const memA = new MemoryTransport();
+    const memB = new MemoryTransport();
+    let seenTraceId: string | undefined;
+    let seenLoggerDefined = false;
+
+    @Controller("/check")
+    class CheckController {
+      @Get("/")
+      run(ctx: HttpContext) {
+        seenTraceId = getRequestTrace(ctx)?.traceId;
+        seenLoggerDefined = getRequestLogger(ctx) !== undefined;
+        return { ok: true };
+      }
+    }
+
+    const appA = await HttpFactory.create(
+      defineModule({
+        imports: [
+          LoggerModule.forRoot({ level: "info", transports: [memA] }),
+          HttpModule.forRoot({ controllers: [CheckController], middleware: [sharedMw] }),
+        ],
+        providers: [CheckController],
+      }),
+      { autoBootstrap: true },
+    );
+    const appB = await HttpFactory.create(
+      defineModule({
+        imports: [
+          LoggerModule.forRoot({ level: "info", transports: [memB] }),
+          HttpModule.forRoot({ controllers: [CheckController], middleware: [sharedMw] }),
+        ],
+        providers: [CheckController],
+      }),
+      { autoBootstrap: true },
+    );
+    try {
+      const resA = await appA.inject("/check");
+      expect(resA.status).toBe(200);
+      expect(seenTraceId).toHaveLength(32);
+      expect(seenLoggerDefined).toBe(true);
+      expect(memA.findByEvent("http.request.completed")).toHaveLength(1);
+      expect(memB.findByEvent("http.request.completed")).toHaveLength(0);
+
+      const resB = await appB.inject("/check");
+      expect(resB.status).toBe(200);
+      expect(memB.findByEvent("http.request.completed")).toHaveLength(1);
+    } finally {
+      await appA.close();
+      await appB.close();
+    }
   });
 });

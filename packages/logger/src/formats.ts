@@ -1,5 +1,5 @@
 import { LoggerConfigurationError } from "./errors.ts";
-import { setProp } from "./internal.ts";
+import { EMPTY_CONTEXT, setProp } from "./internal.ts";
 import type { ActiveLogLevel } from "./levels.ts";
 import {
   RESERVED_LOG_FIELDS,
@@ -151,6 +151,45 @@ export function safeJsonStringify(value: unknown): string {
 }
 
 /**
+ * 零逃逸可打印 7-bit ASCII 字符串快速 JSON 引号包装；
+ * 仅当包含控制字符、`"`、`\` 或非 ASCII 字符时回退 C++ `JSON.stringify`。
+ */
+function fastJsonString(str: string): string {
+  const len = str.length;
+  for (let i = 0; i < len; i++) {
+    const c = str.charCodeAt(i);
+    if (c < 0x20 || c > 0x7e || c === 0x22 || c === 0x5c) {
+      return JSON.stringify(str);
+    }
+  }
+  return `"${str}"`;
+}
+
+/** 有界属性名 JSON 前缀缓存（`key` -> `,"key":`），消除重复扫描固定业务键名与多余绳索拼接节点。 */
+const SAFE_JSON_KEY_PREFIX = new Map<string, string>();
+
+function fastJsonKeyPrefix(key: string): string {
+  const hit = SAFE_JSON_KEY_PREFIX.get(key);
+  if (hit !== undefined) return hit;
+  const prefix = `,${fastJsonString(key)}:`;
+  if (SAFE_JSON_KEY_PREFIX.size < 4096) {
+    SAFE_JSON_KEY_PREFIX.set(key, prefix);
+  }
+  return prefix;
+}
+
+function fastJsonValue(value: unknown): string | undefined {
+  if (value === null) return "null";
+  const t = typeof value;
+  if (t === "string") return fastJsonString(value as string);
+  if (t === "number") return Number.isFinite(value as number) ? String(value as number) : "null";
+  if (t === "boolean") return (value as boolean) ? "true" : "false";
+  if (t === "undefined" || t === "function" || t === "symbol") return undefined;
+  if (t === "bigint") return `"${(value as bigint).toString()}"`;
+  return safeJsonStringify(value);
+}
+
+/**
  * 生产级单行扁平 NDJSON 格式化器。
  * 保留字段始终位于固定顺序且受冲突保护，最利于 Loki / Elasticsearch / ClickHouse / Datadog 直接索引。
  */
@@ -160,8 +199,41 @@ export function jsonFormat(options: JsonFormatOptions = {}): LogFormat {
     options.collisionPrefix,
   );
   return (entry: LogEntry): string => {
-    const flat = buildFlatRecord(entry, strategy, prefix);
-    return safeJsonStringify(flat);
+    if (entry.collisions !== undefined) {
+      return safeJsonStringify(buildFlatRecord(entry, strategy, prefix));
+    }
+    let out = `{"timestamp":${fastJsonString(entry.timestamp)},"level":"${entry.level}","message":${fastJsonString(entry.message)}`;
+    if (entry.event !== undefined) out += `,"event":${fastJsonString(entry.event)}`;
+    if (entry.package !== undefined) out += `,"package":${fastJsonString(entry.package)}`;
+    if (entry.traceId !== undefined) out += `,"traceId":${fastJsonString(entry.traceId)}`;
+    if (entry.spanId !== undefined) out += `,"spanId":${fastJsonString(entry.spanId)}`;
+    if (entry.requestId !== undefined) out += `,"requestId":${fastJsonString(entry.requestId)}`;
+
+    const ctx = entry.context;
+    if (ctx !== EMPTY_CONTEXT) {
+      const keys = Object.keys(ctx);
+      for (let i = 0; i < keys.length; i++) {
+        const key = keys[i]!;
+        const val = ctx[key];
+        if (val === undefined) continue;
+        if (RESERVED_SET.has(key)) {
+          return safeJsonStringify(buildFlatRecord(entry, strategy, prefix));
+        }
+        const serialized = fastJsonValue(val);
+        if (serialized !== undefined) {
+          out += fastJsonKeyPrefix(key) + serialized;
+        }
+      }
+    }
+
+    if (entry.error !== undefined) {
+      const serializedErr = fastJsonValue(entry.error);
+      if (serializedErr !== undefined) {
+        out += `,"error":${serializedErr}`;
+      }
+    }
+
+    return `${out}}`;
   };
 }
 
@@ -207,10 +279,21 @@ function formatShortTime(timestamp: string): string {
   return timestamp;
 }
 
+function isBarePrettyToken(value: string): boolean {
+  const len = value.length;
+  if (len === 0 || len > 80) return false;
+  for (let i = 0; i < len; i++) {
+    const c = value.charCodeAt(i);
+    if (c <= 32 || c === 61 || c === 34 || c === 39) return false;
+    if (c > 127) return /^[^\s="']+$/.test(value);
+  }
+  return true;
+}
+
 /** 将单个上下文字段渲染为紧凑可读的字面量。 */
 function formatInlineValue(value: unknown): string {
   if (typeof value === "string") {
-    return /^[^\s="']+$/.test(value) && value.length <= 80 ? value : safeJsonStringify(value);
+    return isBarePrettyToken(value) ? value : safeJsonStringify(value);
   }
   if (typeof value === "number" || typeof value === "boolean" || value === null) {
     return String(value);
@@ -301,25 +384,54 @@ export function prettyFormat(options: PrettyFormatOptions = {}): LogFormat {
 
     parts.push(entry.message);
 
-    // 展开 event 与剩余业务字段（受同样的保留键冲突保护）。
-    const flat = buildFlatRecord(entry, strategy, prefix);
+    // 展开 event 与剩余业务字段（受同样的保留键冲突保护；无冲突快路径跳过 buildFlatRecord 分配）。
     const kvPairs: string[] = [];
-    for (const key of Object.keys(flat)) {
-      if (
-        key === "timestamp" ||
-        key === "level" ||
-        key === "message" ||
-        key === "package" ||
-        key === "traceId" ||
-        key === "spanId" ||
-        key === "error"
-      ) {
-        continue;
+    let usedFallback = false;
+    if (entry.collisions === undefined) {
+      if (entry.event !== undefined) {
+        kvPairs.push(`${colorize(ANSI.cyan, "event")}=${formatInlineValue(entry.event)}`);
       }
-      if (key === "requestId" && !entry.traceId) {
-        continue;
+      if (entry.requestId !== undefined && entry.traceId) {
+        kvPairs.push(`${colorize(ANSI.cyan, "requestId")}=${formatInlineValue(entry.requestId)}`);
       }
-      kvPairs.push(`${colorize(ANSI.cyan, key)}=${formatInlineValue(flat[key])}`);
+      const ctx = entry.context;
+      if (ctx !== EMPTY_CONTEXT) {
+        const keys = Object.keys(ctx);
+        for (let i = 0; i < keys.length; i++) {
+          const key = keys[i]!;
+          const val = ctx[key];
+          if (val === undefined) continue;
+          if (RESERVED_SET.has(key)) {
+            kvPairs.length = 0;
+            usedFallback = true;
+            break;
+          }
+          kvPairs.push(`${colorize(ANSI.cyan, key)}=${formatInlineValue(val)}`);
+        }
+      }
+    } else {
+      usedFallback = true;
+    }
+
+    if (usedFallback) {
+      const flat = buildFlatRecord(entry, strategy, prefix);
+      for (const key of Object.keys(flat)) {
+        if (
+          key === "timestamp" ||
+          key === "level" ||
+          key === "message" ||
+          key === "package" ||
+          key === "traceId" ||
+          key === "spanId" ||
+          key === "error"
+        ) {
+          continue;
+        }
+        if (key === "requestId" && !entry.traceId) {
+          continue;
+        }
+        kvPairs.push(`${colorize(ANSI.cyan, key)}=${formatInlineValue(flat[key])}`);
+      }
     }
 
     if (kvPairs.length > 0) {

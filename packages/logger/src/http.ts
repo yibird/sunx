@@ -1,4 +1,4 @@
-import { packageLogger, type LogContext, type Logger } from "@sunxjs/core";
+import { LOGGER, packageLogger, type LogContext, type Logger, type ModuleRef } from "@sunxjs/core";
 import {
   createStateKey,
   HttpError,
@@ -6,10 +6,15 @@ import {
   type HttpMiddleware,
   type HttpNext,
 } from "@sunxjs/http";
-import { getLogContext, runWithLogContext, updateLogContext } from "./context.ts";
-import { SAFE_REQUEST_ID_RE, setProp } from "./internal.ts";
+import {
+  getLogContext,
+  runWithLogContext,
+  runWithOwnedLogContext,
+  updateLogContext,
+} from "./context.ts";
+import { setProp } from "./internal.ts";
 import type { ActiveLogLevel } from "./levels.ts";
-import { isStructuredLogger } from "./logger.ts";
+import { HAS_CONTEXT_PROVIDERS_BRAND, isStructuredLogger } from "./logger.ts";
 import {
   createTraceContextFromParsed,
   createTraceparentHeader,
@@ -19,7 +24,7 @@ import {
   isValidTraceId,
   parseTraceparent,
 } from "./trace.ts";
-import type { TraceContext } from "./types.ts";
+import type { StructuredLogger, TraceContext } from "./types.ts";
 
 export {
   createTraceparentHeader,
@@ -30,8 +35,32 @@ export {
   updateLogContext,
 };
 
+const HTTP_MODULE_REF = Symbol.for("sunx:http:module-ref");
 const REQUEST_TRACE_STATE_KEY = createStateKey<HttpRequestTrace>("sunx.logger.http.trace");
 const REQUEST_LOGGER_STATE_KEY = createStateKey<Logger>("sunx.logger.http.logger");
+
+interface RequestLogBinding {
+  readonly trace: HttpRequestTrace;
+  readonly logger: Logger;
+}
+
+const REQUEST_LOG_BINDINGS = new WeakMap<HttpContext, RequestLogBinding>();
+
+/** 零正则校验并裁剪可信 `x-request-id`（1..128 位无空白可打印 ASCII 0x21..0x7e）。 */
+function sanitizeRequestId(raw: string | null): string | undefined {
+  if (raw === null || raw.length === 0) return undefined;
+  let s = 0;
+  let e = raw.length;
+  while (s < e && raw.charCodeAt(s) <= 32) s++;
+  while (e > s && raw.charCodeAt(e - 1) <= 32) e--;
+  const len = e - s;
+  if (len < 1 || len > 128) return undefined;
+  for (let i = s; i < e; i++) {
+    const c = raw.charCodeAt(i);
+    if (c < 0x21 || c > 0x7e) return undefined;
+  }
+  return s === 0 && e === raw.length ? raw : raw.slice(s, e);
+}
 
 /** 绑定到单个 HTTP 请求的完整链路追踪信息。 */
 export interface HttpRequestTrace extends TraceContext {
@@ -131,6 +160,7 @@ function isTimeoutReason(reason: unknown): boolean {
 function resolveRequestTrace(
   ctx: HttpContext,
   logger: Logger,
+  hasProviders: boolean,
   options: HttpLoggingOptions,
   traceHeader: string,
   requestIdHeader: string,
@@ -141,8 +171,8 @@ function resolveRequestTrace(
   let externalTrace: Partial<TraceContext> | undefined;
   if (options.resolveTrace) {
     externalTrace = safeCall(() => options.resolveTrace!(ctx));
-  } else if (isStructuredLogger(logger)) {
-    const provided = safeCall(() => logger.readProviderContext());
+  } else if (hasProviders) {
+    const provided = safeCall(() => (logger as StructuredLogger).readProviderContext());
     if (provided && (typeof provided.traceId === "string" || typeof provided.spanId === "string")) {
       externalTrace = {
         traceId: typeof provided.traceId === "string" ? provided.traceId.toLowerCase() : undefined,
@@ -154,6 +184,7 @@ function resolveRequestTrace(
   }
 
   let baseTrace: TraceContext;
+  let fastTraceparent: string | undefined;
   if (externalTrace && isValidTraceId(externalTrace.traceId)) {
     const spanId = isValidSpanId(externalTrace.spanId) ? externalTrace.spanId : generateSpanId();
     baseTrace = {
@@ -167,17 +198,16 @@ function resolveRequestTrace(
     };
   } else {
     const incomingTraceHeader = ctx.headers.get(traceHeader);
-    const incomingParsed = parseTraceparent(incomingTraceHeader);
+    const incomingParsed =
+      incomingTraceHeader !== null ? parseTraceparent(incomingTraceHeader) : undefined;
     baseTrace = createTraceContextFromParsed(incomingParsed);
+    fastTraceparent = `00-${baseTrace.traceId}-${baseTrace.spanId}-${baseTrace.traceFlags}`;
   }
 
   // 2. 解析或生成安全的 `requestId`。
   let requestId: string | undefined;
   if (trustRequestId) {
-    const rawId = ctx.headers.get(requestIdHeader)?.trim();
-    if (rawId && SAFE_REQUEST_ID_RE.test(rawId)) {
-      requestId = rawId;
-    }
+    requestId = sanitizeRequestId(ctx.headers.get(requestIdHeader));
   }
   if (!requestId) {
     const customId = options.generateRequestId
@@ -186,7 +216,7 @@ function resolveRequestTrace(
     requestId = typeof customId === "string" && customId.length > 0 ? customId : Bun.randomUUIDv7();
   }
 
-  const traceparent = formatTraceparent(baseTrace);
+  const traceparent = fastTraceparent ?? formatTraceparent(baseTrace);
   return {
     version: baseTrace.version,
     traceId: baseTrace.traceId,
@@ -233,21 +263,25 @@ function writeAtLevel(
   context: LogContext,
   error?: unknown,
 ): void {
-  safeCall(() => {
-    if (level === "error") {
-      log.error(message, error, context);
+  try {
+    if (level === "info") {
+      log.info(message, context);
     } else if (level === "warn") {
       log.warn(message, context);
-    } else if (level === "debug") {
-      log.debug(message, context);
+    } else if (level === "error") {
+      log.error(message, error, context);
     } else {
-      log.info(message, context);
+      log.debug(message, context);
     }
-  });
+  } catch {
+    // 日志输出端异常必须完全隔离。
+  }
 }
 
 /** 读取 `httpLogging()` 绑定到当前 HTTP 请求的追踪信息。 */
 export function getRequestTrace(ctx: HttpContext): HttpRequestTrace | undefined {
+  const bound = REQUEST_LOG_BINDINGS.get(ctx);
+  if (bound !== undefined) return bound.trace;
   return typeof ctx.get === "function"
     ? ctx.get(REQUEST_TRACE_STATE_KEY)
     : (ctx.state.get(REQUEST_TRACE_STATE_KEY) as HttpRequestTrace | undefined);
@@ -255,23 +289,71 @@ export function getRequestTrace(ctx: HttpContext): HttpRequestTrace | undefined 
 
 /** 读取 `httpLogging()` 绑定到当前 HTTP 请求的请求级 Logger。 */
 export function getRequestLogger(ctx: HttpContext): Logger | undefined {
+  const bound = REQUEST_LOG_BINDINGS.get(ctx);
+  if (bound !== undefined) return bound.logger;
   return typeof ctx.get === "function"
     ? ctx.get(REQUEST_LOGGER_STATE_KEY)
     : (ctx.state.get(REQUEST_LOGGER_STATE_KEY) as Logger | undefined);
 }
 
+function hasLoggerContextProviders(logger: Logger): boolean {
+  return (
+    isStructuredLogger(logger) &&
+    (logger as unknown as Record<symbol, unknown>)[HAS_CONTEXT_PROVIDERS_BRAND] !== false
+  );
+}
+
+function isLoggerLike(value: unknown): value is Logger {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as Logger).info === "function" &&
+    typeof (value as Logger).error === "function" &&
+    typeof (value as Logger).warn === "function" &&
+    typeof (value as Logger).debug === "function"
+  );
+}
+
 /**
  * 全局 HTTP 结构化访问日志与分布式追踪中间件：
  * - 自动解析/生成标准 W3C `traceparent` 与 `x-request-id`，并与外层 `@sunxjs/observability` OTel Span 自动对齐；
+ * - 支持省略 `logger` 参数（`httpLogging(options?)`），在请求期懒解析 `ctx.scope` 中的 `LOGGER`（缺失或失败时安全透传 `next()`）；
  * - 通过 `AsyncLocalStorage` 将 `{ requestId, traceId, spanId }` 透明注入整条请求调用链，
  *   下游所有单例 Service、`@sunxjs/cache`、`@sunxjs/storage`、`@sunxjs/email` 与 `ErrorFilter` 无需显式传参即可自动携带追踪字段；
  * - 优先使用 `@sunxjs/http` 被动 `ctx.onAbort()` 订阅取消事件，避免热路径急切分配 `AbortController`，
  *   并在 `finally` 精确退订；所有日志与钩子异常完全隔离。
  */
-export function httpLogging(logger: Logger, options: HttpLoggingOptions = {}): HttpMiddleware {
+interface CachedLoggerBundle {
+  readonly logger: Logger;
+  readonly httpLog: Logger;
+  readonly structuredHttpLog: StructuredLogger | undefined;
+  readonly hasProviders: boolean;
+}
+
+export function httpLogging(options?: HttpLoggingOptions): HttpMiddleware;
+export function httpLogging(logger: Logger, options?: HttpLoggingOptions): HttpMiddleware;
+export function httpLogging(
+  loggerOrOptions?: Logger | HttpLoggingOptions,
+  maybeOptions: HttpLoggingOptions = {},
+): HttpMiddleware {
+  const hasExplicitLogger = isLoggerLike(loggerOrOptions);
+  const explicitLogger = hasExplicitLogger ? loggerOrOptions : undefined;
+  const options: HttpLoggingOptions = hasExplicitLogger ? maybeOptions : (loggerOrOptions ?? {});
   const pkgName = options.packageName ?? "http";
-  const httpLog = packageLogger(logger, pkgName);
-  const structuredHttpLog = isStructuredLogger(httpLog) ? httpLog : undefined;
+  const buildBundle = (resolved: Logger): CachedLoggerBundle => {
+    const wrapped = packageLogger(resolved, pkgName);
+    return {
+      logger: resolved,
+      httpLog: wrapped,
+      structuredHttpLog: isStructuredLogger(wrapped) ? wrapped : undefined,
+      hasProviders: hasLoggerContextProviders(resolved),
+    };
+  };
+  const explicitBundle = explicitLogger !== undefined ? buildBundle(explicitLogger) : undefined;
+  const cachedByModuleRef = new WeakMap<object, CachedLoggerBundle>();
+  let fallbackCachedLogger: Logger | undefined;
+  let fallbackCachedBundle: CachedLoggerBundle | undefined;
+
   const ignore = options.ignore;
   const traceHeader = options.traceHeader ?? "traceparent";
   const requestIdHeader = options.requestIdHeader ?? "x-request-id";
@@ -279,123 +361,185 @@ export function httpLogging(logger: Logger, options: HttpLoggingOptions = {}): H
   const exposeRequestIdHeader = options.exposeRequestIdHeader ?? true;
   const exposeTraceparentHeader = options.exposeTraceparentHeader ?? false;
   const logStart = options.logStart ?? false;
-  const levelForStatus = options.levelForStatus ?? defaultLevelForStatus;
+  const customLevelForStatus = options.levelForStatus;
+  const levelForStatus = customLevelForStatus ?? defaultLevelForStatus;
   const includeUserAgent = options.includeUserAgent ?? false;
   const includeQuery = options.includeQuery ?? false;
   const extraContext = options.extraContext;
 
-  const isOutputEnabled = (level: ActiveLogLevel): boolean =>
-    structuredHttpLog === undefined || structuredHttpLog.isLevelEnabled(level);
+  const executeWithBundle = (
+    ctx: HttpContext,
+    next: HttpNext,
+    bundle: CachedLoggerBundle,
+  ): Promise<Response> => {
+    const { logger, httpLog, structuredHttpLog, hasProviders } = bundle;
+    const isOutputEnabled = (level: ActiveLogLevel): boolean =>
+      structuredHttpLog === undefined || structuredHttpLog.isLevelEnabled(level);
 
-  return {
-    async handle(ctx: HttpContext, next: HttpNext): Promise<Response> {
-      if (ignore !== undefined && safeCall(() => ignore(ctx)) === true) {
-        return next();
-      }
+    const trace = resolveRequestTrace(
+      ctx,
+      logger,
+      hasProviders,
+      options,
+      traceHeader,
+      requestIdHeader,
+      trustRequestId,
+    );
+    REQUEST_LOG_BINDINGS.set(ctx, { trace, logger: httpLog });
 
-      const trace = resolveRequestTrace(
-        ctx,
-        logger,
-        options,
-        traceHeader,
-        requestIdHeader,
-        trustRequestId,
-      );
-      if (typeof ctx.set === "function") {
-        ctx.set(REQUEST_TRACE_STATE_KEY, trace);
-        ctx.set(REQUEST_LOGGER_STATE_KEY, httpLog);
-      } else {
-        ctx.state.set(REQUEST_TRACE_STATE_KEY, trace);
-        ctx.state.set(REQUEST_LOGGER_STATE_KEY, httpLog);
-      }
-
-      const asyncFields: Record<string, unknown> = {
-        requestId: trace.requestId,
-        traceId: trace.traceId,
-        spanId: trace.spanId,
-        traceFlags: trace.traceFlags,
-      };
-      if (trace.parentSpanId !== undefined) {
-        asyncFields.parentSpanId = trace.parentSpanId;
-      }
-
-      return runWithLogContext(asyncFields, async () => {
-        const startedAt = performance.now();
-        const actualPath = requestPathOf(ctx);
-
-        const buildBaseFields = (response?: Response): Record<string, unknown> => {
-          const fields: Record<string, unknown> = {
-            method: ctx.method,
-            route: routeOf(ctx),
-            path: actualPath,
+    const asyncFields: Record<string, unknown> =
+      trace.parentSpanId === undefined
+        ? {
+            requestId: trace.requestId,
+            traceId: trace.traceId,
+            spanId: trace.spanId,
+            traceFlags: trace.traceFlags,
+          }
+        : {
+            requestId: trace.requestId,
+            traceId: trace.traceId,
+            spanId: trace.spanId,
+            traceFlags: trace.traceFlags,
+            parentSpanId: trace.parentSpanId,
           };
-          if (includeQuery) {
-            const queryString = ctx.query.toString();
-            if (queryString.length > 0) {
-              fields.query = queryString;
-            }
+
+    // 静默快路径：无 logStart 且所有级别（<= error）均已关闭时，仅注入 ALS 与追踪响应头，省去计时、路径切片与 onAbort 订阅。
+    if (
+      !logStart &&
+      customLevelForStatus === undefined &&
+      structuredHttpLog !== undefined &&
+      !structuredHttpLog.isLevelEnabled("error")
+    ) {
+      return runWithOwnedLogContext(asyncFields, () =>
+        next().then((res) => {
+          if (exposeRequestIdHeader && exposeTraceparentHeader) {
+            return attachResponseHeaders(
+              res,
+              requestIdHeader,
+              trace.requestId,
+              traceHeader,
+              trace.traceparent,
+            );
           }
-          if (includeUserAgent) {
-            const ua = ctx.headers.get("user-agent");
-            if (ua) fields.userAgent = ua;
+          if (exposeRequestIdHeader) {
+            return attachResponseHeaders(res, requestIdHeader, trace.requestId);
           }
-          if (extraContext) {
-            const extra = safeCall(() => extraContext(ctx, response));
-            if (extra && typeof extra === "object") {
-              for (const key of Object.keys(extra)) {
-                const value = extra[key];
-                if (value !== undefined) {
-                  setProp(fields, key, value);
-                }
+          if (exposeTraceparentHeader) {
+            return attachResponseHeaders(res, traceHeader, trace.traceparent);
+          }
+          return res;
+        }),
+      );
+    }
+
+    const hasOptionalFields = includeQuery || includeUserAgent || extraContext !== undefined;
+
+    return runWithOwnedLogContext(asyncFields, () => {
+      const startedAt = performance.now();
+      const actualPath = requestPathOf(ctx);
+
+      const appendOptionalFields = (
+        fields: Record<string, unknown>,
+        response?: Response,
+      ): Record<string, unknown> => {
+        if (includeQuery) {
+          const queryString = ctx.query.toString();
+          if (queryString.length > 0) {
+            fields.query = queryString;
+          }
+        }
+        if (includeUserAgent) {
+          const ua = ctx.headers.get("user-agent");
+          if (ua) fields.userAgent = ua;
+        }
+        if (extraContext) {
+          const extra = safeCall(() => extraContext(ctx, response));
+          if (extra && typeof extra === "object") {
+            const keys = Object.keys(extra);
+            for (let i = 0; i < keys.length; i++) {
+              const key = keys[i]!;
+              const value = extra[key];
+              if (value !== undefined) {
+                setProp(fields, key, value);
               }
             }
           }
-          return fields;
-        };
-
-        if (logStart && isOutputEnabled("debug")) {
-          const startFields = buildBaseFields();
-          startFields.event = "http.request.started";
-          writeAtLevel(httpLog, "debug", `${ctx.method} ${actualPath} started`, startFields);
         }
+        return fields;
+      };
 
-        // 单次结算保护：保证正常响应、抛错与信号中止三条路径中最多输出一条结束日志。
-        let finished = false;
-        const onAbort = (reason?: unknown): void => {
-          if (finished) return;
-          finished = true;
-          const timedOut = isTimeoutReason(reason);
-          const status = reason instanceof HttpError ? reason.status : timedOut ? 504 : 499;
-          const level: ActiveLogLevel = status >= 500 ? "error" : "warn";
-          if (!isOutputEnabled(level)) return;
-          const durationMs = Math.round(Math.max(0, performance.now() - startedAt) * 100) / 100;
-          const abortFields = buildBaseFields();
-          abortFields.event = "http.request.aborted";
-          abortFields.status = status;
-          abortFields.aborted = true;
-          abortFields.timedOut = timedOut;
-          abortFields.durationMs = durationMs;
-          writeAtLevel(
-            httpLog,
-            level,
-            `${ctx.method} ${actualPath} ${timedOut ? "timed out" : "aborted"}`,
-            abortFields,
-            level === "error" ? reason : undefined,
-          );
+      if (logStart && isOutputEnabled("debug")) {
+        const startFields: Record<string, unknown> = {
+          method: ctx.method,
+          route: routeOf(ctx),
+          path: actualPath,
+          event: "http.request.started",
         };
+        if (hasOptionalFields) appendOptionalFields(startFields);
+        writeAtLevel(httpLog, "debug", `${ctx.method} ${actualPath} started`, startFields);
+      }
 
-        // 优先使用被动 ctx.onAbort 避免正常请求分配 AbortController；仅当自定义测试桩缺少 onAbort 时回退 ctx.signal。
-        let unsubscribeAbort: (() => void) | undefined;
-        let signalAbortHandler: (() => void) | undefined;
-        if (typeof ctx.onAbort === "function") {
-          unsubscribeAbort = ctx.onAbort(onAbort);
-        } else {
-          signalAbortHandler = () => onAbort(ctx.signal.reason);
-          ctx.signal.addEventListener("abort", signalAbortHandler, { once: true });
+      // 单次结算保护：保证正常响应、抛错与信号中止三条路径中最多输出一条结束日志。
+      let finished = false;
+      const onAbort = (reason?: unknown): void => {
+        if (finished) return;
+        finished = true;
+        const timedOut = isTimeoutReason(reason);
+        const status = reason instanceof HttpError ? reason.status : timedOut ? 504 : 499;
+        const level: ActiveLogLevel = status >= 500 ? "error" : "warn";
+        if (!isOutputEnabled(level)) return;
+        const durationMs = Math.round(Math.max(0, performance.now() - startedAt) * 100) / 100;
+        const abortFields: Record<string, unknown> = {
+          method: ctx.method,
+          route: routeOf(ctx),
+          path: actualPath,
+          event: "http.request.aborted",
+          status,
+          aborted: true,
+          timedOut,
+          durationMs,
+        };
+        if (hasOptionalFields) appendOptionalFields(abortFields);
+        writeAtLevel(
+          httpLog,
+          level,
+          `${ctx.method} ${actualPath} ${timedOut ? "timed out" : "aborted"}`,
+          abortFields,
+          level === "error" ? reason : undefined,
+        );
+      };
+
+      // 优先使用被动 ctx.onAbort 避免正常请求分配 AbortController；仅当自定义测试桩缺少 onAbort 时回退 ctx.signal。
+      let unsubscribeAbort: (() => void) | undefined;
+      let signalAbortHandler: (() => void) | undefined;
+      if (typeof ctx.onAbort === "function") {
+        unsubscribeAbort = ctx.onAbort(onAbort);
+      } else {
+        signalAbortHandler = () => onAbort(ctx.signal.reason);
+        ctx.signal.addEventListener("abort", signalAbortHandler, { once: true });
+      }
+
+      const detachAbort = (): void => {
+        if (unsubscribeAbort !== undefined) {
+          unsubscribeAbort();
+          unsubscribeAbort = undefined;
+        } else if (signalAbortHandler !== undefined) {
+          ctx.signal.removeEventListener("abort", signalAbortHandler);
+          signalAbortHandler = undefined;
         }
+      };
 
-        try {
-          let response = await next();
+      let nextPromise: Promise<Response>;
+      try {
+        nextPromise = next();
+      } catch (syncErr) {
+        nextPromise = Promise.reject(syncErr);
+      }
+
+      return nextPromise.then(
+        (rawResponse) => {
+          detachAbort();
+          let response = rawResponse;
           if (exposeRequestIdHeader && exposeTraceparentHeader) {
             response = attachResponseHeaders(
               response,
@@ -413,29 +557,47 @@ export function httpLogging(logger: Logger, options: HttpLoggingOptions = {}): H
           if (!finished) {
             finished = true;
             const status = response.status;
-            const level = safeCall(() => levelForStatus(status)) ?? defaultLevelForStatus(status);
+            const level =
+              customLevelForStatus !== undefined
+                ? (safeCall(() => levelForStatus(status)) ?? defaultLevelForStatus(status))
+                : defaultLevelForStatus(status);
             if (isOutputEnabled(level)) {
               const durationMs = Math.round(Math.max(0, performance.now() - startedAt) * 100) / 100;
-              const doneFields = buildBaseFields(response);
-              doneFields.event = "http.request.completed";
-              doneFields.status = status;
-              doneFields.durationMs = durationMs;
+              const doneFields: Record<string, unknown> = {
+                method: ctx.method,
+                route: routeOf(ctx),
+                path: actualPath,
+                event: "http.request.completed",
+                status,
+                durationMs,
+              };
+              if (hasOptionalFields) appendOptionalFields(doneFields, response);
               writeAtLevel(httpLog, level, `${ctx.method} ${actualPath} ${status}`, doneFields);
             }
           }
 
           return response;
-        } catch (error) {
+        },
+        (error) => {
+          detachAbort();
           if (!finished) {
             finished = true;
             const status = error instanceof HttpError ? error.status : 500;
-            const level = safeCall(() => levelForStatus(status)) ?? defaultLevelForStatus(status);
+            const level =
+              customLevelForStatus !== undefined
+                ? (safeCall(() => levelForStatus(status)) ?? defaultLevelForStatus(status))
+                : defaultLevelForStatus(status);
             if (isOutputEnabled(level)) {
               const durationMs = Math.round(Math.max(0, performance.now() - startedAt) * 100) / 100;
-              const errorFields = buildBaseFields();
-              errorFields.event = "http.request.failed";
-              errorFields.status = status;
-              errorFields.durationMs = durationMs;
+              const errorFields: Record<string, unknown> = {
+                method: ctx.method,
+                route: routeOf(ctx),
+                path: actualPath,
+                event: "http.request.failed",
+                status,
+                durationMs,
+              };
+              if (hasOptionalFields) appendOptionalFields(errorFields);
               if (error instanceof HttpError && level !== "error" && error.code !== undefined) {
                 errorFields.errorCode = error.code;
               }
@@ -449,14 +611,65 @@ export function httpLogging(logger: Logger, options: HttpLoggingOptions = {}): H
             }
           }
           throw error;
-        } finally {
-          if (unsubscribeAbort !== undefined) {
-            unsubscribeAbort();
-          } else if (signalAbortHandler !== undefined) {
-            ctx.signal.removeEventListener("abort", signalAbortHandler);
-          }
+        },
+      );
+    });
+  };
+
+  const resolveFromScopeFallback = async (
+    ctx: HttpContext,
+    proceed: HttpNext,
+    moduleRef: ModuleRef | undefined,
+  ): Promise<Response> => {
+    let resolved: Logger | undefined;
+    try {
+      if (ctx.scope && typeof ctx.scope.resolve === "function") {
+        resolved = await ctx.scope.resolve(LOGGER);
+      }
+    } catch {
+      return proceed();
+    }
+    if (!isLoggerLike(resolved)) return proceed();
+    if (resolved !== fallbackCachedLogger || fallbackCachedBundle === undefined) {
+      fallbackCachedLogger = resolved;
+      fallbackCachedBundle = buildBundle(resolved);
+    }
+    if (moduleRef && typeof moduleRef === "object") {
+      cachedByModuleRef.set(moduleRef, fallbackCachedBundle);
+    }
+    return executeWithBundle(ctx, proceed, fallbackCachedBundle);
+  };
+
+  return {
+    handle(ctx: HttpContext, next: HttpNext): Promise<Response> {
+      if (ignore !== undefined && safeCall(() => ignore(ctx)) === true) {
+        return next();
+      }
+      if (explicitBundle !== undefined) {
+        return executeWithBundle(ctx, next, explicitBundle);
+      }
+
+      // 优先同步从路由所属 ModuleRef 读取单例 LOGGER，彻底免除每请求创建 ScopeContext 与 RequestTracker 固定开销。
+      const moduleRef = (ctx as unknown as Record<symbol, unknown>)[HTTP_MODULE_REF] as
+        ModuleRef | undefined;
+      if (moduleRef && typeof moduleRef === "object") {
+        const hit = cachedByModuleRef.get(moduleRef);
+        if (hit !== undefined) {
+          return executeWithBundle(ctx, next, hit);
         }
-      });
+        try {
+          const syncLogger = moduleRef.get(LOGGER);
+          if (isLoggerLike(syncLogger)) {
+            const bundle = buildBundle(syncLogger);
+            cachedByModuleRef.set(moduleRef, bundle);
+            return executeWithBundle(ctx, next, bundle);
+          }
+        } catch {
+          // 异步工厂尚未落定等边缘场景回退到 scope.resolve
+        }
+      }
+
+      return resolveFromScopeFallback(ctx, next, moduleRef);
     },
   };
 }

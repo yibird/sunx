@@ -110,6 +110,8 @@ function matchPathSegments(pattern: readonly string[], segments: readonly string
 
 /** 编译后的单趟脱敏与清洗器。 */
 export interface CompiledSanitizer {
+  readonly maxKeys: number;
+  sanitizeField(key: string, value: unknown): unknown;
   sanitizeRecord(
     record: Readonly<Record<string, unknown>>,
     preSanitized?: Readonly<Record<string, unknown>>,
@@ -194,18 +196,35 @@ export function createSanitizer(
     maskEnabled && (fieldSet.size > 0 || compiledPaths.length > 0 || compiledPatterns.length > 0);
   const trackRawPath = censor !== undefined;
   const trackLowerPath = compiledPaths.length > 0;
+  // 有界安全键名正负缓存：消除每次日志对 camelCase 业务键名（如 durationMs / orderId / userId）重复执行 toLowerCase + 正则归一化。
+  const knownSafeKeys = new Set<string>();
 
   const shouldMask = (key: string, lowerPathSegments: readonly string[] | undefined): boolean => {
     if (!hasMaskRules) return false;
+    if (lowerPathSegments === undefined) {
+      if (knownSafeKeys.has(key)) return false;
+      if (fieldSet.has(key)) return true;
+      if (fieldSet.size > 0 && needsNormalize(key) && fieldSet.has(normalizeKey(key))) {
+        if (fieldSet.size < 4096) fieldSet.add(key);
+        return true;
+      }
+      for (let i = 0; i < compiledPatterns.length; i++) {
+        if (compiledPatterns[i]!.test(key)) {
+          if (fieldSet.size < 4096) fieldSet.add(key);
+          return true;
+        }
+      }
+      if (knownSafeKeys.size < 4096) knownSafeKeys.add(key);
+      return false;
+    }
     if (fieldSet.size > 0) {
-      // 快路径：O(1) 零分配命中常见小写/精确键名；仅含大写或 `-`/`_` 时回退归一化查询。
       if (fieldSet.has(key)) return true;
       if (needsNormalize(key) && fieldSet.has(normalizeKey(key))) return true;
     }
     for (const pattern of compiledPatterns) {
       if (pattern.test(key)) return true;
     }
-    if (lowerPathSegments !== undefined && compiledPaths.length > 0) {
+    if (compiledPaths.length > 0) {
       for (const pathPattern of compiledPaths) {
         if (matchPathSegments(pathPattern, lowerPathSegments)) return true;
       }
@@ -437,6 +456,30 @@ export function createSanitizer(
       shouldMask("stack", trackLowerPath ? ["stack"] : undefined));
 
   return {
+    maxKeys,
+
+    sanitizeField(key: string, value: unknown): unknown {
+      if (!trackRawPath && !trackLowerPath) {
+        if (shouldMask(key, undefined)) return replacement;
+        if (value === null || value === undefined) return value;
+        const t = typeof value;
+        if (t === "string") {
+          return (value as string).length <= maxStringLength
+            ? value
+            : truncateString(value as string);
+        }
+        if (t === "number") return Number.isFinite(value as number) ? value : String(value);
+        if (t === "boolean") return value;
+        return walk(value, 0, undefined, undefined, undefined);
+      }
+      const pathSegments = trackRawPath ? [key] : undefined;
+      const lowerPathSegments = trackLowerPath ? [key.toLowerCase()] : undefined;
+      if (shouldMask(key, lowerPathSegments)) {
+        return applyMask(value, pathSegments, key);
+      }
+      return walk(value, 0, pathSegments, lowerPathSegments, undefined);
+    },
+
     isCleanSerializedError(value: unknown): boolean {
       if (hasNonDefaultErrorMask) return false;
       if (value === null || typeof value !== "object" || Array.isArray(value)) return false;

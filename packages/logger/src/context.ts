@@ -19,6 +19,15 @@ export function runWithLogContext<T>(fields: LogContext, fn: () => T): T {
   return logContextStorage.run(nextStore, fn);
 }
 
+/**
+ * @internal 调用方已持有本次作用域独占的新建字典：无外层上下文时直接复用，省去一次对象浅拷贝。
+ */
+export function runWithOwnedLogContext<T>(ownedFields: Record<string, unknown>, fn: () => T): T {
+  const parent = logContextStorage.getStore();
+  const nextStore = parent ? { ...parent, ...ownedFields } : ownedFields;
+  return logContextStorage.run(nextStore, fn);
+}
+
 /** 读取当前异步链路上的活跃日志上下文；处于作用域外时返回 `undefined`。 */
 export function getLogContext(): LogContext | undefined {
   return logContextStorage.getStore();

@@ -46,8 +46,12 @@ export function hasHeaderIgnoreCase(
   return getHeaderIgnoreCase(headers, name) !== undefined;
 }
 
+/** 共享冻结空上下文字典，供无业务字段日志零分配复用，并在格式化器中 `===` 常数时间短路。 */
+export const EMPTY_CONTEXT: Readonly<Record<string, unknown>> = Object.freeze({});
+
 /** 判断对象是否包含任意自有可枚举属性（避免分配 `Object.keys()` 数组）。 */
 export function hasOwnKeys(record: Readonly<Record<string, unknown>>): boolean {
+  if (record === EMPTY_CONTEXT) return false;
   for (const key in record) {
     if (Object.hasOwn(record, key)) return true;
   }

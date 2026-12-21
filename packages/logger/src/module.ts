@@ -1,6 +1,7 @@
 import {
   createToken,
   defineModule,
+  LOGGER,
   type AsyncModuleConfig,
   type DynamicModule,
   type ProviderDependency,
@@ -13,7 +14,7 @@ import type { StructuredLogger, StructuredLoggerOptions } from "./types.ts";
 /** 用于在 DI 容器中注入 `StructuredLogger` 实例的 Token（需要动态调级或手动刷盘时使用）。 */
 export const STRUCTURED_LOGGER = createToken<StructuredLogger>("sunx:structured-logger");
 
-/** `LoggerModule.forRoot()` / `forRootAsync()` 生命周期选项。 */
+/** `LoggerModule.forRoot()` / `forRootAsync()` 生命周期与模块可见性选项。 */
 export interface LoggerModuleOptions {
   /**
    * 是否在应用 `onModuleDestroy` 阶段自动关闭 Logger 句柄，默认 `false`。
@@ -21,6 +22,12 @@ export interface LoggerModuleOptions {
    * 同步接入时推荐配合 `app.enableShutdownHooks({ onAfterClose: () => logger.close() })` 在 `app.close()` 之后再关闭句柄。
    */
   readonly closeOnDestroy?: boolean;
+  /** 是否注册为受控全局模块，默认 `true`。 */
+  readonly global?: boolean;
+  /**
+   * 是否将 Core `LOGGER` 别名为 `STRUCTURED_LOGGER` 并导出，使 `app.logger` 与所有依赖 `LOGGER` 的模块自动使用该结构化 Logger，默认 `true`。
+   */
+  readonly replaceAppLogger?: boolean;
 }
 
 /** `LoggerModule.forRootAsync()` 工厂允许返回的已有 `StructuredLogger` 实例或配置对象。 */
@@ -36,6 +43,12 @@ interface ResolvedLoggerState {
   readonly closeOnDestroy: boolean;
 }
 
+interface ParsedModuleOptions {
+  readonly closeOnDestroy?: boolean;
+  readonly global?: boolean;
+  readonly replaceAppLogger?: boolean;
+}
+
 const LOGGER_BASE_MODULE = defineModule({ name: "LoggerModule" });
 const LOGGER_RESOLVED = createToken<ResolvedLoggerState>("sunx:logger-resolved");
 const LOGGER_LIFECYCLE = createToken<object>("sunx:logger-lifecycle");
@@ -44,20 +57,28 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function assertCloseOnDestroy(value: unknown, caller: string): boolean {
-  if (value === undefined) return false;
+function assertOptionalBoolean(value: unknown, field: string, caller: string): boolean | undefined {
+  if (value === undefined) return undefined;
   if (typeof value !== "boolean") {
-    throw new LoggerConfigurationError(`${caller} closeOnDestroy must be a boolean.`);
+    throw new LoggerConfigurationError(`${caller} ${field} must be a boolean.`);
   }
   return value;
 }
 
-function assertModuleOptions(options: unknown, caller: string): boolean {
-  if (options === undefined) return false;
+function assertCloseOnDestroy(value: unknown, caller: string): boolean {
+  return assertOptionalBoolean(value, "closeOnDestroy", caller) ?? false;
+}
+
+function assertModuleOptions(options: unknown, caller: string): ParsedModuleOptions {
+  if (options === undefined) return {};
   if (!isPlainObject(options)) {
     throw new LoggerConfigurationError(`${caller} moduleOptions must be an object.`);
   }
-  return assertCloseOnDestroy(options.closeOnDestroy, caller);
+  return {
+    closeOnDestroy: assertOptionalBoolean(options.closeOnDestroy, "closeOnDestroy", caller),
+    global: assertOptionalBoolean(options.global, "global", caller),
+    replaceAppLogger: assertOptionalBoolean(options.replaceAppLogger, "replaceAppLogger", caller),
+  };
 }
 
 function createLifecycleGuard(logger: StructuredLogger, closeOnDestroy: boolean): object {
@@ -107,14 +128,37 @@ export class LoggerModule {
         "LoggerModule.forRoot() requires a StructuredLogger instance or options object.",
       );
     }
-    const inlineCloseOnDestroy =
+    const inlineOptions: ParsedModuleOptions =
       !isStructuredLogger(loggerOrOptions) && isPlainObject(loggerOrOptions)
-        ? assertCloseOnDestroy(loggerOrOptions.closeOnDestroy, "LoggerModule.forRoot()")
-        : false;
-    const closeOnDestroy =
+        ? {
+            closeOnDestroy: assertOptionalBoolean(
+              loggerOrOptions.closeOnDestroy,
+              "closeOnDestroy",
+              "LoggerModule.forRoot()",
+            ),
+            global: assertOptionalBoolean(
+              loggerOrOptions.global,
+              "global",
+              "LoggerModule.forRoot()",
+            ),
+            replaceAppLogger: assertOptionalBoolean(
+              loggerOrOptions.replaceAppLogger,
+              "replaceAppLogger",
+              "LoggerModule.forRoot()",
+            ),
+          }
+        : {};
+    const parsedModuleOptions =
       moduleOptions !== undefined
         ? assertModuleOptions(moduleOptions, "LoggerModule.forRoot()")
-        : inlineCloseOnDestroy;
+        : undefined;
+    const closeOnDestroy =
+      parsedModuleOptions !== undefined
+        ? (parsedModuleOptions.closeOnDestroy ?? false)
+        : (inlineOptions.closeOnDestroy ?? false);
+    const global = parsedModuleOptions?.global ?? inlineOptions.global ?? true;
+    const replaceAppLogger =
+      parsedModuleOptions?.replaceAppLogger ?? inlineOptions.replaceAppLogger ?? true;
     const logger = isStructuredLogger(loggerOrOptions)
       ? loggerOrOptions
       : createStructuredLogger(loggerOrOptions);
@@ -122,15 +166,17 @@ export class LoggerModule {
     return {
       module: LOGGER_BASE_MODULE,
       rootToken: STRUCTURED_LOGGER,
+      global,
       providers: [
         { provide: STRUCTURED_LOGGER, useValue: logger },
+        ...(replaceAppLogger ? [{ provide: LOGGER, useAlias: STRUCTURED_LOGGER }] : []),
         // 使用 useFactory 让容器将其识别为急切受管单例并自动挂载 onApplicationShutdown / onModuleDestroy 钩子。
         {
           provide: LOGGER_LIFECYCLE,
           useFactory: () => createLifecycleGuard(logger, closeOnDestroy),
         },
       ],
-      exports: [STRUCTURED_LOGGER],
+      exports: replaceAppLogger ? [STRUCTURED_LOGGER, LOGGER] : [STRUCTURED_LOGGER],
     };
   }
 
@@ -160,10 +206,19 @@ export class LoggerModule {
       options.closeOnDestroy,
       "LoggerModule.forRootAsync()",
     );
+    const global =
+      assertOptionalBoolean(options.global, "global", "LoggerModule.forRootAsync()") ?? true;
+    const replaceAppLogger =
+      assertOptionalBoolean(
+        options.replaceAppLogger,
+        "replaceAppLogger",
+        "LoggerModule.forRootAsync()",
+      ) ?? true;
 
     return {
       module: LOGGER_BASE_MODULE,
       rootToken: STRUCTURED_LOGGER,
+      global,
       imports: [...(options.imports ?? [])],
       providers: [
         {
@@ -197,6 +252,7 @@ export class LoggerModule {
           inject: [LOGGER_RESOLVED],
           useFactory: (state: ResolvedLoggerState): StructuredLogger => state.logger,
         },
+        ...(replaceAppLogger ? [{ provide: LOGGER, useAlias: STRUCTURED_LOGGER }] : []),
         {
           provide: LOGGER_LIFECYCLE,
           inject: [LOGGER_RESOLVED],
@@ -204,7 +260,7 @@ export class LoggerModule {
             createLifecycleGuard(state.logger, state.closeOnDestroy),
         },
       ],
-      exports: [STRUCTURED_LOGGER],
+      exports: replaceAppLogger ? [STRUCTURED_LOGGER, LOGGER] : [STRUCTURED_LOGGER],
     };
   }
 }

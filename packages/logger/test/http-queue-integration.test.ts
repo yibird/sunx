@@ -79,14 +79,19 @@ function makeHttpContext(
     { once: true },
   );
 
+  const query = new URLSearchParams(queryStr);
+  const headers = new Headers(options.headers);
   const ctx: HttpContext = {
     req,
     request: req,
     method,
     path,
     params: {},
-    query: new URLSearchParams(queryStr),
-    headers: new Headers(options.headers),
+    query,
+    headers,
+    rawParams: {},
+    searchParams: query,
+    requestHeaders: headers,
     route: {
       method,
       path: options.routePath ?? "/orders/:id",

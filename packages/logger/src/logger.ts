@@ -2,7 +2,7 @@ import type { LogContext, LogLevel } from "@sunxjs/core";
 import { getLogContext } from "./context.ts";
 import { LoggerConfigurationError, LoggerTransportError } from "./errors.ts";
 import { jsonFormat } from "./formats.ts";
-import { hasOwnKeys, setProp } from "./internal.ts";
+import { EMPTY_CONTEXT, hasOwnKeys, setProp } from "./internal.ts";
 import {
   assertLogLevel,
   isLevelEnabled,
@@ -26,9 +26,12 @@ import type {
 
 /** 识别由本包创建的 `StructuredLogger` 的内部符号，供 `@sunxjs/logger/http` 无耦合读取 `readProviderContext()`。 */
 export const STRUCTURED_LOGGER_BRAND = Symbol.for("sunx.logger.structured");
+/** @internal 标记当前 `StructuredLogger` 是否配置了至少一个动态 `contextProvider`，使 `httpLogging` 在零 provider 时跳过调用开销。 */
+export const HAS_CONTEXT_PROVIDERS_BRAND = Symbol.for("sunx.logger.hasContextProviders");
 
 interface RootLoggerState {
   level: LogLevel;
+  version: number;
   readonly packageLevels: Map<string, LogLevel>;
   readonly base: Readonly<Record<string, unknown>>;
   readonly hasBase: boolean;
@@ -187,6 +190,445 @@ function evaluateProviders(state: RootLoggerState): Record<string, unknown> | un
   return merged;
 }
 
+interface FastMergeBox {
+  context: Record<string, unknown> | undefined;
+  collisions: Record<string, unknown> | undefined;
+  keyCount: number;
+  overflowed: boolean;
+  hasTimestamp: boolean;
+  rawTimestamp: unknown;
+  hasLevel: boolean;
+  rawLevel: unknown;
+  hasMessage: boolean;
+  rawMessage: unknown;
+  hasError: boolean;
+  ctxError: unknown;
+  hasEvent: boolean;
+  rawEvent: unknown;
+  hasPkg: boolean;
+  rawPkg: unknown;
+  hasTraceId: boolean;
+  rawTraceId: unknown;
+  hasSpanId: boolean;
+  rawSpanId: unknown;
+  hasRequestId: boolean;
+  rawRequestId: unknown;
+}
+
+function absorbDynamicSanitized(
+  box: FastMergeBox,
+  source: LogContext | undefined,
+  sanitizer: CompiledSanitizer,
+  maxKeys: number,
+  skipRecord?: Readonly<Record<string, unknown>>,
+): void {
+  if (!source) return;
+  const keys = Object.keys(source);
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i]!;
+    const value = source[key];
+    if (value === undefined) continue;
+    if (skipRecord !== undefined && Object.hasOwn(skipRecord, key)) continue;
+    switch (key) {
+      case "timestamp":
+        box.hasTimestamp = true;
+        box.rawTimestamp = value;
+        break;
+      case "level":
+        box.hasLevel = true;
+        box.rawLevel = value;
+        break;
+      case "message":
+        box.hasMessage = true;
+        box.rawMessage = value;
+        break;
+      case "error":
+        box.hasError = true;
+        box.ctxError = value;
+        break;
+      case "event":
+        box.hasEvent = true;
+        box.rawEvent = value;
+        break;
+      case "package":
+        box.hasPkg = true;
+        box.rawPkg = value;
+        break;
+      case "traceId":
+        box.hasTraceId = true;
+        box.rawTraceId = value;
+        break;
+      case "spanId":
+        box.hasSpanId = true;
+        box.rawSpanId = value;
+        break;
+      case "requestId":
+        box.hasRequestId = true;
+        box.rawRequestId = value;
+        break;
+      default: {
+        const target = (box.context ??= {});
+        if (!Object.hasOwn(target, key)) {
+          if (box.keyCount >= maxKeys) {
+            box.keyCount++;
+            box.overflowed = true;
+            continue;
+          }
+          box.keyCount++;
+        }
+        setProp(target, key, sanitizer.sanitizeField(key, value));
+        break;
+      }
+    }
+  }
+}
+
+function recordFastCollision(
+  box: FastMergeBox,
+  sanitizer: CompiledSanitizer,
+  key: string,
+  value: unknown,
+): void {
+  const sanitized = sanitizer.sanitizeField(key, value);
+  if (sanitized === undefined) return;
+  if (box.collisions === undefined) box.collisions = {};
+  setProp(box.collisions, key, sanitized);
+}
+
+function resolveFastCorrelationField(
+  box: FastMergeBox,
+  sanitizer: CompiledSanitizer,
+  key: "traceId" | "spanId" | "requestId",
+  authoritative: string | undefined,
+  hadMerged: boolean,
+  mergedVal: unknown,
+  callContext: LogContext | undefined,
+  hasStatic: boolean,
+  staticContext: Readonly<Record<string, unknown>>,
+): string | undefined {
+  if (authoritative !== undefined) {
+    const hasCall =
+      callContext !== undefined &&
+      Object.hasOwn(callContext, key) &&
+      callContext[key] !== undefined;
+    if (hasCall) {
+      const callVal = callContext[key];
+      if (callVal !== authoritative) recordFastCollision(box, sanitizer, key, callVal);
+    } else if (hasStatic && Object.hasOwn(staticContext, key)) {
+      const staticVal = staticContext[key];
+      if (staticVal !== authoritative) recordFastCollision(box, sanitizer, key, staticVal);
+    }
+    return authoritative;
+  }
+  if (!hadMerged) return undefined;
+  const valid = nonEmptyString(mergedVal);
+  if (valid !== undefined) return valid;
+  recordFastCollision(box, sanitizer, key, mergedVal);
+  return undefined;
+}
+
+function emitSlowPipeline(
+  state: RootLoggerState,
+  staticContext: Readonly<Record<string, unknown>>,
+  childContext: Readonly<Record<string, unknown>> | undefined,
+  staticCleanKeys: ReadonlySet<string>,
+  hasStatic: boolean,
+  hasChild: boolean,
+  candidate: ActiveLogLevel,
+  message: string,
+  errArg: unknown,
+  callContext: LogContext | undefined,
+  alsContext: LogContext | undefined,
+  providerContext: Record<string, unknown> | undefined,
+  dispatchToTransports: (entry: LogEntry) => void,
+): void {
+  const authTraceId =
+    nonEmptyString(providerContext?.traceId) ?? nonEmptyString(alsContext?.traceId);
+  const authSpanId = nonEmptyString(providerContext?.spanId) ?? nonEmptyString(alsContext?.spanId);
+  const authRequestId =
+    nonEmptyString(providerContext?.requestId) ?? nonEmptyString(alsContext?.requestId);
+
+  const context: Record<string, unknown> = {};
+  let hasTimestamp = false,
+    rawTimestamp: unknown,
+    hasLevel = false,
+    rawLevel: unknown,
+    hasMessage = false,
+    rawMessage: unknown,
+    hasError = false,
+    ctxError: unknown,
+    hasEvent = false,
+    rawEvent: unknown,
+    hasPkg = false,
+    rawPkg: unknown,
+    hasTraceId = false,
+    rawTraceId: unknown,
+    hasSpanId = false,
+    rawSpanId: unknown,
+    hasRequestId = false,
+    rawRequestId: unknown;
+
+  const absorb = (
+    source: LogContext | undefined,
+    skipRecord?: Readonly<Record<string, unknown>>,
+  ): void => {
+    if (!source) return;
+    for (const key of Object.keys(source)) {
+      const value = source[key];
+      if (value === undefined) continue;
+      if (skipRecord !== undefined && Object.hasOwn(skipRecord, key)) continue;
+      switch (key) {
+        case "timestamp":
+          hasTimestamp = true;
+          rawTimestamp = value;
+          break;
+        case "level":
+          hasLevel = true;
+          rawLevel = value;
+          break;
+        case "message":
+          hasMessage = true;
+          rawMessage = value;
+          break;
+        case "error":
+          hasError = true;
+          ctxError = value;
+          break;
+        case "event":
+          hasEvent = true;
+          rawEvent = value;
+          break;
+        case "package":
+          hasPkg = true;
+          rawPkg = value;
+          break;
+        case "traceId":
+          hasTraceId = true;
+          rawTraceId = value;
+          break;
+        case "spanId":
+          hasSpanId = true;
+          rawSpanId = value;
+          break;
+        case "requestId":
+          hasRequestId = true;
+          rawRequestId = value;
+          break;
+        default:
+          setProp(context, key, value);
+          break;
+      }
+    }
+  };
+
+  if (alsContext === undefined && providerContext === undefined) {
+    if (hasStatic) absorb(staticContext);
+    if (callContext !== undefined) absorb(callContext);
+  } else if (!state.hasBase) {
+    absorb(alsContext);
+    absorb(providerContext);
+    if (hasStatic) absorb(staticContext);
+    if (callContext !== undefined) absorb(callContext);
+  } else if (!hasChild) {
+    if (hasStatic) absorb(staticContext);
+    absorb(alsContext);
+    absorb(providerContext);
+    if (callContext !== undefined) absorb(callContext);
+  } else {
+    absorb(staticContext);
+    absorb(alsContext, childContext);
+    absorb(providerContext, childContext);
+    if (callContext !== undefined) absorb(callContext);
+  }
+
+  let collisions: Record<string, unknown> | undefined;
+  const recordCollision = (key: string, value: unknown): void => {
+    if (collisions === undefined) collisions = {};
+    collisions[key] = value;
+  };
+
+  if (hasTimestamp) recordCollision("timestamp", rawTimestamp);
+  if (hasLevel) recordCollision("level", rawLevel);
+  if (hasMessage) recordCollision("message", rawMessage);
+
+  let rawError: unknown = errArg;
+  if (hasError) {
+    if (rawError !== undefined) recordCollision("error", ctxError);
+    else rawError = ctxError;
+  }
+
+  let event: string | undefined;
+  if (hasEvent) {
+    const candidateEvent = nonEmptyString(rawEvent);
+    if (candidateEvent !== undefined) event = candidateEvent;
+    else recordCollision("event", rawEvent);
+  }
+
+  let pkg: string | undefined;
+  if (hasPkg) {
+    const candidatePkg = nonEmptyString(rawPkg);
+    if (candidatePkg !== undefined) pkg = candidatePkg;
+    else recordCollision("package", rawPkg);
+  }
+
+  const resolveCorrelation = (
+    key: "traceId" | "spanId" | "requestId",
+    authoritative: string | undefined,
+    hadMerged: boolean,
+    mergedVal: unknown,
+  ): string | undefined => {
+    if (authoritative !== undefined) {
+      const hasCall =
+        callContext !== undefined &&
+        Object.hasOwn(callContext, key) &&
+        callContext[key] !== undefined;
+      if (hasCall) {
+        const callVal = callContext[key];
+        if (callVal !== authoritative) recordCollision(key, callVal);
+      } else if (hasStatic && Object.hasOwn(staticContext, key)) {
+        const staticVal = staticContext[key];
+        if (staticVal !== authoritative) recordCollision(key, staticVal);
+      }
+      return authoritative;
+    }
+    if (!hadMerged) return undefined;
+    const valid = nonEmptyString(mergedVal);
+    if (valid !== undefined) return valid;
+    recordCollision(key, mergedVal);
+    return undefined;
+  };
+
+  const traceId = resolveCorrelation("traceId", authTraceId, hasTraceId, rawTraceId);
+  const spanId = resolveCorrelation("spanId", authSpanId, hasSpanId, rawSpanId);
+  const requestId = resolveCorrelation("requestId", authRequestId, hasRequestId, rawRequestId);
+
+  let errorIsBuiltinClean = false;
+  let serializedError = rawError;
+  if (serializedError !== undefined) {
+    const errorWasInstance = serializedError instanceof Error;
+    try {
+      serializedError = state.errorSerializer(serializedError);
+      errorIsBuiltinClean = state.errorSerializer === serializeError && errorWasInstance;
+    } catch (error) {
+      reportInternalError(state, error, "serializer.error");
+    }
+  }
+
+  if (state.serializers.size > 0) {
+    for (const key of Object.keys(context)) {
+      const serializer = state.serializers.get(key);
+      if (!serializer) continue;
+      try {
+        setProp(context, key, serializer(context[key]));
+      } catch (error) {
+        reportInternalError(state, error, `serializer.${key}`);
+      }
+    }
+    if (collisions !== undefined) {
+      for (const key of Object.keys(collisions)) {
+        const serializer = state.serializers.get(key);
+        if (!serializer) continue;
+        try {
+          collisions[key] = serializer(collisions[key]);
+        } catch (error) {
+          reportInternalError(state, error, `serializer.${key}`);
+        }
+      }
+    }
+  }
+
+  let timestamp: string;
+  try {
+    timestamp = state.timestamp();
+  } catch (error) {
+    reportInternalError(state, error, "timestamp");
+    timestamp = defaultTimestamp();
+  }
+
+  const normalizedMessage = typeof message === "string" ? message : String(message);
+  let finalEntry: LogEntry;
+
+  if (state.filters.length === 0) {
+    const sanitizedContext =
+      staticCleanKeys.size > 0 && hasStatic
+        ? state.sanitizer.sanitizeRecord(context, staticContext, staticCleanKeys)
+        : state.sanitizer.sanitizeRecord(context);
+    const sanitizedCollisions =
+      collisions !== undefined ? state.sanitizer.sanitizeRecord(collisions) : undefined;
+    const sanitizedError =
+      serializedError !== undefined
+        ? errorIsBuiltinClean && state.sanitizer.isCleanSerializedError(serializedError)
+          ? serializedError
+          : state.sanitizer.sanitizeValue(serializedError, "error")
+        : undefined;
+
+    finalEntry = buildLogEntry(
+      timestamp,
+      candidate,
+      normalizedMessage,
+      event,
+      pkg,
+      traceId,
+      spanId,
+      requestId,
+      sanitizedError,
+      sanitizedContext,
+      sanitizedCollisions !== undefined && hasOwnKeys(sanitizedCollisions)
+        ? sanitizedCollisions
+        : undefined,
+    );
+  } else {
+    let entry = buildLogEntry(
+      timestamp,
+      candidate,
+      normalizedMessage,
+      event,
+      pkg,
+      traceId,
+      spanId,
+      requestId,
+      serializedError,
+      context,
+      collisions,
+    );
+
+    for (let i = 0; i < state.filters.length; i++) {
+      const filter = state.filters[i]!;
+      try {
+        const nextEntry = filter(entry);
+        if (nextEntry === undefined) return;
+        entry = nextEntry;
+      } catch (error) {
+        reportInternalError(state, error, `filter[${i}]`);
+      }
+    }
+
+    const sanitizedContext = state.sanitizer.sanitizeRecord(entry.context);
+    const sanitizedCollisions =
+      entry.collisions !== undefined ? state.sanitizer.sanitizeRecord(entry.collisions) : undefined;
+    const sanitizedError =
+      entry.error !== undefined ? state.sanitizer.sanitizeValue(entry.error, "error") : undefined;
+
+    finalEntry = buildLogEntry(
+      entry.timestamp,
+      entry.level,
+      entry.message,
+      entry.event,
+      entry.package,
+      entry.traceId,
+      entry.spanId,
+      entry.requestId,
+      sanitizedError,
+      sanitizedContext,
+      sanitizedCollisions !== undefined && hasOwnKeys(sanitizedCollisions)
+        ? sanitizedCollisions
+        : undefined,
+    );
+  }
+
+  dispatchToTransports(finalEntry);
+}
+
 /** 判断一个对象是否为本包创建的 `StructuredLogger`。 */
 export function isStructuredLogger(value: unknown): value is StructuredLogger {
   return (
@@ -249,6 +691,7 @@ export function createStructuredLogger(options: StructuredLoggerOptions = {}): S
 
   const state: RootLoggerState = {
     level: initialLevel,
+    version: 0,
     packageLevels,
     base,
     hasBase,
@@ -280,6 +723,110 @@ function buildLoggerInstance(
   const hasStatic = hasOwnKeys(staticContext);
   const hasChild = childContext !== undefined && hasOwnKeys(childContext);
   const staticPackage = nonEmptyString(staticContext.package);
+  const canFastSanitize = state.filters.length === 0 && state.serializers.size === 0;
+
+  // 创建期一次性拆解静态保留字段与已脱敏静态业务键值，彻底消除每次 emit 对 staticContext 的 Object.keys 与重复清洗。
+  const staticBusinessKeys: string[] = [];
+  const staticBusinessVals: unknown[] = [];
+  let sHasTimestamp = false,
+    sRawTimestamp: unknown,
+    sHasLevel = false,
+    sRawLevel: unknown,
+    sHasMessage = false,
+    sRawMessage: unknown,
+    sHasError = false,
+    sCtxError: unknown,
+    sHasEvent = false,
+    sRawEvent: unknown,
+    sHasPkg = false,
+    sRawPkg: unknown,
+    sHasTraceId = false,
+    sRawTraceId: unknown,
+    sHasSpanId = false,
+    sRawSpanId: unknown,
+    sHasRequestId = false,
+    sRawRequestId: unknown;
+
+  if (hasStatic) {
+    for (const key of Object.keys(staticContext)) {
+      const value = staticContext[key];
+      if (value === undefined) continue;
+      switch (key) {
+        case "timestamp":
+          sHasTimestamp = true;
+          sRawTimestamp = value;
+          break;
+        case "level":
+          sHasLevel = true;
+          sRawLevel = value;
+          break;
+        case "message":
+          sHasMessage = true;
+          sRawMessage = value;
+          break;
+        case "error":
+          sHasError = true;
+          sCtxError = value;
+          break;
+        case "event":
+          sHasEvent = true;
+          sRawEvent = value;
+          break;
+        case "package":
+          sHasPkg = true;
+          sRawPkg = value;
+          break;
+        case "traceId":
+          sHasTraceId = true;
+          sRawTraceId = value;
+          break;
+        case "spanId":
+          sHasSpanId = true;
+          sRawSpanId = value;
+          break;
+        case "requestId":
+          sHasRequestId = true;
+          sRawRequestId = value;
+          break;
+        default:
+          staticBusinessKeys.push(key);
+          staticBusinessVals.push(
+            staticCleanKeys.has(key) ? value : state.sanitizer.sanitizeField(key, value),
+          );
+          break;
+      }
+    }
+  }
+
+  let preSanitizedStaticRecord: Readonly<Record<string, unknown>> = EMPTY_CONTEXT;
+  if (canFastSanitize && staticBusinessKeys.length > 0) {
+    const maxKeys = state.sanitizer.maxKeys;
+    const limit = Math.min(staticBusinessKeys.length, maxKeys);
+    const rec: Record<string, unknown> = {};
+    for (let i = 0; i < limit; i++) {
+      setProp(rec, staticBusinessKeys[i]!, staticBusinessVals[i]);
+    }
+    if (staticBusinessKeys.length > maxKeys) {
+      rec["...truncatedKeys"] = staticBusinessKeys.length - maxKeys;
+    }
+    preSanitizedStaticRecord = rec;
+  }
+
+  const preEvent = sHasEvent ? nonEmptyString(sRawEvent) : undefined;
+  const prePkg = sHasPkg ? nonEmptyString(sRawPkg) : undefined;
+  const preTraceId = sHasTraceId ? nonEmptyString(sRawTraceId) : undefined;
+  const preSpanId = sHasSpanId ? nonEmptyString(sRawSpanId) : undefined;
+  const preRequestId = sHasRequestId ? nonEmptyString(sRawRequestId) : undefined;
+  const sHasStaticCollision =
+    sHasTimestamp ||
+    sHasLevel ||
+    sHasMessage ||
+    (sHasEvent && preEvent === undefined) ||
+    (sHasPkg && prePkg === undefined) ||
+    (sHasTraceId && preTraceId === undefined) ||
+    (sHasSpanId && preSpanId === undefined) ||
+    (sHasRequestId && preRequestId === undefined);
+  const canZeroDynamicFast = canFastSanitize && !sHasStaticCollision && !sHasError;
 
   const thresholdFor = (packageName?: string): LogLevel => {
     const targetPkg = packageName ?? staticPackage;
@@ -290,365 +837,80 @@ function buildLoggerInstance(
     return state.level;
   };
 
-  const emit = (
-    candidate: ActiveLogLevel,
-    message: string,
-    errArg: unknown,
-    callContext?: LogContext,
-  ): void => {
-    if (state.closed) return;
+  const computeEffectiveMinWeight = (): number => {
+    if (state.transports.length === 0) return 1000;
+    const tw = LOG_LEVEL_WEIGHTS[thresholdFor()];
+    return tw > state.minTransportWeight ? tw : state.minTransportWeight;
+  };
 
-    // 阶段 1：零分配 Level Gate 快速短路（支持根级动态调级、按包覆盖与传输器最低级别预判）。
-    if (state.transports.length === 0 || LOG_LEVEL_WEIGHTS[candidate] < state.minTransportWeight) {
-      return;
-    }
-    const effectivePkg = nonEmptyString(callContext?.package) ?? staticPackage;
-    if (!isLevelEnabled(candidate, thresholdFor(effectivePkg))) {
-      return;
-    }
+  let cachedStateVersion = state.version;
+  let cachedMinWeight = computeEffectiveMinWeight();
 
-    // 阶段 2：读取异步上下文与动态 provider，单趟分流保留字段与业务上下文字段（无 delete、无中间复制）。
-    const alsContext = state.useAsyncContext ? getLogContext() : undefined;
-    const providerContext = evaluateProviders(state);
-
-    // 权威追踪上下文（OpenTelemetry 等 provider 优先于 AsyncLocalStorage）。
-    const authTraceId =
-      nonEmptyString(providerContext?.traceId) ?? nonEmptyString(alsContext?.traceId);
-    const authSpanId =
-      nonEmptyString(providerContext?.spanId) ?? nonEmptyString(alsContext?.spanId);
-    const authRequestId =
-      nonEmptyString(providerContext?.requestId) ?? nonEmptyString(alsContext?.requestId);
-
-    const context: Record<string, unknown> = {};
-    let hasTimestamp = false;
-    let rawTimestamp: unknown;
-    let hasLevel = false;
-    let rawLevel: unknown;
-    let hasMessage = false;
-    let rawMessage: unknown;
-    let hasError = false;
-    let ctxError: unknown;
-    let hasEvent = false;
-    let rawEvent: unknown;
-    let hasPkg = false;
-    let rawPkg: unknown;
-    let hasTraceId = false;
-    let rawTraceId: unknown;
-    let hasSpanId = false;
-    let rawSpanId: unknown;
-    let hasRequestId = false;
-    let rawRequestId: unknown;
-
-    const absorb = (
-      source: LogContext | undefined,
-      skipRecord?: Readonly<Record<string, unknown>>,
-    ): void => {
-      if (!source) return;
-      for (const key of Object.keys(source)) {
-        const value = source[key];
-        if (value === undefined) continue;
-        if (skipRecord !== undefined && Object.hasOwn(skipRecord, key)) continue;
-        switch (key) {
-          case "timestamp":
-            hasTimestamp = true;
-            rawTimestamp = value;
-            break;
-          case "level":
-            hasLevel = true;
-            rawLevel = value;
-            break;
-          case "message":
-            hasMessage = true;
-            rawMessage = value;
-            break;
-          case "error":
-            hasError = true;
-            ctxError = value;
-            break;
-          case "event":
-            hasEvent = true;
-            rawEvent = value;
-            break;
-          case "package":
-            hasPkg = true;
-            rawPkg = value;
-            break;
-          case "traceId":
-            hasTraceId = true;
-            rawTraceId = value;
-            break;
-          case "spanId":
-            hasSpanId = true;
-            rawSpanId = value;
-            break;
-          case "requestId":
-            hasRequestId = true;
-            rawRequestId = value;
-            break;
-          default:
-            setProp(context, key, value);
-            break;
-        }
-      }
-    };
-
-    // 严格维持优先级：base < ALS < provider < child < callContext，同时复用预合并 staticContext。
-    if (alsContext === undefined && providerContext === undefined) {
-      if (hasStatic) absorb(staticContext);
-      if (callContext !== undefined) absorb(callContext);
-    } else if (!state.hasBase) {
-      absorb(alsContext);
-      absorb(providerContext);
-      if (hasStatic) absorb(staticContext);
-      if (callContext !== undefined) absorb(callContext);
-    } else if (!hasChild) {
-      if (hasStatic) absorb(staticContext);
-      absorb(alsContext);
-      absorb(providerContext);
-      if (callContext !== undefined) absorb(callContext);
-    } else {
-      absorb(staticContext);
-      absorb(alsContext, childContext);
-      absorb(providerContext, childContext);
-      if (callContext !== undefined) absorb(callContext);
-    }
-
-    // 惰性分配 collisions：仅当实际发生保留字段键冲突时才创建对象。
-    let collisions: Record<string, unknown> | undefined;
-    const recordCollision = (key: string, value: unknown): void => {
-      if (collisions === undefined) collisions = {};
-      collisions[key] = value;
-    };
-
-    // 保护信封保留字段：timestamp / level / message 绝不允许被上下文覆盖。
-    if (hasTimestamp) recordCollision("timestamp", rawTimestamp);
-    if (hasLevel) recordCollision("level", rawLevel);
-    if (hasMessage) recordCollision("message", rawMessage);
-
-    // 保护 error 字段：logger.error(msg, err, ctx) 的第二参数始终优先；仅当未显式传入 errArg 时提升上下文中的 error。
-    let rawError: unknown = errArg;
-    if (hasError) {
-      if (rawError !== undefined) {
-        recordCollision("error", ctxError);
-      } else {
-        rawError = ctxError;
-      }
-    }
-
-    // 提升并校验 event 与 package 字段。
-    let event: string | undefined;
-    if (hasEvent) {
-      const candidateEvent = nonEmptyString(rawEvent);
-      if (candidateEvent !== undefined) {
-        event = candidateEvent;
-      } else {
-        recordCollision("event", rawEvent);
-      }
-    }
-
-    let pkg: string | undefined;
-    if (hasPkg) {
-      const candidatePkg = nonEmptyString(rawPkg);
-      if (candidatePkg !== undefined) {
-        pkg = candidatePkg;
-      } else {
-        recordCollision("package", rawPkg);
-      }
-    }
-
-    // 保护权威 traceId / spanId / requestId：直接检查 callContext / staticContext，零 businessValues 复制。
-    const resolveCorrelation = (
-      key: "traceId" | "spanId" | "requestId",
-      authoritative: string | undefined,
-      hadMerged: boolean,
-      mergedVal: unknown,
-    ): string | undefined => {
-      if (authoritative !== undefined) {
-        const hasCall =
-          callContext !== undefined &&
-          Object.hasOwn(callContext, key) &&
-          callContext[key] !== undefined;
-        if (hasCall) {
-          const callVal = callContext[key];
-          if (callVal !== authoritative) recordCollision(key, callVal);
-        } else if (hasStatic && Object.hasOwn(staticContext, key)) {
-          const staticVal = staticContext[key];
-          if (staticVal !== authoritative) recordCollision(key, staticVal);
-        }
-        return authoritative;
-      }
-      if (!hadMerged) return undefined;
-      const valid = nonEmptyString(mergedVal);
-      if (valid !== undefined) return valid;
-      recordCollision(key, mergedVal);
-      return undefined;
-    };
-
-    const traceId = resolveCorrelation("traceId", authTraceId, hasTraceId, rawTraceId);
-    const spanId = resolveCorrelation("spanId", authSpanId, hasSpanId, rawSpanId);
-    const requestId = resolveCorrelation("requestId", authRequestId, hasRequestId, rawRequestId);
-
-    // 阶段 3：字段级序列化（在 Filter 与脱敏前投影 Error / Request / Response 等复杂对象）。
+  const serializeAndCleanError = (rawError: unknown): unknown => {
+    if (rawError === undefined) return undefined;
     let errorIsBuiltinClean = false;
-    let serializedError = rawError;
-    if (serializedError !== undefined) {
-      const errorWasInstance = serializedError instanceof Error;
-      try {
-        serializedError = state.errorSerializer(serializedError);
-        errorIsBuiltinClean = state.errorSerializer === serializeError && errorWasInstance;
-      } catch (error) {
-        reportInternalError(state, error, "serializer.error");
-      }
-    }
-
-    if (state.serializers.size > 0) {
-      for (const key of Object.keys(context)) {
-        const serializer = state.serializers.get(key);
-        if (!serializer) continue;
-        try {
-          setProp(context, key, serializer(context[key]));
-        } catch (error) {
-          reportInternalError(state, error, `serializer.${key}`);
-        }
-      }
-      if (collisions !== undefined) {
-        for (const key of Object.keys(collisions)) {
-          const serializer = state.serializers.get(key);
-          if (!serializer) continue;
-          try {
-            collisions[key] = serializer(collisions[key]);
-          } catch (error) {
-            reportInternalError(state, error, `serializer.${key}`);
-          }
-        }
-      }
-    }
-
-    let timestamp: string;
+    let serializedError: unknown = rawError;
+    const errorWasInstance = serializedError instanceof Error;
     try {
-      timestamp = state.timestamp();
+      serializedError = state.errorSerializer(serializedError);
+      errorIsBuiltinClean = state.errorSerializer === serializeError && errorWasInstance;
     } catch (error) {
-      reportInternalError(state, error, "timestamp");
-      timestamp = defaultTimestamp();
+      reportInternalError(state, error, "serializer.error");
     }
+    if (serializedError === undefined) return undefined;
+    return errorIsBuiltinClean && state.sanitizer.isCleanSerializedError(serializedError)
+      ? serializedError
+      : state.sanitizer.sanitizeValue(serializedError, "error");
+  };
 
-    const normalizedMessage = typeof message === "string" ? message : String(message);
-    let finalEntry: LogEntry;
-
-    if (state.filters.length === 0) {
-      // 无 Filter 快路径：静态预脱敏字段直接复用；仅对动态键运行写时复制清洗并一次性构造最终 LogEntry。
-      const sanitizedContext =
-        staticCleanKeys.size > 0 && hasStatic
-          ? state.sanitizer.sanitizeRecord(context, staticContext, staticCleanKeys)
-          : state.sanitizer.sanitizeRecord(context);
-      const sanitizedCollisions =
-        collisions !== undefined ? state.sanitizer.sanitizeRecord(collisions) : undefined;
-      // 内置 serializeError 已完成循环/深度防护；若输出为干净扁平结构，直接跳过二次遍历清洗。
-      const sanitizedError =
-        serializedError !== undefined
-          ? errorIsBuiltinClean && state.sanitizer.isCleanSerializedError(serializedError)
-            ? serializedError
-            : state.sanitizer.sanitizeValue(serializedError, "error")
-          : undefined;
-
-      finalEntry = buildLogEntry(
-        timestamp,
-        candidate,
-        normalizedMessage,
-        event,
-        pkg,
-        traceId,
-        spanId,
-        requestId,
-        sanitizedError,
-        sanitizedContext,
-        sanitizedCollisions !== undefined && hasOwnKeys(sanitizedCollisions)
-          ? sanitizedCollisions
-          : undefined,
-      );
-    } else {
-      let entry = buildLogEntry(
-        timestamp,
-        candidate,
-        normalizedMessage,
-        event,
-        pkg,
-        traceId,
-        spanId,
-        requestId,
-        serializedError,
-        context,
-        collisions,
-      );
-
-      // 阶段 4：顺序执行 Filters（任一返回 undefined 即丢弃，跳过后续脱敏与 I/O）。
-      for (let i = 0; i < state.filters.length; i++) {
-        const filter = state.filters[i]!;
-        try {
-          const nextEntry = filter(entry);
-          if (nextEntry === undefined) return;
-          entry = nextEntry;
-        } catch (error) {
-          reportInternalError(state, error, `filter[${i}]`);
-        }
+  const dispatchToTransports = (finalEntry: LogEntry): void => {
+    const transports = state.transports;
+    const len = transports.length;
+    if (len === 1) {
+      const t0 = transports[0]!;
+      if (t0.level !== undefined && !isLevelEnabled(finalEntry.level, t0.level)) return;
+      const formatter = t0.format ?? state.defaultFormat;
+      let formatted: string;
+      try {
+        formatted = formatter(finalEntry);
+      } catch (error) {
+        reportInternalError(state, error, `format(${t0.name ?? 0})`);
+        return;
       }
-
-      // 阶段 5：单趟深遍历完成敏感字段脱敏、循环引用检测、深度/长度保护与类型清洗。
-      const sanitizedContext = state.sanitizer.sanitizeRecord(entry.context);
-      const sanitizedCollisions =
-        entry.collisions !== undefined
-          ? state.sanitizer.sanitizeRecord(entry.collisions)
-          : undefined;
-      const sanitizedError =
-        entry.error !== undefined ? state.sanitizer.sanitizeValue(entry.error, "error") : undefined;
-
-      finalEntry = buildLogEntry(
-        entry.timestamp,
-        entry.level,
-        entry.message,
-        entry.event,
-        entry.package,
-        entry.traceId,
-        entry.spanId,
-        entry.requestId,
-        sanitizedError,
-        sanitizedContext,
-        sanitizedCollisions !== undefined && hasOwnKeys(sanitizedCollisions)
-          ? sanitizedCollisions
-          : undefined,
-      );
+      try {
+        const result = t0.write(formatted, finalEntry);
+        if (result && typeof (result as PromiseLike<void>).then === "function") {
+          void Promise.resolve(result).catch((error) => {
+            reportInternalError(state, error, `transport.${t0.name ?? 0}.write`);
+          });
+        }
+      } catch (error) {
+        reportInternalError(state, error, `transport.${t0.name ?? 0}.write`);
+      }
+      return;
     }
 
-    // 阶段 6 & 7：按传输器级别过滤、同引用格式化结果复用与严格异常隔离。
     let formatCache: Map<LogFormat, string> | undefined;
-    const multipleTransports = state.transports.length > 1;
-
-    for (let i = 0; i < state.transports.length; i++) {
-      const transport = state.transports[i]!;
+    for (let i = 0; i < len; i++) {
+      const transport = transports[i]!;
       if (transport.level !== undefined && !isLevelEnabled(finalEntry.level, transport.level)) {
         continue;
       }
-
       const formatter = transport.format ?? state.defaultFormat;
       let formatted: string;
       try {
-        if (multipleTransports) {
-          if (!formatCache) formatCache = new Map();
-          const cached = formatCache.get(formatter);
-          if (cached !== undefined) {
-            formatted = cached;
-          } else {
-            formatted = formatter(finalEntry);
-            formatCache.set(formatter, formatted);
-          }
+        if (!formatCache) formatCache = new Map();
+        const cached = formatCache.get(formatter);
+        if (cached !== undefined) {
+          formatted = cached;
         } else {
           formatted = formatter(finalEntry);
+          formatCache.set(formatter, formatted);
         }
       } catch (error) {
         reportInternalError(state, error, `format(${transport.name ?? i})`);
         continue;
       }
-
       try {
         const result = transport.write(formatted, finalEntry);
         if (result && typeof (result as PromiseLike<void>).then === "function") {
@@ -660,6 +922,272 @@ function buildLoggerInstance(
         reportInternalError(state, error, `transport.${transport.name ?? i}.write`);
       }
     }
+  };
+
+  const applyStaticToBox = (box: FastMergeBox, maxKeys: number): void => {
+    if (sHasTimestamp) {
+      box.hasTimestamp = true;
+      box.rawTimestamp = sRawTimestamp;
+    }
+    if (sHasLevel) {
+      box.hasLevel = true;
+      box.rawLevel = sRawLevel;
+    }
+    if (sHasMessage) {
+      box.hasMessage = true;
+      box.rawMessage = sRawMessage;
+    }
+    if (sHasError) {
+      box.hasError = true;
+      box.ctxError = sCtxError;
+    }
+    if (sHasEvent) {
+      box.hasEvent = true;
+      box.rawEvent = sRawEvent;
+    }
+    if (sHasPkg) {
+      box.hasPkg = true;
+      box.rawPkg = sRawPkg;
+    }
+    if (sHasTraceId) {
+      box.hasTraceId = true;
+      box.rawTraceId = sRawTraceId;
+    }
+    if (sHasSpanId) {
+      box.hasSpanId = true;
+      box.rawSpanId = sRawSpanId;
+    }
+    if (sHasRequestId) {
+      box.hasRequestId = true;
+      box.rawRequestId = sRawRequestId;
+    }
+    const sLen = staticBusinessKeys.length;
+    if (sLen === 0) return;
+    const target = (box.context ??= {});
+    for (let i = 0; i < sLen; i++) {
+      const k = staticBusinessKeys[i]!;
+      if (!Object.hasOwn(target, k)) {
+        if (box.keyCount >= maxKeys) {
+          box.keyCount++;
+          box.overflowed = true;
+          continue;
+        }
+        box.keyCount++;
+      }
+      setProp(target, k, staticBusinessVals[i]);
+    }
+  };
+
+  const emit = (
+    candidate: ActiveLogLevel,
+    candidateWeight: number,
+    message: string,
+    errArg: unknown,
+    callContext?: LogContext,
+  ): void => {
+    if (callContext !== undefined && callContext.package !== undefined) {
+      if (state.transports.length === 0 || candidateWeight < state.minTransportWeight) return;
+      const effectivePkg = nonEmptyString(callContext.package) ?? staticPackage;
+      if (candidateWeight < LOG_LEVEL_WEIGHTS[thresholdFor(effectivePkg)]) return;
+    }
+
+    const alsContext = state.useAsyncContext ? getLogContext() : undefined;
+    const providerContext =
+      state.contextProviders.length > 0 ? evaluateProviders(state) : undefined;
+
+    if (
+      canZeroDynamicFast &&
+      alsContext === undefined &&
+      providerContext === undefined &&
+      callContext === undefined
+    ) {
+      let timestamp: string;
+      try {
+        timestamp = state.timestamp();
+      } catch (error) {
+        reportInternalError(state, error, "timestamp");
+        timestamp = defaultTimestamp();
+      }
+      const normalizedMessage = typeof message === "string" ? message : String(message);
+      const sanitizedError = errArg !== undefined ? serializeAndCleanError(errArg) : undefined;
+      dispatchToTransports(
+        buildLogEntry(
+          timestamp,
+          candidate,
+          normalizedMessage,
+          preEvent,
+          prePkg,
+          preTraceId,
+          preSpanId,
+          preRequestId,
+          sanitizedError,
+          preSanitizedStaticRecord,
+          undefined,
+        ),
+      );
+      return;
+    }
+
+    if (!canFastSanitize) {
+      emitSlowPipeline(
+        state,
+        staticContext,
+        childContext,
+        staticCleanKeys,
+        hasStatic,
+        hasChild,
+        candidate,
+        message,
+        errArg,
+        callContext,
+        alsContext,
+        providerContext,
+        dispatchToTransports,
+      );
+      return;
+    }
+
+    const sanitizer = state.sanitizer;
+    const maxKeys = sanitizer.maxKeys;
+    const box: FastMergeBox = {
+      context: undefined,
+      collisions: undefined,
+      keyCount: 0,
+      overflowed: false,
+      hasTimestamp: false,
+      rawTimestamp: undefined,
+      hasLevel: false,
+      rawLevel: undefined,
+      hasMessage: false,
+      rawMessage: undefined,
+      hasError: false,
+      ctxError: undefined,
+      hasEvent: false,
+      rawEvent: undefined,
+      hasPkg: false,
+      rawPkg: undefined,
+      hasTraceId: false,
+      rawTraceId: undefined,
+      hasSpanId: false,
+      rawSpanId: undefined,
+      hasRequestId: false,
+      rawRequestId: undefined,
+    };
+
+    if (alsContext === undefined && providerContext === undefined) {
+      if (hasStatic) applyStaticToBox(box, maxKeys);
+      if (callContext !== undefined) absorbDynamicSanitized(box, callContext, sanitizer, maxKeys);
+    } else if (!state.hasBase) {
+      absorbDynamicSanitized(box, alsContext, sanitizer, maxKeys);
+      absorbDynamicSanitized(box, providerContext, sanitizer, maxKeys);
+      if (hasStatic) applyStaticToBox(box, maxKeys);
+      if (callContext !== undefined) absorbDynamicSanitized(box, callContext, sanitizer, maxKeys);
+    } else if (!hasChild) {
+      if (hasStatic) applyStaticToBox(box, maxKeys);
+      absorbDynamicSanitized(box, alsContext, sanitizer, maxKeys);
+      absorbDynamicSanitized(box, providerContext, sanitizer, maxKeys);
+      if (callContext !== undefined) absorbDynamicSanitized(box, callContext, sanitizer, maxKeys);
+    } else {
+      applyStaticToBox(box, maxKeys);
+      absorbDynamicSanitized(box, alsContext, sanitizer, maxKeys, childContext);
+      absorbDynamicSanitized(box, providerContext, sanitizer, maxKeys, childContext);
+      if (callContext !== undefined) absorbDynamicSanitized(box, callContext, sanitizer, maxKeys);
+    }
+
+    if (box.overflowed && box.context !== undefined) {
+      box.context["...truncatedKeys"] = box.keyCount - maxKeys;
+    }
+
+    if (box.hasTimestamp) recordFastCollision(box, sanitizer, "timestamp", box.rawTimestamp);
+    if (box.hasLevel) recordFastCollision(box, sanitizer, "level", box.rawLevel);
+    if (box.hasMessage) recordFastCollision(box, sanitizer, "message", box.rawMessage);
+
+    let rawError: unknown = errArg;
+    if (box.hasError) {
+      if (rawError !== undefined) recordFastCollision(box, sanitizer, "error", box.ctxError);
+      else rawError = box.ctxError;
+    }
+
+    let event: string | undefined;
+    if (box.hasEvent) {
+      const candidateEvent = nonEmptyString(box.rawEvent);
+      if (candidateEvent !== undefined) event = candidateEvent;
+      else recordFastCollision(box, sanitizer, "event", box.rawEvent);
+    }
+
+    let pkg: string | undefined;
+    if (box.hasPkg) {
+      const candidatePkg = nonEmptyString(box.rawPkg);
+      if (candidatePkg !== undefined) pkg = candidatePkg;
+      else recordFastCollision(box, sanitizer, "package", box.rawPkg);
+    }
+
+    const authTraceId =
+      nonEmptyString(providerContext?.traceId) ?? nonEmptyString(alsContext?.traceId);
+    const authSpanId =
+      nonEmptyString(providerContext?.spanId) ?? nonEmptyString(alsContext?.spanId);
+    const authRequestId =
+      nonEmptyString(providerContext?.requestId) ?? nonEmptyString(alsContext?.requestId);
+
+    const traceId = resolveFastCorrelationField(
+      box,
+      sanitizer,
+      "traceId",
+      authTraceId,
+      box.hasTraceId,
+      box.rawTraceId,
+      callContext,
+      hasStatic,
+      staticContext,
+    );
+    const spanId = resolveFastCorrelationField(
+      box,
+      sanitizer,
+      "spanId",
+      authSpanId,
+      box.hasSpanId,
+      box.rawSpanId,
+      callContext,
+      hasStatic,
+      staticContext,
+    );
+    const requestId = resolveFastCorrelationField(
+      box,
+      sanitizer,
+      "requestId",
+      authRequestId,
+      box.hasRequestId,
+      box.rawRequestId,
+      callContext,
+      hasStatic,
+      staticContext,
+    );
+
+    let timestamp: string;
+    try {
+      timestamp = state.timestamp();
+    } catch (error) {
+      reportInternalError(state, error, "timestamp");
+      timestamp = defaultTimestamp();
+    }
+    const normalizedMessage = typeof message === "string" ? message : String(message);
+    const sanitizedError = rawError !== undefined ? serializeAndCleanError(rawError) : undefined;
+
+    dispatchToTransports(
+      buildLogEntry(
+        timestamp,
+        candidate,
+        normalizedMessage,
+        event,
+        pkg,
+        traceId,
+        spanId,
+        requestId,
+        sanitizedError,
+        box.context ?? EMPTY_CONTEXT,
+        box.collisions,
+      ),
+    );
   };
 
   const close = async (): Promise<void> => {
@@ -708,19 +1236,51 @@ function buildLoggerInstance(
     },
 
     debug(message: string, context?: LogContext): void {
-      emit("debug", message, undefined, context);
+      if (state.closed) return;
+      if (context === undefined || context.package === undefined) {
+        if (cachedStateVersion !== state.version) {
+          cachedMinWeight = computeEffectiveMinWeight();
+          cachedStateVersion = state.version;
+        }
+        if (10 < cachedMinWeight) return;
+      }
+      emit("debug", 10, message, undefined, context);
     },
 
     info(message: string, context?: LogContext): void {
-      emit("info", message, undefined, context);
+      if (state.closed) return;
+      if (context === undefined || context.package === undefined) {
+        if (cachedStateVersion !== state.version) {
+          cachedMinWeight = computeEffectiveMinWeight();
+          cachedStateVersion = state.version;
+        }
+        if (20 < cachedMinWeight) return;
+      }
+      emit("info", 20, message, undefined, context);
     },
 
     warn(message: string, context?: LogContext): void {
-      emit("warn", message, undefined, context);
+      if (state.closed) return;
+      if (context === undefined || context.package === undefined) {
+        if (cachedStateVersion !== state.version) {
+          cachedMinWeight = computeEffectiveMinWeight();
+          cachedStateVersion = state.version;
+        }
+        if (30 < cachedMinWeight) return;
+      }
+      emit("warn", 30, message, undefined, context);
     },
 
     error(message: string, error?: unknown, context?: LogContext): void {
-      emit("error", message, error, context);
+      if (state.closed) return;
+      if (context === undefined || context.package === undefined) {
+        if (cachedStateVersion !== state.version) {
+          cachedMinWeight = computeEffectiveMinWeight();
+          cachedStateVersion = state.version;
+        }
+        if (40 < cachedMinWeight) return;
+      }
+      emit("error", 40, message, error, context);
     },
 
     child(context: LogContext): StructuredLogger {
@@ -741,6 +1301,7 @@ function buildLoggerInstance(
 
     setLevel(level: LogLevel): void {
       state.level = assertLogLevel(level, "level");
+      state.version++;
     },
 
     setPackageLevel(packageName: string, level: LogLevel | undefined): void {
@@ -752,6 +1313,7 @@ function buildLoggerInstance(
       } else {
         state.packageLevels.set(packageName, assertLogLevel(level, `packageLevels.${packageName}`));
       }
+      state.version++;
     },
 
     isLevelEnabled(level: ActiveLogLevel, packageName?: string): boolean {
@@ -804,6 +1366,10 @@ function buildLoggerInstance(
 
   Object.defineProperty(instance, STRUCTURED_LOGGER_BRAND, {
     value: true,
+    enumerable: false,
+  });
+  Object.defineProperty(instance, HAS_CONTEXT_PROVIDERS_BRAND, {
+    value: state.contextProviders.length > 0,
     enumerable: false,
   });
 
