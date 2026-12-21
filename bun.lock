@@ -24,17 +24,20 @@
       },
       "devDependencies": {
         "@sunxjs/cache": "workspace:*",
+        "@sunxjs/graphql": "workspace:*",
         "@sunxjs/http": "workspace:*",
         "@sunxjs/rpc": "workspace:*",
         "@types/bun": "^1.5.0",
       },
       "peerDependencies": {
         "@sunxjs/cache": "workspace:*",
+        "@sunxjs/graphql": "workspace:*",
         "@sunxjs/http": "workspace:*",
         "@sunxjs/rpc": "workspace:*",
       },
       "optionalPeers": [
         "@sunxjs/cache",
+        "@sunxjs/graphql",
         "@sunxjs/http",
         "@sunxjs/rpc",
       ],
@@ -76,19 +79,15 @@
       "version": "0.0.1",
       "dependencies": {
         "@sunxjs/core": "workspace:*",
+        "@sunxjs/sql": "workspace:*",
       },
       "devDependencies": {
-        "@sunxjs/sql": "workspace:*",
         "@types/bun": "^1.5.0",
         "drizzle-orm": "1.0.0-rc.6",
       },
       "peerDependencies": {
-        "@sunxjs/sql": "workspace:*",
         "drizzle-orm": "1.0.0-rc.6 || ^1.0.0",
       },
-      "optionalPeers": [
-        "@sunxjs/sql",
-      ],
     },
     "packages/email": {
       "name": "@sunxjs/email",
@@ -200,6 +199,7 @@
         "@sunxjs/resilience": "workspace:*",
         "@sunxjs/rpc": "workspace:*",
         "@sunxjs/schedule": "workspace:*",
+        "@sunxjs/sql": "workspace:*",
         "@sunxjs/storage": "workspace:*",
         "@types/bun": "^1.5.0",
       },
@@ -213,6 +213,7 @@
         "@sunxjs/resilience": "workspace:*",
         "@sunxjs/rpc": "workspace:*",
         "@sunxjs/schedule": "workspace:*",
+        "@sunxjs/sql": "workspace:*",
         "@sunxjs/storage": "workspace:*",
       },
       "optionalPeers": [
@@ -225,6 +226,7 @@
         "@sunxjs/resilience",
         "@sunxjs/rpc",
         "@sunxjs/schedule",
+        "@sunxjs/sql",
         "@sunxjs/storage",
       ],
     },

@@ -220,17 +220,27 @@ try {
 
   await Bun.write(
     join(consumerDir, "smoke.ts"),
-    `import { defineModule, Injectable } from "@sunxjs/core";
-import { Controller, Get, HttpFactory, HttpModule, Post, type HttpContext } from "@sunxjs/http";
+    `import { Config, defineModule, Global, Module } from "@sunxjs/core";
+import {
+  Controller,
+  defineRouteSchemas,
+  Get,
+  HttpFactory,
+  HttpModule,
+  Post,
+  type HttpContext,
+  type Input,
+} from "@sunxjs/http";
 import { AuthModule, AuthError, defineAuth, getCurrentSession, type AuthServiceOf } from "@sunxjs/auth";
+import { createGraphQLAuth } from "@sunxjs/auth/graphql";
 import { createHttpAuth, HttpAuthModule } from "@sunxjs/auth/http";
 import { CacheModule } from "@sunxjs/cache";
 import { LoggerModule } from "@sunxjs/logger";
 import { createPrometheusTelemetry, ObservabilityModule } from "@sunxjs/observability";
 import { authTelemetry } from "@sunxjs/observability/auth";
-import { httpTelemetry } from "@sunxjs/observability/http";
 import { idempotencyTelemetry } from "@sunxjs/observability/idempotency";
 import { resilienceTelemetry } from "@sunxjs/observability/resilience";
+import { sqlTelemetry } from "@sunxjs/observability/sql";
 import { OpenApiModule } from "@sunxjs/openapi";
 import { defineProcedure, defineRpcRouter } from "@sunxjs/rpc";
 import { Sql, SqlModule, unwrapSql } from "@sunxjs/sql";
@@ -240,13 +250,22 @@ import { createTransformPlugin } from "@sunxjs/transform";
 // Verify subpath singleton identity (--splitting): @sunxjs/auth and @sunxjs/auth/http must share ALS & AuthError
 const smokeAuth = defineAuth({ realm: "smoke" });
 const smokeHttp = createHttpAuth(smokeAuth);
+const smokeGqlAuth = createGraphQLAuth(smokeAuth);
 
-@Injectable()
+// Zero-arg base class needs no @Injectable(), and @Global() exports across siblings without re-imports
 class GreeterService {
   greet(name: string): string {
     return \`hello \${name}\`;
   }
 }
+
+@Global()
+@Module({ providers: [GreeterService], exports: [GreeterService] })
+class SharedGreeterModule {}
+
+const hiRoute = defineRouteSchemas({
+  path: "/hi/:name",
+});
 
 @Controller("/api")
 class SmokeController {
@@ -255,9 +274,9 @@ class SmokeController {
     private readonly auth: AuthServiceOf<typeof smokeAuth>,
   ) {}
 
-  @Get("/hi/:name")
-  hi(ctx: HttpContext<{ readonly name: string }>) {
-    return { message: this.greeter.greet(ctx.params.name) };
+  @Get(hiRoute)
+  hi(ctx: Input<typeof hiRoute>) {
+    return { message: this.greeter.greet(ctx.rawParams.name) };
   }
 
   @Post("/login")
@@ -289,30 +308,41 @@ const httpAuthMod = HttpAuthModule.forRealm(smokeAuth, {
 const feature = defineModule({
   name: "SmokeFeature",
   imports: [authMod],
-  providers: [GreeterService, SmokeController],
+  providers: [SmokeController],
 });
 
 const telemetry = createPrometheusTelemetry();
+// Zero-glue: no manual httpTelemetry(telemetry) or smokeHttp.middlewareToken required!
 const http = HttpModule.forRoot({
   controllers: [{ controller: SmokeController, module: feature }],
-  middleware: [httpTelemetry(telemetry), { middleware: smokeHttp.middlewareToken, module: httpAuthMod }],
 });
 
 const sqlMod = SqlModule.forRoot({ adapter: "sqlite", filename: ":memory:" });
-const app = await HttpFactory.create({
-  name: "ConsumerSmoke",
-  imports: [
-    authMod,
-    httpAuthMod,
-    feature,
-    sqlMod,
-    CacheModule.forRoot(),
-    LoggerModule.forRoot({ level: "silent" }),
-    ObservabilityModule.forRoot(telemetry),
-    OpenApiModule.forRoot({ title: "Smoke", version: "0.0.1", modules: [feature] }),
-    http,
-  ],
-});
+const app = await HttpFactory.create(
+  {
+    name: "ConsumerSmoke",
+    imports: [
+      SharedGreeterModule,
+      authMod,
+      httpAuthMod,
+      feature,
+      sqlMod,
+      CacheModule.forRoot(),
+      LoggerModule.forRoot({ level: "silent" }),
+      ObservabilityModule.forRoot(telemetry),
+      OpenApiModule.forRoot({ title: "Smoke", version: "0.0.1", modules: [feature] }),
+      http,
+    ],
+  },
+  {
+    config: new Config({ nested: { a: { b: { c: { d: "ok" } } } } }),
+    autoBootstrap: true,
+  },
+);
+
+if (app.config.selectOrThrow((v) => v.nested.a.b.c.d, "nested.a.b.c.d") !== "ok") {
+  throw new Error("Config.selectOrThrow smoke failed");
+}
 
 const db = app.get(Sql);
 const [pingRow] = await db<{ ok: number }[]>\`SELECT 1 AS ok\`;
@@ -343,6 +373,14 @@ if (secretBody.subjectId !== "u-1" || !secretBody.alsMatch) {
   throw new Error(\`ALS/Auth subpath singleton mismatch: \${JSON.stringify(secretBody)}\`);
 }
 
+const scraped = telemetry.render();
+if (!scraped.includes("http_server_requests") && !scraped.includes("http_requests")) {
+  throw new Error(\`Expected auto-instrumented HTTP metrics in Prometheus output:\\n\${scraped}\`);
+}
+if (!scraped.includes("sql_operations")) {
+  throw new Error(\`Expected auto-instrumented SQL metrics in Prometheus output:\\n\${scraped}\`);
+}
+
 const router = defineRpcRouter({
   ping: defineProcedure.query(() => ({ pong: true })),
 });
@@ -350,9 +388,11 @@ const testClock = createTestClock();
 if (
   !router ||
   !testClock ||
+  !smokeGqlAuth ||
   typeof Test.createTestingModule !== "function" ||
   typeof createTransformPlugin !== "function" ||
   typeof authTelemetry(telemetry) !== "object" ||
+  typeof sqlTelemetry(telemetry) !== "object" ||
   typeof idempotencyTelemetry(telemetry) !== "object" ||
   typeof resilienceTelemetry(telemetry) !== "object" ||
   !AuthError
@@ -361,7 +401,7 @@ if (
 }
 
 await app.close();
-console.log("Consumer runtime smoke passed: HTTP + Transform preload + Auth(ALS) + Cache + SQL + Logger + Observability(all bridges) + OpenAPI + RPC + Testing");
+console.log("Consumer runtime smoke passed: @Global + zero-arg class + DRY routes + zero-glue Auth(HTTP/GraphQL/ALS) + SQL + Config.selectOrThrow + Auto-Observability + OpenAPI + RPC + Testing");
 `,
   );
 
