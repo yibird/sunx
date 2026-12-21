@@ -1,6 +1,16 @@
-# Cookies & Signed Cookies
+# Cookies & Sessions
 
-`@sunxjs/http` exposes a zero-dependency `CookieJar` on every request via `ctx.cookies` (`input.cookies` inside route handlers). It handles lazy RFC 6265 request `Cookie` parsing, browser security validation, HMAC-SHA256 signing with zero-downtime key rotation, and deferred `Set-Cookie` emission.
+`@sunxjs/http` provides two zero-dependency state primitives side by side:
+
+- **Cookies (`ctx.cookies` / `input.cookies`)**: `CookieJar` handles lazy RFC 6265 request `Cookie` parsing, browser security prefix enforcement, HMAC-SHA256 signing with zero-downtime key rotation, and deferred `Set-Cookie` emission.
+- **Sessions (`session()` + `getSession<T>(input)`)**: Built-in server-side session middleware with a pluggable `SessionStore` interface and a bounded `MemorySessionStore` default, supporting signed cookies, key rotation, session-fixation protection (`regenerate()`), one-time flash messages, rolling expiration (`rolling`), and error-path commit.
+
+| Dimension | Cookies / Signed Cookies | `@sunxjs/http` Sessions | `@sunxjs/auth` |
+| --- | --- | --- | --- |
+| Storage location | Client `Cookie` header | Server `SessionStore` (client holds ID only) | Auth module session model |
+| Typical use case | Theme preferences, tamper-evident flags, CSRF tokens | Shopping carts, multi-step forms, flash notices, general state | Full identity, login, RBAC & authorization |
+| Capacity & privacy | Limited to ~4KB by browsers; signing is **not** encryption | Bounded by store; sensitive payloads stay server-side | Tailored for user identity & security |
+| Primary API | `input.cookies.get/set/setSigned/getSigned` | `session()`, `getSession<T>(input)` | Auth services & guards |
 
 ## How It Works: Lazy Parsing & Deferred Commit
 
@@ -171,6 +181,171 @@ export class SessionController {
 }
 ```
 
+## Sessions
+
+`@sunxjs/http` provides server-side sessions via the built-in `session()` middleware and typed `getSession<T>(ctx)` accessor. Only a 256-bit random `sid` (or HMAC-signed `s:<sid>.<mac>`) is sent to the browser; all session payload data stays in a pluggable `SessionStore`.
+
+### Enabling `session()` & Configuration Options
+
+```ts
+import { HttpModule, MemorySessionStore, session } from "@sunxjs/http";
+
+export interface AppSession {
+  userId?: string;
+  role?: "admin" | "member";
+  cartCount?: number;
+}
+
+const http = HttpModule.forRoot({
+  middleware: [
+    session<AppSession>({
+      name: "__Host-sid",
+      secret: [process.env.SESSION_SECRET_V2!, process.env.SESSION_SECRET_V1!],
+      ttlMs: 1000 * 60 * 60 * 24 * 7,
+      rolling: true,
+      store: new MemorySessionStore<AppSession>(10_000),
+      cookie: {
+        path: "/",
+        httpOnly: true,
+        secure: true,
+        sameSite: "lax",
+      },
+      skip: (ctx) => ctx.path === "/livez" || ctx.path === "/readyz",
+    }),
+  ],
+});
+```
+
+Common `SessionOptions<T>` fields (unknown keys, invalid `ttlMs`, empty `secret`, and browser-rejected cookie prefixes/attributes fail fast at middleware creation with `HttpDefinitionError`):
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `secret` | `CookieSecret` | `undefined` | Optional HMAC-SHA256 secret or rotation array `[V2, V1]`; tampered cookies are rejected **before** calling `store.get()` |
+| `name` | `string` | `"sid"` | Session cookie name (validates `__Secure-` / `__Host-` prefix rules) |
+| `ttlMs` | `number` | `86_400_000` (24h) | Server-side session lifetime in milliseconds |
+| `store` | `SessionStore<T>` | `new MemorySessionStore(maxEntries)` | Pluggable persistence backend (sync or async) |
+| `maxEntries` | `number` | `10_000` | Maximum entries kept by the default `MemorySessionStore` |
+| `cookie` | `CookieOptions` | `{ path: "/", httpOnly: true, sameSite: "lax", maxAge: Math.floor(ttlMs / 1000) }` | Pass `cookie: { maxAge: undefined }` for a browser-session cookie |
+| `rolling` | `boolean` | `false` | Slide session TTL and re-emit `Set-Cookie` on every active request (uses `store.touch` when available) |
+| `saveUninitialized` | `boolean` | `false` | Persist and emit cookies for untouched new sessions |
+| `genId` | `(ctx: HttpContext) => string` | 256-bit `base64url` random ID | Custom session ID generator (must return a non-empty string) |
+| `skip` | `(ctx: HttpContext) => boolean \| Promise<boolean>` | `undefined` | Bypass session loading and committing (e.g. health probes, static assets) |
+
+### Using `getSession<T>(input)` in Controllers
+
+`getSession<T>(input)` works in both plain and schema-validated `Input` handlers. Calling it without `session()` registered throws `HttpDefinitionError`.
+
+| Property / Method | Return Type | Description |
+| --- | --- | --- |
+| `id` | `string` | Current session ID |
+| `isNew` / `isDirty` / `isDestroyed` | `boolean` | Lifecycle status flags |
+| `data` | `Readonly<T>` | Frozen null-prototype shallow copy (prevents silent unpersisted mutations) |
+| `get(key)` / `has(key)` | `T[K] \| undefined` / `boolean` | Safe field reads backed by `Object.hasOwn` |
+| `set(key, value)` | `this` | Writes a field and marks dirty (rejects `__proto__` / `constructor` / `prototype`) |
+| `delete(key)` | `boolean` | Deletes a field; marks dirty only when present |
+| `clear()` | `this` | Clears all session data and flash messages |
+| `touch()` | `this` | Extends TTL on commit without rewriting unchanged payloads (uses `store.touch` fast path) |
+| `regenerate(nextData?)` | `this` | Rotates the session ID and deletes old persisted ID(s) to mitigate session fixation |
+| `destroy()` | `void` | Deletes the store entry and expires the client cookie (`Max-Age=0`); rejects later mutations |
+| `flash(key, value)` | `this` | Stores a one-time flash value across redirects |
+| `peekFlash<V>(key)` | `V \| undefined` | Reads a flash value without removing it |
+| `consumeFlash<V>(key)` | `V \| undefined` | Reads and immediately removes a flash value |
+
+> Commits run inside `session()`'s `finally` block, so **session writes and destructions plus their `Set-Cookie` headers are preserved even when handlers throw or `ErrorFilter` handles an error**.
+
+### Session Fixation Protection (`regenerate()`) & Logout (`destroy()`)
+
+```ts
+import { Controller, Get, Post, getSession, type Input } from "@sunxjs/http";
+import type { AppSession } from "./session.ts";
+
+@Controller("/account")
+export class AccountController {
+  @Post("/login")
+  login(input: Input) {
+    const sess = getSession<AppSession>(input);
+    // Rotate ID and delete the previous persisted session ID on privilege elevation
+    sess.regenerate({ userId: "user_42", role: "member" });
+    return { ok: true, sessionId: sess.id };
+  }
+
+  @Get("/me")
+  me(input: Input) {
+    const sess = getSession<AppSession>(input);
+    return { isNew: sess.isNew, user: sess.get("userId") ?? null };
+  }
+
+  @Post("/logout", { status: 204 })
+  logout(input: Input) {
+    // Deletes the stored session and sends Max-Age=0 to expire the client cookie
+    getSession<AppSession>(input).destroy();
+    return null;
+  }
+}
+```
+
+### One-Time Flash Messages (PRG Redirect Flow)
+
+Flash values persist alongside `SessionRecord` (JSON-safe) without polluting `session.data`:
+
+```ts
+import { Controller, Get, Post, getSession, type Input } from "@sunxjs/http";
+
+@Controller("/forms")
+export class FormController {
+  @Post("/submit")
+  submit(input: Input) {
+    getSession(input).flash("notice", "Settings saved");
+    return input.redirect("/forms/done", 303);
+  }
+
+  @Get("/done")
+  done(input: Input) {
+    const notice = getSession(input).consumeFlash<string>("notice");
+    return { notice: notice ?? null };
+  }
+}
+```
+
+### Pluggable `SessionStore` & Production Guidance
+
+`MemorySessionStore` includes bounded `maxEntries` eviction (reclaiming up to 16 expired entries before dropping the oldest active key), `structuredClone` isolation, and a lazy `.unref()`'d sweep timer—ideal for single-instance servers, development, and tests. **For multi-instance production deployments, implement `SessionStore` on top of Redis or `@sunxjs/cache`**:
+
+```ts
+import type { SessionData, SessionRecord, SessionStore } from "@sunxjs/http";
+
+export class RedisSessionStore<T extends object = SessionData> implements SessionStore<T> {
+  constructor(
+    private readonly redis: {
+      get(key: string): Promise<string | null>;
+      set(key: string, value: string, mode: "PX", ttlMs: number): Promise<unknown>;
+      del(key: string): Promise<unknown>;
+      pexpire(key: string, ttlMs: number): Promise<unknown>;
+    },
+    private readonly prefix = "sess:",
+  ) {}
+
+  async get(id: string): Promise<SessionRecord<T> | undefined> {
+    const raw = await this.redis.get(this.prefix + id);
+    if (!raw) return undefined;
+    const record = JSON.parse(raw) as SessionRecord<T>;
+    return record.expiresAt > Date.now() ? record : undefined;
+  }
+
+  async set(id: string, record: SessionRecord<T>, ttlMs: number): Promise<void> {
+    await this.redis.set(this.prefix + id, JSON.stringify(record), "PX", Math.ceil(ttlMs));
+  }
+
+  async delete(id: string): Promise<void> {
+    await this.redis.del(this.prefix + id);
+  }
+
+  async touch(id: string, _expiresAt: number, ttlMs: number): Promise<void> {
+    await this.redis.pexpire(this.prefix + id, Math.ceil(ttlMs));
+  }
+}
+```
+
 ## Production Security Pairing: Cookies + CORS + CSRF
 
 When authenticating browser clients with cookies (especially across subdomains or separate frontend/API origins), layer three controls together:
@@ -211,15 +386,15 @@ const http = HttpModule.forRoot({
 });
 ```
 
-## Zero-Port Cookie Testing with `app.inject()`
+## Zero-Port Cookie & Session Testing with `app.inject()`
 
-Test cookie issuance and verification without binding a TCP port by inspecting `res.headers.getSetCookie()` and passing the `cookie` header back into `app.inject()`:
+Test cookies and server-side sessions without binding a TCP port by inspecting `res.headers.getSetCookie()` and passing the `cookie` header back into `app.inject()`:
 
 ```ts
 import { describe, expect, test } from "bun:test";
 import { HttpFactory } from "@sunxjs/http";
 
-describe("Auth cookies", () => {
+describe("Auth cookies & sessions", () => {
   test("issues and verifies signed cookie", async () => {
     await using app = await HttpFactory.create(rootModule);
 
@@ -236,6 +411,28 @@ describe("Auth cookies", () => {
     });
     expect(meRes.status).toBe(200);
     expect(await meRes.json()).toEqual({ userId: "user_42" });
+  });
+
+  test("persists, rotates, and destroys server-side session", async () => {
+    await using app = await HttpFactory.create(rootModule);
+
+    const loginRes = await app.inject({ method: "POST", url: "/account/login" });
+    expect(loginRes.status).toBe(201);
+    const sessionCookie = loginRes.headers.getSetCookie()[0]!.split(";")[0]!;
+
+    const meRes = await app.inject({
+      url: "/account/me",
+      headers: { cookie: sessionCookie },
+    });
+    expect(await meRes.json()).toEqual({ isNew: false, user: "user_42" });
+
+    const logoutRes = await app.inject({
+      method: "POST",
+      url: "/account/logout",
+      headers: { cookie: sessionCookie },
+    });
+    expect(logoutRes.status).toBe(204);
+    expect(logoutRes.headers.getSetCookie()[0]).toContain("Max-Age=0");
   });
 });
 ```

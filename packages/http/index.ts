@@ -41,13 +41,17 @@ export { createStateKey } from "./src/context.ts";
 export { html, json, noContent, redirect, text } from "./src/routing.ts";
 
 export {
+  HttpSession,
+  MemorySessionStore,
   bodyLimit,
   cors,
   csrf,
   etag,
+  getSession,
   healthCheck,
   rateLimit,
   securityHeaders,
+  session,
 } from "./src/middleware/index.ts";
 export type { BodyLimitOptions, CorsOptions, CorsOriginOption } from "./src/middleware/index.ts";
 export type { CsrfDoubleSubmitOptions, CsrfOptions, EtagOptions } from "./src/middleware/index.ts";
@@ -58,6 +62,12 @@ export type {
   RateLimitStore,
 } from "./src/middleware/index.ts";
 export type { SecurityHeadersOptions } from "./src/middleware/index.ts";
+export type {
+  SessionData,
+  SessionOptions,
+  SessionRecord,
+  SessionStore,
+} from "./src/middleware/index.ts";
 
 export { CookieJar } from "./src/cookies.ts";
 export type { CookieOptions, CookieSecret } from "./src/cookies.ts";

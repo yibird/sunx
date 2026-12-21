@@ -24,3 +24,13 @@ export {
   type HstsOptions,
   type SecurityHeadersOptions,
 } from "./security-headers.ts";
+export {
+  HttpSession,
+  MemorySessionStore,
+  getSession,
+  session,
+  type SessionData,
+  type SessionOptions,
+  type SessionRecord,
+  type SessionStore,
+} from "./session.ts";

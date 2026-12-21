@@ -6,7 +6,7 @@
     "label": "Controllers, Routing & Responses"
   },
   { "type": "file", "name": "validation", "label": "Type-Safe Validation" },
-  { "type": "file", "name": "cookies", "label": "Cookies & Signed Cookies" },
+  { "type": "file", "name": "cookies", "label": "Cookies & Sessions" },
   { "type": "file", "name": "middleware-and-errors", "label": "Middleware" },
   { "type": "file", "name": "exception-filters", "label": "Exception Filters" },
   { "type": "file", "name": "sse", "label": "Server-Sent Events" },
