@@ -16,7 +16,7 @@ import {
 import { SQL } from "bun";
 import { SqlConfigurationError } from "./errors.ts";
 import { DEFAULT_SQL_CLOSE_TIMEOUT, SqlManager } from "./manager.ts";
-import { normalizeSqlObservers, traceSql, type SqlObserver } from "./trace.ts";
+import { createAttachableTracedSql, normalizeSqlObservers, type SqlObserver } from "./trace.ts";
 
 const DEFAULT_CONNECTION_NAME = "default";
 
@@ -35,9 +35,11 @@ const managerTokens = new Map<string, TypedToken<SqlManager>>([
 export interface SqlExtraOptions {
   /** 连接名称；省略或 `"default"` 时注册到默认 `Sql` Token，否则注册到 `SqlModule.token(name)`。 */
   readonly name?: string;
+  /** 是否注册为受控全局模块，默认 `false`。 */
+  readonly global?: boolean;
   /** 启动期（`onModuleInit`）是否执行 `SELECT 1` 验证连通性，默认 `true`。 */
   readonly verifyConnection?: boolean;
-  /** 优雅关闭等待秒数（对齐 Bun `sql.close({ timeout })`），默认 `5`。 */
+  /** 优雅关闭等待毫秒数（调用 Bun `sql.close({ timeout })` 时换算为秒），默认 `5_000`。 */
   readonly closeTimeout?: number;
   /** 可选自定义 Core Logger；未提供时使用容器 `LOGGER`。 */
   readonly logger?: Logger;
@@ -65,10 +67,13 @@ export type SqlModuleAsyncOptions<D extends readonly ProviderDependency[] = read
   AsyncModuleConfig<string | URL | SqlModuleOptions, D> & {
     /** 连接名称；省略或 `"default"` 表示默认连接。 */
     readonly name?: string;
+    /** 是否注册为受控全局模块，默认 `false`。 */
+    readonly global?: boolean;
   };
 
 const EXTRA_OPTION_KEYS = new Set<string>([
   "name",
+  "global",
   "verifyConnection",
   "closeTimeout",
   "logger",
@@ -135,12 +140,15 @@ function validateExtraOptions(
   if (typeof verifyConnection !== "boolean") {
     throw new SqlConfigurationError("SQL verifyConnection option must be a boolean.");
   }
+  if (raw.global !== undefined && typeof raw.global !== "boolean") {
+    throw new SqlConfigurationError("SQL global option must be a boolean.");
+  }
 
   const closeTimeout =
     raw.closeTimeout === undefined ? DEFAULT_SQL_CLOSE_TIMEOUT : raw.closeTimeout;
   if (typeof closeTimeout !== "number" || !Number.isFinite(closeTimeout) || closeTimeout < 0) {
     throw new SqlConfigurationError(
-      "SQL closeTimeout option must be a non-negative finite number (in seconds).",
+      "SQL closeTimeout option must be a non-negative finite number (in milliseconds).",
     );
   }
 
@@ -255,23 +263,21 @@ function createSqlManagerFromConfig(
         : new SQL(config.url)
       : new SQL(config.sqlOptions);
 
-  const client =
-    config.observers.length > 0
-      ? traceSql(rawClient, {
-          name: config.name,
-          observers: config.observers,
-          sanitize: config.sanitize,
-          maxStatementLength: config.maxStatementLength,
-        })
-      : rawClient;
+  const traced = createAttachableTracedSql(rawClient, {
+    name: config.name,
+    observers: config.observers,
+    sanitize: config.sanitize,
+    maxStatementLength: config.maxStatementLength,
+  });
 
   return new SqlManager({
     name: config.name,
-    sql: client,
+    sql: traced.sql,
     verifyConnection: config.verifyConnection,
     closeTimeout: config.closeTimeout,
     logger: config.logger ?? logger,
     eventBus,
+    attachObserver: traced.attachObserver,
   });
 }
 
@@ -308,12 +314,14 @@ function buildDynamicModule(
     ) => NormalizedSqlConfig | Promise<NormalizedSqlConfig>;
   },
   imports?: readonly ModuleInput[],
+  global?: boolean,
 ): DynamicModule {
   const marker = class SqlModuleMarker {};
   Object.defineProperty(marker, "inject", { value: Object.freeze([]), enumerable: false });
   return {
     module: SQL_BASE_MODULE,
     rootToken: mgrToken,
+    ...(global !== undefined ? { global } : {}),
     ...(imports ? { imports: [...imports] } : {}),
     providers: [
       { provide: marker, useClass: marker, eager: false },
@@ -365,10 +373,21 @@ export class SqlModule {
     const connToken = getConnectionToken(normalized.name);
     const mgrToken = getManagerToken(normalized.name);
     const configToken = createToken<NormalizedSqlConfig>(`sunx:sql:config:${normalized.name}`);
-    return buildDynamicModule(configToken, connToken, mgrToken, {
-      provide: configToken,
-      useValue: normalized,
-    });
+    const rawGlobal =
+      typeof urlOrOptions === "object" && urlOrOptions !== null && !(urlOrOptions instanceof URL)
+        ? (urlOrOptions as { readonly global?: boolean }).global
+        : options?.global;
+    return buildDynamicModule(
+      configToken,
+      connToken,
+      mgrToken,
+      {
+        provide: configToken,
+        useValue: normalized,
+      },
+      undefined,
+      rawGlobal,
+    );
   }
 
   /** 从容器 Provider 异步构造连接 URL 或配置对象，在调用期与工厂解析期均执行快速校验。 */
@@ -386,6 +405,9 @@ export class SqlModule {
     }
     if (options.imports !== undefined && !Array.isArray(options.imports)) {
       throw new SqlConfigurationError("SqlModule.forRootAsync imports must be an array.");
+    }
+    if (options.global !== undefined && typeof options.global !== "boolean") {
+      throw new SqlConfigurationError("SqlModule.forRootAsync global must be a boolean.");
     }
 
     const name = normalizeConnectionName(options.name);
@@ -405,6 +427,7 @@ export class SqlModule {
         },
       },
       options.imports,
+      options.global,
     );
   }
 }

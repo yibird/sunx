@@ -14,7 +14,6 @@ import {
   type ProviderLike,
   type ResolvedDependencies,
 } from "@sunxjs/core";
-import { registerPrismaMarker } from "./di-decorators.ts";
 import { PrismaConfigurationError } from "./errors.ts";
 import { PRISMA_EVENTS } from "./events.ts";
 import { pingPrismaClient } from "./health.ts";
@@ -31,6 +30,8 @@ type ClassConstructor<T> = new (...args: never[]) => T;
 export interface PrismaCommonOptions {
   /** 客户端名称（默认 `"default"`）。 */
   readonly name?: string;
+  /** 是否注册为受控全局模块，默认 `true`。 */
+  readonly global?: boolean;
   /** 启动期是否调用 `client.connect()`，默认 `true`。 */
   readonly autoConnect?: boolean;
   /** 启动期是否执行一次轻量连通性探测（`SELECT 1`），默认 `false`。 */
@@ -89,11 +90,12 @@ export type PrismaModuleOptions<TClient extends PrismaClientLike = any> =
   | PrismaSqliteTargetOptions;
 
 export type PrismaModuleFactoryOptions<TClient extends PrismaClientLike = any> =
-  | Omit<PrismaPrebuiltClientOptions<TClient>, "name">
-  | Omit<PrismaFactoryClientOptions<TClient>, "name">
-  | Omit<PrismaPostgresTargetOptions, "name">
-  | Omit<PrismaSqliteTargetOptions, "name">;
+  | Omit<PrismaPrebuiltClientOptions<TClient>, "name" | "global">
+  | Omit<PrismaFactoryClientOptions<TClient>, "name" | "global">
+  | Omit<PrismaPostgresTargetOptions, "name" | "global">
+  | Omit<PrismaSqliteTargetOptions, "name" | "global">;
 
+/** @deprecated 请优先使用 `PrismaModule.forRootAsync({ useFactory })`。 */
 export interface PrismaOptionsFactory {
   createPrismaOptions(
     name: string,
@@ -102,17 +104,22 @@ export interface PrismaOptionsFactory {
 
 export interface PrismaModuleAsyncOptions<D extends readonly ProviderDependency[] = readonly []> {
   readonly name?: string;
+  /** 是否注册为受控全局模块，默认 `true`。 */
+  readonly global?: boolean;
   readonly imports?: readonly ModuleInput[];
   readonly inject?: D;
   readonly useFactory?: (
     ...dependencies: ResolvedDependencies<D>
   ) => Promise<PrismaModuleFactoryOptions> | PrismaModuleFactoryOptions;
+  /** @deprecated 请优先使用统一的 `useFactory` 异步配置。 */
   readonly useClass?: ClassConstructor<PrismaOptionsFactory>;
+  /** @deprecated 请优先使用统一的 `useFactory` 异步配置。 */
   readonly useExisting?: InjectionToken<PrismaOptionsFactory>;
 }
 
 const KNOWN_KEYS = new Set<string>([
   "name",
+  "global",
   "autoConnect",
   "verifyConnection",
   "autoDisconnect",
@@ -142,6 +149,14 @@ function assertNoUnknownKeys(options: Record<string, unknown>, context: string):
       throw new PrismaConfigurationError(`Unknown option "${key}" in ${context}.`);
     }
   }
+}
+
+function normalizeGlobalOption(value: unknown, context: string): boolean {
+  if (value === undefined) return true;
+  if (typeof value !== "boolean") {
+    throw new PrismaConfigurationError(`${context} option "global" must be a boolean.`);
+  }
+  return value;
 }
 
 function validateSource(
@@ -219,13 +234,6 @@ function safeLog(fn: () => void): void {
   }
 }
 
-function createMarkerClass(label: string): ClassConstructor<object> {
-  const Marker = class {};
-  Object.defineProperty(Marker, "name", { value: label });
-  Object.defineProperty(Marker, "inject", { value: Object.freeze([]), enumerable: false });
-  return Marker as ClassConstructor<object>;
-}
-
 async function createTargetClient(options: Record<string, unknown>): Promise<{
   client: PrismaClientLike;
   target: "postgres" | "sqlite";
@@ -291,6 +299,7 @@ async function createTargetClient(options: Record<string, unknown>): Promise<{
 
 function buildPrismaModule(
   connectionName: string,
+  isGlobal: boolean,
   optionsProvider: ProviderLike,
   imports: readonly ModuleInput[],
   extraProviders: readonly ProviderLike[],
@@ -309,9 +318,6 @@ function buildPrismaModule(
   }>(`sunx:prisma:state:${connectionName}`);
   const lifecycleToken = createToken<OnModuleDestroy>(`sunx:prisma:lifecycle:${connectionName}`);
 
-  const marker = createMarkerClass(`PrismaClientMarker(${connectionName})`);
-  registerPrismaMarker(marker, connectionName);
-
   const normalizedOptionsProvider = {
     ...(optionsProvider as object),
     provide: optionsToken,
@@ -323,7 +329,6 @@ function buildPrismaModule(
   });
 
   const providers: ProviderLike[] = [
-    { provide: marker, useClass: marker, eager: false },
     ...extraProviders,
     normalizedOptionsProvider,
     {
@@ -465,6 +470,7 @@ function buildPrismaModule(
 
   return {
     module: baseModule,
+    global: isGlobal,
     rootToken: clientToken,
     imports: [...imports],
     providers,
@@ -475,7 +481,8 @@ function buildPrismaModule(
 /**
  * `@sunxjs/core` 的 Prisma 8 集成模块（基于 contract-based `@prisma/orm-postgres` 与 `@prisma/orm-sqlite`）。
  * - `forRoot()` 支持 `client`、`factory`、`target: "postgres" | "sqlite"` 三种互斥来源；
- * - `forRootAsync()` 支持 `useFactory` / `useClass` / `useExisting`；
+ * - `forRootAsync()` 推荐使用 `useFactory`（`useClass` / `useExisting` 已弃用）；
+ * - 默认 `global: true` 暴露导出 Token 给应用内各模块，可设 `global: false` 收紧可见性；
  * - 注入的客户端默认跟随 `@Transactional()` 与 `PrismaTransactionHost.withTransaction()`。
  */
 export class PrismaModule {
@@ -486,10 +493,12 @@ export class PrismaModule {
       throw new PrismaConfigurationError("PrismaModule.forRoot() options must be a plain object.");
     }
     assertNoUnknownKeys(options as unknown as Record<string, unknown>, "PrismaModule.forRoot()");
+    const isGlobal = normalizeGlobalOption(options.global, "PrismaModule.forRoot()");
     validateSource(options as unknown as Record<string, unknown>, "PrismaModule.forRoot()");
     const connectionName = normalizePrismaName(options.name);
     return buildPrismaModule(
       connectionName,
+      isGlobal,
       { provide: createToken("sunx:prisma:placeholder"), useValue: options },
       [],
       [],
@@ -504,6 +513,7 @@ export class PrismaModule {
         "PrismaModule.forRootAsync() options must be a plain object.",
       );
     }
+    const isGlobal = normalizeGlobalOption(options.global, "PrismaModule.forRootAsync()");
     const connectionName = normalizePrismaName(options.name);
     const strategyCount =
       (options.useFactory !== undefined ? 1 : 0) +
@@ -546,6 +556,7 @@ export class PrismaModule {
 
     return buildPrismaModule(
       connectionName,
+      isGlobal,
       optionsProvider,
       options.imports ?? [],
       extraProviders,

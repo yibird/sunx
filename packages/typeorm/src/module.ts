@@ -47,6 +47,8 @@ import { TypeOrmTransactionHost } from "./transaction.ts";
 export interface TypeOrmModuleExtraOptions {
   /** 数据源名称（多数据源时必填不同名称），默认 `"default"`。 */
   readonly name?: string;
+  /** 是否注册为受控全局模块，默认 `true`。 */
+  readonly global?: boolean;
   /** 是否自动收集当前应用导入的 `TypeOrmModule.forFeature()` 实体，默认 `false`。 */
   readonly autoLoadEntities?: boolean;
   /** 启动期 `initialize()` 失败后的重试次数，默认 `0`。 */
@@ -65,6 +67,7 @@ export type TypeOrmDataSourceFactory = (
   options: DataSourceOptions,
 ) => Promise<DataSource> | DataSource;
 
+/** @deprecated 请优先使用 `TypeOrmModule.forRootAsync({ useFactory })`。 */
 export interface TypeOrmOptionsFactory {
   createTypeOrmOptions(name: string): Promise<TypeOrmModuleOptions> | TypeOrmModuleOptions;
 }
@@ -77,7 +80,9 @@ export interface TypeOrmModuleAsyncOptions<
   readonly useFactory?: (
     ...dependencies: ResolvedDependencies<D>
   ) => Promise<TypeOrmModuleOptions> | TypeOrmModuleOptions;
+  /** @deprecated 请优先使用统一的 `useFactory` 异步配置。 */
   readonly useClass?: ClassConstructor<TypeOrmOptionsFactory>;
+  /** @deprecated 请优先使用统一的 `useFactory` 异步配置。 */
   readonly useExisting?: InjectionToken<TypeOrmOptionsFactory>;
   readonly dataSourceFactory?: TypeOrmDataSourceFactory;
 }
@@ -94,6 +99,9 @@ function isRecord(value: unknown): boolean {
 }
 
 function validateExtraOptions(options: TypeOrmModuleExtraOptions): void {
+  if (options.global !== undefined && typeof options.global !== "boolean") {
+    throw new TypeOrmConfigurationError('option "global" must be a boolean.');
+  }
   if (options.retryAttempts !== undefined) {
     if (!Number.isInteger(options.retryAttempts) || options.retryAttempts < 0) {
       throw new TypeOrmConfigurationError("retryAttempts must be a non-negative integer.");
@@ -186,6 +194,7 @@ function stripExtraOptions(options: TypeOrmModuleOptions): {
     Pick<
       TypeOrmModuleExtraOptions,
       | "name"
+      | "global"
       | "autoLoadEntities"
       | "retryAttempts"
       | "retryDelay"
@@ -196,6 +205,7 @@ function stripExtraOptions(options: TypeOrmModuleOptions): {
 } {
   const {
     name,
+    global,
     autoLoadEntities,
     retryAttempts,
     retryDelay,
@@ -208,6 +218,7 @@ function stripExtraOptions(options: TypeOrmModuleOptions): {
     dsOptions: rest as DataSourceOptions,
     extra: {
       name: normalizeDataSourceName(name),
+      global: global ?? true,
       autoLoadEntities: autoLoadEntities === true,
       retryAttempts: retryAttempts ?? 0,
       retryDelay: retryDelay ?? 3_000,
@@ -481,6 +492,7 @@ function buildDataSourceModule(
 
   return {
     module: baseModule,
+    global: outerExtra.global ?? true,
     rootToken: dsToken,
     imports: [...imports],
     providers,
@@ -491,7 +503,8 @@ function buildDataSourceModule(
 /**
  * `@sunxjs/core` 的 TypeORM 集成模块：
  * - `TypeOrmModule.forRoot(options)`：构建并初始化 `DataSource`，停机自动销毁；
- * - `TypeOrmModule.forRootAsync(options)`：支持 `useFactory` / `useClass` / `useExisting` 与 `dataSourceFactory`；
+ * - `TypeOrmModule.forRootAsync(options)`：推荐使用 `useFactory`（`useClass` / `useExisting` 已弃用）；
+ * - 默认 `global: true` 暴露导出 Token 给应用内各模块，可设 `global: false` 收紧可见性；
  * - `TypeOrmModule.forFeature(entities, name?)`：为特性模块注册事务感知 `Repository` 并配合 `autoLoadEntities`。
  */
 export class TypeOrmModule {
@@ -563,6 +576,7 @@ export class TypeOrmModule {
 
     const outerExtra: TypeOrmModuleExtraOptions = {
       name: dataSourceName,
+      global: options.global ?? true,
       autoLoadEntities: options.autoLoadEntities,
       retryAttempts: options.retryAttempts,
       retryDelay: options.retryDelay,

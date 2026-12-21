@@ -1,7 +1,7 @@
 import {
   inject,
   InjectionContextError,
-  MODULES,
+  ProviderNotExportedError,
   ProviderNotFoundError,
   type InjectionToken,
   type ModuleInput,
@@ -19,7 +19,7 @@ import {
 } from "./tokens.ts";
 import type { TransactionalOptions, TypeOrmTransactionHost } from "./transaction.ts";
 
-/** 内部登记：`forRoot()` 在模块中放置的零开销类标记（`eager: false`），供当前应用内跨模块安全定位数据源模块。 */
+/** 内部登记：`forRoot()` 在模块中放置的零开销类标记（`eager: false`），仅供 `TypeOrmModule.forFeature()` 定位数据源模块。 */
 const dataSourceMarkers = new WeakMap<Function, { readonly name: string }>();
 
 export function registerDataSourceMarker(ctor: Function, name: string): void {
@@ -40,24 +40,16 @@ export function findDataSourceModule(
 }
 
 /**
- * 在类构造期间解析 TypeORM Token：
- * 1. 优先通过当前模块可见性调用 `inject(token)`；
- * 2. 若未在当前模块显式导入 `forRoot()`（`ProviderNotFoundError`），
- *    经由应用级 `MODULES` 在**同一应用边界内**定位目标 `DataSource` 模块，零全局泄漏。
+ * 仅按当前模块可见性解析 TypeORM Token（不会绕过 `exports` 或 `global: false` 边界）。
  */
 function resolveTypeOrmToken<T>(token: InjectionToken<T>, dataSourceName: string): T {
   try {
     return inject(token);
   } catch (error) {
-    if (!(error instanceof ProviderNotFoundError)) {
-      throw error;
-    }
-    const registry = inject(MODULES);
-    const dsModule = findDataSourceModule(registry, dataSourceName);
-    if (!dsModule) {
+    if (error instanceof ProviderNotFoundError || error instanceof ProviderNotExportedError) {
       throw new TypeOrmDataSourceNotFoundError(dataSourceName, undefined, { cause: error });
     }
-    return registry.module(dsModule).get(token);
+    throw error;
   }
 }
 
@@ -69,6 +61,7 @@ function resolveTypeOrmToken<T>(token: InjectionToken<T>, dataSourceName: string
  *   @InjectRepository(Cat) private readonly cats!: Repository<Cat>;
  * }
  * ```
+ * @deprecated 请优先使用构造函数注入或 `inject(getRepositoryToken(entity, dataSource))`。
  */
 export function InjectRepository(
   entity: EntityTarget<any>,
@@ -86,7 +79,10 @@ export function InjectRepository(
   };
 }
 
-/** TC39 Stage 3 字段装饰器：注入指定名称的 `DataSource`。 */
+/**
+ * TC39 Stage 3 字段装饰器：注入指定名称的 `DataSource`。
+ * @deprecated 请优先使用构造函数注入或 `inject(getDataSourceToken(dataSource))`。
+ */
 export function InjectDataSource(dataSource: string = DEFAULT_DATA_SOURCE_NAME) {
   const name = normalizeDataSourceName(dataSource);
   const token = getDataSourceToken(name);
@@ -103,6 +99,7 @@ export function InjectDataSource(dataSource: string = DEFAULT_DATA_SOURCE_NAME) 
 /**
  * TC39 Stage 3 字段装饰器：注入指定数据源的基础 `EntityManager`（即 `dataSource.manager`）。
  * 注意：该 manager 不自动跟随事务上下文；在事务内请使用 `host.tx`。
+ * @deprecated 请优先使用构造函数注入或 `inject(getEntityManagerToken(dataSource))`。
  */
 export function InjectEntityManager(dataSource: string = DEFAULT_DATA_SOURCE_NAME) {
   const name = normalizeDataSourceName(dataSource);
@@ -117,7 +114,10 @@ export function InjectEntityManager(dataSource: string = DEFAULT_DATA_SOURCE_NAM
   };
 }
 
-/** TC39 Stage 3 字段装饰器：注入指定数据源的 `TypeOrmTransactionHost`。 */
+/**
+ * TC39 Stage 3 字段装饰器：注入指定数据源的 `TypeOrmTransactionHost`。
+ * @deprecated 请优先使用构造函数注入或 `inject(getTransactionHostToken(dataSource))`。
+ */
 export function InjectTransactionHost(dataSource: string = DEFAULT_DATA_SOURCE_NAME) {
   const name = normalizeDataSourceName(dataSource);
   const token = getTransactionHostToken(name);

@@ -30,3 +30,15 @@ export {
   SqlConnectionError,
   SqlError,
 } from "./src/errors.ts";
+
+export {
+  ACQUIRE_TIMEOUT_BRAND,
+  classifySqlError,
+  DEFAULT_SQLITE_ACQUIRE_TIMEOUT_MS,
+  getSqliteTurnCoordinator,
+  isAcquireTimeoutError,
+  isTransactionFinishedError,
+  SqliteTurnCoordinator,
+  TRANSACTION_FINISHED_BRAND,
+} from "./src/tx.ts";
+export type { AfterCommitCallback, SqlErrorKind, TransactionPropagation } from "./src/tx.ts";

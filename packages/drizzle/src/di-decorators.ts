@@ -1,11 +1,9 @@
 import {
   inject,
   InjectionContextError,
-  MODULES,
+  ProviderNotExportedError,
   ProviderNotFoundError,
   type InjectionToken,
-  type ModuleInput,
-  type ModuleRegistry,
 } from "@sunxjs/core";
 import { DrizzleDatabaseNotFoundError, DrizzleTransactionError } from "./errors.ts";
 import {
@@ -20,35 +18,21 @@ import type {
   DrizzleTxConfig,
 } from "./transaction.ts";
 
-const drizzleMarkers = new WeakMap<Function, { readonly name: string }>();
-
-export function registerDrizzleMarker(ctor: Function, name: string): void {
-  drizzleMarkers.set(ctor, { name });
-}
-
-export function findDrizzleModule(registry: ModuleRegistry, name: string): ModuleInput | undefined {
-  for (const descriptor of registry.classProviders()) {
-    const marker = drizzleMarkers.get(descriptor.ctor);
-    if (marker && marker.name === name) return descriptor.module;
-  }
-  return undefined;
-}
-
 function resolveDrizzleToken<T>(token: InjectionToken<T>, connectionName: string): T {
   try {
     return inject(token);
   } catch (error) {
-    if (!(error instanceof ProviderNotFoundError)) throw error;
-    const registry = inject(MODULES);
-    const mod = findDrizzleModule(registry, connectionName);
-    if (!mod) {
+    if (error instanceof ProviderNotFoundError || error instanceof ProviderNotExportedError) {
       throw new DrizzleDatabaseNotFoundError(connectionName, undefined, { cause: error });
     }
-    return registry.module(mod).get(token);
+    throw error;
   }
 }
 
-/** TC39 Stage 3 字段装饰器：注入事务感知的 Drizzle 数据库实例。 */
+/**
+ * TC39 Stage 3 字段装饰器：注入事务感知的 Drizzle 数据库实例。
+ * @deprecated 请优先使用构造函数注入或 `inject(getDrizzleToken(name))`。
+ */
 export function InjectDrizzle(name: string = DEFAULT_DRIZZLE_NAME) {
   const connectionName = normalizeDrizzleName(name);
   const token = getDrizzleToken(connectionName);
@@ -62,7 +46,10 @@ export function InjectDrizzle(name: string = DEFAULT_DRIZZLE_NAME) {
   };
 }
 
-/** TC39 Stage 3 字段装饰器：注入指定数据库的 `DrizzleTransactionHost`。 */
+/**
+ * TC39 Stage 3 字段装饰器：注入指定数据库的 `DrizzleTransactionHost`。
+ * @deprecated 请优先使用构造函数注入或 `inject(getDrizzleTransactionHostToken(name))`。
+ */
 export function InjectTransactionHost(name: string = DEFAULT_DRIZZLE_NAME) {
   const connectionName = normalizeDrizzleName(name);
   const token = getDrizzleTransactionHostToken(connectionName);

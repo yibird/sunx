@@ -11,10 +11,10 @@ import type { SQL } from "bun";
 import { SqlClosedError, SqlConfigurationError, SqlConnectionError } from "./errors.ts";
 import { SQL_EVENTS } from "./events.ts";
 import { unwrapSql } from "./handles.ts";
-import { detectSqlAdapter, type SqlAdapter } from "./trace.ts";
+import { detectSqlAdapter, TELEMETRY_ATTACH, type SqlAdapter, type SqlObserver } from "./trace.ts";
 
-/** 默认优雅关闭等待秒数（对齐 Bun `sql.close({ timeout })` 单位）。 */
-export const DEFAULT_SQL_CLOSE_TIMEOUT = 5;
+/** 默认优雅关闭等待毫秒数（调用 Bun `sql.close({ timeout })` 时自动换算为秒）。 */
+export const DEFAULT_SQL_CLOSE_TIMEOUT = 5_000;
 
 /** `SqlManager.check()` 返回的健康检查结果。 */
 export interface SqlHealthResult {
@@ -32,6 +32,8 @@ export interface SqlManagerOptions {
   readonly closeTimeout?: number;
   readonly logger?: Logger;
   readonly eventBus?: EventBus;
+  /** @internal 供 `SqlModule` 动态挂载 `SqlObserver`（如 `@sunxjs/observability` 自动桥接）。 */
+  readonly attachObserver?: (observer: SqlObserver) => void;
 }
 
 function safeLog(
@@ -84,6 +86,7 @@ export class SqlManager implements OnModuleInit, OnModuleDestroy, Disposable, As
   private readonly verifyConnection: boolean;
   private readonly logger: Logger | undefined;
   private readonly eventBus: EventBus | undefined;
+  private readonly attachObserver: ((observer: SqlObserver) => void) | undefined;
   private _closed = false;
   private closePromise: Promise<void> | undefined;
 
@@ -94,7 +97,7 @@ export class SqlManager implements OnModuleInit, OnModuleDestroy, Disposable, As
     const closeTimeout = options.closeTimeout ?? DEFAULT_SQL_CLOSE_TIMEOUT;
     if (typeof closeTimeout !== "number" || !Number.isFinite(closeTimeout) || closeTimeout < 0) {
       throw new SqlConfigurationError(
-        "SqlManager closeTimeout must be a non-negative finite number (in seconds).",
+        "SqlManager closeTimeout must be a non-negative finite number (in milliseconds).",
       );
     }
     this.name = options.name;
@@ -105,6 +108,12 @@ export class SqlManager implements OnModuleInit, OnModuleDestroy, Disposable, As
     this.verifyConnection = options.verifyConnection ?? true;
     this.logger = options.logger ? packageLogger(options.logger, "sql") : undefined;
     this.eventBus = options.eventBus;
+    this.attachObserver = options.attachObserver;
+  }
+
+  /** @internal 供 `@sunxjs/observability` 等跨包观测桥接在运行期按需挂载 `SqlObserver`。 */
+  [TELEMETRY_ATTACH](observer: SqlObserver): void {
+    this.attachObserver?.(observer);
   }
 
   get closed(): boolean {
@@ -208,7 +217,7 @@ export class SqlManager implements OnModuleInit, OnModuleDestroy, Disposable, As
     }
   }
 
-  /** 幂等关闭底层 `Bun.SQL` 连接池；未指定 `timeout` 时使用配置的 `closeTimeout`（秒）。 */
+  /** 幂等关闭底层 `Bun.SQL` 连接池；未指定 `timeout` 时使用配置的 `closeTimeout`（毫秒）。 */
   close(options?: { readonly timeout?: number }): Promise<void> {
     if (this.closePromise !== undefined) {
       return this.closePromise;
@@ -217,7 +226,7 @@ export class SqlManager implements OnModuleInit, OnModuleDestroy, Disposable, As
     if (typeof timeout !== "number" || !Number.isFinite(timeout) || timeout < 0) {
       return Promise.reject(
         new SqlConfigurationError(
-          "SqlManager.close() timeout must be a non-negative finite number (in seconds).",
+          "SqlManager.close() timeout must be a non-negative finite number (in milliseconds).",
         ),
       );
     }
@@ -225,7 +234,7 @@ export class SqlManager implements OnModuleInit, OnModuleDestroy, Disposable, As
     const startedAt = performance.now();
     this.closePromise = (async () => {
       try {
-        await this.rawSql.close({ timeout });
+        await this.rawSql.close({ timeout: timeout / 1000 });
         const durationMs = Math.max(0, performance.now() - startedAt);
         safeLog(this.logger, "debug", `SQL connection "${this.name}" closed.`, {
           event: SQL_EVENTS.connectionClosed,
@@ -283,3 +292,8 @@ export class SqlManager implements OnModuleInit, OnModuleDestroy, Disposable, As
     await this.close();
   }
 }
+
+Object.defineProperty(SqlManager.prototype, Symbol.for("sunx:telemetry:kind"), {
+  value: "sql",
+  enumerable: false,
+});

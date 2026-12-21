@@ -54,19 +54,13 @@
     "test:coverage": "bun test --coverage ./test"
   },
   "dependencies": {
-    "@sunxjs/core": "workspace:*"
+    "@sunxjs/core": "workspace:*",
+    "@sunxjs/sql": "workspace:*"
   },
   "peerDependencies": {
-    "@sunxjs/sql": "workspace:*",
     "drizzle-orm": "1.0.0-rc.6 || ^1.0.0"
   },
-  "peerDependenciesMeta": {
-    "@sunxjs/sql": {
-      "optional": true
-    }
-  },
   "devDependencies": {
-    "@sunxjs/sql": "workspace:*",
     "@types/bun": "^1.5.0",
     "drizzle-orm": "1.0.0-rc.6"
   }

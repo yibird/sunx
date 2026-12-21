@@ -1,11 +1,9 @@
 import {
   inject,
   InjectionContextError,
-  MODULES,
+  ProviderNotExportedError,
   ProviderNotFoundError,
   type InjectionToken,
-  type ModuleInput,
-  type ModuleRegistry,
 } from "@sunxjs/core";
 import { PrismaClientNotFoundError, PrismaTransactionError } from "./errors.ts";
 import {
@@ -20,35 +18,21 @@ import type {
   PrismaTxConfig,
 } from "./transaction.ts";
 
-const prismaMarkers = new WeakMap<Function, { readonly name: string }>();
-
-export function registerPrismaMarker(ctor: Function, name: string): void {
-  prismaMarkers.set(ctor, { name });
-}
-
-export function findPrismaModule(registry: ModuleRegistry, name: string): ModuleInput | undefined {
-  for (const descriptor of registry.classProviders()) {
-    const marker = prismaMarkers.get(descriptor.ctor);
-    if (marker && marker.name === name) return descriptor.module;
-  }
-  return undefined;
-}
-
 function resolvePrismaToken<T>(token: InjectionToken<T>, connectionName: string): T {
   try {
     return inject(token);
   } catch (error) {
-    if (!(error instanceof ProviderNotFoundError)) throw error;
-    const registry = inject(MODULES);
-    const mod = findPrismaModule(registry, connectionName);
-    if (!mod) {
+    if (error instanceof ProviderNotFoundError || error instanceof ProviderNotExportedError) {
       throw new PrismaClientNotFoundError(connectionName, undefined, { cause: error });
     }
-    return registry.module(mod).get(token);
+    throw error;
   }
 }
 
-/** TC39 Stage 3 字段装饰器：注入事务感知的 Prisma 8 客户端实例。 */
+/**
+ * TC39 Stage 3 字段装饰器：注入事务感知的 Prisma 8 客户端实例。
+ * @deprecated 请优先使用构造函数注入或 `inject(getPrismaToken(name))`。
+ */
 export function InjectPrisma(name: string = DEFAULT_PRISMA_NAME) {
   const connectionName = normalizePrismaName(name);
   const token = getPrismaToken(connectionName);
@@ -62,7 +46,10 @@ export function InjectPrisma(name: string = DEFAULT_PRISMA_NAME) {
   };
 }
 
-/** TC39 Stage 3 字段装饰器：注入指定连接的 `PrismaTransactionHost`。 */
+/**
+ * TC39 Stage 3 字段装饰器：注入指定连接的 `PrismaTransactionHost`。
+ * @deprecated 请优先使用构造函数注入或 `inject(getPrismaTransactionHostToken(name))`。
+ */
 export function InjectTransactionHost(name: string = DEFAULT_PRISMA_NAME) {
   const connectionName = normalizePrismaName(name);
   const token = getPrismaTransactionHostToken(connectionName);

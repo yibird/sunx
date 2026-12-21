@@ -7,9 +7,11 @@ import {
   inject,
   Injectable,
   Module,
+  ProviderCreationError,
 } from "@sunxjs/core";
 import { DataSource, EntityManager, type Repository } from "typeorm";
 import {
+  AcquireTimeoutError,
   Column,
   defaultPingQueryFor,
   Entity,
@@ -22,11 +24,14 @@ import {
   InjectRepository,
   InjectTransactionHost,
   PrimaryGeneratedColumn,
+  TransactionFinishedError,
   TYPEORM_EVENTS,
+  TypeOrmAcquireTimeoutError,
   TypeOrmConfigurationError,
   TypeOrmDataSourceNotFoundError,
   TypeOrmInitializationError,
   TypeOrmModule,
+  TypeOrmTransactionFinishedError,
   TypeOrmTransactionHost,
   typeormCheck,
   type TypeOrmEventPayloadMap,
@@ -441,5 +446,102 @@ describe("TypeOrmModule & DI", () => {
     const initErr = new TypeOrmInitializationError("x", 3);
     expect(initErr.dataSource).toBe("x");
     expect(initErr.attempts).toBe(3);
+  });
+
+  test("defaults global to true across sibling modules, restricts visibility when global: false without decorator bypass, and validates global type", async () => {
+    expect(() =>
+      TypeOrmModule.forRoot({
+        type: "better-sqlite3",
+        database: ":memory:",
+        global: "yes" as unknown as boolean,
+      }),
+    ).toThrow(TypeOrmConfigurationError);
+    expect(() =>
+      TypeOrmModule.forRootAsync({
+        global: 1 as unknown as boolean,
+        useFactory: () => ({ type: "better-sqlite3" as const, database: ":memory:" }),
+      }),
+    ).toThrow(TypeOrmConfigurationError);
+
+    @Injectable()
+    class SiblingService {
+      @InjectDataSource()
+      readonly ds!: DataSource;
+    }
+
+    @Module({ providers: [SiblingService], exports: [SiblingService] })
+    class SiblingModule {}
+
+    const globalApp = createApp(
+      defineModule({
+        name: "GlobalTypeOrmApp",
+        imports: [
+          TypeOrmModule.forRoot({
+            type: "better-sqlite3",
+            database: ":memory:",
+          }),
+          SiblingModule,
+        ],
+      }),
+    );
+    await globalApp.init();
+    expect(globalApp.get(SiblingService).ds).toBe(globalApp.get(DataSource));
+    await globalApp.close();
+
+    const privateApp = createApp(
+      defineModule({
+        name: "PrivateTypeOrmApp",
+        imports: [
+          TypeOrmModule.forRoot({
+            type: "better-sqlite3",
+            database: ":memory:",
+            global: false,
+          }),
+          SiblingModule,
+        ],
+      }),
+    );
+    try {
+      await privateApp.init();
+      throw new Error("Expected init to fail");
+    } catch (error) {
+      expect(error).toBeInstanceOf(ProviderCreationError);
+      expect((error as Error).cause).toBeInstanceOf(TypeOrmDataSourceNotFoundError);
+    }
+
+    const privateAsyncApp = createApp(
+      defineModule({
+        name: "PrivateAsyncTypeOrmApp",
+        imports: [
+          TypeOrmModule.forRootAsync({
+            global: false,
+            useFactory: () => ({ type: "better-sqlite3" as const, database: ":memory:" }),
+          }),
+          SiblingModule,
+        ],
+      }),
+    );
+    try {
+      await privateAsyncApp.init();
+      throw new Error("Expected init to fail");
+    } catch (error) {
+      expect(error).toBeInstanceOf(ProviderCreationError);
+      expect((error as Error).cause).toBeInstanceOf(TypeOrmDataSourceNotFoundError);
+    }
+  });
+
+  test("brands transaction errors for shared sunx symbols and exports matching prefixed aliases", () => {
+    expect(TypeOrmTransactionFinishedError).toBe(TransactionFinishedError);
+    expect(TypeOrmAcquireTimeoutError).toBe(AcquireTimeoutError);
+
+    const finished = new TransactionFinishedError() as unknown as Record<PropertyKey, unknown>;
+    const timeout = new AcquireTimeoutError("default", 25) as unknown as Record<
+      PropertyKey,
+      unknown
+    >;
+    expect(finished[Symbol.for("sunx:tx:finished")]).toBe(true);
+    expect(timeout[Symbol.for("sunx:tx:acquire-timeout")]).toBe(true);
+    expect(finished[Symbol.for("sunx:tx:acquire-timeout")]).toBeUndefined();
+    expect(timeout[Symbol.for("sunx:tx:finished")]).toBeUndefined();
   });
 });

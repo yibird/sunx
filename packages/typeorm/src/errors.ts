@@ -1,3 +1,6 @@
+const TRANSACTION_FINISHED_BRAND = Symbol.for("sunx:tx:finished");
+const ACQUIRE_TIMEOUT_BRAND = Symbol.for("sunx:tx:acquire-timeout");
+
 /**
  * `@sunxjs/typeorm` 领域异常基类。
  * 遵循 `design/conventions.md`：`name` 固定为类名（`new.target.name`），
@@ -66,6 +69,7 @@ export class TransactionFinishedError extends TypeOrmTransactionError {
     options?: ErrorOptions & { readonly dataSource?: string },
   ) {
     super(message, options);
+    Object.defineProperty(this, TRANSACTION_FINISHED_BRAND, { value: true, enumerable: false });
   }
 }
 
@@ -82,6 +86,7 @@ export class AcquireTimeoutError extends TypeOrmTransactionError {
     );
     this.dataSource = dataSource;
     this.timeoutMs = timeoutMs;
+    Object.defineProperty(this, ACQUIRE_TIMEOUT_BRAND, { value: true, enumerable: false });
   }
 }
 

@@ -21,6 +21,7 @@ import {
   type,
 } from "@prisma/orm-sqlite/contract-builder";
 import sqlite from "@prisma/orm-sqlite/runtime";
+import { isTransactionFinishedError } from "@sunxjs/sql";
 import {
   getPrismaToken,
   getPrismaTransactionHostToken,
@@ -31,6 +32,8 @@ import {
   PrismaClientNotFoundError,
   PrismaConfigurationError,
   PrismaModule,
+  PrismaTransactionFinishedError,
+  TransactionFinishedError,
   type PrismaModuleFactoryOptions,
   type PrismaOptionsFactory,
   type PrismaTransactionHost,
@@ -305,5 +308,81 @@ describe("PrismaModule configuration & DI (Prisma 8)", () => {
       expect((error as Error).cause).toBeInstanceOf(PrismaConfigurationError);
     }
     expect(closed).toBe(true);
+  });
+
+  it("defaults global to true across sibling modules, restricts visibility when global: false without decorator bypass, and validates global type", async () => {
+    const fakeClient = {
+      contract: { target: "sqlite" },
+      connect: async () => undefined,
+      close: async () => undefined,
+      transaction: async <R>(fn: (tx: any) => PromiseLike<R>) => fn({}),
+    };
+
+    expect(() =>
+      PrismaModule.forRoot({ client: fakeClient, global: "yes" as unknown as boolean }),
+    ).toThrow(PrismaConfigurationError);
+    expect(() =>
+      PrismaModule.forRootAsync({
+        global: 1 as unknown as boolean,
+        useFactory: () => ({ client: fakeClient }),
+      }),
+    ).toThrow(PrismaConfigurationError);
+
+    @Injectable()
+    class SiblingService {
+      @InjectPrisma()
+      db!: unknown;
+    }
+
+    @Module({ providers: [SiblingService], exports: [SiblingService] })
+    class SiblingModule {}
+
+    const globalApp = await createApp(
+      defineModule({
+        imports: [PrismaModule.forRoot({ client: fakeClient }), SiblingModule],
+      }),
+    );
+    await globalApp.init();
+    expect(globalApp.get(SiblingService).db).toBeDefined();
+    await globalApp.close();
+
+    const privateApp = await createApp(
+      defineModule({
+        imports: [PrismaModule.forRoot({ client: fakeClient, global: false }), SiblingModule],
+      }),
+    );
+    try {
+      await privateApp.init();
+      throw new Error("Expected init to fail");
+    } catch (error) {
+      expect(error).toBeInstanceOf(ProviderCreationError);
+      expect((error as Error).cause).toBeInstanceOf(PrismaClientNotFoundError);
+    }
+
+    const privateAsyncApp = await createApp(
+      defineModule({
+        imports: [
+          PrismaModule.forRootAsync({
+            global: false,
+            useFactory: () => ({ client: fakeClient }),
+          }),
+          SiblingModule,
+        ],
+      }),
+    );
+    try {
+      await privateAsyncApp.init();
+      throw new Error("Expected init to fail");
+    } catch (error) {
+      expect(error).toBeInstanceOf(ProviderCreationError);
+      expect((error as Error).cause).toBeInstanceOf(PrismaClientNotFoundError);
+    }
+  });
+
+  it("brands TransactionFinishedError for @sunxjs/sql checks and exports matching prefixed alias", () => {
+    expect(PrismaTransactionFinishedError).toBe(TransactionFinishedError);
+    const finished = new TransactionFinishedError();
+    expect(isTransactionFinishedError(finished)).toBe(true);
+    expect(isTransactionFinishedError(new Error("other"))).toBe(false);
   });
 });

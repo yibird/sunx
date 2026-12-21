@@ -3,7 +3,9 @@ import * as sqlPkg from "../index.ts";
 import * as sqlTesting from "../src/testing/contracts.ts";
 
 const RUNTIME_EXPORTS = [
+  "ACQUIRE_TIMEOUT_BRAND",
   "DEFAULT_SQL_CLOSE_TIMEOUT",
+  "DEFAULT_SQLITE_ACQUIRE_TIMEOUT_MS",
   "SQL_EVENTS",
   "Sql",
   "SqlClosedError",
@@ -12,8 +14,14 @@ const RUNTIME_EXPORTS = [
   "SqlError",
   "SqlManager",
   "SqlModule",
+  "SqliteTurnCoordinator",
+  "TRANSACTION_FINISHED_BRAND",
   "bindSqlHandle",
+  "classifySqlError",
   "detectSqlAdapter",
+  "getSqliteTurnCoordinator",
+  "isAcquireTimeoutError",
+  "isTransactionFinishedError",
   "sanitizeSql",
   "traceSql",
   "unwrapSql",

@@ -1,10 +1,18 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Database } from "bun:sqlite";
 import type { EventBus, Logger } from "@sunxjs/core";
+import type { AfterCommitCallback } from "@sunxjs/sql";
 import { SQL } from "bun";
-import { DrizzleTransactionError, NoTransactionError, TransactionFinishedError } from "./errors.ts";
+import {
+  AcquireTimeoutError,
+  DrizzleTransactionError,
+  NoTransactionError,
+  TransactionFinishedError,
+} from "./errors.ts";
 import { DRIZZLE_EVENTS, type TransactionPropagation } from "./events.ts";
 import { getSqliteTurnCoordinator } from "./sqlite-turns.ts";
+
+export type { AfterCommitCallback };
 
 export type DrizzleTxConfig<TDb> = TDb extends {
   transaction: (fn: any, config?: infer TConfig) => any;
@@ -29,8 +37,6 @@ export interface DrizzleTransactionalOptions<
   /** 目标数据库名称，默认 `"default"`。 */
   readonly connection?: string;
 }
-
-export type AfterCommitCallback = () => void | Promise<void>;
 
 interface TransactionFrame {
   readonly tx: any;
@@ -410,69 +416,74 @@ export class DrizzleTransactionHost<TDb extends object = any> {
   ): Promise<T> {
     const client = this.#sqliteClient!;
     const coordinator = getSqliteTurnCoordinator(client);
-    return coordinator.runInTurn(this.name, this.#acquireTimeoutMs, async () => {
-      const startedAt = Date.now();
-      let rolledBackReason: "error" | "aborted" = "error";
-      safeEmit(this.#eventBus, DRIZZLE_EVENTS.TransactionStarted, {
-        connection: this.name,
-        propagation,
-        depth: 0,
-        timestamp: startedAt,
-      });
-
-      const localFrame: TransactionFrame = {
-        tx: this.db,
-        parent: undefined,
-        depth: 0,
-        afterCommit: [],
-        sqlHandle: undefined,
-        finished: false,
-      };
-      const nextStore: TransactionStore = {
-        kind: "active",
-        frame: localFrame,
-        outerActive: true,
-      };
-
-      client.exec("BEGIN");
-      try {
-        const result = await this.#als.run(nextStore, () => raceWithAbort(fn(this.db), signal));
-        if (signal?.aborted) {
-          rolledBackReason = "aborted";
-          throw abortReason(signal);
-        }
-        client.exec("COMMIT");
-        localFrame.finished = true;
-        safeEmit(this.#eventBus, DRIZZLE_EVENTS.TransactionCommitted, {
+    return coordinator.runInTurn(
+      this.name,
+      this.#acquireTimeoutMs,
+      async () => {
+        const startedAt = Date.now();
+        let rolledBackReason: "error" | "aborted" = "error";
+        safeEmit(this.#eventBus, DRIZZLE_EVENTS.TransactionStarted, {
           connection: this.name,
           propagation,
           depth: 0,
-          durationMs: Date.now() - startedAt,
-          timestamp: Date.now(),
+          timestamp: startedAt,
         });
-        if (localFrame.afterCommit.length > 0) {
-          await this.#runAfterCommit(localFrame.afterCommit);
-        }
-        return result;
-      } catch (error) {
-        if (isAbortError(error, signal)) rolledBackReason = "aborted";
-        localFrame.finished = true;
+
+        const localFrame: TransactionFrame = {
+          tx: this.db,
+          parent: undefined,
+          depth: 0,
+          afterCommit: [],
+          sqlHandle: undefined,
+          finished: false,
+        };
+        const nextStore: TransactionStore = {
+          kind: "active",
+          frame: localFrame,
+          outerActive: true,
+        };
+
+        client.exec("BEGIN");
         try {
-          client.exec("ROLLBACK");
-        } catch {
-          /* 保留原始业务错误 */
+          const result = await this.#als.run(nextStore, () => raceWithAbort(fn(this.db), signal));
+          if (signal?.aborted) {
+            rolledBackReason = "aborted";
+            throw abortReason(signal);
+          }
+          client.exec("COMMIT");
+          localFrame.finished = true;
+          safeEmit(this.#eventBus, DRIZZLE_EVENTS.TransactionCommitted, {
+            connection: this.name,
+            propagation,
+            depth: 0,
+            durationMs: Date.now() - startedAt,
+            timestamp: Date.now(),
+          });
+          if (localFrame.afterCommit.length > 0) {
+            await this.#runAfterCommit(localFrame.afterCommit);
+          }
+          return result;
+        } catch (error) {
+          if (isAbortError(error, signal)) rolledBackReason = "aborted";
+          localFrame.finished = true;
+          try {
+            client.exec("ROLLBACK");
+          } catch {
+            /* 保留原始业务错误 */
+          }
+          safeEmit(this.#eventBus, DRIZZLE_EVENTS.TransactionRolledBack, {
+            connection: this.name,
+            propagation,
+            depth: 0,
+            durationMs: Date.now() - startedAt,
+            reason: rolledBackReason,
+            timestamp: Date.now(),
+          });
+          throw error;
         }
-        safeEmit(this.#eventBus, DRIZZLE_EVENTS.TransactionRolledBack, {
-          connection: this.name,
-          propagation,
-          depth: 0,
-          durationMs: Date.now() - startedAt,
-          reason: rolledBackReason,
-          timestamp: Date.now(),
-        });
-        throw error;
-      }
-    });
+      },
+      (connectionName, timeoutMs) => new AcquireTimeoutError(connectionName, timeoutMs),
+    );
   }
 
   async #executeSqliteSavepoint<T>(

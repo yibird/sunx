@@ -16,6 +16,7 @@ describe("@sunxjs/prisma public API", () => {
         "PrismaError",
         "PrismaModule",
         "PrismaTransactionError",
+        "PrismaTransactionFinishedError",
         "PrismaTransactionHost",
         "TransactionFinishedError",
         "Transactional",

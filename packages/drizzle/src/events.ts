@@ -1,3 +1,7 @@
+import type { TransactionPropagation } from "@sunxjs/sql";
+
+export type { TransactionPropagation };
+
 /**
  * `@sunxjs/drizzle` 发布的 `@sunxjs/core` `EventBus` 稳定事件名常量。
  * 遵循 `<domain>.<subject>.<action>` 规范；所有负载均为冻结普通对象。
@@ -12,7 +16,6 @@ export const DRIZZLE_EVENTS = Object.freeze({
 } as const);
 
 export type DrizzleEventName = (typeof DRIZZLE_EVENTS)[keyof typeof DRIZZLE_EVENTS];
-export type TransactionPropagation = "required" | "nested" | "requiresNew";
 
 export interface DrizzleDatabaseConnectedEvent {
   readonly connection: string;

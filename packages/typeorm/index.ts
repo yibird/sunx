@@ -51,7 +51,9 @@ export type { TypeOrmHealthCheckOptions } from "./src/health.ts";
 // Errors & events
 export {
   AcquireTimeoutError,
+  AcquireTimeoutError as TypeOrmAcquireTimeoutError,
   TransactionFinishedError,
+  TransactionFinishedError as TypeOrmTransactionFinishedError,
   TypeOrmClosedError,
   TypeOrmConfigurationError,
   TypeOrmDataSourceNotFoundError,

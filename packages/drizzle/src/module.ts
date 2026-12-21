@@ -18,7 +18,6 @@ import {
   type ResolvedDependencies,
 } from "@sunxjs/core";
 import { SQL } from "bun";
-import { registerDrizzleMarker } from "./di-decorators.ts";
 import { DrizzleConfigurationError } from "./errors.ts";
 import { DRIZZLE_EVENTS } from "./events.ts";
 import {
@@ -41,6 +40,8 @@ export type DrizzleConnectionInput = string | URL | ({ readonly url?: string } &
 export interface DrizzleCommonOptions {
   /** 数据库名称（默认 `"default"`）。 */
   readonly name?: string;
+  /** 是否注册为受控全局模块，默认 `true`。 */
+  readonly global?: boolean;
   /** 可选自定义 driver 的 `drizzle()` 函数（省略时按客户端自动选择）。 */
   readonly drizzle?: DrizzleFactoryFn;
   /** Drizzle 1.0 `defineRelations()` 关系定义。 */
@@ -74,8 +75,9 @@ export interface DrizzleModuleOptions extends DrizzleCommonOptions {
   readonly db?: object;
 }
 
-export type DrizzleModuleFactoryOptions = Omit<DrizzleModuleOptions, "name" | "sql">;
+export type DrizzleModuleFactoryOptions = Omit<DrizzleModuleOptions, "name" | "sql" | "global">;
 
+/** @deprecated 请优先使用 `DrizzleModule.forRootAsync({ useFactory })`。 */
 export interface DrizzleOptionsFactory {
   createDrizzleOptions(
     name: string,
@@ -84,18 +86,23 @@ export interface DrizzleOptionsFactory {
 
 export interface DrizzleModuleAsyncOptions<D extends readonly ProviderDependency[] = readonly []> {
   readonly name?: string;
+  /** 是否注册为受控全局模块，默认 `true`。 */
+  readonly global?: boolean;
   readonly sql?: boolean | string;
   readonly imports?: readonly ModuleInput[];
   readonly inject?: D;
   readonly useFactory?: (
     ...dependencies: ResolvedDependencies<D>
   ) => Promise<DrizzleModuleFactoryOptions> | DrizzleModuleFactoryOptions;
+  /** @deprecated 请优先使用统一的 `useFactory` 异步配置。 */
   readonly useClass?: ClassConstructor<DrizzleOptionsFactory>;
+  /** @deprecated 请优先使用统一的 `useFactory` 异步配置。 */
   readonly useExisting?: InjectionToken<DrizzleOptionsFactory>;
 }
 
 const KNOWN_KEYS = new Set<string>([
   "name",
+  "global",
   "sql",
   "connection",
   "client",
@@ -118,6 +125,14 @@ function assertNoUnknownKeys(options: Record<string, unknown>, context: string):
       throw new DrizzleConfigurationError(`Unknown option "${key}" in ${context}.`);
     }
   }
+}
+
+function normalizeGlobalOption(value: unknown, context: string): boolean {
+  if (value === undefined) return true;
+  if (typeof value !== "boolean") {
+    throw new DrizzleConfigurationError(`${context} option "global" must be a boolean.`);
+  }
+  return value;
 }
 
 function isPlainObject(value: unknown): boolean {
@@ -302,15 +317,9 @@ function safeLog(fn: () => void): void {
   }
 }
 
-function createMarkerClass(label: string): ClassConstructor<object> {
-  const Marker = class {};
-  Object.defineProperty(Marker, "name", { value: label });
-  Object.defineProperty(Marker, "inject", { value: Object.freeze([]), enumerable: false });
-  return Marker as ClassConstructor<object>;
-}
-
 function buildDrizzleModule(
   connectionName: string,
+  isGlobal: boolean,
   outerSql: boolean | string | undefined,
   optionsProvider: ProviderLike,
   imports: readonly ModuleInput[],
@@ -328,9 +337,6 @@ function buildDrizzleModule(
   }>(`sunx:drizzle:state:${connectionName}`);
   const lifecycleToken = createToken<OnModuleDestroy>(`sunx:drizzle:lifecycle:${connectionName}`);
 
-  const marker = createMarkerClass(`DrizzleDatabaseMarker(${connectionName})`);
-  registerDrizzleMarker(marker, connectionName);
-
   const normalizedOptionsProvider = {
     ...(optionsProvider as object),
     provide: optionsToken,
@@ -344,7 +350,6 @@ function buildDrizzleModule(
   });
 
   const providers: ProviderLike[] = [
-    { provide: marker, useClass: marker, eager: false },
     ...extraProviders,
     normalizedOptionsProvider,
     {
@@ -551,6 +556,7 @@ function buildDrizzleModule(
 
   return {
     module: baseModule,
+    global: isGlobal,
     rootToken: dbToken,
     imports: [...imports],
     providers,
@@ -561,7 +567,8 @@ function buildDrizzleModule(
 /**
  * `@sunxjs/core` 的 Drizzle ORM 1.0 集成模块。
  * - `forRoot()` 支持 `sql`、`connection`、`client`、`db` 四种数据源（互斥）；
- * - `forRootAsync()` 支持 `useFactory` / `useClass` / `useExisting`；
+ * - `forRootAsync()` 推荐使用 `useFactory`（`useClass` / `useExisting` 已弃用）；
+ * - 默认 `global: true` 暴露导出 Token 给应用内各模块，可设 `global: false` 收紧可见性；
  * - 注入的数据库默认跟随 `@Transactional()` 与 `DrizzleTransactionHost.withTransaction()`。
  */
 export class DrizzleModule {
@@ -572,10 +579,12 @@ export class DrizzleModule {
       );
     }
     assertNoUnknownKeys(options as unknown as Record<string, unknown>, "DrizzleModule.forRoot()");
+    const isGlobal = normalizeGlobalOption(options.global, "DrizzleModule.forRoot()");
     validateSourceCount(options, false);
     const connectionName = normalizeDrizzleName(options.name);
     return buildDrizzleModule(
       connectionName,
+      isGlobal,
       undefined,
       { provide: createToken("sunx:drizzle:placeholder"), useValue: options },
       [],
@@ -591,6 +600,7 @@ export class DrizzleModule {
         "DrizzleModule.forRootAsync() options must be a plain object.",
       );
     }
+    const isGlobal = normalizeGlobalOption(options.global, "DrizzleModule.forRootAsync()");
     const connectionName = normalizeDrizzleName(options.name);
     const strategyCount =
       (options.useFactory !== undefined ? 1 : 0) +
@@ -635,6 +645,7 @@ export class DrizzleModule {
 
     return buildDrizzleModule(
       connectionName,
+      isGlobal,
       options.sql,
       optionsProvider,
       options.imports ?? [],

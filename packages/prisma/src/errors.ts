@@ -1,3 +1,5 @@
+const TRANSACTION_FINISHED_BRAND = Symbol.for("sunx:tx:finished");
+
 /**
  * `@sunxjs/prisma` 领域异常基类。
  * 遵循 `design/conventions.md`：`name` 固定为类名（`new.target.name`）。
@@ -49,6 +51,7 @@ export class TransactionFinishedError extends PrismaTransactionError {
     options?: ErrorOptions & { readonly connection?: string },
   ) {
     super(message, options);
+    Object.defineProperty(this, TRANSACTION_FINISHED_BRAND, { value: true, enumerable: false });
   }
 }
 

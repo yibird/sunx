@@ -44,6 +44,7 @@ export type { DrizzleInMemoryDatabase, DrizzleInMemoryOptions } from "./src/test
 // Errors & events
 export {
   AcquireTimeoutError,
+  AcquireTimeoutError as DrizzleAcquireTimeoutError,
   DrizzleClosedError,
   DrizzleConfigurationError,
   DrizzleDatabaseNotFoundError,
@@ -51,6 +52,7 @@ export {
   DrizzleTransactionError,
   NoTransactionError,
   TransactionFinishedError,
+  TransactionFinishedError as DrizzleTransactionFinishedError,
   classifySqlError,
 } from "./src/errors.ts";
 export type { SqlErrorKind } from "./src/errors.ts";

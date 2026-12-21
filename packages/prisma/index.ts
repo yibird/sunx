@@ -44,6 +44,7 @@ export {
   PrismaError,
   PrismaTransactionError,
   TransactionFinishedError,
+  TransactionFinishedError as PrismaTransactionFinishedError,
   classifyPrismaError,
   prismaErrors,
 } from "./src/errors.ts";

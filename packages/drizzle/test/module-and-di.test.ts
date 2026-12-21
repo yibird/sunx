@@ -9,22 +9,31 @@ import {
   Module,
   ProviderCreationError,
 } from "@sunxjs/core";
-import { SqlModule, unwrapSql } from "@sunxjs/sql";
+import {
+  isAcquireTimeoutError,
+  isTransactionFinishedError,
+  SqlModule,
+  unwrapSql,
+} from "@sunxjs/sql";
 import { SQL } from "bun";
 import { defineRelations, eq } from "drizzle-orm";
 import { drizzle, type SQLiteBunDatabase } from "drizzle-orm/bun-sqlite";
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import {
+  AcquireTimeoutError,
   DRIZZLE_EVENTS,
+  DrizzleAcquireTimeoutError,
   DrizzleConfigurationError,
   DrizzleDatabaseNotFoundError,
   DrizzleModule,
+  DrizzleTransactionFinishedError,
   drizzleCheck,
   drizzleInMemory,
   getDrizzleToken,
   getDrizzleTransactionHostToken,
   InjectDrizzle,
   InjectTransactionHost,
+  TransactionFinishedError,
   type DrizzleModuleFactoryOptions,
   type DrizzleOptionsFactory,
   type DrizzleTransactionHost,
@@ -367,5 +376,90 @@ describe("DrizzleModule configuration & DI", () => {
 
     db[Symbol.dispose]();
     expect(() => db.$client.query("SELECT 1").get()).toThrow();
+  });
+
+  it("defaults global to true across sibling modules, restricts visibility when global: false without decorator bypass, and validates global type", async () => {
+    const sqlite = new Database(":memory:");
+    createUsersTable(sqlite);
+
+    expect(() =>
+      DrizzleModule.forRoot({ client: sqlite, global: "yes" as unknown as boolean }),
+    ).toThrow(DrizzleConfigurationError);
+    expect(() =>
+      DrizzleModule.forRootAsync({
+        global: 1 as unknown as boolean,
+        useFactory: () => ({ client: sqlite }),
+      }),
+    ).toThrow(DrizzleConfigurationError);
+
+    @Injectable()
+    class SiblingService {
+      @InjectDrizzle()
+      db!: SQLiteBunDatabase<typeof relations>;
+    }
+
+    @Module({ providers: [SiblingService], exports: [SiblingService] })
+    class SiblingModule {}
+
+    // Default global: true exposes DB to sibling modules without re-importing DrizzleModule
+    const globalApp = await createApp(
+      defineModule({
+        imports: [DrizzleModule.forRoot({ client: sqlite, relations }), SiblingModule],
+      }),
+    );
+    await globalApp.init();
+    expect(globalApp.get(SiblingService).db).toBeDefined();
+    await globalApp.close();
+
+    // global: false restricts visibility; legacy field decorator must NOT bypass module boundaries
+    const privateApp = await createApp(
+      defineModule({
+        imports: [
+          DrizzleModule.forRoot({ client: sqlite, relations, global: false }),
+          SiblingModule,
+        ],
+      }),
+    );
+    try {
+      await privateApp.init();
+      throw new Error("Expected init to fail");
+    } catch (error) {
+      expect(error).toBeInstanceOf(ProviderCreationError);
+      expect((error as Error).cause).toBeInstanceOf(DrizzleDatabaseNotFoundError);
+    }
+
+    // global: false on forRootAsync also restricts visibility
+    const privateAsyncApp = await createApp(
+      defineModule({
+        imports: [
+          DrizzleModule.forRootAsync({
+            global: false,
+            useFactory: () => ({ client: sqlite, relations }),
+          }),
+          SiblingModule,
+        ],
+      }),
+    );
+    try {
+      await privateAsyncApp.init();
+      throw new Error("Expected init to fail");
+    } catch (error) {
+      expect(error).toBeInstanceOf(ProviderCreationError);
+      expect((error as Error).cause).toBeInstanceOf(DrizzleDatabaseNotFoundError);
+    }
+
+    sqlite.close();
+  });
+
+  it("brands transaction errors for @sunxjs/sql checks and exports matching prefixed aliases", () => {
+    expect(DrizzleTransactionFinishedError).toBe(TransactionFinishedError);
+    expect(DrizzleAcquireTimeoutError).toBe(AcquireTimeoutError);
+
+    const finished = new TransactionFinishedError();
+    const timeout = new AcquireTimeoutError("default", 25);
+    expect(isTransactionFinishedError(finished)).toBe(true);
+    expect(isAcquireTimeoutError(timeout)).toBe(true);
+    expect(isTransactionFinishedError(timeout)).toBe(false);
+    expect(isAcquireTimeoutError(finished)).toBe(false);
   });
 });

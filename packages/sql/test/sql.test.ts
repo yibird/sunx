@@ -72,7 +72,7 @@ test("SqlModule.forRoot(url) registers native Bun.SQL, injects via Sql, and veri
   const sql = app.get(Sql);
   const manager = app.get(SqlModule.manager());
   expect(sql).toBeInstanceOf(SQL);
-  expect(unwrapSql(sql)).toBe(sql); // 无 observer 时不包裹代理
+  expect(unwrapSql(sql)).toBeInstanceOf(SQL); // 支持运行时动态挂载观测器，底层句柄仍可解包为原生 Bun.SQL
   expect(manager).toBeInstanceOf(SqlManager);
   expect(manager.name).toBe("default");
   expect(manager.adapter).toBe("sqlite");
@@ -125,7 +125,7 @@ test("SqlModule supports multiple named connections, sql(obj) helper, identifier
     name: "analytics",
     adapter: "sqlite",
     filename: ":memory:",
-    closeTimeout: 2,
+    closeTimeout: 2_000,
   });
 
   const app = createApp({ name: "MultiDbApp", imports: [primary, analytics] });
@@ -138,7 +138,7 @@ test("SqlModule supports multiple named connections, sql(obj) helper, identifier
 
   expect(db).not.toBe(analyticsDb);
   expect(analyticsMgr.name).toBe("analytics");
-  expect(analyticsMgr.closeTimeout).toBe(2);
+  expect(analyticsMgr.closeTimeout).toBe(2_000);
 
   await db`CREATE TABLE items (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL)`;
   await analyticsDb`CREATE TABLE events (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL)`;

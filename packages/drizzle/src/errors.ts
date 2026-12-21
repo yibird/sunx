@@ -1,4 +1,12 @@
+import {
+  ACQUIRE_TIMEOUT_BRAND,
+  classifySqlError as classifySharedSqlError,
+  TRANSACTION_FINISHED_BRAND,
+  type SqlErrorKind,
+} from "@sunxjs/sql";
 import { DrizzleQueryError } from "drizzle-orm/errors";
+
+export type { SqlErrorKind };
 
 /**
  * `@sunxjs/drizzle` 领域异常基类。
@@ -51,6 +59,7 @@ export class TransactionFinishedError extends DrizzleTransactionError {
     options?: ErrorOptions & { readonly connection?: string },
   ) {
     super(message, options);
+    Object.defineProperty(this, TRANSACTION_FINISHED_BRAND, { value: true, enumerable: false });
   }
 }
 
@@ -77,6 +86,7 @@ export class AcquireTimeoutError extends DrizzleTransactionError {
     );
     this.connection = connection;
     this.timeoutMs = timeoutMs;
+    Object.defineProperty(this, ACQUIRE_TIMEOUT_BRAND, { value: true, enumerable: false });
   }
 }
 
@@ -95,9 +105,6 @@ export class DrizzleClosedError extends DrizzleError {
   }
 }
 
-export type SqlErrorKind =
-  "unique" | "foreignKey" | "missingReference" | "notNull" | "check" | "invalidValue" | "conflict";
-
 /**
  * 识别 `DrizzleQueryError`（及其底层 `Bun.SQL` / `bun:sqlite` / `pg` / `mysql2` 错误原因），
  * 归类为稳定的语义错误类别，供业务与 HTTP 错误过滤器映射 `409` / `422` / `400`。
@@ -105,56 +112,5 @@ export type SqlErrorKind =
 export function classifySqlError(error: unknown): SqlErrorKind | undefined {
   const root =
     error instanceof DrizzleQueryError && error.cause !== undefined ? error.cause : error;
-  if (!root || typeof root !== "object") return undefined;
-
-  const record = root as {
-    readonly code?: unknown;
-    readonly errno?: unknown;
-    readonly message?: unknown;
-    readonly cause?: unknown;
-  };
-  const code = typeof record.code === "string" ? record.code : undefined;
-  const errno = typeof record.errno === "number" ? record.errno : undefined;
-  const message = typeof record.message === "string" ? record.message : "";
-
-  // PostgreSQL SQLSTATE
-  if (code === "23505") return "unique";
-  if (code === "23503") {
-    return /is not present in table/i.test(message) ? "missingReference" : "foreignKey";
-  }
-  if (code === "23502") return "notNull";
-  if (code === "23514") return "check";
-  if (code === "22P02" || code === "22001" || code === "22003" || code === "22007") {
-    return "invalidValue";
-  }
-  if (code === "40001" || code === "40P01") return "conflict";
-
-  // MySQL / MariaDB
-  if (errno === 1062 || code === "ER_DUP_ENTRY") return "unique";
-  if (errno === 1451 || code === "ER_ROW_IS_REFERENCED_2") return "foreignKey";
-  if (errno === 1452 || code === "ER_NO_REFERENCED_ROW_2") return "missingReference";
-  if (errno === 1048 || code === "ER_BAD_NULL_ERROR") return "notNull";
-  if (errno === 3819 || code === "ER_CHECK_CONSTRAINT_VIOLATED") return "check";
-  if (errno === 1213 || code === "ER_LOCK_DEADLOCK") return "conflict";
-  if (errno === 1406 || errno === 1264 || errno === 1366) return "invalidValue";
-
-  // SQLite / bun:sqlite
-  if (code === "SQLITE_CONSTRAINT_UNIQUE" || code === "SQLITE_CONSTRAINT_PRIMARYKEY") {
-    return "unique";
-  }
-  if (code === "SQLITE_CONSTRAINT_FOREIGNKEY") return "foreignKey";
-  if (code === "SQLITE_CONSTRAINT_NOTNULL") return "notNull";
-  if (code === "SQLITE_CONSTRAINT_CHECK") return "check";
-  if (code === "SQLITE_BUSY" || code === "SQLITE_LOCKED") return "conflict";
-
-  // Message fallback for wrapped SQLite errors
-  if (/UNIQUE constraint failed/i.test(message)) return "unique";
-  if (/FOREIGN KEY constraint failed/i.test(message)) return "foreignKey";
-  if (/NOT NULL constraint failed/i.test(message)) return "notNull";
-  if (/CHECK constraint failed/i.test(message)) return "check";
-
-  if (record.cause !== undefined && record.cause !== root) {
-    return classifySqlError(record.cause);
-  }
-  return undefined;
+  return classifySharedSqlError(root);
 }
