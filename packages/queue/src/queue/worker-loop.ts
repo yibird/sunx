@@ -13,7 +13,7 @@ import type {
 import { isUnrecoverableError, QueueDefinitionError, QueueTimeoutError } from "../errors.ts";
 import { QUEUE_EVENTS } from "../events.ts";
 import { executeJob } from "../execution.ts";
-import { createStandaloneJobScope, errorReason } from "./helpers.ts";
+import { createStandaloneJobScope, errorReason } from "./utils.ts";
 import type { QueueTelemetry } from "./observability.ts";
 import type { ActiveJobExecution, WorkerRuntime } from "./types.ts";
 

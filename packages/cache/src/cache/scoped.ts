@@ -1,6 +1,6 @@
 import type { CacheSetOptions, JsonValue } from "../contracts.ts";
 import { CacheConfigurationError, CacheKeyError } from "../errors.ts";
-import { assertScopePrefix, type CacheFactory, type Writable } from "./helpers.ts";
+import { assertScopePrefix, type CacheFactory, type Writable } from "./utils.ts";
 
 /** 绑定前缀的轻量缓存视图；共享父级 `Cache` 的分层存储、Singleflight 与观测器，`clear()` 仅清理当前前缀。 */
 export interface ScopedCache<Value = JsonValue> {

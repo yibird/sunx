@@ -56,7 +56,7 @@ import {
   type WorkerOptions,
 } from "../options.ts";
 import { Queue } from "./handle.ts";
-import { isQueueDefinition, wrapDriverError } from "./helpers.ts";
+import { isQueueDefinition, wrapDriverError } from "./utils.ts";
 import { QueueTelemetry } from "./observability.ts";
 import {
   TELEMETRY_ATTACH,

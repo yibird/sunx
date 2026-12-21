@@ -10,7 +10,7 @@ import {
   type SocketContext,
 } from "../realtime.ts";
 import type { UpgradeContext, UpgradeDecision } from "../types.ts";
-import { isThenable, unavailable } from "./helpers.ts";
+import { isThenable, unavailable } from "./utils.ts";
 import type { SocketEvent } from "./types.ts";
 
 export type TrackedSocketContext = SocketContext & { dispose(): Promise<void> };

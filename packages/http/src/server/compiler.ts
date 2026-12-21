@@ -64,7 +64,7 @@ import {
   type ResponseSchemaMode,
   type RouteInput,
 } from "../validation/index.ts";
-import { isEsClass, isThenable, moduleLabel, structuralPath, tokenName } from "./helpers.ts";
+import { isEsClass, isThenable, moduleLabel, structuralPath, tokenName } from "./utils.ts";
 import type { RequestTracker } from "./tracker.ts";
 import {
   AUTO_MIDDLEWARE,

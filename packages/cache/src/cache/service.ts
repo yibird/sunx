@@ -55,7 +55,7 @@ import {
   type CacheFactory,
   type KeyToken,
   type Writable,
-} from "./helpers.ts";
+} from "./utils.ts";
 import {
   handleInvalidationMessage,
   handleReconnectEvent,

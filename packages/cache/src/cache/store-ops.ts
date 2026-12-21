@@ -3,7 +3,7 @@ import type { CacheSerializer, CacheStore, CacheStoreValueWithTtl } from "../con
 import { CacheSerializationError, CacheStoreError } from "../errors.ts";
 import { namespacePattern } from "../key.ts";
 import { MemoryStore } from "../stores/memory-store.ts";
-import { isPromiseLike, normalizeTtl } from "./helpers.ts";
+import { isPromiseLike, normalizeTtl } from "./utils.ts";
 
 export type ReadErrorHandler = (
   operation: "get" | "has" | "getTtl" | "delByPattern",

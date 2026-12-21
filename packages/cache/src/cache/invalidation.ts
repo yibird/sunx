@@ -3,7 +3,7 @@ import type { CacheInvalidationMessage, CacheNotifier, CacheStore } from "../con
 import { CacheNotifierError } from "../errors.ts";
 import { isInvalidationMessage, MAX_INVALIDATION_KEYS } from "../invalidation.ts";
 import { namespacePattern, physicalKey, physicalPattern } from "../key.ts";
-import { isRecord } from "./helpers.ts";
+import { isRecord } from "./utils.ts";
 import type { CacheKeyGuard } from "./key-guard.ts";
 
 export interface InvalidationContext {

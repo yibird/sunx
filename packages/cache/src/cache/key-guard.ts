@@ -1,5 +1,5 @@
 import type { Singleflight } from "../singleflight.ts";
-import type { KeyToken } from "./helpers.ts";
+import type { KeyToken } from "./utils.ts";
 
 /**
  * 物理 Key 与 namespace 级代际并发守卫（Epoch / Token 状态机）。
