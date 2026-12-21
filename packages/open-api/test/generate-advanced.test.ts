@@ -9,7 +9,13 @@ import {
   type JsonSchema,
   type StandardSchemaV1,
 } from "@sunxjs/http";
-import { ApiDoc, ApiResponse, generateDocument, type OpenApiControllerEntry } from "../index.ts";
+import {
+  ApiDoc,
+  ApiResponse,
+  generateDocument,
+  registerJsonSchemaConverter,
+  type OpenApiControllerEntry,
+} from "../index.ts";
 
 const schemaWith = (json: JsonSchema): StandardSchemaV1 => ({
   "~standard": {
@@ -202,6 +208,50 @@ describe("advanced operations", () => {
     expect(warnings.some((warning) => warning.includes("response schema is not an object"))).toBe(
       true,
     );
+  });
+
+  test("uses re-exported registerJsonSchemaConverter for opaque response schemas", () => {
+    const customVendorSchema: StandardSchemaV1 = {
+      "~standard": {
+        version: 1,
+        vendor: "custom-openapi-vendor",
+        validate: (value) => ({ value }),
+      },
+    };
+    const unregister = registerJsonSchemaConverter("custom-openapi-vendor", (_schema, target) => ({
+      type: "object",
+      properties: {
+        direction: { const: target },
+      },
+      required: ["direction"],
+    }));
+
+    try {
+      @Controller("/converter")
+      class ConverterController {
+        @ApiResponse({ 200: { description: "Converted", schema: customVendorSchema } })
+        @Get("/item")
+        item() {
+          return { direction: "output" };
+        }
+      }
+
+      const { document: doc, warnings: w } = generateDocument({
+        title: "Converter API",
+        version: "1.0.0",
+        controllers: [ConverterController],
+      });
+      expect(w).toEqual([]);
+      expect(
+        doc.paths["/converter/item"]?.get?.responses["200"]?.content?.["application/json"]?.schema,
+      ).toEqual({
+        type: "object",
+        properties: { direction: { const: "output" } },
+        required: ["direction"],
+      });
+    } finally {
+      unregister();
+    }
   });
 });
 

@@ -77,6 +77,8 @@ export interface HttpAuthOptions {
   readonly skip?: (ctx: HttpContext) => boolean;
   /** 返回 401 时是否附带标准 `WWW-Authenticate` 响应头，默认 `true`。 */
   readonly wwwAuthenticate?: boolean;
+  /** 是否允许 `@sunxjs/http` 自动挂载 `HttpAuthMiddleware`（默认 `true`）。 */
+  readonly autoMount?: boolean;
 }
 
 export interface ExtractedHttpToken {
@@ -749,6 +751,8 @@ export function getHttpAuthMiddlewareToken<TSchema extends AuthSchema>(
   return token;
 }
 
+const AUTO_MIDDLEWARE = Symbol.for("sunx:http:auto-middleware");
+
 @Injectable(AuthService, HTTP_AUTH_OPTIONS)
 export class HttpAuthMiddleware implements HttpMiddleware {
   readonly #service: AuthService<any>;
@@ -762,6 +766,9 @@ export class HttpAuthMiddleware implements HttpMiddleware {
     if (!service || !(service instanceof AuthService)) {
       throw new AuthConfigurationError("HttpAuthMiddleware requires an AuthService instance.");
     }
+    if (options.autoMount !== undefined && typeof options.autoMount !== "boolean") {
+      throw new AuthConfigurationError("HttpAuthOptions.autoMount must be a boolean.");
+    }
     this.#service = service;
     this.#options = options;
     this.#cookieCfg = normalizeCookieConfig(options.cookie, service.realm);
@@ -769,6 +776,12 @@ export class HttpAuthMiddleware implements HttpMiddleware {
     this.#resolveOptionalSession = options.resolveOptionalSession ?? true;
     this.#wwwAuthenticate = options.wwwAuthenticate ?? true;
     HTTP_AUTH_MIDDLEWARE_REALMS.set(this, service.realm);
+    if (options.autoMount === false) {
+      Object.defineProperty(this, AUTO_MIDDLEWARE, {
+        value: { enabled: false, order: 100 },
+        enumerable: false,
+      });
+    }
   }
 
   async handle(ctx: HttpContext, next: HttpNext): Promise<Response> {
@@ -885,6 +898,11 @@ export class HttpAuthMiddleware implements HttpMiddleware {
   }
 }
 
+Object.defineProperty(HttpAuthMiddleware, AUTO_MIDDLEWARE, {
+  value: { enabled: true, order: 100 },
+  enumerable: false,
+});
+
 /** 创建独立 HTTP 认证中间件实例（适合函数式或 `HttpModule.forRootAsync` 装配）。 */
 export function httpAuth<TSchema extends AuthSchema>(
   service: AuthService<TSchema>,
@@ -909,6 +927,9 @@ export interface HttpAuthModuleOptions extends HttpAuthOptions {
  */
 export class HttpAuthModule {
   static forRoot(options: HttpAuthModuleOptions = {}): DynamicModule {
+    if (options.autoMount !== undefined && typeof options.autoMount !== "boolean") {
+      throw new AuthConfigurationError("HttpAuthModule.forRoot() autoMount must be a boolean.");
+    }
     const { imports, ...httpOptions } = options;
     return {
       module: HTTP_AUTH_BASE_MODULE,
@@ -927,6 +948,9 @@ export class HttpAuthModule {
       throw new AuthConfigurationError(
         "HttpAuthModule.forRealm requires an AuthDefinition created by defineAuth().",
       );
+    }
+    if (options.autoMount !== undefined && typeof options.autoMount !== "boolean") {
+      throw new AuthConfigurationError("HttpAuthModule.forRealm() autoMount must be a boolean.");
     }
     const { imports, ...httpOptions } = options;
     const middlewareToken = getHttpAuthMiddlewareToken(auth);

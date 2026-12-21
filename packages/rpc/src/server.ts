@@ -68,6 +68,8 @@ export interface RpcServerOptions<TRouter extends RpcRouter<any> = RpcRouter<any
   readonly router: TRouter;
   /** HTTP 挂载前缀，默认 `"/rpc"`。 */
   readonly prefix?: string;
+  /** 是否允许 `@sunxjs/http` 自动挂载 `RpcMiddleware`（默认 `true`）。 */
+  readonly autoMount?: boolean;
   /** 负载编解码器，默认 `JsonRpcCodec`。 */
   readonly codec?: RpcCodec;
   /** 单次请求体最大字节上限，默认 `1_048_576`（1 MiB）。 */
@@ -175,6 +177,11 @@ function safeLog(fn: () => void): void {
   }
 }
 
+const TELEMETRY_KIND = Symbol.for("sunx:telemetry:kind");
+const TELEMETRY_ATTACH = Symbol.for("sunx:telemetry:attach");
+const TELEMETRY_SOURCE = Symbol.for("sunx:telemetry:source");
+const rpcTelemetryAttachers = new WeakMap<RpcServer<any>, (observer: RpcObserver) => void>();
+
 /**
  * `@sunxjs/rpc` 核心服务端：
  * - 支持独立 `server.fetch(request)`、挂载 `@sunxjs/http` `server.middleware()` 与进程内直调 `server.call()`；
@@ -184,6 +191,7 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
   implements OnApplicationShutdown, OnModuleDestroy
 {
   readonly prefix: string;
+  readonly autoMount: boolean;
   readonly codec: RpcCodec;
   readonly #table: Map<string, CompiledRpcProcedure>;
   readonly #chains = new Map<string, readonly RpcInterceptor[]>();
@@ -191,7 +199,8 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
   readonly #timeoutMs: number;
   readonly #exposeInternalErrors: boolean;
   readonly #interceptors: readonly RpcInterceptor[];
-  readonly #observers: readonly RpcObserver[];
+  readonly #observers: RpcObserver[];
+  readonly #observerSources = new Set<unknown>();
   readonly #logger: Logger | undefined;
   readonly #events: EventBus<RpcEventPayloadMap> | undefined;
   readonly #moduleRef: ModuleRef | undefined;
@@ -206,8 +215,12 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
     if (!options || typeof options !== "object") {
       throw new RpcConfigurationError("RpcServer options must be an object.");
     }
+    if (options.autoMount !== undefined && typeof options.autoMount !== "boolean") {
+      throw new RpcConfigurationError("RpcServer autoMount must be a boolean.");
+    }
     this.#table = flattenRpcRouter(options.router);
     this.prefix = normalizePrefix(options.prefix);
+    this.autoMount = options.autoMount ?? true;
     this.codec = options.codec ?? defaultJsonRpcCodec;
     if (
       typeof this.codec.name !== "string" ||
@@ -254,7 +267,24 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
     const observers: RpcObserver[] = [];
     if (options.observer) observers.push(options.observer);
     if (options.observers) observers.push(...options.observers);
-    this.#observers = Object.freeze(observers);
+    for (const obs of observers) {
+      const source = (obs as unknown as Record<PropertyKey, unknown>)[TELEMETRY_SOURCE];
+      if (source !== undefined) this.#observerSources.add(source);
+    }
+    this.#observers = observers;
+    rpcTelemetryAttachers.set(this, (observer: RpcObserver) => {
+      if (!observer || typeof observer !== "object" || typeof observer.onCall !== "function") {
+        throw new RpcConfigurationError("RPC telemetry observer must implement onCall().");
+      }
+      const source = (observer as unknown as Record<PropertyKey, unknown>)[TELEMETRY_SOURCE];
+      if (source !== undefined) {
+        if (this.#observerSources.has(source)) return;
+        this.#observerSources.add(source);
+      } else if (this.#observers.includes(observer)) {
+        return;
+      }
+      this.#observers.push(observer);
+    });
 
     this.#logger = options.logger ? packageLogger(options.logger, "rpc") : undefined;
     this.#events = options.events as EventBus<RpcEventPayloadMap> | undefined;
@@ -940,6 +970,18 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
     });
   }
 }
+
+Object.defineProperty(RpcServer.prototype, TELEMETRY_KIND, {
+  value: "rpc",
+  enumerable: false,
+});
+
+Object.defineProperty(RpcServer.prototype, TELEMETRY_ATTACH, {
+  value(this: RpcServer<any>, observer: RpcObserver): void {
+    rpcTelemetryAttachers.get(this)?.(observer);
+  },
+  enumerable: false,
+});
 
 /** 创建独立的 `RpcServer` 实例（无需 DI 容器即可运行）。 */
 export function createRpcServer<TRouter extends RpcRouter<any>>(

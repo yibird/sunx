@@ -28,10 +28,16 @@ import {
 /** `GraphQLModule` 配置项 DI Token。 */
 export const GRAPHQL_OPTIONS = createToken<GraphQLModuleOptions>("sunx:graphql:options");
 
+const AUTO_MIDDLEWARE = Symbol.for("sunx:http:auto-middleware");
+
 export type GraphQLModuleOptions = GraphQLServerOptions;
 
 export type GraphQLModuleAsyncOptions<D extends readonly ProviderDependency[] = readonly []> =
-  AsyncModuleConfig<Omit<GraphQLModuleOptions, "imports">, D> & {
+  AsyncModuleConfig<Omit<GraphQLModuleOptions, "imports" | "global">, D> & {
+    /** 是否注册为受控全局模块，默认 `false`。 */
+    readonly global?: boolean;
+    /** 是否允许 `@sunxjs/http` 自动挂载 `GraphQLMiddleware`（默认 `true`）。 */
+    readonly autoMount?: boolean;
     readonly imports?: readonly ModuleInput[];
   };
 
@@ -45,6 +51,12 @@ export class GraphQLMiddleware implements GraphQLHttpMiddleware {
 
   constructor(server: GraphQLServer) {
     this.#handler = server.middleware();
+    if (server.autoMount === false) {
+      Object.defineProperty(this, AUTO_MIDDLEWARE, {
+        value: { enabled: false, order: 200 },
+        enumerable: false,
+      });
+    }
   }
 
   handle(ctx: GraphQLHttpContextLike, next: () => Promise<Response>): Promise<Response> {
@@ -52,15 +64,28 @@ export class GraphQLMiddleware implements GraphQLHttpMiddleware {
   }
 }
 
+Object.defineProperty(GraphQLMiddleware, AUTO_MIDDLEWARE, {
+  value: { enabled: true, order: 200 },
+  enumerable: false,
+});
+
+function assertBooleanOption(value: unknown, label: string): void {
+  if (value !== undefined && typeof value !== "boolean") {
+    throw new GraphQLConfigurationError(`${label} must be a boolean.`);
+  }
+}
+
 const GRAPHQL_BASE_MODULE = defineModule({ name: "GraphQLModule" });
 
 function buildDynamicModule(
   imports: readonly ModuleInput[] | undefined,
+  global: boolean,
   optionsProvider: ProviderLike,
 ): DynamicModule {
   return {
     module: GRAPHQL_BASE_MODULE,
     rootToken: GraphQLServer,
+    ...(global ? { global: true } : {}),
     ...(imports ? { imports: [...imports] } : {}),
     providers: [
       optionsProvider,
@@ -77,14 +102,20 @@ function buildDynamicModule(
           schemaHost: GraphQLSchemaHost,
           logger: Logger,
           eventBus: EventBus,
-        ) =>
-          new GraphQLServer(
+        ) => {
+          if (!options || typeof options !== "object" || Array.isArray(options)) {
+            throw new GraphQLConfigurationError("GraphQLModule options must be a plain object.");
+          }
+          assertBooleanOption(options.global, "GraphQLModule global");
+          assertBooleanOption(options.autoMount, "GraphQLModule autoMount");
+          return new GraphQLServer(
             options,
             modules,
             schemaHost,
             packageLogger(logger, "graphql"),
             eventBus,
-          ),
+          );
+        },
       },
       GraphQLMiddleware,
     ],
@@ -105,7 +136,9 @@ export class GraphQLModule {
         "GraphQLModule.forRoot() options must be a plain object.",
       );
     }
-    return buildDynamicModule(options.imports, {
+    assertBooleanOption(options.global, "GraphQLModule.forRoot() global");
+    assertBooleanOption(options.autoMount, "GraphQLModule.forRoot() autoMount");
+    return buildDynamicModule(options.imports, options.global === true, {
       provide: GRAPHQL_OPTIONS,
       useValue: options,
     });
@@ -124,11 +157,20 @@ export class GraphQLModule {
         "GraphQLModule.forRootAsync() requires a useFactory function.",
       );
     }
-    return buildDynamicModule(options.imports, {
+    assertBooleanOption(options.global, "GraphQLModule.forRootAsync() global");
+    assertBooleanOption(options.autoMount, "GraphQLModule.forRootAsync() autoMount");
+    return buildDynamicModule(options.imports, options.global === true, {
       provide: GRAPHQL_OPTIONS,
       inject: (options.inject ?? []) as readonly ProviderDependency[],
-      useFactory: async (...deps: unknown[]) =>
-        await options.useFactory(...(deps as ResolvedDependencies<D>)),
+      useFactory: async (...deps: unknown[]) => {
+        const resolved = await options.useFactory(...(deps as ResolvedDependencies<D>));
+        if (!resolved || typeof resolved !== "object" || Array.isArray(resolved)) {
+          return resolved;
+        }
+        return options.autoMount !== undefined && resolved.autoMount === undefined
+          ? { ...resolved, autoMount: options.autoMount }
+          : resolved;
+      },
     });
   }
 }

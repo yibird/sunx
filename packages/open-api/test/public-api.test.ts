@@ -28,6 +28,7 @@ const ROOT_RUNTIME_EXPORTS = [
   "generateDocumentAsync",
   "isOpenApiDocsRoute",
   "readDocument",
+  "registerJsonSchemaConverter",
   "renderShell",
   "toYaml",
 ].sort();

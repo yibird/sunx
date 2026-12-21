@@ -130,6 +130,11 @@ export interface AuthServiceOptions<TSchema extends AuthSchema = AuthSchema> {
   readonly observers?: readonly AuthObserver[];
 }
 
+const TELEMETRY_KIND = Symbol.for("sunx:telemetry:kind");
+const TELEMETRY_ATTACH = Symbol.for("sunx:telemetry:attach");
+const TELEMETRY_SOURCE = Symbol.for("sunx:telemetry:source");
+const authTelemetryAttachers = new WeakMap<AuthService<any>, (observer: AuthObserver) => void>();
+
 export interface LoginOptions<TSchema extends AuthSchema = AuthSchema> {
   readonly device?: TSchema["device"];
   readonly data?: TSchema["data"];
@@ -386,7 +391,8 @@ export class AuthService<TSchema extends AuthSchema = AuthSchema>
   readonly #clock: AuthClock;
   readonly #logger: Logger;
   readonly #eventBus: EventBus | undefined;
-  readonly #observers: readonly AuthObserver[];
+  readonly #observers: AuthObserver[];
+  readonly #observerSources = new Set<unknown>();
   readonly #loginLocks = new Map<string, Promise<void>>();
   readonly #inflightRoles = new Map<string, Promise<readonly TSchema["role"][]>>();
   readonly #inflightPermissions = new Map<string, Promise<readonly string[]>>();
@@ -446,7 +452,24 @@ export class AuthService<TSchema extends AuthSchema = AuthSchema>
       ? packageLogger(options.logger, "auth")
       : createLogger({ level: "silent" });
     this.#eventBus = options.eventBus;
-    this.#observers = Object.freeze([...(options.observers ?? [])]);
+    this.#observers = [...(options.observers ?? [])];
+    for (const obs of this.#observers) {
+      const source = (obs as unknown as Record<PropertyKey, unknown>)[TELEMETRY_SOURCE];
+      if (source !== undefined) this.#observerSources.add(source);
+    }
+    authTelemetryAttachers.set(this, (observer: AuthObserver) => {
+      if (!observer || typeof observer !== "object" || typeof observer.onOperation !== "function") {
+        throw new AuthConfigurationError("Auth telemetry observer must implement onOperation().");
+      }
+      const source = (observer as unknown as Record<PropertyKey, unknown>)[TELEMETRY_SOURCE];
+      if (source !== undefined) {
+        if (this.#observerSources.has(source)) return;
+        this.#observerSources.add(source);
+      } else if (this.#observers.includes(observer)) {
+        return;
+      }
+      this.#observers.push(observer);
+    });
   }
 
   get auth(): AuthDefinition<TSchema> {
@@ -1556,6 +1579,18 @@ export class AuthService<TSchema extends AuthSchema = AuthSchema>
     }
   }
 }
+
+Object.defineProperty(AuthService.prototype, TELEMETRY_KIND, {
+  value: "auth",
+  enumerable: false,
+});
+
+Object.defineProperty(AuthService.prototype, TELEMETRY_ATTACH, {
+  value(this: AuthService<any>, observer: AuthObserver): void {
+    authTelemetryAttachers.get(this)?.(observer);
+  },
+  enumerable: false,
+});
 
 /** 创建独立 `AuthService` 实例的便捷工厂函数（无需 DI 容器也可直接使用）。 */
 export function createAuthService<TSchema extends AuthSchema = AuthSchema>(

@@ -25,19 +25,27 @@ import {
 
 const RPC_OPTIONS = createToken<RpcModuleOptions>("sunx:rpc:options");
 const RPC_BASE_MODULE = defineModule({ name: "RpcModule" });
+const AUTO_MIDDLEWARE = Symbol.for("sunx:http:auto-middleware");
 
 /** `RpcModule.forRoot()` 配置项（`logger`、`events`、`moduleRef` 由 Core 容器自动注入）。 */
 export type RpcModuleOptions<TRouter extends RpcRouter<any> = RpcRouter<any>> = Omit<
   RpcServerOptions<TRouter>,
   "events" | "moduleRef"
 > & {
+  /** 是否注册为受控全局模块，默认 `false`。 */
+  readonly global?: boolean;
   /** 可选附加导入模块，使其导出的 Provider 可在 `ctx.scope` 中解析。 */
   readonly imports?: readonly ModuleInput[];
 };
 
 /** `RpcModule.forRootAsync()` 异步配置项。 */
 export type RpcModuleAsyncOptions<D extends readonly ProviderDependency[] = readonly []> =
-  AsyncModuleConfig<Omit<RpcModuleOptions, "imports">, D>;
+  AsyncModuleConfig<Omit<RpcModuleOptions, "imports" | "global">, D> & {
+    /** 是否注册为受控全局模块，默认 `false`。 */
+    readonly global?: boolean;
+    /** 是否允许 `@sunxjs/http` 自动挂载 `RpcMiddleware`（默认 `true`）。 */
+    readonly autoMount?: boolean;
+  };
 
 /**
  * 可直接传入 `HttpModule.forRoot({ middleware: [RpcMiddleware] })` 或 `app.use(app.get(RpcMiddleware))`
@@ -51,10 +59,27 @@ export class RpcMiddleware implements RpcHttpMiddleware {
   constructor(server: RpcServer) {
     this.#handler = server.middleware();
     if (this.#handler.pathPrefix !== undefined) this.pathPrefix = this.#handler.pathPrefix;
+    if (server.autoMount === false) {
+      Object.defineProperty(this, AUTO_MIDDLEWARE, {
+        value: { enabled: false, order: 200 },
+        enumerable: false,
+      });
+    }
   }
 
   handle(ctx: RpcHttpContextLike, next: () => Promise<Response>): Promise<Response> {
     return this.#handler.handle(ctx, next);
+  }
+}
+
+Object.defineProperty(RpcMiddleware, AUTO_MIDDLEWARE, {
+  value: { enabled: true, order: 200 },
+  enumerable: false,
+});
+
+function assertBooleanOption(value: unknown, label: string): void {
+  if (value !== undefined && typeof value !== "boolean") {
+    throw new RpcConfigurationError(`${label} must be a boolean.`);
   }
 }
 
@@ -71,6 +96,8 @@ function createRpcServerProvider(ownerModule: () => DynamicModule) {
       if (typeof options !== "object" || options === null || Array.isArray(options)) {
         throw new RpcConfigurationError("RpcModule options must be a plain object.");
       }
+      assertBooleanOption(options.global, "RpcModule global");
+      assertBooleanOption(options.autoMount, "RpcModule autoMount");
       return new RpcServer({
         ...options,
         logger: options.logger ?? logger,
@@ -93,9 +120,12 @@ export class RpcModule {
     if (typeof options !== "object" || options === null || Array.isArray(options)) {
       throw new RpcConfigurationError("RpcModule.forRoot() options must be a plain object.");
     }
+    assertBooleanOption(options.global, "RpcModule.forRoot() global");
+    assertBooleanOption(options.autoMount, "RpcModule.forRoot() autoMount");
     const dynamicModule: DynamicModule = {
       module: RPC_BASE_MODULE,
       rootToken: RpcServer,
+      ...(options.global === true ? { global: true } : {}),
       imports: [...(options.imports ?? [])],
       providers: [
         { provide: RPC_OPTIONS, useValue: options },
@@ -122,16 +152,26 @@ export class RpcModule {
     if (options.inject !== undefined && !Array.isArray(options.inject)) {
       throw new RpcConfigurationError("RpcModule.forRootAsync() inject must be an array.");
     }
+    assertBooleanOption(options.global, "RpcModule.forRootAsync() global");
+    assertBooleanOption(options.autoMount, "RpcModule.forRootAsync() autoMount");
     const dynamicModule: DynamicModule = {
       module: RPC_BASE_MODULE,
       rootToken: RpcServer,
+      ...(options.global === true ? { global: true } : {}),
       imports: [...(options.imports ?? [])],
       providers: [
         {
           provide: RPC_OPTIONS,
           inject: (options.inject ?? []) as readonly ProviderDependency[],
-          useFactory: async (...deps: unknown[]) =>
-            await options.useFactory(...(deps as ResolvedDependencies<D>)),
+          useFactory: async (...deps: unknown[]) => {
+            const resolved = await options.useFactory(...(deps as ResolvedDependencies<D>));
+            if (typeof resolved !== "object" || resolved === null || Array.isArray(resolved)) {
+              return resolved;
+            }
+            return options.autoMount !== undefined && resolved.autoMount === undefined
+              ? { ...resolved, autoMount: options.autoMount }
+              : resolved;
+          },
         },
         createRpcServerProvider(() => dynamicModule),
         RpcMiddleware,

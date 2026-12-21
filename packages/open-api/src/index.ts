@@ -1,3 +1,6 @@
+export { registerJsonSchemaConverter } from "@sunxjs/http";
+export type { JsonSchemaConverterFn } from "@sunxjs/http";
+
 export { OpenApiModule } from "./module.ts";
 export type {
   ControllerClass,

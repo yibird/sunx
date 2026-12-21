@@ -140,6 +140,8 @@ export interface ConnectServerOptions {
   readonly createConnectRouter?: () => ConnectRouterLike;
   /** 可选路径前缀（默认 `""`，按 Connect 规范挂载在根路径 `/<typeName>/<Method>`）。 */
   readonly prefix?: string;
+  /** 是否允许 `@sunxjs/http` 自动挂载 `ConnectMiddleware`（默认 `true`）。 */
+  readonly autoMount?: boolean;
   /** 单次请求体字节上限，默认 4 MiB。 */
   readonly maxBodyBytes?: number;
   /** Unary 调用超时时间（毫秒），默认 0（不额外限时）。 */
@@ -289,6 +291,7 @@ function asyncIterableToReadableStream(
  */
 export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
   readonly prefix: string;
+  readonly autoMount: boolean;
   readonly #nativeMethods = new Map<string, CompiledConnectMethod>();
   readonly #routesFactory: ((router: ConnectRouterLike) => void) | undefined;
   readonly #createConnectRouter: (() => ConnectRouterLike) | undefined;
@@ -322,7 +325,11 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
         "ConnectServer requires at least one service in `services` or a `routes` callback.",
       );
     }
+    if (options.autoMount !== undefined && typeof options.autoMount !== "boolean") {
+      throw new RpcConfigurationError("ConnectServer autoMount must be a boolean.");
+    }
     this.prefix = normalizePrefixCore(options.prefix ?? "");
+    this.autoMount = options.autoMount ?? true;
     this.#routesFactory = options.routes;
     this.#createConnectRouter = options.createConnectRouter;
 

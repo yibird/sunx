@@ -43,6 +43,10 @@
       "types": "./dist/src/rpc.d.ts",
       "default": "./dist/src/rpc.js"
     },
+    "./graphql": {
+      "types": "./dist/src/graphql.d.ts",
+      "default": "./dist/src/graphql.js"
+    },
     "./redis": {
       "types": "./dist/src/stores/redis.d.ts",
       "default": "./dist/src/stores/redis.js"
@@ -70,11 +74,15 @@
   },
   "peerDependencies": {
     "@sunxjs/cache": "workspace:*",
+    "@sunxjs/graphql": "workspace:*",
     "@sunxjs/http": "workspace:*",
     "@sunxjs/rpc": "workspace:*"
   },
   "peerDependenciesMeta": {
     "@sunxjs/cache": {
+      "optional": true
+    },
+    "@sunxjs/graphql": {
       "optional": true
     },
     "@sunxjs/http": {
@@ -86,6 +94,7 @@
   },
   "devDependencies": {
     "@sunxjs/cache": "workspace:*",
+    "@sunxjs/graphql": "workspace:*",
     "@sunxjs/http": "workspace:*",
     "@sunxjs/rpc": "workspace:*",
     "@types/bun": "^1.5.0"

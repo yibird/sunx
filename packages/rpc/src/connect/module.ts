@@ -20,14 +20,22 @@ import { ConnectServer, type ConnectServerOptions } from "./handler.ts";
 
 const CONNECT_OPTIONS = createToken<ConnectModuleOptions>("sunx:rpc:connect:options");
 const CONNECT_BASE_MODULE = defineModule({ name: "ConnectModule" });
+const AUTO_MIDDLEWARE = Symbol.for("sunx:http:auto-middleware");
 
 export type ConnectModuleOptions = Omit<ConnectServerOptions, "events" | "moduleRef"> & {
+  /** 是否注册为受控全局模块，默认 `false`。 */
+  readonly global?: boolean;
   /** 可选附加导入模块，使其导出的 Provider 可在 `ctx.scope` 中解析。 */
   readonly imports?: readonly ModuleInput[];
 };
 
 export type ConnectModuleAsyncOptions<D extends readonly ProviderDependency[] = readonly []> =
-  AsyncModuleConfig<Omit<ConnectModuleOptions, "imports">, D>;
+  AsyncModuleConfig<Omit<ConnectModuleOptions, "imports" | "global">, D> & {
+    /** 是否注册为受控全局模块，默认 `false`。 */
+    readonly global?: boolean;
+    /** 是否允许 `@sunxjs/http` 自动挂载 `ConnectMiddleware`（默认 `true`）。 */
+    readonly autoMount?: boolean;
+  };
 
 /**
  * 可直接放入 `HttpModule.forRoot({ middleware: [ConnectMiddleware] })` 的 DI 托管 Connect/gRPC-Web 中间件。
@@ -40,10 +48,27 @@ export class ConnectMiddleware implements RpcHttpMiddleware {
   constructor(server: ConnectServer) {
     this.#handler = server.middleware();
     if (this.#handler.pathPrefix !== undefined) this.pathPrefix = this.#handler.pathPrefix;
+    if (server.autoMount === false) {
+      Object.defineProperty(this, AUTO_MIDDLEWARE, {
+        value: { enabled: false, order: 200 },
+        enumerable: false,
+      });
+    }
   }
 
   handle(ctx: RpcHttpContextLike, next: () => Promise<Response>): Promise<Response> {
     return this.#handler.handle(ctx, next);
+  }
+}
+
+Object.defineProperty(ConnectMiddleware, AUTO_MIDDLEWARE, {
+  value: { enabled: true, order: 200 },
+  enumerable: false,
+});
+
+function assertBooleanOption(value: unknown, label: string): void {
+  if (value !== undefined && typeof value !== "boolean") {
+    throw new RpcConfigurationError(`${label} must be a boolean.`);
   }
 }
 
@@ -60,6 +85,8 @@ function createConnectServerProvider(ownerModule: () => DynamicModule) {
       if (typeof options !== "object" || options === null || Array.isArray(options)) {
         throw new RpcConfigurationError("ConnectModule options must be a plain object.");
       }
+      assertBooleanOption(options.global, "ConnectModule global");
+      assertBooleanOption(options.autoMount, "ConnectModule autoMount");
       return new ConnectServer({
         ...options,
         logger: options.logger ?? logger,
@@ -81,9 +108,12 @@ export class ConnectModule {
     if (typeof options !== "object" || options === null || Array.isArray(options)) {
       throw new RpcConfigurationError("ConnectModule.forRoot() options must be a plain object.");
     }
+    assertBooleanOption(options.global, "ConnectModule.forRoot() global");
+    assertBooleanOption(options.autoMount, "ConnectModule.forRoot() autoMount");
     const dynamicModule: DynamicModule = {
       module: CONNECT_BASE_MODULE,
       rootToken: ConnectServer,
+      ...(options.global === true ? { global: true } : {}),
       imports: [...(options.imports ?? [])],
       providers: [
         { provide: CONNECT_OPTIONS, useValue: options },
@@ -112,16 +142,26 @@ export class ConnectModule {
     if (options.inject !== undefined && !Array.isArray(options.inject)) {
       throw new RpcConfigurationError("ConnectModule.forRootAsync() inject must be an array.");
     }
+    assertBooleanOption(options.global, "ConnectModule.forRootAsync() global");
+    assertBooleanOption(options.autoMount, "ConnectModule.forRootAsync() autoMount");
     const dynamicModule: DynamicModule = {
       module: CONNECT_BASE_MODULE,
       rootToken: ConnectServer,
+      ...(options.global === true ? { global: true } : {}),
       imports: [...(options.imports ?? [])],
       providers: [
         {
           provide: CONNECT_OPTIONS,
           inject: (options.inject ?? []) as readonly ProviderDependency[],
-          useFactory: async (...deps: unknown[]) =>
-            await options.useFactory(...(deps as ResolvedDependencies<D>)),
+          useFactory: async (...deps: unknown[]) => {
+            const resolved = await options.useFactory(...(deps as ResolvedDependencies<D>));
+            if (typeof resolved !== "object" || resolved === null || Array.isArray(resolved)) {
+              return resolved;
+            }
+            return options.autoMount !== undefined && resolved.autoMount === undefined
+              ? { ...resolved, autoMount: options.autoMount }
+              : resolved;
+          },
         },
         createConnectServerProvider(() => dynamicModule),
         ConnectMiddleware,

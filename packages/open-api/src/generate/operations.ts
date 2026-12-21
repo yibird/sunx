@@ -1,5 +1,6 @@
 import {
   defaultStatusFor,
+  extractJsonSchema,
   HttpStatusText,
   type HttpSchema,
   type RouteInfo,
@@ -168,6 +169,7 @@ const hasStandardJsonSchema = (
     readonly version: 1;
     readonly vendor: string;
     readonly jsonSchema?: {
+      readonly input?: (options: { readonly target: string }) => JsonSchema;
       readonly output?: (options: { readonly target: string }) => JsonSchema;
     };
   };
@@ -200,28 +202,33 @@ const responseJsonSchema = (
   if (hasStandardJsonSchema(schema)) {
     const vendor = schema["~standard"].vendor;
     const output = schema["~standard"].jsonSchema?.output;
-    if (typeof output !== "function") {
-      warnings.add(
-        `${label}: response schema vendor "${vendor}" has no JSON Schema output converter; the response body is documented as permissive.`,
-      );
-      return permissive(`"${vendor}" response schema cannot be converted to JSON Schema.`);
+    if (typeof output === "function") {
+      try {
+        const converted = output({ target: "draft-2020-12" });
+        if (isPlainObject(converted)) return converted;
+        warnings.add(
+          `${label}: response schema vendor "${vendor}" returned a non-object JSON Schema; the response body is documented as permissive.`,
+        );
+      } catch (error) {
+        warnings.add(
+          `${label}: response schema conversion failed - ${error instanceof Error ? error.message : String(error)}.`,
+        );
+      }
+      return permissive(`"${vendor}" response schema could not be converted to JSON Schema.`);
     }
-    try {
-      const converted = output({ target: "draft-2020-12" });
-      if (isPlainObject(converted)) return converted;
-      warnings.add(
-        `${label}: response schema vendor "${vendor}" returned a non-object JSON Schema; the response body is documented as permissive.`,
-      );
-    } catch (error) {
-      warnings.add(
-        `${label}: response schema conversion failed - ${error instanceof Error ? error.message : String(error)}.`,
-      );
+    if (typeof schema["~standard"].jsonSchema?.input !== "function") {
+      const extracted = extractJsonSchema(schema as HttpSchema, "output");
+      if (isPlainObject(extracted)) return extracted;
     }
-    return permissive(`"${vendor}" response schema could not be converted to JSON Schema.`);
+    warnings.add(
+      `${label}: response schema vendor "${vendor}" has no JSON Schema output converter; the response body is documented as permissive.`,
+    );
+    return permissive(`"${vendor}" response schema cannot be converted to JSON Schema.`);
   }
 
   if (hasAdapterJsonSchema(schema)) {
-    if (isPlainObject(schema.jsonSchema)) return schema.jsonSchema;
+    const extracted = extractJsonSchema(schema as HttpSchema, "output");
+    if (isPlainObject(extracted)) return extracted;
     warnings.add(
       `${label}: response SchemaAdapter has no jsonSchema; the response body is documented as permissive.`,
     );

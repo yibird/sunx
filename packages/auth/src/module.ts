@@ -23,14 +23,19 @@ import {
 } from "./service.ts";
 
 export type AuthModuleOptions<TSchema extends AuthSchema = AuthSchema> =
-  AuthServiceOptions<TSchema>;
+  AuthServiceOptions<TSchema> & {
+    /** 是否注册为受控全局模块，默认 `false`。 */
+    readonly global?: boolean;
+  };
 
 export type AuthModuleAsyncOptions<
   TSchema extends AuthSchema = AuthSchema,
   D extends readonly ProviderDependency[] = readonly [],
-> = AsyncModuleConfig<AuthModuleOptions<TSchema> | undefined | void, D> & {
+> = AsyncModuleConfig<AuthServiceOptions<TSchema> | undefined | void, D> & {
   /** 可选提前声明绑定的强类型 `AuthDefinition`，便于模块同时导出 `auth.token`。 */
   readonly auth?: AuthDefinition<TSchema>;
+  /** 是否注册为受控全局模块，默认 `false`。 */
+  readonly global?: boolean;
 };
 
 export type AuthRealmModuleOptions<TSchema extends AuthSchema = AuthSchema> = Omit<
@@ -48,6 +53,12 @@ const AUTH_BASE_MODULE = defineModule({ name: "AuthModule" });
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function assertBooleanOption(value: unknown, label: string): void {
+  if (value !== undefined && typeof value !== "boolean") {
+    throw new AuthConfigurationError(`${label} must be a boolean.`);
+  }
 }
 
 function assertAsyncOptions(label: string, options: unknown): void {
@@ -92,15 +103,18 @@ export class AuthModule {
     options: AuthModuleOptions<TSchema> = {},
   ): DynamicModule {
     validateAuthServiceOptions(options);
-    const authDef = (options.auth ?? DEFAULT_AUTH) as AuthDefinition<TSchema>;
+    assertBooleanOption(options.global, "AuthModule.forRoot() global");
+    const { global, ...serviceOptions } = options;
+    const authDef = (serviceOptions.auth ?? DEFAULT_AUTH) as AuthDefinition<TSchema>;
     const providers: ProviderLike[] = [
-      { provide: AUTH_OPTIONS, useValue: options },
+      { provide: AUTH_OPTIONS, useValue: serviceOptions },
       rootServiceProvider,
       { provide: authDef.token, useAlias: AuthService },
     ];
     return {
       module: AUTH_BASE_MODULE,
       rootToken: AuthService,
+      ...(global === true ? { global: true } : {}),
       providers,
       exports: [AuthService, authDef.token],
     };
@@ -112,6 +126,7 @@ export class AuthModule {
     const D extends readonly ProviderDependency[] = readonly [],
   >(options: AuthModuleAsyncOptions<TSchema, D>): DynamicModule {
     assertAsyncOptions("AuthModule.forRootAsync", options);
+    assertBooleanOption(options.global, "AuthModule.forRootAsync() global");
     const declaredAuth = options.auth;
     const providers: ProviderLike[] = [
       {
@@ -148,6 +163,7 @@ export class AuthModule {
     return {
       module: AUTH_BASE_MODULE,
       rootToken: AuthService,
+      ...(options.global === true ? { global: true } : {}),
       imports: [...(options.imports ?? [])],
       providers,
       exports: exportsList,

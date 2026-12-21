@@ -62,6 +62,10 @@ export interface GraphQLHttpMiddleware {
 export interface GraphQLServerOptions {
   /** HTTP 端点路径，默认 `"/graphql"`（同时匹配尾斜杠 `"/graphql/"`）。 */
   readonly path?: string;
+  /** 是否注册为受控全局模块，默认 `false`。 */
+  readonly global?: boolean;
+  /** 是否允许 `@sunxjs/http` 自动挂载 `GraphQLMiddleware`（默认 `true`）。 */
+  readonly autoMount?: boolean;
   /** Schema-First：SDL 字符串或字符串数组。 */
   readonly typeDefs?: string | readonly string[];
   /** Schema-First：SDL 文件 Glob 列表（使用 `Bun.Glob`）。 */
@@ -208,6 +212,7 @@ export class GraphQLSchemaHost {
  */
 export class GraphQLServer implements OnModuleInit, OnModuleDestroy {
   readonly path: string;
+  readonly autoMount: boolean;
   readonly schemaHost: GraphQLSchemaHost;
   readonly #options: GraphQLServerOptions;
   readonly #modules: ModuleRegistry;
@@ -235,12 +240,16 @@ export class GraphQLServer implements OnModuleInit, OnModuleDestroy {
     logger?: Logger,
     eventBus?: EventBus,
   ) {
+    if (options.autoMount !== undefined && typeof options.autoMount !== "boolean") {
+      throw new GraphQLConfigurationError("GraphQLServer autoMount must be a boolean.");
+    }
     this.#options = options;
     this.#modules = modules;
     this.schemaHost = schemaHost;
     this.#logger = logger;
     this.#eventBus = eventBus;
     this.path = normalizePath(options.path);
+    this.autoMount = options.autoMount ?? true;
     this.#maxBodyBytes = parseBodySize(options.maxBodySize, 1024 * 1024);
 
     const maxTokens = options.maxTokens ?? 10_000;

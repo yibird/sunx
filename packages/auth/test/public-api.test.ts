@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import * as rootApi from "../index.ts";
+import * as graphqlApi from "../src/graphql.ts";
 import * as httpApi from "../src/http.ts";
 import * as rpcApi from "../src/rpc.ts";
 import * as redisApi from "../src/stores/redis.ts";
@@ -49,17 +50,19 @@ describe("@sunxjs/auth public API contract", () => {
     );
   });
 
-  it("root entry does not expose or import optional subpaths (./http, ./rpc, ./redis, ./testing)", async () => {
+  it("root entry does not expose or import optional subpaths (./http, ./rpc, ./graphql, ./redis, ./testing)", async () => {
     const root = rootApi as Record<string, unknown>;
     expect(root.httpAuth).toBeUndefined();
     expect(root.HttpAuthModule).toBeUndefined();
     expect(root.rpcAuth).toBeUndefined();
+    expect(root.createGraphQLAuth).toBeUndefined();
     expect(root.RedisAuthStore).toBeUndefined();
     expect(root.verifyAuthStoreContract).toBeUndefined();
 
     const indexSource = await Bun.file(new URL("../index.ts", import.meta.url)).text();
     expect(indexSource).not.toContain("./src/http");
     expect(indexSource).not.toContain("./src/rpc");
+    expect(indexSource).not.toContain("./src/graphql");
     expect(indexSource).not.toContain("./src/stores/redis");
     expect(indexSource).not.toContain("./src/testing/contracts");
   });
@@ -97,6 +100,16 @@ describe("@sunxjs/auth public API contract", () => {
         "requireRpcSession",
         "rpcAuth",
         "rpcAuthMeta",
+      ].sort(),
+    );
+
+    expect("default" in graphqlApi).toBe(false);
+    expect(Object.keys(graphqlApi).sort()).toEqual(
+      [
+        "authErrorToGraphQL",
+        "createGraphQLAuth",
+        "getGraphQLSession",
+        "requireGraphQLSession",
       ].sort(),
     );
 
