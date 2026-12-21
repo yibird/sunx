@@ -8,6 +8,8 @@ import { resolveEntryPath } from "./start.ts";
 
 export interface BuildProjectOptions {
   readonly compile?: boolean;
+  readonly aot?: boolean;
+  readonly trim?: boolean;
   readonly bytecode?: boolean;
   readonly minify?: boolean;
   readonly sourcemap?: SourcemapMode;
@@ -23,6 +25,7 @@ export interface BuildProjectResult {
   readonly outputs: readonly { readonly path: string; readonly size: number }[];
   readonly copiedAssets: readonly string[];
   readonly compiled: boolean;
+  readonly aot: boolean;
 }
 
 function formatBytes(bytes: number): string {
@@ -136,7 +139,12 @@ export async function buildProject(
   const { config, projectRoot } = await loadCliConfig(io.cwd, options.configPath);
   const entryPath = resolveEntryPath(projectRoot, config.sourceRoot, config.entryFile);
 
-  const compile = options.compile ?? config.build?.compile ?? false;
+  const aot = options.aot ?? config.build?.aot ?? false;
+  const trim = options.trim ?? config.build?.trim ?? false;
+  if (aot && options.compile === false) {
+    throw new CliUsageError("--aot cannot be combined with --no-compile.");
+  }
+  const compile = options.compile ?? (aot ? true : (config.build?.compile ?? false));
   const bytecode = options.bytecode ?? config.build?.bytecode ?? false;
   const minify = options.minify ?? config.build?.minify ?? false;
   const sourcemap: SourcemapMode = options.sourcemap ?? config.build?.sourcemap ?? "none";
@@ -145,6 +153,12 @@ export async function buildProject(
   const transform = options.transform ?? config.transform ?? false;
   const assets = config.build?.assets ?? [];
 
+  if (aot && bytecode) {
+    throw new CliUsageError("--aot cannot be combined with --bytecode.");
+  }
+  if (trim && !compile) {
+    throw new CliUsageError("--trim requires --compile or --aot.");
+  }
   if (bytecode && !compile) {
     throw new CliUsageError("--bytecode requires --compile.");
   }
@@ -188,13 +202,12 @@ export async function buildProject(
           ? ".exe"
           : "";
     const outfile = join(outdir, `${exeBase}${ext}`);
-    const compileOptions: Exclude<
-      Bun.BuildConfig["compile"],
-      boolean | Bun.Build.CompileTarget | undefined
-    > = {
+    const compileOptions = {
       outfile,
       ...(target !== "bun" ? { target: target as Bun.Build.CompileTarget } : {}),
-    };
+      ...(aot ? { aot: true } : {}),
+      ...(trim ? { trim: true } : {}),
+    } as Exclude<Bun.BuildConfig["compile"], boolean | Bun.Build.CompileTarget | undefined>;
     buildConfig.compile = compileOptions;
     if (bytecode) {
       buildConfig.bytecode = true;
@@ -211,12 +224,21 @@ export async function buildProject(
 
   const outputs = result.outputs.map((artifact) => ({
     path: relative(projectRoot, artifact.path).replaceAll("\\", "/"),
-    size: artifact.size,
+    size:
+      artifact.size > 0
+        ? artifact.size
+        : existsSync(artifact.path)
+          ? statSync(artifact.path).size
+          : 0,
   }));
   const copiedAssets = assets.length > 0 ? copyAssets(projectRoot, outdir, assets) : [];
 
   const colors = createColors(io.env, "stdout");
-  io.stdout(colors.green(compile ? "Compiled executable:" : "Built bundle:"));
+  io.stdout(
+    colors.green(
+      compile ? (aot ? "Compiled AOT executable:" : "Compiled executable:") : "Built bundle:",
+    ),
+  );
   for (const out of outputs) {
     io.stdout(`  ${out.path} ${colors.dim(`(${formatBytes(out.size)})`)}`);
   }
@@ -229,5 +251,6 @@ export async function buildProject(
     outputs,
     copiedAssets,
     compiled: compile,
+    aot,
   };
 }

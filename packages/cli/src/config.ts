@@ -23,6 +23,8 @@ export interface SunxBuildConfig {
   readonly assets?: readonly string[];
   readonly target?: string;
   readonly compile?: boolean;
+  readonly aot?: boolean;
+  readonly trim?: boolean;
   readonly bytecode?: boolean;
 }
 
@@ -176,6 +178,12 @@ function assertValidConfig(raw: unknown, source: string): SunxCliConfig {
     }
     if (raw.build.compile !== undefined && typeof raw.build.compile !== "boolean") {
       throw new CliConfigError(`Config "build.compile" in "${source}" must be a boolean.`);
+    }
+    if (raw.build.aot !== undefined && typeof raw.build.aot !== "boolean") {
+      throw new CliConfigError(`Config "build.aot" in "${source}" must be a boolean.`);
+    }
+    if (raw.build.trim !== undefined && typeof raw.build.trim !== "boolean") {
+      throw new CliConfigError(`Config "build.trim" in "${source}" must be a boolean.`);
     }
     if (raw.build.bytecode !== undefined && typeof raw.build.bytecode !== "boolean") {
       throw new CliConfigError(`Config "build.bytecode" in "${source}" must be a boolean.`);

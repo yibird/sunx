@@ -30,7 +30,7 @@ bunx @sunxjs/cli new my-app -p pnpm --skip-git    # 指定包管理器并跳过 
 | `sunx new <name>` (`n`) | 创建新项目（支持 `standard` / `minimal`、`--transform`） |
 | `sunx generate <schematic> <name>` (`g`) | 生成 `resource` / `module` / `controller` / `service` / `repository` / `middleware` 并自动注册模块 |
 | `sunx start` / `sunx dev` | 直接用 Bun 运行入口文件（`--watch` / `--hot` / `--debug` / `--port` / `--env-file`） |
-| `sunx build` | 使用 `Bun.build` 打包至 `dist/`，或 `--compile --minify --bytecode` 编译单文件可执行程序 |
+| `sunx build` | 使用 `Bun.build` 打包至 `dist/`，支持 Bun 1.5 `--aot --trim` 原生机器码编译或 `--compile --minify --bytecode` 单文件打包 |
 | `sunx info` (`i`) | 打印操作系统、Bun、CLI 及当前项目已安装的 `@sunxjs/*` 版本 |
 
 ## 配置文件 `sunx.config.ts`
@@ -50,6 +50,8 @@ export default defineConfig({
     outdir: "dist",
     sourcemap: "linked",
     assets: ["public"],
+    // aot: true,  // Bun 1.5 AOT 原生编译（自动开启单文件可执行输出）
+    // trim: true, // 编译前裁剪未使用的导出符号
   },
 });
 ```

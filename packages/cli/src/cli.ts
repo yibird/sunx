@@ -120,6 +120,8 @@ Alias for "sunx start --watch".`,
 
 Options:
   --[no-]compile             Compile a standalone executable
+  --[no-]aot                 Compile to native machine code via Bun 1.5 AOT (implies --compile)
+  --[no-]trim                Strip unused exports before compiling (with --compile / --aot)
   --[no-]bytecode            Precompile bytecode (with --compile)
   --[no-]minify              Minify whitespace/syntax (keeps class names)
   --sourcemap[=mode]         none (default), linked, external, or inline
@@ -493,6 +495,10 @@ async function handleBuild(rawArgs: readonly string[], io: CliIo): Promise<numbe
   const known = [
     "--compile",
     "--no-compile",
+    "--aot",
+    "--no-aot",
+    "--trim",
+    "--no-trim",
     "--bytecode",
     "--no-bytecode",
     "--minify",
@@ -510,6 +516,8 @@ async function handleBuild(rawArgs: readonly string[], io: CliIo): Promise<numbe
   ];
 
   let compile: boolean | undefined;
+  let aot: boolean | undefined;
+  let trim: boolean | undefined;
   let bytecode: boolean | undefined;
   let minify: boolean | undefined;
   let sourcemap: SourcemapMode | undefined;
@@ -531,6 +539,22 @@ async function handleBuild(rawArgs: readonly string[], io: CliIo): Promise<numbe
     }
     if (arg === "--no-compile") {
       compile = false;
+      continue;
+    }
+    if (arg === "--aot") {
+      aot = true;
+      continue;
+    }
+    if (arg === "--no-aot") {
+      aot = false;
+      continue;
+    }
+    if (arg === "--trim") {
+      trim = true;
+      continue;
+    }
+    if (arg === "--no-trim") {
+      trim = false;
       continue;
     }
     if (arg === "--bytecode") {
@@ -605,6 +629,8 @@ async function handleBuild(rawArgs: readonly string[], io: CliIo): Promise<numbe
   await buildProject(
     {
       compile,
+      aot,
+      trim,
       bytecode,
       minify,
       sourcemap,

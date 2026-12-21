@@ -189,3 +189,55 @@ test("startProject rejects conflicting --watch + --hot and missing --env-file", 
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("sunx build supports Bun 1.5 --aot and --trim flags, validates flag combinations, and compiles a runnable AOT binary", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sunx-cli-aot-"));
+  try {
+    writeFileSync(join(root, "package.json"), JSON.stringify({ name: "aot-demo" }), "utf8");
+    mkdirSync(join(root, "src"), { recursive: true });
+    writeFileSync(
+      join(root, "src", "main.ts"),
+      'export const unusedValue = 42;\nconsole.log("SUNX_AOT_OK");\n',
+      "utf8",
+    );
+
+    const io = captureIo(root);
+
+    // Invalid config types
+    writeFileSync(join(root, "sunx.json"), JSON.stringify({ build: { aot: "yes" } }), "utf8");
+    await expect(loadCliConfig(root)).rejects.toBeInstanceOf(CliConfigError);
+    writeFileSync(join(root, "sunx.json"), JSON.stringify({ build: { trim: 1 } }), "utf8");
+    await expect(loadCliConfig(root)).rejects.toBeInstanceOf(CliConfigError);
+    rmSync(join(root, "sunx.json"), { force: true });
+
+    // Invalid CLI flag combinations
+    await expect(buildProject({ aot: true, bytecode: true }, io.io)).rejects.toBeInstanceOf(
+      CliUsageError,
+    );
+    await expect(buildProject({ aot: true, compile: false }, io.io)).rejects.toBeInstanceOf(
+      CliUsageError,
+    );
+    await expect(buildProject({ trim: true }, io.io)).rejects.toBeInstanceOf(CliUsageError);
+
+    // Real Bun 1.5 AOT + Trim binary compilation via CLI
+    const code = await runCli(["build", "--aot", "--trim"], io.io);
+    expect(code).toBe(0);
+    const outText = io.stdout.join("\n");
+    expect(outText).toContain("Compiled AOT executable:");
+
+    const exeName = process.platform === "win32" ? "aot-demo.exe" : "aot-demo";
+    const exePath = join(root, "dist", exeName);
+    expect(existsSync(exePath)).toBe(true);
+
+    const proc = Bun.spawn([exePath], { cwd: root, stdout: "pipe", stderr: "pipe" });
+    const [stdout, stderr, exitCode] = await Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+      proc.exited,
+    ]);
+    expect(exitCode, stderr).toBe(0);
+    expect(stdout.trim()).toBe("SUNX_AOT_OK");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

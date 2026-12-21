@@ -52,12 +52,14 @@ function renderSchemas(entity: string): string {
     "}",
     "",
     `export const create${entity}Schema = defineRouteSchemas({`,
+    '  path: "/",',
     "  body: z.object({",
     '    name: z.string().min(1, "name must not be empty"),',
     "  }),",
     "});",
     "",
     `export const find${entity}Schema = defineRouteSchemas({`,
+    '  path: "/:id",',
     "  params: z.object({",
     "    id: z.string().min(1),",
     "  }),",
@@ -66,12 +68,10 @@ function renderSchemas(entity: string): string {
   ].join("\n");
 }
 
-function renderRepository(entity: string, schemaImport: string, transform: boolean): string {
+function renderRepository(entity: string, schemaImport: string): string {
   return [
-    ...(transform ? [] : ['import { Injectable } from "@sunxjs/core";', ""]),
     `import type { ${entity} } from "${schemaImport}";`,
     "",
-    ...(transform ? [] : ["@Injectable()"]),
     `export class ${entity}Repository {`,
     `  private readonly store = new Map<string, ${entity}>();`,
     "",
@@ -196,18 +196,18 @@ function renderController(
     "    return { items: this.service.list() };",
     "  }",
     "",
-    `  @Get("/:id", find${entity}Schema)`,
-    `  getOne(input: Input<typeof find${entity}Schema, "/:id">) {`,
+    `  @Get(find${entity}Schema)`,
+    `  getOne(input: Input<typeof find${entity}Schema>) {`,
     "    return this.service.getById(input.params.id);",
     "  }",
     "",
-    `  @Post("/", create${entity}Schema)`,
+    `  @Post(create${entity}Schema)`,
     `  create(input: Input<typeof create${entity}Schema>) {`,
     "    return this.service.create(input.body.name);",
     "  }",
     "",
-    `  @Delete("/:id", find${entity}Schema)`,
-    `  remove(input: Input<typeof find${entity}Schema, "/:id">) {`,
+    `  @Delete(find${entity}Schema)`,
+    `  remove(input: Input<typeof find${entity}Schema>) {`,
     "    this.service.remove(input.params.id);",
     "    return noContent();",
     "  }",
@@ -918,7 +918,7 @@ export async function generateSchematic(
         { path: `${relDir}/${schemaName}`, content: renderSchemas(entity) },
         {
           path: `${relDir}/${repoName}`,
-          content: renderRepository(entity, `./${schemaName}`, transform),
+          content: renderRepository(entity, `./${schemaName}`),
         },
         {
           path: `${relDir}/${serviceName}`,
@@ -991,8 +991,6 @@ export async function generateSchematic(
     case "repository": {
       const repoName = flat ? `${parsed.slug}.repository.ts` : "repository.ts";
       const stub = [
-        ...(transform ? [] : ['import { Injectable } from "@sunxjs/core";', ""]),
-        ...(transform ? [] : ["@Injectable()"]),
         `export class ${entity}Repository {`,
         `  private readonly store = new Map<string, unknown>();`,
         "",
