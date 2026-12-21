@@ -246,4 +246,40 @@ describe("Test.createTestingModule() & createTestApp()", () => {
     expect(app.get(VALUE)).toBe("second");
     expect(app.get(DB)).toBe("fake-2");
   });
+
+  test("TestingApp.bootstrap() and compile({ bootstrap: true }) precompile HTTP routes and no-op without HTTP", async () => {
+    @Injectable()
+    class PlainService {
+      ok() {
+        return true;
+      }
+    }
+
+    await using plainApp = await Test.createTestingModule(
+      defineModule({ name: "PlainNoHttp", providers: [PlainService] }),
+    ).compile({ bootstrap: true });
+    expect(await plainApp.bootstrap()).toBe(plainApp);
+    expect(plainApp.get(PlainService).ok()).toBe(true);
+
+    @Injectable()
+    @Controller("/boot")
+    class BootController {
+      @Get("/")
+      check() {
+        return { ready: true };
+      }
+    }
+
+    await using httpApp = await Test.createTestingModule({
+      controllers: [BootController],
+    }).compile({ bootstrap: true });
+    expect(await httpApp.bootstrap()).toBe(httpApp);
+    await request(httpApp).get("/boot").expect(200).expectJson({ ready: true });
+
+    await using oneStep = await createTestApp(
+      { controllers: [BootController] },
+      { bootstrap: true },
+    );
+    await request(oneStep).get("/boot").expect(200).expectJson({ ready: true });
+  });
 });

@@ -32,6 +32,8 @@ export interface TestingModuleMetadata extends ModuleDefinition {
 }
 
 export interface TestingCompileOptions {
+  /** 是否在 `init()` 后预编译 HTTP 路由与中间件（不绑定 TCP 端口），默认 `false`。 */
+  readonly bootstrap?: boolean;
   /** 是否在 `init()` 后立即调用 `app.start()`，默认 `false`。 */
   readonly start?: boolean;
   /** 关闭流程超时毫秒数。 */
@@ -47,6 +49,8 @@ export interface TestingApp<
 > extends Application<C, E> {
   readonly eventsRecorder: EventRecorder<E>;
   readonly clock: TestClock;
+  /** 若容器存在 `HttpServer`，预编译路由与中间件（不绑定端口）；否则为空操作并返回 `this`。 */
+  bootstrap(): Promise<this>;
   /** 零端口内存 HTTP 请求分发（委托给容器内 `HttpServer.fetch()`）。 */
   inject(input: unknown): Promise<Response>;
   /** 在随机端口（默认 `0`）上启动真实 HTTP/WS 测试服务器，并在 `app.close()` 时自动关闭。 */
@@ -300,21 +304,32 @@ export class TestingModuleBuilder {
     let httpServerToken: any;
     let httpServerResolved = false;
 
-    const getHttpServer = async () => {
+    const resolveHttpServerToken = async (required: boolean): Promise<any> => {
       if (!httpServerResolved) {
-        httpServerResolved = true;
         try {
           const httpPkg = await import("@sunxjs/http");
           httpServerToken = httpPkg.HttpServer;
+          httpServerResolved = true;
         } catch (cause) {
-          throw new TestingConfigurationError(
-            'TestingApp.inject() requires "@sunxjs/http" to be installed.',
-            { cause },
-          );
+          if (required) {
+            throw new TestingConfigurationError(
+              'TestingApp.inject() requires "@sunxjs/http" to be installed.',
+              { cause },
+            );
+          }
+          return undefined;
         }
       }
+      return httpServerToken;
+    };
+
+    const getHttpServer = async () => {
+      const token = await resolveHttpServerToken(true);
       try {
-        return app.get<{ fetch(input: unknown): Promise<Response> }>(httpServerToken);
+        return app.get<{
+          fetch(input: unknown): Promise<Response>;
+          bootstrap?(): Promise<void>;
+        }>(token);
       } catch (cause) {
         throw new TestingConfigurationError(
           "TestingApp.inject() requires HttpModule.forRoot()/forRootAsync() to be imported.",
@@ -323,8 +338,25 @@ export class TestingModuleBuilder {
       }
     };
 
+    const runBootstrap = async (): Promise<void> => {
+      const token = await resolveHttpServerToken(false);
+      if (token === undefined) return;
+      let server: { bootstrap?(): Promise<void> } | undefined;
+      try {
+        server = app.get<{ bootstrap?(): Promise<void> }>(token);
+      } catch {
+        return;
+      }
+      if (server && typeof server.bootstrap === "function") {
+        await server.bootstrap();
+      }
+    };
+
     try {
       await app.init();
+      if (options.bootstrap) {
+        await runBootstrap();
+      }
       if (options.start) {
         await app.start();
       }
@@ -366,6 +398,10 @@ export class TestingModuleBuilder {
       createScope: (kind) => app.createScope(kind),
       graph: () => app.graph(),
       module: (definition) => app.module(definition),
+      bootstrap: async () => {
+        await runBootstrap();
+        return testingApp;
+      },
       inject: async (input: unknown): Promise<Response> => {
         const server = await getHttpServer();
         return server.fetch(input);
@@ -398,6 +434,7 @@ export async function createTestApp<C extends Config<any> = Config, E extends ob
     readonly logger?: Logger;
     readonly config?: unknown;
     readonly clock?: TestClock;
+    readonly bootstrap?: boolean;
     readonly start?: boolean;
     readonly closeTimeout?: number;
     readonly diagnostics?: (event: DiagnosticEvent) => void;
@@ -434,6 +471,7 @@ export async function createTestApp<C extends Config<any> = Config, E extends ob
   if (options.config !== undefined) builder.useConfig(options.config);
   if (options.clock) builder.useClock(options.clock);
   return builder.compile<C, E>({
+    bootstrap: options.bootstrap,
     start: options.start,
     closeTimeout: options.closeTimeout,
     diagnostics: options.diagnostics,
