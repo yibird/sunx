@@ -1,5 +1,5 @@
 /** Current `@sunxjs/cli` package version; kept in sync with `package.json` by tests. */
-export const CLI_VERSION = "0.0.1";
+export const CLI_VERSION = "0.0.2";
 
 /** Default dependency ranges written into newly scaffolded projects. */
 export const DEFAULT_SUNX_RANGE = `^${CLI_VERSION}`;
