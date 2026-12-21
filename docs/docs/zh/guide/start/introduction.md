@@ -72,6 +72,7 @@ Sunx 将全部能力拆分为 **14 个职责单一、可按需组合的包**。�
 | 微内核 | `@sunxjs/transform` | 可选 OXC AST 插件：构造函数与 `Injected<typeof TOKEN>` 无侵入依赖提取 | [编译期无侵入 DI](/guide/core/transform) |
 | 接入层 | `@sunxjs/http` | 原生 `Bun.serve` 路由、Standard Schema 校验、中间件、CORS/限流/健康检查、SSE/WS、`app.inject()` | [HTTP 架构总览](/web/overview) |
 | 接入层 | `@sunxjs/openapi` | 全应用自动发现路由与 Schema，生成 OpenAPI 3.1/3.2 文档与 Scalar/Swagger UI | [OpenAPI 文档](/openapi) |
+| 接入层 | `@sunxjs/graphql` | Code-First & Schema-First、TC39 Stage 3 装饰器、DataLoader、复杂度/深度限流、SSE & `graphql-ws` 订阅 | [GraphQL](/graphql) |
 | 数据 | `@sunxjs/sql` | 原生 `Bun.SQL`、启动校验、健康检查、命名多连接与 SQL 脱敏追踪 | [SQL](/data/sql) |
 | 数据 | `@sunxjs/drizzle` | Drizzle ORM 1.0、`bun-sql/*` & `bun-sqlite`、复用 `@sunxjs/sql`、`DrizzleTransactionHost`、`@Transactional()` | [Drizzle](/data/drizzle) |
 | 数据 | `@sunxjs/prisma` | Prisma 8（`@prisma/orm-postgres` / `@prisma/orm-sqlite`）、`PrismaTransactionHost`、`@Transactional()`、错误分类 | [Prisma](/data/prisma) |

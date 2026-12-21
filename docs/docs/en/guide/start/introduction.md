@@ -72,6 +72,7 @@ Sunx organizes its ecosystem into **14 focused, composable packages**. The micro
 | Microkernel | `@sunxjs/transform` | Optional OXC AST plugin for constructor & `Injected<typeof TOKEN>` build-time metadata | [Build-Time DI (Transform)](/en/guide/core/transform) |
 | Transport | `@sunxjs/http` | Native `Bun.serve` routing, Standard Schema validation, middleware, CORS/rate-limit/health, SSE/WS, `app.inject()` | [HTTP Overview](/en/web/overview) |
 | Transport | `@sunxjs/openapi` | App-wide route/schema discovery generating OpenAPI 3.1/3.2 specs and Scalar/Swagger renderers | [OpenAPI](/en/openapi) |
+| Transport | `@sunxjs/graphql` | Code-first & schema-first, TC39 Stage 3 decorators, DataLoader, depth/complexity limits, SSE & `graphql-ws` | [GraphQL](/en/graphql) |
 | Data | `@sunxjs/sql` | Native `Bun.SQL`, startup verification, health checks, named connections, sanitized tracing | [SQL](/en/data/sql) |
 | Data | `@sunxjs/drizzle` | Drizzle ORM 1.0, `bun-sql/*` & `bun-sqlite`, shared `@sunxjs/sql`, `DrizzleTransactionHost`, `@Transactional()` | [Drizzle](/en/data/drizzle) |
 | Data | `@sunxjs/prisma` | Prisma 8 (`@prisma/orm-postgres` / `@prisma/orm-sqlite`), `PrismaTransactionHost`, `@Transactional()`, error classification | [Prisma](/en/data/prisma) |

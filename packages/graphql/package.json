@@ -1,0 +1,77 @@
+{
+  "name": "@sunxjs/graphql",
+  "version": "0.0.1",
+  "description": "Production-ready GraphQL module for @sunxjs/core and @sunxjs/http on Bun: code-first & schema-first, TC39 Stage 3 decorators, DataLoader batching, complexity/depth/token limits, LRU document cache, PubSub, SSE & graphql-ws subscriptions",
+  "keywords": [
+    "sunx",
+    "bun",
+    "graphql",
+    "graphql-ws",
+    "graphql-sse",
+    "dataloader",
+    "subscriptions",
+    "schema-first",
+    "code-first"
+  ],
+  "license": "MIT",
+  "author": "zchengfeng",
+  "homepage": "https://github.com/yibird/sunx#readme",
+  "bugs": {
+    "url": "https://github.com/yibird/sunx/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yibird/sunx.git",
+    "directory": "packages/graphql"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "bun": ">=1.5.0"
+  },
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "typecheck": "bun check",
+    "test": "bun test ./test",
+    "test:coverage": "bun test --coverage ./test"
+  },
+  "dependencies": {
+    "@sunxjs/core": "workspace:*"
+  },
+  "peerDependencies": {
+    "@sunxjs/http": "workspace:*",
+    "graphql": "^16.8.1 || ^17.0.0",
+    "graphql-ws": "^5.16.0 || ^6.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@sunxjs/http": {
+      "optional": true
+    },
+    "graphql-ws": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@sunxjs/http": "workspace:*",
+    "@types/bun": "^1.5.0",
+    "graphql": "17.1.0",
+    "graphql-ws": "6.5.0",
+    "zod": "4.6.7"
+  }
+}

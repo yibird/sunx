@@ -1,0 +1,6 @@
+[
+  { "type": "file", "name": "index", "label": "快速开始（Code-First）" },
+  { "type": "file", "name": "schema-first", "label": "Schema-First" },
+  { "type": "file", "name": "subscriptions", "label": "订阅（SSE / WS）" },
+  { "type": "file", "name": "limits-and-loaders", "label": "Loader、限流与错误" }
+]

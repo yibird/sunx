@@ -27,7 +27,8 @@
     "packages/cli",
     "packages/drizzle",
     "packages/prisma",
-    "packages/typeorm"
+    "packages/typeorm",
+    "packages/graphql"
   ],
   "scripts": {
     "prepare": "simple-git-hooks",
