@@ -1,12 +1,8 @@
 import type { StaticDecode, TSchema } from "@sinclair/typebox";
 import { TypeCompiler } from "@sinclair/typebox/compiler";
 import { Value } from "@sinclair/typebox/value";
-import {
-  createSchemaAdapter,
-  type JsonSchema,
-  type SchemaIssue,
-  type SchemaPathSegment,
-} from "../validation.ts";
+import { createSchemaAdapter } from "./schema.ts";
+import type { JsonSchema, SchemaIssue, SchemaPathSegment } from "./types.ts";
 
 function pointerPath(path: string): readonly SchemaPathSegment[] | undefined {
   if (!path) return undefined;

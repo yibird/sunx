@@ -1,7 +1,7 @@
 // @sunxjs/transform-ignore
 import type { Logger } from "@sunxjs/core";
 import type { HttpContext, HttpMethod } from "./types.ts";
-import type { HttpValidationIssue } from "./validation.ts";
+import type { HttpValidationIssue } from "./validation/index.ts";
 
 export const HttpStatus = Object.freeze({
   CONTINUE: 100,

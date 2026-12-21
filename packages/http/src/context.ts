@@ -4,9 +4,9 @@ import type { ModuleRef, ScopeContext } from "@sunxjs/core";
 import { CookieJar } from "./cookies.ts";
 import { HttpDefinitionError } from "./errors.ts";
 import { html, json, noContent, redirect, text } from "./routing.ts";
-import type { TrustedProxiesOption } from "./server.ts";
+import type { TrustedProxiesOption } from "./server/index.ts";
 import type { HttpContext, HttpMethod, RouteInfo, StateKey } from "./types.ts";
-import type { RouteInput } from "./validation.ts";
+import type { RouteInput } from "./validation/index.ts";
 
 const EMPTY_PARAMS: Readonly<Record<string, string>> = Object.freeze({});
 const EMPTY_VALID: Readonly<RouteInput> = Object.freeze({});
