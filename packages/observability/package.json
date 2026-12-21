@@ -63,6 +63,10 @@
       "types": "./dist/src/rpc.d.ts",
       "default": "./dist/src/rpc.js"
     },
+    "./sql": {
+      "types": "./dist/src/sql.d.ts",
+      "default": "./dist/src/sql.js"
+    },
     "./auth": {
       "types": "./dist/src/auth.d.ts",
       "default": "./dist/src/auth.js"
@@ -110,6 +114,7 @@
     "@sunxjs/resilience": "workspace:*",
     "@sunxjs/rpc": "workspace:*",
     "@sunxjs/schedule": "workspace:*",
+    "@sunxjs/sql": "workspace:*",
     "@sunxjs/storage": "workspace:*"
   },
   "peerDependenciesMeta": {
@@ -140,6 +145,9 @@
     "@sunxjs/schedule": {
       "optional": true
     },
+    "@sunxjs/sql": {
+      "optional": true
+    },
     "@sunxjs/storage": {
       "optional": true
     }
@@ -155,6 +163,7 @@
     "@sunxjs/resilience": "workspace:*",
     "@sunxjs/rpc": "workspace:*",
     "@sunxjs/schedule": "workspace:*",
+    "@sunxjs/sql": "workspace:*",
     "@sunxjs/storage": "workspace:*"
   }
 }

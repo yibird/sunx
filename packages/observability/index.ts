@@ -3,7 +3,7 @@
  * 如需按需加载（避免同时引入未使用的子包），请使用子路径导出：
  * `@sunxjs/observability/http`、`@sunxjs/observability/cache`、`@sunxjs/observability/schedule`、
  * `@sunxjs/observability/storage`、`@sunxjs/observability/queue`、`@sunxjs/observability/email`、
- * `@sunxjs/observability/rpc`、`@sunxjs/observability/auth`、`@sunxjs/observability/idempotency`、
+ * `@sunxjs/observability/rpc`、`@sunxjs/observability/sql`、`@sunxjs/observability/auth`、`@sunxjs/observability/idempotency`、
  * `@sunxjs/observability/resilience`、`@sunxjs/observability/otel`、`@sunxjs/observability/prometheus`。
  */
 export { composeTelemetry, safeTelemetry } from "./src/telemetry.ts";
@@ -17,7 +17,7 @@ export type {
 } from "./src/telemetry.ts";
 
 export { ObservabilityModule, TELEMETRY } from "./src/module.ts";
-export type { ObservabilityModuleAsyncOptions } from "./src/module.ts";
+export type { ObservabilityModuleAsyncOptions, ObservabilityModuleOptions } from "./src/module.ts";
 
 export { createOtelLogContextProvider, createOtelTelemetry } from "./src/otel.ts";
 export type {
@@ -72,3 +72,6 @@ export type { IdempotencyTelemetryOptions } from "./src/idempotency.ts";
 
 export { resilienceTelemetry } from "./src/resilience.ts";
 export type { ResilienceTelemetryOptions } from "./src/resilience.ts";
+
+export { sqlTelemetry } from "./src/sql.ts";
+export type { SqlTelemetryOptions } from "./src/sql.ts";

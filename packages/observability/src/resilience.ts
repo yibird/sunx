@@ -1,5 +1,5 @@
 import type { ResilienceObserver } from "@sunxjs/resilience";
-import { createBoundedCache } from "./internal.ts";
+import { createBoundedCache, tagTelemetrySource } from "./internal.ts";
 import {
   errorTypeOf,
   safeTelemetry,
@@ -68,83 +68,89 @@ export function resilienceTelemetry(
     );
   };
 
-  return {
-    onObservation(observation): void {
-      const policy = nonEmptyOrUnknown(observation.policy);
-      const kind = nonEmptyOrUnknown(observation.kind);
-      const outcome = nonEmptyOrUnknown(observation.outcome);
+  return tagTelemetrySource(
+    {
+      onObservation(observation): void {
+        const policy = nonEmptyOrUnknown(observation.policy);
+        const kind = nonEmptyOrUnknown(observation.kind);
+        const outcome = nonEmptyOrUnknown(observation.outcome);
 
-      const cacheKey = `${policy}\0${kind}\0${outcome}`;
-      let attributes = attrsCache.get(cacheKey);
-      if (attributes === undefined) {
-        const builtIn: TelemetryAttributes = {
-          "resilience.policy": policy,
-          "resilience.kind": kind,
-          "resilience.outcome": outcome,
-        };
-        attributes = attrsCache.set(
-          cacheKey,
-          Object.freeze(base === undefined ? builtIn : { ...base, ...builtIn }),
-        );
-      }
-
-      safeTelemetry(() => telemetry.counter?.("resilience.operations", 1, attributes));
-
-      if (isNonNegativeFinite(observation.durationMs)) {
-        safeTelemetry(() =>
-          telemetry.histogram?.(
-            "resilience.operation.duration",
-            observation.durationMs,
-            attributes,
-          ),
-        );
-      }
-
-      if (outcome === "failure" || outcome === "rejected") {
-        const errorType = errorTypeOf(observation.error);
-        let errorAttributes: TelemetryAttributes;
-        if (errorType === undefined) {
-          errorAttributes = attributes;
-        } else {
-          const errKey = `${cacheKey}\0${errorType}`;
-          errorAttributes =
-            errorAttrsCache.get(errKey) ??
-            errorAttrsCache.set(errKey, Object.freeze({ ...attributes, "error.type": errorType }));
+        const cacheKey = `${policy}\0${kind}\0${outcome}`;
+        let attributes = attrsCache.get(cacheKey);
+        if (attributes === undefined) {
+          const builtIn: TelemetryAttributes = {
+            "resilience.policy": policy,
+            "resilience.kind": kind,
+            "resilience.outcome": outcome,
+          };
+          attributes = attrsCache.set(
+            cacheKey,
+            Object.freeze(base === undefined ? builtIn : { ...base, ...builtIn }),
+          );
         }
-        safeTelemetry(() =>
-          telemetry.counter?.(
-            outcome === "failure" ? "resilience.failures" : "resilience.rejections",
-            1,
-            errorAttributes,
-          ),
-        );
-      }
 
-      if (typeof telemetry.gauge === "function" && observation.metadata !== undefined) {
-        const meta = observation.metadata;
-        if (kind === "circuit-breaker") {
-          const stateName = nonEmptyString(meta.to) ?? nonEmptyString(meta.state);
-          const code = stateName !== undefined ? CIRCUIT_STATE_CODES[stateName] : undefined;
-          if (code !== undefined) {
+        safeTelemetry(() => telemetry.counter?.("resilience.operations", 1, attributes));
+
+        if (isNonNegativeFinite(observation.durationMs)) {
+          safeTelemetry(() =>
+            telemetry.histogram?.(
+              "resilience.operation.duration",
+              observation.durationMs,
+              attributes,
+            ),
+          );
+        }
+
+        if (outcome === "failure" || outcome === "rejected") {
+          const errorType = errorTypeOf(observation.error);
+          let errorAttributes: TelemetryAttributes;
+          if (errorType === undefined) {
+            errorAttributes = attributes;
+          } else {
+            const errKey = `${cacheKey}\0${errorType}`;
+            errorAttributes =
+              errorAttrsCache.get(errKey) ??
+              errorAttrsCache.set(
+                errKey,
+                Object.freeze({ ...attributes, "error.type": errorType }),
+              );
+          }
+          safeTelemetry(() =>
+            telemetry.counter?.(
+              outcome === "failure" ? "resilience.failures" : "resilience.rejections",
+              1,
+              errorAttributes,
+            ),
+          );
+        }
+
+        if (typeof telemetry.gauge === "function" && observation.metadata !== undefined) {
+          const meta = observation.metadata;
+          if (kind === "circuit-breaker") {
+            const stateName = nonEmptyString(meta.to) ?? nonEmptyString(meta.state);
+            const code = stateName !== undefined ? CIRCUIT_STATE_CODES[stateName] : undefined;
+            if (code !== undefined) {
+              const gaugeAttrs = getGaugeAttributes(policy, kind);
+              safeTelemetry(() => telemetry.gauge?.("resilience.circuit.state", code, gaugeAttrs));
+            }
+          } else if (kind === "bulkhead") {
             const gaugeAttrs = getGaugeAttributes(policy, kind);
-            safeTelemetry(() => telemetry.gauge?.("resilience.circuit.state", code, gaugeAttrs));
-          }
-        } else if (kind === "bulkhead") {
-          const gaugeAttrs = getGaugeAttributes(policy, kind);
-          if (typeof meta.active === "number" && Number.isFinite(meta.active)) {
-            const active = meta.active;
-            safeTelemetry(() =>
-              telemetry.gauge?.("resilience.bulkhead.active", active, gaugeAttrs),
-            );
-          }
-          if (typeof meta.queued === "number" && Number.isFinite(meta.queued)) {
-            const queued = meta.queued;
-            safeTelemetry(() =>
-              telemetry.gauge?.("resilience.bulkhead.queued", queued, gaugeAttrs),
-            );
+            if (typeof meta.active === "number" && Number.isFinite(meta.active)) {
+              const active = meta.active;
+              safeTelemetry(() =>
+                telemetry.gauge?.("resilience.bulkhead.active", active, gaugeAttrs),
+              );
+            }
+            if (typeof meta.queued === "number" && Number.isFinite(meta.queued)) {
+              const queued = meta.queued;
+              safeTelemetry(() =>
+                telemetry.gauge?.("resilience.bulkhead.queued", queued, gaugeAttrs),
+              );
+            }
           }
         }
-      }
+      },
     },
-  };
+    telemetry,
+  );
 }

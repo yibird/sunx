@@ -12,6 +12,7 @@ import * as queueSubpath from "../src/queue.ts";
 import * as resilienceSubpath from "../src/resilience.ts";
 import * as rpcSubpath from "../src/rpc.ts";
 import * as scheduleSubpath from "../src/schedule.ts";
+import * as sqlSubpath from "../src/sql.ts";
 import * as storageSubpath from "../src/storage.ts";
 
 const ROOT_RUNTIME_EXPORTS = [
@@ -34,6 +35,7 @@ const ROOT_RUNTIME_EXPORTS = [
   "rpcTelemetry",
   "safeTelemetry",
   "scheduleTelemetry",
+  "sqlTelemetry",
   "storageTelemetry",
 ].sort();
 
@@ -52,6 +54,7 @@ test("@sunxjs/observability subpath runtime public APIs and package exports are 
     "./queue": { types: "./dist/src/queue.d.ts", default: "./dist/src/queue.js" },
     "./email": { types: "./dist/src/email.d.ts", default: "./dist/src/email.js" },
     "./rpc": { types: "./dist/src/rpc.d.ts", default: "./dist/src/rpc.js" },
+    "./sql": { types: "./dist/src/sql.d.ts", default: "./dist/src/sql.js" },
     "./auth": { types: "./dist/src/auth.d.ts", default: "./dist/src/auth.js" },
     "./idempotency": { types: "./dist/src/idempotency.d.ts", default: "./dist/src/idempotency.js" },
     "./resilience": { types: "./dist/src/resilience.d.ts", default: "./dist/src/resilience.js" },
@@ -65,6 +68,7 @@ test("@sunxjs/observability subpath runtime public APIs and package exports are 
   expect(Object.keys(queueSubpath).sort()).toEqual(["queueEventsTelemetry", "queueTelemetry"]);
   expect(Object.keys(emailSubpath).sort()).toEqual(["emailTelemetry"]);
   expect(Object.keys(rpcSubpath).sort()).toEqual(["rpcTelemetry"]);
+  expect(Object.keys(sqlSubpath).sort()).toEqual(["sqlTelemetry"]);
   expect(Object.keys(authSubpath).sort()).toEqual(["authTelemetry"]);
   expect(Object.keys(idempotencySubpath).sort()).toEqual(["idempotencyTelemetry"]);
   expect(Object.keys(resilienceSubpath).sort()).toEqual(["resilienceTelemetry"]);
@@ -86,6 +90,7 @@ test("@sunxjs/observability subpath runtime public APIs and package exports are 
   expect(queueSubpath.queueEventsTelemetry).toBe(observability.queueEventsTelemetry);
   expect(emailSubpath.emailTelemetry).toBe(observability.emailTelemetry);
   expect(rpcSubpath.rpcTelemetry).toBe(observability.rpcTelemetry);
+  expect(sqlSubpath.sqlTelemetry).toBe(observability.sqlTelemetry);
   expect(authSubpath.authTelemetry).toBe(observability.authTelemetry);
   expect(idempotencySubpath.idempotencyTelemetry).toBe(observability.idempotencyTelemetry);
   expect(resilienceSubpath.resilienceTelemetry).toBe(observability.resilienceTelemetry);

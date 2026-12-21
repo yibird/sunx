@@ -1,5 +1,5 @@
 import type { RpcObserver } from "@sunxjs/rpc";
-import { createBoundedCache } from "./internal.ts";
+import { createBoundedCache, tagTelemetrySource } from "./internal.ts";
 import {
   errorTypeOf,
   safeTelemetry,
@@ -45,47 +45,50 @@ export function rpcTelemetry(telemetry: Telemetry, options: RpcTelemetryOptions 
     options.attributes !== undefined ? Object.freeze({ ...options.attributes }) : undefined;
   const attrsCache = createBoundedCache<TelemetryAttributes>(512);
 
-  return {
-    onCall(observation): void {
-      const system = configuredSystem ?? nonEmptyString(observation.protocol) ?? "sunx-rpc";
-      const statusCode = nonEmptyString(observation.rpcCode);
-      const errorType =
-        observation.outcome === "error" ? errorTypeOf(observation.error) : undefined;
+  return tagTelemetrySource(
+    {
+      onCall(observation): void {
+        const system = configuredSystem ?? nonEmptyString(observation.protocol) ?? "sunx-rpc";
+        const statusCode = nonEmptyString(observation.rpcCode);
+        const errorType =
+          observation.outcome === "error" ? errorTypeOf(observation.error) : undefined;
 
-      const cacheKey = `${system}\0${observation.procedure}\0${observation.kind}\0${observation.outcome}\0${statusCode ?? ""}\0${errorType ?? ""}`;
-      let attributes = attrsCache.get(cacheKey);
-      if (attributes === undefined) {
-        const builtIn: TelemetryAttributes = {
-          "rpc.system": system,
-          "rpc.method": observation.procedure,
-          "rpc.kind": observation.kind,
-          "rpc.outcome": observation.outcome,
-          ...(statusCode === undefined ? {} : { "rpc.status_code": statusCode }),
-          ...(errorType === undefined ? {} : { "error.type": errorType }),
-        };
-        attributes = attrsCache.set(
-          cacheKey,
-          Object.freeze(base === undefined ? builtIn : { ...base, ...builtIn }),
-        );
-      }
+        const cacheKey = `${system}\0${observation.procedure}\0${observation.kind}\0${observation.outcome}\0${statusCode ?? ""}\0${errorType ?? ""}`;
+        let attributes = attrsCache.get(cacheKey);
+        if (attributes === undefined) {
+          const builtIn: TelemetryAttributes = {
+            "rpc.system": system,
+            "rpc.method": observation.procedure,
+            "rpc.kind": observation.kind,
+            "rpc.outcome": observation.outcome,
+            ...(statusCode === undefined ? {} : { "rpc.status_code": statusCode }),
+            ...(errorType === undefined ? {} : { "error.type": errorType }),
+          };
+          attributes = attrsCache.set(
+            cacheKey,
+            Object.freeze(base === undefined ? builtIn : { ...base, ...builtIn }),
+          );
+        }
 
-      safeTelemetry(() => telemetry.counter?.("rpc.server.calls", 1, attributes));
+        safeTelemetry(() => telemetry.counter?.("rpc.server.calls", 1, attributes));
 
-      if (observation.outcome === "error") {
-        safeTelemetry(() => telemetry.counter?.("rpc.server.errors", 1, attributes));
-      }
+        if (observation.outcome === "error") {
+          safeTelemetry(() => telemetry.counter?.("rpc.server.errors", 1, attributes));
+        }
 
-      if (isNonNegativeFinite(observation.durationMs)) {
-        safeTelemetry(() =>
-          telemetry.histogram?.("rpc.server.duration", observation.durationMs, attributes),
-        );
-      }
+        if (isNonNegativeFinite(observation.durationMs)) {
+          safeTelemetry(() =>
+            telemetry.histogram?.("rpc.server.duration", observation.durationMs, attributes),
+          );
+        }
 
-      if (isPositiveFinite(observation.chunks)) {
-        safeTelemetry(() =>
-          telemetry.counter?.("rpc.server.stream.chunks", observation.chunks!, attributes),
-        );
-      }
+        if (isPositiveFinite(observation.chunks)) {
+          safeTelemetry(() =>
+            telemetry.counter?.("rpc.server.stream.chunks", observation.chunks!, attributes),
+          );
+        }
+      },
     },
-  };
+    telemetry,
+  );
 }

@@ -1,6 +1,6 @@
 import type { EventBus } from "@sunxjs/core";
 import { QUEUE_EVENTS, type QueueObservationKind, type QueueObserver } from "@sunxjs/queue";
-import { createBoundedCache, type BoundedCache } from "./internal.ts";
+import { createBoundedCache, tagTelemetrySource, type BoundedCache } from "./internal.ts";
 import {
   errorTypeOf,
   safeTelemetry,
@@ -164,18 +164,21 @@ export function queueTelemetry(
     errorAttrs: createBoundedCache<TelemetryAttributes>(512),
   };
 
-  return {
-    record(observation): void {
-      recordJobMetrics(telemetry, base, caches, {
-        kind: observation.kind,
-        queue: observation.queue,
-        jobName: observation.jobName,
-        durationMs: observation.durationMs,
-        delayMs: observation.delayMs,
-        error: observation.error,
-      });
+  return tagTelemetrySource(
+    {
+      record(observation): void {
+        recordJobMetrics(telemetry, base, caches, {
+          kind: observation.kind,
+          queue: observation.queue,
+          jobName: observation.jobName,
+          durationMs: observation.durationMs,
+          delayMs: observation.delayMs,
+          error: observation.error,
+        });
+      },
     },
-  };
+    telemetry,
+  );
 }
 
 /**

@@ -1,5 +1,5 @@
 import type { EmailObserver } from "@sunxjs/email";
-import { createBoundedCache } from "./internal.ts";
+import { createBoundedCache, tagTelemetrySource } from "./internal.ts";
 import {
   errorTypeOf,
   safeTelemetry,
@@ -64,48 +64,51 @@ export function emailTelemetry(
     options.attributes !== undefined ? Object.freeze({ ...options.attributes }) : undefined;
   const attrsCache = createBoundedCache<TelemetryAttributes>(512);
 
-  return {
-    onOperation(observation): void {
-      const transport = configuredTransport ?? nonEmptyString(observation.transport);
-      const template =
-        nonEmptyString((observation as { readonly template?: unknown }).template) ??
-        configuredTemplate;
-      const errorType =
-        observation.outcome === "error" ? errorTypeOf(observation.error) : undefined;
+  return tagTelemetrySource(
+    {
+      onOperation(observation): void {
+        const transport = configuredTransport ?? nonEmptyString(observation.transport);
+        const template =
+          nonEmptyString((observation as { readonly template?: unknown }).template) ??
+          configuredTemplate;
+        const errorType =
+          observation.outcome === "error" ? errorTypeOf(observation.error) : undefined;
 
-      const cacheKey = `${observation.operation}\0${observation.outcome}\0${transport ?? ""}\0${template ?? ""}\0${errorType ?? ""}`;
-      let attributes = attrsCache.get(cacheKey);
-      if (attributes === undefined) {
-        const builtIn: TelemetryAttributes = {
-          "email.operation": observation.operation,
-          "email.outcome": observation.outcome,
-          ...(transport === undefined ? {} : { "email.transport": transport }),
-          ...(template === undefined ? {} : { "email.template": template }),
-          ...(errorType === undefined ? {} : { "error.type": errorType }),
-        };
-        attributes = attrsCache.set(
-          cacheKey,
-          Object.freeze(base === undefined ? builtIn : { ...base, ...builtIn }),
-        );
-      }
+        const cacheKey = `${observation.operation}\0${observation.outcome}\0${transport ?? ""}\0${template ?? ""}\0${errorType ?? ""}`;
+        let attributes = attrsCache.get(cacheKey);
+        if (attributes === undefined) {
+          const builtIn: TelemetryAttributes = {
+            "email.operation": observation.operation,
+            "email.outcome": observation.outcome,
+            ...(transport === undefined ? {} : { "email.transport": transport }),
+            ...(template === undefined ? {} : { "email.template": template }),
+            ...(errorType === undefined ? {} : { "error.type": errorType }),
+          };
+          attributes = attrsCache.set(
+            cacheKey,
+            Object.freeze(base === undefined ? builtIn : { ...base, ...builtIn }),
+          );
+        }
 
-      safeTelemetry(() => telemetry.counter?.("email.operations", 1, attributes));
+        safeTelemetry(() => telemetry.counter?.("email.operations", 1, attributes));
 
-      if (observation.outcome === "error") {
-        safeTelemetry(() => telemetry.counter?.("email.errors", 1, attributes));
-      }
+        if (observation.outcome === "error") {
+          safeTelemetry(() => telemetry.counter?.("email.errors", 1, attributes));
+        }
 
-      if (isNonNegativeFinite(observation.durationMs)) {
-        safeTelemetry(() =>
-          telemetry.histogram?.("email.duration", observation.durationMs, attributes),
-        );
-      }
+        if (isNonNegativeFinite(observation.durationMs)) {
+          safeTelemetry(() =>
+            telemetry.histogram?.("email.duration", observation.durationMs, attributes),
+          );
+        }
 
-      if (isPositiveFinite(observation.recipientCount)) {
-        safeTelemetry(() =>
-          telemetry.counter?.("email.recipients", observation.recipientCount!, attributes),
-        );
-      }
+        if (isPositiveFinite(observation.recipientCount)) {
+          safeTelemetry(() =>
+            telemetry.counter?.("email.recipients", observation.recipientCount!, attributes),
+          );
+        }
+      },
     },
-  };
+    telemetry,
+  );
 }

@@ -1,5 +1,5 @@
 import type { AuthObserver } from "@sunxjs/auth";
-import { createBoundedCache } from "./internal.ts";
+import { createBoundedCache, tagTelemetrySource } from "./internal.ts";
 import {
   errorTypeOf,
   safeTelemetry,
@@ -44,51 +44,57 @@ export function authTelemetry(
   const attrsCache = createBoundedCache<TelemetryAttributes>(512);
   const errorAttrsCache = createBoundedCache<TelemetryAttributes>(512);
 
-  return {
-    onOperation(observation): void {
-      const realm = nonEmptyOrUnknown(observation.realm);
-      const operation = nonEmptyOrUnknown(observation.operation);
-      const outcome = nonEmptyOrUnknown(observation.outcome);
-      const reason = nonEmptyString(observation.reason);
+  return tagTelemetrySource(
+    {
+      onOperation(observation): void {
+        const realm = nonEmptyOrUnknown(observation.realm);
+        const operation = nonEmptyOrUnknown(observation.operation);
+        const outcome = nonEmptyOrUnknown(observation.outcome);
+        const reason = nonEmptyString(observation.reason);
 
-      const cacheKey = `${realm}\0${operation}\0${outcome}\0${reason ?? ""}`;
-      let attributes = attrsCache.get(cacheKey);
-      if (attributes === undefined) {
-        const builtIn: TelemetryAttributes = {
-          "auth.realm": realm,
-          "auth.operation": operation,
-          "auth.outcome": outcome,
-          ...(reason === undefined ? {} : { "auth.reason": reason }),
-        };
-        attributes = attrsCache.set(
-          cacheKey,
-          Object.freeze(base === undefined ? builtIn : { ...base, ...builtIn }),
-        );
-      }
-
-      safeTelemetry(() => telemetry.counter?.("auth.operations", 1, attributes));
-
-      if (isNonNegativeFinite(observation.durationMs)) {
-        safeTelemetry(() =>
-          telemetry.histogram?.("auth.operation.duration", observation.durationMs, attributes),
-        );
-      }
-
-      if (outcome === "denied") {
-        safeTelemetry(() => telemetry.counter?.("auth.denied", 1, attributes));
-      } else if (outcome === "error") {
-        const errorType = errorTypeOf(observation.error);
-        let errorAttributes: TelemetryAttributes;
-        if (errorType === undefined) {
-          errorAttributes = attributes;
-        } else {
-          const errKey = `${cacheKey}\0${errorType}`;
-          errorAttributes =
-            errorAttrsCache.get(errKey) ??
-            errorAttrsCache.set(errKey, Object.freeze({ ...attributes, "error.type": errorType }));
+        const cacheKey = `${realm}\0${operation}\0${outcome}\0${reason ?? ""}`;
+        let attributes = attrsCache.get(cacheKey);
+        if (attributes === undefined) {
+          const builtIn: TelemetryAttributes = {
+            "auth.realm": realm,
+            "auth.operation": operation,
+            "auth.outcome": outcome,
+            ...(reason === undefined ? {} : { "auth.reason": reason }),
+          };
+          attributes = attrsCache.set(
+            cacheKey,
+            Object.freeze(base === undefined ? builtIn : { ...base, ...builtIn }),
+          );
         }
-        safeTelemetry(() => telemetry.counter?.("auth.errors", 1, errorAttributes));
-      }
+
+        safeTelemetry(() => telemetry.counter?.("auth.operations", 1, attributes));
+
+        if (isNonNegativeFinite(observation.durationMs)) {
+          safeTelemetry(() =>
+            telemetry.histogram?.("auth.operation.duration", observation.durationMs, attributes),
+          );
+        }
+
+        if (outcome === "denied") {
+          safeTelemetry(() => telemetry.counter?.("auth.denied", 1, attributes));
+        } else if (outcome === "error") {
+          const errorType = errorTypeOf(observation.error);
+          let errorAttributes: TelemetryAttributes;
+          if (errorType === undefined) {
+            errorAttributes = attributes;
+          } else {
+            const errKey = `${cacheKey}\0${errorType}`;
+            errorAttributes =
+              errorAttrsCache.get(errKey) ??
+              errorAttrsCache.set(
+                errKey,
+                Object.freeze({ ...attributes, "error.type": errorType }),
+              );
+          }
+          safeTelemetry(() => telemetry.counter?.("auth.errors", 1, errorAttributes));
+        }
+      },
     },
-  };
+    telemetry,
+  );
 }

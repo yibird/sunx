@@ -1,5 +1,5 @@
 import type { CacheObserver } from "@sunxjs/cache";
-import { createBoundedCache } from "./internal.ts";
+import { createBoundedCache, tagTelemetrySource } from "./internal.ts";
 import {
   errorTypeOf,
   safeTelemetry,
@@ -80,28 +80,36 @@ export function cacheTelemetry(
     return errorAttrsCache.set(key, Object.freeze({ ...fallback, "error.type": errorType }));
   };
 
-  return {
-    onOperation(observation): void {
-      const attributes = getAttributes(observation.operation, observation.outcome);
+  return tagTelemetrySource(
+    {
+      onOperation(observation): void {
+        const attributes = getAttributes(observation.operation, observation.outcome);
 
-      safeTelemetry(() => telemetry.counter?.("cache.operations", 1, attributes));
-      if (
-        typeof observation.durationMs === "number" &&
-        Number.isFinite(observation.durationMs) &&
-        observation.durationMs >= 0
-      ) {
-        safeTelemetry(() =>
-          telemetry.histogram?.("cache.operation.duration", observation.durationMs, attributes),
-        );
-      }
-      if (observation.outcome === "error") {
-        const errorType = errorTypeOf(observation.error);
-        const errorAttributes =
-          errorType === undefined
-            ? attributes
-            : getErrorAttributes(observation.operation, observation.outcome, errorType, attributes);
-        safeTelemetry(() => telemetry.counter?.("cache.errors", 1, errorAttributes));
-      }
+        safeTelemetry(() => telemetry.counter?.("cache.operations", 1, attributes));
+        if (
+          typeof observation.durationMs === "number" &&
+          Number.isFinite(observation.durationMs) &&
+          observation.durationMs >= 0
+        ) {
+          safeTelemetry(() =>
+            telemetry.histogram?.("cache.operation.duration", observation.durationMs, attributes),
+          );
+        }
+        if (observation.outcome === "error") {
+          const errorType = errorTypeOf(observation.error);
+          const errorAttributes =
+            errorType === undefined
+              ? attributes
+              : getErrorAttributes(
+                  observation.operation,
+                  observation.outcome,
+                  errorType,
+                  attributes,
+                );
+          safeTelemetry(() => telemetry.counter?.("cache.errors", 1, errorAttributes));
+        }
+      },
     },
-  };
+    telemetry,
+  );
 }

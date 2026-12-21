@@ -1,4 +1,5 @@
 import { HttpError, type HttpContext, type HttpMiddleware, type HttpNext } from "@sunxjs/http";
+import { tagTelemetrySource } from "./internal.ts";
 import {
   safeTelemetry,
   silenceRejection,
@@ -239,94 +240,99 @@ export function httpTelemetry(
     return frozen;
   };
 
-  return {
-    async handle(ctx: HttpContext, next: HttpNext): Promise<Response> {
-      if (ignore !== undefined && safeTelemetry(() => ignore(ctx)) === true) {
-        return next();
-      }
-
-      const routeObj = ctx.route as object | undefined;
-      const method = ctx.method;
-      const route = routeOf(ctx);
-      const base = baseAttributes(routeObj, method, route);
-      let parentContext: unknown;
-      if (typeof telemetry.extractContext === "function") {
-        const headers = ctx.headers as Headers | undefined;
-        if (headers !== undefined) {
-          parentContext = safeTelemetry(() => telemetry.extractContext!(headers));
+  return tagTelemetrySource(
+    {
+      async handle(ctx: HttpContext, next: HttpNext): Promise<Response> {
+        if (ignore !== undefined && safeTelemetry(() => ignore(ctx)) === true) {
+          return next();
         }
-      }
-      const spanOptions: TelemetryStartSpanOptions =
-        parentContext === undefined ? { kind: "server" } : { parentContext, kind: "server" };
-      const span = safeTelemetry(() => telemetry.startSpan?.(spanName, base, spanOptions));
-      const startedAt = performance.now();
 
-      // 单次结算保护：保证 Span.end() 与请求指标在正常完成、抛错或信号中止三条路径中最多触发一次。
-      let finished = false;
-      const finalize = (
-        attributes: TelemetryAttributes,
-        recordAsError: boolean,
-        error?: unknown,
-      ): void => {
-        if (finished) return;
-        finished = true;
-        const durationMs = Math.max(0, performance.now() - startedAt);
-        if (error !== undefined) {
-          safeTelemetry(() => span?.recordError?.(error));
+        const routeObj = ctx.route as object | undefined;
+        const method = ctx.method;
+        const route = routeOf(ctx);
+        const base = baseAttributes(routeObj, method, route);
+        let parentContext: unknown;
+        if (typeof telemetry.extractContext === "function") {
+          const headers = ctx.headers as Headers | undefined;
+          if (headers !== undefined) {
+            parentContext = safeTelemetry(() => telemetry.extractContext!(headers));
+          }
         }
-        safeTelemetry(() => span?.setAttributes?.(attributes));
-        safeTelemetry(() => span?.end(attributes));
-        safeTelemetry(() => telemetry.counter?.("http.server.requests", 1, attributes));
-        if (recordAsError) {
-          safeTelemetry(() => telemetry.counter?.("http.server.errors", 1, attributes));
-        }
-        safeTelemetry(() => telemetry.histogram?.("http.server.duration", durationMs, attributes));
-      };
+        const spanOptions: TelemetryStartSpanOptions =
+          parentContext === undefined ? { kind: "server" } : { parentContext, kind: "server" };
+        const span = safeTelemetry(() => telemetry.startSpan?.(spanName, base, spanOptions));
+        const startedAt = performance.now();
 
-      // 若上游因超时或客户端断开中止请求且 next() 永久挂起，通过被动中止钩子兜底结束 Span 防止泄漏。
-      const onAbort = (reason?: unknown): void => {
-        const timedOut = isTimeoutReason(reason);
-        const status = reason instanceof HttpError ? reason.status : undefined;
-        finalize(
-          outcomeAttributes(routeObj, method, route, timedOut ? "timeout" : "aborted", status),
-          timedOut,
-          reason,
-        );
-      };
-
-      let unsubscribeAbort: (() => void) | undefined;
-      if (typeof ctx.onAbort === "function") {
-        unsubscribeAbort = ctx.onAbort(onAbort);
-      } else {
-        const signal = ctx.signal as AbortSignal | undefined;
-        if (signal !== undefined && !signal.aborted) {
-          const onSignalAbort = (): void => onAbort(signal.reason);
-          signal.addEventListener("abort", onSignalAbort, { once: true });
-          unsubscribeAbort = () => signal.removeEventListener("abort", onSignalAbort);
-        }
-      }
-
-      try {
-        const response = await invokeNext(telemetry, span, next);
-        const status = response.status;
-        finalize(responseAttributes(routeObj, method, route, status), status >= 500);
-        return response;
-      } catch (error) {
-        if (error instanceof HttpError) {
-          const status = error.status;
-          const isServerError = status >= 500;
-          finalize(
-            responseAttributes(routeObj, method, route, status),
-            isServerError,
-            isServerError ? error : undefined,
+        // 单次结算保护：保证 Span.end() 与请求指标在正常完成、抛错或信号中止三条路径中最多触发一次。
+        let finished = false;
+        const finalize = (
+          attributes: TelemetryAttributes,
+          recordAsError: boolean,
+          error?: unknown,
+        ): void => {
+          if (finished) return;
+          finished = true;
+          const durationMs = Math.max(0, performance.now() - startedAt);
+          if (error !== undefined) {
+            safeTelemetry(() => span?.recordError?.(error));
+          }
+          safeTelemetry(() => span?.setAttributes?.(attributes));
+          safeTelemetry(() => span?.end(attributes));
+          safeTelemetry(() => telemetry.counter?.("http.server.requests", 1, attributes));
+          if (recordAsError) {
+            safeTelemetry(() => telemetry.counter?.("http.server.errors", 1, attributes));
+          }
+          safeTelemetry(() =>
+            telemetry.histogram?.("http.server.duration", durationMs, attributes),
           );
+        };
+
+        // 若上游因超时或客户端断开中止请求且 next() 永久挂起，通过被动中止钩子兜底结束 Span 防止泄漏。
+        const onAbort = (reason?: unknown): void => {
+          const timedOut = isTimeoutReason(reason);
+          const status = reason instanceof HttpError ? reason.status : undefined;
+          finalize(
+            outcomeAttributes(routeObj, method, route, timedOut ? "timeout" : "aborted", status),
+            timedOut,
+            reason,
+          );
+        };
+
+        let unsubscribeAbort: (() => void) | undefined;
+        if (typeof ctx.onAbort === "function") {
+          unsubscribeAbort = ctx.onAbort(onAbort);
         } else {
-          finalize(outcomeAttributes(routeObj, method, route, "error"), true, error);
+          const signal = ctx.signal as AbortSignal | undefined;
+          if (signal !== undefined && !signal.aborted) {
+            const onSignalAbort = (): void => onAbort(signal.reason);
+            signal.addEventListener("abort", onSignalAbort, { once: true });
+            unsubscribeAbort = () => signal.removeEventListener("abort", onSignalAbort);
+          }
         }
-        throw error;
-      } finally {
-        unsubscribeAbort?.();
-      }
+
+        try {
+          const response = await invokeNext(telemetry, span, next);
+          const status = response.status;
+          finalize(responseAttributes(routeObj, method, route, status), status >= 500);
+          return response;
+        } catch (error) {
+          if (error instanceof HttpError) {
+            const status = error.status;
+            const isServerError = status >= 500;
+            finalize(
+              responseAttributes(routeObj, method, route, status),
+              isServerError,
+              isServerError ? error : undefined,
+            );
+          } else {
+            finalize(outcomeAttributes(routeObj, method, route, "error"), true, error);
+          }
+          throw error;
+        } finally {
+          unsubscribeAbort?.();
+        }
+      },
     },
-  };
+    telemetry,
+  );
 }

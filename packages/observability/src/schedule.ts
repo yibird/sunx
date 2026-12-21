@@ -1,6 +1,6 @@
 import type { EventBus } from "@sunxjs/core";
 import { SCHEDULE_EVENTS } from "@sunxjs/schedule";
-import { createBoundedCache } from "./internal.ts";
+import { createBoundedCache, tagTelemetrySource } from "./internal.ts";
 import { safeTelemetry, type Telemetry, type TelemetryAttributes } from "./telemetry.ts";
 
 const LIFECYCLE_ATTRS = Object.freeze({
@@ -90,9 +90,9 @@ export function scheduleTelemetry(events: EventBus, telemetry: Telemetry): () =>
   ];
 
   let unsubscribed = false;
-  return () => {
+  return tagTelemetrySource(() => {
     if (unsubscribed) return;
     unsubscribed = true;
     for (const unsubscribe of unsubscribers) unsubscribe();
-  };
+  }, telemetry);
 }

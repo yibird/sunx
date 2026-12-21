@@ -1,5 +1,5 @@
 import type { StorageObserver } from "@sunxjs/storage";
-import { createBoundedCache } from "./internal.ts";
+import { createBoundedCache, tagTelemetrySource } from "./internal.ts";
 import {
   errorTypeOf,
   safeTelemetry,
@@ -92,42 +92,45 @@ export function storageTelemetry(
     return errorAttrsCache.set(key, Object.freeze({ ...fallback, "error.type": errorType }));
   };
 
-  return {
-    onOperation(observation): void {
-      const driver =
-        typeof observation.driver === "string" && observation.driver.length > 0
-          ? observation.driver
-          : "<unknown>";
-      const attributes = getAttributes(observation.operation, driver, observation.outcome);
+  return tagTelemetrySource(
+    {
+      onOperation(observation): void {
+        const driver =
+          typeof observation.driver === "string" && observation.driver.length > 0
+            ? observation.driver
+            : "<unknown>";
+        const attributes = getAttributes(observation.operation, driver, observation.outcome);
 
-      safeTelemetry(() => telemetry.counter?.("storage.operations", 1, attributes));
+        safeTelemetry(() => telemetry.counter?.("storage.operations", 1, attributes));
 
-      const durationMs = observation.durationMs;
-      if (isNonNegativeFinite(durationMs)) {
-        safeTelemetry(() =>
-          telemetry.histogram?.("storage.operation.duration", durationMs, attributes),
-        );
-      }
+        const durationMs = observation.durationMs;
+        if (isNonNegativeFinite(durationMs)) {
+          safeTelemetry(() =>
+            telemetry.histogram?.("storage.operation.duration", durationMs, attributes),
+          );
+        }
 
-      const bytes = observation.bytes;
-      if (isNonNegativeFinite(bytes)) {
-        safeTelemetry(() => telemetry.histogram?.("storage.operation.bytes", bytes, attributes));
-      }
+        const bytes = observation.bytes;
+        if (isNonNegativeFinite(bytes)) {
+          safeTelemetry(() => telemetry.histogram?.("storage.operation.bytes", bytes, attributes));
+        }
 
-      if (observation.outcome === "error") {
-        const errorType = errorTypeOf(observation.error);
-        const errorAttributes =
-          errorType === undefined
-            ? attributes
-            : getErrorAttributes(
-                observation.operation,
-                driver,
-                observation.outcome,
-                errorType,
-                attributes,
-              );
-        safeTelemetry(() => telemetry.counter?.("storage.errors", 1, errorAttributes));
-      }
+        if (observation.outcome === "error") {
+          const errorType = errorTypeOf(observation.error);
+          const errorAttributes =
+            errorType === undefined
+              ? attributes
+              : getErrorAttributes(
+                  observation.operation,
+                  driver,
+                  observation.outcome,
+                  errorType,
+                  attributes,
+                );
+          safeTelemetry(() => telemetry.counter?.("storage.errors", 1, errorAttributes));
+        }
+      },
     },
-  };
+    telemetry,
+  );
 }

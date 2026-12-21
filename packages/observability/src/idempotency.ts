@@ -1,5 +1,5 @@
 import type { IdempotencyObserver } from "@sunxjs/idempotency";
-import { createBoundedCache } from "./internal.ts";
+import { createBoundedCache, tagTelemetrySource } from "./internal.ts";
 import {
   errorTypeOf,
   safeTelemetry,
@@ -44,51 +44,58 @@ export function idempotencyTelemetry(
   const attrsCache = createBoundedCache<TelemetryAttributes>(512);
   const errorAttrsCache = createBoundedCache<TelemetryAttributes>(512);
 
-  return {
-    onOperation(observation): void {
-      const operation = nonEmptyOrUnknown(observation.operation);
-      const store = nonEmptyOrUnknown(observation.store);
-      const replayed = typeof observation.replayed === "boolean" ? observation.replayed : undefined;
+  return tagTelemetrySource(
+    {
+      onOperation(observation): void {
+        const operation = nonEmptyOrUnknown(observation.operation);
+        const store = nonEmptyOrUnknown(observation.store);
+        const replayed =
+          typeof observation.replayed === "boolean" ? observation.replayed : undefined;
 
-      const cacheKey = `${operation}\0${store}\0${replayed === undefined ? "" : replayed ? "1" : "0"}`;
-      let attributes = attrsCache.get(cacheKey);
-      if (attributes === undefined) {
-        const builtIn: TelemetryAttributes = {
-          "idempotency.operation": operation,
-          "idempotency.store": store,
-          ...(replayed === undefined ? {} : { "idempotency.replayed": replayed }),
-        };
-        attributes = attrsCache.set(
-          cacheKey,
-          Object.freeze(base === undefined ? builtIn : { ...base, ...builtIn }),
-        );
-      }
-
-      safeTelemetry(() => telemetry.counter?.("idempotency.operations", 1, attributes));
-
-      if (isNonNegativeFinite(observation.durationMs)) {
-        safeTelemetry(() =>
-          telemetry.histogram?.(
-            "idempotency.operation.duration",
-            observation.durationMs,
-            attributes,
-          ),
-        );
-      }
-
-      if (operation === "store-error") {
-        const errorType = errorTypeOf(observation.error);
-        let errorAttributes: TelemetryAttributes;
-        if (errorType === undefined) {
-          errorAttributes = attributes;
-        } else {
-          const errKey = `${cacheKey}\0${errorType}`;
-          errorAttributes =
-            errorAttrsCache.get(errKey) ??
-            errorAttrsCache.set(errKey, Object.freeze({ ...attributes, "error.type": errorType }));
+        const cacheKey = `${operation}\0${store}\0${replayed === undefined ? "" : replayed ? "1" : "0"}`;
+        let attributes = attrsCache.get(cacheKey);
+        if (attributes === undefined) {
+          const builtIn: TelemetryAttributes = {
+            "idempotency.operation": operation,
+            "idempotency.store": store,
+            ...(replayed === undefined ? {} : { "idempotency.replayed": replayed }),
+          };
+          attributes = attrsCache.set(
+            cacheKey,
+            Object.freeze(base === undefined ? builtIn : { ...base, ...builtIn }),
+          );
         }
-        safeTelemetry(() => telemetry.counter?.("idempotency.errors", 1, errorAttributes));
-      }
+
+        safeTelemetry(() => telemetry.counter?.("idempotency.operations", 1, attributes));
+
+        if (isNonNegativeFinite(observation.durationMs)) {
+          safeTelemetry(() =>
+            telemetry.histogram?.(
+              "idempotency.operation.duration",
+              observation.durationMs,
+              attributes,
+            ),
+          );
+        }
+
+        if (operation === "store-error") {
+          const errorType = errorTypeOf(observation.error);
+          let errorAttributes: TelemetryAttributes;
+          if (errorType === undefined) {
+            errorAttributes = attributes;
+          } else {
+            const errKey = `${cacheKey}\0${errorType}`;
+            errorAttributes =
+              errorAttrsCache.get(errKey) ??
+              errorAttrsCache.set(
+                errKey,
+                Object.freeze({ ...attributes, "error.type": errorType }),
+              );
+          }
+          safeTelemetry(() => telemetry.counter?.("idempotency.errors", 1, errorAttributes));
+        }
+      },
     },
-  };
+    telemetry,
+  );
 }
