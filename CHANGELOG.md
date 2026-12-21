@@ -6,10 +6,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.0.2] - 2026-12-21
+
+### Added
+
+- Add 7 new `@sunxjs/*` packages, expanding the monorepo to 22 packages:
+  - `@sunxjs/sql` — Bun-native SQL pooling and query utilities.
+  - `@sunxjs/drizzle` — Drizzle ORM 1.0 integration with shared pools and `@Transactional()`.
+  - `@sunxjs/prisma` — Prisma 8 integration for `@sunxjs/core`.
+  - `@sunxjs/typeorm` — TypeORM integration for `@sunxjs/core`.
+  - `@sunxjs/graphql` — code-first & schema-first GraphQL module for `@sunxjs/core` and `@sunxjs/http`.
+  - `@sunxjs/testing` — testing module builder and live HTTP/WebSocket test server ergonomics.
+  - `@sunxjs/cli` — CLI to scaffold, generate, run, and build `@sunxjs/*` applications.
+- Add SQL bridge and auto-instrumentation support in `@sunxjs/observability`.
+- Add HTTP AOT benchmarks and documentation updates.
+
 ### Changed
 
 - Require Bun `>= 1.5.0` across workspace and all `@sunxjs/*` packages (`engines.bun`, `@types/bun` peer constraint, and CI/release workflows).
 - Replace `vite-plus` with Bun 1.5 built-in `bun fmt` and `bun lint` configured in `bunfig.toml`.
+- Upgrade `@sunxjs/core` DI metadata, config, lifecycle, and module design.
+- Upgrade `@sunxjs/http` routing, validation, response schema, server, and AOT bench.
+- Upgrade `auth`, `rpc`, `graphql`, `openapi`, `sql`, `drizzle`, `prisma`, `typeorm`, `logger`, `cli`, `testing`, and global/telemetry upgrades across infra packages.
 
 ## [0.0.1] - 2026-12-15
 

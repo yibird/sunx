@@ -1,6 +1,6 @@
 {
   "name": "@sunxjs/auth",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Zero-dependency authentication and authorization for @sunxjs/core: typed multi-realm sessions, stateful/JWT/hybrid-JWT modes, multi-device concurrency and kickout, wildcard RBAC and policies, Bun-native crypto primitives, and optional @sunxjs/http, @sunxjs/rpc, and Redis adapters",
   "keywords": [
     "sunx",

@@ -1,6 +1,6 @@
 {
   "name": "@sunxjs/drizzle",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Drizzle ORM 1.0 integration for @sunxjs/core and Bun native drivers (bun-sql & bun-sqlite), with shared @sunxjs/sql pools, AsyncLocalStorage transactions, @Transactional(), and SQLite turn serialization",
   "keywords": [
     "sunx",

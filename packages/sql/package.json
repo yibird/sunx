@@ -1,6 +1,6 @@
 {
   "name": "@sunxjs/sql",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "@sunxjs/core integrated native Bun.SQL client module with lifecycle verification, health checks, handle unwrapping, and sanitized query tracing",
   "keywords": [
     "sunx",

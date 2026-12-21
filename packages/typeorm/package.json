@@ -1,6 +1,6 @@
 {
   "name": "@sunxjs/typeorm",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "TypeORM integration for @sunxjs/core with TC39 Stage 3 entity decorators, repository injection, AsyncLocalStorage-backed transactions, and a native bun:sqlite driver adapter",
   "keywords": [
     "sunx",

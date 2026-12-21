@@ -1,6 +1,6 @@
 {
   "name": "@sunxjs/rpc",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Dual-mode RPC for @sunxjs/core and @sunxjs/http: zero-dependency end-to-end type-safe TypeScript RPC (Unary & Streaming) plus Connect & gRPC-Web Protobuf protocol support",
   "keywords": [
     "sunx",

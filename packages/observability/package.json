@@ -1,6 +1,6 @@
 {
   "name": "@sunxjs/observability",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Optional dependency-free metrics/tracing bridges and OTel/Prometheus adapters for Sunx HTTP, RPC, Cache, Schedule, Storage, Queue and Email",
   "keywords": [
     "sunx",

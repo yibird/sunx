@@ -1,6 +1,6 @@
 {
   "name": "@sunxjs/cli",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Zero-dependency CLI to scaffold, generate, run, and build @sunxjs/* applications",
   "keywords": [
     "sunx",
