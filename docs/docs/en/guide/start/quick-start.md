@@ -158,6 +158,6 @@ Run `bun test` to verify. See [Testing & Contract Verification](/en/reference/te
 ## Next steps
 
 - [Controllers](/en/overview/controllers): route decorators, input access, response normalization, and `defineController`.
-- [Providers](/en/overview/providers): three dependency declaration modes, typed tokens, and provider recipes.
+- [Providers](/en/overview/providers): three dependency declaration modes, typed tokens, and four provider forms.
 - [Modules](/en/overview/modules): encapsulation boundaries, `@Module` vs `defineModule`, and dynamic modules.
 - [Middleware](/en/overview/middleware): onion pipeline, all 4 input forms, typed state, and 7 built-in middlewares.

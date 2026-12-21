@@ -212,6 +212,6 @@ try {
 
 ## 下一步
 
-- 使用标准 `AbortSignal` 把请求取消、超时与停机信号贯通全链路：[请求取消与超时](/guide/core/cancellation)
+- 使用标准 `AbortSignal` 把请求取消、超时与停机信号贯通全链路：[请求取消与超时](/web/cancellation)
 - 理解 `Singleton` / `Scoped` / `Transient` 边界与捕获依赖防护：[注入作用域](/guide/core/scopes-and-lifecycle)
 - 了解异步工厂与惰性初始化机制：[异步提供者](/guide/core/async-providers)

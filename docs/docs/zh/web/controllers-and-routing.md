@@ -1,6 +1,6 @@
 # 控制器、路由与响应
 
-在 `@sunxjs/http` 中，Controller 是普通的 `@sunxjs/core` class Provider：你可以像其他服务一样通过构造函数注入依赖，同时使用装饰器（或无装饰器的 `defineController`）声明路由元数据。
+在 `@sunxjs/http` 中，Controller 支持 **Class + 装饰器（`@Controller`）** 与 **函数式（`defineController`）** 两种写法，二者都可以作为普通的 `@sunxjs/core` Provider 注册到模块中、注入依赖并由 `HttpModule` 自动挂载。
 
 ## 声明控制器与路由
 
@@ -82,7 +82,7 @@ export class UsersController {
 | `prefix` | `string` | `"/"` | Controller 路由前缀（如 `"/users"`，自动归一化；不可与 `path` 同时指定） |
 | `path` | `string` | `undefined` | `prefix` 的等价别名，便于与 `defineController({ path })` 保持一致（不可与 `prefix` 同时指定） |
 | `middleware` | `readonly MiddlewareInput[]` | `undefined` | 仅作用于当前 Controller 全部路由的局部中间件，与类级 `@Middleware(...)` 等价，支持纯函数、实例对象与 DI Token |
-| `excludes` | `readonly ControllerExcludeRule[]` | `[]` | 需要排除的端点列表；匹配的端点**不会注册为 HTTP 路由**，也不会出现在 `describeController()` 与 `@sunxjs/openapi` 文档中 |
+| `excludes` | `readonly ControllerExcludeRule[]` | `[]` | 需要排除的端点列表；匹配的端点**不会注册为 HTTP 路由**，也不会出现在 `@sunxjs/openapi` 文档中 |
 
 #### `excludes` 端点匹配规则（`ControllerExcludeRule`）
 
@@ -162,40 +162,37 @@ export class InternalController {
 - 启动期同时检测**精确冲突**（相同的 `METHOD + path`）与**结构冲突**（如 `GET /users/:id` 与 `GET /users/:userId` 参数名不同但结构等价），冲突时立即抛出 `HttpDefinitionError`，杜绝静默覆盖。
 - 支持 `:param` 动态参数与 `*` 通配符（如 `/files/*`）。
 
-### 无装饰器写法：`defineController`
+### 函数式写法：`defineController`
 
-如果不想在路由方法上使用装饰器，可以使用 `defineController()`，它写入与 `@Controller` / `@Get` 完全一致的路由元数据，同样支持类级与路由级局部中间件以及 `excludes` 端点排除：
+如果偏好函数式风格、不想编写 `class` 与装饰器，可以使用 `defineController()`。它支持通过 `inject` 元组注入依赖，并利用路由构建器 `r`（`get` / `post` / `put` / `patch` / `delete` / `head` / `options` / `sse` / `route`）自动推导 `ctx.params` 与 Schema 输入类型，同时支持控制器级/单路由级 `middleware`、`metadata`、`decorators` 以及 `excludes`：
 
 ```ts
-import { defineController, type Input } from "@sunxjs/http";
+import { defineController } from "@sunxjs/http";
 
-class ArticlesController {
-  list() {
-    return [{ id: "1", title: "Hello Sunx" }];
-  }
+export const ArticlesController = defineController(
+  {
+    name: "ArticlesController",
+    path: "/articles",
+    inject: [ArticleService],
+    middleware: [cacheHeaders],
+  },
+  (r, articles) => {
+    r.get("/", () => articles.list());
 
-  show(input: Input<{}, "/:slug">) {
-    return { slug: input.params.slug };
-  }
-}
-
-defineController({
-  path: "/articles",
-  middleware: [cacheHeaders],
-  routes: [
-    { method: "GET", path: "/", handler: "list" },
-    {
-      method: "GET",
-      path: "/:slug",
-      handler: "show",
-      schemas: { responseHeaders: { "cache-control": "public, max-age=60" } },
-      middleware: [trackRead],
-    },
-  ],
-})(ArticlesController);
+    r.get(
+      "/:slug",
+      {
+        name: "show",
+        responseHeaders: { "cache-control": "public, max-age=60" },
+        middleware: [trackRead],
+      },
+      (ctx) => articles.findBySlug(ctx.params.slug),
+    );
+  },
+);
 ```
 
-`defineController(def)` 既可以直接调用 `defineController(def)(MyController)`，也可以作为类装饰器 `@defineController(def)` 使用。
+无依赖控制器还可以使用更简短的 `defineController("/articles", (r) => { ... })` 或 `defineController((r) => { ... })` 形式。返回值可直接放入模块的 `providers: [ArticlesController]` 中，无需启用 `@sunxjs/transform`。
 
 ## 全局路由前缀 `prefix`
 
@@ -390,7 +387,3 @@ export class JobsController {
 ## Cookie 读取、签名与安全校验
 
 `ctx.cookies`（处理器中为 `input.cookies`）提供 RFC 6265 懒解析、安全前缀校验（`__Secure-` / `__Host-` / `SameSite=None`）、HMAC-SHA256 签名与零停机密钥轮换（`setSigned` / `getSigned`）以及响应前延迟提交能力。完整 API、密钥轮换流程与 CORS/CSRF 组合最佳实践见独立章节 [Cookie 管理与签名](/web/cookies)。
-
-## 只读路由自省：`describeController`
-
-开发 CLI、测试工具或文档扩展时，可以调用 `describeController(UsersController, { moduleName, prefix })` 读取冻结后的 `RouteInfo[]`。它不会实例化 Controller，也不需要启动服务器或将模块放入容器。

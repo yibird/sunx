@@ -46,11 +46,6 @@
   },
   {
     "type": "file",
-    "name": "cancellation",
-    "label": "Cancellation"
-  },
-  {
-    "type": "file",
     "name": "configuration",
     "label": "Configuration"
   },

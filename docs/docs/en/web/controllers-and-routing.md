@@ -1,6 +1,6 @@
 # Controllers, Routing & Responses
 
-In `@sunxjs/http`, a Controller is a standard `@sunxjs/core` class Provider: it receives dependencies through constructor injection just like any service, while declaring route metadata via decorators or the decorator-free `defineController()` helper.
+In `@sunxjs/http`, Controllers support both **Class + Decorator (`@Controller`)** and **Functional (`defineController`)** styles. Both register directly as standard `@sunxjs/core` Providers, receive DI dependencies, and are automatically discovered by `HttpModule`.
 
 ## Declaring Controllers and Routes
 
@@ -82,7 +82,7 @@ export class UsersController {
 | `prefix` | `string` | `"/"` | Controller route prefix (e.g. `"/users"`, auto-normalized; cannot be combined with `path`) |
 | `path` | `string` | `undefined` | Alias for `prefix` matching `defineController({ path })` (cannot be combined with `prefix`) |
 | `middleware` | `readonly MiddlewareInput[]` | `undefined` | Controller-level middleware applied to all routes on this controller (equivalent to class-level `@Middleware(...)`) |
-| `excludes` | `readonly ControllerExcludeRule[]` | `[]` | Endpoints to exclude — excluded routes are **neither registered as HTTP routes nor exposed** by `describeController()` / `@sunxjs/openapi` |
+| `excludes` | `readonly ControllerExcludeRule[]` | `[]` | Endpoints to exclude — excluded routes are **neither registered as HTTP routes nor exposed** by `@sunxjs/openapi` |
 
 #### `excludes` Matching Rules (`ControllerExcludeRule`)
 
@@ -162,40 +162,37 @@ Route path composition follows deterministic rules:
 - At startup, the server detects both **exact collisions** (same `METHOD + path`) and **structural collisions** (e.g., `GET /users/:id` vs `GET /users/:userId`), throwing `HttpDefinitionError` immediately instead of silently shadowing routes.
 - Supports `:param` named segments and `*` wildcards (e.g. `/files/*`).
 
-### Decorator-Free Alternative: `defineController`
+### Functional Alternative: `defineController`
 
-If you prefer not to use method decorators, `defineController()` writes the exact same metadata as `@Controller` / `@Get` and also supports controller-level and route-level middleware as well as `excludes`:
+If you prefer a functional style without classes or decorators, use `defineController()`. It injects dependencies via an `inject` tuple, infers `ctx.params` and validated schema types through the route builder `r` (`get`, `post`, `put`, `patch`, `delete`, `head`, `options`, `sse`, `route`), and supports controller-level and route-level `middleware`, `metadata`, `decorators`, and `excludes`:
 
 ```ts
-import { defineController, type Input } from "@sunxjs/http";
+import { defineController } from "@sunxjs/http";
 
-class ArticlesController {
-  list() {
-    return [{ id: "1", title: "Hello Sunx" }];
-  }
+export const ArticlesController = defineController(
+  {
+    name: "ArticlesController",
+    path: "/articles",
+    inject: [ArticleService],
+    middleware: [cacheHeaders],
+  },
+  (r, articles) => {
+    r.get("/", () => articles.list());
 
-  show(input: Input<{}, "/:slug">) {
-    return { slug: input.params.slug };
-  }
-}
-
-defineController({
-  path: "/articles",
-  middleware: [cacheHeaders],
-  routes: [
-    { method: "GET", path: "/", handler: "list" },
-    {
-      method: "GET",
-      path: "/:slug",
-      handler: "show",
-      schemas: { responseHeaders: { "cache-control": "public, max-age=60" } },
-      middleware: [trackRead],
-    },
-  ],
-})(ArticlesController);
+    r.get(
+      "/:slug",
+      {
+        name: "show",
+        responseHeaders: { "cache-control": "public, max-age=60" },
+        middleware: [trackRead],
+      },
+      (ctx) => articles.findBySlug(ctx.params.slug),
+    );
+  },
+);
 ```
 
-`defineController(def)` works both as a direct call `defineController(def)(MyController)` and as a class decorator `@defineController(def)`.
+Zero-dependency controllers can also use the concise `defineController("/articles", (r) => { ... })` or `defineController((r) => { ... })` shorthands. Register the returned controller directly in `providers: [ArticlesController]` — no `@sunxjs/transform` preload required.
 
 ## Global Route Prefix (`prefix`)
 
@@ -389,7 +386,3 @@ export class JobsController {
 ## Cookies & Signed Cookies
 
 `ctx.cookies` (`input.cookies` in handlers) provides lazy RFC 6265 parsing, browser prefix validation (`__Secure-`, `__Host-`, `SameSite=None`), HMAC-SHA256 signing with zero-downtime key rotation (`setSigned` / `getSigned`), and deferred `Set-Cookie` emission. See the dedicated [Cookies & Signed Cookies](/en/web/cookies) guide for the full API, rotation workflow, and CORS/CSRF security pairing.
-
-## Read-Only Route Introspection: `describeController`
-
-For CLIs, testing utilities, or custom documentation generators, call `describeController(UsersController, { moduleName, prefix })` to inspect the frozen `RouteInfo[]` array without instantiating the controller or creating a container.

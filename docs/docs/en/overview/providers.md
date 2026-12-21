@@ -156,11 +156,11 @@ Every call to `createToken("cats:repo")` produces a brand-new `Symbol`. Export a
 
 :::
 
-## Overview of the 4 provider recipes
+## Overview of the 4 provider forms
 
-Inside a module's `providers` array, besides passing a class constructor shorthand, Sunx supports four provider object recipes (defaulting to `scope: "singleton"` and `eager: true`):
+Inside a module's `providers` array, besides passing a class constructor shorthand, Sunx supports four provider object forms (defaulting to `scope: "singleton"` and `eager: true`):
 
-| Recipe | Example | Best suited for |
+| Form | Example | Best suited for |
 | --- | --- | --- |
 | **Class** (shorthand / `useClass`) | `CatsService` or `{ provide: CATS_REPOSITORY, useClass: MemoryCatsRepository, inject?, scope?, eager? }` | Regular services, controllers, or binding an abstract token to a concrete class |
 | **Value** (`useValue`) | `{ provide: CATS_CONFIG, useValue: { maxItems: 100 } }` | Constants, static configuration, pre-built external objects, or test doubles |
@@ -173,4 +173,125 @@ Importing `provideFactory(...)` from `@sunxjs/core` infers `useFactory` paramete
 
 :::
 
-For full examples, `eager: false` lazy singletons, and scope semantics (`singleton` / `scoped` / `transient`), continue to [Custom Providers](/en/guide/core/custom-providers) and [Injection Scopes](/en/guide/core/scopes-and-lifecycle).
+### 1. Class (shorthand / `useClass`)
+
+**When to use**: regular services and controllers, or binding an abstract token to a concrete implementation class (and optionally overriding `inject`, `scope`, or `eager`).
+
+```ts
+// src/cats.module.ts
+import { defineModule, Injectable } from "@sunxjs/core";
+import { CATS_REPOSITORY, CatsService, type CatsRepository } from "./cats.service.ts";
+
+@Injectable()
+export class MemoryCatsRepository implements CatsRepository {
+  async findAll(): Promise<string[]> {
+    return ["Milo", "Luna"];
+  }
+}
+
+export const CatsModule = defineModule({
+  name: "CatsModule",
+  providers: [
+    // Class shorthand: equivalent to { provide: CatsService, useClass: CatsService }
+    CatsService,
+    // Object form: bind an abstract token to a concrete implementation
+    {
+      provide: CATS_REPOSITORY,
+      useClass: MemoryCatsRepository,
+      scope: "singleton", // Optional: "singleton" (default) | "scoped" | "transient"
+      eager: true, // Default true; eager: false is only valid for singletons
+    },
+  ],
+  exports: [CatsService],
+});
+```
+
+### 2. Value (`useValue`)
+
+**When to use**: static configuration objects, constants, pre-built external clients, or test doubles. The container never calls `new` on the value and never disposes it on `app.close()`.
+
+```ts
+// src/cats.config.ts
+import { createToken, defineModule } from "@sunxjs/core";
+
+export interface CatsConfig {
+  readonly maxItems: number;
+}
+
+export const CATS_CONFIG = createToken<CatsConfig>("cats:config");
+
+export const CatsConfigModule = defineModule({
+  name: "CatsConfigModule",
+  providers: [
+    {
+      provide: CATS_CONFIG,
+      useValue: { maxItems: 100 },
+    },
+  ],
+  exports: [CATS_CONFIG],
+});
+```
+
+### 3. Factory (`useFactory` / `provideFactory`)
+
+**When to use**: dynamic creation logic, reading other dependencies/config, wrapping third-party SDK setup, async initialization (returning a `Promise`), or declaring optional dependencies via `{ token, optional: true }`.
+
+```ts
+// src/cats.client.ts
+import { createToken, defineModule, provideFactory } from "@sunxjs/core";
+import { CACHE } from "./cats.service.ts";
+import { CATS_CONFIG } from "./cats.config.ts";
+
+export interface CatsClient {
+  fetchList(): Promise<string[]>;
+}
+
+export const CATS_CLIENT = createToken<CatsClient>("cats:client");
+
+export const CatsClientModule = defineModule({
+  name: "CatsClientModule",
+  providers: [
+    provideFactory({
+      provide: CATS_CLIENT,
+      inject: [
+        CATS_CONFIG,
+        { token: CACHE, optional: true }, // Inferred as CacheClient | undefined
+      ],
+      // Async factories are also supported: async (config, cache) => { ... }
+      useFactory: (config, cache) => ({
+        async fetchList() {
+          const cached = await cache?.get("cats:all");
+          if (cached) return JSON.parse(cached) as string[];
+          return [`limit:${config.maxItems}`];
+        },
+      }),
+    }),
+  ],
+  exports: [CATS_CLIENT],
+});
+```
+
+### 4. Alias (`useAlias`)
+
+**When to use**: forwarding a legacy token to an existing provider, or exposing the same class instance under both its concrete class token and an abstract token. Unlike `useClass`, `useAlias` **never creates a second instance** and inherits the target's scope.
+
+```ts
+// src/cats.alias.ts
+import { createToken, defineModule } from "@sunxjs/core";
+import { CATS_REPOSITORY, type CatsRepository } from "./cats.service.ts";
+import { MemoryCatsRepository } from "./cats.module.ts";
+
+export const LEGACY_CATS_REPOSITORY = createToken<CatsRepository>("cats:legacy-repo");
+
+export const CatsAliasModule = defineModule({
+  name: "CatsAliasModule",
+  providers: [
+    { provide: CATS_REPOSITORY, useClass: MemoryCatsRepository },
+    // Reuses the same instance without constructing a copy
+    { provide: LEGACY_CATS_REPOSITORY, useAlias: CATS_REPOSITORY },
+  ],
+  exports: [CATS_REPOSITORY, LEGACY_CATS_REPOSITORY],
+});
+```
+
+For advanced details (compile-time checks, resource ownership, test overrides), `eager: false` lazy singletons, and scope semantics (`singleton` / `scoped` / `transient`), continue to [Custom Providers](/en/guide/core/custom-providers) and [Injection Scopes](/en/guide/core/scopes-and-lifecycle).

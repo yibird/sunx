@@ -9,6 +9,9 @@
   { "type": "file", "name": "cookies", "label": "Cookies & Signed Cookies" },
   { "type": "file", "name": "middleware-and-errors", "label": "Middleware" },
   { "type": "file", "name": "exception-filters", "label": "Exception Filters" },
+  { "type": "file", "name": "cancellation", "label": "Cancellation & Timeouts" },
+  { "type": "file", "name": "file-upload", "label": "File Uploads" },
+  { "type": "file", "name": "static-files", "label": "Static Files" },
   { "type": "file", "name": "sse", "label": "Server-Sent Events" },
   { "type": "file", "name": "websocket", "label": "WebSocket" }
 ]

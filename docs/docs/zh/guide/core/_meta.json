@@ -46,11 +46,6 @@
   },
   {
     "type": "file",
-    "name": "cancellation",
-    "label": "请求取消与超时"
-  },
-  {
-    "type": "file",
     "name": "configuration",
     "label": "配置管理"
   },

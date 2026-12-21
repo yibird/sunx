@@ -195,55 +195,44 @@ export class ExamplesController {
 }
 ```
 
-## Centralized declaration: `defineController` and `describeController`
+## Functional controllers: `defineController`
 
-When you prefer keeping the entire route table in one place instead of scattering method decorators, use the `defineController(def)` class decorator:
+Just like `@sunxjs/core` supports both `@Module` and `defineModule`, `@sunxjs/http` supports both Class + Decorator controllers and functional controllers via `defineController`. It automatically infers injected dependencies from the `inject` tuple and infers `ctx.params`, `ctx.body`, etc. directly from the path template and route schemas (no manual `Input<...>` annotation needed). Its return value drops directly into module `providers` and is auto-discovered by both `HttpModule` and `@sunxjs/openapi`:
 
 ```ts
 // src/cats.controller.ts
-import { Injectable } from "@sunxjs/core";
-import { defineController, describeController, type Input } from "@sunxjs/http";
+import { LOGGER } from "@sunxjs/core";
+import { defineController } from "@sunxjs/http";
 import { CatsService } from "./cats.service.ts";
 
-@Injectable(CatsService)
-@defineController({
-  path: "/cats",
-  // Optional: controller middleware and excludes, identical semantics to @Controller
-  middleware: [],
-  excludes: ["debugDump"],
-  // Declare every route's method, path, and handler method name together
-  routes: [
-    { method: "GET", path: "/", handler: "list" },
-    { method: "GET", path: "/:id", handler: "findOne" },
-    { method: "POST", path: "/", handler: "create" },
-    { method: "GET", path: "/debug", handler: "debugDump" },
-  ],
-})
-export class CatsController {
-  constructor(private readonly catsService: CatsService) {}
+// 1. Zero-dependency shorthand
+export const HealthController = defineController("/health", (r) => {
+  r.get("/", () => ({ ok: true }));
+});
 
-  list() {
-    return this.catsService.findAll();
-  }
+// 2. With dependency injection, middleware, and excluded endpoints
+export const CatsController = defineController(
+  {
+    name: "CatsController", // Optional: used in logs, RouteInfo.controller, and OpenAPI tags
+    path: "/cats",
+    inject: [CatsService, LOGGER],
+    middleware: [],
+    excludes: ["debugDump"],
+  },
+  (r, catsService, logger) => {
+    r.get("/", () => catsService.findAll());
 
-  findOne(input: Input<{}, "/:id">) {
-    return this.catsService.findOne(input.params.id);
-  }
+    // ctx.params.id is automatically inferred as string
+    r.get("/:id", (ctx) => catsService.findOne(ctx.params.id));
 
-  async create(input: Input) {
-    return this.catsService.create((await input.request.json()) as { name: string });
-  }
+    r.post("/", async (ctx) => {
+      logger.info("Creating cat");
+      return catsService.create((await ctx.request.json()) as { name: string });
+    });
 
-  debugDump() {
-    return { debug: true };
-  }
-}
-
-// Read-only introspection: returns frozen RouteInfo[] without instantiating the controller
-const routes = describeController(CatsController, { moduleName: "CatsModule" });
-console.log(routes.map((r) => `${r.method} ${r.path} -> ${r.controller}.${r.handler}`));
+    r.get("/debug", { name: "debugDump" }, () => ({ debug: true }));
+  },
+);
 ```
-
-`describeController(controller, { moduleName? })` reads metadata from the prototype without running the constructor and returns a frozen `readonly RouteInfo[]`, making it ideal for route audits, docs generation, and unit tests.
 
 For deeper coverage of prefixes, wildcards, parameter decoding, and streaming responses, continue to [Controllers, Routing & Responses](/en/web/controllers-and-routing).

@@ -148,6 +148,7 @@ Pass `port: 0` to let the OS assign an ephemeral free port (ideal for parallel i
 | `server` | `HttpServerSettings` | `{ port: 3000 }` | Settings forwarded to `Bun.serve` (`port`, `hostname`, `reusePort`, `tls`, `idleTimeout`, `maxRequestBodySize`, `development`, `trustedProxies`) |
 | `timeout` | `number` | `30_000` | Global request timeout in milliseconds; `0` disables timeouts. Per-route `timeoutMs` overrides this global setting. Does not apply to SSE or WebSockets |
 | `responseMode` | `"strip" \| "validate" \| "none"` | `"strip"` | Global default runtime strategy for `RouteSchemas.response` (overridable per route via `schemas.responseMode`) |
+| `logRoutes` | `boolean` | `true` | Whether to log all registered HTTP / SSE / WebSocket routes on startup (also overridable via `HttpFactory.create(root, { logRoutes })`) |
 | `shutdown` | `HttpShutdownOptions` | `{ drainDelay: 0, timeout: 10_000 }` | Graceful shutdown drain delay, convergence timeout, and drain exemption predicate |
 | `onError` | `ErrorFilterClass` | Built-in `ErrorFilter` | Custom `ErrorFilter` subclass registered as a unique class Provider |
 

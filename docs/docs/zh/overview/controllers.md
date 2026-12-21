@@ -195,55 +195,44 @@ export class ExamplesController {
 }
 ```
 
-## 集中式声明：`defineController` 与 `describeController`
+## 函数式控制器：`defineController`
 
-当你的团队偏好集中管理路由表、或希望避免在方法上分散书写装饰器时，可以使用类装饰器 `defineController(def)`：
+与 `@sunxjs/core` 同时支持 `@Module` 与 `defineModule` 一致，`@sunxjs/http` 除了 Class + 装饰器写法外，也提供函数式的 `defineController`。它会自动根据 `inject` 元组推导依赖参数，并根据路径模板与 Schema 自动推导 `ctx.params`、`ctx.body` 等类型（无需手写 `Input<...>`），返回值可直接注册到模块 `providers` 中并被 `HttpModule` 与 `@sunxjs/openapi` 自动发现：
 
 ```ts
 // src/cats.controller.ts
-import { Injectable } from "@sunxjs/core";
-import { defineController, describeController, type Input } from "@sunxjs/http";
+import { LOGGER } from "@sunxjs/core";
+import { defineController } from "@sunxjs/http";
 import { CatsService } from "./cats.service.ts";
 
-@Injectable(CatsService)
-@defineController({
-  path: "/cats",
-  // 可选：控制器级中间件与排除规则，语义与 @Controller 相同
-  middleware: [],
-  excludes: ["debugDump"],
-  // 集中声明每条路由的方法、路径与处理器方法名
-  routes: [
-    { method: "GET", path: "/", handler: "list" },
-    { method: "GET", path: "/:id", handler: "findOne" },
-    { method: "POST", path: "/", handler: "create" },
-    { method: "GET", path: "/debug", handler: "debugDump" },
-  ],
-})
-export class CatsController {
-  constructor(private readonly catsService: CatsService) {}
+// 1. 无依赖简写
+export const HealthController = defineController("/health", (r) => {
+  r.get("/", () => ({ ok: true }));
+});
 
-  list() {
-    return this.catsService.findAll();
-  }
+// 2. 带依赖注入、局部中间件与端点排除
+export const CatsController = defineController(
+  {
+    name: "CatsController", // 可选：用于日志、RouteInfo.controller 与 OpenAPI 标签推导
+    path: "/cats",
+    inject: [CatsService, LOGGER],
+    middleware: [],
+    excludes: ["debugDump"],
+  },
+  (r, catsService, logger) => {
+    r.get("/", () => catsService.findAll());
 
-  findOne(input: Input<{}, "/:id">) {
-    return this.catsService.findOne(input.params.id);
-  }
+    // ctx.params.id 自动推导为 string
+    r.get("/:id", (ctx) => catsService.findOne(ctx.params.id));
 
-  async create(input: Input) {
-    return this.catsService.create((await input.request.json()) as { name: string });
-  }
+    r.post("/", async (ctx) => {
+      logger.info("Creating cat");
+      return catsService.create((await ctx.request.json()) as { name: string });
+    });
 
-  debugDump() {
-    return { debug: true };
-  }
-}
-
-// 只读自省：无需启动容器或实例化控制器，即可读取已编译的 RouteInfo[]
-const routes = describeController(CatsController, { moduleName: "CatsModule" });
-console.log(routes.map((r) => `${r.method} ${r.path} -> ${r.controller}.${r.handler}`));
+    r.get("/debug", { name: "debugDump" }, () => ({ debug: true }));
+  },
+);
 ```
-
-`describeController(controller, { moduleName? })` 会通过原型链读取控制器元数据而不执行构造函数，返回冻结的 `readonly RouteInfo[]`，非常适合用于启动前路由审计、文档生成或单元测试。
 
 更深入的路由前缀、通配符、参数解码与流式响应机制，请继续阅读 [控制器、路由与响应](/web/controllers-and-routing)。

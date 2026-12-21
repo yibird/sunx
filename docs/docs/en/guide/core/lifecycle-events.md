@@ -212,6 +212,6 @@ If you inject an externally constructed database pool or Redis client via `useVa
 
 ## Next Steps
 
-- Propagate standard `AbortSignal` end to end across HTTP, background jobs, and shutdown: [Cancellation](/en/guide/core/cancellation)
+- Propagate standard `AbortSignal` end to end across HTTP, background jobs, and shutdown: [Cancellation](/en/web/cancellation)
 - Review `Singleton`, `Scoped`, and `Transient` boundaries and captive-dependency checks: [Injection scopes](/en/guide/core/scopes-and-lifecycle)
 - Learn async factory initialization and deduplication: [Async providers](/en/guide/core/async-providers)

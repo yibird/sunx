@@ -149,6 +149,7 @@ console.log(`Listening on ${server.url}`);
 | `server` | `HttpServerSettings` | `{ port: 3000 }` | 透传给 `Bun.serve` 的监听配置（`port`、`hostname`、`reusePort`、`tls`、`idleTimeout`、`maxRequestBodySize`、`development`、`trustedProxies`） |
 | `timeout` | `number` | `30_000` | 全局接口超时（毫秒），`0` 关闭；单路由 `timeoutMs` 优先级高于全局；SSE 与 WebSocket 不受影响 |
 | `responseMode` | `"strip" \| "validate" \| "none"` | `"strip"` | 全局默认响应 Schema 运行期策略（单路由 `schemas.responseMode` 可覆盖） |
+| `logRoutes` | `boolean` | `true` | 启动监听时是否打印所有已注册的 HTTP / SSE / WebSocket 路由（也可在 `HttpFactory.create(root, { logRoutes })` 中覆盖） |
 | `shutdown` | `HttpShutdownOptions` | `{ drainDelay: 0, timeout: 10_000 }` | 优雅关闭排空延迟、超时上限与排空豁免规则 |
 | `onError` | `ErrorFilterClass` | 内置 `ErrorFilter` | 继承 `ErrorFilter` 并注册为唯一 class Provider 的类 |
 

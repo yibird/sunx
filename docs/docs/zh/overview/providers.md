@@ -156,11 +156,11 @@ export const CATS_REPOSITORY = createToken<CatsRepository>("cats:repo");
 
 :::
 
-## 四种 Provider 配方总览
+## 四种 Provider 形态总览
 
-在模块的 `providers` 数组中，除直接传入类构造器简写外，还支持四种对象配方（默认作用域为 `"singleton"` 且 `eager: true`）：
+在模块的 `providers` 数组中，除直接传入类构造器简写外，还支持四种对象形态（默认作用域为 `"singleton"` 且 `eager: true`）：
 
-| 配方 | 写法示例 | 适用场景 |
+| 形态 | 写法示例 | 适用场景 |
 | --- | --- | --- |
 | **Class**（类简写 / `useClass`） | `CatsService` 或 `{ provide: CATS_REPOSITORY, useClass: MemoryCatsRepository, inject?, scope?, eager? }` | 常规服务、控制器，或将抽象 Token 映射到具体实现类 |
 | **Value**（`useValue`） | `{ provide: CATS_CONFIG, useValue: { maxItems: 100 } }` | 静态配置、常量、外部已创建的对象或测试替身 |
@@ -173,4 +173,125 @@ export const CATS_REPOSITORY = createToken<CatsRepository>("cats:repo");
 
 :::
 
-有关这四种配方的完整示例、`eager: false` 延迟创建与作用域规则（`singleton` / `scoped` / `transient`），请参阅 [自定义提供者](/guide/core/custom-providers) 与 [注入作用域](/guide/core/scopes-and-lifecycle)。
+### 场景 1：Class（类简写 / `useClass`）
+
+**适用场景**：注册常规业务服务、控制器；或者把抽象接口 Token 映射到具体实现类（方便按环境切换实现，或在模块级覆盖 `inject` / `scope` / `eager`）。
+
+```ts
+// src/cats.module.ts
+import { defineModule, Injectable } from "@sunxjs/core";
+import { CATS_REPOSITORY, CatsService, type CatsRepository } from "./cats.service.ts";
+
+@Injectable()
+export class MemoryCatsRepository implements CatsRepository {
+  async findAll(): Promise<string[]> {
+    return ["Milo", "Luna"];
+  }
+}
+
+export const CatsModule = defineModule({
+  name: "CatsModule",
+  providers: [
+    // 类简写：等价于 { provide: CatsService, useClass: CatsService }
+    CatsService,
+    // 对象写法：将抽象 Token 映射到具体实现类
+    {
+      provide: CATS_REPOSITORY,
+      useClass: MemoryCatsRepository,
+      scope: "singleton", // 可选："singleton"（默认）| "scoped" | "transient"
+      eager: true, // 默认 true；设为 false 仅对 singleton 有效
+    },
+  ],
+  exports: [CatsService],
+});
+```
+
+### 场景 2：Value（`useValue`）
+
+**适用场景**：注入静态配置对象、常量、外部已经创建好的客户端实例，或在单元测试中注入内存替身。容器不会调用 `new`，也不会在 `app.close()` 时释放外部传入的值。
+
+```ts
+// src/cats.config.ts
+import { createToken, defineModule } from "@sunxjs/core";
+
+export interface CatsConfig {
+  readonly maxItems: number;
+}
+
+export const CATS_CONFIG = createToken<CatsConfig>("cats:config");
+
+export const CatsConfigModule = defineModule({
+  name: "CatsConfigModule",
+  providers: [
+    {
+      provide: CATS_CONFIG,
+      useValue: { maxItems: 100 },
+    },
+  ],
+  exports: [CATS_CONFIG],
+});
+```
+
+### 场景 3：Factory（`useFactory` / `provideFactory`）
+
+**适用场景**：创建过程需要动态计算逻辑、读取其他依赖配置、封装第三方 SDK 初始化、执行异步连接（返回 `Promise`），或者需要声明可选依赖 `{ token, optional: true }`。
+
+```ts
+// src/cats.client.ts
+import { createToken, defineModule, provideFactory } from "@sunxjs/core";
+import { CACHE } from "./cats.service.ts";
+import { CATS_CONFIG } from "./cats.config.ts";
+
+export interface CatsClient {
+  fetchList(): Promise<string[]>;
+}
+
+export const CATS_CLIENT = createToken<CatsClient>("cats:client");
+
+export const CatsClientModule = defineModule({
+  name: "CatsClientModule",
+  providers: [
+    provideFactory({
+      provide: CATS_CLIENT,
+      inject: [
+        CATS_CONFIG,
+        { token: CACHE, optional: true }, // 不可见时推导为 CacheClient | undefined
+      ],
+      // 也支持 async useFactory: async (config, cache) => { ... }
+      useFactory: (config, cache) => ({
+        async fetchList() {
+          const cached = await cache?.get("cats:all");
+          if (cached) return JSON.parse(cached) as string[];
+          return [`limit:${config.maxItems}`];
+        },
+      }),
+    }),
+  ],
+  exports: [CATS_CLIENT],
+});
+```
+
+### 场景 4：Alias（`useAlias`）
+
+**适用场景**：将旧 Token 兼容转发到新 Provider，或让同一个实现类同时以具体类 Token 和抽象 Token 对外暴露。`useAlias` **不会创建新实例**，并自动继承目标 Provider 的 `scope`（而用 `useClass` 指向同一个类则会多创建一份实例）。
+
+```ts
+// src/cats.alias.ts
+import { createToken, defineModule } from "@sunxjs/core";
+import { CATS_REPOSITORY, type CatsRepository } from "./cats.service.ts";
+import { MemoryCatsRepository } from "./cats.module.ts";
+
+export const LEGACY_CATS_REPOSITORY = createToken<CatsRepository>("cats:legacy-repo");
+
+export const CatsAliasModule = defineModule({
+  name: "CatsAliasModule",
+  providers: [
+    { provide: CATS_REPOSITORY, useClass: MemoryCatsRepository },
+    // 复用同一个实例，不重复构造
+    { provide: LEGACY_CATS_REPOSITORY, useAlias: CATS_REPOSITORY },
+  ],
+  exports: [CATS_REPOSITORY, LEGACY_CATS_REPOSITORY],
+});
+```
+
+有关这四种形态的更多进阶用法（如编译期类型校验、资源所有权、测试覆盖）、`eager: false` 延迟创建与作用域规则（`singleton` / `scoped` / `transient`），请参阅 [自定义提供者](/guide/core/custom-providers) 与 [注入作用域](/guide/core/scopes-and-lifecycle)。
