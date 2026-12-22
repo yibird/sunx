@@ -12,7 +12,8 @@
 
 ```ts
 import { defineModule } from "@sunxjs/core";
-import { cors, HttpFactory, HttpModule } from "@sunxjs/http";
+import { HttpFactory, HttpModule } from "@sunxjs/http";
+import { cors } from "@sunxjs/http-cors";
 import { RpcMiddleware, RpcModule } from "@sunxjs/rpc";
 import { UsersModule } from "./modules/users/module.ts";
 import { appRouter } from "./router.ts";

@@ -30,7 +30,7 @@ import {
   Post,
   createSchemaAdapter,
   defineRouteSchemas,
-  type Input,
+  type RouteContext,
 } from "@sunxjs/http";
 
 const avatarUploadSchema = defineRouteSchemas({
@@ -53,8 +53,8 @@ const avatarUploadSchema = defineRouteSchemas({
 @Controller("/uploads")
 export class UploadController {
   @Post("/avatar", avatarUploadSchema)
-  async uploadAvatar(input: Input<typeof avatarUploadSchema>) {
-    const { file, alt } = input.body;
+  async uploadAvatar(ctx: RouteContext<typeof avatarUploadSchema>) {
+    const { file, alt } = ctx.body;
     const ext = file.name.includes(".") ? file.name.slice(file.name.lastIndexOf(".")).toLowerCase() : "";
     const filename = `${crypto.randomUUID()}${ext}`;
 
@@ -74,7 +74,7 @@ export class UploadController {
 
 :::info Multi-File Fields & Limit Validation
 
-- When a client submits multiple files under the same form key, `input.body[field]` collapses them into an array; `limits` checks every `Blob` entry in the `FormData` against `maxFiles`, `maxFileSize`, and `allowedMimeTypes`.
+- When a client submits multiple files under the same form key, `ctx.body[field]` collapses them into an array; `limits` checks every `Blob` entry in the `FormData` against `maxFiles`, `maxFileSize`, and `allowedMimeTypes`.
 - Invalid `limits` values (such as non-positive `maxFileSize` or `maxFiles`) fail fast at controller decoration time with `HttpDefinitionError`.
 - By default, validation consumes `req` directly to avoid cloning. Pass `preserveRawBody: true` in route options only if your handler needs to read the raw body again.
 
@@ -82,11 +82,11 @@ export class UploadController {
 
 ### `application/octet-stream` & `bodyLimit()`
 
-- When a request carries `Content-Type: application/octet-stream` and a `body` schema is declared, `input.body` is decoded as a `Uint8Array`.
+- When a request carries `Content-Type: application/octet-stream` and a `body` schema is declared, `ctx.body` is decoded as a `Uint8Array`.
 - You can attach the `bodyLimit({ maxBytes })` middleware globally or per prefix to reject oversized payloads early with `413` based on `Content-Length`:
 
 ```ts
-import { bodyLimit } from "@sunxjs/http";
+import { bodyLimit } from "@sunxjs/http-body-limit";
 
 app.use(bodyLimit({ maxBytes: 10 * 1024 * 1024 }));
 ```

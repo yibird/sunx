@@ -1,6 +1,30 @@
 # Static Files
 
-`@sunxjs/http` does **not** currently ship a built-in `serveStatic` middleware or `StaticModule`. Instead, you serve static assets directly using **Bun's native `Bun.file()`** (which uses zero-copy `sendfile` under the hood) inside a controller route, keeping full access to your middleware, authentication, and error filters.
+Sunx provides the install-on-demand zero-dependency **`@sunxjs/http-static`** (`serveStatic`) package, which serves static assets and Single-Page Applications directly from disk via **Bun's native `Bun.file()`** (OS `sendfile` zero-copy, zero JS buffer copy) while preserving Sunx's zero-Promise synchronous fast path. You can also return `Bun.file()` directly from controller routes for custom auth-gated downloads.
+
+## 0. Ready-to-Use: `@sunxjs/http-static`
+
+```bash
+bun add @sunxjs/http-static
+```
+
+```ts
+import { HttpModule } from "@sunxjs/http";
+import { serveStatic } from "@sunxjs/http-static";
+
+HttpModule.forRoot({
+  middleware: [
+    serveStatic({
+      root: "./public",
+      spa: true,          // Falls back to index.html on extensionless SPA routes
+      dotfiles: "ignore", // "ignore" (default), "deny" (403), or "allow"
+      maxAge: 3600,
+    }),
+  ],
+});
+```
+
+`serveStatic()` includes built-in path/backslash traversal guards, symlink-escape blocking (`followSymlinks: false`), lightweight `ETag` / `Last-Modified` `304` negotiation, `HEAD`, and `206` / `416` byte-range responses. For custom controller-gated static delivery, see the manual patterns below.
 
 ## 1. Basic Static File Serving (`Bun.file()` + Path Traversal Guard)
 
@@ -91,7 +115,7 @@ return new Response(file, {
 
 :::tip Skip `etag()` Middleware on Large Static Files
 
-`@sunxjs/http`'s built-in `etag()` middleware hashes the response body bytes, which is great for small dynamic JSON/HTML responses. For large static files, compute a lightweight `ETag` from `stat.size` and `stat.mtimeMs` to avoid reading the entire file into memory.
+`@sunxjs/http-etag`'s `etag()` middleware hashes the response body bytes, which is great for small dynamic JSON/HTML responses. For large static files, compute a lightweight `ETag` from `stat.size` and `stat.mtimeMs` to avoid reading the entire file into memory.
 
 :::
 

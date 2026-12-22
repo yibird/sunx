@@ -31,7 +31,7 @@ This chapter walks through all five.
 
 ```ts
 import { Injectable } from "@sunxjs/core";
-import { Controller, Get, NotFoundError, type Input } from "@sunxjs/http";
+import { Controller, Get, NotFoundError, type RouteContext } from "@sunxjs/http";
 import { Storage } from "@sunxjs/storage";
 
 @Injectable(Storage)
@@ -40,12 +40,12 @@ export class MediaStreamController {
   constructor(private readonly storage: Storage) {}
 
   @Get("/:key")
-  async streamMedia(input: Input<{}, "/media/:key">) {
-    const key = `videos/${input.params.key}`;
+  async streamMedia(ctx: RouteContext<"/media/:key">) {
+    const key = `videos/${ctx.params.key}`;
     const meta = await this.storage.stat(key);
     if (!meta) throw new NotFoundError("Media object not found.");
 
-    const rangeHeader = input.headers.get("range");
+    const rangeHeader = ctx.headers.get("range");
     const contentType = meta.contentType ?? "application/octet-stream";
 
     // No Range header: stream the full object (200 OK)
@@ -130,7 +130,7 @@ import {
   Post,
   createSchemaAdapter,
   defineRouteSchemas,
-  type Input,
+  type RouteContext,
 } from "@sunxjs/http";
 import { Storage, StorageManager, StorageSizeLimitError } from "@sunxjs/storage";
 
@@ -166,9 +166,9 @@ export class FileUploadController {
   }
 
   @Post("/", uploadSchema)
-  async upload(input: Input<typeof uploadSchema>) {
-    const { tenantId } = input.params;
-    const { file } = input.body;
+  async upload(ctx: RouteContext<typeof uploadSchema>) {
+    const { tenantId } = ctx.params;
+    const { file } = ctx.body;
     const ext = file.name.includes(".") ? file.name.slice(file.name.lastIndexOf(".")).toLowerCase() : "";
     const objectKey = `${crypto.randomUUID()}${ext}`;
 
@@ -194,9 +194,9 @@ export class FileUploadController {
   }
 
   @Get("/:key")
-  async download(input: Input<{}, "/tenants/:tenantId/files/:key">) {
-    const tenantDisk = this.uploads.scope(`tenants/${input.params.tenantId}`);
-    const obj = await tenantDisk.get(input.params.key);
+  async download(ctx: RouteContext<"/tenants/:tenantId/files/:key">) {
+    const tenantDisk = this.uploads.scope(`tenants/${ctx.params.tenantId}`);
+    const obj = await tenantDisk.get(ctx.params.key);
     if (!obj) throw new NotFoundError("File not found.");
 
     return new Response(obj.body, {
@@ -308,7 +308,7 @@ import {
   Post,
   createSchemaAdapter,
   defineRouteSchemas,
-  type Input,
+  type RouteContext,
 } from "@sunxjs/http";
 import { Storage, StorageManager } from "@sunxjs/storage";
 
@@ -333,8 +333,8 @@ export class DirectUploadController {
 
   /** 1. Issue a 5-minute presigned PUT URL for direct browser-to-S3 upload */
   @Post("/presign", presignUploadSchema)
-  async createUploadUrl(input: Input<typeof presignUploadSchema>) {
-    const { filename, contentType } = input.body;
+  async createUploadUrl(ctx: RouteContext<typeof presignUploadSchema>) {
+    const { filename, contentType } = ctx.body;
     const ext = filename.includes(".") ? filename.slice(filename.lastIndexOf(".")).toLowerCase() : "";
     const key = `direct/${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}${ext}`;
 
@@ -355,15 +355,15 @@ export class DirectUploadController {
 
   /** 2. Verify object exists, then issue a 2-minute presigned GET download URL */
   @Get("/:key/download-url")
-  async createDownloadUrl(input: Input<{}, "/api/uploads/:key/download-url">) {
-    const key = `direct/${input.params.key}`;
+  async createDownloadUrl(ctx: RouteContext<"/api/uploads/:key/download-url">) {
+    const key = `direct/${ctx.params.key}`;
     const meta = await this.uploads.stat(key);
     if (!meta) throw new NotFoundError("Object does not exist.");
 
     const downloadUrl = await this.uploads.presign(key, {
       method: "GET",
       expiresInSeconds: 120,
-      contentDisposition: `attachment; filename="${input.params.key}"`,
+      contentDisposition: `attachment; filename="${ctx.params.key}"`,
     });
 
     return {

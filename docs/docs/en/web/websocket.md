@@ -160,7 +160,7 @@ export class ChatGateway {
 `HttpModule` exports `HttpServer`, so any HTTP controller, queue consumer, or scheduled job can inject it to push messages to WebSocket clients subscribed to a topic:
 
 ```ts
-import { Controller, HttpServer, Post, defineRouteSchemas, type Input } from "@sunxjs/http";
+import { Controller, HttpServer, Post, defineRouteSchemas, type RouteContext } from "@sunxjs/http";
 import { z } from "zod";
 
 const announceSchema = defineRouteSchemas({
@@ -174,11 +174,11 @@ export class RoomsController {
   constructor(private readonly server: HttpServer) {}
 
   @Post("/:room/announce", announceSchema)
-  announce(input: Input<typeof announceSchema, "/:room/announce">) {
+  announce(ctx: RouteContext<typeof announceSchema, "/:room/announce">) {
     // Returns the number of bytes sent; 0 when there are no subscribers
     const bytesSent = this.server.publish(
-      `room:${input.params.room}`,
-      JSON.stringify({ type: "announcement", text: input.body.text }),
+      `room:${ctx.params.room}`,
+      JSON.stringify({ type: "announcement", text: ctx.body.text }),
     );
     return { deliveredBytes: bytesSent };
   }

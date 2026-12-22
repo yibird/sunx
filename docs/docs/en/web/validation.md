@@ -2,7 +2,7 @@
 
 `@sunxjs/http` bundles no validation library and forces no third-party validator dependency. It speaks **Standard Schema v1** natively with zero adapters, and supports **TypeBox** via `@sunxjs/http/typebox` as well as any custom validator through `createSchemaAdapter()`.
 
-Undeclared input sources are **never read or parsed**. Declared sources are decoded, validated, and transformed after middleware and before the handler runs, surfacing with complete static type inference on `Input<S, Path>`.
+Undeclared input sources are **never read or parsed**. Declared sources are decoded, validated, and transformed after middleware and before the handler runs, surfacing with complete static type inference on `RouteContext<S, Path>`.
 
 ## Zero-Adapter Standard Schema v1 Support
 
@@ -11,7 +11,7 @@ Any library implementing Standard Schema v1 drops directly into the route decora
 ### Zod
 
 ```ts
-import { Controller, Get, Post, defineRouteSchemas, type Input } from "@sunxjs/http";
+import { Controller, Get, Post, defineRouteSchemas, type RouteContext } from "@sunxjs/http";
 import { z } from "zod";
 
 const createUserSchema = defineRouteSchemas({
@@ -38,23 +38,23 @@ const getUserSchema = defineRouteSchemas({
 @Controller("/users")
 export class UsersController {
   @Post("/", createUserSchema)
-  create(input: Input<typeof createUserSchema>) {
-    // input.headers["x-tenant-id"] -> string
-    // input.body                   -> { name: string; age: number; email: string }
+  create(ctx: RouteContext<typeof createUserSchema>) {
+    // ctx.headers["x-tenant-id"] -> string
+    // ctx.body                   -> { name: string; age: number; email: string }
     return {
-      tenant: input.headers["x-tenant-id"],
-      user: input.body,
+      tenant: ctx.headers["x-tenant-id"],
+      user: ctx.body,
     };
   }
 
   @Get("/:id", getUserSchema)
-  find(input: Input<typeof getUserSchema, "/:id">) {
-    // input.params.id    -> number (validated & coerced)
-    // input.query.expand -> "profile" | "roles" | undefined
-    // input.req.params   -> raw string params always accessible via input.req
+  find(ctx: RouteContext<typeof getUserSchema, "/:id">) {
+    // ctx.params.id    -> number (validated & coerced)
+    // ctx.query.expand -> "profile" | "roles" | undefined
+    // ctx.req.params   -> raw string params always accessible via ctx.req
     return {
-      id: input.params.id,
-      expand: input.query.expand,
+      id: ctx.params.id,
+      expand: ctx.query.expand,
     };
   }
 }
@@ -67,7 +67,7 @@ Both natively implement Standard Schema v1, so usage is identical:
 ```ts
 import * as v from "valibot";
 import { type } from "arktype";
-import { Controller, Get, Post, defineRouteSchemas, type Input } from "@sunxjs/http";
+import { Controller, Get, Post, defineRouteSchemas, type RouteContext } from "@sunxjs/http";
 
 // Valibot
 const searchSchema = defineRouteSchemas({
@@ -86,15 +86,15 @@ const updateRoleSchema = defineRouteSchemas({
 @Controller("/directory")
 export class DirectoryController {
   @Get("/search", searchSchema)
-  search(input: Input<typeof searchSchema>) {
-    // input.query -> { q: string; limit: number }
-    return input.query;
+  search(ctx: RouteContext<typeof searchSchema>) {
+    // ctx.query -> { q: string; limit: number }
+    return ctx.query;
   }
 
   @Post("/:id/role", updateRoleSchema)
-  updateRole(input: Input<typeof updateRoleSchema, "/:id/role">) {
-    // input.params.id -> number, input.body.role -> "admin" | "member"
-    return { id: input.params.id, role: input.body.role };
+  updateRole(ctx: RouteContext<typeof updateRoleSchema, "/:id/role">) {
+    // ctx.params.id -> number, ctx.body.role -> "admin" | "member"
+    return { id: ctx.params.id, role: ctx.body.role };
   }
 }
 ```
@@ -109,7 +109,7 @@ bun add @sinclair/typebox
 
 ```ts
 import { Type } from "@sinclair/typebox";
-import { Controller, Post, defineRouteSchemas, type Input } from "@sunxjs/http";
+import { Controller, Post, defineRouteSchemas, type RouteContext } from "@sunxjs/http";
 import { typebox } from "@sunxjs/http/typebox";
 
 const ParamsSchema = Type.Object({
@@ -129,10 +129,10 @@ const createOrderRoute = defineRouteSchemas({
 @Controller("/stores/:id/orders")
 export class StoreOrdersController {
   @Post("/", createOrderRoute)
-  create(input: Input<typeof createOrderRoute, "/:id">) {
-    // input.params.id     -> number
-    // input.body.quantity -> number (defaults to 1 if omitted)
-    return { storeId: input.params.id, order: input.body };
+  create(ctx: RouteContext<typeof createOrderRoute, "/:id">) {
+    // ctx.params.id     -> number
+    // ctx.body.quantity -> number (defaults to 1 if omitted)
+    return { storeId: ctx.params.id, order: ctx.body };
   }
 }
 ```
@@ -169,9 +169,9 @@ const EvenIdParams = createSchemaAdapter<{ id: number }>(
 const routeSchema = defineRouteSchemas({ params: EvenIdParams });
 ```
 
-## `defineRouteSchemas` and `Input<S, Path>` Inference
+## `defineRouteSchemas` and `RouteContext<S, Path>` Inference
 
-`defineRouteSchemas` returns the exact object passed in with zero runtime overhead. Its sole purpose is preserving literal schema types via TypeScript `const` type parameters so `Input<typeof schema, Path>` infers all four input sources accurately:
+`defineRouteSchemas` returns the exact object passed in with zero runtime overhead. Its sole purpose is preserving literal schema types via TypeScript `const` type parameters so `RouteContext<typeof schema, Path>` infers all four input sources accurately:
 
 | Input Source | When Schema Is Declared | When Schema Is Omitted | Raw Value Passed to Validator |
 | --- | --- | --- | --- |
@@ -201,7 +201,7 @@ Pass input schemas and route options directly in the decorator's second argument
 | `status` | `number` | `201` for `POST`, `200` otherwise | Explicit success status code (`200`–`599`) |
 | `responseHeaders` | `Bun.HeadersInit` | `undefined` | Static response headers (applied to non-`Response` returns) |
 | `timeoutMs` | `number` | Global `timeout` | Per-route timeout override in ms (`0` disables timeout) |
-| `preserveRawBody` | `boolean` | `false` | Clones the request before decoding `body` so the handler can still read `input.req` |
+| `preserveRawBody` | `boolean` | `false` | Clones the request before decoding `body` so the handler can still read `ctx.req` |
 | `limits` | `MultipartLimits` | `undefined` | File size, count, and MIME allowlist limits for `multipart/form-data` |
 
 ## Body Decoding Rules
@@ -220,7 +220,7 @@ If the request has no body (`request.body === null`, or no `transfer-encoding` a
 
 ### Preserving the Raw Body (`preserveRawBody: true`)
 
-By default, body decoding consumes `request` directly to avoid 2–3× memory duplication. For webhook handlers that need to verify an HMAC signature over the exact raw payload while still validating a typed `input.body`, enable `preserveRawBody: true` and read the untouched payload from `input.req`:
+By default, body decoding consumes `request` directly to avoid 2–3× memory duplication. For webhook handlers that need to verify an HMAC signature over the exact raw payload while still validating a typed `ctx.body`, enable `preserveRawBody: true` and read the untouched payload from `ctx.req`:
 
 ```ts
 const webhookSchema = defineRouteSchemas({
@@ -235,10 +235,10 @@ const webhookSchema = defineRouteSchemas({
 });
 
 @Post("/webhooks/payments", webhookSchema)
-async handleWebhook(input: Input<typeof webhookSchema>) {
-  const rawBody = await input.req.text();
-  verifyHmacSha256(rawBody, input.headers["x-signature-256"]);
-  return { received: input.body.event };
+async handleWebhook(ctx: RouteContext<typeof webhookSchema>) {
+  const rawBody = await ctx.req.text();
+  verifyHmacSha256(rawBody, ctx.headers["x-signature-256"]);
+  return { received: ctx.body.event };
 }
 ```
 
@@ -253,7 +253,7 @@ For `multipart/form-data` routes, configure `limits` to reject oversized files, 
 | `allowedMimeTypes` | `readonly string[]` | `415 Unsupported Media Type` | MIME allowlist supporting exact types (`"image/png"`), type wildcards (`"image/*"`), and `"*/*"` |
 
 ```ts
-import { Controller, Post, defineRouteSchemas, type Input } from "@sunxjs/http";
+import { Controller, Post, defineRouteSchemas, type RouteContext } from "@sunxjs/http";
 import { z } from "zod";
 
 const uploadAvatarSchema = defineRouteSchemas({
@@ -271,12 +271,12 @@ const uploadAvatarSchema = defineRouteSchemas({
 @Controller("/profile")
 export class ProfileController {
   @Post("/avatar", uploadAvatarSchema)
-  async uploadAvatar(input: Input<typeof uploadAvatarSchema>) {
-    const bytes = await input.body.avatar.arrayBuffer();
+  async uploadAvatar(ctx: RouteContext<typeof uploadAvatarSchema>) {
+    const bytes = await ctx.body.avatar.arrayBuffer();
     return {
-      filename: input.body.avatar.name,
+      filename: ctx.body.avatar.name,
       size: bytes.byteLength,
-      caption: input.body.caption,
+      caption: ctx.body.caption,
     };
   }
 }
@@ -332,7 +332,7 @@ In `@sunxjs/http`, declaring `response` in `RouteSchemas` **does more than gener
 Configure the global default via `HttpModule.forRoot({ responseMode: "strip" })` and override individual routes with `responseMode` as needed:
 
 ```ts
-import { Controller, Get, Post, defineRouteSchemas, type Input } from "@sunxjs/http";
+import { Controller, Get, Post, defineRouteSchemas, type RouteContext } from "@sunxjs/http";
 import { z } from "zod";
 
 const PublicUserSchema = z.object({
@@ -360,7 +360,7 @@ const createUserSchema = defineRouteSchemas({
 @Controller("/users")
 export class UsersController {
   @Get(getUserSchema)
-  findOne(ctx: Input<typeof getUserSchema>) {
+  findOne(ctx: RouteContext<typeof getUserSchema>) {
     return {
       id: ctx.params.id,
       name: "Ada",
@@ -370,7 +370,7 @@ export class UsersController {
   }
 
   @Post(createUserSchema)
-  create(ctx: Input<typeof createUserSchema>) {
+  create(ctx: RouteContext<typeof createUserSchema>) {
     return {
       id: "u_2",
       name: ctx.body.name,

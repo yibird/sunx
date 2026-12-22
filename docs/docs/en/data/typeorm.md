@@ -157,7 +157,7 @@ async transfer() {}
 | `manualInitialization` | `false` | Build the `DataSource` without calling `initialize()` |
 | `acquireTimeout` | `30000` | SQLite turn-queue timeout (ms); rejects with `AcquireTimeoutError` |
 
-Use `typeormCheck(dataSource, { query? })` directly with `@sunxjs/http`'s `healthCheck({ checks: { database: typeormCheck(ds) } })`.
+Use `typeormCheck(dataSource, { query? })` directly with `@sunxjs/http-health`'s `health({ checks: { database: typeormCheck(ds) } })`.
 
 ---
 

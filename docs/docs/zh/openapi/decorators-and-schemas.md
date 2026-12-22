@@ -18,7 +18,7 @@
 ### 示例 1：完整 CRUD Controller 文档标注
 
 ```ts
-import { Controller, Delete, Get, Post, defineRouteSchemas, type Input } from "@sunxjs/http";
+import { Controller, Delete, Get, Post, defineRouteSchemas, type RouteContext } from "@sunxjs/http";
 import { ApiDoc, ApiHidden, ApiResponse, ApiSecurity } from "@sunxjs/openapi";
 import { z } from "zod";
 
@@ -53,8 +53,8 @@ export class UsersController {
     409: { description: "邮箱已被注册" },
   })
   @Post("/", createUserSchema) // POST 默认响应码为 201
-  create(input: Input<typeof createUserSchema>) {
-    return { id: "u_1", name: input.body.name, createdAt: new Date().toISOString() };
+  create(ctx: RouteContext<typeof createUserSchema>) {
+    return { id: "u_1", name: ctx.body.name, createdAt: new Date().toISOString() };
   }
 
   @ApiDoc({ summary: "按 ID 查询用户" })
@@ -62,8 +62,8 @@ export class UsersController {
   @ApiResponse(200, { description: "用户详情", schema: UserOut })
   @ApiResponse(404, { description: "用户不存在" })
   @Get("/:id", findUserSchema)
-  find(input: Input<typeof findUserSchema, "/:id">) {
-    return { id: input.params.id, name: "Ada", createdAt: new Date().toISOString() };
+  find(ctx: RouteContext<typeof findUserSchema, "/:id">) {
+    return { id: ctx.params.id, name: "Ada", createdAt: new Date().toISOString() };
   }
 
   @ApiDoc({ summary: "删除用户", deprecated: true })
@@ -106,7 +106,7 @@ export class UsersController {
 
 ```ts
 import { Type } from "@sinclair/typebox";
-import { Controller, Post, defineRouteSchemas, type Input } from "@sunxjs/http";
+import { Controller, Post, defineRouteSchemas, type RouteContext } from "@sunxjs/http";
 import { typebox } from "@sunxjs/http/typebox";
 import { ApiDoc } from "@sunxjs/openapi";
 
@@ -134,8 +134,8 @@ const WebhookSchema = defineRouteSchemas({
 export class FilesController {
   @ApiDoc({ summary: "上传用户头像" })
   @Post("/avatar", AvatarUploadSchema)
-  uploadAvatar(input: Input<typeof AvatarUploadSchema>) {
-    return { ok: true, caption: input.body.caption };
+  uploadAvatar(ctx: RouteContext<typeof AvatarUploadSchema>) {
+    return { ok: true, caption: ctx.body.caption };
   }
 
   @ApiDoc({ summary: "上传原始二进制流" })
@@ -146,8 +146,8 @@ export class FilesController {
 
   @ApiDoc({ summary: "接收纯文本 Webhook", bodyContentType: "text/plain" })
   @Post("/webhook", WebhookSchema)
-  webhook(input: Input<typeof WebhookSchema>) {
-    return { length: input.body.length };
+  webhook(ctx: RouteContext<typeof WebhookSchema>) {
+    return { length: ctx.body.length };
   }
 }
 ```

@@ -1,6 +1,6 @@
 # 中间件
 
-`@sunxjs/http` 的中间件采用经典的洋葱模型（`async (ctx, next) => Response`），所有中间件在启动期一次性折叠为单条执行链。结合类型化状态键与 8 个零依赖内置生产中间件（含 [`session()`](/web/cookies#session-会话管理)），即可构建完整的横切能力层；HTTP 状态码、`HttpError` 与 `ErrorFilter` 详见 [异常过滤器](/web/exception-filters)。
+`@sunxjs/http` 的中间件采用经典的洋葱模型（`(ctx, next) => Response | Promise<Response>`），所有中间件在启动期一次性折叠为单条执行链（标记 `sync: true` 的同步中间件完整保留零 `Promise` 快速路径）。核心包内置路由、校验、Cookie 与服务端 Session（详见 [Cookie 与 Session](/web/cookies)），并将 16 个官方零依赖横切中间件拆分为按需安装的独立 `@sunxjs/http-*` 包（含 [`@sunxjs/http-static`](/web/static-files)），用什么装什么；HTTP 状态码、`HttpError` 与 `ErrorFilter` 详见 [异常过滤器](/web/exception-filters)。
 
 ## 4 种 `MiddlewareInput` 注册形态
 
@@ -18,11 +18,11 @@ import { Injectable, LOGGER, createToken, defineModule, type Logger } from "@sun
 import {
   HttpModule,
   UnauthorizedError,
-  cors,
   type HttpContext,
   type HttpMiddleware,
   type HttpNext,
 } from "@sunxjs/http";
+import { cors } from "@sunxjs/http-cors";
 
 // 1. 纯函数中间件
 const timingMiddleware = async (ctx: HttpContext, next: HttpNext) => {
@@ -84,53 +84,136 @@ const http = HttpModule.forRoot({
 });
 ```
 
-## 中间件挂载层级与执行顺序
+## 全局中间件 vs Controller 局部中间件 vs 方法中间件
 
-中间件按 **全局 → Controller → 路由方法** 的确定性顺序在启动期折叠：
+`@sunxjs/http` 的中间件按 **全局 → Controller（局部）→ 路由方法** 三个作用域在启动期一次性折叠为单条执行链：
 
 ```text
-HttpModuleOptions.middleware
-  ──▶ app.use(...)
-    ──▶ ControllerEntry.middleware (精确模式)
-      ──▶ 类级 @Middleware(...)
-        ──▶ 方法级 @Middleware(...)
-          ──▶ 输入校验 -> 路由处理器 (内含 ErrorFilter)
+全局中间件
+  HttpModule.forRoot({ middleware })
+    ──▶ app.use(...)
+      ──▶ Controller 局部中间件
+            ControllerEntry.middleware (显式注册模式)
+              ──▶ @Controller(..., { middleware }) / defineController(..., { middleware })
+                ──▶ 类级 @Middleware(...)
+                  ──▶ 方法级 @Middleware(...)
+                    ──▶ 输入校验 -> 路由处理器 (内含 ErrorFilter)
 ```
 
-### 动态追加全局中间件：`app.use(...)`
+| 作用域 | 作用范围 | 注册方式 | 未匹配路由（404 / OPTIONS）是否经过 |
+| --- | --- | --- | --- |
+| **全局中间件** | 应用内所有路由 | `HttpModule.forRoot({ middleware })`、`app.use(...)` | 是（因此 `cors()` 可自动短路预检请求） |
+| **Controller 局部中间件** | 仅当前控制器内的路由 | `@Controller(..., { middleware })`、类级 `@Middleware(...)`、`defineController(..., { middleware })`、`ControllerEntry.middleware` | 否 |
+| **方法中间件** | 仅单个路由方法 | 方法级 `@Middleware(...)` | 否 |
 
-在 `HttpFactory.create()` 之后、`app.listen()` 或首次 `app.inject()` 编译路由之前，可以通过 `app.use(...)` 追加全局中间件（路由编译后再次调用会抛出 `HttpDefinitionError`）：
+### 全局中间件（Global Middleware）
+
+全局中间件对整个 HTTP 应用生效，适合 `cors()`、`helmet()`、`health()`、统一计时、请求日志与全局限流等横切能力。**未匹配到路由的请求（如 `404` 和 `OPTIONS` 预检请求）同样会经过全局中间件管线。**
+
+支持两种注册方式，按执行顺序从外到内依次为：
+
+1. **模块声明期（推荐）**：`HttpModule.forRoot({ middleware: [...] })`
+   在根模块或启动模块中统一声明，执行最靠外，支持全部 4 种 `MiddlewareInput`（纯函数、实例对象、DI 类/Token、`{ middleware, module }`）：
 
 ```ts
-const app = await HttpFactory.create(rootModule, { logger });
+import { defineModule } from "@sunxjs/core";
+import { HttpModule } from "@sunxjs/http";
+import { cors } from "@sunxjs/http-cors";
+import { health } from "@sunxjs/http-health";
+import { helmet } from "@sunxjs/http-helmet";
+
+export const appModule = defineModule({
+  name: "App",
+  imports: [
+    HttpModule.forRoot({
+      middleware: [
+        cors({ origin: "https://app.example.com", credentials: true }),
+        helmet(),
+        health(),
+        timingMiddleware,
+        AuditMiddleware, // DI 类中间件
+      ],
+    }),
+  ],
+  providers: [AuditMiddleware],
+});
+```
+
+2. **启动期动态追加**：`app.use(...middlewares)`
+   在 `HttpFactory.create()` 之后、`app.listen()` 或首次 `app.inject()` 编译路由之前调用，追加在 `forRoot({ middleware })` **之后**执行。路由编译完成后再次调用会抛出 `HttpDefinitionError`：
+
+```ts
+const app = await HttpFactory.create(appModule, { logger });
 app.use(timingMiddleware, cors({ origin: "https://app.example.com" }));
 await app.listen(3000);
 ```
 
-### 类级与方法级 `@Middleware(...)`
+### Controller 局部中间件（Controller Middleware）
 
-`@Middleware` 可直接装饰 `@Controller` 类或路由方法，**不会关闭全应用自动发现**。即使在同一目标上堆叠多个 `@Middleware`，框架也会按照代码从上到下的视觉顺序执行：
+Controller 中间件仅对**当前控制器内的所有路由**生效，不会影响其他控制器或未匹配路由，适合模块/资源级的鉴权、角色校验、局部限流与请求体限制等场景。
+
+`@sunxjs/http` 提供以下声明方式，**均不会关闭全应用自动发现**：
+
+1. **类级 `@Middleware(...middlewares)`**（推荐，支持堆叠）
+   可直接装饰 `@Controller` 类，也可一次传入多个中间件；若在同一类上堆叠多个 `@Middleware`，框架会按代码**从上到下**的视觉顺序执行：
 
 ```ts
-import { Controller, Get, Post, Middleware, type Input } from "@sunxjs/http";
+import { Controller, Get, Post, Middleware, type RouteContext } from "@sunxjs/http";
+import { rateLimit } from "@sunxjs/http-rate-limit";
 
 @Middleware(requireAuth)
 @Controller("/billing")
 export class BillingController {
   @Get("/invoices")
-  list(input: Input) {
+  list(ctx: RouteContext) {
     // 执行顺序：全局中间件 -> requireAuth -> list
     return [];
   }
 
   @Middleware(requireAdmin, rateLimit({ limit: 10, windowMs: 60_000 }))
   @Post("/refund")
-  refund(input: Input) {
+  refund(ctx: RouteContext) {
     // 执行顺序：全局中间件 -> requireAuth -> requireAdmin -> rateLimit -> refund
     return { refunded: true };
   }
 }
 ```
+
+2. **`@Controller(prefix, { middleware })` 选项**（也可写作 `@Controller({ prefix, middleware })`）
+   将路由前缀与控制器级局部中间件内聚在同一个装饰器中：
+
+```ts
+@Controller("/orders", { middleware: [requireAuth, auditOrder] })
+export class OrdersController {
+  @Get("/")
+  list() {
+    // 执行顺序：全局中间件 -> requireAuth -> auditOrder -> list
+    return [];
+  }
+}
+```
+
+3. **函数式 `defineController(prefix, { middleware }, setup)`**
+   不依赖装饰器的函数式控制器同样支持 `middleware` 选项，作用范围与类级 `@Middleware` 一致。
+
+4. **显式注册模式：`ControllerEntry.middleware`**
+   当在 `HttpModule.forRoot({ controllers: [...] })` 中显式指定控制器清单时，可通过 `{ controller, middleware }` 从外部为单个控制器挂载局部中间件（常用于复用第三方或通用控制器）：
+
+```ts
+HttpModule.forRoot({
+  controllers: [
+    { controller: OrdersController, middleware: [requireAuth] },
+  ],
+});
+```
+
+:::tip 同一控制器多种写法叠加时的顺序
+
+若同时使用多种方式，执行顺序从外到内严格为：
+`ControllerEntry.middleware` → `@Controller({ middleware })` → 类级 `@Middleware(...)` → 方法级 `@Middleware(...)`。
+（注意：`@Controller` 的 `excludes` 选项用于**排除整个端点不参与路由注册**，而不是仅跳过中间件；若只需对个别接口豁免中间件，请把该接口拆到独立控制器或改用方法级 `@Middleware` / `@SetMetadata` 标记跳过。）
+
+:::
 
 ## 类型化状态键与路由元数据
 
@@ -147,7 +230,7 @@ import {
   createStateKey,
   type HttpContext,
   type HttpNext,
-  type Input,
+  type RouteContext,
 } from "@sunxjs/http";
 
 interface AuthUser {
@@ -168,8 +251,8 @@ export const requireAuth = async (ctx: HttpContext, next: HttpNext) => {
 @Controller("/me")
 export class ProfileController {
   @Get("/")
-  me(input: Input) {
-    const user = input.get(CURRENT_USER); // AuthUser | undefined
+  me(ctx: RouteContext) {
+    const user = ctx.get(CURRENT_USER); // AuthUser | undefined
     return { user };
   }
 }
@@ -211,181 +294,13 @@ export class AdminController {
 }
 ```
 
-## 8 个零依赖内置生产中间件
+## 官方独立 HTTP 中间件包
 
-`@sunxjs/http` 内置 8 个高频生产中间件，全部零第三方依赖，直接返回 `HttpMiddleware` 实例对象，可传入 `HttpModuleOptions.middleware`、`app.use()` 或 `@Middleware()`。除了下方 7 个常用中间件外，服务端会话中间件 `session()` 与 Cookie 合并于 [Cookie 与 Session](/web/cookies#session-会话管理) 章节统一介绍。
+为了保持 `@sunxjs/http` 核心体积最小化（Cookie 与服务端 Session 作为核心能力直接内置，详见 [Cookie 与 Session](/web/cookies)），Sunx 将 16 个高频生产中间件拆分为独立的 `@sunxjs/http-*` 包（全部零第三方运行时依赖）。每个中间件的安装、完整 API 与代码示例已独立收录在 **中间件集合** 菜单中：
 
-### 1. `cors(options?)`
-
-支持静态白名单、正则、字符串与正则混合数组、动态异步判定函数、`credentials` 自动回显 `Origin` + `Vary: Origin`、WICG Private Network Access，以及自动短路 `OPTIONS` 预检请求（借助未匹配路由走全局中间件管线的特性，无需额外声明 `@Options` 路由）。
-
-| 选项 | 类型 | 默认值 | 说明 |
-| --- | --- | --- | --- |
-| `origin` | `boolean \| string \| RegExp \| readonly (string \| RegExp)[] \| (origin, ctx) => ...` | `"*"` | 允许来源；`credentials: true` 且 `origin: "*"` 时自动回显请求 `Origin` 并附加 `Vary: Origin` |
-| `methods` | `readonly string[] \| string` | `["GET", "HEAD", "PUT", "PATCH", "POST", "DELETE"]` | 预检 `Access-Control-Allow-Methods` |
-| `allowedHeaders` | `readonly string[] \| string` | 回显请求头 | 省略时自动回显 `Access-Control-Request-Headers` 并追加 `Vary` |
-| `exposedHeaders` | `readonly string[] \| string` | `undefined` | `Access-Control-Expose-Headers` |
-| `credentials` | `boolean` | `false` | 是否下发 `Access-Control-Allow-Credentials: true` |
-| `allowPrivateNetwork` | `boolean` | `false` | 响应 `Access-Control-Request-Private-Network: true` 预检并下发 `Access-Control-Allow-Private-Network: true` |
-| `maxAge` | `number` | `undefined` | 预检缓存秒数（非负整数） |
-| `optionsSuccessStatus` | `number` | `204` | 预检响应状态码（200–299） |
-| `preflightContinue` | `boolean` | `false` | 为 `true` 时预检请求继续交由下游处理 |
-
-```ts
-cors({
-  origin: [
-    "https://app.example.com",
-    /^https:\/\/[a-z0-9-]+\.preview\.example\.com$/,
-  ],
-  credentials: true,
-  exposedHeaders: ["x-request-id", "ratelimit-remaining"],
-  maxAge: 86_400,
-});
-```
-
-### 2. `csrf(options?)`
-
-与 [Cookie 认证](/web/cookies) 配套的现代 CSRF 防护中间件：结合浏览器 Fetch Metadata（`Sec-Fetch-Site`）与 `Origin` / `Referer` 来源校验，并可选启用无状态双提交 Cookie（`timingSafeEqual` 恒定时间比对），校验失败抛出 `ForbiddenError`（`403`）。
-
-| 选项 | 类型 | 默认值 | 说明 |
-| --- | --- | --- | --- |
-| `safeMethods` | `readonly string[]` | `["GET", "HEAD", "OPTIONS"]` | 视为安全（免拦截）的 HTTP 方法 |
-| `trustedOrigins` | `readonly (string \| RegExp)[]` | `[]` | 额外信任的跨站来源白名单（字符串或正则） |
-| `allowSameSite` | `boolean` | `false` | 是否放行 `Sec-Fetch-Site: same-site`（同站不同子域请求） |
-| `requireOrigin` | `boolean` | `false` | 缺少 `Sec-Fetch-Site`、`Origin` 与 `Referer` 时是否拒绝（拦截非浏览器直连） |
-| `doubleSubmit` | `boolean \| CsrfDoubleSubmitOptions` | `undefined` | 启用无状态双提交 Cookie：安全方法自动下发 32 字节随机令牌，变更方法校验 Cookie 与请求头一致 |
-| `skip` | `(ctx) => boolean \| Promise<boolean>` | `undefined` | 返回 `true` 时跳过检查（如 Webhook 回调） |
-| `message` | `string` | `"CSRF validation failed"` | 校验失败时 `ForbiddenError` 的错误消息 |
-
-```ts
-csrf({
-  trustedOrigins: ["https://app.example.com"],
-  doubleSubmit: {
-    cookieName: "csrf-token",
-    headerName: "x-csrf-token",
-    cookieOptions: { path: "/", secure: true, sameSite: "lax", httpOnly: false },
-  },
-  skip: (ctx) => ctx.path.startsWith("/webhooks/"),
-});
-```
-
-### 3. `securityHeaders(options?)`
-
-启动期预计算静态头表，仅在响应尚未设置同名头时补齐安全策略，零热路径拼接开销。任意选项传 `false` 可禁用对应默认头。
-
-| 选项 | 对应响应头 | 默认值 |
-| --- | --- | --- |
-| `contentTypeOptions` | `X-Content-Type-Options` | `"nosniff"` |
-| `frameOptions` | `X-Frame-Options` | `"DENY"` |
-| `referrerPolicy` | `Referrer-Policy` | `"no-referrer"` |
-| `crossOriginOpenerPolicy` | `Cross-Origin-Opener-Policy` | `"same-origin"` |
-| `crossOriginResourcePolicy` | `Cross-Origin-Resource-Policy` | 未设置 |
-| `hsts` | `Strict-Transport-Security` | 未设置（`true` 输出 `max-age=31536000; includeSubDomains`，支持 `{ maxAge, includeSubDomains, preload }`） |
-| `csp` | `Content-Security-Policy` | 未设置 |
-| `permissionsPolicy` | `Permissions-Policy` | 未设置 |
-
-```ts
-securityHeaders({
-  hsts: { maxAge: 31_536_000, includeSubDomains: true, preload: true },
-  csp: "default-src 'self'",
-  frameOptions: "SAMEORIGIN",
-});
-```
-
-### 4. `rateLimit(options)`
-
-固定窗口限流中间件，默认内置**有界内存存储**（自动 `.unref()` 周期清理过期桶，达到 `maxEntries` 上限时淘汰最早条目防 OOM），同时通过 `RateLimitStore` 协议支持对接 Redis 或 `@sunxjs/cache` 实现分布式限流。
-
-| 选项 | 类型 | 默认值 | 说明 |
-| --- | --- | --- | --- |
-| `limit` | `number`（必填） | — | 单窗口内允许的最大请求数（正整数） |
-| `windowMs` | `number` | `60_000` | 窗口时长（毫秒） |
-| `keyGenerator` | `(ctx) => string \| Promise<string>` | `ctx.ip ?? "global"` | 限流维度键（可按用户 ID、API Key、租户或 IP 维度） |
-| `skip` | `(ctx) => boolean \| Promise<boolean>` | `undefined` | 返回 `true` 时跳过限流检查 |
-| `store` | `RateLimitStore` | 有界内存存储 | 自定义后端：`consume(key, windowMs) => { count, resetAt }` |
-| `maxEntries` | `number` | `10_000` | 默认内存存储的最大键数 |
-| `headers` | `boolean` | `true` | 是否下发 `RateLimit-Limit` / `RateLimit-Remaining` / `RateLimit-Reset` |
-| `message` | `string` | `"Too Many Requests"` | 超限时抛出 `TooManyRequestsError` 的提示文本 |
-
-超限时抛出 `TooManyRequestsError`（`429`），自动附带 `Retry-After` 与 `RateLimit-*` 头：
-
-```ts
-import { rateLimit, type RateLimitStore } from "@sunxjs/http";
-
-// 分布式自定义存储示例（对接 Redis 原子 INCR + PEXPIRE）
-const redisRateLimitStore: RateLimitStore = {
-  async consume(key, windowMs) {
-    const bucketKey = `rl:${key}`;
-    const count = await redis.incr(bucketKey);
-    let ttl = await redis.pttl(bucketKey);
-    if (count === 1 || ttl < 0) {
-      await redis.pexpire(bucketKey, windowMs);
-      ttl = windowMs;
-    }
-    return { count, resetAt: Date.now() + ttl };
-  },
-};
-
-const apiRateLimit = rateLimit({
-  limit: 120,
-  windowMs: 60_000,
-  store: redisRateLimitStore,
-  keyGenerator: (ctx) => ctx.get(CURRENT_USER)?.id ?? ctx.ip ?? "anonymous",
-  skip: (ctx) => ctx.path === "/livez" || ctx.path === "/readyz",
-});
-```
-
-### 5. `bodyLimit(options)`
-
-全局或路由级请求体大小限制中间件：优先依据 `Content-Length` 零读取快拒；对 `chunked` 或缺少 `Content-Length` 的请求体克隆流做有界字节计数，**不消费原始 `ctx.request`**，完全兼容下游 Schema 校验与处理器读取，超限时抛出 `HttpError(413)`。
-
-| 选项 | 类型 | 默认值 | 说明 |
-| --- | --- | --- | --- |
-| `maxBytes` | `number`（必填） | — | 允许的最大请求体字节数（正整数） |
-| `message` | `string` | `"Request body exceeds limit"` | 超限时返回 `413` 的错误消息 |
-
-```ts
-bodyLimit({ maxBytes: 1024 * 1024 }); // 1 MiB
-```
-
-### 6. `etag(options?)`
-
-遵循 RFC 9110 的 SHA-256 ETag 与 `If-None-Match` 条件协商中间件：对 `GET` / `HEAD` 的 2xx 可缓存响应计算确定性 ETag（自动跳过 SSE 流、`Cache-Control: no-store` 与超限响应）；命中 `If-None-Match` 时返回 `304 Not Modified`，剥离响应体并保留 `ETag`、`Cache-Control`、`Vary` 与 `Set-Cookie` 等关键头。
-
-| 选项 | 类型 | 默认值 | 说明 |
-| --- | --- | --- | --- |
-| `weak` | `boolean` | `true` | 是否生成弱 ETag（`W/"..."`） |
-| `maxBytes` | `number` | `5_242_880`（5 MiB） | 计算哈希的最大响应体字节数，超限自动跳过不缓冲 |
-
-```ts
-etag({ weak: true, maxBytes: 2 * 1024 * 1024 });
-```
-
-### 7. `healthCheck(options?)`
-
-K8s 友好探针中间件，响应 `GET` 与 `HEAD` 请求并自动下发 `Cache-Control: no-store`：
-
-- **`livenessPath`（默认 `"/livez"`）**：始终返回 `200 {"status":"ok"}`，且被 `HttpServer` 自动识别并在 `draining` 排空期豁免，避免 kubelet 在优雅停机期间误杀容器。
-- **`readinessPath`（默认 `"/readyz"`）**：并行执行所有 `checks` 并受单检查 `timeoutMs` 约束；全部通过返回 `200`，任一返回 `false`、抛错或超时返回 `503` 及各检查项详情；在 `draining` 排空期由框架门控直接返回 `503`，触发负载均衡迅速摘流。
-
-| 选项 | 类型 | 默认值 | 说明 |
-| --- | --- | --- | --- |
-| `livenessPath` | `string \| false` | `"/livez"` | 存活探针路径；传 `false` 禁用 |
-| `readinessPath` | `string \| false` | `"/readyz"` | 就绪探针路径；传 `false` 禁用 |
-| `checks` | `Record<string, () => void \| boolean \| Promise<void \| boolean>>` | `{}` | 就绪检查集合，返回 `false` 或抛异常即判定不健康 |
-| `timeoutMs` | `number` | `5_000` | 单项检查超时上限（毫秒） |
-
-```ts
-healthCheck({
-  livenessPath: "/livez",
-  readinessPath: "/readyz",
-  timeoutMs: 3_000,
-  checks: {
-    database: async () => await db.ping(),
-    cache: async () => await cache.ping(),
-  },
-});
-```
+- 安全与边界：[CORS 跨域](/middlewares/cors) · [CSRF 防护](/middlewares/csrf) · [Helmet 安全头](/middlewares/helmet) · [限流](/middlewares/rate-limit) · [请求体限制](/middlewares/body-limit) · [IP 过滤](/middlewares/ip-filter) · [Basic Auth 基本认证](/middlewares/basic-auth) · [Webhook 验签](/middlewares/webhook)
+- 缓存与传输：[ETag 缓存协商](/middlewares/etag) · [SWR 响应缓存](/middlewares/cache) · [响应压缩](/middlewares/compress) · [MessagePack 编解码](/middlewares/msgpack) · [静态文件](/middlewares/static) · [反向代理](/middlewares/proxy)
+- 运维与诊断：[Server-Timing 计时](/middlewares/timing) · [健康检查](/middlewares/health)
 
 ## 下一步
 

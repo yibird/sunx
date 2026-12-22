@@ -160,7 +160,7 @@ export class ChatGateway {
 `HttpModule` 默认导出 `HttpServer`，任何 HTTP Controller、队列消费者或定时任务都可注入它，向已订阅主题的 WebSocket 客户端推送消息：
 
 ```ts
-import { Controller, HttpServer, Post, defineRouteSchemas, type Input } from "@sunxjs/http";
+import { Controller, HttpServer, Post, defineRouteSchemas, type RouteContext } from "@sunxjs/http";
 import { z } from "zod";
 
 const announceSchema = defineRouteSchemas({
@@ -174,11 +174,11 @@ export class RoomsController {
   constructor(private readonly server: HttpServer) {}
 
   @Post("/:room/announce", announceSchema)
-  announce(input: Input<typeof announceSchema, "/:room/announce">) {
+  announce(ctx: RouteContext<typeof announceSchema, "/:room/announce">) {
     // 返回实际发送的字节数；没有订阅者时为 0
     const bytesSent = this.server.publish(
-      `room:${input.params.room}`,
-      JSON.stringify({ type: "announcement", text: input.body.text }),
+      `room:${ctx.params.room}`,
+      JSON.stringify({ type: "announcement", text: ctx.body.text }),
     );
     return { deliveredBytes: bytesSent };
   }

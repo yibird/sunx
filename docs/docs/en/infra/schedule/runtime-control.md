@@ -103,7 +103,7 @@ import {
   HttpModule,
   NotFoundError,
   Post,
-  type Input,
+  type RouteContext,
 } from "@sunxjs/http";
 import {
   DuplicateScheduleError,
@@ -170,8 +170,8 @@ class TenantSchedulesController {
   }
 
   @Get("/")
-  list(input: Input<{}, "/:tenantId">) {
-    const prefix = `tenant:${input.params.tenantId}:report:`;
+  list(ctx: RouteContext<"/:tenantId">) {
+    const prefix = `tenant:${ctx.params.tenantId}:report:`;
     return this.scheduler
       .list()
       .filter((entry) => entry.definition.id.startsWith(prefix))
@@ -179,9 +179,9 @@ class TenantSchedulesController {
   }
 
   @Post("/")
-  async create(input: Input<{}, "/:tenantId">) {
-    const body = (await input.request.json()) as CreateReportScheduleBody;
-    const tenantId = input.params.tenantId;
+  async create(ctx: RouteContext<"/:tenantId">) {
+    const body = (await ctx.request.json()) as CreateReportScheduleBody;
+    const tenantId = ctx.params.tenantId;
     const id = this.#scheduleId(tenantId, body.reportId);
 
     try {
@@ -212,9 +212,9 @@ class TenantSchedulesController {
   }
 
   @Post("/:reportId/pause")
-  pause(input: Input<{}, "/:tenantId/:reportId">) {
-    const id = this.#scheduleId(input.params.tenantId, input.params.reportId);
-    const abortRunning = input.query.get("abortRunning") === "true";
+  pause(ctx: RouteContext<"/:tenantId/:reportId">) {
+    const id = this.#scheduleId(ctx.params.tenantId, ctx.params.reportId);
+    const abortRunning = ctx.query.get("abortRunning") === "true";
     if (!this.scheduler.pause(id, { abortRunning })) {
       throw new NotFoundError(`Schedule "${id}" cannot be paused.`);
     }
@@ -222,8 +222,8 @@ class TenantSchedulesController {
   }
 
   @Post("/:reportId/resume")
-  resume(input: Input<{}, "/:tenantId/:reportId">) {
-    const id = this.#scheduleId(input.params.tenantId, input.params.reportId);
+  resume(ctx: RouteContext<"/:tenantId/:reportId">) {
+    const id = this.#scheduleId(ctx.params.tenantId, ctx.params.reportId);
     if (!this.scheduler.resume(id)) {
       throw new NotFoundError(`Schedule "${id}" cannot be resumed.`);
     }
@@ -231,8 +231,8 @@ class TenantSchedulesController {
   }
 
   @Post("/:reportId/trigger")
-  async triggerNow(input: Input<{}, "/:tenantId/:reportId">) {
-    const id = this.#scheduleId(input.params.tenantId, input.params.reportId);
+  async triggerNow(ctx: RouteContext<"/:tenantId/:reportId">) {
+    const id = this.#scheduleId(ctx.params.tenantId, ctx.params.reportId);
     try {
       const result = await this.scheduler.trigger(id);
       const snapshot = this.scheduler.get(id);
@@ -249,8 +249,8 @@ class TenantSchedulesController {
   }
 
   @Delete("/:reportId")
-  remove(input: Input<{}, "/:tenantId/:reportId">) {
-    const id = this.#scheduleId(input.params.tenantId, input.params.reportId);
+  remove(ctx: RouteContext<"/:tenantId/:reportId">) {
+    const id = this.#scheduleId(ctx.params.tenantId, ctx.params.reportId);
     if (!this.scheduler.remove(id, { abortRunning: true })) {
       throw new NotFoundError(`Schedule "${id}" does not exist.`);
     }

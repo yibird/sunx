@@ -2,15 +2,15 @@
 
 `@sunxjs/http` 在同一个客户端状态层中同时提供两种零第三方依赖的能力：
 
-- **Cookie（`ctx.cookies` / `input.cookies`）**：`CookieJar` 负责按 RFC 6265 懒解析请求 `Cookie`、浏览器安全前缀校验、HMAC-SHA256 签名与延迟合并响应 `Set-Cookie`。
-- **Session（`session()` + `getSession<T>(input)`）**：内置服务端会话中间件与可插拔 `SessionStore` 接口，默认提供有界 `MemorySessionStore`，支持签名 Cookie、密钥轮换、防会话固定攻击（`regenerate()`）、一次性 Flash 消息、滚动续期（`rolling`）以及异常路径提交。
+- **Cookie（`ctx.cookies` / `ctx.cookies`）**：`@sunxjs/http` 内置 `CookieJar`，负责按 RFC 6265 懒解析请求 `Cookie`、浏览器安全前缀校验、HMAC-SHA256 签名与延迟合并响应 `Set-Cookie`。
+- **Session（`ctx.session` / `ctx.session` + `getSession<T>(ctx)`）**：与 `CookieJar` 同为 `@sunxjs/http` 核心内置能力（无需安装或挂载中间件），通过 `HttpModule.forRoot({ session })` 配置可插拔 `SessionStore`（默认惰性有界 `MemorySessionStore`，未访问 `session` 的请求零开销），支持签名 Cookie、密钥轮换、防会话固定攻击（`regenerate()`）、一次性 Flash 消息、滚动续期（`rolling`）以及异常路径提交。
 
-| 维度 | Cookie / 签名 Cookie | `@sunxjs/http` Session | `@sunxjs/auth` |
+| 维度 | Cookie / 签名 Cookie | 内置 Session（`ctx.session`） | `@sunxjs/auth` |
 | --- | --- | --- | --- |
 | 数据存放位置 | 客户端 `Cookie` | 服务端 `SessionStore`（客户端仅持会话 ID） | 认证模块自有会话模型 |
 | 适用场景 | 主题偏好、轻量防篡改标记、CSRF token | 购物车、向导步骤、Flash 提示、通用服务端会话 | 完整登录态、RBAC / 权限与身份认证体系 |
 | 容量与隐私 | 受浏览器 ~4KB 限制；签名**不等于**加密 | 容量由存储决定，敏感数据不暴露给客户端 | 面向用户身份与授权的安全模型 |
-| 典型 API | `input.cookies.get/set/setSigned/getSigned` | `session()`、`getSession<T>(input)` | 认证服务与守卫 |
+| 典型 API | `ctx.cookies.get/set/setSigned/getSigned` | `ctx.session`、`getSession<T>(ctx)`、`HttpModule.forRoot({ session })` | 认证服务与守卫 |
 
 ## 工作模型：懒解析与延迟提交
 
@@ -37,15 +37,15 @@
 - **同名首个生效**（RFC 6265 §5.4）：当请求头中出现多个同名 Cookie 时（例如浏览器按路径由具体到宽泛排序发送），保留**最先出现**的值。
 
 ```ts
-import { Controller, Get, type Input } from "@sunxjs/http";
+import { Controller, Get, type RouteContext } from "@sunxjs/http";
 
 @Controller("/preferences")
 export class PreferencesController {
   @Get("/")
-  show(input: Input) {
-    const theme = input.cookies.get("theme") ?? "system";
-    const hasConsent = input.cookies.has("cookie_consent");
-    const all = input.cookies.getAll();
+  show(ctx: RouteContext) {
+    const theme = ctx.cookies.get("theme") ?? "system";
+    const hasConsent = ctx.cookies.has("cookie_consent");
+    const all = ctx.cookies.getAll();
 
     return { theme, hasConsent, all };
   }
@@ -84,14 +84,14 @@ export class PreferencesController {
 - 对不同 `path` 或 `domain` 的同名 Cookie，可在**同一次请求**中安全共存（例如迁移旧路径会话 Cookie）：
 
 ```ts
-import { Controller, Post, type Input } from "@sunxjs/http";
+import { Controller, Post, type RouteContext } from "@sunxjs/http";
 
 @Controller("/auth")
 export class AuthController {
   @Post("/login")
-  login(input: Input) {
+  login(ctx: RouteContext) {
     // 清理历史路径下的旧 Cookie，同时在根路径写入新会话 Cookie（支持链式调用）
-    input.cookies
+    ctx.cookies
       .delete("sid", { path: "/legacy", httpOnly: true, secure: true })
       .set("__Host-session", "tok_live_abc", {
         httpOnly: true,
@@ -105,9 +105,9 @@ export class AuthController {
   }
 
   @Post("/logout", { status: 204 })
-  logout(input: Input) {
+  logout(ctx: RouteContext) {
     // delete() 须匹配原 Cookie 的 path / domain 与安全前缀属性
-    input.cookies.delete("__Host-session", {
+    ctx.cookies.delete("__Host-session", {
       httpOnly: true,
       secure: true,
       path: "/",
@@ -145,7 +145,7 @@ export class AuthController {
 
 ```ts
 import { Injectable } from "@sunxjs/core";
-import { Controller, Get, Post, UnauthorizedError, type CookieSecret, type Input } from "@sunxjs/http";
+import { Controller, Get, Post, UnauthorizedError, type CookieSecret, type RouteContext } from "@sunxjs/http";
 import { AppConfig } from "./config.ts";
 
 @Injectable(AppConfig)
@@ -159,8 +159,8 @@ export class SessionController {
   }
 
   @Post("/issue")
-  issue(input: Input) {
-    input.cookies.setSigned("__Host-uid", "user_42", this.#secrets, {
+  issue(ctx: RouteContext) {
+    ctx.cookies.setSigned("__Host-uid", "user_42", this.#secrets, {
       httpOnly: true,
       secure: true,
       sameSite: "lax",
@@ -171,8 +171,8 @@ export class SessionController {
   }
 
   @Get("/me")
-  me(input: Input) {
-    const userId = input.cookies.getSigned("__Host-uid", this.#secrets);
+  me(ctx: RouteContext) {
+    const userId = ctx.cookies.getSigned("__Host-uid", this.#secrets);
     if (!userId) {
       throw new UnauthorizedError("Invalid or missing signed session cookie");
     }
@@ -183,12 +183,12 @@ export class SessionController {
 
 ## Session 会话管理
 
-`@sunxjs/http` 通过内置中间件 `session()` 与类型化读取函数 `getSession<T>(ctx)` 提供服务端会话能力。`Cookie` 只把一个 256-bit 随机 `sid`（或 HMAC 签名后的 `s:<sid>.<mac>`）发给浏览器，真正的业务数据保存在可插拔的 `SessionStore` 中。
+Session 与 Cookie 一样直接内置于 `@sunxjs/http` 核心中，无需注册任何中间件：在任意控制器或中间件中直接访问 `ctx.session` / `ctx.session`（或强类型辅助函数 `getSession<T>(ctx)`）即可读写会话；在默认配置下，未访问 `session` 的路由保持**零内存分配与零管线开销**。`Cookie` 只把一个 256-bit 随机 `sid`（或 HMAC 签名后的 `s:<sid>.<mac>`）发给浏览器，真正的业务数据保存在可插拔的 `SessionStore` 中。
 
-### 启用 `session()` 中间件与配置项
+### 在 `HttpModule.forRoot({ session })` 中配置 Session
 
 ```ts
-import { HttpModule, MemorySessionStore, session } from "@sunxjs/http";
+import { HttpModule, MemorySessionStore } from "@sunxjs/http";
 
 export interface AppSession {
   userId?: string;
@@ -197,26 +197,24 @@ export interface AppSession {
 }
 
 const http = HttpModule.forRoot({
-  middleware: [
-    session<AppSession>({
-      name: "__Host-sid",
-      secret: [process.env.SESSION_SECRET_V2!, process.env.SESSION_SECRET_V1!],
-      ttlMs: 1000 * 60 * 60 * 24 * 7,
-      rolling: true,
-      store: new MemorySessionStore<AppSession>(10_000),
-      cookie: {
-        path: "/",
-        httpOnly: true,
-        secure: true,
-        sameSite: "lax",
-      },
-      skip: (ctx) => ctx.path === "/livez" || ctx.path === "/readyz",
-    }),
-  ],
+  session: {
+    name: "__Host-sid",
+    secret: [process.env.SESSION_SECRET_V2!, process.env.SESSION_SECRET_V1!],
+    ttlMs: 1000 * 60 * 60 * 24 * 7,
+    rolling: true,
+    store: new MemorySessionStore<AppSession>(10_000),
+    cookie: {
+      path: "/",
+      httpOnly: true,
+      secure: true,
+      sameSite: "lax",
+    },
+    skip: (ctx) => ctx.path === "/livez" || ctx.path === "/readyz",
+  },
 });
 ```
 
-`SessionOptions<T>` 常用选项如下（启动期会对未知键、非法 `ttlMs`、空 `secret` 及浏览器拒绝的 Cookie 前缀/属性立即抛出 `HttpDefinitionError`）：
+`HttpModuleOptions.session`（支持 `boolean | SessionOptions<T>`，默认启用惰性 `MemorySessionStore`；传 `false` 可显式禁用）常用选项如下（启动期会对未知键、非法 `ttlMs`、空 `secret` 及浏览器拒绝的 Cookie 前缀/属性立即抛出 `HttpDefinitionError`）：
 
 | 选项 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
@@ -231,9 +229,9 @@ const http = HttpModule.forRoot({
 | `genId` | `(ctx: HttpContext) => string` | 256-bit `base64url` 随机串 | 自定义会话 ID 生成函数（须返回非空字符串） |
 | `skip` | `(ctx: HttpContext) => boolean \| Promise<boolean>` | `undefined` | 跳过加载与提交会话的请求（如探针、静态资源） |
 
-### 在控制器中使用 `getSession<T>(input)`
+### 在控制器中使用 `ctx.session` 与 `getSession<T>(ctx)`
 
-`getSession<T>(input)` 在普通处理器和 Schema 校验后的 `Input` 处理器中均可直接使用；若当前路由未注册 `session()` 中间件，会立即抛出 `HttpDefinitionError`。
+在普通处理器和 Schema 校验后的 `RouteContext` 处理器中，均可直接访问 `ctx.session`（或通过 `getSession<AppSession>(ctx)` 获得带业务接口约束的强类型视图）。
 
 | 属性 / 方法 | 返回类型 | 说明 |
 | --- | --- | --- |
@@ -251,34 +249,34 @@ const http = HttpModule.forRoot({
 | `peekFlash<V>(key)` | `V \| undefined` | 仅查看 Flash 消息，不消费 |
 | `consumeFlash<V>(key)` | `V \| undefined` | 读取并立即移除 Flash 消息 |
 
-> 所有会话变更与 `Set-Cookie` 均在 `session()` 中间件的 `finally` 块中统一提交：**即使处理器抛出异常或触发 `ErrorFilter`，已写入/销毁的会话变更仍会正确生效**。
+> 所有会话变更与 `Set-Cookie` 均在响应发送前由 `HttpServer` 自动提交：**即使处理器抛出异常或触发 `ErrorFilter`，已写入/销毁的会话变更仍会正确生效**。
 
 ### 登录防固定攻击（`regenerate()`）与登出（`destroy()`）
 
 ```ts
-import { Controller, Get, Post, getSession, type Input } from "@sunxjs/http";
+import { Controller, Get, getSession, Post, type RouteContext } from "@sunxjs/http";
 import type { AppSession } from "./session.ts";
 
 @Controller("/account")
 export class AccountController {
   @Post("/login")
-  login(input: Input) {
-    const sess = getSession<AppSession>(input);
+  login(ctx: RouteContext) {
+    const sess = getSession<AppSession>(ctx);
     // 认证成功后轮换会话 ID，并自动从存储中删除旧 ID，杜绝会话固定攻击
     sess.regenerate({ userId: "user_42", role: "member" });
     return { ok: true, sessionId: sess.id };
   }
 
   @Get("/me")
-  me(input: Input) {
-    const sess = getSession<AppSession>(input);
+  me(ctx: RouteContext) {
+    const sess = getSession<AppSession>(ctx);
     return { isNew: sess.isNew, user: sess.get("userId") ?? null };
   }
 
   @Post("/logout", { status: 204 })
-  logout(input: Input) {
+  logout(ctx: RouteContext) {
     // 从存储删除会话记录并向客户端下发 Max-Age=0 过期 Cookie
-    getSession<AppSession>(input).destroy();
+    getSession<AppSession>(ctx).destroy();
     return null;
   }
 }
@@ -289,19 +287,19 @@ export class AccountController {
 Flash 数据会随 `SessionRecord` 一起持久化（兼容 JSON 序列化），不会出现在 `session.data` 中：
 
 ```ts
-import { Controller, Get, Post, getSession, type Input } from "@sunxjs/http";
+import { Controller, Get, Post, type RouteContext } from "@sunxjs/http";
 
 @Controller("/forms")
 export class FormController {
   @Post("/submit")
-  submit(input: Input) {
-    getSession(input).flash("notice", "配置已保存");
-    return input.redirect("/forms/done", 303);
+  submit(ctx: RouteContext) {
+    ctx.session.flash("notice", "配置已保存");
+    return ctx.redirect("/forms/done", 303);
   }
 
   @Get("/done")
-  done(input: Input) {
-    const notice = getSession(input).consumeFlash<string>("notice");
+  done(ctx: RouteContext) {
+    const notice = ctx.session.consumeFlash<string>("notice");
     return { notice: notice ?? null };
   }
 }
@@ -352,10 +350,13 @@ export class RedisSessionStore<T extends object = SessionData> implements Sessio
 
 1. **Cookie 属性加固**：优先使用 `__Host-` 前缀、`httpOnly: true`、`secure: true`；同站使用 `sameSite: "lax"`（仅在确需跨站携带时才使用 `sameSite: "none"`）。
 2. **显式 CORS 白名单**：在 `cors()` 中开启 `credentials: true` 时，务必指定明确的 `origin` 白名单（支持字符串与 `RegExp` 混合数组），避免生产环境使用通配回显。
-3. **启用 `csrf()` 防护**：结合浏览器 Fetch Metadata（`Sec-Fetch-Site`）、`Origin` / `Referer` 校验以及可选的无状态双提交 Cookie（`doubleSubmit: true`）拦截跨站伪造写请求（详见 [中间件、状态与错误处理](/web/middleware-and-errors#2-csrfoptions)）。
+3. **启用 `csrf()` 防护**：结合浏览器 Fetch Metadata（`Sec-Fetch-Site`）、`Origin` / `Referer` 校验以及可选的无状态双提交 Cookie（`doubleSubmit: true`）拦截跨站伪造写请求（详见 [中间件](/web/middleware-and-errors)）。
 
 ```ts
-import { HttpModule, cors, csrf, securityHeaders } from "@sunxjs/http";
+import { HttpModule } from "@sunxjs/http";
+import { cors } from "@sunxjs/http-cors";
+import { csrf } from "@sunxjs/http-csrf";
+import { helmet } from "@sunxjs/http-helmet";
 
 const http = HttpModule.forRoot({
   middleware: [
@@ -381,7 +382,7 @@ const http = HttpModule.forRoot({
       },
       skip: (ctx) => ctx.path.startsWith("/webhooks/"),
     }),
-    securityHeaders({ hsts: true }),
+    helmet({ hsts: true }),
   ],
 });
 ```

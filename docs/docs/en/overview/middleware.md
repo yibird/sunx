@@ -74,12 +74,11 @@ Global (forRoot -> app.use)
 
 ```ts
 // src/app.module.ts
-import { Injectable, Module } from "@sunxjs/core";
+import { Module } from "@sunxjs/core";
 import { Controller, Get, HttpModule, Middleware } from "@sunxjs/http";
 import { RequestLoggerMiddleware, timingMiddleware } from "./middleware.ts";
 
-// Controller-level and route-level mounting
-@Injectable()
+// Controller-scoped and route-level mounting
 @Middleware(mw1, mw2) // Equivalent to @Controller("/cats", { middleware: [mw1, mw2] })
 @Controller("/cats")
 export class CatsController {
@@ -145,18 +144,27 @@ export async function requestIdMiddleware(ctx: HttpContext, next: HttpNext): Pro
 
 Read it in handlers with `ctx.get(REQUEST_ID)` (inferred as `string | undefined`). `ctx.has(REQUEST_ID)` and `ctx.delete(REQUEST_ID)` are also available.
 
-## 7 zero-dependency built-in middlewares
+## Official Standalone HTTP Middleware Packages
 
-`@sunxjs/http` ships 7 zero-dependency built-in middleware factories out of the box:
+To keep `@sunxjs/http` focused on core HTTP primitives (routing, validation, built-in cookies, and built-in sessions), Sunx publishes 16 zero-dependency middleware packages that you install on demand:
 
-| Middleware | Purpose | Key options and defaults |
+| Package | Factory | Purpose |
 | --- | --- | --- |
-| `cors(options?)` | Sets CORS headers and handles `OPTIONS` preflight requests | `origin` (default `"*"`), `methods`, `allowedHeaders`, `exposedHeaders`, `credentials`, `maxAge`, `optionsSuccessStatus` (default `204`) |
-| `securityHeaders(options?)` | Adds standard HTTP security response headers | `contentTypeOptions` (`"nosniff"`), `frameOptions` (`"DENY"`), `referrerPolicy` (`"no-referrer"`), `crossOriginOpenerPolicy` (`"same-origin"`), `hsts`, `csp`, `permissionsPolicy` |
-| `csrf(options?)` | Validates `Sec-Fetch-Site`, `Origin`/`Referer`, or double-submit cookies against CSRF | `safeMethods` (`["GET", "HEAD", "OPTIONS"]`), `trustedOrigins`, `allowSameSite`, `requireOrigin`, `doubleSubmit`, `skip` |
-| `bodyLimit(options)` | Enforces maximum request body bytes, returning `413` when exceeded | `maxBytes` (required, positive integer), `message` |
-| `etag(options?)` | Computes SHA-256 `ETag` values and answers matching `If-None-Match` requests with `304` | `weak` (default `true`), `maxBytes` (default `5 MiB`) |
-| `rateLimit(options)` | Enforces windowed rate limits with `RateLimit-*` / `Retry-After` headers (`429` when exceeded) | `limit` (required, positive integer), `windowMs` (default `60_000`), `keyGenerator` (default `ctx.ip ?? "global"`), `store`, `maxEntries` (default `10_000`), `skip` |
-| `healthCheck(options?)` | Exposes liveness and readiness probe endpoints (`GET`/`HEAD` only; `503` on failure) | `livenessPath` (default `"/livez"`), `readinessPath` (default `"/readyz"`), `checks`, `timeoutMs` (default `5_000`) |
+| `@sunxjs/http-cors` | `cors(options?)` | Sets CORS headers and handles `OPTIONS` preflight requests |
+| `@sunxjs/http-helmet` | `helmet(options?)` | Adds standard HTTP security response headers (HSTS, CSP, Frame-Options, etc.) |
+| `@sunxjs/http-csrf` | `csrf(options?)` | Validates `Sec-Fetch-Site`, `Origin`/`Referer`, or double-submit cookies against CSRF |
+| `@sunxjs/http-body-limit` | `bodyLimit(options)` | Enforces maximum request body bytes, returning `413` when exceeded |
+| `@sunxjs/http-etag` | `etag(options?)` | Computes SHA-256 `ETag` values and answers matching `If-None-Match` requests with `304` |
+| `@sunxjs/http-rate-limit` | `rateLimit(options)` | Enforces windowed rate limits with `RateLimit-*` / `Retry-After` headers (`429` when exceeded) |
+| `@sunxjs/http-health` | `health(options?)` | Exposes liveness and readiness probe endpoints (auto-exempt during drain; `503` on failure) |
+| `@sunxjs/http-timing` | `timing(options?)` | Sub-microsecond `Bun.nanoseconds()` W3C `Server-Timing` headers with zero-Promise sync fast path |
+| `@sunxjs/http-static` | `serveStatic(options)` | Zero-copy `Bun.file()` static file and SPA serving (`304`, `206` ranges, symlink guard) |
+| `@sunxjs/http-msgpack` | `msgpack(options?)` | `application/msgpack` payload decoding & response negotiation with zero-Promise JSON fast path |
+| `@sunxjs/http-compress` | `compress(options?)` | Bun 1.5 native `zstd` / `br` / `gzip` / `deflate` response compression |
+| `@sunxjs/http-ip-filter` | `ipFilter(options)` | Precompiled 32-bit IPv4 & 128-bit `BigInt` IPv6 CIDR masks with zero hot-path regexes |
+| `@sunxjs/http-webhook` | `webhook(options)` | `timingSafeEqual` raw-byte webhook signature verification, key rotation, replay window & `ctx.webhook` |
+| `@sunxjs/http-proxy` | `proxy(options)` | Zero-buffered Bun `fetch()` streaming reverse proxy with RFC 9110 hop-by-hop stripping, `X-Forwarded-*`, `504` timeout & SSRF origin locking |
+| `@sunxjs/http-cache` | `cache(options?)` | `stale-while-revalidate` response cache with weak ETag/`304`, single-flight stampede protection & `bun:sqlite` persistence |
+| `@sunxjs/http-basic-auth` | `basicAuth(options)` | Startup SHA-256 pre-hashed HTTP Basic Auth with anti-enumeration `timingSafeEqual` verification |
 
-For advanced configuration, `ErrorFilter`, and `HttpError` mapping, continue to [Middleware, State & Error Handling](/en/web/middleware-and-errors).
+For the full comparison between global and controller-scoped middleware, advanced options, and each `@sunxjs/http-*` package, see [Middleware](/en/web/middleware-and-errors). For `ErrorFilter` and `HttpError`, see [Exception Filters](/en/web/exception-filters).

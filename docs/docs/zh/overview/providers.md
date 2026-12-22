@@ -14,9 +14,37 @@
 
 Sunx 提供三种互补的依赖声明方式，你可以按工程偏好自由选择，甚至在同一项目中混用。
 
-### 1. 显式声明：`@Injectable(...)` 或 `static readonly inject`
+### 1. 编译期/预加载 AST 推断：`@sunxjs/transform`（官方推荐）
 
-最推荐的零构建方案：直接按构造函数参数顺序把运行时 Token 传入 `@Injectable(...)`，或者声明静态属性 `static readonly inject`（遇到 ESM 循环引用 TDZ 时也可用 `static get inject()` getter）。
+官方推荐的依赖声明方式：启用 `@sunxjs/transform` 后，你只需要编写构造函数参数类型标注，省去重复的 `@Injectable(...)` 列表。它会在预加载或构建期通过 AST 自动写入 `Symbol.for("sunx:deps")` 元数据；对于接口或第三方类型等运行时不存在的 Token，使用 `Injected<typeof TOKEN>` 标记即可（运行时完全擦除）：
+
+```toml
+# bunfig.toml
+preload = ["@sunxjs/transform/preload"]
+
+[test]
+preload = ["@sunxjs/transform/preload"]
+```
+
+```ts
+// src/cats.service.ts（无需 @Injectable）
+import { LOGGER, type Injected } from "@sunxjs/core";
+import { CATS_REPOSITORY } from "./tokens.ts";
+
+export class CatsService {
+  // 类 Token 直接写类型；非类 Token 使用 Injected<typeof TOKEN>
+  constructor(
+    private readonly repo: Injected<typeof CATS_REPOSITORY>,
+    private readonly logger: Injected<typeof LOGGER>,
+  ) {}
+}
+```
+
+配置方式与构建插件（`createTransformPlugin`）详见 [自动依赖注入（Transform）](/guide/core/transform)。
+
+### 2. 显式声明：`@Injectable(...)` 或 `static readonly inject`
+
+如果你希望零构建插件运行，可以直接按构造函数参数顺序把运行时 Token 传入 `@Injectable(...)`，或者声明静态属性 `static readonly inject`（遇到 ESM 循环引用 TDZ 时也可用 `static get inject()` getter）：
 
 ```ts
 // src/cats.service.ts
@@ -32,7 +60,7 @@ export interface CacheClient {
 export const CATS_REPOSITORY = createToken<CatsRepository>("cats:repo");
 export const CACHE = createToken<CacheClient>("cats:cache");
 
-// 方式 1A：装饰器显式声明（参数顺序与 constructor 一一对应）
+// 方式 2A：装饰器显式声明（参数顺序与 constructor 一一对应）
 @Injectable(CATS_REPOSITORY, LOGGER)
 export class CatsService {
   constructor(
@@ -46,7 +74,7 @@ export class CatsService {
   }
 }
 
-// 方式 1B：等价的静态属性声明（无需装饰器）
+// 方式 2B：等价的静态属性声明（无需装饰器）
 export class CatsSummaryService {
   static readonly inject = [CATS_REPOSITORY, LOGGER] as const;
 
@@ -72,34 +100,6 @@ export class CatsSummaryService {
 ```
 
 :::
-
-### 2. 编译期/预加载 AST 推断：`@sunxjs/transform`
-
-如果你希望像传统 DI 那样只写构造函数类型标注、省去 `@Injectable(...)` 列表，可以启用 `@sunxjs/transform`。它会通过 AST 在预加载或构建期自动写入 `Symbol.for("sunx:deps")` 元数据；对于接口或第三方类型等运行时不存在的 Token，使用 `Injected<typeof TOKEN>` 标记即可（运行时完全擦除）：
-
-```toml
-# bunfig.toml
-preload = ["@sunxjs/transform/preload"]
-
-[test]
-preload = ["@sunxjs/transform/preload"]
-```
-
-```ts
-// src/cats.service.ts（无需 @Injectable）
-import { LOGGER, type Injected } from "@sunxjs/core";
-import { CATS_REPOSITORY } from "./tokens.ts";
-
-export class CatsService {
-  // 类 Token 直接写类型；非类 Token 使用 Injected<typeof TOKEN>
-  constructor(
-    private readonly repo: Injected<typeof CATS_REPOSITORY>,
-    private readonly logger: Injected<typeof LOGGER>,
-  ) {}
-}
-```
-
-配置方式与构建插件（`createTransformPlugin`）详见 [自动依赖注入（Transform）](/guide/core/transform)。
 
 ### 3. 构造期逃生口：`inject(TOKEN)`
 

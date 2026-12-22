@@ -21,8 +21,8 @@ const HTTP_SHUTDOWN_NODES_ZH: readonly FlowNode[] = [
     subtitle: "自动放行 /livez，/readyz 返回 503 通知摘流",
     branchLabel: "排空期并行生效",
     detail:
-      "内置 healthCheck() 的 livenessPath（默认 GET/HEAD /livez）在排空期自动豁免，防止 kubelet 误杀仍在收尾的 Pod；readinessPath（/readyz）返回 503 告知 Service 立即摘除流量；亦可通过 shutdown.allowDuringDrain(req) 豁免 /metrics 等管理路径。",
-    apis: ["healthCheck()", "shutdown.allowDuringDrain"],
+      "@sunxjs/http-health 的 health() livenessPath（默认 GET/HEAD /livez）在排空期自动豁免，防止 kubelet 误杀仍在收尾的 Pod；readinessPath（/readyz）返回 503 告知 Service 立即摘除流量；亦可通过 shutdown.allowDuringDrain(req) 豁免 /metrics 等管理路径。",
+    apis: ["health()", "shutdown.allowDuringDrain"],
   },
   {
     id: "drain-delay",
@@ -121,8 +121,8 @@ const HTTP_SHUTDOWN_NODES_EN: readonly FlowNode[] = [
     subtitle: "/livez stays 200; /readyz returns 503 to trigger LB removal",
     branchLabel: "Active During Drain",
     detail:
-      "Built-in healthCheck() livenessPath (/livez) is automatically exempt so kubelet won't kill a draining pod. readinessPath (/readyz) fails with 503 so Kubernetes removes the pod from Endpoints.",
-    apis: ["healthCheck()", "shutdown.allowDuringDrain"],
+      "@sunxjs/http-health health() livenessPath (/livez) is automatically exempt so kubelet won't kill a draining pod. readinessPath (/readyz) fails with 503 so Kubernetes removes the pod from Endpoints.",
+    apis: ["health()", "shutdown.allowDuringDrain"],
   },
   {
     id: "drain-delay",

@@ -77,7 +77,8 @@ export type AppRouter = typeof appRouter;
 
 ```ts
 import { defineModule } from "@sunxjs/core";
-import { cors, HttpFactory, HttpModule } from "@sunxjs/http";
+import { HttpFactory, HttpModule } from "@sunxjs/http";
+import { cors } from "@sunxjs/http-cors";
 import { RpcMiddleware, RpcModule } from "@sunxjs/rpc";
 import { appRouter } from "./router.ts";
 

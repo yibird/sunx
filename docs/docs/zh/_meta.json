@@ -60,6 +60,13 @@
     "collapsible": true,
     "collapsed": true
   },
+  {
+    "type": "dir",
+    "name": "middlewares",
+    "label": "中间件集合",
+    "collapsible": true,
+    "collapsed": true
+  },
   { "type": "divider" },
   {
     "type": "dir",

@@ -215,14 +215,14 @@ TypeOrmModule.forRootAsync({
 | `manualInitialization` | `false` | 只构建 `DataSource` 不自动调用 `initialize()` |
 | `acquireTimeout` | `30000` | SQLite 单连接排队超时（毫秒），超限抛出 `AcquireTimeoutError` |
 
-健康检查可直接配合 `@sunxjs/http` 的 `healthCheck()` 使用：
+健康检查可直接配合 `@sunxjs/http-health` 的 `health()` 使用：
 
 ```ts
-import { healthCheck } from "@sunxjs/http";
+import { health } from "@sunxjs/http-health";
 import { typeormCheck } from "@sunxjs/typeorm";
 
 app.use(
-  healthCheck({
+  health({
     checks: { database: typeormCheck(dataSource) }, // 可选 { query: "SELECT 1" }
   }),
 );

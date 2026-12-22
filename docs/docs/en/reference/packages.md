@@ -1,15 +1,31 @@
 # Package Matrix & Exports
 
-Sunx follows a **microkernel + orthogonal infrastructure packages** architecture across **22 standalone packages**. Optional ecosystem integrations (TypeBox, ConnectRPC / Protobuf, GraphQL, Drizzle, Prisma, TypeORM, Scalar, Swagger UI, BullMQ, RabbitMQ, Nodemailer) are isolated behind dedicated subpath exports and optional `peerDependencies`, so unused adapters never enter your dependency graph or bundle.
+Sunx follows a **microkernel + orthogonal infrastructure packages + install-on-demand middlewares** architecture across **36 standalone packages** (22 core & infrastructure modules under `packages/*` plus 14 standalone HTTP middleware packages under `middlewares/*`). Optional ecosystem integrations (TypeBox, ConnectRPC / Protobuf, GraphQL, Drizzle, Prisma, TypeORM, Scalar, Swagger UI, BullMQ, RabbitMQ, Nodemailer) are isolated behind dedicated subpath exports and optional `peerDependencies`, so unused adapters never enter your dependency graph or bundle.
 
-## 22-Package Matrix
+## 36-Package Matrix
 
 | Package | Responsibility & Guide | Subpath Exports | Runtime Dependencies | Optional Peer Dependencies / CLI |
 |---|---|---|---|---|
 | `@sunxjs/cli` | Zero-dep scaffolding & dev CLI: `new`, `generate`, `start`, `dev`, `build`, `info` ([CLI Scaffolding](/en/guide/start/cli)) | `.` | **None (zero deps)** | CLI: `sunx` (`bunx @sunxjs/cli new <name>`) |
 | `@sunxjs/core` | Module boundaries, AOT DI, multi-env config, `EventBus`, lifecycle, scopes, base `Logger` ([Core Concepts](/en/guide/core/concepts)) | `.` | **None (zero deps)** | — |
 | `@sunxjs/transform` | Optional Bun build/preload plugin: static constructor & `Injected<typeof TOKEN>` analysis ([Transform](/en/guide/core/transform)) | `.`, `./preload` | `oxc-parser` (build/preload only; install as `devDependencies`) | `@types/bun >= 1.5.0`, `typescript >= 5.0.0` |
-| `@sunxjs/http` | Native `Bun.serve` routing, controllers, middleware, validation, SSE, WebSocket, `app.inject()` ([HTTP Overview](/en/web/overview)) | `.`, `./typebox` | `@sunxjs/core` | `@sinclair/typebox >= 0.34.0` (optional) |
+| `@sunxjs/http` | Native `Bun.serve` routing, controllers, built-in cookies & sessions, middleware pipeline, validation, SSE, WebSocket, `app.inject()` ([HTTP Overview](/en/web/overview)) | `.`, `./typebox` | `@sunxjs/core` | `@sinclair/typebox >= 0.34.0` (optional) |
+| `@sunxjs/http-cors` | Standalone CORS & `OPTIONS` preflight middleware ([HTTP Middleware](/en/web/middleware-and-errors)) | `.` | **None (zero deps)** | `@sunxjs/http` |
+| `@sunxjs/http-csrf` | Standalone Fetch Metadata, `Origin`/`Referer` & double-submit cookie CSRF middleware ([HTTP Middleware](/en/web/middleware-and-errors)) | `.` | **None (zero deps)** | `@sunxjs/http` |
+| `@sunxjs/http-helmet` | Standalone HTTP security headers middleware ([HTTP Middleware](/en/web/middleware-and-errors)) | `.` | **None (zero deps)** | `@sunxjs/http` |
+| `@sunxjs/http-rate-limit` | Standalone fixed-window rate limiter with bounded LRU memory store ([HTTP Middleware](/en/web/middleware-and-errors)) | `.` | **None (zero deps)** | `@sunxjs/http` |
+| `@sunxjs/http-body-limit` | Standalone request payload size limit middleware ([HTTP Middleware](/en/web/middleware-and-errors)) | `.` | **None (zero deps)** | `@sunxjs/http` |
+| `@sunxjs/http-etag` | Standalone RFC 9110 SHA-256 ETag & `304` negotiation middleware ([HTTP Middleware](/en/web/middleware-and-errors)) | `.` | **None (zero deps)** | `@sunxjs/http` |
+| `@sunxjs/http-health` | Standalone Kubernetes `/livez` & `/readyz` probe middleware ([HTTP Middleware](/en/web/middleware-and-errors)) | `.` | **None (zero deps)** | `@sunxjs/http` |
+| `@sunxjs/http-timing` | Standalone sub-microsecond `Bun.nanoseconds()` W3C `Server-Timing` middleware ([HTTP Middleware](/en/web/middleware-and-errors)) | `.` | **None (zero deps)** | `@sunxjs/http` |
+| `@sunxjs/http-static` | Standalone zero-copy `Bun.file()` static file & SPA serving middleware ([Static Files](/en/web/static-files)) | `.` | **None (zero deps)** | `@sunxjs/http` |
+| `@sunxjs/http-msgpack` | Standalone `application/msgpack` payload decoding & response negotiation middleware ([HTTP Middleware](/en/web/middleware-and-errors)) | `.` | **None (zero deps)** | `@sunxjs/http` |
+| `@sunxjs/http-compress` | Standalone Bun 1.5 native `zstd` / `br` / `gzip` / `deflate` response compression middleware ([HTTP Middleware](/en/web/middleware-and-errors)) | `.` | **None (zero deps)** | `@sunxjs/http` |
+| `@sunxjs/http-ip-filter` | Standalone nanosecond IPv4/IPv6 CIDR mask allow/deny middleware ([HTTP Middleware](/en/web/middleware-and-errors)) | `.` | **None (zero deps)** | `@sunxjs/http` |
+| `@sunxjs/http-webhook` | Standalone `timingSafeEqual` raw-byte webhook signature verification, key rotation & replay guard ([HTTP Middleware](/en/web/middleware-and-errors)) | `.` | **None (zero deps)** | `@sunxjs/http` |
+| `@sunxjs/http-proxy` | Standalone zero-buffered Bun `fetch()` streaming reverse proxy & API gateway middleware ([Reverse Proxy](/en/middlewares/proxy)) | `.` | **None (zero deps)** | `@sunxjs/http` |
+| `@sunxjs/http-cache` | Standalone `stale-while-revalidate` response cache with weak ETag/`304`, single-flight stampede protection & `bun:sqlite` persistence ([Response Cache](/en/middlewares/cache)) | `.` | **None (zero deps)** | `@sunxjs/http` |
+| `@sunxjs/http-basic-auth` | Standalone startup SHA-256 pre-hashed HTTP Basic Auth middleware with anti-enumeration `timingSafeEqual` ([Basic Auth](/en/middlewares/basic-auth)) | `.` | **None (zero deps)** | `@sunxjs/http` |
 | `@sunxjs/rpc` | Dual-mode RPC: zero-dep end-to-end type-safe TS RPC (Unary + SSE streaming) & Connect / gRPC-Web ([RPC](/en/rpc)) | `.`, `./connect`, `./testing` | `@sunxjs/core` | `@sunxjs/http` (optional), `@connectrpc/connect >= 2.0.0` (optional), `@bufbuild/protobuf >= 2.0.0` (optional) |
 | `@sunxjs/graphql` | Production GraphQL: code-first & schema-first, TC39 Stage 3 decorators, DataLoader, LRU document cache, depth/complexity limits, SSE & `graphql-ws` ([GraphQL](/en/graphql)) | `.` | `@sunxjs/core` | `graphql ^16.8.1 || ^17.0.0`, `graphql-ws` (optional), `@sunxjs/http` (optional) |
 | `@sunxjs/openapi` | Full-app route auto-discovery, OpenAPI 3.1/3.2 generation, Scalar / Swagger UI renderers ([OpenAPI](/en/openapi)) | `.`, `./scalar`, `./swagger`, `./testing` | `@sunxjs/core`, `@sunxjs/http` | `@scalar/api-reference ^1.68.0` (optional), `swagger-ui-dist ^5.32.14` (optional); CLI: `sunx-openapi` |
@@ -85,8 +101,9 @@ Sunx enforces public API boundaries strictly through `package.json` `exports`. *
 
 | Import Path | Primary Exports |
 |---|---|
-| `@sunxjs/http` | `HttpFactory`, `HttpModule`, `HttpServer`, route decorators (`@Controller`, `@Get`, `@Post`, etc.), `@Middleware`, `@WebSocket`, built-in middleware (`cors`, `securityHeaders`, `rateLimit`, `healthCheck`), `ErrorFilter`, `HttpError` hierarchy |
+| `@sunxjs/http` | `HttpFactory`, `HttpModule`, `HttpServer`, route decorators (`@Controller`, `@Get`, `@Post`, etc.), `@Middleware`, `@WebSocket`, `CookieJar`, `HttpSession`, `MemorySessionStore`, `getSession`, `ErrorFilter`, `HttpError` hierarchy |
 | `@sunxjs/http/typebox` | TypeBox schema adapter (optional peer `@sinclair/typebox`; Zod, Valibot, and ArkType work natively via Standard Schema v1 without an adapter) |
+| `@sunxjs/http-cors` / `-csrf` / `-helmet` / `-rate-limit` / `-body-limit` / `-etag` / `-cache` / `-basic-auth` / `-health` / `-timing` / `-static` / `-msgpack` / `-compress` / `-ip-filter` / `-webhook` / `-proxy` | 16 standalone zero-dependency HTTP middleware packages: `cors()`, `csrf()`, `helmet()`, `rateLimit()`, `bodyLimit()`, `etag()`, `cache()`, `basicAuth()`, `health()`, `timing()`, `serveStatic()`, `msgpack()`, `compress()`, `ipFilter()`, `webhook()`, `proxy()` |
 | `@sunxjs/rpc` | `defineProcedure`, `defineRpcRouter`, `mergeRpcRouters`, `RpcServer`, `createRpcServer`, `RpcModule`, `RpcMiddleware`, `rpcMiddleware`, `createRpcClient`, `createRpcStateKey`, `JsonRpcCodec`, `RPC_CODES`, `RPC_EVENTS`, and `RpcError` hierarchy |
 | `@sunxjs/rpc/connect` | `defineConnectService`, `ConnectServer`, `createConnectServer`, `ConnectModule`, `ConnectMiddleware`, `connectMiddleware`, `isNativeGrpcContentType`, `detectConnectProtocol` (built-in zero-dep Connect / gRPC-Web engine + optional `@connectrpc/connect` & `@bufbuild/protobuf` bridge) |
 | `@sunxjs/rpc/testing` | `createTestRpcClient()`, `verifyRpcCodecContract()` |

@@ -31,7 +31,7 @@ bun --preload @sunxjs/transform/preload ./src/main.ts
 
 :::info Why Do Unmatched Requests Flow Through Global Middleware?
 
-Browser `OPTIONS` preflight requests and Kubernetes probes (`/livez`, `/readyz`) rarely have explicit controller routes. Routing unmatched requests through global middleware and `ErrorFilter` allows `cors()`, `healthCheck()`, and logging/tracing middleware to work seamlessly with zero boilerplate routes, while preserving an ultra-fast direct 404 path whenever no global middleware or custom `onError` filter is configured.
+Browser `OPTIONS` preflight requests and Kubernetes probes (`/livez`, `/readyz`) rarely have explicit controller routes. Routing unmatched requests through global middleware and `ErrorFilter` allows `cors()`, `health()`, and logging/tracing middleware to work seamlessly with zero boilerplate routes, while preserving an ultra-fast direct 404 path whenever no global middleware or custom `onError` filter is configured.
 
 :::
 
@@ -41,16 +41,10 @@ Browser `OPTIONS` preflight requests and Kubernetes probes (`/livez`, `/readyz`)
 
 ```ts
 import { createLogger, defineModule } from "@sunxjs/core";
-import {
-  Controller,
-  Get,
-  HttpFactory,
-  HttpModule,
-  cors,
-  healthCheck,
-  securityHeaders,
-  type Input,
-} from "@sunxjs/http";
+import { Controller, Get, HttpFactory, HttpModule, type RouteContext } from "@sunxjs/http";
+import { cors } from "@sunxjs/http-cors";
+import { health } from "@sunxjs/http-health";
+import { helmet } from "@sunxjs/http-helmet";
 
 class UserService {
   find(id: string) {
@@ -63,8 +57,8 @@ class UsersController {
   constructor(private readonly users: UserService) {}
 
   @Get("/:id")
-  find(input: Input<{}, "/:id">) {
-    return this.users.find(input.params.id);
+  find(ctx: RouteContext<"/:id">) {
+    return this.users.find(ctx.params.id);
   }
 }
 
@@ -91,8 +85,8 @@ const app = await HttpFactory.create(rootModule, { logger });
 
 // Append global middleware before listen() or the first inject() call
 app.use(
-  healthCheck({ checks: { db: async () => true } }),
-  securityHeaders({ hsts: true }),
+  health({ checks: { db: async () => true } }),
+  helmet({ hsts: true }),
   cors({ origin: ["https://app.example.com"], credentials: true }),
 );
 
@@ -157,7 +151,9 @@ Pass `port: 0` to let the OS assign an ephemeral free port (ideal for parallel i
 Use `HttpModule.forRootAsync` when server ports, CORS origins, trusted proxies, or timeouts must be resolved from container services or configuration providers:
 
 ```ts
-import { HttpModule, cors, securityHeaders } from "@sunxjs/http";
+import { HttpModule } from "@sunxjs/http";
+import { cors } from "@sunxjs/http-cors";
+import { helmet } from "@sunxjs/http-helmet";
 import { AppConfig } from "./config.ts";
 
 const httpModule = HttpModule.forRootAsync({
@@ -171,7 +167,7 @@ const httpModule = HttpModule.forRootAsync({
       trustedProxies: 1,
     },
     middleware: [
-      securityHeaders({ hsts: config.values.app.env === "production" }),
+      helmet({ hsts: config.values.app.env === "production" }),
       cors({ origin: config.values.http.corsOrigin, credentials: true }),
     ],
     shutdown: {
@@ -244,12 +240,13 @@ When the process receives `SIGTERM`/`SIGINT` or you call `app.drain()` / `app.cl
 ### Production Kubernetes Setup
 
 ```ts
-import { HttpFactory, HttpModule, healthCheck } from "@sunxjs/http";
+import { HttpFactory, HttpModule } from "@sunxjs/http";
+import { health } from "@sunxjs/http-health";
 
 const httpModule = HttpModule.forRoot({
   timeout: 30_000,
   middleware: [
-    healthCheck({
+    health({
       livenessPath: "/livez",   // Auto-exempt during drain so kubelet does not SIGKILL
       readinessPath: "/readyz", // Returns 503 during drain so Service removes the endpoint
       checks: {

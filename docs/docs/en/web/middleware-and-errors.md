@@ -1,6 +1,6 @@
 # Middleware
 
-`@sunxjs/http` middleware uses the classic onion model (`async (ctx, next) => Response`) folded into a single execution chain at startup. Combined with typed state keys and 8 zero-dependency built-in production middlewares (including [`session()`](/en/web/cookies#sessions)), you have everything needed for cross-cutting concerns. For HTTP status codes, `HttpError`, and `ErrorFilter`, see [Exception Filters](/en/web/exception-filters).
+`@sunxjs/http` middleware uses the classic onion model (`(ctx, next) => Response | Promise<Response>`) folded into a single execution chain at startup (with `sync: true` middlewares preserving Sunx's zero-Promise synchronous fast path). Core HTTP capabilities—including routing, validation, cookies, and server-side sessions ([Cookies & Sessions](/en/web/cookies))—are built directly into `@sunxjs/http`, while 16 zero-dependency cross-cutting middlewares ship as install-on-demand `@sunxjs/http-*` packages (including [`@sunxjs/http-static`](/en/web/static-files)). For HTTP status codes, `HttpError`, and `ErrorFilter`, see [Exception Filters](/en/web/exception-filters).
 
 ## All 4 `MiddlewareInput` Forms
 
@@ -18,11 +18,11 @@ import { Injectable, LOGGER, createToken, defineModule, type Logger } from "@sun
 import {
   HttpModule,
   UnauthorizedError,
-  cors,
   type HttpContext,
   type HttpMiddleware,
   type HttpNext,
 } from "@sunxjs/http";
+import { cors } from "@sunxjs/http-cors";
 
 // 1. Plain function middleware
 const timingMiddleware = async (ctx: HttpContext, next: HttpNext) => {
@@ -84,53 +84,136 @@ const http = HttpModule.forRoot({
 });
 ```
 
-## Execution Order and Scopes
+## Global vs Controller (Scoped) vs Method Middleware
 
-Middleware chains are compiled once at startup in deterministic **Global → Controller → Method** order:
+Middleware chains are compiled once at startup in deterministic **Global → Controller (Scoped) → Route Method** order:
 
 ```text
-HttpModuleOptions.middleware
-  ──▶ app.use(...)
-    ──▶ ControllerEntry.middleware (explicit mode)
-      ──▶ Class-level @Middleware(...)
-        ──▶ Method-level @Middleware(...)
-          ──▶ Input Validation -> Route Handler (with inner ErrorFilter)
+Global Middleware
+  HttpModule.forRoot({ middleware })
+    ──▶ app.use(...)
+      ──▶ Controller (Scoped) Middleware
+            ControllerEntry.middleware (explicit mode)
+              ──▶ @Controller(..., { middleware }) / defineController(..., { middleware })
+                ──▶ Class-level @Middleware(...)
+                  ──▶ Method-level @Middleware(...)
+                    ──▶ Input Validation -> Route Handler (with inner ErrorFilter)
 ```
 
-### Appending Global Middleware: `app.use(...)`
+| Scope | Coverage | Registration | Runs on unmatched routes (404 / OPTIONS)? |
+| --- | --- | --- | --- |
+| **Global Middleware** | All routes across the app | `HttpModule.forRoot({ middleware })`, `app.use(...)` | Yes (allows `cors()` to short-circuit preflights) |
+| **Controller (Scoped) Middleware** | Only routes inside that controller | `@Controller(..., { middleware })`, class-level `@Middleware(...)`, `defineController(..., { middleware })`, `ControllerEntry.middleware` | No |
+| **Method Middleware** | A single route handler | Method-level `@Middleware(...)` | No |
 
-Call `app.use(...)` after `HttpFactory.create()` and before `app.listen()` or the first `app.inject()` call (calling it after routes have compiled throws `HttpDefinitionError`):
+### Global Middleware
+
+Global middleware applies to the entire HTTP application and is ideal for cross-cutting concerns such as `cors()`, `helmet()`, `health()`, timing, request logging, and global rate limiting. **Unmatched requests (such as `404` and `OPTIONS` preflights) also flow through the global middleware pipeline.**
+
+There are two ways to register global middleware, executed outside-in:
+
+1. **Module declaration (recommended):** `HttpModule.forRoot({ middleware: [...] })`
+   Declared in your root/bootstrap module and runs outermost. Accepts all four `MiddlewareInput` forms (plain function, object instance, DI class/token, or `{ middleware, module }`):
 
 ```ts
-const app = await HttpFactory.create(rootModule, { logger });
+import { defineModule } from "@sunxjs/core";
+import { HttpModule } from "@sunxjs/http";
+import { cors } from "@sunxjs/http-cors";
+import { health } from "@sunxjs/http-health";
+import { helmet } from "@sunxjs/http-helmet";
+
+export const appModule = defineModule({
+  name: "App",
+  imports: [
+    HttpModule.forRoot({
+      middleware: [
+        cors({ origin: "https://app.example.com", credentials: true }),
+        helmet(),
+        health(),
+        timingMiddleware,
+        AuditMiddleware, // DI class middleware
+      ],
+    }),
+  ],
+  providers: [AuditMiddleware],
+});
+```
+
+2. **Dynamic append at bootstrap:** `app.use(...middlewares)`
+   Call after `HttpFactory.create()` and before `app.listen()` or the first `app.inject()` call. Runs **after** `forRoot({ middleware })`. Calling it after routes have compiled throws `HttpDefinitionError`:
+
+```ts
+const app = await HttpFactory.create(appModule, { logger });
 app.use(timingMiddleware, cors({ origin: "https://app.example.com" }));
 await app.listen(3000);
 ```
 
-### Class and Method `@Middleware(...)`
+### Controller (Scoped) Middleware
 
-`@Middleware` decorates `@Controller` classes or individual route methods **without disabling app-wide auto-discovery**. Multiple stacked `@Middleware` decorators always run in top-to-bottom source order:
+Controller middleware applies **only to routes declared inside that controller** and never runs for other controllers or unmatched requests. It fits resource- or module-level concerns such as authentication, role checks, scoped rate limits, and body limits.
+
+All declaration styles below **preserve app-wide auto-discovery**:
+
+1. **Class-level `@Middleware(...middlewares)`** (recommended, stackable)
+   Decorates a `@Controller` class and accepts one or more middlewares. When multiple `@Middleware` decorators are stacked on the same class, they execute **top-to-bottom** in source order:
 
 ```ts
-import { Controller, Get, Post, Middleware, rateLimit, type Input } from "@sunxjs/http";
+import { Controller, Get, Post, Middleware, type RouteContext } from "@sunxjs/http";
+import { rateLimit } from "@sunxjs/http-rate-limit";
 
 @Middleware(requireAuth)
 @Controller("/billing")
 export class BillingController {
   @Get("/invoices")
-  list(input: Input) {
+  list(ctx: RouteContext) {
     // Runs: global middleware -> requireAuth -> list
     return [];
   }
 
   @Middleware(requireAdmin, rateLimit({ limit: 10, windowMs: 60_000 }))
   @Post("/refund")
-  refund(input: Input) {
+  refund(ctx: RouteContext) {
     // Runs: global middleware -> requireAuth -> requireAdmin -> rateLimit -> refund
     return { refunded: true };
   }
 }
 ```
+
+2. **`@Controller(prefix, { middleware })` option** (or `@Controller({ prefix, middleware })`)
+   Keeps the route prefix and controller-scoped middleware co-located on a single decorator:
+
+```ts
+@Controller("/orders", { middleware: [requireAuth, auditOrder] })
+export class OrdersController {
+  @Get("/")
+  list() {
+    // Runs: global middleware -> requireAuth -> auditOrder -> list
+    return [];
+  }
+}
+```
+
+3. **Functional `defineController(prefix, { middleware }, setup)`**
+   Functional controllers support the same `middleware` option with identical controller-level scoping.
+
+4. **Explicit registration: `ControllerEntry.middleware`**
+   When passing an explicit `controllers` list to `HttpModule.forRoot({ controllers: [...] })`, `{ controller, middleware }` attaches scoped middleware from the outside without modifying the controller class:
+
+```ts
+HttpModule.forRoot({
+  controllers: [
+    { controller: OrdersController, middleware: [requireAuth] },
+  ],
+});
+```
+
+:::tip Precedence when combining multiple styles on one controller
+
+When combined on the same controller, middleware executes outside-in in this exact order:
+`ControllerEntry.middleware` → `@Controller({ middleware })` → class-level `@Middleware(...)` → method-level `@Middleware(...)`.
+(Note: `@Controller`'s `excludes` option **removes endpoints from route registration entirely**—it does not merely bypass middleware. To exempt a single route from a middleware, split it into another controller or use method-level `@Middleware` / `@SetMetadata` to opt out.)
+
+:::
 
 ## Typed State Keys and Route Metadata
 
@@ -147,7 +230,7 @@ import {
   createStateKey,
   type HttpContext,
   type HttpNext,
-  type Input,
+  type RouteContext,
 } from "@sunxjs/http";
 
 interface AuthUser {
@@ -168,8 +251,8 @@ export const requireAuth = async (ctx: HttpContext, next: HttpNext) => {
 @Controller("/me")
 export class ProfileController {
   @Get("/")
-  me(input: Input) {
-    const user = input.get(CURRENT_USER); // AuthUser | undefined
+  me(ctx: RouteContext) {
+    const user = ctx.get(CURRENT_USER); // AuthUser | undefined
     return { user };
   }
 }
@@ -211,181 +294,13 @@ export class AdminController {
 }
 ```
 
-## 8 Built-In Zero-Dependency Production Middlewares
+## Official Standalone HTTP Middleware Packages
 
-`@sunxjs/http` ships with eight production middlewares that require zero external packages and return standard `HttpMiddleware` objects. In addition to the seven middlewares below, server-side `session()` middleware is documented alongside cookies in [Cookies & Sessions](/en/web/cookies#sessions).
+To keep `@sunxjs/http` lean (with Cookies and Sessions built directly into core—see [Cookies & Sessions](/en/web/cookies)), Sunx publishes 16 zero-dependency production middlewares as standalone `@sunxjs/http-*` packages. Each middleware has its own dedicated page with installation, full API reference, and examples under **Middleware Collection**:
 
-### 1. `cors(options?)`
-
-Supports static allowlists, `RegExp`, mixed `(string | RegExp)[]` arrays, async origin callbacks, `credentials` with automatic `Origin` reflection + `Vary: Origin`, WICG Private Network Access, and automatic `OPTIONS` preflight short-circuiting (via unmatched routes flowing through global middleware—no `@Options` routes needed).
-
-| Option | Type | Default | Description |
-| --- | --- | --- | --- |
-| `origin` | `boolean \| string \| RegExp \| readonly (string \| RegExp)[] \| (origin, ctx) => ...` | `"*"` | Allowed origin rule; reflects request `Origin` with `Vary: Origin` when `credentials: true` and `origin: "*"` |
-| `methods` | `readonly string[] \| string` | `["GET", "HEAD", "PUT", "PATCH", "POST", "DELETE"]` | Preflight `Access-Control-Allow-Methods` |
-| `allowedHeaders` | `readonly string[] \| string` | Reflects request | Echoes `Access-Control-Request-Headers` + `Vary` when omitted |
-| `exposedHeaders` | `readonly string[] \| string` | `undefined` | `Access-Control-Expose-Headers` |
-| `credentials` | `boolean` | `false` | Emits `Access-Control-Allow-Credentials: true` |
-| `allowPrivateNetwork` | `boolean` | `false` | Responds to `Access-Control-Request-Private-Network: true` preflights with `Access-Control-Allow-Private-Network: true` |
-| `maxAge` | `number` | `undefined` | Preflight cache TTL in seconds (non-negative integer) |
-| `optionsSuccessStatus` | `number` | `204` | Preflight response status (`200`–`299`) |
-| `preflightContinue` | `boolean` | `false` | When `true`, forwards preflight requests downstream instead of short-circuiting |
-
-```ts
-cors({
-  origin: [
-    "https://app.example.com",
-    /^https:\/\/[a-z0-9-]+\.preview\.example\.com$/,
-  ],
-  credentials: true,
-  exposedHeaders: ["x-request-id", "ratelimit-remaining"],
-  maxAge: 86_400,
-});
-```
-
-### 2. `csrf(options?)`
-
-Modern CSRF protection designed to pair with [cookie authentication](/en/web/cookies): enforces Fetch Metadata (`Sec-Fetch-Site`) and `Origin`/`Referer` checks, with optional stateless double-submit cookies compared via `timingSafeEqual`. Rejects invalid state-changing requests with `ForbiddenError` (`403`).
-
-| Option | Type | Default | Description |
-| --- | --- | --- | --- |
-| `safeMethods` | `readonly string[]` | `["GET", "HEAD", "OPTIONS"]` | Safe HTTP methods exempt from CSRF blocking |
-| `trustedOrigins` | `readonly (string \| RegExp)[]` | `[]` | Additional trusted cross-site origins (strings or `RegExp`) |
-| `allowSameSite` | `boolean` | `false` | Allow `Sec-Fetch-Site: same-site` requests across sibling subdomains |
-| `requireOrigin` | `boolean` | `false` | Reject requests missing `Sec-Fetch-Site`, `Origin`, and `Referer` |
-| `doubleSubmit` | `boolean \| CsrfDoubleSubmitOptions` | `undefined` | Enables stateless double-submit cookies: issues a 32-byte random token on safe methods and requires a matching header on mutations |
-| `skip` | `(ctx) => boolean \| Promise<boolean>` | `undefined` | Skips CSRF validation when returning `true` (e.g. webhooks) |
-| `message` | `string` | `"CSRF validation failed"` | Error message passed to `ForbiddenError` |
-
-```ts
-csrf({
-  trustedOrigins: ["https://app.example.com"],
-  doubleSubmit: {
-    cookieName: "csrf-token",
-    headerName: "x-csrf-token",
-    cookieOptions: { path: "/", secure: true, sameSite: "lax", httpOnly: false },
-  },
-  skip: (ctx) => ctx.path.startsWith("/webhooks/"),
-});
-```
-
-### 3. `securityHeaders(options?)`
-
-Precomputes a static header table at startup and only sets headers not already present on the response. Pass `false` for any option to disable its default header.
-
-| Option | Response Header | Default |
-| --- | --- | --- |
-| `contentTypeOptions` | `X-Content-Type-Options` | `"nosniff"` |
-| `frameOptions` | `X-Frame-Options` | `"DENY"` |
-| `referrerPolicy` | `Referrer-Policy` | `"no-referrer"` |
-| `crossOriginOpenerPolicy` | `Cross-Origin-Opener-Policy` | `"same-origin"` |
-| `crossOriginResourcePolicy` | `Cross-Origin-Resource-Policy` | Unset |
-| `hsts` | `Strict-Transport-Security` | Unset (`true` → `max-age=31536000; includeSubDomains`; also accepts `{ maxAge, includeSubDomains, preload }`) |
-| `csp` | `Content-Security-Policy` | Unset |
-| `permissionsPolicy` | `Permissions-Policy` | Unset |
-
-```ts
-securityHeaders({
-  hsts: { maxAge: 31_536_000, includeSubDomains: true, preload: true },
-  csp: "default-src 'self'",
-  frameOptions: "SAMEORIGIN",
-});
-```
-
-### 4. `rateLimit(options)`
-
-Fixed-window rate limiter backed by a **bounded in-memory store** by default (with `.unref()` periodic sweeps and oldest-entry eviction at `maxEntries` to prevent OOM), or any pluggable `RateLimitStore` such as Redis or `@sunxjs/cache`.
-
-| Option | Type | Default | Description |
-| --- | --- | --- | --- |
-| `limit` | `number` (required) | — | Maximum requests allowed per window (positive integer) |
-| `windowMs` | `number` | `60_000` | Window duration in milliseconds |
-| `keyGenerator` | `(ctx) => string \| Promise<string>` | `ctx.ip ?? "global"` | Key extractor (user ID, API key, tenant, IP, etc.) |
-| `skip` | `(ctx) => boolean \| Promise<boolean>` | `undefined` | Skips rate limiting when returning `true` |
-| `store` | `RateLimitStore` | Bounded memory store | Custom backend implementing `consume(key, windowMs) => { count, resetAt }` |
-| `maxEntries` | `number` | `10_000` | Maximum keys retained by the built-in memory store |
-| `headers` | `boolean` | `true` | Emits `RateLimit-Limit`, `RateLimit-Remaining`, and `RateLimit-Reset` |
-| `message` | `string` | `"Too Many Requests"` | Message passed to `TooManyRequestsError` |
-
-When exceeded, throws `TooManyRequestsError` (`429`) with `Retry-After` and `RateLimit-*` headers:
-
-```ts
-import { rateLimit, type RateLimitStore } from "@sunxjs/http";
-
-// Distributed Redis store example (atomic INCR + PEXPIRE)
-const redisRateLimitStore: RateLimitStore = {
-  async consume(key, windowMs) {
-    const bucketKey = `rl:${key}`;
-    const count = await redis.incr(bucketKey);
-    let ttl = await redis.pttl(bucketKey);
-    if (count === 1 || ttl < 0) {
-      await redis.pexpire(bucketKey, windowMs);
-      ttl = windowMs;
-    }
-    return { count, resetAt: Date.now() + ttl };
-  },
-};
-
-const apiRateLimit = rateLimit({
-  limit: 120,
-  windowMs: 60_000,
-  store: redisRateLimitStore,
-  keyGenerator: (ctx) => ctx.get(CURRENT_USER)?.id ?? ctx.ip ?? "anonymous",
-  skip: (ctx) => ctx.path === "/livez" || ctx.path === "/readyz",
-});
-```
-
-### 5. `bodyLimit(options)`
-
-Global or per-route request payload cap: fast-rejects via `Content-Length` without reading the body, and counts bytes on a cloned stream for chunked/unknown-length bodies without consuming the original `ctx.request` (fully compatible with downstream schema validation). Throws `HttpError(413)` when exceeded.
-
-| Option | Type | Default | Description |
-| --- | --- | --- | --- |
-| `maxBytes` | `number` (required) | — | Maximum allowed request body size in bytes (positive integer) |
-| `message` | `string` | `"Request body exceeds limit"` | Error message for `413` responses |
-
-```ts
-bodyLimit({ maxBytes: 1024 * 1024 }); // 1 MiB
-```
-
-### 6. `etag(options?)`
-
-RFC 9110 SHA-256 ETag and `If-None-Match` conditional caching middleware for cacheable 2xx `GET`/`HEAD` responses (automatically skips SSE streams, `Cache-Control: no-store`, and oversized payloads). Returns `304 Not Modified` without body while preserving `ETag`, `Cache-Control`, `Vary`, and `Set-Cookie` headers.
-
-| Option | Type | Default | Description |
-| --- | --- | --- | --- |
-| `weak` | `boolean` | `true` | Emit weak ETags (`W/"..."`) |
-| `maxBytes` | `number` | `5_242_880` (5 MiB) | Maximum response payload size hashed; larger responses bypass buffering |
-
-```ts
-etag({ weak: true, maxBytes: 2 * 1024 * 1024 });
-```
-
-### 7. `healthCheck(options?)`
-
-Kubernetes-friendly liveness and readiness probes responding to `GET` and `HEAD` with `Cache-Control: no-store`:
-
-- **`livenessPath` (default `"/livez"`)**: Always returns `200 {"status":"ok"}` and is **automatically exempt during `draining`** by `HttpServer`, preventing kubelet from killing a pod while it finishes in-flight work.
-- **`readinessPath` (default `"/readyz"`)**: Runs all `checks` in parallel bounded by `timeoutMs`; returns `200` when all pass and `503` with per-check status if any check returns `false`, throws, or times out. During `draining`, the drain gate immediately responds with `503` so load balancers stop routing traffic.
-
-| Option | Type | Default | Description |
-| --- | --- | --- | --- |
-| `livenessPath` | `string \| false` | `"/livez"` | Liveness probe path; pass `false` to disable |
-| `readinessPath` | `string \| false` | `"/readyz"` | Readiness probe path; pass `false` to disable |
-| `checks` | `Record<string, () => void \| boolean \| Promise<void \| boolean>>` | `{}` | Dependency checks executed in parallel on readiness requests |
-| `timeoutMs` | `number` | `5_000` | Per-check timeout in milliseconds |
-
-```ts
-healthCheck({
-  livenessPath: "/livez",
-  readinessPath: "/readyz",
-  timeoutMs: 3_000,
-  checks: {
-    database: async () => await db.ping(),
-    cache: async () => await cache.ping(),
-  },
-});
-```
+- Security & Boundaries: [CORS](/en/middlewares/cors) · [CSRF Protection](/en/middlewares/csrf) · [Helmet](/en/middlewares/helmet) · [Rate Limit](/en/middlewares/rate-limit) · [Body Limit](/en/middlewares/body-limit) · [IP Filter](/en/middlewares/ip-filter) · [Basic Auth](/en/middlewares/basic-auth) · [Webhook Verification](/en/middlewares/webhook)
+- Caching & Transfer: [ETag](/en/middlewares/etag) · [Response Cache (SWR)](/en/middlewares/cache) · [Compression](/en/middlewares/compress) · [MessagePack](/en/middlewares/msgpack) · [Static Files](/en/middlewares/static) · [Reverse Proxy](/en/middlewares/proxy)
+- Ops & Diagnostics: [Server-Timing](/en/middlewares/timing) · [Health Checks](/en/middlewares/health)
 
 ## Next Steps
 

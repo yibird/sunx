@@ -29,7 +29,8 @@
 
 ```ts
 import { defineModule, Injectable } from "@sunxjs/core";
-import { cors, HttpFactory, HttpModule } from "@sunxjs/http";
+import { HttpFactory, HttpModule } from "@sunxjs/http";
+import { cors } from "@sunxjs/http-cors";
 import { RPC_CODES, RpcError } from "@sunxjs/rpc";
 import {
   ConnectMiddleware,

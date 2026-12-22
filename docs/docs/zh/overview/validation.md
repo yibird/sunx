@@ -2,7 +2,7 @@
 
 `@sunxjs/http` 本身零校验库依赖，原生实现 **Standard Schema v1** 协议，并通过可选子路径 `@sunxjs/http/typebox` 与 `createSchemaAdapter()` 兼容 TypeBox 及任意自定义验证器。
 
-框架遵循**按需解码**原则：未声明 Schema 的输入源不会被读取或解析；声明过的输入源在中间件链之后、处理器之前完成解码、校验与类型转换，并通过 `Input<typeof schemas, Path>` 提供完整的端到端静态类型推导。
+框架遵循**按需解码**原则：未声明 Schema 的输入源不会被读取或解析；声明过的输入源在中间件链之后、处理器之前完成解码、校验与类型转换，并通过 `RouteContext<typeof schemas, Path>` 提供完整的端到端静态类型推导。
 
 ---
 
@@ -18,10 +18,10 @@
 | **TypeBox** | `@sunxjs/http/typebox` 的 `typebox(schema)` | 自动暴露原生 JSON Schema 至 `route.jsonSchema` |
 | **自定义验证器** | `createSchemaAdapter(validate, { jsonSchema? })` | 通过 `options.jsonSchema` 显式提供 |
 
-### 使用 Zod 声明路由 Schema 并推导 `Input`
+### 使用 Zod 声明路由 Schema 并推导 `RouteContext`
 
 ```ts
-import { Controller, Post, defineRouteSchemas, type Input } from "@sunxjs/http";
+import { Controller, Post, defineRouteSchemas, type RouteContext } from "@sunxjs/http";
 import { z } from "zod";
 
 // defineRouteSchemas 运行时零开销，仅通过 const 类型参数保留 Schema 字面量类型
@@ -48,17 +48,17 @@ const updateUserSchema = defineRouteSchemas({
 @Controller("/users")
 export class UsersController {
   @Post("/:id", updateUserSchema)
-  update(input: Input<typeof updateUserSchema, "/:id">) {
+  update(ctx: RouteContext<typeof updateUserSchema, "/:id">) {
     // 全部字段均获得精确静态类型推导：
-    // input.params.id              -> number
-    // input.query.notify           -> "true" | "false" | undefined
-    // input.headers["x-tenant-id"] -> string
-    // input.body                   -> { name: string; email: string }
+    // ctx.params.id              -> number
+    // ctx.query.notify           -> "true" | "false" | undefined
+    // ctx.headers["x-tenant-id"] -> string
+    // ctx.body                   -> { name: string; email: string }
     return {
-      id: input.params.id,
-      tenant: input.headers["x-tenant-id"],
-      notify: input.query.notify === "true",
-      user: input.body,
+      id: ctx.params.id,
+      tenant: ctx.headers["x-tenant-id"],
+      notify: ctx.query.notify === "true",
+      user: ctx.body,
     };
   }
 }
@@ -69,7 +69,7 @@ export class UsersController {
 ```ts
 import * as v from "valibot";
 import { type } from "arktype";
-import { Controller, Get, Post, defineRouteSchemas, type Input } from "@sunxjs/http";
+import { Controller, Get, Post, defineRouteSchemas, type RouteContext } from "@sunxjs/http";
 
 const searchSchema = defineRouteSchemas({
   query: v.object({
@@ -86,15 +86,15 @@ const patchRoleSchema = defineRouteSchemas({
 @Controller("/directory")
 export class DirectoryController {
   @Get("/search", searchSchema)
-  search(input: Input<typeof searchSchema>) {
-    // input.query -> { q: string; limit: number }
-    return input.query;
+  search(ctx: RouteContext<typeof searchSchema>) {
+    // ctx.query -> { q: string; limit: number }
+    return ctx.query;
   }
 
   @Post("/:id/role", patchRoleSchema)
-  patchRole(input: Input<typeof patchRoleSchema, "/:id/role">) {
-    // input.params.id -> number, input.body.role -> "admin" | "member"
-    return { id: input.params.id, role: input.body.role };
+  patchRole(ctx: RouteContext<typeof patchRoleSchema, "/:id/role">) {
+    // ctx.params.id -> number, ctx.body.role -> "admin" | "member"
+    return { id: ctx.params.id, role: ctx.body.role };
   }
 }
 ```
@@ -109,7 +109,7 @@ export class DirectoryController {
 
 ```ts
 import { Type } from "@sinclair/typebox";
-import { Controller, Post, defineRouteSchemas, type Input } from "@sunxjs/http";
+import { Controller, Post, defineRouteSchemas, type RouteContext } from "@sunxjs/http";
 import { typebox } from "@sunxjs/http/typebox";
 
 const createOrderSchema = defineRouteSchemas({
@@ -125,8 +125,8 @@ const createOrderSchema = defineRouteSchemas({
 @Controller("/stores/:id/orders")
 export class StoreOrdersController {
   @Post("/", createOrderSchema)
-  create(input: Input<typeof createOrderSchema, "/:id">) {
-    return { storeId: input.params.id, order: input.body };
+  create(ctx: RouteContext<typeof createOrderSchema, "/:id">) {
+    return { storeId: ctx.params.id, order: ctx.body };
   }
 }
 ```
@@ -136,7 +136,7 @@ export class StoreOrdersController {
 当需要接入非 Standard Schema 校验库或编写高性能自定义校验逻辑时，使用 `createSchemaAdapter<T>(validate, options?)`。约定校验失败返回 `{ issues }`，不要用抛出异常表达普通字段错误：
 
 ```ts
-import { Controller, Get, createSchemaAdapter, defineRouteSchemas, type Input } from "@sunxjs/http";
+import { Controller, Get, createSchemaAdapter, defineRouteSchemas, type RouteContext } from "@sunxjs/http";
 
 const evenIdParams = createSchemaAdapter<{ id: number }>(
   (value) => {
@@ -163,9 +163,9 @@ const getEvenSchema = defineRouteSchemas({ params: evenIdParams });
 @Controller("/batches")
 export class BatchesController {
   @Get("/:id", getEvenSchema)
-  find(input: Input<typeof getEvenSchema, "/:id">) {
-    // input.params.id -> number
-    return { batchId: input.params.id };
+  find(ctx: RouteContext<typeof getEvenSchema, "/:id">) {
+    // ctx.params.id -> number
+    return { batchId: ctx.params.id };
   }
 }
 ```
@@ -177,7 +177,7 @@ export class BatchesController {
 对于 `multipart/form-data` 上传路由，通过 `limits` 在执行业务 Schema 校验之前拦截超大文件、过多文件与非法 MIME 类型：
 
 ```ts
-import { Controller, Post, defineRouteSchemas, type Input } from "@sunxjs/http";
+import { Controller, Post, defineRouteSchemas, type RouteContext } from "@sunxjs/http";
 import { z } from "zod";
 
 const uploadAvatarSchema = defineRouteSchemas({
@@ -195,11 +195,11 @@ const uploadAvatarSchema = defineRouteSchemas({
 @Controller("/profile")
 export class ProfileController {
   @Post("/avatar", uploadAvatarSchema)
-  async uploadAvatar(input: Input<typeof uploadAvatarSchema>) {
+  async uploadAvatar(ctx: RouteContext<typeof uploadAvatarSchema>) {
     return {
-      filename: input.body.avatar.name,
-      size: input.body.avatar.size,
-      caption: input.body.caption,
+      filename: ctx.body.avatar.name,
+      size: ctx.body.avatar.size,
+      caption: ctx.body.caption,
     };
   }
 }

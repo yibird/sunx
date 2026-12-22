@@ -1,0 +1,18 @@
+[
+  { "type": "file", "name": "cors", "label": "CORS" },
+  { "type": "file", "name": "csrf", "label": "CSRF Protection" },
+  { "type": "file", "name": "helmet", "label": "Helmet Security Headers" },
+  { "type": "file", "name": "rate-limit", "label": "Rate Limit" },
+  { "type": "file", "name": "body-limit", "label": "Body Limit" },
+  { "type": "file", "name": "ip-filter", "label": "IP Filter" },
+  { "type": "file", "name": "basic-auth", "label": "Basic Auth" },
+  { "type": "file", "name": "webhook", "label": "Webhook Verification" },
+  { "type": "file", "name": "etag", "label": "ETag" },
+  { "type": "file", "name": "cache", "label": "Response Cache (SWR)" },
+  { "type": "file", "name": "compress", "label": "Compression" },
+  { "type": "file", "name": "msgpack", "label": "MessagePack" },
+  { "type": "file", "name": "static", "label": "Static Files" },
+  { "type": "file", "name": "proxy", "label": "Reverse Proxy" },
+  { "type": "file", "name": "timing", "label": "Server-Timing" },
+  { "type": "file", "name": "health", "label": "Health Checks" }
+]

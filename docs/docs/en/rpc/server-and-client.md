@@ -13,7 +13,8 @@ Inject singleton services directly into the router factory so handlers call doma
 ```ts
 import { z } from "zod";
 import { defineModule } from "@sunxjs/core";
-import { cors, HttpFactory, HttpModule } from "@sunxjs/http";
+import { HttpFactory, HttpModule } from "@sunxjs/http";
+import { cors } from "@sunxjs/http-cors";
 import { defineProcedure, defineRpcRouter, RpcMiddleware, RpcModule } from "@sunxjs/rpc";
 import { UsersModule, UserService } from "./modules/users/module.ts";
 

@@ -2,15 +2,15 @@
 
 `@sunxjs/http` provides two zero-dependency state primitives side by side:
 
-- **Cookies (`ctx.cookies` / `input.cookies`)**: `CookieJar` handles lazy RFC 6265 request `Cookie` parsing, browser security prefix enforcement, HMAC-SHA256 signing with zero-downtime key rotation, and deferred `Set-Cookie` emission.
-- **Sessions (`session()` + `getSession<T>(input)`)**: Built-in server-side session middleware with a pluggable `SessionStore` interface and a bounded `MemorySessionStore` default, supporting signed cookies, key rotation, session-fixation protection (`regenerate()`), one-time flash messages, rolling expiration (`rolling`), and error-path commit.
+- **Cookies (`ctx.cookies` / `ctx.cookies`)**: Built into `@sunxjs/http`, `CookieJar` handles lazy RFC 6265 request `Cookie` parsing, browser security prefix enforcement, HMAC-SHA256 signing with zero-downtime key rotation, and deferred `Set-Cookie` emission.
+- **Sessions (`ctx.session` / `ctx.session` + `getSession<T>(ctx)`)**: Built directly into `@sunxjs/http` alongside `CookieJar` (no middleware package required), configured via `HttpModule.forRoot({ session })` with a pluggable `SessionStore` and a lazy bounded `MemorySessionStore` default (zero overhead on routes that never access `session`), supporting signed cookies, key rotation, session-fixation protection (`regenerate()`), one-time flash messages, rolling expiration (`rolling`), and error-path commit.
 
-| Dimension | Cookies / Signed Cookies | `@sunxjs/http` Sessions | `@sunxjs/auth` |
+| Dimension | Cookies / Signed Cookies | Built-in Session (`ctx.session`) | `@sunxjs/auth` |
 | --- | --- | --- | --- |
 | Storage location | Client `Cookie` header | Server `SessionStore` (client holds ID only) | Auth module session model |
 | Typical use case | Theme preferences, tamper-evident flags, CSRF tokens | Shopping carts, multi-step forms, flash notices, general state | Full identity, login, RBAC & authorization |
 | Capacity & privacy | Limited to ~4KB by browsers; signing is **not** encryption | Bounded by store; sensitive payloads stay server-side | Tailored for user identity & security |
-| Primary API | `input.cookies.get/set/setSigned/getSigned` | `session()`, `getSession<T>(input)` | Auth services & guards |
+| Primary API | `ctx.cookies.get/set/setSigned/getSigned` | `ctx.session`, `getSession<T>(ctx)`, `HttpModule.forRoot({ session })` | Auth services & guards |
 
 ## How It Works: Lazy Parsing & Deferred Commit
 
@@ -37,15 +37,15 @@
 - **First-value-wins** (RFC 6265 §5.4): When duplicate cookie names appear in the `Cookie` header, the first occurrence (typically the most specific path) takes precedence.
 
 ```ts
-import { Controller, Get, type Input } from "@sunxjs/http";
+import { Controller, Get, type RouteContext } from "@sunxjs/http";
 
 @Controller("/preferences")
 export class PreferencesController {
   @Get("/")
-  show(input: Input) {
-    const theme = input.cookies.get("theme") ?? "system";
-    const hasConsent = input.cookies.has("cookie_consent");
-    const all = input.cookies.getAll();
+  show(ctx: RouteContext) {
+    const theme = ctx.cookies.get("theme") ?? "system";
+    const hasConsent = ctx.cookies.has("cookie_consent");
+    const all = ctx.cookies.getAll();
 
     return { theme, hasConsent, all };
   }
@@ -84,14 +84,14 @@ Pending entries are keyed by `name + path + domain`:
 - Cookies sharing the same `name` across different `path` or `domain` values coexist safely in the **same response**, enabling clean migrations:
 
 ```ts
-import { Controller, Post, type Input } from "@sunxjs/http";
+import { Controller, Post, type RouteContext } from "@sunxjs/http";
 
 @Controller("/auth")
 export class AuthController {
   @Post("/login")
-  login(input: Input) {
+  login(ctx: RouteContext) {
     // Expire legacy path cookie while issuing a new host-locked root session cookie (chainable)
-    input.cookies
+    ctx.cookies
       .delete("sid", { path: "/legacy", httpOnly: true, secure: true })
       .set("__Host-session", "tok_live_abc", {
         httpOnly: true,
@@ -105,9 +105,9 @@ export class AuthController {
   }
 
   @Post("/logout", { status: 204 })
-  logout(input: Input) {
+  logout(ctx: RouteContext) {
     // Match original path / domain and prefix attributes when deleting
-    input.cookies.delete("__Host-session", {
+    ctx.cookies.delete("__Host-session", {
       httpOnly: true,
       secure: true,
       path: "/",
@@ -145,7 +145,7 @@ Three-step rotation workflow:
 
 ```ts
 import { Injectable } from "@sunxjs/core";
-import { Controller, Get, Post, UnauthorizedError, type CookieSecret, type Input } from "@sunxjs/http";
+import { Controller, Get, Post, UnauthorizedError, type CookieSecret, type RouteContext } from "@sunxjs/http";
 import { AppConfig } from "./config.ts";
 
 @Injectable(AppConfig)
@@ -159,8 +159,8 @@ export class SessionController {
   }
 
   @Post("/issue")
-  issue(input: Input) {
-    input.cookies.setSigned("__Host-uid", "user_42", this.#secrets, {
+  issue(ctx: RouteContext) {
+    ctx.cookies.setSigned("__Host-uid", "user_42", this.#secrets, {
       httpOnly: true,
       secure: true,
       sameSite: "lax",
@@ -171,8 +171,8 @@ export class SessionController {
   }
 
   @Get("/me")
-  me(input: Input) {
-    const userId = input.cookies.getSigned("__Host-uid", this.#secrets);
+  me(ctx: RouteContext) {
+    const userId = ctx.cookies.getSigned("__Host-uid", this.#secrets);
     if (!userId) {
       throw new UnauthorizedError("Invalid or missing signed session cookie");
     }
@@ -183,12 +183,12 @@ export class SessionController {
 
 ## Sessions
 
-`@sunxjs/http` provides server-side sessions via the built-in `session()` middleware and typed `getSession<T>(ctx)` accessor. Only a 256-bit random `sid` (or HMAC-signed `s:<sid>.<mac>`) is sent to the browser; all session payload data stays in a pluggable `SessionStore`.
+Server-side sessions are built directly into `@sunxjs/http` alongside cookies—no middleware registration is required. Access `ctx.session` / `ctx.session` (or typed `getSession<T>(ctx)`) in any handler or middleware; under the default configuration, routes that never read `session` incur **zero allocations and zero pipeline overhead**. Only a 256-bit random `sid` (or HMAC-signed `s:<sid>.<mac>`) is sent to the browser; all session payload data stays in a pluggable `SessionStore`.
 
-### Enabling `session()` & Configuration Options
+### Configuring `HttpModule.forRoot({ session })`
 
 ```ts
-import { HttpModule, MemorySessionStore, session } from "@sunxjs/http";
+import { HttpModule, MemorySessionStore } from "@sunxjs/http";
 
 export interface AppSession {
   userId?: string;
@@ -197,26 +197,24 @@ export interface AppSession {
 }
 
 const http = HttpModule.forRoot({
-  middleware: [
-    session<AppSession>({
-      name: "__Host-sid",
-      secret: [process.env.SESSION_SECRET_V2!, process.env.SESSION_SECRET_V1!],
-      ttlMs: 1000 * 60 * 60 * 24 * 7,
-      rolling: true,
-      store: new MemorySessionStore<AppSession>(10_000),
-      cookie: {
-        path: "/",
-        httpOnly: true,
-        secure: true,
-        sameSite: "lax",
-      },
-      skip: (ctx) => ctx.path === "/livez" || ctx.path === "/readyz",
-    }),
-  ],
+  session: {
+    name: "__Host-sid",
+    secret: [process.env.SESSION_SECRET_V2!, process.env.SESSION_SECRET_V1!],
+    ttlMs: 1000 * 60 * 60 * 24 * 7,
+    rolling: true,
+    store: new MemorySessionStore<AppSession>(10_000),
+    cookie: {
+      path: "/",
+      httpOnly: true,
+      secure: true,
+      sameSite: "lax",
+    },
+    skip: (ctx) => ctx.path === "/livez" || ctx.path === "/readyz",
+  },
 });
 ```
 
-Common `SessionOptions<T>` fields (unknown keys, invalid `ttlMs`, empty `secret`, and browser-rejected cookie prefixes/attributes fail fast at middleware creation with `HttpDefinitionError`):
+Common `HttpModuleOptions.session` (`boolean | SessionOptions<T>`, enabled lazily by default; pass `false` to disable) fields (unknown keys, invalid `ttlMs`, empty `secret`, and browser-rejected cookie prefixes/attributes fail fast at startup with `HttpDefinitionError`):
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -231,9 +229,9 @@ Common `SessionOptions<T>` fields (unknown keys, invalid `ttlMs`, empty `secret`
 | `genId` | `(ctx: HttpContext) => string` | 256-bit `base64url` random ID | Custom session ID generator (must return a non-empty string) |
 | `skip` | `(ctx: HttpContext) => boolean \| Promise<boolean>` | `undefined` | Bypass session loading and committing (e.g. health probes, static assets) |
 
-### Using `getSession<T>(input)` in Controllers
+### Using `ctx.session` & `getSession<T>(ctx)` in Controllers
 
-`getSession<T>(input)` works in both plain and schema-validated `Input` handlers. Calling it without `session()` registered throws `HttpDefinitionError`.
+Both `ctx.session` and `getSession<T>(ctx)` work directly in plain and schema-validated `RouteContext` handlers.
 
 | Property / Method | Return Type | Description |
 | --- | --- | --- |
@@ -251,34 +249,34 @@ Common `SessionOptions<T>` fields (unknown keys, invalid `ttlMs`, empty `secret`
 | `peekFlash<V>(key)` | `V \| undefined` | Reads a flash value without removing it |
 | `consumeFlash<V>(key)` | `V \| undefined` | Reads and immediately removes a flash value |
 
-> Commits run inside `session()`'s `finally` block, so **session writes and destructions plus their `Set-Cookie` headers are preserved even when handlers throw or `ErrorFilter` handles an error**.
+> Session commits run automatically inside `HttpServer` before flushing response cookies, so **session writes and destructions plus their `Set-Cookie` headers are preserved even when handlers throw or `ErrorFilter` handles an error**.
 
 ### Session Fixation Protection (`regenerate()`) & Logout (`destroy()`)
 
 ```ts
-import { Controller, Get, Post, getSession, type Input } from "@sunxjs/http";
+import { Controller, Get, getSession, Post, type RouteContext } from "@sunxjs/http";
 import type { AppSession } from "./session.ts";
 
 @Controller("/account")
 export class AccountController {
   @Post("/login")
-  login(input: Input) {
-    const sess = getSession<AppSession>(input);
+  login(ctx: RouteContext) {
+    const sess = getSession<AppSession>(ctx);
     // Rotate ID and delete the previous persisted session ID on privilege elevation
     sess.regenerate({ userId: "user_42", role: "member" });
     return { ok: true, sessionId: sess.id };
   }
 
   @Get("/me")
-  me(input: Input) {
-    const sess = getSession<AppSession>(input);
+  me(ctx: RouteContext) {
+    const sess = getSession<AppSession>(ctx);
     return { isNew: sess.isNew, user: sess.get("userId") ?? null };
   }
 
   @Post("/logout", { status: 204 })
-  logout(input: Input) {
+  logout(ctx: RouteContext) {
     // Deletes the stored session and sends Max-Age=0 to expire the client cookie
-    getSession<AppSession>(input).destroy();
+    getSession<AppSession>(ctx).destroy();
     return null;
   }
 }
@@ -289,19 +287,19 @@ export class AccountController {
 Flash values persist alongside `SessionRecord` (JSON-safe) without polluting `session.data`:
 
 ```ts
-import { Controller, Get, Post, getSession, type Input } from "@sunxjs/http";
+import { Controller, Get, Post, type RouteContext } from "@sunxjs/http";
 
 @Controller("/forms")
 export class FormController {
   @Post("/submit")
-  submit(input: Input) {
-    getSession(input).flash("notice", "Settings saved");
-    return input.redirect("/forms/done", 303);
+  submit(ctx: RouteContext) {
+    ctx.session.flash("notice", "Settings saved");
+    return ctx.redirect("/forms/done", 303);
   }
 
   @Get("/done")
-  done(input: Input) {
-    const notice = getSession(input).consumeFlash<string>("notice");
+  done(ctx: RouteContext) {
+    const notice = ctx.session.consumeFlash<string>("notice");
     return { notice: notice ?? null };
   }
 }
@@ -352,10 +350,13 @@ When authenticating browser clients with cookies (especially across subdomains o
 
 1. **Harden cookie attributes**: Prefer `__Host-` prefix, `httpOnly: true`, `secure: true`, and `sameSite: "lax"` (use `sameSite: "none"` only when cross-site cookie delivery is explicitly required).
 2. **Explicit CORS allowlist**: When enabling `credentials: true` in `cors()`, configure an explicit `origin` allowlist (strings and/or `RegExp` patterns) instead of wildcard reflection.
-3. **Enable `csrf()` middleware**: Combine Fetch Metadata (`Sec-Fetch-Site`), `Origin`/`Referer` validation, and optional stateless double-submit cookies (`doubleSubmit: true`) to block cross-site state-changing requests (see [Middleware, State & Errors](/en/web/middleware-and-errors#2-csrfoptions)).
+3. **Enable `csrf()` middleware**: Combine Fetch Metadata (`Sec-Fetch-Site`), `Origin`/`Referer` validation, and optional stateless double-submit cookies (`doubleSubmit: true`) to block cross-site state-changing requests (see [Middleware](/en/web/middleware-and-errors)).
 
 ```ts
-import { HttpModule, cors, csrf, securityHeaders } from "@sunxjs/http";
+import { HttpModule } from "@sunxjs/http";
+import { cors } from "@sunxjs/http-cors";
+import { csrf } from "@sunxjs/http-csrf";
+import { helmet } from "@sunxjs/http-helmet";
 
 const http = HttpModule.forRoot({
   middleware: [
@@ -381,7 +382,7 @@ const http = HttpModule.forRoot({
       },
       skip: (ctx) => ctx.path.startsWith("/webhooks/"),
     }),
-    securityHeaders({ hsts: true }),
+    helmet({ hsts: true }),
   ],
 });
 ```

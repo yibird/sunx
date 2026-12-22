@@ -74,13 +74,12 @@ export class RequestLoggerMiddleware implements HttpMiddleware {
 
 ```ts
 // src/app.module.ts
-import { Injectable, Module } from "@sunxjs/core";
+import { Module } from "@sunxjs/core";
 import { Controller, Get, HttpModule, Middleware } from "@sunxjs/http";
 import { RequestLoggerMiddleware, timingMiddleware } from "./middleware.ts";
 
-// 路由级与控制器级挂载
-@Injectable()
-@Middleware(mw1, mw2) // 也可以写在 @Controller("/cats", { middleware: [mw1, mw2] }) 中
+// Controller 局部中间件与方法级挂载
+@Middleware(mw1, mw2) // 等价于 @Controller("/cats", { middleware: [mw1, mw2] })
 @Controller("/cats")
 export class CatsController {
   // 仅对该路由生效，位于控制器中间件之内
@@ -145,18 +144,27 @@ export async function requestIdMiddleware(ctx: HttpContext, next: HttpNext): Pro
 
 在控制器中通过 `ctx.get(REQUEST_ID)` 读取（类型为 `string | undefined`），也支持 `ctx.has(REQUEST_ID)` 与 `ctx.delete(REQUEST_ID)`。
 
-## 7 个零依赖内建中间件
+## 官方独立 HTTP 中间件包
 
-`@sunxjs/http` 开箱内置了 7 个零外部依赖的常用中间件工厂函数：
+为保持 `@sunxjs/http` 核心最小化（仅内置路由、校验、Cookie 与 Session 等核心原语），Sunx 提供 16 个零第三方依赖的独立中间件包，按需安装即可：
 
-| 中间件 | 核心用途 | 常用选项与默认值 |
+| 包名 | 工厂函数 | 核心用途 |
 | --- | --- | --- |
-| `cors(options?)` | 处理 CORS 响应头与 `OPTIONS` 预检请求 | `origin`（默认 `"*"`）、`methods`、`allowedHeaders`、`exposedHeaders`、`credentials`、`maxAge`、`optionsSuccessStatus`（默认 `204`） |
-| `securityHeaders(options?)` | 设置常见 HTTP 安全响应头 | `contentTypeOptions`（`"nosniff"`）、`frameOptions`（`"DENY"`）、`referrerPolicy`（`"no-referrer"`）、`crossOriginOpenerPolicy`（`"same-origin"`）、`hsts`、`csp`、`permissionsPolicy` |
-| `csrf(options?)` | 校验 `Sec-Fetch-Site`、`Origin`/`Referer` 或 Double-Submit Cookie 防护跨站请求伪造 | `safeMethods`（`["GET", "HEAD", "OPTIONS"]`）、`trustedOrigins`、`allowSameSite`、`requireOrigin`、`doubleSubmit`、`skip` |
-| `bodyLimit(options)` | 限制请求体最大字节数，超限返回 `413` | `maxBytes`（必填，正整数）、`message` |
-| `etag(options?)` | 基于 SHA-256 生成 `ETag` 并在命中 `If-None-Match` 时返回 `304` | `weak`（默认 `true`）、`maxBytes`（默认 `5 MiB`） |
-| `rateLimit(options)` | 基于时间窗口限流并输出 `RateLimit-*` / `Retry-After` 头，超限抛出 `429` | `limit`（必填，正整数）、`windowMs`（默认 `60_000`）、`keyGenerator`（默认 `ctx.ip ?? "global"`）、`store`、`maxEntries`（默认 `10_000`）、`skip` |
-| `healthCheck(options?)` | 提供存活与就绪探针端点（仅匹配 `GET`/`HEAD`），失败返回 `503` | `livenessPath`（默认 `"/livez"`）、`readinessPath`（默认 `"/readyz"`）、`checks`、`timeoutMs`（默认 `5_000`） |
+| `@sunxjs/http-cors` | `cors(options?)` | 处理 CORS 响应头与 `OPTIONS` 预检请求 |
+| `@sunxjs/http-helmet` | `helmet(options?)` | 设置常见 HTTP 安全响应头（HSTS、CSP、Frame-Options 等） |
+| `@sunxjs/http-csrf` | `csrf(options?)` | 校验 `Sec-Fetch-Site`、`Origin`/`Referer` 或 Double-Submit Cookie 防护跨站请求伪造 |
+| `@sunxjs/http-body-limit` | `bodyLimit(options)` | 限制请求体最大字节数，超限返回 `413` |
+| `@sunxjs/http-etag` | `etag(options?)` | 基于 SHA-256 生成 `ETag` 并在命中 `If-None-Match` 时返回 `304` |
+| `@sunxjs/http-rate-limit` | `rateLimit(options)` | 基于时间窗口限流并输出 `RateLimit-*` / `Retry-After` 头，超限抛出 `429` |
+| `@sunxjs/http-health` | `health(options?)` | 提供存活与就绪探针端点（排空期自动豁免 liveness），失败返回 `503` |
+| `@sunxjs/http-timing` | `timing(options?)` | `Bun.nanoseconds()` 亚微秒级计时，输出 DevTools 原生可见的 `Server-Timing` 头 |
+| `@sunxjs/http-static` | `serveStatic(options)` | `Bun.file()` 操作系统零拷贝静态文件与单页应用（SPA）托管 |
+| `@sunxjs/http-msgpack` | `msgpack(options?)` | `application/msgpack` 负载解码与响应协商（标准 JSON 请求零 `Promise` 开销） |
+| `@sunxjs/http-compress` | `compress(options?)` | 基于 Bun 1.5 原生 API 的 `zstd` / `br` / `gzip` / `deflate` 响应压缩 |
+| `@sunxjs/http-ip-filter` | `ipFilter(options)` | 32 位 IPv4 与 128 位 `BigInt` IPv6 预编译掩码，纳秒级零正则 IP/CIDR 过滤 |
+| `@sunxjs/http-webhook` | `webhook(options)` | `timingSafeEqual` 原始字节 Webhook 验签、多密钥轮换、防重放窗口与 `ctx.webhook` |
+| `@sunxjs/http-proxy` | `proxy(options)` | Bun 原生 `fetch()` 零缓冲流式反向代理、RFC 9110 逐跳头剥离、`X-Forwarded-*`、`504` 超时与 SSRF 源锁定 |
+| `@sunxjs/http-cache` | `cache(options?)` | `stale-while-revalidate` 响应缓存、自动弱 ETag/`304`、Single-Flight 防击穿与 `bun:sqlite` 持久化 |
+| `@sunxjs/http-basic-auth` | `basicAuth(options)` | 启动期 SHA-256 预哈希与防用户枚举 `timingSafeEqual` HTTP 基本身份验证 |
 
-关于中间件的进阶配置、错误处理过滤器（`ErrorFilter`）与 `HttpError` 映射，请参阅 [中间件、状态与错误处理](/web/middleware-and-errors)。
+关于全局中间件与 Controller 局部中间件的完整对比、进阶配置以及各 `@sunxjs/http-*` 包详解，请参阅 [中间件](/web/middleware-and-errors)；`ErrorFilter` 与 `HttpError` 映射请参阅 [异常过滤器](/web/exception-filters)。

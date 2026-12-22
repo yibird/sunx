@@ -2,7 +2,7 @@ import { BenchmarkChart } from '../../../components/BenchmarkChart';
 
 # 框架基准测试对比
 
-本页在 **Bun `1.5.0`**（`oha 1.15.0`，Windows `10.0.26300` x64，13th Gen Intel Core i5-13400 16 逻辑 CPU，63.7 GiB RAM）同一硬件与 **物理 P 核隔离绑核** 环境下，以原生 `Bun.serve` 为基线，客观对比 `@sunxjs/http`（本地 `workspace` 最新代码）、`@dunx/http 3.10.8`、`ElysiaJS 2.0.0-rc.10`、`Hono 5.0.4` 与 **`NestJS (Express) 12.7.4`** 的真实端到端表现。
+本页在 **Bun `1.5.0`**（`oha 1.15.0`，Windows `10.0.26300` x64，13th Gen Intel Core i5-13400 16 逻辑 CPU，63.7 GiB RAM）同一硬件与 **物理 P 核隔离绑核** 环境下，以原生 `Bun.serve` 为基线，客观对比 `@sunxjs/http`（本地 `workspace` 最新代码）、`@dunx/http 3.10.8`、`ElysiaJS 2.0.0-rc.10`、`Hono 5.0.4`、**`Hyper 1.1.0@521954a`**（[`pontusab/hyper`](https://github.com/pontusab/hyper)）与 **`NestJS (Express) 12.7.4`** 的真实端到端表现。并发档位覆盖 `10 / 32 / 50 / 100`。
 
 :::info 非 AOT（JIT）与 AOT 完全独立分章
 
@@ -16,34 +16,35 @@ Bun 1.5 同时支持 **非 AOT（JIT 运行时，`bun run` 直接执行源码）
 
 ### 运行形态与实测要点（非 AOT / JIT）
 
-在非 AOT 模式下，六个服务均通过 `bun run` 直接启动 TypeScript 源码进程（`@sunxjs/http` / `@dunx/http` 挂载各自的 transform preload，`NestJS` 加载 `reflect-metadata` 与旧版装饰器），服务端绑定物理 P 核 `CPUs 0–3`、`oha` 绑定 `CPUs 4–11`（禁用后台 EcoQoS 节流）。全量 96 个测量单元 **错误率全部为 `0.000%`**。
+在非 AOT 模式下，七个服务均通过 `bun run` 直接启动 TypeScript 源码进程（`@sunxjs/http` / `@dunx/http` 挂载各自的 transform preload，`Hyper` 直接导入其零依赖源码 `packages/core/src/index.ts`，`NestJS` 加载 `reflect-metadata` 与旧版装饰器），服务端绑定物理 P 核 `CPUs 0–3`、`oha` 绑定 `CPUs 4–11`（禁用后台 EcoQoS 节流）。全量 112 个测量单元（7 框架 × 4 场景 × 4 并发）**错误率全部为 `0.000%`**（采样时间 `2026-12-22T09:26:17Z`）。
 
 #### 内存与启动耗时（非 AOT / JIT）
 
 | 框架 | Ready RSS | Peak RSS | 启动耗时 | 备注 |
 | --- | ---: | ---: | ---: | --- |
-| `Bun.serve` | 30.4 MiB | 44.0 MiB | 58 ms | 原生基线 |
-| `Hono 5.0.4` | 33.4 MiB | 54.1 MiB | 62 ms | 无 DI 容器 |
-| **`@sunxjs/http`** | **36.1 MiB** | **56.5 MiB** | **90 ms** | 含编译期 DI；Ready 比 ElysiaJS 低 0.8 MiB、比 `@dunx/http` 低 3.9 MiB |
-| `ElysiaJS 2.0.0-rc.10` | 36.9 MiB | 56.5 MiB | — | 动态代码合成 |
-| `@dunx/http 3.10.8` | 40.0 MiB | 55.7 MiB | — | 含编译期 DI |
-| `NestJS (Express)` | 61.7 MiB | 131.8 MiB | 335 ms | 默认 Express 适配器 |
+| `Bun.serve` | 30.7 MiB | 43.9 MiB | 57 ms | 原生基线 |
+| `Hono 5.0.4` | 33.4 MiB | 55.5 MiB | 63 ms | 无 DI 容器 |
+| `Hyper 1.1.0@521954a` | 33.5 MiB | 51.5 MiB | 108 ms | 无 DI 容器；源码内联 |
+| `ElysiaJS 2.0.0-rc.10` | 36.9 MiB | 53.7 MiB | 86 ms | 动态代码合成 |
+| **`@sunxjs/http`** | **40.4 MiB** | **58.6 MiB** | **99 ms** | 含编译期 DI |
+| `@dunx/http 3.10.8` | 40.5 MiB | 54.6 MiB | 98 ms | 含编译期 DI |
+| `NestJS (Express) 12.7.4` | 62.4 MiB | 122.8 MiB | 337 ms | 默认 Express 适配器 |
 
 #### 吞吐与延迟要点（非 AOT / JIT）
 
 | 场景 | 领先方 | `@sunxjs/http` 表现 |
 | --- | --- | --- |
-| `GET /json` | ElysiaJS（`new Function()` 动态合成：`36,812 / 32,530 / 31,062 / 22,294 req/s`） | `c=10` **33,771**（99.8%，第 2）· `c=50` **32,152**（104.1%，第 2，最低 p50 `1.482 ms`）· `c=100` 30,190（103.7%）· `c=1000` **21,595**（108.9%，第 2，最低 p50 `23.454` / p95 `45.370 ms`） |
-| `GET /users/:id` | `c=50` ElysiaJS（37,803） | `c=10` **32,829**（最低 p50 `0.264 ms`，与 ElysiaJS 32,866 并列榜首）· `c=50` 33,521（105.3%，与 `@dunx/http` 33,559 并列第 2）· `c=100` **34,097**（97.2%，**框架第 1**）· `c=1000` **21,098**（120.0%，**全榜第 1**，最低 p95 `53.041 ms`） |
-| `POST /echo` | `c=1000` `@dunx/http`（20,849） | `c=10` **30,852**（101.7%，**全榜第 1**，p99 `0.653 ms`）· `c=50` **30,876**（104.3%，**全榜第 1**，p99 `2.343 ms`）· `c=100` 28,745（与 `@dunx/http` 28,858 差 0.4%，最低 p99 `4.665 ms`）· `c=1000` 19,421（第 2） |
-| `GET /mw`（3 层中间件） | `c=50/100/1000` `@dunx/http`（`30,670 / 30,045 / 21,651`） | `c=10` **40,821**（**全榜第 1**，p50 `0.207` / p99 `0.630 ms`）· `c=50` 30,039 · `c=100` 29,781（显著领先 ElysiaJS 与 Hono）· `c=1000` 18,048（94.4%） |
+| `GET /json` | `c=10/50/100` `Hyper`（`21,116 / 21,002 / 20,602`）· `c=32` `Hono`（20,610） | `c=10` 19,446（97%）· `c=32` 17,595（89%）· `c=50` 16,732（85%）· `c=100` 17,926（92%，p99 `7.149 ms` 优于 `Bun.serve` `7.173 ms`） |
+| `GET /users/:id` | `c=32/100` `@sunxjs/http` · `c=10` `Hono`（21,677）· `c=50` `Hyper`（22,133） | `c=10` 18,879（95%）· `c=32` **26,685**（111%，最低 p50 `1.088 ms` / p99 `2.044 ms`）· `c=50` 19,013（99%）· `c=100` **19,529**（104%，全榜最低 p99 `6.581 ms`） |
+| `POST /echo` | `c=10` `Hyper`（20,031）· `c=32/100` `@dunx/http`（`20,133 / 18,832`）· `c=50` `ElysiaJS`（19,246） | `c=10` 18,459（90%）· `c=32` 17,833（92%）· `c=50` 18,194（96%）· `c=100` **17,740**（101%） |
+| `GET /mw`（3 层中间件） | `c=10/32/50/100` `@dunx/http`（`21,553 / 20,074 / 19,500 / 19,325`） | `c=10` 17,809（77%）· `c=32` 17,797（95%）· `c=50` 16,788（92%）· `c=100` 17,673（79%，优于 `Hono` `16,892` / `Hyper` `13,818`） |
 
 <BenchmarkChart lang="zh" mode="jit" />
 
 ### 非 AOT（JIT）本地复现
 
 ```sh
-bun run bench:http                                    # 完整非 AOT（JIT）六方对比（默认开启 P 核隔离绑核）
+bun run bench:http                                    # 完整非 AOT（JIT）七方对比（默认开启 P 核隔离绑核）
 BENCH_QUICK=1 bun run bench:http                      # 快速冒烟校验（不更新文档快照）
 bun run --cwd packages/http bench:http --update-docs  # 完整零错误测量并更新 http-benchmark.json
 ```
@@ -54,36 +55,37 @@ bun run --cwd packages/http bench:http --update-docs  # 完整零错误测量并
 
 ### 编译形态与实测要点（Bun 1.5 AOT）
 
-在 AOT 模式下，六个服务均通过 `Bun.build({ compile: { outfile, aot: true, trim: true } })` 预编译为原生单文件可执行程序，运行期零 `--preload`、零 TS 解析器，在相同物理 P 核隔离环境（Server `CPUs 0–3` / `oha` `CPUs 4–11`）下实测，全量 96 个单元 **错误率全部为 `0.000%`**。
+在 AOT 模式下，七个服务均通过 `Bun.build({ compile: { outfile, aot: true, trim: true } })` 预编译为原生单文件可执行程序，运行期零 `--preload`、零 TS 解析器，在相同物理 P 核隔离环境（Server `CPUs 0–3` / `oha` `CPUs 4–11`）下实测，全量 112 个单元 **错误率全部为 `0.000%`**（采样时间 `2026-12-22T09:38:41Z`）。
 
 #### 内存与编译产物（Bun 1.5 AOT）
 
 | 框架 | Ready RSS | Peak RSS | 相比 JIT 变化 | 编译耗时 / 体积 |
 | --- | ---: | ---: | --- | --- |
-| `Bun.serve` | 12.9 MiB | 25.3 MiB | 原生基线 | — |
-| `Hono 5.0.4` | 15.1 MiB | 27.7 MiB | 无 DI 容器 | — |
-| **`@sunxjs/http`** | **16.5 MiB** | **28.6 MiB** | **Ready −54.3% / Peak −49.4%**（DI 框架最低） | **851 ms / 73.0 MiB** |
-| `ElysiaJS 2.0.0-rc.10` | 18.0 MiB | 29.6 MiB | — | 1,106 ms / 74.0 MiB |
-| `@dunx/http 3.10.8` | 18.8 MiB | 29.7 MiB | — | 988 ms / 74.0 MiB |
-| `NestJS (Express)` | 35.4 MiB | 59.6 MiB | 默认 Express 适配器 | — |
+| `Bun.serve` | 12.8 MiB | 25.0 MiB | 原生基线 | 474 ms / 63.7 MiB |
+| `Hono 5.0.4` | 15.1 MiB | 26.7 MiB | Ready −54.8% / Peak −51.9% | 450 ms / 64.0 MiB |
+| `Hyper 1.1.0@521954a` | 15.1 MiB | 26.7 MiB | Ready −54.9% / Peak −48.2% | 468 ms / 64.0 MiB |
+| `ElysiaJS 2.0.0-rc.10` | 17.9 MiB | 29.3 MiB | Ready −51.5% / Peak −45.4% | 1,126 ms / 74.0 MiB |
+| `@dunx/http 3.10.8` | 18.8 MiB | 29.9 MiB | Ready −53.6% / Peak −45.2% | 1,033 ms / 74.0 MiB |
+| **`@sunxjs/http`** | **19.1 MiB** | **30.3 MiB** | **Ready −52.7% / Peak −48.3%** | **1,006 ms / 73.2 MiB** |
+| `NestJS (Express) 12.7.4` | 35.5 MiB | 50.2 MiB | Ready −43.1% / Peak −59.1% | 2,444 ms / 83.5 MiB |
 
-> 六个实现编译耗时 `444–1,555 ms`、体积 `63.7–83.5 MiB`。首次启动 READY（`670–947 ms`）含 Windows Defender 对新生成 `.exe` 的首次冷扫描开销。
+> 七个实现编译耗时 `450–2,444 ms`、体积 `63.7–83.5 MiB`。首次启动 READY（`660–946 ms`）含 Windows Defender 对新生成 `.exe` 的首次冷扫描开销。
 
 #### 吞吐与延迟要点（Bun 1.5 AOT）
 
-| 场景 | 关键对比 | `@sunxjs/http` 表现 |
+| 场景 | 领先方 | `@sunxjs/http` 表现 |
 | --- | --- | --- |
-| `GET /json` | 静态可编译热路径反超 `new Function()` | 较自身 JIT 提升 **+11.6% ~ +15.2%**；`c=10` **37,682**（100.0%，**全榜第 1**，p50 `0.230 ms`）· `c=50` **37,048**（101.9%，**全榜第 1**，p50 `1.292 ms`）· `c=100` 32,698（95.9%）· `c=1000` 19,361 |
-| `GET /users/:id` | `c=50` 与 `@dunx/http`（36,824）并列榜首 | `c=10` 36,166（第 2，领先 Hono/ElysiaJS）· `c=50` **36,717**（101.8%）· `c=100` **38,016**（101.1%，第 2，最低 p95 `3.124 ms`）· `c=1000` **20,691**（104.9%） |
-| `POST /echo` | `c=100` `@dunx/http`（32,589）；`c=1000` Hono（19,752） | `c=10` **33,715**（100.8%，**全榜第 1**）· `c=50` **33,345**（107.6%，**全榜第 1**，最低 p50 `1.463` / p95 `1.693 ms`）· `c=100` 30,108（97.9%，第 2）· `c=1000` 19,211（96.4%，第 2，最低 p95 `51.333 ms`） |
-| `GET /mw`（3 层中间件） | 静态单态链比 Hono / ElysiaJS 快 **10%–12%** | `c=50` **33,691**（97.3%，最低 p50 `1.416 ms`，与 `@dunx/http` 33,714 并列第 1）· `c=10/100/1000` **32,622 / 29,937 / 21,132**（均稳居第 2，全面领先 Hono 与 ElysiaJS） |
+| `GET /json` | `c=10/32/50` `@sunxjs/http` · `c=100` `Hyper`（16,962） | `c=10` **19,266**（101%，第 1，最低 p99 `1.041 ms`）· `c=32` **18,959**（101%，第 1，最低 p99 `2.676 ms`）· `c=50` **18,722**（101%，第 1，最低 p99 `3.545 ms`）· `c=100` 16,777（94%，第 2，最低 p50 `5.580 ms` / p99 `7.611 ms`） |
+| `GET /users/:id` | `c=50/100` `@sunxjs/http` · `c=10/32` `@dunx/http`（`17,754 / 21,612`） | `c=10` 17,753（100%，并列第 1，最低 p99 `1.156 ms`）· `c=32` 21,506（102%，第 2）· `c=50` **17,326**（101%，第 1，最低 p50 `2.769 ms`）· `c=100` **17,324**（96%，第 1，最低 p50 `5.586 ms` / p99 `7.940 ms`） |
+| `POST /echo` | `c=10/32/50/100` `@sunxjs/http`（全并发档位第 1） | `c=10` **17,695**（85%，第 1，最低 p50 `0.487 ms`）· `c=32` **17,376**（100%，第 1，最低 p50 `1.737 ms`）· `c=50` **17,517**（103%，第 1，最低 p50 `2.761 ms` / p99 `4.099 ms`）· `c=100` **16,489**（87%，第 1，最低 p50 `5.744 ms`） |
+| `GET /mw`（3 层中间件） | `c=10/32` `@sunxjs/http` · `c=50/100` `@dunx/http`（`16,554 / 17,200`） | `c=10` **18,541**（93%，第 1，最低 p50 `0.468 ms` / p99 `1.094 ms`）· `c=32` **18,537**（101%，第 1，最低 p50 `1.664 ms` / p99 `2.696 ms`）· `c=50` 16,413（93%，第 2，最低 p50 `2.868 ms`）· `c=100` 16,589（88%，第 2） |
 
 <BenchmarkChart lang="zh" mode="aot" />
 
 ### AOT 本地复现
 
 ```sh
-bun run bench:http:aot                                    # 完整 Bun 1.5 AOT 六方对比（默认开启 P 核隔离绑核）
+bun run bench:http:aot                                    # 完整 Bun 1.5 AOT 七方对比（默认开启 P 核隔离绑核）
 BENCH_QUICK=1 bun run bench:http:aot                      # AOT 快速冒烟校验（不更新文档快照）
 bun run --cwd packages/http bench:http:aot --update-docs  # 完整零错误测量并更新 http-benchmark-aot.json
 ```
@@ -96,16 +98,17 @@ bun run --cwd packages/http bench:http:aot --update-docs  # 完整零错误测�
 
 - **四类标准工作负载**：分别覆盖静态 JSON（`GET /json`）、动态路由参数（`GET /users/:id`）、请求体解析回显（`POST /echo`）以及设置三个不同响应头的三层中间件（`GET /mw`）。每次子进程启动后，驱动器先逐一校验 HTTP `200`、精确响应体字节、`application/json` 头以及 `x-mw-1/2/3` 中间件头，校验通过后才进入预热与正式采样。
 - **混合大小核 CPU 物理 P 核隔离绑核**：在 Intel 12/13/14 代等混合大小核（P-Core + E-Core）Windows 环境下，若不绑定亲和性，后台子进程在 P 核与 E 核 / EcoQoS 节能态之间的随机迁移会制造高达 `1.8×–2.1×` 的双峰失真。基准脚本通过 `bun:ffi` 调用 Win32 `GetLogicalProcessorInformationEx` 自动识别最高性能核（P-Core），将**被测服务端进程固定在独立物理 P 核簇（`CPUs 0–3`）**、将 **`oha` 负载生成器隔离固定在其余物理 P 核簇（`CPUs 4–11`）**，同时关闭后台 `ProcessPowerThrottling`（EcoQoS）并设置 `HIGH_PRIORITY_CLASS`（可通过 `BENCH_PIN_CPU=0` 或 `--no-pin` 关闭）。
-- **单机轮换、零错误护栏与 `TIME_WAIT` 冷却**：本机 `127.0.0.1` 回环、HTTP/1.1 keep-alive，不启用 TLS、压缩、数据库或外部网络。每轮轮换框架启动顺序，同一时刻仅运行一个被测进程；`--update-docs` 要求全部 96 个单元 `0` 非 2xx、`0` 连接错误才允许写入文档快照。Windows 高并发 `c = 1000` 采用分批 `TIME_WAIT` 冷却防止临时端口耗尽。
+- **单机轮换与零错误护栏**：本机 `127.0.0.1` 回环、HTTP/1.1 keep-alive，不启用 TLS、压缩、数据库或外部网络。每轮轮换框架启动顺序，同一时刻仅运行一个被测进程；`--update-docs` 要求全部 112 个单元（并发 `10 / 32 / 50 / 100`）`0` 非 2xx、`0` 连接错误才允许写入文档快照。
 - **各框架配置对齐说明**：
   - `@sunxjs/http` 使用统一的 `HttpFactory.create()` + `app.listen()` 启动，设置 `timeout: 0` 以对齐不含默认请求超时器的其他框架。
   - `@dunx/http` 关闭默认的 `requestLogging` 与 `bootLogging`。
+  - `Hyper` 通过 `new Hyper({ security: { headers: false, rejectMethodOverride: false } })` 关闭默认安全响应头与方法覆盖拦截，使用其自动解析的 `body`（`POST /echo`）与路由级 `{ use: [mw(1), mw(2), mw(3)] }` 三层 `next` 中间件（`GET /mw`）。
   - `NestJS` 运行真实的 `@Module`、`@Controller` 与 DI 容器（默认 Express 适配器，`logger: false`），`/mw` 挂载三个调用 `next()` 的 Express 中间件；其数据包含 Express 适配层开销，不代表 Nest + Fastify 或 Node.js 运行时的表现。
   - `ElysiaJS` 在 `/mw` 使用三个路由级 `afterHandle` 钩子，其余框架使用 `next()` 洋葱包装或中间件。所有接口仅测量极小 JSON 负载下的纯框架调度开销，不代表真实 I/O 业务服务的容量上限。
 
 ---
 
-## 4. 组件与微内核内部基准（独立于六框架对比）
+## 4. 组件与微内核内部基准（独立于七框架对比）
 
 端到端 HTTP/TCP 吞吐受限于操作系统回环网络栈与 `Response` 分配下界，因此全栈对比聚焦于逼近裸 `Bun.serve` 并降低常驻内存；而在**大规模动态路由表与高并发在途超时维护**等算法与数据结构层，`@sunxjs/http` 与 `@sunxjs/core` 提供了独立的组件级微基准供回归验证。
 

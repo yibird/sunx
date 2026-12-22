@@ -2,7 +2,7 @@ import { BenchmarkChart } from '../../../components/BenchmarkChart';
 
 # Framework Benchmarks
 
-This page presents objective, zero-error end-to-end HTTP benchmarks on **Bun `1.5.0`** (`oha 1.15.0`, Windows `10.0.26300` x64, 13th Gen Intel Core i5-13400 16 logical CPUs, 63.7 GiB RAM) with **dedicated physical P-core CPU isolation**, comparing `@sunxjs/http` (local `workspace`), `@dunx/http 3.10.8`, `ElysiaJS 2.0.0-rc.10`, `Hono 5.0.4`, and **`NestJS (Express) 12.7.4`** against native `Bun.serve`.
+This page presents objective, zero-error end-to-end HTTP benchmarks on **Bun `1.5.0`** (`oha 1.15.0`, Windows `10.0.26300` x64, 13th Gen Intel Core i5-13400 16 logical CPUs, 63.7 GiB RAM) with **dedicated physical P-core CPU isolation**, comparing `@sunxjs/http` (local `workspace`), `@dunx/http 3.10.8`, `ElysiaJS 2.0.0-rc.10`, `Hono 5.0.4`, **`Hyper 1.1.0@521954a`** ([`pontusab/hyper`](https://github.com/pontusab/hyper)), and **`NestJS (Express) 12.7.4`** against native `Bun.serve` at concurrencies `10 / 32 / 50 / 100`.
 
 :::info Strict Separation Between Non-AOT (JIT) and AOT Modes
 
@@ -16,27 +16,28 @@ Bun 1.5 supports two distinct deployment models: **Non-AOT (JIT runtime via `bun
 
 ### Execution Model & Objective Findings (Non-AOT / JIT)
 
-In Non-AOT mode, all six servers run directly from TypeScript source via `bun run` (`@sunxjs/http` / `@dunx/http` load their transform preload, and `NestJS` loads `reflect-metadata` with legacy `tsconfig` decorators), pinning the server to physical P-cores `CPUs 0–3` and `oha` to isolated physical P-cores `CPUs 4–11` (with Windows EcoQoS disabled). Across all 96 measured cells, the **error rate is `0.000%`**.
+In Non-AOT mode, all seven servers run directly from TypeScript source via `bun run` (`@sunxjs/http` / `@dunx/http` load their transform preload, `Hyper` imports its zero-dependency core source `packages/core/src/index.ts`, and `NestJS` loads `reflect-metadata` with legacy `tsconfig` decorators), pinning the server to physical P-cores `CPUs 0–3` and `oha` to isolated physical P-cores `CPUs 4–11` (with Windows EcoQoS disabled). Across all 112 measured cells (7 frameworks × 4 workloads × 4 concurrencies), the **error rate is `0.000%`** (`2026-12-22T09:26:17Z`).
 
 #### Resident Memory & Startup (Non-AOT / JIT)
 
 | Framework | Ready RSS | Peak RSS | Startup | Notes |
 | --- | ---: | ---: | ---: | --- |
-| `Bun.serve` | 30.4 MiB | 44.0 MiB | 58 ms | Native baseline |
-| `Hono 5.0.4` | 33.4 MiB | 54.1 MiB | 62 ms | Containerless |
-| **`@sunxjs/http`** | **36.1 MiB** | **56.5 MiB** | **90 ms** | Modular DI; Ready RSS 0.8 MiB lower than ElysiaJS, 3.9 MiB lower than `@dunx/http` |
-| `ElysiaJS 2.0.0-rc.10` | 36.9 MiB | 56.5 MiB | — | Runtime code synthesis |
-| `@dunx/http 3.10.8` | 40.0 MiB | 55.7 MiB | — | Modular DI |
-| `NestJS (Express)` | 61.7 MiB | 131.8 MiB | 335 ms | Default Express adapter |
+| `Bun.serve` | 30.7 MiB | 43.9 MiB | 57 ms | Native baseline |
+| `Hono 5.0.4` | 33.4 MiB | 55.5 MiB | 63 ms | Containerless |
+| `Hyper 1.1.0@521954a` | 33.5 MiB | 51.5 MiB | 108 ms | Containerless; vendored source |
+| `ElysiaJS 2.0.0-rc.10` | 36.9 MiB | 53.7 MiB | 86 ms | Runtime code synthesis |
+| **`@sunxjs/http`** | **40.4 MiB** | **58.6 MiB** | **99 ms** | Modular DI |
+| `@dunx/http 3.10.8` | 40.5 MiB | 54.6 MiB | 98 ms | Modular DI |
+| `NestJS (Express) 12.7.4` | 62.4 MiB | 122.8 MiB | 337 ms | Default Express adapter |
 
 #### Throughput & Tail-Latency Highlights (Non-AOT / JIT)
 
 | Workload | Leader | `@sunxjs/http` Result |
 | --- | --- | --- |
-| `GET /json` | ElysiaJS (`new Function()` codegen: `36,812 / 32,530 / 31,062 / 22,294 req/s`) | `c=10` **33,771** (99.8%, #2) · `c=50` **32,152** (104.1%, #2, lowest p50 `1.482 ms`) · `c=100` 30,190 (103.7%) · `c=1000` **21,595** (108.9%, #2, lowest p50 `23.454` / p95 `45.370 ms`) |
-| `GET /users/:id` | `c=50` ElysiaJS (37,803) | `c=10` **32,829** (lowest p50 `0.264 ms`, tied with ElysiaJS 32,866) · `c=50` 33,521 (105.3%, tied for #2 with `@dunx/http` 33,559) · `c=100` **34,097** (97.2%, **#1 framework**) · `c=1000` **21,098** (120.0%, **#1 overall**, lowest p95 `53.041 ms`) |
-| `POST /echo` | `c=1000` `@dunx/http` (20,849) | `c=10` **30,852** (101.7%, **#1 overall**, p99 `0.653 ms`) · `c=50` **30,876** (104.3%, **#1 overall**, p99 `2.343 ms`) · `c=100` 28,745 (within 0.4% of `@dunx/http` 28,858, lowest p99 `4.665 ms`) · `c=1000` 19,421 (#2) |
-| `GET /mw` (3 middleware) | `c=50/100/1000` `@dunx/http` (`30,670 / 30,045 / 21,651`) | `c=10` **40,821** (**#1 overall**, p50 `0.207` / p99 `0.630 ms`) · `c=50` 30,039 · `c=100` 29,781 (ahead of ElysiaJS and Hono) · `c=1000` 18,048 (94.4%) |
+| `GET /json` | `c=10/50/100` `Hyper` (`21,116 / 21,002 / 20,602`) · `c=32` `Hono` (20,610) | `c=10` 19,446 (97%) · `c=32` 17,595 (89%) · `c=50` 16,732 (85%) · `c=100` 17,926 (92%, p99 `7.149 ms` lower than `Bun.serve` `7.173 ms`) |
+| `GET /users/:id` | `c=32/100` `@sunxjs/http` · `c=10` `Hono` (21,677) · `c=50` `Hyper` (22,133) | `c=10` 18,879 (95%) · `c=32` **26,685** (111%, lowest p50 `1.088 ms` & p99 `2.044 ms`) · `c=50` 19,013 (99%) · `c=100` **19,529** (104%, lowest overall p99 `6.581 ms`) |
+| `POST /echo` | `c=10` `Hyper` (20,031) · `c=32/100` `@dunx/http` (`20,133 / 18,832`) · `c=50` `ElysiaJS` (19,246) | `c=10` 18,459 (90%) · `c=32` 17,833 (92%) · `c=50` 18,194 (96%) · `c=100` **17,740** (101%) |
+| `GET /mw` (3 middleware) | `c=10/32/50/100` `@dunx/http` (`21,553 / 20,074 / 19,500 / 19,325`) | `c=10` 17,809 (77%) · `c=32` 17,797 (95%) · `c=50` 16,788 (92%) · `c=100` 17,673 (79%, ahead of `Hono` `16,892` & `Hyper` `13,818`) |
 
 <BenchmarkChart lang="en" mode="jit" />
 
@@ -54,29 +55,30 @@ bun run --cwd packages/http bench:http --update-docs  # Full zero-error run upda
 
 ### Compilation Pipeline & Objective Findings (Bun 1.5 AOT)
 
-In AOT mode, all six servers are precompiled via `Bun.build({ compile: { outfile, aot: true, trim: true } })` into standalone native executables with zero runtime `--preload` and zero TypeScript transpilation, then measured under the same physical P-core isolation (Server `CPUs 0–3` / `oha` `CPUs 4–11`). Across all 96 measured cells, the **error rate is `0.000%`**.
+In AOT mode, all seven servers are precompiled via `Bun.build({ compile: { outfile, aot: true, trim: true } })` into standalone native executables with zero runtime `--preload` and zero TypeScript transpilation, then measured under the same physical P-core isolation (Server `CPUs 0–3` / `oha` `CPUs 4–11`). Across all 112 measured cells, the **error rate is `0.000%`** (`2026-12-22T09:38:41Z`).
 
 #### Resident Memory & Build Artifacts (Bun 1.5 AOT)
 
 | Framework | Ready RSS | Peak RSS | Change vs JIT | Compile Time / Size |
 | --- | ---: | ---: | --- | --- |
-| `Bun.serve` | 12.9 MiB | 25.3 MiB | Native baseline | — |
-| `Hono 5.0.4` | 15.1 MiB | 27.7 MiB | Containerless | — |
-| **`@sunxjs/http`** | **16.5 MiB** | **28.6 MiB** | **Ready −54.3% / Peak −49.4%** (lowest DI RSS) | **851 ms / 73.0 MiB** |
-| `ElysiaJS 2.0.0-rc.10` | 18.0 MiB | 29.6 MiB | — | 1,106 ms / 74.0 MiB |
-| `@dunx/http 3.10.8` | 18.8 MiB | 29.7 MiB | — | 988 ms / 74.0 MiB |
-| `NestJS (Express)` | 35.4 MiB | 59.6 MiB | Default Express adapter | — |
+| `Bun.serve` | 12.8 MiB | 25.0 MiB | Native baseline | 474 ms / 63.7 MiB |
+| `Hono 5.0.4` | 15.1 MiB | 26.7 MiB | Ready −54.8% / Peak −51.9% | 450 ms / 64.0 MiB |
+| `Hyper 1.1.0@521954a` | 15.1 MiB | 26.7 MiB | Ready −54.9% / Peak −48.2% | 468 ms / 64.0 MiB |
+| `ElysiaJS 2.0.0-rc.10` | 17.9 MiB | 29.3 MiB | Ready −51.5% / Peak −45.4% | 1,126 ms / 74.0 MiB |
+| `@dunx/http 3.10.8` | 18.8 MiB | 29.9 MiB | Ready −53.6% / Peak −45.2% | 1,033 ms / 74.0 MiB |
+| **`@sunxjs/http`** | **19.1 MiB** | **30.3 MiB** | **Ready −52.7% / Peak −48.3%** | **1,006 ms / 73.2 MiB** |
+| `NestJS (Express) 12.7.4` | 35.5 MiB | 50.2 MiB | Ready −43.1% / Peak −59.1% | 2,444 ms / 83.5 MiB |
 
-> All six implementations compile in `444–1,555 ms` into `63.7–83.5 MiB` standalone binaries. "First Startup to READY" (`670–947 ms`) includes Windows Defender's one-time cold scan on newly emitted `.exe` files in `%TEMP%`.
+> All seven implementations compile in `450–2,444 ms` into `63.7–83.5 MiB` standalone binaries. "First Startup to READY" (`660–946 ms`) includes Windows Defender's one-time cold scan on newly emitted `.exe` files in `%TEMP%`.
 
 #### Throughput & Tail-Latency Highlights (Bun 1.5 AOT)
 
-| Workload | Key Comparison | `@sunxjs/http` Result |
+| Workload | Leader | `@sunxjs/http` Result |
 | --- | --- | --- |
-| `GET /json` | Static AOT hot paths overtake `new Function()` | **`+11.6%` to `+15.2%`** over JIT; `c=10` **37,682** (100.0%, **#1 overall**, p50 `0.230 ms`) · `c=50` **37,048** (101.9%, **#1 overall**, p50 `1.292 ms`) · `c=100` 32,698 (95.9%) · `c=1000` 19,361 |
-| `GET /users/:id` | `c=50` tied with `@dunx/http` (36,824) | `c=10` 36,166 (#2, ahead of Hono/ElysiaJS) · `c=50` **36,717** (101.8%) · `c=100` **38,016** (101.1%, #2, lowest p95 `3.124 ms`) · `c=1000` **20,691** (104.9%) |
-| `POST /echo` | `c=100` `@dunx/http` (32,589); `c=1000` Hono (19,752) | `c=10` **33,715** (100.8%, **#1 overall**) · `c=50` **33,345** (107.6%, **#1 overall**, lowest p50 `1.463` / p95 `1.693 ms`) · `c=100` 30,108 (97.9%, #2) · `c=1000` 19,211 (96.4%, #2, lowest p95 `51.333 ms`) |
-| `GET /mw` (3 middleware) | Static monomorphic chains lead Hono / ElysiaJS by **10%–12%** | `c=50` **33,691** (lowest p50 `1.416 ms`, tied for #1 with `@dunx/http` 33,714) · `c=10/100/1000` **32,622 / 29,937 / 21,132** (#2 across all three, ahead of Hono and ElysiaJS) |
+| `GET /json` | `c=10/32/50` `@sunxjs/http` · `c=100` `Hyper` (16,962) | `c=10` **19,266** (101%, #1, lowest p99 `1.041 ms`) · `c=32` **18,959** (101%, #1, lowest p99 `2.676 ms`) · `c=50` **18,722** (101%, #1, lowest p99 `3.545 ms`) · `c=100` 16,777 (94%, #2, lowest p50 `5.580 ms` & p99 `7.611 ms`) |
+| `GET /users/:id` | `c=50/100` `@sunxjs/http` · `c=10/32` `@dunx/http` (`17,754 / 21,612`) | `c=10` 17,753 (100%, tied #1, lowest p99 `1.156 ms`) · `c=32` 21,506 (102%, #2) · `c=50` **17,326** (101%, #1, lowest p50 `2.769 ms`) · `c=100` **17,324** (96%, #1, lowest p50 `5.586 ms` & p99 `7.940 ms`) |
+| `POST /echo` | `c=10/32/50/100` `@sunxjs/http` (#1 across all concurrencies) | `c=10` **17,695** (85%, #1, lowest p50 `0.487 ms`) · `c=32` **17,376** (100%, #1, lowest p50 `1.737 ms`) · `c=50` **17,517** (103%, #1, lowest p50 `2.761 ms` & p99 `4.099 ms`) · `c=100` **16,489** (87%, #1, lowest p50 `5.744 ms`) |
+| `GET /mw` (3 middleware) | `c=10/32` `@sunxjs/http` · `c=50/100` `@dunx/http` (`16,554 / 17,200`) | `c=10` **18,541** (93%, #1, lowest p50 `0.468 ms` & p99 `1.094 ms`) · `c=32` **18,537** (101%, #1, lowest p50 `1.664 ms` & p99 `2.696 ms`) · `c=50` 16,413 (93%, #2, lowest p50 `2.868 ms`) · `c=100` 16,589 (88%, #2) |
 
 <BenchmarkChart lang="en" mode="aot" />
 
@@ -96,10 +98,11 @@ Both the Non-AOT (JIT) and AOT suites enforce identical route semantics, CPU iso
 
 - **Four standardized workloads**: Static JSON (`GET /json`), route parameter extraction (`GET /users/:id`), JSON body parsing echo (`POST /echo`), and three middleware layers setting distinct headers (`GET /mw`). Before warmup or sampling, every spawned server is verified for HTTP `200`, exact body bytes, `application/json` content type, and `x-mw-1/2/3` headers.
 - **Automatic Hybrid P-Core CPU Isolation**: On hybrid P-core + E-core Windows CPUs (Intel 12th/13th/14th Gen & Core Ultra), unpinned background child processes migrate randomly between boosted P-cores and EcoQoS-throttled E-cores, creating artificial `1.8×–2.1×` bimodal swings. The harness uses `bun:ffi` (`GetLogicalProcessorInformationEx`) to detect physical P-cores automatically, pins the **benchmark server to dedicated physical P-cores (`CPUs 0–3`)** and **`oha` to isolated physical P-cores (`CPUs 4–11`)**, disables Windows `ProcessPowerThrottling` (EcoQoS), and runs at `HIGH_PRIORITY_CLASS` (disable via `BENCH_PIN_CPU=0` or `--no-pin`).
-- **Single-server rotation, zero-error gate & `TIME_WAIT` cooldowns**: Loopback `127.0.0.1` HTTP/1.1 keep-alive with no TLS, compression, database, or external network calls. Only one server runs at a time, framework order rotates every round, throughput and latency percentiles report medians across samples, and `--update-docs` rejects any run with a single non-2xx or socket error across all 96 cells. High-concurrency `c = 1000` batches wait for Windows `TIME_WAIT` port expiration.
+- **Single-server rotation & zero-error gate**: Loopback `127.0.0.1` HTTP/1.1 keep-alive with no TLS, compression, database, or external network calls. Only one server runs at a time, framework order rotates every round, throughput and latency percentiles report medians across samples, and `--update-docs` rejects any run with a single non-2xx or socket error across all 112 cells (`c = 10 / 32 / 50 / 100`).
 - **Configuration parity**:
   - `@sunxjs/http` boots via the unified `HttpFactory.create()` + `app.listen()` API with `timeout: 0` to match frameworks that run no default per-request timer.
   - `@dunx/http` disables default `requestLogging` and `bootLogging`.
+  - `Hyper` disables default security headers and method-override rejection (`new Hyper({ security: { headers: false, rejectMethodOverride: false } })`), reads its auto-parsed `body` on `POST /echo`, and uses three route-local `next`-style middleware (`{ use: [mw(1), mw(2), mw(3)] }`) on `GET /mw`.
   - `NestJS` runs real `@Module`, `@Controller`, and DI wiring on its default Express adapter (`logger: false`) with three `next()` middleware functions on `/mw`; numbers include Express adapter overhead and do not represent Nest on Fastify or Node.js.
   - `ElysiaJS` uses three route-local `afterHandle` hooks on `/mw`, whereas the remaining frameworks execute `next()`-style onion wrappers or middleware. All endpoints measure pure framework dispatch overhead on tiny JSON payloads rather than I/O-bound application capacity.
 

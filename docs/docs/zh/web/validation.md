@@ -2,7 +2,7 @@
 
 `@sunxjs/http` 本身不包含、也不强制依赖任何第三方校验库。框架原生实现 **Standard Schema v1** 协议，并通过可选子路径 `@sunxjs/http/typebox` 与 `createSchemaAdapter()` 支持 TypeBox 及自定义验证器。
 
-未声明 Schema 的输入源**不会被读取或解析**；声明过的输入源在中间件之后、处理器之前完成解码、校验与类型转换，并自动以完整静态类型注入到 `Input<S, Path>` 中。
+未声明 Schema 的输入源**不会被读取或解析**；声明过的输入源在中间件之后、处理器之前完成解码、校验与类型转换，并自动以完整静态类型注入到 `RouteContext<S, Path>` 中。
 
 ## Standard Schema v1 零适配器接入
 
@@ -11,7 +11,7 @@
 ### Zod
 
 ```ts
-import { Controller, Get, Post, defineRouteSchemas, type Input } from "@sunxjs/http";
+import { Controller, Get, Post, defineRouteSchemas, type RouteContext } from "@sunxjs/http";
 import { z } from "zod";
 
 const createUserSchema = defineRouteSchemas({
@@ -38,23 +38,23 @@ const getUserSchema = defineRouteSchemas({
 @Controller("/users")
 export class UsersController {
   @Post("/", createUserSchema)
-  create(input: Input<typeof createUserSchema>) {
-    // input.headers["x-tenant-id"] -> string
-    // input.body                   -> { name: string; age: number; email: string }
+  create(ctx: RouteContext<typeof createUserSchema>) {
+    // ctx.headers["x-tenant-id"] -> string
+    // ctx.body                   -> { name: string; age: number; email: string }
     return {
-      tenant: input.headers["x-tenant-id"],
-      user: input.body,
+      tenant: ctx.headers["x-tenant-id"],
+      user: ctx.body,
     };
   }
 
   @Get("/:id", getUserSchema)
-  find(input: Input<typeof getUserSchema, "/:id">) {
-    // input.params.id   -> number（已校验并转换）
-    // input.query.expand -> "profile" | "roles" | undefined
-    // input.req.params  -> 原始字符串参数始终可从 input.req 读取
+  find(ctx: RouteContext<typeof getUserSchema, "/:id">) {
+    // ctx.params.id   -> number（已校验并转换）
+    // ctx.query.expand -> "profile" | "roles" | undefined
+    // ctx.req.params  -> 原始字符串参数始终可从 ctx.req 读取
     return {
-      id: input.params.id,
-      expand: input.query.expand,
+      id: ctx.params.id,
+      expand: ctx.query.expand,
     };
   }
 }
@@ -67,7 +67,7 @@ export class UsersController {
 ```ts
 import * as v from "valibot";
 import { type } from "arktype";
-import { Controller, Get, Post, defineRouteSchemas, type Input } from "@sunxjs/http";
+import { Controller, Get, Post, defineRouteSchemas, type RouteContext } from "@sunxjs/http";
 
 // Valibot
 const searchSchema = defineRouteSchemas({
@@ -86,15 +86,15 @@ const updateRoleSchema = defineRouteSchemas({
 @Controller("/directory")
 export class DirectoryController {
   @Get("/search", searchSchema)
-  search(input: Input<typeof searchSchema>) {
-    // input.query -> { q: string; limit: number }
-    return input.query;
+  search(ctx: RouteContext<typeof searchSchema>) {
+    // ctx.query -> { q: string; limit: number }
+    return ctx.query;
   }
 
   @Post("/:id/role", updateRoleSchema)
-  updateRole(input: Input<typeof updateRoleSchema, "/:id/role">) {
-    // input.params.id -> number, input.body.role -> "admin" | "member"
-    return { id: input.params.id, role: input.body.role };
+  updateRole(ctx: RouteContext<typeof updateRoleSchema, "/:id/role">) {
+    // ctx.params.id -> number, ctx.body.role -> "admin" | "member"
+    return { id: ctx.params.id, role: ctx.body.role };
   }
 }
 ```
@@ -109,7 +109,7 @@ bun add @sinclair/typebox
 
 ```ts
 import { Type } from "@sinclair/typebox";
-import { Controller, Get, Post, defineRouteSchemas, type Input } from "@sunxjs/http";
+import { Controller, Get, Post, defineRouteSchemas, type RouteContext } from "@sunxjs/http";
 import { typebox } from "@sunxjs/http/typebox";
 
 const ParamsSchema = Type.Object({
@@ -129,10 +129,10 @@ const createOrderRoute = defineRouteSchemas({
 @Controller("/stores/:id/orders")
 export class StoreOrdersController {
   @Post("/", createOrderRoute)
-  create(input: Input<typeof createOrderRoute, "/:id">) {
-    // input.params.id       -> number
-    // input.body.quantity   -> number（缺省自动补默认值 1）
-    return { storeId: input.params.id, order: input.body };
+  create(ctx: RouteContext<typeof createOrderRoute, "/:id">) {
+    // ctx.params.id       -> number
+    // ctx.body.quantity   -> number（缺省自动补默认值 1）
+    return { storeId: ctx.params.id, order: ctx.body };
   }
 }
 ```
@@ -169,9 +169,9 @@ const EvenIdParams = createSchemaAdapter<{ id: number }>(
 const routeSchema = defineRouteSchemas({ params: EvenIdParams });
 ```
 
-## `defineRouteSchemas` 与 `Input<S, Path>` 类型推导
+## `defineRouteSchemas` 与 `RouteContext<S, Path>` 类型推导
 
-`defineRouteSchemas` 在运行时原样返回传入对象，不增加任何运行时开销，唯一作用是利用 TypeScript `const` 类型参数保留 Schema 与路径选项的字面量类型，让 `Input<typeof schema, Path>` 精确推导出全部四个输入源：
+`defineRouteSchemas` 在运行时原样返回传入对象，不增加任何运行时开销，唯一作用是利用 TypeScript `const` 类型参数保留 Schema 与路径选项的字面量类型，让 `RouteContext<typeof schema, Path>` 精确推导出全部四个输入源：
 
 | 输入源 | 声明了 Schema 时 | 未声明 Schema 时 | 传入验证器的原始形态 |
 | --- | --- | --- | --- |
@@ -201,7 +201,7 @@ const routeSchema = defineRouteSchemas({ params: EvenIdParams });
 | `status` | `number` | `POST` 201 / 其余 200 | 显式成功状态码（200–599） |
 | `responseHeaders` | `Bun.HeadersInit` | `undefined` | 静态响应头覆盖（仅作用于非 `Response` 返回值） |
 | `timeoutMs` | `number` | 继承全局 `timeout` | 单路由超时覆盖（毫秒），`0` 表示该路由不超时 |
-| `preserveRawBody` | `boolean` | `false` | 校验 `body` 前克隆请求，允许处理器再次读取 `input.req` 原始体 |
+| `preserveRawBody` | `boolean` | `false` | 校验 `body` 前克隆请求，允许处理器再次读取 `ctx.req` 原始体 |
 | `limits` | `MultipartLimits` | `undefined` | `multipart/form-data` 文件大小、数量与 MIME 白名单限制 |
 
 ## 请求体解码规则
@@ -220,7 +220,7 @@ const routeSchema = defineRouteSchemas({ params: EvenIdParams });
 
 ### 保留原始请求体：`preserveRawBody: true`
 
-默认情况下，`body` 解码直接消费 `request` 流以节省 2–3 倍内存拷贝。对于需要校验 HMAC 签名（如 Stripe / GitHub Webhook）的接口，开启 `preserveRawBody: true` 即可在同时享受强类型 `input.body` 的前提下，通过 `await input.req.text()` 或 `await input.req.arrayBuffer()` 读取未经修改的原始字节：
+默认情况下，`body` 解码直接消费 `request` 流以节省 2–3 倍内存拷贝。对于需要校验 HMAC 签名（如 Stripe / GitHub Webhook）的接口，开启 `preserveRawBody: true` 即可在同时享受强类型 `ctx.body` 的前提下，通过 `await ctx.req.text()` 或 `await ctx.req.arrayBuffer()` 读取未经修改的原始字节：
 
 ```ts
 const webhookSchema = defineRouteSchemas({
@@ -235,10 +235,10 @@ const webhookSchema = defineRouteSchemas({
 });
 
 @Post("/webhooks/payments", webhookSchema)
-async handleWebhook(input: Input<typeof webhookSchema>) {
-  const rawBody = await input.req.text();
-  verifyHmacSha256(rawBody, input.headers["x-signature-256"]);
-  return { received: input.body.event };
+async handleWebhook(ctx: RouteContext<typeof webhookSchema>) {
+  const rawBody = await ctx.req.text();
+  verifyHmacSha256(rawBody, ctx.headers["x-signature-256"]);
+  return { received: ctx.body.event };
 }
 ```
 
@@ -253,7 +253,7 @@ async handleWebhook(input: Input<typeof webhookSchema>) {
 | `allowedMimeTypes` | `readonly string[]` | `415 Unsupported Media Type` | MIME 白名单，支持精确类型（`"image/png"`）、主类通配（`"image/*"`）与 `"*/*"` |
 
 ```ts
-import { Controller, Post, defineRouteSchemas, type Input } from "@sunxjs/http";
+import { Controller, Post, defineRouteSchemas, type RouteContext } from "@sunxjs/http";
 import { z } from "zod";
 
 const uploadAvatarSchema = defineRouteSchemas({
@@ -271,12 +271,12 @@ const uploadAvatarSchema = defineRouteSchemas({
 @Controller("/profile")
 export class ProfileController {
   @Post("/avatar", uploadAvatarSchema)
-  async uploadAvatar(input: Input<typeof uploadAvatarSchema>) {
-    const bytes = await input.body.avatar.arrayBuffer();
+  async uploadAvatar(ctx: RouteContext<typeof uploadAvatarSchema>) {
+    const bytes = await ctx.body.avatar.arrayBuffer();
     return {
-      filename: input.body.avatar.name,
+      filename: ctx.body.avatar.name,
       size: bytes.byteLength,
-      caption: input.body.caption,
+      caption: ctx.body.caption,
     };
   }
 }
@@ -332,7 +332,7 @@ export class ProfileController {
 可通过 `HttpModule.forRoot({ responseMode: "strip" })` 设置全局默认模式，并在任意单条路由上通过 `responseMode` 按需覆盖：
 
 ```ts
-import { Controller, Get, Post, defineRouteSchemas, type Input } from "@sunxjs/http";
+import { Controller, Get, Post, defineRouteSchemas, type RouteContext } from "@sunxjs/http";
 import { z } from "zod";
 
 const PublicUserSchema = z.object({
@@ -360,7 +360,7 @@ const createUserSchema = defineRouteSchemas({
 @Controller("/users")
 export class UsersController {
   @Get(getUserSchema)
-  findOne(ctx: Input<typeof getUserSchema>) {
+  findOne(ctx: RouteContext<typeof getUserSchema>) {
     return {
       id: ctx.params.id,
       name: "Ada",
@@ -370,7 +370,7 @@ export class UsersController {
   }
 
   @Post(createUserSchema)
-  create(ctx: Input<typeof createUserSchema>) {
+  create(ctx: RouteContext<typeof createUserSchema>) {
     return {
       id: "u_2",
       name: ctx.body.name,

@@ -15,18 +15,19 @@
 ```ts
 // src/cats.controller.ts
 import { Injectable } from "@sunxjs/core";
-import { Controller, Delete, Get, type Input } from "@sunxjs/http";
+import { Controller, Delete, Get, type RouteContext } from "@sunxjs/http";
 import { CatsService } from "./cats.service.ts";
 
 @Injectable(CatsService)
 @Controller("/cats", {
   // 可选：对当前控制器下的所有路由生效的中间件
   middleware: [],
-  // 可选：排除特定路由，支持方法名、路径、方法+路径三种规则
+  // 可选：白名单筛选路由（为空或 [] 时不限制）
+  includes: ["list", "/items"],
+  // 可选：排除特定路由（与 includes 同时非空时，从 includes 结果中二次剔除）
   excludes: [
-    "debugDump", // 1. 按处理器方法名排除
-    "/internal", // 2. 按控制器内相对路径排除（匹配所有 HTTP 方法）
-    "DELETE /:id", // 3. 按 "METHOD /path" 排除（等价于 { method: "DELETE", path: "/:id" }）
+    "removeItems", // 1. 按处理器方法名匹配
+    "/internal", // 2. 按控制器内相对路径匹配（覆盖该路径下的所有 HTTP 方法）
   ],
 })
 export class CatsController {
@@ -42,14 +43,14 @@ export class CatsController {
     return { secret: true };
   }
 
-  @Get("/debug")
-  debugDump() {
-    return { dump: true };
+  @Get("/items")
+  listItems() {
+    return this.catsService.findAll();
   }
 
-  @Delete("/:id")
-  remove(input: Input<{}, "/:id">) {
-    return this.catsService.remove(input.params.id);
+  @Delete("/items")
+  removeItems(ctx: RouteContext) {
+    return this.catsService.remove(ctx.query.get("id") ?? "");
   }
 }
 ```
@@ -59,13 +60,13 @@ export class CatsController {
 | `prefix` | `string` | 路由前缀；与 `path` **互斥**，同时传入会在启动时抛出 `HttpDefinitionError` |
 | `path` | `string` | `prefix` 的别名；与 `prefix` **互斥**，在 `@Controller(prefix, options)` 第二参数中也不能再出现 |
 | `middleware` | `readonly MiddlewareInput[]` | 绑定到该控制器的中间件列表，详见 [中间件](/overview/middleware) |
-| `excludes` | `readonly ControllerExcludeRule[]` | 从注册表中剔除指定路由，规则支持以下三种形态（对象规则也允许仅传 `{ path }`） |
+| `includes` | `readonly ControllerIncludeRule[]` | 路由白名单规则（`undefined` 或 `[]` 视为未启用，不做过滤） |
+| `excludes` | `readonly ControllerExcludeRule[]` | 路由黑名单规则（`undefined` 或 `[]` 视为未启用；与 `includes` 同时非空时遵循 `tsconfig.json` 模式：先经 `includes` 圈定范围，再由 `excludes` 剔除） |
 
-`excludes` 的三种规则形态：
+`includes` 与 `excludes` 共用以下两种规则形态：
 
-1. **处理器方法名**：如 `"debugDump"`（不以 `/` 开头且不含 HTTP 方法前缀）。
-2. **相对路径**：如 `"/internal"` 或 `{ path: "/internal" }`（匹配该路径下的全部方法）。
-3. **方法 + 路径**：如 `"DELETE /:id"` 或 `{ method: "DELETE", path: "/:id" }`（精确匹配单个方法与路径）。
+1. **处理器方法名**：如 `"list"`、`"removeItems"`（不以 `/` 开头，精确匹配对应路由方法，包括从基类继承的方法）。
+2. **相对路径**：如 `"/items"`、`"/internal"`（必须以 `/` 开头，匹配该子路径下的全部 HTTP 方法）。
 
 ## HTTP 方法装饰器
 
@@ -90,30 +91,30 @@ export class CatsController {
 
 ## 读取请求数据
 
-Sunx **不使用**参数装饰器（如 `@Body()` 或 `@Param()`），而是统一通过单个参数 `input: Input<S, Path>`（继承自 `HttpContext`）读取所有请求信息：
+Sunx **不使用**参数装饰器（如 `@Body()` 或 `@Param()`），而是统一通过单个参数 `ctx: RouteContext<S, Path>`（继承自 `HttpContext`）读取所有请求信息：
 
 ```ts
 // src/cats.controller.ts
 import { Injectable } from "@sunxjs/core";
-import { Controller, Get, Post, type Input } from "@sunxjs/http";
+import { Controller, Get, Post, type RouteContext } from "@sunxjs/http";
 
 @Controller("/cats")
 export class CatsController {
-  // 第二个泛型参数 "/:id" 会自动推导 input.params 为 { readonly id: string }
+  // 第二个泛型参数 "/:id" 会自动推导 ctx.params 为 { readonly id: string }
   @Get("/:id")
-  findOne(input: Input<{}, "/:id">) {
-    const id = input.params.id; // 类型安全的路径参数
-    const expand = input.query.get("expand"); // URLSearchParams
-    const userAgent = input.headers.get("user-agent"); // 标准 Fetch Headers
-    const theme = input.cookies.get("theme"); // CookieJar，支持读写与签名
-    const clientIp = input.ip; // string | undefined（受 server.trustedProxies 控制）
+  findOne(ctx: RouteContext<"/:id">) {
+    const id = ctx.params.id; // 类型安全的路径参数
+    const expand = ctx.query.get("expand"); // URLSearchParams
+    const userAgent = ctx.headers.get("user-agent"); // 标准 Fetch Headers
+    const theme = ctx.cookies.get("theme"); // CookieJar，支持读写与签名
+    const clientIp = ctx.ip; // string | undefined（受 server.trustedProxies 控制）
     return { id, expand, userAgent, theme, clientIp };
   }
 
   @Post("/")
-  async create(input: Input) {
-    // 通过原生 BunRequest 读取请求体（也可使用别名 input.req.json()）
-    const body = (await input.request.json()) as { name: string };
+  async create(ctx: RouteContext) {
+    // 通过原生 BunRequest 读取请求体（也可使用别名 ctx.req.json()）
+    const body = (await ctx.request.json()) as { name: string };
     // @Post 默认返回 201 Created
     return { id: Bun.randomUUIDv7(), name: body.name };
   }
@@ -122,14 +123,14 @@ export class CatsController {
 
 | 属性 | 类型 | 说明 |
 | --- | --- | --- |
-| `input.params` | `RouteParams<Path>` 或校验后类型 | 路径参数，支持从路径字面量自动推导（通配符 `*` 对应 `params["*"]`） |
-| `input.query` | `URLSearchParams` 或校验后类型 | 延迟解析的查询参数 |
-| `input.headers` | `Headers` 或校验后类型 | 原生请求头集合 |
-| `input.cookies` | `CookieJar` | 按需创建的 Cookie 读写器 |
-| `input.ip` | `string \| undefined` | 解析后的客户端 IP；仅在配置 `server.trustedProxies` 时信任 `X-Forwarded-For` |
-| `input.request` / `input.req` | `BunRequest` | 底层原生请求对象，用于调用 `.json()`、`.text()`、`.formData()` 或流式读取 |
+| `ctx.params` | `RouteParams<Path>` 或校验后类型 | 路径参数，支持从路径字面量自动推导（通配符 `*` 对应 `params["*"]`） |
+| `ctx.query` | `URLSearchParams` 或校验后类型 | 延迟解析的查询参数 |
+| `ctx.headers` | `Headers` 或校验后类型 | 原生请求头集合 |
+| `ctx.cookies` | `CookieJar` | 按需创建的 Cookie 读写器 |
+| `ctx.ip` | `string \| undefined` | 解析后的客户端 IP；仅在配置 `server.trustedProxies` 时信任 `X-Forwarded-For` |
+| `ctx.request` / `ctx.req` | `BunRequest` | 底层原生请求对象，用于调用 `.json()`、`.text()`、`.formData()` 或流式读取 |
 
-若传入 `schemas`（如 Zod 等 Standard Schema v1 校验器），`input.params`、`input.query`、`input.headers` 与 `input.body` 会自动收窄为校验后的输出类型。
+若传入 `schemas`（如 Zod 等 Standard Schema v1 校验器），`ctx.params`、`ctx.query`、`ctx.headers` 与 `ctx.body` 会自动收窄为校验后的输出类型。
 
 ## 响应归一化与辅助函数
 
@@ -197,7 +198,7 @@ export class ExamplesController {
 
 ## 函数式控制器：`defineController`
 
-与 `@sunxjs/core` 同时支持 `@Module` 与 `defineModule` 一致，`@sunxjs/http` 除了 Class + 装饰器写法外，也提供函数式的 `defineController`。它会自动根据 `inject` 元组推导依赖参数，并根据路径模板与 Schema 自动推导 `ctx.params`、`ctx.body` 等类型（无需手写 `Input<...>`），返回值可直接注册到模块 `providers` 中并被 `HttpModule` 与 `@sunxjs/openapi` 自动发现：
+与 `@sunxjs/core` 同时支持 `@Module` 与 `defineModule` 一致，`@sunxjs/http` 除了 Class + 装饰器写法外，也提供函数式的 `defineController`。它会自动根据 `inject` 元组推导依赖参数，并根据路径模板与 Schema 自动推导 `ctx.params`、`ctx.body` 等类型（无需手写 `RouteContext<...>`），返回值可直接注册到模块 `providers` 中并被 `HttpModule` 与 `@sunxjs/openapi` 自动发现：
 
 ```ts
 // src/cats.controller.ts

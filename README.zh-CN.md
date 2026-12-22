@@ -26,7 +26,23 @@
 | `@sunxjs/cli` | 零依赖脚手架与开发 CLI（`sunx`）：支持 `bunx @sunxjs/cli new my-app` 创建项目、Feature-First 代码生成、开发启动与打包/编译 |
 | `@sunxjs/core` | Module/DI、12-Factor 配置（env/optional/schema）、`Injected<typeof TOKEN>`、事件、生命周期、作用域 |
 | `@sunxjs/transform` | 可选构建插件：从构造函数与 `Injected<typeof TOKEN>` 自动生成依赖元数据 |
-| `@sunxjs/http` | Controller、路由、全局前缀、`@Middleware`、`app.use`/`app.inject`、CORS/安全头/限流/健康检查、校验、SSE、WebSocket |
+| `@sunxjs/http` | Controller、路由、内置 `CookieJar` 与服务端 `HttpSession`（`ctx.cookies` / `ctx.session`）、`@Middleware`、`app.use`/`app.inject`、Standard Schema 校验、SSE、WebSocket |
+| `@sunxjs/http-cors` | 按需安装的零依赖 CORS 与 `OPTIONS` 预检中间件（`middlewares/cors`） |
+| `@sunxjs/http-csrf` | 按需安装的零依赖 Fetch Metadata、`Origin`/`Referer` 与双提交 Cookie CSRF 防护（`middlewares/csrf`） |
+| `@sunxjs/http-helmet` | 按需安装的零依赖 HTTP 安全响应头中间件：HSTS、CSP、Frame-Options、Referrer-Policy 等（`middlewares/helmet`） |
+| `@sunxjs/http-rate-limit` | 按需安装的零依赖固定窗口限流中间件，内置有界 LRU 内存存储与可插拔 `RateLimitStore`（`middlewares/rate-limit`） |
+| `@sunxjs/http-body-limit` | 按需安装的零依赖请求体大小限制中间件（`Content-Length` 快拒 + 分块流有界扫描）（`middlewares/body-limit`） |
+| `@sunxjs/http-etag` | 按需安装的零依赖 RFC 9110 SHA-256 弱/强 ETag 与 `If-None-Match` `304` 协商中间件（`middlewares/etag`） |
+| `@sunxjs/http-health` | 按需安装的零依赖 K8s 存活/就绪探针中间件，liveness 路径在排空期自动豁免（`middlewares/health`） |
+| `@sunxjs/http-timing` | 按需安装的零依赖亚微秒级 `Bun.nanoseconds()` 标准 `Server-Timing` 中间件，保留零 `Promise` 同步快路径（`middlewares/timing`） |
+| `@sunxjs/http-static` | 按需安装的零依赖 `Bun.file()` 零拷贝静态文件与 SPA 托管中间件，支持 `304`、`206` 断点续传与软链防护（`middlewares/static`） |
+| `@sunxjs/http-msgpack` | 按需安装的零依赖 `application/msgpack` 入站解码与出站内容协商中间件，标准 JSON 请求零 `Promise` 开销（`middlewares/msgpack`） |
+| `@sunxjs/http-compress` | 按需安装的零依赖 Bun 1.5 原生 `zstd` / `br` / `gzip` / `deflate` 响应压缩中间件（`middlewares/compress`） |
+| `@sunxjs/http-ip-filter` | 按需安装的零依赖纳秒级 IP/CIDR 过滤中间件（IPv4 32 位掩码 + IPv6 128 位 `BigInt` 掩码 + `::ffff:` 规范化，零热路径正则）（`middlewares/ip-filter`） |
+| `@sunxjs/http-webhook` | 按需安装的零依赖 `timingSafeEqual` 原始字节 Webhook 验签中间件，支持多密钥轮换、防重放窗口与 `ctx.webhook`（`middlewares/webhook`） |
+| `@sunxjs/http-proxy` | 按需安装的零依赖零缓冲流式 HTTP 反向代理与 API 网关中间件，由 Bun 原生 `fetch()` 驱动，支持 RFC 9110 逐跳头剥离、`X-Forwarded-*`、`504` 网关超时与 SSRF 源锁定（`middlewares/proxy`） |
+| `@sunxjs/http-cache` | 按需安装的零依赖 `stale-while-revalidate` 响应缓存中间件，内置自动弱 `ETag` 与 `304` 响应、Single-Flight 防并发冲击与原生 `bun:sqlite` 持久化（`middlewares/cache`） |
+| `@sunxjs/http-basic-auth` | 按需安装的零依赖 HTTP Basic 身份验证中间件，启动期 SHA-256 预哈希静态凭据并对未知用户名一并执行恒定时间 `timingSafeEqual` 比对（`middlewares/basic-auth`） |
 | `@sunxjs/cache` | Memory/远程 Store、O(1) 满容淘汰、L1 快读、多级缓存、失效通知、Singleflight、批量操作 |
 | `@sunxjs/schedule` | Cron/Interval/Once、全应用自动发现、动态调度、超时与协作取消、`wrapExecution` 钩子 |
 | `@sunxjs/openapi` | 直接 `imports: [OpenApiModule.forRoot(...)]`、全应用自动发现、多 Content-Type OpenAPI 3.1/3.2 文档 |
@@ -46,7 +62,7 @@
 | `@sunxjs/typeorm` | TypeORM 1.x 集成：TC39 Stage 3 实体装饰器、`BunSqliteDriver`、SQLite 串行队列与 `@Transactional()` |
 | `@sunxjs/testing` | 零依赖测试底座：`Test.createTestingModule()`、`overrideModule()`、自动 Mock、零端口 HTTP 客户端、随机端口 `TestServer`、事件录制与虚拟时钟 |
 
-全部 22 个核心、CLI、协议、数据、测试与基础设施包均已提供完整实现、类型契约、构建产物与高覆盖率测试。
+全部 36 个核心、CLI、协议、按需 HTTP 中间件（`middlewares/*`）、数据、测试与基础设施包均已提供完整实现、类型契约、构建产物与高覆盖率测试。
 
 ## 快速开始
 

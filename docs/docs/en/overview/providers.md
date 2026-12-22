@@ -14,9 +14,37 @@ Legacy TypeScript DI frameworks rely on `experimentalDecorators`, `emitDecorator
 
 Sunx offers three complementary ways to declare dependencies. You can pick one convention or mix them within the same codebase.
 
-### 1. Explicit declaration: `@Injectable(...)` or `static readonly inject`
+### 1. Build/preload AST inference: `@sunxjs/transform` (Recommended)
 
-The recommended zero-build approach: pass runtime tokens to `@Injectable(...)` in constructor parameter order, or declare `static readonly inject` (a `static get inject()` getter also works to avoid ESM TDZ issues).
+The officially recommended way to declare dependencies: enable `@sunxjs/transform` so constructor type annotations drive injection directly without repeating `@Injectable(...)` token lists. It parses the AST during preload or bundling and attaches `Symbol.for("sunx:deps")` metadata. For non-class tokens such as interfaces or third-party clients, annotate parameters with `Injected<typeof TOKEN>` (erased at runtime):
+
+```toml
+# bunfig.toml
+preload = ["@sunxjs/transform/preload"]
+
+[test]
+preload = ["@sunxjs/transform/preload"]
+```
+
+```ts
+// src/cats.service.ts (no @Injectable needed)
+import { LOGGER, type Injected } from "@sunxjs/core";
+import { CATS_REPOSITORY } from "./tokens.ts";
+
+export class CatsService {
+  // Class tokens use their class type; non-class tokens use Injected<typeof TOKEN>
+  constructor(
+    private readonly repo: Injected<typeof CATS_REPOSITORY>,
+    private readonly logger: Injected<typeof LOGGER>,
+  ) {}
+}
+```
+
+See [Automatic DI (Transform)](/en/guide/core/transform) for preload setup and the `createTransformPlugin` bundler plugin.
+
+### 2. Explicit declaration: `@Injectable(...)` or `static readonly inject`
+
+For a zero-build setup, pass runtime tokens to `@Injectable(...)` in constructor parameter order, or declare `static readonly inject` (a `static get inject()` getter also works to avoid ESM TDZ issues):
 
 ```ts
 // src/cats.service.ts
@@ -32,7 +60,7 @@ export interface CacheClient {
 export const CATS_REPOSITORY = createToken<CatsRepository>("cats:repo");
 export const CACHE = createToken<CacheClient>("cats:cache");
 
-// Option 1A: decorator form (argument order matches constructor parameters)
+// Option 2A: decorator form (argument order matches constructor parameters)
 @Injectable(CATS_REPOSITORY, LOGGER)
 export class CatsService {
   constructor(
@@ -46,7 +74,7 @@ export class CatsService {
   }
 }
 
-// Option 1B: equivalent static property (no decorator needed)
+// Option 2B: equivalent static property (no decorator needed)
 export class CatsSummaryService {
   static readonly inject = [CATS_REPOSITORY, LOGGER] as const;
 
@@ -72,34 +100,6 @@ export class CatsSummaryService {
 ```
 
 :::
-
-### 2. Build/preload AST inference: `@sunxjs/transform`
-
-If you prefer omitting `@Injectable(...)` lists and letting constructor annotations drive injection, enable `@sunxjs/transform`. It parses the AST during preload or bundling and attaches `Symbol.for("sunx:deps")` metadata. For non-class tokens such as interfaces or third-party clients, annotate parameters with `Injected<typeof TOKEN>` (erased at runtime):
-
-```toml
-# bunfig.toml
-preload = ["@sunxjs/transform/preload"]
-
-[test]
-preload = ["@sunxjs/transform/preload"]
-```
-
-```ts
-// src/cats.service.ts (no @Injectable needed)
-import { LOGGER, type Injected } from "@sunxjs/core";
-import { CATS_REPOSITORY } from "./tokens.ts";
-
-export class CatsService {
-  // Class tokens use their class type; non-class tokens use Injected<typeof TOKEN>
-  constructor(
-    private readonly repo: Injected<typeof CATS_REPOSITORY>,
-    private readonly logger: Injected<typeof LOGGER>,
-  ) {}
-}
-```
-
-See [Automatic DI (Transform)](/en/guide/core/transform) for preload setup and the `createTransformPlugin` bundler plugin.
 
 ### 3. Synchronous construction escape hatch: `inject(TOKEN)`
 

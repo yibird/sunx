@@ -26,7 +26,23 @@ Explicit module boundaries, zero-reflection constructor dependency injection, de
 | `@sunxjs/cli` | Zero-dependency CLI (`sunx`) for scaffolding projects (`bunx @sunxjs/cli new my-app`), generating Feature-First code, starting dev mode, and bundling/compiling |
 | `@sunxjs/core` | Module/DI container, 12-Factor config (`env`/profiles/schema), `Injected<typeof TOKEN>`, event bus, lifecycle, scopes |
 | `@sunxjs/transform` | Optional Bun preload/build plugin generating constructor dependency metadata from TypeScript types via OXC |
-| `@sunxjs/http` | High-performance Bun-native HTTP server: controllers, Segment Trie + native route table, `@Middleware`, `app.use`/`app.inject`, CORS/security/rate-limit/health/CSRF/ETag, validation, SSE, WebSockets |
+| `@sunxjs/http` | High-performance Bun-native HTTP server: controllers, Segment Trie + native route table, built-in `CookieJar` & server-side `HttpSession` (`ctx.cookies` / `ctx.session`), `@Middleware`, `app.use`/`app.inject`, Standard Schema validation, SSE, WebSockets |
+| `@sunxjs/http-cors` | Zero-dependency CORS & `OPTIONS` preflight middleware (`middlewares/cors`) |
+| `@sunxjs/http-csrf` | Zero-dependency Fetch Metadata, `Origin`/`Referer`, and double-submit cookie CSRF protection (`middlewares/csrf`) |
+| `@sunxjs/http-helmet` | Zero-dependency security headers middleware: HSTS, CSP, Frame-Options, Referrer-Policy, COOP/CORP (`middlewares/helmet`) |
+| `@sunxjs/http-rate-limit` | Zero-dependency fixed-window rate limiter with bounded LRU memory store and pluggable `RateLimitStore` (`middlewares/rate-limit`) |
+| `@sunxjs/http-body-limit` | Zero-dependency request payload cap (`Content-Length` fast reject + bounded chunked stream scan) (`middlewares/body-limit`) |
+| `@sunxjs/http-etag` | Zero-dependency RFC 9110 SHA-256 weak/strong ETag & `If-None-Match` `304` middleware (`middlewares/etag`) |
+| `@sunxjs/http-health` | Zero-dependency Kubernetes `/livez` & `/readyz` probes with automatic graceful-drain exemption (`middlewares/health`) |
+| `@sunxjs/http-timing` | Zero-dependency sub-microsecond `Bun.nanoseconds()` W3C `Server-Timing` middleware preserving zero-Promise sync fast path (`middlewares/timing`) |
+| `@sunxjs/http-static` | Zero-dependency zero-copy `Bun.file()` static file & SPA serving middleware with `304`, `206` ranges & symlink guard (`middlewares/static`) |
+| `@sunxjs/http-msgpack` | Zero-dependency `application/msgpack` payload decoder & response content-negotiation middleware with zero-Promise JSON fast path (`middlewares/msgpack`) |
+| `@sunxjs/http-compress` | Zero-dependency `zstd` / `br` / `gzip` / `deflate` response compression built on Bun 1.5 native compression APIs (`middlewares/compress`) |
+| `@sunxjs/http-ip-filter` | Zero-dependency nanosecond IPv4 (32-bit mask) & IPv6 (128-bit `BigInt` mask, `::ffff:` normalized) IP/CIDR filter (`middlewares/ip-filter`) |
+| `@sunxjs/http-webhook` | Zero-dependency `timingSafeEqual` raw-byte webhook signature verifier with multi-secret rotation, replay window & `ctx.webhook` (`middlewares/webhook`) |
+| `@sunxjs/http-proxy` | Zero-dependency zero-buffered streaming HTTP reverse proxy & API gateway driven by Bun native `fetch()` with RFC 9110 hop-by-hop stripping, `X-Forwarded-*`, `504` timeout & SSRF origin locking (`middlewares/proxy`) |
+| `@sunxjs/http-cache` | Zero-dependency `stale-while-revalidate` HTTP response cache with automatic weak `ETag` & `304`, single-flight stampede protection & native `bun:sqlite` persistence (`middlewares/cache`) |
+| `@sunxjs/http-basic-auth` | Zero-dependency HTTP Basic Auth middleware with startup SHA-256 credential pre-hashing & constant-time `timingSafeEqual` verification against username enumeration (`middlewares/basic-auth`) |
 | `@sunxjs/cache` | Memory & remote stores, O(1) LRU eviction, L1 fast path, multi-level cache, invalidation notifier, singleflight, batch ops |
 | `@sunxjs/schedule` | Cron/Interval/Once tasks, app-wide autodiscovery, dynamic control, timeouts, cooperative cancellation, `wrapExecution` hooks |
 | `@sunxjs/openapi` | `OpenApiModule.forRoot(...)`, route autodiscovery, multi-content-type OpenAPI 3.1/3.2 generation, Scalar/Swagger renderers, `sunx-openapi` CLI |
@@ -46,7 +62,7 @@ Explicit module boundaries, zero-reflection constructor dependency injection, de
 | `@sunxjs/typeorm` | TypeORM 1.x integration with TC39 Stage 3 entity decorators, `BunSqliteDriver`, SQLite turn serialization & `@Transactional()` |
 | `@sunxjs/testing` | Zero-dependency testing harness: `Test.createTestingModule()`, `overrideModule()`, auto-mocking, zero-port HTTP client, ephemeral `TestServer`, event recorder & virtual clock |
 
-All 22 core, CLI, transport, data, testing, and infrastructure packages ship with full ESM + `.d.ts` builds, public API compatibility contracts, and test suites.
+All 36 core, CLI, transport, HTTP middleware (`middlewares/*`), data, testing, and infrastructure packages ship with full ESM + `.d.ts` builds, public API compatibility contracts, and test suites.
 
 ## Quick Start
 

@@ -146,13 +146,10 @@ Splitting app creation (`src/app.ts`) from process lifecycle management (`src/ma
 ```ts
 // src/app.ts
 import type { Config, ConfigLoadOptions, Logger, ProviderLike } from "@sunxjs/core";
-import {
-  cors,
-  healthCheck,
-  HttpFactory,
-  securityHeaders,
-  type HttpApp,
-} from "@sunxjs/http";
+import { HttpFactory, type HttpApp } from "@sunxjs/http";
+import { cors } from "@sunxjs/http-cors";
+import { health } from "@sunxjs/http-health";
+import { helmet } from "@sunxjs/http-helmet";
 import { httpLogging } from "@sunxjs/logger/http";
 import { RootModule } from "./app.module.ts";
 import { AppConfig } from "./config/schema.ts";
@@ -177,9 +174,9 @@ export async function buildApp(options: BuildAppOptions): Promise<HttpApp> {
     httpLogging(options.logger, {
       ignore: (ctx) => ctx.path === "/health" || ctx.path === "/ready",
     }),
-    securityHeaders(),
+    helmet(),
     cors({ origin: cfg.values.http.corsOrigin }),
-    healthCheck({
+    health({
       livenessPath: "/health",
       readinessPath: "/ready",
     }),

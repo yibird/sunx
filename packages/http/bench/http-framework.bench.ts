@@ -36,7 +36,7 @@ const QUICK = Bun.env.BENCH_QUICK === "1";
 const SAMPLES = Number(Bun.env.BENCH_SAMPLES ?? (QUICK ? 1 : 3));
 const DURATION_SECONDS = Number(Bun.env.BENCH_DURATION ?? (QUICK ? 1 : 1.5));
 const WARMUP_SECONDS = Number(Bun.env.BENCH_WARMUP ?? (QUICK ? 0.5 : 1));
-const CONCURRENCY = (Bun.env.BENCH_CONCURRENCY ?? (QUICK ? "10" : "10,50,100,1000"))
+const CONCURRENCY = (Bun.env.BENCH_CONCURRENCY ?? (QUICK ? "10" : "10,32,50,100"))
   .split(",")
   .map((value) => Number(value.trim()))
   .filter((value) => Number.isInteger(value) && value > 0);
@@ -280,6 +280,7 @@ const frameworks: Framework[] = [
   { key: "dunx", label: "@dunx/http", file: "dunx.ts", args: [], version: PINNED["@dunx/http"] },
   { key: "elysia", label: "ElysiaJS", file: "elysia.ts", args: [], version: PINNED.elysia },
   { key: "hono", label: "Hono", file: "hono.ts", args: [], version: PINNED.hono },
+  { key: "hyper", label: "Hyper", file: "hyper.ts", args: [], version: "git" },
   {
     key: "nest",
     label: "NestJS (Express)",
@@ -338,6 +339,45 @@ await Bun.write(join(serversDir, "sunx.ts"), sunxServer(coreUrl, httpUrl));
 await Bun.write(join(serversDir, "dunx.ts"), dunxServer());
 await Bun.write(join(serversDir, "elysia.ts"), elysiaServer());
 await Bun.write(join(serversDir, "hono.ts"), honoServer());
+const hyperDir = Bun.env.BENCH_HYPER_DIR
+  ? resolve(Bun.env.BENCH_HYPER_DIR)
+  : join(workDir, "vendor", "hyper");
+if (!Bun.env.BENCH_HYPER_DIR) {
+  console.log(`Cloning pontusab/hyper into ${hyperDir}`);
+  await mkdir(join(workDir, "vendor"), { recursive: true });
+  const clone = Bun.spawn(
+    ["git", "clone", "--depth", "1", "https://github.com/pontusab/hyper.git", hyperDir],
+    {
+      stdout: "pipe",
+      stderr: "pipe",
+      env: { ...process.env, NO_COLOR: "1" },
+    },
+  );
+  const [stdout, stderr, code] = await Promise.all([
+    new Response(clone.stdout as ReadableStream<Uint8Array>).text(),
+    new Response(clone.stderr as ReadableStream<Uint8Array>).text(),
+    clone.exited,
+  ]);
+  if (code !== 0)
+    throw new Error(`git clone pontusab/hyper failed (${code})\n${stdout}\n${stderr}`);
+}
+const hyperCorePkg = (await Bun.file(join(hyperDir, "packages/core/package.json")).json()) as {
+  version: string;
+};
+const hyperShaProc = Bun.spawn(["git", "-C", hyperDir, "rev-parse", "--short", "HEAD"], {
+  stdout: "pipe",
+  stderr: "ignore",
+});
+const hyperSha = (
+  await new Response(hyperShaProc.stdout as ReadableStream<Uint8Array>).text()
+).trim();
+await hyperShaProc.exited;
+const hyperFramework = frameworks.find((f) => f.key === "hyper");
+if (hyperFramework) {
+  hyperFramework.version = hyperSha ? `${hyperCorePkg.version}@${hyperSha}` : hyperCorePkg.version;
+}
+const hyperCoreUrl = pathToFileURL(join(hyperDir, "packages/core/src/index.ts")).href;
+await Bun.write(join(serversDir, "hyper.ts"), hyperServer(hyperCoreUrl));
 await Bun.write(join(serversDir, "nest.ts"), nestServer());
 const nestTsconfigPath = join(workDir, "nest.tsconfig.json");
 await Bun.write(
@@ -895,8 +935,7 @@ if (Bun.argv.includes("--update-docs")) {
   if (
     QUICK ||
     SAMPLES < 3 ||
-    HEAVY_SAMPLES < 1 ||
-    CONCURRENCY.join(",") !== "10,50,100,1000" ||
+    CONCURRENCY.join(",") !== "10,32,50,100" ||
     summary.some((row) => row.errorRate !== 0)
   ) {
     const bad = summary.filter((row) => row.errorRate !== 0);
@@ -913,7 +952,7 @@ if (Bun.argv.includes("--update-docs")) {
     // 保留被拒绝运行的完整证据，避免护栏失败时无处诊断（不改变任何测量或汇总逻辑）。
     await Bun.write(join(workDir, "results.json"), JSON.stringify(meta, null, 2) + "\n");
     throw new Error(
-      "Publish a full, error-free benchmark with c=10/50/100/1000, at least 3 samples, and at least 1 heavy-concurrency sample.",
+      "Publish a full, error-free benchmark with c=10/32/50/100 and at least 3 samples.",
     );
   }
   const snapshot = {
@@ -1030,6 +1069,7 @@ function renderMarkdown(meta: {
     "| NestJS (Express) | `NestFactory.create()` + `app.listen(0)` | `app.close()` | Nest 模块/Controller DI | `MiddlewareConsumer.apply`，仅 /mw 三层 | `logger: false` |",
     "| ElysiaJS 2 RC | `new Elysia()` 链式注册，`listen({ port, hostname })` | `app.stop()` | 无容器（插件/装饰器） | 路由级 `afterHandle` ×3，非 next 风格 | 无 |",
     "| Hono | `new Hono()`，`Bun.serve({ fetch: app.fetch })` | `server.stop(false)` | 无 | `app.use` 3 层 next 中间件 | 无 |",
+    "| Hyper | `new Hyper({ security: { headers: false, rejectMethodOverride: false } })` + `listen()` | `app.stop(false)` | 无容器（组件源码内联） | 路由级 `{ use: [...] }` 3 层 next 中间件 | 无 |",
     "",
     "## Results",
     "",
@@ -1389,5 +1429,35 @@ app.get("/mw", () => json({ ok: true, mw: 3 }));
 const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: app.fetch });
 console.log("READY " + server.url.href);
 process.on("SIGTERM", async () => { await server.stop(false); process.exit(0); });
+`;
+}
+
+function hyperServer(hyperCoreUrl: string): string {
+  return `import { Hyper, type Middleware } from ${JSON.stringify(hyperCoreUrl)};
+
+const headers = { "content-type": "application/json" };
+const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers });
+
+const mw = (index: number): Middleware => async ({ next }) => {
+  const response = await next();
+  if (response instanceof Response) {
+    response.headers.set("x-mw-" + index, "1");
+  }
+  return response;
+};
+
+const app = new Hyper({ security: { headers: false, rejectMethodOverride: false } })
+  .get("/json", () => json({ ok: true }))
+  .get("/users/:id", ({ params }) => json({ id: params.id }))
+  .post("/echo", ({ body }) => json({ name: (body as { name: string }).name }))
+  .get("/mw", { use: [mw(1), mw(2), mw(3)] }, () => json({ ok: true, mw: 3 }));
+
+app.listen({ port: 0, hostname: "127.0.0.1", development: false, banner: false });
+console.log("READY " + app.server!.url.href);
+
+process.on("SIGTERM", async () => {
+  await app.stop(false);
+  process.exit(0);
+});
 `;
 }

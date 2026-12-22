@@ -26,7 +26,7 @@ import {
   Patch,
   Post,
   Put,
-  type Input,
+  type RouteContext,
 } from "@sunxjs/http";
 
 @Controller("/users")
@@ -34,34 +34,34 @@ export class UsersController {
   constructor(private readonly users: UserService) {}
 
   @Get("/")
-  list(input: Input) {
-    const page = Number(input.query.get("page") ?? "1");
+  list(ctx: RouteContext) {
+    const page = Number(ctx.query.get("page") ?? "1");
     return this.users.list(page);
   }
 
   @Get("/:id")
-  find(input: Input<{}, "/:id">) {
-    return this.users.find(input.params.id);
+  find(ctx: RouteContext<"/:id">) {
+    return this.users.find(ctx.params.id);
   }
 
   @Post("/", { responseHeaders: { "x-created-by": "sunx" } })
-  create(input: Input) {
+  create(ctx: RouteContext) {
     return { id: "u_1" }; // POST 默认返回 201 Created
   }
 
   @Put("/:id")
-  replace(input: Input<{}, "/:id">) {
-    return { id: input.params.id, replaced: true };
+  replace(ctx: RouteContext<"/:id">) {
+    return { id: ctx.params.id, replaced: true };
   }
 
   @Patch("/:id")
-  update(input: Input<{}, "/:id">) {
-    return { id: input.params.id, updated: true };
+  update(ctx: RouteContext<"/:id">) {
+    return { id: ctx.params.id, updated: true };
   }
 
   @Delete("/:id")
-  remove(input: Input<{}, "/:id">) {
-    this.users.delete(input.params.id);
+  remove(ctx: RouteContext<"/:id">) {
+    this.users.delete(ctx.params.id);
     return null; // null / undefined 自动返回 204 No Content
   }
 }
@@ -82,16 +82,15 @@ export class UsersController {
 | `prefix` | `string` | `"/"` | Controller 路由前缀（如 `"/users"`，自动归一化；不可与 `path` 同时指定） |
 | `path` | `string` | `undefined` | `prefix` 的等价别名，便于与 `defineController({ path })` 保持一致（不可与 `prefix` 同时指定） |
 | `middleware` | `readonly MiddlewareInput[]` | `undefined` | 仅作用于当前 Controller 全部路由的局部中间件，与类级 `@Middleware(...)` 等价，支持纯函数、实例对象与 DI Token |
-| `excludes` | `readonly ControllerExcludeRule[]` | `[]` | 需要排除的端点列表；匹配的端点**不会注册为 HTTP 路由**，也不会出现在 `@sunxjs/openapi` 文档中 |
+| `includes` | `readonly ControllerIncludeRule[]` | `[]` | 路由白名单列表（`undefined` 或 `[]` 时不做限制）；启用后仅匹配规则的端点进入候选集 |
+| `excludes` | `readonly ControllerExcludeRule[]` | `[]` | 需要排除的端点列表（`undefined` 或 `[]` 时不做限制）；与 `includes` 同时非空时参考 `tsconfig.json` 模式：**先按 `includes` 圈定候选路由，再按 `excludes` 从中剔除**。被过滤的端点既不会注册为 HTTP 路由，也不会出现在 `@sunxjs/openapi` 文档中 |
 
-#### `excludes` 端点匹配规则（`ControllerExcludeRule`）
+#### `includes` / `excludes` 端点匹配规则（`ControllerFilterRule`）
 
 | 写法 | 示例 | 匹配行为 |
 | --- | --- | --- |
-| 处理器方法名 | `"remove"`、`"debug"` | 按方法名排除对应端点（包含从基类继承的路由方法） |
-| 相对子路径（以 `/` 开头） | `"/internal"`、`"/export"` | 排除当前 Controller 下该子路径的**全部 HTTP 方法** |
-| `"METHOD /path"` 字符串 | `"DELETE /:id"`、`"POST /debug"` | 仅排除指定 HTTP 方法 + 相对子路径的端点（方法名大小写不敏感，路径自动归一化） |
-| `{ method?, path }` 对象 | `{ method: "PATCH", path: "/:id" }`、`{ path: "/debug" }` | 显式对象形式；省略 `method` 时排除该子路径下全部 HTTP 方法 |
+| 处理器方法名 | `"list"`、`"remove"` | 按方法名精确匹配对应端点（包含从基类继承的路由方法，以及 `defineController` 中通过 `name` 指定的处理器名） |
+| 相对子路径（以 `/` 开头） | `"/internal"`、`"/export"` | 匹配当前 Controller 下该子路径的**全部 HTTP 方法**（路径自动归一化） |
 
 :::tip 适用场景：继承通用基类 Controller 与按环境关闭端点
 
@@ -100,7 +99,7 @@ export class UsersController {
 :::
 
 ```ts
-import { Controller, Delete, Get, Post, Put, type Input } from "@sunxjs/http";
+import { Controller, Delete, Get, Post, Put, type RouteContext } from "@sunxjs/http";
 
 abstract class BaseCrudController {
   @Get("/")
@@ -109,32 +108,33 @@ abstract class BaseCrudController {
   }
 
   @Get("/:id")
-  find(input: Input<{}, "/:id">) {
-    return { id: input.params.id };
+  find(ctx: RouteContext<"/:id">) {
+    return { id: ctx.params.id };
   }
 
   @Put("/:id")
-  update(input: Input<{}, "/:id">) {
-    return { id: input.params.id, updated: true };
+  update(ctx: RouteContext<"/:id">) {
+    return { id: ctx.params.id, updated: true };
   }
 
   @Delete("/:id")
-  remove(input: Input<{}, "/:id">) {
+  remove(ctx: RouteContext<"/:id">) {
     return null;
   }
 }
 
-// 复用基类读接口，排除 update 方法与 DELETE /:id，并附加类级中间件
+// 1. 白名单复用基类读接口（仅开放 list 与 find），并附加类级中间件
 @Controller({
   prefix: "/audit-logs",
   middleware: [requireAuditor],
-  excludes: ["update", "DELETE /:id"],
+  includes: ["list", "find"],
 })
 export class AuditLogsController extends BaseCrudController {}
 
-// 也可以使用 (prefix, options) 双参形式
+// 2. 组合使用 includes + excludes（先开放 /ops 路径与 status，再精确排除危险的 seed 方法）
 @Controller("/internal", {
-  excludes: process.env.NODE_ENV === "production" ? ["/debug", { method: "POST", path: "/seed" }] : [],
+  includes: ["/ops", "status"],
+  excludes: process.env.NODE_ENV === "production" ? ["seed"] : [],
 })
 export class InternalController {
   @Get("/status")
@@ -142,12 +142,12 @@ export class InternalController {
     return { ok: true };
   }
 
-  @Get("/debug")
-  debug() {
+  @Get("/ops")
+  opsInfo() {
     return { env: process.env.NODE_ENV };
   }
 
-  @Post("/seed")
+  @Post("/ops")
   seed() {
     return { seeded: true };
   }
@@ -164,7 +164,7 @@ export class InternalController {
 
 ### 函数式写法：`defineController`
 
-如果偏好函数式风格、不想编写 `class` 与装饰器，可以使用 `defineController()`。它支持通过 `inject` 元组注入依赖，并利用路由构建器 `r`（`get` / `post` / `put` / `patch` / `delete` / `head` / `options` / `sse` / `route`）自动推导 `ctx.params` 与 Schema 输入类型，同时支持控制器级/单路由级 `middleware`、`metadata`、`decorators` 以及 `excludes`：
+如果偏好函数式风格、不想编写 `class` 与装饰器，可以使用 `defineController()`。它支持通过 `inject` 元组注入依赖，并利用路由构建器 `r`（`get` / `post` / `put` / `patch` / `delete` / `head` / `options` / `sse` / `route`）自动推导 `ctx.params` 与 Schema 输入类型，同时支持控制器级/单路由级 `middleware`、`metadata`、`decorators` 以及 `includes` / `excludes`：
 
 ```ts
 import { defineController } from "@sunxjs/http";
@@ -209,7 +209,7 @@ HttpModule.forRoot({
 :::info 前缀作用域提示
 
 - 全局 `prefix` 作用于所有已发现的 HTTP Controller 路由，也会被 `@sunxjs/openapi` 对齐（见 [OpenAPI 文档](/openapi)）。
-- 内置中间件 `healthCheck()` 的 `/livez` 与 `/readyz` 是直接在全局中间件层拦截原始请求路径，不受 `prefix` 影响，因此 K8s 探针始终可访问根路径 `/livez` 与 `/readyz`。
+- `@sunxjs/http-health` 中间件 `health()` 的 `/livez` 与 `/readyz` 是直接在全局中间件层拦截原始请求路径，不受 `prefix` 影响，因此 K8s 探针始终可访问根路径 `/livez` 与 `/readyz`。
 
 :::
 
@@ -265,16 +265,16 @@ HttpModule.forRoot({
 
 :::
 
-## `HttpContext` 与处理器视图 `Input`
+## `HttpContext` 与处理器视图 `RouteContext`
 
-中间件接收原始的 `HttpContext`，而路由处理器接收 `Input<S, Path>`——它将声明过的校验源提升为强类型顶层字段，未声明的源保持与 `HttpContext` 相同的原始形态，同时所有上下文属性与响应助手全部直接挂在同一对象上。
+中间件接收原始的 `HttpContext`，而路由处理器接收 `RouteContext<S, Path>`——它将声明过的校验源提升为强类型顶层字段，未声明的源保持与 `HttpContext` 相同的原始形态，同时所有上下文属性与响应助手全部直接挂在同一对象上。
 
 | 属性 / 方法 | 类型 | 说明 |
 | --- | --- | --- |
 | `req` / `request` | `BunRequest` | 底层原始 Bun 请求对象（两者等价） |
 | `method` | `HttpMethod` | 当前请求的大写 HTTP 动词 |
 | `path` | `string` | 匹配路由的归一化路径模板（未匹配时为实际 pathname） |
-| `params` | `Record<string, string>`（或已校验类型） | 路径参数；未校验时使用 `Input<{}, "/:id">` 可自动推导字段名 |
+| `params` | `Record<string, string>`（或已校验类型） | 路径参数；未校验时使用 `RouteContext<"/:id">` 可自动推导字段名 |
 | `query` | `URLSearchParams`（或已校验类型） | 懒解析查询参数（仅按 `?`/`#` 切片，避免完整 `new URL()` 分配） |
 | `headers` | `Headers`（或已校验类型） | 原始请求头对象 |
 | `route` | `RouteInfo` | 启动期冻结的只读路由信息（`method`、`path`、`controller`、`handler`、`module`、`metadata`、`sse`、`jsonSchema`、`status`） |
@@ -311,19 +311,19 @@ HttpModule.forRoot({
 ### 请求级作用域 `ctx.scope` 与协作取消 `signal` / `onAbort`
 
 - **`ctx.scope`**：首次访问时创建与当前 Controller 模块可见性一致的 `"request"` 作用域，请求完成（或超时）后框架自动调用 `scope.dispose()`（详见 [作用域与生命周期](/guide/core/scopes-and-lifecycle)）。
-- **`ctx.signal` 与 `ctx.onAbort(cb)`**：客户端主动断开、请求超时或服务器排空超时都会触发中止。下游查询支持 `AbortSignal` 时传入 `input.signal`；如果仅需在中间件或日志中被动记录中止事件，优先使用 `ctx.onAbort(cb)`，它在热路径不分配 `AbortController`。
+- **`ctx.signal` 与 `ctx.onAbort(cb)`**：客户端主动断开、请求超时或服务器排空超时都会触发中止。下游查询支持 `AbortSignal` 时传入 `ctx.signal`；如果仅需在中间件或日志中被动记录中止事件，优先使用 `ctx.onAbort(cb)`，它在热路径不分配 `AbortController`。
 
 ```ts
 @Get("/reports/:id")
-async generateReport(input: Input<{}, "/reports/:id">) {
-  const tx = await input.scope.resolve(RequestTracer);
-  const stop = input.onAbort((reason) => {
+async generateReport(ctx: RouteContext<"/reports/:id">) {
+  const tx = await ctx.scope.resolve(RequestTracer);
+  const stop = ctx.onAbort((reason) => {
     tx.markAborted(reason);
   });
 
   try {
-    const res = await fetch(`https://analytics.internal/reports/${input.params.id}`, {
-      signal: input.signal,
+    const res = await fetch(`https://analytics.internal/reports/${ctx.params.id}`, {
+      signal: ctx.signal,
     });
     return await res.json();
   } finally {
@@ -351,7 +351,7 @@ async generateReport(input: Input<{}, "/reports/:id">) {
 在路由装饰器第二个参数中声明 `status` 与 `responseHeaders`（启动期预归一化，避免每请求重复创建 `Headers`）：
 
 ```ts
-import { Controller, Get, HttpStatus, Post, type Input } from "@sunxjs/http";
+import { Controller, Get, HttpStatus, Post, type RouteContext } from "@sunxjs/http";
 
 @Controller("/jobs")
 export class JobsController {
@@ -366,24 +366,24 @@ export class JobsController {
 
   // 使用响应助手直接控制状态码、头与内容类型
   @Get("/legacy")
-  legacy(input: Input) {
-    return input.redirect("/api/v1/jobs", HttpStatus.MOVED_PERMANENTLY);
+  legacy(ctx: RouteContext) {
+    return ctx.redirect("/api/v1/jobs", HttpStatus.MOVED_PERMANENTLY);
   }
 
   @Get("/preview")
-  preview(input: Input) {
-    return input.html("<h1>Export Preview</h1>", {
+  preview(ctx: RouteContext) {
+    return ctx.html("<h1>Export Preview</h1>", {
       headers: { "cache-control": "no-store" },
     });
   }
 
   @Get("/empty")
-  empty(input: Input) {
-    return input.noContent({ headers: { "x-checked": "1" } });
+  empty(ctx: RouteContext) {
+    return ctx.noContent({ headers: { "x-checked": "1" } });
   }
 }
 ```
 
 ## Cookie 读取、签名与安全校验
 
-`ctx.cookies`（处理器中为 `input.cookies`）提供 RFC 6265 懒解析、安全前缀校验（`__Secure-` / `__Host-` / `SameSite=None`）、HMAC-SHA256 签名与零停机密钥轮换（`setSigned` / `getSigned`）以及响应前延迟提交能力。完整 API、密钥轮换流程与 CORS/CSRF 组合最佳实践见独立章节 [Cookie 管理与签名](/web/cookies)。
+`ctx.cookies`（处理器中为 `ctx.cookies`）提供 RFC 6265 懒解析、安全前缀校验（`__Secure-` / `__Host-` / `SameSite=None`）、HMAC-SHA256 签名与零停机密钥轮换（`setSigned` / `getSigned`）以及响应前延迟提交能力。完整 API、密钥轮换流程与 CORS/CSRF 组合最佳实践见独立章节 [Cookie 管理与签名](/web/cookies)。

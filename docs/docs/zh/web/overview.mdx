@@ -31,7 +31,7 @@ bun --preload @sunxjs/transform/preload ./src/main.ts
 
 :::info 未匹配请求为何也经过全局中间件？
 
-浏览器跨域请求发出的 `OPTIONS` 预检请求、K8s 探针访问的 `/livez` 与 `/readyz`，通常并不会在业务 Controller 中声明路由。让未匹配请求统一流经全局中间件与 `ErrorFilter`，使得 `cors()`、`healthCheck()` 以及日志/追踪中间件无需任何额外路由即可无缝生效；而在未注册全局中间件与自定义过滤器时，仍保留零开销 404 直出。
+浏览器跨域请求发出的 `OPTIONS` 预检请求、K8s 探针访问的 `/livez` 与 `/readyz`，通常并不会在业务 Controller 中声明路由。让未匹配请求统一流经全局中间件与 `ErrorFilter`，使得 `cors()`、`health()` 以及日志/追踪中间件无需任何额外路由即可无缝生效；而在未注册全局中间件与自定义过滤器时，仍保留零开销 404 直出。
 
 :::
 
@@ -41,16 +41,10 @@ bun --preload @sunxjs/transform/preload ./src/main.ts
 
 ```ts
 import { createLogger, defineModule } from "@sunxjs/core";
-import {
-  Controller,
-  Get,
-  HttpFactory,
-  HttpModule,
-  cors,
-  healthCheck,
-  securityHeaders,
-  type Input,
-} from "@sunxjs/http";
+import { Controller, Get, HttpFactory, HttpModule, type RouteContext } from "@sunxjs/http";
+import { cors } from "@sunxjs/http-cors";
+import { health } from "@sunxjs/http-health";
+import { helmet } from "@sunxjs/http-helmet";
 
 class UserService {
   find(id: string) {
@@ -63,8 +57,8 @@ class UsersController {
   constructor(private readonly users: UserService) {}
 
   @Get("/:id")
-  find(input: Input<{}, "/:id">) {
-    return this.users.find(input.params.id);
+  find(ctx: RouteContext<"/:id">) {
+    return this.users.find(ctx.params.id);
   }
 }
 
@@ -91,8 +85,8 @@ const app = await HttpFactory.create(rootModule, { logger });
 
 // 在 listen() 或首次 inject() 之前追加全局中间件
 app.use(
-  healthCheck({ checks: { db: async () => true } }),
-  securityHeaders({ hsts: true }),
+  health({ checks: { db: async () => true } }),
+  helmet({ hsts: true }),
   cors({ origin: ["https://app.example.com"], credentials: true }),
 );
 
@@ -158,7 +152,9 @@ console.log(`Listening on ${server.url}`);
 当端口、CORS 白名单、信任代理或超时时间需要从配置服务或容器异步读取时，使用 `HttpModule.forRootAsync`：
 
 ```ts
-import { HttpModule, cors, securityHeaders } from "@sunxjs/http";
+import { HttpModule } from "@sunxjs/http";
+import { cors } from "@sunxjs/http-cors";
+import { helmet } from "@sunxjs/http-helmet";
 import { AppConfig } from "./config.ts";
 
 const httpModule = HttpModule.forRootAsync({
@@ -172,7 +168,7 @@ const httpModule = HttpModule.forRootAsync({
       trustedProxies: 1,
     },
     middleware: [
-      securityHeaders({ hsts: config.values.app.env === "production" }),
+      helmet({ hsts: config.values.app.env === "production" }),
       cors({ origin: config.values.http.corsOrigin, credentials: true }),
     ],
     shutdown: {
@@ -245,12 +241,13 @@ idle ──▶ starting ──▶ listening ──▶ draining ──▶ stopped
 ### K8s 生产推荐配置
 
 ```ts
-import { HttpFactory, HttpModule, healthCheck } from "@sunxjs/http";
+import { HttpFactory, HttpModule } from "@sunxjs/http";
+import { health } from "@sunxjs/http-health";
 
 const httpModule = HttpModule.forRoot({
   timeout: 30_000,
   middleware: [
-    healthCheck({
+    health({
       livenessPath: "/livez",   // 排空期自动豁免，防止 kubelet 误杀仍在收尾的 Pod
       readinessPath: "/readyz", // 排空期返回 503，通知 Service 立即摘除流量
       checks: {

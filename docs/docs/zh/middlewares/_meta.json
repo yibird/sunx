@@ -1,0 +1,18 @@
+[
+  { "type": "file", "name": "cors", "label": "CORS(跨域)" },
+  { "type": "file", "name": "csrf", "label": "CSRF(防护)" },
+  { "type": "file", "name": "helmet", "label": "Helmet(安全头)" },
+  { "type": "file", "name": "rate-limit", "label": "Rate Limit(限流)" },
+  { "type": "file", "name": "body-limit", "label": "Body Limit(请求体限制)" },
+  { "type": "file", "name": "ip-filter", "label": "IP Filter(IP 过滤)" },
+  { "type": "file", "name": "basic-auth", "label": "Basic Auth(基本认证)" },
+  { "type": "file", "name": "webhook", "label": "Webhook(验签)" },
+  { "type": "file", "name": "etag", "label": "ETag(缓存协商)" },
+  { "type": "file", "name": "cache", "label": "Cache(SWR 响应缓存)" },
+  { "type": "file", "name": "compress", "label": "Compress(响应压缩)" },
+  { "type": "file", "name": "msgpack", "label": "MessagePack(编解码)" },
+  { "type": "file", "name": "static", "label": "Static(静态文件)" },
+  { "type": "file", "name": "proxy", "label": "Proxy(反向代理)" },
+  { "type": "file", "name": "timing", "label": "Server-Timing(计时)" },
+  { "type": "file", "name": "health", "label": "Health(健康检查)" }
+]

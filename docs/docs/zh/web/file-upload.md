@@ -30,7 +30,7 @@ import {
   Post,
   createSchemaAdapter,
   defineRouteSchemas,
-  type Input,
+  type RouteContext,
 } from "@sunxjs/http";
 
 const avatarUploadSchema = defineRouteSchemas({
@@ -53,8 +53,8 @@ const avatarUploadSchema = defineRouteSchemas({
 @Controller("/uploads")
 export class UploadController {
   @Post("/avatar", avatarUploadSchema)
-  async uploadAvatar(input: Input<typeof avatarUploadSchema>) {
-    const { file, alt } = input.body;
+  async uploadAvatar(ctx: RouteContext<typeof avatarUploadSchema>) {
+    const { file, alt } = ctx.body;
     const ext = file.name.includes(".") ? file.name.slice(file.name.lastIndexOf(".")).toLowerCase() : "";
     const filename = `${crypto.randomUUID()}${ext}`;
 
@@ -74,7 +74,7 @@ export class UploadController {
 
 :::info 多文件字段与 `limits` 校验时机
 
-- 当客户端对同一个表单键上传多个文件时，`input.body[field]` 会被折叠为数组；校验器会遍历 `FormData` 中的每一个 `Blob` 条目累计文件数并逐个检查 `maxFileSize` 与 `allowedMimeTypes`。
+- 当客户端对同一个表单键上传多个文件时，`ctx.body[field]` 会被折叠为数组；校验器会遍历 `FormData` 中的每一个 `Blob` 条目累计文件数并逐个检查 `maxFileSize` 与 `allowedMimeTypes`。
 - `limits` 参数必须合法（例如 `maxFileSize`、`maxFiles` 必须为正整数），非法配置会在控制器装饰期直接抛出 `HttpDefinitionError`。
 - 默认情况下，校验层直接消费 `req` 以避免内存拷贝；如果处理器内还需要再次读取原始请求体，请在路由声明中显式添加 `preserveRawBody: true`。
 
@@ -82,11 +82,11 @@ export class UploadController {
 
 ### 配合 `application/octet-stream` 与 `bodyLimit()`
 
-- 当客户端以 `Content-Type: application/octet-stream` 发送原始二进制请求体并声明了 `body` Schema 时，`input.body` 会被解码为 `Uint8Array`。
+- 当客户端以 `Content-Type: application/octet-stream` 发送原始二进制请求体并声明了 `body` Schema 时，`ctx.body` 会被解码为 `Uint8Array`。
 - 你可以在非流式上传路由或全局管线挂载 `bodyLimit({ maxBytes })` 中间件，依据 `Content-Length` 快速拦截超大请求并返回 `413`。
 
 ```ts
-import { bodyLimit } from "@sunxjs/http";
+import { bodyLimit } from "@sunxjs/http-body-limit";
 
 app.use(bodyLimit({ maxBytes: 10 * 1024 * 1024 }));
 ```

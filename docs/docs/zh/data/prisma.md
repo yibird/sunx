@@ -235,7 +235,7 @@ try {
   }
 }
 
-// 与 @sunxjs/http healthCheck() 集成
+// 与 @sunxjs/http-health health() 集成
 // SQLite 自动使用 codecId: "sqlite/integer@1"，Postgres 自动使用 "pg/int4@1"
 const check = prismaCheck(db);
 ```

@@ -251,7 +251,7 @@ describe("CheckoutService", () => {
 ```ts
 import { describe, expect, test } from "bun:test";
 import { defineModule, Injectable } from "@sunxjs/core";
-import { Controller, Get, HttpFactory, HttpModule, Post, type Input } from "@sunxjs/http";
+import { Controller, Get, HttpFactory, HttpModule, Post, type RouteContext } from "@sunxjs/http";
 import { z } from "zod";
 
 const createOrderSchema = {
@@ -261,13 +261,13 @@ const createOrderSchema = {
 @Controller("/orders")
 class OrdersController {
   @Post("/", createOrderSchema)
-  create(input: Input<typeof createOrderSchema>) {
-    return { id: "ord_1", sku: input.body.sku, qty: input.body.qty };
+  create(ctx: RouteContext<typeof createOrderSchema>) {
+    return { id: "ord_1", sku: ctx.body.sku, qty: ctx.body.qty };
   }
 
   @Get("/whoami")
-  whoami(input: Input) {
-    return { ip: input.ip ?? "unknown", tag: input.query.get("tag") };
+  whoami(ctx: RouteContext) {
+    return { ip: ctx.ip ?? "unknown", tag: ctx.query.get("tag") };
   }
 }
 

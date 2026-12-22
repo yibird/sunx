@@ -27,8 +27,8 @@ const HTTP_NODES_ZH: readonly FlowNode[] = [
     title: "Drain 停机排空门控",
     subtitle: "停机期间拦截新业务请求，自动放行 K8s /livez 探针",
     detail:
-      "应用处于正常运行态时直接放行；调用 app.drain() / app.close() 进入排空期后，新业务请求立即返回 503 Service Unavailable（附 Connection: close 与 Retry-After: 1），而内置 healthCheck() 的存活探针（/livez）或 shutdown.allowDuringDrain() 匹配的请求会自动豁免。",
-    apis: ["shutdown.drainDelay", "shutdown.allowDuringDrain", "healthCheck()"],
+      "应用处于正常运行态时直接放行；调用 app.drain() / app.close() 进入排空期后，新业务请求立即返回 503 Service Unavailable（附 Connection: close 与 Retry-After: 1），而 health() 的存活探针（/livez）或 shutdown.allowDuringDrain() 匹配的请求会自动豁免。",
+    apis: ["shutdown.drainDelay", "shutdown.allowDuringDrain", "health()"],
   },
   {
     id: "match",
@@ -171,8 +171,8 @@ const HTTP_NODES_EN: readonly FlowNode[] = [
     title: "Drain Gate",
     subtitle: "Rejects new business traffic with 503 during shutdown; exempts K8s /livez",
     detail:
-      "Passes straight through while running. Once app.drain() / app.close() starts, new traffic receives 503 Service Unavailable (Connection: close, Retry-After: 1), while built-in healthCheck() liveness (/livez) and shutdown.allowDuringDrain() requests stay exempt.",
-    apis: ["shutdown.drainDelay", "shutdown.allowDuringDrain", "healthCheck()"],
+      "Passes straight through while running. Once app.drain() / app.close() starts, new traffic receives 503 Service Unavailable (Connection: close, Retry-After: 1), while health() liveness (/livez) and shutdown.allowDuringDrain() requests stay exempt.",
+    apis: ["shutdown.drainDelay", "shutdown.allowDuringDrain", "health()"],
   },
   {
     id: "match",
@@ -849,7 +849,7 @@ const OPS_NODES_ZH: readonly FlowNode[] = [
     subtitle: "处理跨域预检、安全头与 /livez /readyz 探活",
     detail:
       "在业务限流与幂等之前处理安全响应头、CORS 预检和 K8s 探针，确保预检和探活既快又不受业务限流误伤。",
-    apis: ["cors()", "securityHeaders()", "healthCheck()"],
+    apis: ["cors()", "helmet()", "health()"],
   },
   {
     id: "resilience",
@@ -936,7 +936,7 @@ const OPS_SCENARIOS_ZH: readonly FlowScenario[] = [
     notes: {
       otel: "配置 ignore: /livez|/readyz|/metrics 后自动跳过探针噪声 Span 与指标上报。",
       log: "配置 ignore 后跳过访问日志，避免探针刷屏。",
-      edge: "healthCheck() 立即返回 200 OK，永不进入限流器与幂等层。",
+      edge: "health() 立即返回 200 OK，永不进入限流器与幂等层。",
     },
   },
 ];
@@ -967,7 +967,7 @@ const OPS_NODES_EN: readonly FlowNode[] = [
     subtitle: "Handles preflight, security headers, and /livez /readyz",
     detail:
       "Processes browser preflight and Kubernetes health probes before business rate limiting or idempotency checks.",
-    apis: ["cors()", "securityHeaders()", "healthCheck()"],
+    apis: ["cors()", "helmet()", "health()"],
   },
   {
     id: "resilience",
@@ -1049,7 +1049,7 @@ const OPS_SCENARIOS_EN: readonly FlowScenario[] = [
     outcome: "success",
     outcomeBadge: "200 Zero Quota",
     notes: {
-      edge: "healthCheck() short-circuits immediately before httpResilience() and IdempotencyMiddleware.",
+      edge: "health() short-circuits immediately before httpResilience() and IdempotencyMiddleware.",
     },
   },
 ];

@@ -15,18 +15,19 @@ During startup, Sunx registers static and parameterized routes on `Bun.serve({ r
 ```ts
 // src/cats.controller.ts
 import { Injectable } from "@sunxjs/core";
-import { Controller, Delete, Get, type Input } from "@sunxjs/http";
+import { Controller, Delete, Get, type RouteContext } from "@sunxjs/http";
 import { CatsService } from "./cats.service.ts";
 
 @Injectable(CatsService)
 @Controller("/cats", {
   // Optional: middleware applied to every route on this controller
   middleware: [],
-  // Optional: exclude routes by handler name, relative path, or method + path
+  // Optional: whitelist specific routes (no-op when undefined or [])
+  includes: ["list", "/items"],
+  // Optional: exclude specific routes (when combined with non-empty includes, filters out from the included set like tsconfig.json)
   excludes: [
-    "debugDump", // 1. Exclude by handler method name
-    "/internal", // 2. Exclude by path relative to controller (all methods)
-    "DELETE /:id", // 3. Exclude by "METHOD /path" (or { method: "DELETE", path: "/:id" })
+    "removeItems", // 1. Match by handler method name
+    "/internal", // 2. Match by path relative to controller (all HTTP methods)
   ],
 })
 export class CatsController {
@@ -42,14 +43,14 @@ export class CatsController {
     return { secret: true };
   }
 
-  @Get("/debug")
-  debugDump() {
-    return { dump: true };
+  @Get("/items")
+  listItems() {
+    return this.catsService.findAll();
   }
 
-  @Delete("/:id")
-  remove(input: Input<{}, "/:id">) {
-    return this.catsService.remove(input.params.id);
+  @Delete("/items")
+  removeItems(ctx: RouteContext) {
+    return this.catsService.remove(ctx.query.get("id") ?? "");
   }
 }
 ```
@@ -59,13 +60,13 @@ export class CatsController {
 | `prefix` | `string` | Route prefix; **mutually exclusive** with `path` (passing both throws `HttpDefinitionError`) |
 | `path` | `string` | Alias for `prefix`; **mutually exclusive** with `prefix` and disallowed in the second argument of `@Controller(prefix, options)` |
 | `middleware` | `readonly MiddlewareInput[]` | Middleware list attached to this controller; see [Middleware](/en/overview/middleware) |
-| `excludes` | `readonly ControllerExcludeRule[]` | Rules that omit specific routes from registration (object form also allows path-only `{ path }`) |
+| `includes` | `readonly ControllerIncludeRule[]` | Route whitelist rules (no-op when `undefined` or `[]`) |
+| `excludes` | `readonly ControllerExcludeRule[]` | Route blacklist rules (no-op when `undefined` or `[]`; when both `includes` and `excludes` are non-empty, follows `tsconfig.json` semantics: `includes` selects candidates first, then `excludes` removes matching routes) |
 
-The three `excludes` rule forms:
+Both `includes` and `excludes` share two rule forms:
 
-1. **Handler method name**: e.g. `"debugDump"` (does not start with `/` and has no HTTP method prefix).
-2. **Relative path**: e.g. `"/internal"` or `{ path: "/internal" }` (matches all HTTP methods on that path).
-3. **Method + path**: e.g. `"DELETE /:id"` or `{ method: "DELETE", path: "/:id" }` (matches that exact method and path).
+1. **Handler method name**: e.g. `"list"`, `"removeItems"` (does not start with `/`; matches that route handler, including inherited base-class methods).
+2. **Relative path**: e.g. `"/items"`, `"/internal"` (must start with `/`; matches all HTTP methods on that sub-path).
 
 ## HTTP method decorators
 
@@ -90,30 +91,30 @@ When a handler method takes zero parameters (and does not reference `arguments`)
 
 ## Reading request data
 
-Sunx does **not** use parameter decorators (such as `@Body()` or `@Param()`). Instead, handlers read everything from a single `input: Input<S, Path>` argument (which extends `HttpContext`):
+Sunx does **not** use parameter decorators (such as `@Body()` or `@Param()`). Instead, handlers read everything from a single `ctx: RouteContext<S, Path>` argument (which extends `HttpContext`):
 
 ```ts
 // src/cats.controller.ts
 import { Injectable } from "@sunxjs/core";
-import { Controller, Get, Post, type Input } from "@sunxjs/http";
+import { Controller, Get, Post, type RouteContext } from "@sunxjs/http";
 
 @Controller("/cats")
 export class CatsController {
-  // The second type argument "/:id" infers input.params as { readonly id: string }
+  // The second type argument "/:id" infers ctx.params as { readonly id: string }
   @Get("/:id")
-  findOne(input: Input<{}, "/:id">) {
-    const id = input.params.id; // Type-safe path parameter
-    const expand = input.query.get("expand"); // URLSearchParams
-    const userAgent = input.headers.get("user-agent"); // Standard Fetch Headers
-    const theme = input.cookies.get("theme"); // CookieJar for reading/writing/signing
-    const clientIp = input.ip; // string | undefined (governed by server.trustedProxies)
+  findOne(ctx: RouteContext<"/:id">) {
+    const id = ctx.params.id; // Type-safe path parameter
+    const expand = ctx.query.get("expand"); // URLSearchParams
+    const userAgent = ctx.headers.get("user-agent"); // Standard Fetch Headers
+    const theme = ctx.cookies.get("theme"); // CookieJar for reading/writing/signing
+    const clientIp = ctx.ip; // string | undefined (governed by server.trustedProxies)
     return { id, expand, userAgent, theme, clientIp };
   }
 
   @Post("/")
-  async create(input: Input) {
-    // Read the body from the native BunRequest (also aliased as input.req)
-    const body = (await input.request.json()) as { name: string };
+  async create(ctx: RouteContext) {
+    // Read the body from the native BunRequest (also aliased as ctx.req)
+    const body = (await ctx.request.json()) as { name: string };
     // @Post defaults to 201 Created
     return { id: Bun.randomUUIDv7(), name: body.name };
   }
@@ -122,14 +123,14 @@ export class CatsController {
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `input.params` | `RouteParams<Path>` or validated output | Path parameters inferred from the path literal (wildcard `*` maps to `params["*"]`) |
-| `input.query` | `URLSearchParams` or validated output | Lazily parsed query string parameters |
-| `input.headers` | `Headers` or validated output | Native request headers |
-| `input.cookies` | `CookieJar` | Lazily initialized cookie jar |
-| `input.ip` | `string \| undefined` | Resolved client IP; only trusts `X-Forwarded-For` when `server.trustedProxies` is configured |
-| `input.request` / `input.req` | `BunRequest` | Underlying native request for `.json()`, `.text()`, `.formData()`, or streaming |
+| `ctx.params` | `RouteParams<Path>` or validated output | Path parameters inferred from the path literal (wildcard `*` maps to `params["*"]`) |
+| `ctx.query` | `URLSearchParams` or validated output | Lazily parsed query string parameters |
+| `ctx.headers` | `Headers` or validated output | Native request headers |
+| `ctx.cookies` | `CookieJar` | Lazily initialized cookie jar |
+| `ctx.ip` | `string \| undefined` | Resolved client IP; only trusts `X-Forwarded-For` when `server.trustedProxies` is configured |
+| `ctx.request` / `ctx.req` | `BunRequest` | Underlying native request for `.json()`, `.text()`, `.formData()`, or streaming |
 
-When you pass `schemas` (such as Zod or any Standard Schema v1 validator), `input.params`, `input.query`, `input.headers`, and `input.body` automatically narrow to the validated output types.
+When you pass `schemas` (such as Zod or any Standard Schema v1 validator), `ctx.params`, `ctx.query`, `ctx.headers`, and `ctx.body` automatically narrow to the validated output types.
 
 ## Response normalization and helpers
 
@@ -197,7 +198,7 @@ export class ExamplesController {
 
 ## Functional controllers: `defineController`
 
-Just like `@sunxjs/core` supports both `@Module` and `defineModule`, `@sunxjs/http` supports both Class + Decorator controllers and functional controllers via `defineController`. It automatically infers injected dependencies from the `inject` tuple and infers `ctx.params`, `ctx.body`, etc. directly from the path template and route schemas (no manual `Input<...>` annotation needed). Its return value drops directly into module `providers` and is auto-discovered by both `HttpModule` and `@sunxjs/openapi`:
+Just like `@sunxjs/core` supports both `@Module` and `defineModule`, `@sunxjs/http` supports both Class + Decorator controllers and functional controllers via `defineController`. It automatically infers injected dependencies from the `inject` tuple and infers `ctx.params`, `ctx.body`, etc. directly from the path template and route schemas (no manual `RouteContext<...>` annotation needed). Its return value drops directly into module `providers` and is auto-discovered by both `HttpModule` and `@sunxjs/openapi`:
 
 ```ts
 // src/cats.controller.ts

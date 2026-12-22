@@ -26,7 +26,7 @@ import {
   Patch,
   Post,
   Put,
-  type Input,
+  type RouteContext,
 } from "@sunxjs/http";
 
 @Controller("/users")
@@ -34,34 +34,34 @@ export class UsersController {
   constructor(private readonly users: UserService) {}
 
   @Get("/")
-  list(input: Input) {
-    const page = Number(input.query.get("page") ?? "1");
+  list(ctx: RouteContext) {
+    const page = Number(ctx.query.get("page") ?? "1");
     return this.users.list(page);
   }
 
   @Get("/:id")
-  find(input: Input<{}, "/:id">) {
-    return this.users.find(input.params.id);
+  find(ctx: RouteContext<"/:id">) {
+    return this.users.find(ctx.params.id);
   }
 
   @Post("/", { responseHeaders: { "x-created-by": "sunx" } })
-  create(input: Input) {
+  create(ctx: RouteContext) {
     return { id: "u_1" }; // POST defaults to 201 Created
   }
 
   @Put("/:id")
-  replace(input: Input<{}, "/:id">) {
-    return { id: input.params.id, replaced: true };
+  replace(ctx: RouteContext<"/:id">) {
+    return { id: ctx.params.id, replaced: true };
   }
 
   @Patch("/:id")
-  update(input: Input<{}, "/:id">) {
-    return { id: input.params.id, updated: true };
+  update(ctx: RouteContext<"/:id">) {
+    return { id: ctx.params.id, updated: true };
   }
 
   @Delete("/:id")
-  remove(input: Input<{}, "/:id">) {
-    this.users.delete(input.params.id);
+  remove(ctx: RouteContext<"/:id">) {
+    this.users.delete(ctx.params.id);
     return null; // null / undefined automatically yields 204 No Content
   }
 }
@@ -82,16 +82,15 @@ export class UsersController {
 | `prefix` | `string` | `"/"` | Controller route prefix (e.g. `"/users"`, auto-normalized; cannot be combined with `path`) |
 | `path` | `string` | `undefined` | Alias for `prefix` matching `defineController({ path })` (cannot be combined with `prefix`) |
 | `middleware` | `readonly MiddlewareInput[]` | `undefined` | Controller-level middleware applied to all routes on this controller (equivalent to class-level `@Middleware(...)`) |
-| `excludes` | `readonly ControllerExcludeRule[]` | `[]` | Endpoints to exclude — excluded routes are **neither registered as HTTP routes nor exposed** by `@sunxjs/openapi` |
+| `includes` | `readonly ControllerIncludeRule[]` | `[]` | Endpoints to whitelist (no-op when `undefined` or `[]`); when non-empty, only matching routes enter the candidate set |
+| `excludes` | `readonly ControllerExcludeRule[]` | `[]` | Endpoints to exclude (no-op when `undefined` or `[]`); when combined with non-empty `includes`, follows `tsconfig.json` semantics (**`includes` selects candidate routes first, then `excludes` removes matching routes**). Filtered routes are neither registered as HTTP routes nor exposed by `@sunxjs/openapi` |
 
-#### `excludes` Matching Rules (`ControllerExcludeRule`)
+#### `includes` / `excludes` Matching Rules (`ControllerFilterRule`)
 
 | Format | Examples | Behavior |
 | --- | --- | --- |
-| Handler method name | `"remove"`, `"debug"` | Excludes the route by handler method name (including routes inherited from base classes) |
-| Relative sub-path (leading `/`) | `"/internal"`, `"/export"` | Excludes **all HTTP methods** at that sub-path under the controller |
-| `"METHOD /path"` string | `"DELETE /:id"`, `"POST /debug"` | Excludes only the matching HTTP method + relative sub-path (case-insensitive verb, normalized path) |
-| `{ method?, path }` object | `{ method: "PATCH", path: "/:id" }`, `{ path: "/debug" }` | Structured rule; omitting `method` excludes all HTTP methods at that sub-path |
+| Handler method name | `"list"`, `"remove"` | Matches the route by handler method name (including routes inherited from base classes and `name` options in `defineController`) |
+| Relative sub-path (leading `/`) | `"/internal"`, `"/export"` | Matches **all HTTP methods** at that normalized sub-path under the controller |
 
 :::tip Base Controller Inheritance & Feature-Flagging Endpoints
 
@@ -100,7 +99,7 @@ Route discovery walks the prototype chain, inheriting route handlers as well as 
 :::
 
 ```ts
-import { Controller, Delete, Get, Post, Put, type Input } from "@sunxjs/http";
+import { Controller, Delete, Get, Post, Put, type RouteContext } from "@sunxjs/http";
 
 abstract class BaseCrudController {
   @Get("/")
@@ -109,32 +108,33 @@ abstract class BaseCrudController {
   }
 
   @Get("/:id")
-  find(input: Input<{}, "/:id">) {
-    return { id: input.params.id };
+  find(ctx: RouteContext<"/:id">) {
+    return { id: ctx.params.id };
   }
 
   @Put("/:id")
-  update(input: Input<{}, "/:id">) {
-    return { id: input.params.id, updated: true };
+  update(ctx: RouteContext<"/:id">) {
+    return { id: ctx.params.id, updated: true };
   }
 
   @Delete("/:id")
-  remove(input: Input<{}, "/:id">) {
+  remove(ctx: RouteContext<"/:id">) {
     return null;
   }
 }
 
-// Reuse read endpoints from the base class while excluding mutations
+// 1. Whitelist read endpoints from the base class (only list & find)
 @Controller({
   prefix: "/audit-logs",
   middleware: [requireAuditor],
-  excludes: ["update", "DELETE /:id"],
+  includes: ["list", "find"],
 })
 export class AuditLogsController extends BaseCrudController {}
 
-// Or pass (prefix, options)
+// 2. Combine includes + excludes (include /ops and status, then exclude the seed handler in production)
 @Controller("/internal", {
-  excludes: process.env.NODE_ENV === "production" ? ["/debug", { method: "POST", path: "/seed" }] : [],
+  includes: ["/ops", "status"],
+  excludes: process.env.NODE_ENV === "production" ? ["seed"] : [],
 })
 export class InternalController {
   @Get("/status")
@@ -142,12 +142,12 @@ export class InternalController {
     return { ok: true };
   }
 
-  @Get("/debug")
-  debug() {
+  @Get("/ops")
+  opsInfo() {
     return { env: process.env.NODE_ENV };
   }
 
-  @Post("/seed")
+  @Post("/ops")
   seed() {
     return { seeded: true };
   }
@@ -164,7 +164,7 @@ Route path composition follows deterministic rules:
 
 ### Functional Alternative: `defineController`
 
-If you prefer a functional style without classes or decorators, use `defineController()`. It injects dependencies via an `inject` tuple, infers `ctx.params` and validated schema types through the route builder `r` (`get`, `post`, `put`, `patch`, `delete`, `head`, `options`, `sse`, `route`), and supports controller-level and route-level `middleware`, `metadata`, `decorators`, and `excludes`:
+If you prefer a functional style without classes or decorators, use `defineController()`. It injects dependencies via an `inject` tuple, infers `ctx.params` and validated schema types through the route builder `r` (`get`, `post`, `put`, `patch`, `delete`, `head`, `options`, `sse`, `route`), and supports controller-level and route-level `middleware`, `metadata`, `decorators`, `includes`, and `excludes`:
 
 ```ts
 import { defineController } from "@sunxjs/http";
@@ -209,7 +209,7 @@ HttpModule.forRoot({
 :::info Prefix Scope Notes
 
 - Global `prefix` applies to all discovered HTTP controller routes and aligns with `@sunxjs/openapi` (see [OpenAPI](/en/openapi)).
-- Built-in `healthCheck()` probes (`/livez` and `/readyz`) intercept raw request pathnames at the global middleware layer and are not prefixed, keeping Kubernetes probe URLs clean at the root.
+- `@sunxjs/http-health` `health()` probes (`/livez` and `/readyz`) intercept raw request pathnames at the global middleware layer and are not prefixed, keeping Kubernetes probe URLs clean at the root.
 
 :::
 
@@ -265,16 +265,16 @@ You must pass `{ controller, module }` explicitly when a controller is registere
 
 :::
 
-## `HttpContext` and the Handler `Input` View
+## `HttpContext` and the Handler `RouteContext` View
 
-Middleware receives the raw `HttpContext`, while route handlers receive `Input<S, Path>`. `Input` elevates validated sources into strongly typed top-level properties, leaves undeclared sources in their raw `HttpContext` form, and keeps all context utilities and response helpers directly on the same object.
+Middleware receives the raw `HttpContext`, while route handlers receive `RouteContext<S, Path>`. `RouteContext` elevates validated sources into strongly typed top-level properties, leaves undeclared sources in their raw `HttpContext` form, and keeps all context utilities and response helpers directly on the same object.
 
 | Property / Method | Type | Description |
 | --- | --- | --- |
 | `req` / `request` | `BunRequest` | Underlying native Bun request (both aliases reference the same object) |
 | `method` | `HttpMethod` | Uppercase HTTP verb of the request |
 | `path` | `string` | Normalized route template (or actual pathname for unmatched requests) |
-| `params` | `Record<string, string>` (or validated type) | Path params; use `Input<{}, "/:id">` for typed raw path param keys |
+| `params` | `Record<string, string>` (or validated type) | Path params; use `RouteContext<"/:id">` for typed raw path param keys |
 | `query` | `URLSearchParams` (or validated type) | Lazily parsed query string (sliced by `?`/`#`, avoiding full `new URL()` overhead) |
 | `headers` | `Headers` (or validated type) | Raw request headers |
 | `route` | `RouteInfo` | Startup-frozen route metadata (`method`, `path`, `controller`, `handler`, `module`, `metadata`, `sse`, `jsonSchema`, `status`) |
@@ -310,19 +310,19 @@ HttpModule.forRoot({
 ### Request Scope (`ctx.scope`) and Cooperative Cancellation (`signal` / `onAbort`)
 
 - **`ctx.scope`**: Lazily creates a `"request"` scope scoped to the controller's module visibility and automatically calls `scope.dispose()` when the request completes or times out (see [Scopes & Lifecycle](/en/guide/core/scopes-and-lifecycle)).
-- **`ctx.signal` and `ctx.onAbort(cb)`**: Fired on client disconnect, request timeout, or server drain. Forward `input.signal` into downstream `fetch()` or database calls; for passive telemetry or middleware hooks that only need to observe aborts, prefer `ctx.onAbort(cb)` to avoid allocating an `AbortController` on the hot path.
+- **`ctx.signal` and `ctx.onAbort(cb)`**: Fired on client disconnect, request timeout, or server drain. Forward `ctx.signal` into downstream `fetch()` or database calls; for passive telemetry or middleware hooks that only need to observe aborts, prefer `ctx.onAbort(cb)` to avoid allocating an `AbortController` on the hot path.
 
 ```ts
 @Get("/reports/:id")
-async generateReport(input: Input<{}, "/reports/:id">) {
-  const tracker = await input.scope.resolve(RequestTracer);
-  const stop = input.onAbort((reason) => {
+async generateReport(ctx: RouteContext<"/reports/:id">) {
+  const tracker = await ctx.scope.resolve(RequestTracer);
+  const stop = ctx.onAbort((reason) => {
     tracker.markAborted(reason);
   });
 
   try {
-    const res = await fetch(`https://analytics.internal/reports/${input.params.id}`, {
-      signal: input.signal,
+    const res = await fetch(`https://analytics.internal/reports/${ctx.params.id}`, {
+      signal: ctx.signal,
     });
     return await res.json();
   } finally {
@@ -350,7 +350,7 @@ Handlers can return plain values, a `Response`, or call the response helpers on 
 Set `status` and `responseHeaders` in the second argument of any route decorator (headers are pre-normalized once at startup to avoid per-request `Headers` allocations):
 
 ```ts
-import { Controller, Get, HttpStatus, Post, type Input } from "@sunxjs/http";
+import { Controller, Get, HttpStatus, Post, type RouteContext } from "@sunxjs/http";
 
 @Controller("/jobs")
 export class JobsController {
@@ -365,24 +365,24 @@ export class JobsController {
 
   // Use response helpers for full control over status, headers, and content type
   @Get("/legacy")
-  legacy(input: Input) {
-    return input.redirect("/api/v1/jobs", HttpStatus.MOVED_PERMANENTLY);
+  legacy(ctx: RouteContext) {
+    return ctx.redirect("/api/v1/jobs", HttpStatus.MOVED_PERMANENTLY);
   }
 
   @Get("/preview")
-  preview(input: Input) {
-    return input.html("<h1>Export Preview</h1>", {
+  preview(ctx: RouteContext) {
+    return ctx.html("<h1>Export Preview</h1>", {
       headers: { "cache-control": "no-store" },
     });
   }
 
   @Get("/empty")
-  empty(input: Input) {
-    return input.noContent({ headers: { "x-checked": "1" } });
+  empty(ctx: RouteContext) {
+    return ctx.noContent({ headers: { "x-checked": "1" } });
   }
 }
 ```
 
 ## Cookies & Signed Cookies
 
-`ctx.cookies` (`input.cookies` in handlers) provides lazy RFC 6265 parsing, browser prefix validation (`__Secure-`, `__Host-`, `SameSite=None`), HMAC-SHA256 signing with zero-downtime key rotation (`setSigned` / `getSigned`), and deferred `Set-Cookie` emission. See the dedicated [Cookies & Signed Cookies](/en/web/cookies) guide for the full API, rotation workflow, and CORS/CSRF security pairing.
+`ctx.cookies` (`ctx.cookies` in handlers) provides lazy RFC 6265 parsing, browser prefix validation (`__Secure-`, `__Host-`, `SameSite=None`), HMAC-SHA256 signing with zero-downtime key rotation (`setSigned` / `getSigned`), and deferred `Set-Cookie` emission. See the dedicated [Cookies & Signed Cookies](/en/web/cookies) guide for the full API, rotation workflow, and CORS/CSRF security pairing.

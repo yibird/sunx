@@ -2,7 +2,7 @@
 
 `@sunxjs/http` has zero validation-library dependencies. It implements the **Standard Schema v1** specification natively and supports TypeBox via the optional `@sunxjs/http/typebox` subpath plus custom validators via `createSchemaAdapter()`.
 
-Input parsing is **lazy by default**: input sources without a declared schema are never read or parsed. Declared sources are decoded, validated, and transformed after middleware and before the handler runs, then exposed with full end-to-end static types via `Input<typeof schemas, Path>`.
+Input parsing is **lazy by default**: input sources without a declared schema are never read or parsed. Declared sources are decoded, validated, and transformed after middleware and before the handler runs, then exposed with full end-to-end static types via `RouteContext<typeof schemas, Path>`.
 
 ---
 
@@ -18,10 +18,10 @@ Any Standard Schema v1 compatible validator can be passed directly as the second
 | **TypeBox** | `typebox(schema)` from `@sunxjs/http/typebox` | Exposes native JSON Schema via `route.jsonSchema` automatically |
 | **Custom validator** | `createSchemaAdapter(validate, { jsonSchema? })` | Supplied explicitly via `options.jsonSchema` |
 
-### Declaring route schemas with Zod and inferring `Input`
+### Declaring route schemas with Zod and inferring `RouteContext`
 
 ```ts
-import { Controller, Post, defineRouteSchemas, type Input } from "@sunxjs/http";
+import { Controller, Post, defineRouteSchemas, type RouteContext } from "@sunxjs/http";
 import { z } from "zod";
 
 // defineRouteSchemas has zero runtime cost; it uses a const type parameter to preserve literal schema types
@@ -48,17 +48,17 @@ const updateUserSchema = defineRouteSchemas({
 @Controller("/users")
 export class UsersController {
   @Post("/:id", updateUserSchema)
-  update(input: Input<typeof updateUserSchema, "/:id">) {
+  update(ctx: RouteContext<typeof updateUserSchema, "/:id">) {
     // Fully inferred static types:
-    // input.params.id              -> number
-    // input.query.notify           -> "true" | "false" | undefined
-    // input.headers["x-tenant-id"] -> string
-    // input.body                   -> { name: string; email: string }
+    // ctx.params.id              -> number
+    // ctx.query.notify           -> "true" | "false" | undefined
+    // ctx.headers["x-tenant-id"] -> string
+    // ctx.body                   -> { name: string; email: string }
     return {
-      id: input.params.id,
-      tenant: input.headers["x-tenant-id"],
-      notify: input.query.notify === "true",
-      user: input.body,
+      id: ctx.params.id,
+      tenant: ctx.headers["x-tenant-id"],
+      notify: ctx.query.notify === "true",
+      user: ctx.body,
     };
   }
 }
@@ -69,7 +69,7 @@ export class UsersController {
 ```ts
 import * as v from "valibot";
 import { type } from "arktype";
-import { Controller, Get, Post, defineRouteSchemas, type Input } from "@sunxjs/http";
+import { Controller, Get, Post, defineRouteSchemas, type RouteContext } from "@sunxjs/http";
 
 const searchSchema = defineRouteSchemas({
   query: v.object({
@@ -86,15 +86,15 @@ const patchRoleSchema = defineRouteSchemas({
 @Controller("/directory")
 export class DirectoryController {
   @Get("/search", searchSchema)
-  search(input: Input<typeof searchSchema>) {
-    // input.query -> { q: string; limit: number }
-    return input.query;
+  search(ctx: RouteContext<typeof searchSchema>) {
+    // ctx.query -> { q: string; limit: number }
+    return ctx.query;
   }
 
   @Post("/:id/role", patchRoleSchema)
-  patchRole(input: Input<typeof patchRoleSchema, "/:id/role">) {
-    // input.params.id -> number, input.body.role -> "admin" | "member"
-    return { id: input.params.id, role: input.body.role };
+  patchRole(ctx: RouteContext<typeof patchRoleSchema, "/:id/role">) {
+    // ctx.params.id -> number, ctx.body.role -> "admin" | "member"
+    return { id: ctx.params.id, role: ctx.body.role };
   }
 }
 ```
@@ -109,7 +109,7 @@ After installing the optional peer dependency `@sinclair/typebox`, use `typebox(
 
 ```ts
 import { Type } from "@sinclair/typebox";
-import { Controller, Post, defineRouteSchemas, type Input } from "@sunxjs/http";
+import { Controller, Post, defineRouteSchemas, type RouteContext } from "@sunxjs/http";
 import { typebox } from "@sunxjs/http/typebox";
 
 const createOrderSchema = defineRouteSchemas({
@@ -125,8 +125,8 @@ const createOrderSchema = defineRouteSchemas({
 @Controller("/stores/:id/orders")
 export class StoreOrdersController {
   @Post("/", createOrderSchema)
-  create(input: Input<typeof createOrderSchema, "/:id">) {
-    return { storeId: input.params.id, order: input.body };
+  create(ctx: RouteContext<typeof createOrderSchema, "/:id">) {
+    return { storeId: ctx.params.id, order: ctx.body };
   }
 }
 ```
@@ -136,7 +136,7 @@ export class StoreOrdersController {
 To plug in another validation library or hand-written validator, use `createSchemaAdapter<T>(validate, options?)`. Report validation failures by returning `{ issues }` rather than throwing:
 
 ```ts
-import { Controller, Get, createSchemaAdapter, defineRouteSchemas, type Input } from "@sunxjs/http";
+import { Controller, Get, createSchemaAdapter, defineRouteSchemas, type RouteContext } from "@sunxjs/http";
 
 const evenIdParams = createSchemaAdapter<{ id: number }>(
   (value) => {
@@ -163,9 +163,9 @@ const getEvenSchema = defineRouteSchemas({ params: evenIdParams });
 @Controller("/batches")
 export class BatchesController {
   @Get("/:id", getEvenSchema)
-  find(input: Input<typeof getEvenSchema, "/:id">) {
-    // input.params.id -> number
-    return { batchId: input.params.id };
+  find(ctx: RouteContext<typeof getEvenSchema, "/:id">) {
+    // ctx.params.id -> number
+    return { batchId: ctx.params.id };
   }
 }
 ```
@@ -177,7 +177,7 @@ export class BatchesController {
 For `multipart/form-data` routes, `limits` rejects oversized files, excess file counts, and disallowed MIME types before the schema validator runs:
 
 ```ts
-import { Controller, Post, defineRouteSchemas, type Input } from "@sunxjs/http";
+import { Controller, Post, defineRouteSchemas, type RouteContext } from "@sunxjs/http";
 import { z } from "zod";
 
 const uploadAvatarSchema = defineRouteSchemas({
@@ -195,11 +195,11 @@ const uploadAvatarSchema = defineRouteSchemas({
 @Controller("/profile")
 export class ProfileController {
   @Post("/avatar", uploadAvatarSchema)
-  async uploadAvatar(input: Input<typeof uploadAvatarSchema>) {
+  async uploadAvatar(ctx: RouteContext<typeof uploadAvatarSchema>) {
     return {
-      filename: input.body.avatar.name,
-      size: input.body.avatar.size,
-      caption: input.body.caption,
+      filename: ctx.body.avatar.name,
+      size: ctx.body.avatar.size,
+      caption: ctx.body.caption,
     };
   }
 }

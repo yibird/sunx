@@ -1,6 +1,30 @@
 # 静态文件
 
-`@sunxjs/http` 当前**不内置**独立的 `serveStatic` 中间件或 `StaticModule`，而是直接复用 **Bun 原生 `Bun.file()`**（底层采用零拷贝 `sendfile`）在控制器路由中按需托管静态资源，并保留完整的中间件、鉴权与错误过滤能力。
+Sunx 提供按需安装的零依赖独立包 **`@sunxjs/http-static`**（`serveStatic`），基于 **Bun 原生 `Bun.file()`**（操作系统级 `sendfile` 零拷贝、零 JS 缓冲区复制）直接从磁盘托管静态文件与单页应用（SPA），并保留零 `Promise` 同步快速路径；你也可以在自定义控制器路由中直接返回 `Bun.file()`。
+
+## 0. 开箱即用：`@sunxjs/http-static`
+
+```bash
+bun add @sunxjs/http-static
+```
+
+```ts
+import { HttpModule } from "@sunxjs/http";
+import { serveStatic } from "@sunxjs/http-static";
+
+HttpModule.forRoot({
+  middleware: [
+    serveStatic({
+      root: "./public",
+      spa: true,          // 未命中扩展名资源时自动回退 index.html
+      dotfiles: "ignore", // 默认忽略隐藏文件；"deny" 直接返回 403
+      maxAge: 3600,
+    }),
+  ],
+});
+```
+
+`serveStatic()` 开箱内置路径穿越与反斜杠穿越防护、符号链接逃逸阻断（`followSymlinks: false`）、轻量 `ETag` / `Last-Modified` `304` 协商、`HEAD` 与 `Range`（`206` / `416`）分片流式响应。若需要在业务控制器中细粒度定制鉴权下载逻辑，可参考下方手动实现模式。
 
 ## 1. 基础静态文件托管（`Bun.file()` + 路径穿越防护）
 
@@ -92,7 +116,7 @@ return new Response(file, {
 
 :::tip 避免在静态大文件上挂载 `etag()` 中间件
 
-`@sunxjs/http` 内置的 `etag()` 中间件会读取并哈希响应体字节，适合 JSON/HTML 等动态小响应；对静态大文件直接基于 `stat.size` 与 `stat.mtimeMs` 生成轻量 `ETag`，可避免无谓的全文件读取与内存占用。
+`@sunxjs/http-etag` 的 `etag()` 中间件会读取并哈希响应体字节，适合 JSON/HTML 等动态小响应；对静态大文件直接基于 `stat.size` 与 `stat.mtimeMs` 生成轻量 `ETag`，可避免无谓的全文件读取与内存占用。
 
 :::
 

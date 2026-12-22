@@ -22,7 +22,7 @@ Routes declaring any input schema (`params`, `query`, `headers`, `body`) automat
 
 ```ts
 import { Type } from "@sinclair/typebox";
-import { Controller, Post, defineRouteSchemas, type Input } from "@sunxjs/http";
+import { Controller, Post, defineRouteSchemas, type RouteContext } from "@sunxjs/http";
 import { typebox } from "@sunxjs/http/typebox";
 import { ApiDoc } from "@sunxjs/openapi";
 
@@ -35,8 +35,8 @@ const AvatarSchema = defineRouteSchemas({
 export class FilesController {
   @ApiDoc({ summary: "Upload avatar" })
   @Post("/avatar", AvatarSchema)
-  upload(input: Input<typeof AvatarSchema>) {
-    return { ok: true, caption: input.body.caption };
+  upload(ctx: RouteContext<typeof AvatarSchema>) {
+    return { ok: true, caption: ctx.body.caption };
   }
 
   @ApiDoc({ summary: "Plain-text webhook", bodyContentType: "text/plain" })

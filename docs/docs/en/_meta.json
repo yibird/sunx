@@ -60,6 +60,13 @@
     "collapsible": true,
     "collapsed": true
   },
+  {
+    "type": "dir",
+    "name": "middlewares",
+    "label": "Middleware Collection",
+    "collapsible": true,
+    "collapsed": true
+  },
   { "type": "divider" },
   {
     "type": "dir",

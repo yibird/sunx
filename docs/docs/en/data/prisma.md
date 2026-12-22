@@ -235,7 +235,7 @@ try {
   }
 }
 
-// Health check compatible with @sunxjs/http healthCheck()
+// Health check compatible with @sunxjs/http-health health()
 // Uses codecId "sqlite/integer@1" for SQLite and "pg/int4@1" for Postgres by default
 const check = prismaCheck(db);
 ```

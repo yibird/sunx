@@ -254,7 +254,7 @@ try {
   }
 }
 
-// 2. 与 @sunxjs/http healthCheck 集成（若为 withReplicas() 会同时探测主库与所有副本）
+// 2. 与 @sunxjs/http-health health() 集成（若为 withReplicas() 会同时探测主库与所有副本）
 const check = drizzleCheck(db);
 
 // 3. 单元测试：零配置内存 bun:sqlite（自动挂载事务代理与异步守卫，支持 using 释放）

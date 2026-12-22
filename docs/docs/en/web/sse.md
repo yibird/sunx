@@ -20,7 +20,7 @@ Server-Sent Events (SSE) is a one-way server-to-client event stream. `@sunxjs/ht
 The generator produces one event frame per `yield`. When the client disconnects, the stream is closed, or the server drains, the framework calls `iterator.return()` to terminate the generator.
 
 ```ts
-import { Controller, Sse, defineRouteSchemas, type Input, type SseEvent } from "@sunxjs/http";
+import { Controller, Sse, defineRouteSchemas, type RouteContext, type SseEvent } from "@sunxjs/http";
 import { z } from "zod";
 
 const streamSchema = defineRouteSchemas({
@@ -32,26 +32,26 @@ const streamSchema = defineRouteSchemas({
 @Controller("/events")
 export class EventsController {
   @Sse("/feed", streamSchema)
-  async *feed(input: Input<typeof streamSchema>): AsyncIterable<SseEvent> {
+  async *feed(ctx: RouteContext<typeof streamSchema>): AsyncIterable<SseEvent> {
     // Resume on reconnect: browser EventSource sends Last-Event-ID automatically
-    const lastId = Number(input.headers.get("last-event-id") ?? "0");
+    const lastId = Number(ctx.headers.get("last-event-id") ?? "0");
     let seq = Number.isFinite(lastId) ? lastId : 0;
 
-    // input.signal aborts on client disconnect, request timeout, or server drain
+    // ctx.signal aborts on client disconnect, request timeout, or server drain
     try {
-      while (!input.signal.aborted) {
+      while (!ctx.signal.aborted) {
         seq += 1;
         yield {
           id: String(seq), // Event ID used by the client for resume
           event: "message", // Event name for EventSource.addEventListener
           retry: 3_000, // Suggested client reconnect delay (ms)
-          data: { channel: input.query.channel, seq, ts: Date.now() },
+          data: { channel: ctx.query.channel, seq, ts: Date.now() },
         };
         await Bun.sleep(1_000);
       }
     } finally {
       // SseStream.from() reliably calls iterator.return(), so release resources here
-      console.log(`SSE feed closed for channel=${input.query.channel}`);
+      console.log(`SSE feed closed for channel=${ctx.query.channel}`);
     }
   }
 }
@@ -62,17 +62,17 @@ export class EventsController {
 When subscribing to an event bus or Redis Pub/Sub, or when a custom heartbeat interval is required, construct `SseStream` directly or call `SseStream.from(iterable, options)`.
 
 ```ts
-import { Controller, Sse, SseStream, type Input } from "@sunxjs/http";
+import { Controller, Sse, SseStream, type RouteContext } from "@sunxjs/http";
 
 @Controller("/notifications")
 export class NotificationsController {
   constructor(private readonly bus: NotificationBus) {}
 
   @Sse("/stream")
-  stream(input: Input): SseStream {
+  stream(ctx: RouteContext): SseStream {
     // Send a heartbeat comment every 15s by default; heartbeatMs: 0 disables it
     const stream = new SseStream({ heartbeatMs: 15_000 });
-    const resumeFrom = input.headers.get("last-event-id");
+    const resumeFrom = ctx.headers.get("last-event-id");
 
     // Replay events missed while the client was disconnected
     if (resumeFrom) {
@@ -105,13 +105,13 @@ export class NotificationsController {
 | **Heartbeat** | A reusable constant comment frame is sent every `15_000ms` by default; `heartbeatMs: 0` disables it. |
 | **Backpressure** | `SseStream.from()` pauses pulling when `controller.desiredSize <= 0`. A single-slot cancel mechanism avoids the repeated `Promise.race` chains that leak on high-frequency long connections. |
 | **Cancellation** | Closing the stream releases backpressure and calls `iterator.return()` immediately, guaranteeing the generator's `finally` block runs. |
-| **`Last-Event-ID`** | Read on reconnect via `input.headers.get("last-event-id")`; the most recent successfully sent ID is available as `stream.lastEventId`. |
-| **Scope disposal** | An `@Sse` route's `input.scope` stays alive past handler return and is disposed after `stream.onClose` fires. |
+| **`Last-Event-ID`** | Read on reconnect via `ctx.headers.get("last-event-id")`; the most recent successfully sent ID is available as `stream.lastEventId`. |
+| **Scope disposal** | An `@Sse` route's `ctx.scope` stays alive past handler return and is disposed after `stream.onClose` fires. |
 
 ## Lifecycle and graceful draining
 
 When the application enters `draining` (via `SIGTERM`, `app.drain()`, or `app.close()`):
 
 1. New SSE requests receive `503`.
-2. Every active `SseStream` has its request `input.signal` aborted and `stream.close()` called, which fires user `onClose` callbacks and disposes deferred request scopes.
+2. Every active `SseStream` has its request `ctx.signal` aborted and `stream.close()` called, which fires user `onClose` callbacks and disposes deferred request scopes.
 3. If `shutdown.timeout` elapses, remaining streams are force-closed and `HttpShutdownTimeoutError` is thrown.

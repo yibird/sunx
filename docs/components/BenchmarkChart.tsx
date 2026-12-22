@@ -16,6 +16,7 @@ const colors: Record<string, string> = {
   dunx: "#3b82f6",
   elysia: "#8b5cf6",
   hono: "#10b981",
+  hyper: "#06b6d4",
   nest: "#e0234e",
 };
 
@@ -233,7 +234,7 @@ export function BenchmarkChart({
                   : "bun run direct TypeScript source execution · "}
               {zh ? "每轮预热" : "Warmup"} {snapshot.config.warmupSeconds}s ·{" "}
               {snapshot.config.samples} × {snapshot.config.durationSeconds}s
-              {heavySamples === undefined
+              {heavySamples === undefined || !levels.some((c) => c >= 1000)
                 ? ""
                 : zh
                   ? `（并发 ≥1000 取 ${heavySamples} 次）`

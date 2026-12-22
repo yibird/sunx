@@ -20,7 +20,7 @@ Server-Sent Events（SSE）是服务端到客户端的单向事件流。`@sunxjs
 生成器在每次 `yield` 时产生一个事件帧；客户端断开、流被主动关闭或服务器排空时，框架调用 `iterator.return()` 结束生成器。
 
 ```ts
-import { Controller, Sse, defineRouteSchemas, type Input, type SseEvent } from "@sunxjs/http";
+import { Controller, Sse, defineRouteSchemas, type RouteContext, type SseEvent } from "@sunxjs/http";
 import { z } from "zod";
 
 const streamSchema = defineRouteSchemas({
@@ -32,26 +32,26 @@ const streamSchema = defineRouteSchemas({
 @Controller("/events")
 export class EventsController {
   @Sse("/feed", streamSchema)
-  async *feed(input: Input<typeof streamSchema>): AsyncIterable<SseEvent> {
+  async *feed(ctx: RouteContext<typeof streamSchema>): AsyncIterable<SseEvent> {
     // 支持断线续传：浏览器 EventSource 重连时会自动携带 Last-Event-ID 请求头
-    const lastId = Number(input.headers.get("last-event-id") ?? "0");
+    const lastId = Number(ctx.headers.get("last-event-id") ?? "0");
     let seq = Number.isFinite(lastId) ? lastId : 0;
 
-    // input.signal 在客户端断开、请求超时或服务器排空时中止
+    // ctx.signal 在客户端断开、请求超时或服务器排空时中止
     try {
-      while (!input.signal.aborted) {
+      while (!ctx.signal.aborted) {
         seq += 1;
         yield {
           id: String(seq), // 事件 ID，供客户端断线续传
           event: "message", // 事件名，对应 EventSource.addEventListener
           retry: 3_000, // 建议客户端重连间隔（毫秒）
-          data: { channel: input.query.channel, seq, ts: Date.now() },
+          data: { channel: ctx.query.channel, seq, ts: Date.now() },
         };
         await Bun.sleep(1_000);
       }
     } finally {
       // SseStream.from() 会可靠调用 iterator.return()，适合在此释放生成器持有的资源
-      console.log(`SSE feed closed for channel=${input.query.channel}`);
+      console.log(`SSE feed closed for channel=${ctx.query.channel}`);
     }
   }
 }
@@ -62,17 +62,17 @@ export class EventsController {
 订阅事件总线、Redis Pub/Sub 或需要自定义心跳间隔时，可直接构造 `SseStream`，或显式调用 `SseStream.from(iterable, options)`。
 
 ```ts
-import { Controller, Sse, SseStream, type Input } from "@sunxjs/http";
+import { Controller, Sse, SseStream, type RouteContext } from "@sunxjs/http";
 
 @Controller("/notifications")
 export class NotificationsController {
   constructor(private readonly bus: NotificationBus) {}
 
   @Sse("/stream")
-  stream(input: Input): SseStream {
+  stream(ctx: RouteContext): SseStream {
     // 默认每 15s 发送一次心跳注释帧；heartbeatMs: 0 关闭心跳
     const stream = new SseStream({ heartbeatMs: 15_000 });
-    const resumeFrom = input.headers.get("last-event-id");
+    const resumeFrom = ctx.headers.get("last-event-id");
 
     // 重连时补发断线期间遗漏的事件
     if (resumeFrom) {
@@ -105,13 +105,13 @@ export class NotificationsController {
 | **心跳** | 默认每 `15_000` ms 发送一次复用常量缓冲的注释帧；`heartbeatMs: 0` 关闭 |
 | **背压** | `SseStream.from()` 在 `controller.desiredSize <= 0` 时暂停拉取下一条事件；采用单槽位取消机制，避免长连接高频 `Promise.race` 泄漏 |
 | **取消传播** | 流关闭时立即解除背压并调用 `iterator.return()`，保证生成器 `finally` 块执行 |
-| **`Last-Event-ID`** | 客户端重连时通过 `input.headers.get("last-event-id")` 读取；服务端可通过 `stream.lastEventId` 查询最近一次成功发送的事件 ID |
-| **作用域释放** | `@Sse` 请求的 `input.scope` 不会在处理器返回时销毁，而是在 `stream.onClose` 触发后自动释放 |
+| **`Last-Event-ID`** | 客户端重连时通过 `ctx.headers.get("last-event-id")` 读取；服务端可通过 `stream.lastEventId` 查询最近一次成功发送的事件 ID |
+| **作用域释放** | `@Sse` 请求的 `ctx.scope` 不会在处理器返回时销毁，而是在 `stream.onClose` 触发后自动释放 |
 
 ## 生命周期与优雅排空
 
 应用进入 `draining` 状态（收到 `SIGTERM`，或调用 `app.drain()` / `app.close()`）时：
 
 1. 新的 SSE 请求返回 `503`；
-2. 所有活动的 `SseStream` 先中止关联的请求 `input.signal`，再调用 `stream.close()`，触发用户 `onClose` 回调并释放延迟的请求作用域；
+2. 所有活动的 `SseStream` 先中止关联的请求 `ctx.signal`，再调用 `stream.close()`，触发用户 `onClose` 回调并释放延迟的请求作用域；
 3. 若超过 `shutdown.timeout`，框架强制终止残留流并抛出 `HttpShutdownTimeoutError`。

@@ -252,7 +252,7 @@ try {
   }
 }
 
-// 2. Health check compatible with @sunxjs/http healthCheck() (pings $primary and all $replicas)
+// 2. Health check compatible with @sunxjs/http-health health() (pings $primary and all $replicas)
 const check = drizzleCheck(db);
 
 // 3. In-memory bun:sqlite helper for fast unit tests (disposed via Symbol.dispose)
