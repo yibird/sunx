@@ -38,6 +38,8 @@ function unwrapToJson(raw: unknown): unknown {
 function encodeJsonString(val: unknown): string | undefined {
   if (typeof val !== "string") return JSON.stringify(val);
   const len = val.length;
+  // A second JS scan costs more than native escaping for longer strings.
+  if (len >= 32) return JSON.stringify(val);
   for (let i = 0; i < len; i++) {
     const c = val.charCodeAt(i);
     if (c < 32 || c === 34 || c === 92 || (c >= 0xd800 && c <= 0xdfff)) {

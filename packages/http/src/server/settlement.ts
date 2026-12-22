@@ -152,8 +152,8 @@ export class RequestSettlement {
       ctx,
       resolve,
     );
-    if (slot.onDoneOk === undefined) this.#bindTimedSlotHandlers(slot);
-    void work.then(slot.onDoneOk!, slot.onErr!);
+    if (slot.onErr === undefined) this.#bindTimedSlotHandlers(slot);
+    void work.then(this.#doneHandler(slot), slot.onErr!);
     return promise;
   }
 
@@ -436,7 +436,7 @@ export class RequestSettlement {
   #settleTimedError(slot: WheelSlot, ctx: RequestContext, err: unknown): void {
     const res = this.finishError(ctx, err);
     if (res instanceof Promise) {
-      void res.then(slot.onDoneOk!);
+      void res.then(this.#doneHandler(slot));
       return;
     }
     const resolve = slot.resolve!;
@@ -464,7 +464,7 @@ export class RequestSettlement {
           return;
         }
         if (finalized instanceof Promise) {
-          void finalized.then(slot.onDoneOk!, slot.onErr!);
+          void finalized.then(this.#doneHandler(slot), slot.onErr!);
           return;
         }
         const resolve = slot.resolve!;
@@ -506,7 +506,7 @@ export class RequestSettlement {
           return;
         }
         if (finalized instanceof Promise) {
-          void finalized.then(slot.onDoneOk!, slot.onErr!);
+          void finalized.then(this.#doneHandler(slot), slot.onErr!);
           return;
         }
         const resolve = slot.resolve!;
@@ -519,21 +519,6 @@ export class RequestSettlement {
         slot.route = undefined;
         this.#tracker.releaseTimedOutSlot(slot);
         this.#finishAfterTimeout(ctx);
-      }
-    };
-    slot.onDoneOk = (res: Response): void => {
-      const ctx = slot.ctx as RequestContext | undefined;
-      if (slot.state === 0) {
-        const resolve = slot.resolve!;
-        this.#tracker.cancelRequestTimeout(slot);
-        resolve(res);
-        return;
-      }
-      if (slot.state === 2) {
-        slot.ctx = undefined;
-        slot.route = undefined;
-        this.#tracker.releaseTimedOutSlot(slot);
-        if (ctx) this.#finishAfterTimeout(ctx);
       }
     };
     slot.onErr = (err: unknown): void => {
@@ -550,6 +535,23 @@ export class RequestSettlement {
         this.#finishAfterTimeout(ctx);
       }
     };
+  }
+
+  // Ordinary successful requests never need a separate async cleanup continuation.
+  #doneHandler(slot: WheelSlot): (res: Response) => void {
+    return (slot.onDoneOk ??= (res: Response): void => {
+      if (slot.state === 0) {
+        const resolve = slot.resolve!;
+        this.#tracker.cancelRequestTimeout(slot);
+        resolve(res);
+      } else if (slot.state === 2) {
+        const ctx = slot.ctx as RequestContext | undefined;
+        slot.ctx = undefined;
+        slot.route = undefined;
+        this.#tracker.releaseTimedOutSlot(slot);
+        if (ctx) this.#finishAfterTimeout(ctx);
+      }
+    });
   }
 
   #safeCookies(ctx: RequestContext, res: Response): Response {

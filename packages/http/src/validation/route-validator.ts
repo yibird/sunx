@@ -98,35 +98,17 @@ function applyValidationResult(
   res: unknown,
   source: SchemaSource,
   input: Record<string, unknown>,
-  issues: HttpValidationIssue[],
-): void {
+  issues: HttpValidationIssue[] | undefined,
+): HttpValidationIssue[] | undefined {
   if (!res || typeof res !== "object") throw invalidAdapterError(source);
   const rawIssues = (res as { issues?: unknown }).issues;
   if (rawIssues !== undefined) {
-    collectIssues(rawIssues, source, issues);
-    return;
+    return collectIssues(rawIssues, source, issues);
   }
   const val = (res as { value?: unknown }).value;
   if (val === undefined && !("value" in res)) throw invalidAdapterError(source);
   input[source] = val;
-}
-
-function runCompiledStep(
-  fn: CompiledSourceFn,
-  value: unknown,
-  ctx: HttpContext,
-  source: SchemaSource,
-  input: Record<string, unknown>,
-  issues: HttpValidationIssue[],
-): Promise<void> | undefined {
-  const res = fn(value, ctx);
-  if (isThenableObject(res)) {
-    return Promise.resolve(res).then((resolved) =>
-      applyValidationResult(resolved, source, input, issues),
-    );
-  }
-  applyValidationResult(res, source, input, issues);
-  return undefined;
+  return issues;
 }
 
 /**
@@ -146,17 +128,27 @@ async function finishCompiledValidationAsync(
   input: Record<string, unknown>,
   initialIssues: HttpValidationIssue[] | undefined,
 ): Promise<RouteInput> {
-  const issues = initialIssues ?? [];
+  let issues = initialIssues;
   if (pending !== undefined && pendingSource !== undefined) {
-    applyValidationResult(await pending, pendingSource, input, issues);
+    issues = applyValidationResult(await pending, pendingSource, input, issues);
   }
   if (startIdx <= 1 && qFn !== undefined) {
-    const p = runCompiledStep(qFn, readQueryObj(ctx), ctx, "query", input, issues);
-    if (p !== undefined) await p;
+    const result = qFn(readQueryObj(ctx), ctx);
+    issues = applyValidationResult(
+      isThenableObject(result) ? await result : result,
+      "query",
+      input,
+      issues,
+    );
   }
   if (startIdx <= 2 && hFn !== undefined) {
-    const p = runCompiledStep(hFn, headersToObj(ctx.headers), ctx, "headers", input, issues);
-    if (p !== undefined) await p;
+    const result = hFn(headersToObj(ctx.headers), ctx);
+    issues = applyValidationResult(
+      isThenableObject(result) ? await result : result,
+      "headers",
+      input,
+      issues,
+    );
   }
   if (bFn !== undefined) {
     let body: unknown;
@@ -166,17 +158,22 @@ async function finishCompiledValidationAsync(
     } catch (cause) {
       if (cause instanceof HttpError) throw cause;
       ok = false;
-      issues.push({
+      (issues ??= []).push({
         source: "body",
         message: cause instanceof BodyDecodeError ? cause.message : "Invalid request body",
       });
     }
     if (ok) {
-      const p = runCompiledStep(bFn, body, ctx, "body", input, issues);
-      if (p !== undefined) await p;
+      const result = bFn(body, ctx);
+      issues = applyValidationResult(
+        isThenableObject(result) ? await result : result,
+        "body",
+        input,
+        issues,
+      );
     }
   }
-  if (issues.length) throw new HttpValidationError(issues);
+  if (issues !== undefined) throw new HttpValidationError(issues);
   return input as RouteInput;
 }
 

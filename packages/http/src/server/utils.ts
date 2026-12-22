@@ -37,10 +37,12 @@ export const tokenName = (token: InjectionToken) =>
 
 /** Normalizes `:param` names to `:*` so colliding routes with different param names are caught. */
 export const structuralPath = (p: string) =>
-  p
-    .split("/")
-    .map((s) => (s.startsWith(":") ? ":*" : s))
-    .join("/");
+  !p.includes(":")
+    ? p
+    : p
+        .split("/")
+        .map((s) => (s.startsWith(":") ? ":*" : s))
+        .join("/");
 
 export const checkPort = (p: number) => {
   if (!Number.isInteger(p) || p < 0 || p > 65_535)

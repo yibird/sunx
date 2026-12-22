@@ -17,7 +17,20 @@ const NATIVE_STATIC_CHAR = (() => {
 
 const FORBIDDEN_PARAM = new Set(["__proto__", "constructor", "prototype"]);
 const isDynSeg = (s: string) => s.charCodeAt(0) === 58 || s === "*";
+const EMPTY_SEGMENTS: readonly string[] = [];
 const segsOf = (p: string) => (p === "/" ? [] : p.slice(1).split("/"));
+
+function isNativeStaticPath(path: string): boolean {
+  if (path === "/") return true;
+  if (path.charCodeAt(0) !== 47 || path.endsWith("/")) return false;
+  for (let i = 1; i < path.length; i++) {
+    const c = path.charCodeAt(i);
+    if (c === 47) {
+      if (path.charCodeAt(i - 1) === 47) return false;
+    } else if (c >= 128 || NATIVE_STATIC_CHAR[c] === 0) return false;
+  }
+  return true;
+}
 
 /** Checks whether a single route segment is safe to register in Bun's native route table. */
 function isNativeSeg(s: string): boolean {
@@ -91,6 +104,12 @@ function buildFixedBucket<R>(
   let bestWorstCase = Number.POSITIVE_INFINITY;
   const counts = new Map<string, number>();
   for (let k = 0; k < len; k++) {
+    // An identical segment at every route cannot narrow the candidate set.
+    // If all positions tie, the default pivot (zero) remains valid.
+    const first = items[0]!.segs[k]!;
+    let same = 1;
+    while (same < items.length && items[same]!.segs[k] === first) same++;
+    if (same === items.length) continue;
     counts.clear();
     let dyn = 0;
     let maxGroup = 0;
@@ -149,6 +168,24 @@ export function nativeRoutes<R extends { readonly info: RouteInfo }>(runtimes: r
     const path = route.info.path;
     const method = route.info.method;
     const canon = canonicalRoutePath(path);
+    // Only JS-only or dynamic paths participate in overlap checks. Keep those fully parsed.
+    if (
+      canon === path &&
+      !path.includes(":") &&
+      isNativeStaticPath(path) &&
+      NATIVE_METHODS.has(method)
+    ) {
+      parsed[i] = {
+        route,
+        path,
+        method,
+        segs: EMPTY_SEGMENTS,
+        eligible: true,
+        dynamic: false,
+        tail: false,
+      };
+      continue;
+    }
     const segs = segsOf(canon);
     let allNativeSeg = true;
     let dynamic = false;

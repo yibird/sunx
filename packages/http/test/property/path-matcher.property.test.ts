@@ -99,3 +99,15 @@ test("matched segments decode exactly once, and malformed escapes stay raw", () 
   expect(malformed?.params?.id).toBe("%ZZ");
   expect(matchCompiledRoute(matcher, "GET", "/plain/a%2Fb")?.params?.id).toBe("a/b");
 });
+
+test("wildcard tails decode once and preserve invalid segments independently", () => {
+  const matcher = compileRouteMatcher([{ info: { method: "GET", path: "/files/*" } }]);
+  for (const [path, expected] of [
+    ["a%20b/c%2Fd/e%252F", "a b/c/d/e%2F"],
+    ["a%20b/%zz/%2F%25", "a b/%zz//%"],
+    ["%C3/%A9/%C3%A9/%FF", "%C3/%A9/é/%FF"],
+    ["%00/%2b/%23/%3F", "\0/+/#/?"],
+  ] as const) {
+    expect(matchCompiledRoute(matcher, "GET", "/files/" + path)?.params?.["*"]).toBe(expected);
+  }
+});

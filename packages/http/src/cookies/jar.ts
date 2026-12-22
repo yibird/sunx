@@ -8,41 +8,78 @@ import {
 } from "./options.ts";
 import { signCookie, verifyCookie } from "./signing.ts";
 
-// Scan once for a single name or populate a map in wire order. Ignore later duplicates.
-function readCookies(header: string, target: string | Map<string, string>): string | undefined {
+function decodeValue(header: string, start: number, end: number): string {
+  let value = header.slice(start, end).trim();
+  if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) value = value.slice(1, -1);
+  if (value.includes("%")) {
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      // Preserve malformed escapes verbatim.
+    }
+  }
+  return value;
+}
+
+// Match complete names only. Values may contain '=' or the name of another cookie.
+function findCookie(header: string, name: string): string | undefined {
+  if (
+    !header ||
+    !name ||
+    name.length > header.length ||
+    name.includes("=") ||
+    name.includes(";") ||
+    name.trim() !== name
+  )
+    return;
+  if (header.charCodeAt(name.length) === 61 && header.startsWith(name)) {
+    const semi = header.indexOf(";", name.length + 1);
+    return decodeValue(header, name.length + 1, semi < 0 ? header.length : semi);
+  }
+  for (let i = header.indexOf(name); i >= 0; i = header.indexOf(name, i + name.length)) {
+    let left = i - 1;
+    while (left >= 0 && header.charCodeAt(left) === 32) left--;
+    if (left >= 0 && header.charCodeAt(left) !== 59) {
+      while (left >= 0 && /\s/.test(header[left]!)) left--;
+      if (left >= 0 && header.charCodeAt(left) !== 59) continue;
+    }
+    let eq = i + name.length;
+    if (header.charCodeAt(eq) !== 61) {
+      while (eq < header.length && /\s/.test(header[eq]!)) eq++;
+      if (header.charCodeAt(eq) !== 61) continue;
+    }
+    const semi = header.indexOf(";", eq + 1);
+    return decodeValue(header, eq + 1, semi < 0 ? header.length : semi);
+  }
+  return;
+}
+
+function readCookies(header: string, target: Map<string, string>): void {
   let pos = 0;
   while (pos < header.length) {
     const equal = header.indexOf("=", pos);
     if (equal < 0) break;
-    // Skip invalid segments without repeatedly searching the remaining header for '='.
     const name = header.slice(header.lastIndexOf(";", equal) + 1, equal).trim();
     const semi = header.indexOf(";", equal + 1);
     const end = semi < 0 ? header.length : semi;
     pos = end + 1;
-    if (!name || (typeof target === "string" ? name !== target : target.has(name))) continue;
-    let value = header.slice(equal + 1, end).trim();
-    if (value.length >= 2 && value.startsWith('"') && value.endsWith('"'))
-      value = value.slice(1, -1);
-    if (value.includes("%")) {
-      try {
-        value = decodeURIComponent(value);
-      } catch {
-        // Preserve malformed escapes verbatim.
-      }
-    }
-    if (typeof target === "string") return value;
-    target.set(name, value);
+    if (name && !target.has(name)) target.set(name, decodeValue(header, equal + 1, end));
   }
-  return undefined;
 }
 
 const pendingKey = (name: string, o: CookieOptions) =>
   `${name}\0${o.path ?? ""}\0${o.domain ?? ""}`;
 
+interface SecondCookie {
+  readonly header: string;
+  readonly name: string;
+  readonly value: string | undefined;
+}
+
 export class CookieJar {
   readonly #request: BunRequest;
-  // Snapshot on first access, even on a miss. Promote to a map on enumeration or a second name.
-  #incoming: string | Map<string, string> | undefined;
+  // Snapshot on first access, even on a miss. Promote to a map on enumeration or a third name.
+  #incoming: string | SecondCookie | Map<string, string> | undefined;
   #firstName: string | undefined;
   #firstValue: string | undefined;
   #pending: Map<string, string> | undefined;
@@ -54,7 +91,8 @@ export class CookieJar {
     const incoming = this.#incoming;
     if (incoming instanceof Map) return incoming;
     const parsed = new Map<string, string>();
-    readCookies(incoming ?? this.#request.headers.get("cookie") ?? "", parsed);
+    const header = typeof incoming === "string" ? incoming : incoming?.header;
+    readCookies(header ?? this.#request.headers.get("cookie") ?? "", parsed);
     this.#firstName = this.#firstValue = undefined;
     return (this.#incoming = parsed);
   }
@@ -63,10 +101,16 @@ export class CookieJar {
     if (incoming === undefined) {
       const header = (this.#incoming = this.#request.headers.get("cookie") ?? "");
       this.#firstName = name;
-      return (this.#firstValue = readCookies(header, name));
+      return (this.#firstValue = findCookie(header, name));
     }
     if (incoming instanceof Map) return incoming.get(name);
     if (incoming === "" || name === this.#firstName) return this.#firstValue;
+    if (typeof incoming === "string") {
+      const value = findCookie(incoming, name);
+      this.#incoming = { header: incoming, name, value };
+      return value;
+    }
+    if (name === incoming.name) return incoming.value;
     return this.#read().get(name);
   }
   has(name: string): boolean {

@@ -22,9 +22,14 @@ function entriesToObj(entries: Iterable<readonly [string, unknown]>): Record<str
   return out;
 }
 
-function decodeField(raw: string, encoded: boolean): string {
-  const value = raw.includes("+") ? raw.replaceAll("+", " ") : raw;
-  return encoded && value.includes("%") ? decodeURIComponent(value) : value;
+function nextEscape(url: string, token: string, pos: number, end: number): number {
+  const index = url.indexOf(token, pos);
+  return index === -1 ? end : index;
+}
+
+function decodeField(raw: string, plus: boolean, pct: boolean): string {
+  const value = plus ? raw.replaceAll("+", " ") : raw;
+  return pct ? decodeURIComponent(value) : value;
 }
 
 /** Parse fields directly, reserving the forgiving platform decoder for malformed encodings. */
@@ -35,12 +40,12 @@ export function parseQueryRecord(url: string): Record<string, unknown> {
   const end = h === -1 ? url.length : h;
   if (q + 1 >= end) return Object.create(null);
   const pct = url.indexOf("%", q + 1);
-  if (pct === -1 || pct >= end) return scanQuery(url, q + 1, end, false);
+  if (pct === -1 || pct >= end) return scanQuery(url, q + 1, end, end);
   // Do not allocate a partial record or throw on malformed escapes. The native parser also
   // strips a leading '?' and converts unpaired surrogates to U+FFFD.
   if (url.charCodeAt(q + 1) !== 63 && url.isWellFormed() && !/%(?![\da-fA-F]{2})/.test(url)) {
     try {
-      return scanQuery(url, q + 1, end, true);
+      return scanQuery(url, q + 1, end, pct);
     } catch (error) {
       if (!(error instanceof URIError)) throw error;
     }
@@ -48,30 +53,31 @@ export function parseQueryRecord(url: string): Record<string, unknown> {
   return entriesToObj(new URLSearchParams(url.slice(q + 1, end)));
 }
 
-function scanQuery(
-  url: string,
-  pos: number,
-  end: number,
-  encoded: boolean,
-): Record<string, unknown> {
+function scanQuery(url: string, pos: number, end: number, pct: number): Record<string, unknown> {
   const out = Object.create(null) as Record<string, unknown>;
   // Cache the next '=' so runs of bare flags never rescan the same suffix.
   let eq = url.indexOf("=", pos);
+  let plus = nextEscape(url, "+", pos, end);
   while (pos <= end) {
     let amp = url.indexOf("&", pos);
     if (amp === -1 || amp > end) amp = end;
     if (amp > pos) {
       if (eq !== -1 && eq < pos) eq = url.indexOf("=", pos);
-      let rawK: string;
-      let rawV: string;
-      if (eq === -1 || eq >= amp) {
-        rawK = url.slice(pos, amp);
-        rawV = "";
-      } else {
-        rawK = url.slice(pos, eq);
-        rawV = url.slice(eq + 1, amp);
+      const split = eq !== -1 && eq < amp ? eq : amp;
+      let key = url.slice(pos, split);
+      let value = split === amp ? "" : url.slice(split + 1, amp);
+      // Skip fields before the next escape. Advance each cursor only past a consumed field.
+      if (plus < split || pct < split) {
+        key = decodeField(key, plus < split, pct < split);
+        if (plus < split) plus = nextEscape(url, "+", split + 1, end);
+        if (pct < split) pct = nextEscape(url, "%", split + 1, end);
       }
-      appendField(out, decodeField(rawK, encoded), decodeField(rawV, encoded));
+      if (plus < amp || pct < amp) {
+        value = decodeField(value, plus < amp, pct < amp);
+        if (plus < amp) plus = nextEscape(url, "+", amp + 1, end);
+        if (pct < amp) pct = nextEscape(url, "%", amp + 1, end);
+      }
+      appendField(out, key, value);
     }
     if (amp === end) break;
     pos = amp + 1;
@@ -177,42 +183,6 @@ function isBlankText(raw: string): boolean {
 
 const SHARED_UTF8_DECODER = new TextDecoder();
 
-async function decodeRawBodyBytes(
-  bytes: Uint8Array,
-  req: BunRequest,
-  limits: MultipartLimits | undefined,
-): Promise<unknown> {
-  const ct = normalizeContentType(req.headers.get("content-type"));
-  if (ct === "application/octet-stream") return bytes;
-  if (ct === "application/json" || ct.endsWith("+json")) {
-    if (bytes.byteLength === 0) return undefined;
-    const raw = SHARED_UTF8_DECODER.decode(bytes);
-    if (isBlankText(raw)) return undefined;
-    try {
-      return JSON.parse(raw);
-    } catch {
-      throw new BodyDecodeError("Invalid request body: malformed JSON.");
-    }
-  }
-  if (ct === "application/x-www-form-urlencoded") {
-    return entriesToObj(new URLSearchParams(SHARED_UTF8_DECODER.decode(bytes)));
-  }
-  if (ct === "multipart/form-data") {
-    let fd: unknown;
-    try {
-      fd = await new Response(bytes as Uint8Array<ArrayBuffer>, {
-        headers: req.headers,
-      }).formData();
-    } catch {
-      throw new BodyDecodeError("Invalid request body: malformed form data.");
-    }
-    const entries = fd as Iterable<readonly [string, unknown]>;
-    if (limits !== undefined) enforceMultipartLimits(entries, limits);
-    return entriesToObj(entries);
-  }
-  return SHARED_UTF8_DECODER.decode(bytes);
-}
-
 /**
  * Decodes a request body based on `Content-Type` without cloning unless `preserveRaw` is true.
  * Uses `try/catch` instead of `.catch()` closures to avoid per-request closure allocations.
@@ -224,29 +194,32 @@ export async function decodeBody(
   limits?: MultipartLimits,
   ctx?: HttpContext,
 ): Promise<unknown> {
+  let bytes: Uint8Array | undefined;
   if (ctx !== undefined) {
     if (ctx instanceof RequestContext) {
       if (ctx.hasParsedBody) return ctx.parsedBody;
     } else if (ctx.parsedBody !== undefined) {
       return ctx.parsedBody;
     }
-    if (ctx.rawBody !== undefined) {
-      return decodeRawBodyBytes(ctx.rawBody, req, limits);
-    }
+    bytes = ctx.rawBody;
   }
-  if (req.bodyUsed)
+  if (bytes === undefined && req.bodyUsed)
     throw new HttpError(500, "Request body was already consumed before input validation.", {
       expose: false,
     });
-  if (req.body === null) return undefined;
+  if (bytes === undefined && req.body === null) return undefined;
   const ct = normalizeContentType(req.headers.get("content-type"));
   if (ct === "application/json" || ct.endsWith("+json")) {
-    const src = preserveRaw === true ? req.clone() : req;
     let raw: string;
-    try {
-      raw = await src.text();
-    } catch {
-      throw new BodyDecodeError("Invalid request body: unable to read JSON payload.");
+    if (bytes !== undefined) {
+      raw = SHARED_UTF8_DECODER.decode(bytes);
+    } else {
+      const src = preserveRaw === true ? req.clone() : req;
+      try {
+        raw = await src.text();
+      } catch {
+        throw new BodyDecodeError("Invalid request body: unable to read JSON payload.");
+      }
     }
     if (raw.length === 0 || isBlankText(raw)) return undefined;
     try {
@@ -255,14 +228,26 @@ export async function decodeBody(
       throw new BodyDecodeError("Invalid request body: malformed JSON.");
     }
   }
-  const cl = req.headers.get("content-length");
-  if (cl !== null && (cl === "0" || cl.trim() === "0") && !req.headers.has("transfer-encoding"))
-    return undefined;
-  const src = preserveRaw === true ? req.clone() : req;
+  // A middleware snapshot remains readable even if the request stream has been consumed.
+  if (bytes !== undefined) {
+    if (ct === "application/octet-stream") return bytes;
+    if (ct === "application/x-www-form-urlencoded")
+      return entriesToObj(new URLSearchParams(SHARED_UTF8_DECODER.decode(bytes)));
+    if (ct !== "multipart/form-data") return SHARED_UTF8_DECODER.decode(bytes);
+  } else {
+    const cl = req.headers.get("content-length");
+    if (cl !== null && cl.trim() === "0" && !req.headers.has("transfer-encoding")) return undefined;
+  }
+  const src = bytes === undefined && preserveRaw === true ? req.clone() : req;
   if (ct === "application/x-www-form-urlencoded" || ct === "multipart/form-data") {
     let fd: unknown;
     try {
-      fd = await src.formData();
+      fd =
+        bytes === undefined
+          ? await src.formData()
+          : await new Response(bytes as Uint8Array<ArrayBuffer>, {
+              headers: req.headers,
+            }).formData();
     } catch {
       throw new BodyDecodeError("Invalid request body: malformed form data.");
     }

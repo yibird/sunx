@@ -68,6 +68,15 @@ function decodeSeg(value: string): string {
   }
 }
 
+/** Decode ASCII escapes in one pass. Keep independent recovery for invalid or UTF-8 escapes. */
+function decodeEscapedTail(raw: string): string {
+  if (!/%(?![0-7][\da-fA-F])/.test(raw)) return decodeURIComponent(raw);
+  const parts = raw.split("/");
+  let tail = decodeSeg(parts[0]!);
+  for (let i = 1; i < parts.length; i++) tail += "/" + decodeSeg(parts[i]!);
+  return tail;
+}
+
 function isPureSingleStatic<T>(node: TrieNode<T>): boolean {
   return (
     node.onlyKey !== undefined &&
@@ -286,19 +295,8 @@ function buildLeafParams<T>(
   }
   if (tailStart !== -1) {
     const tailPos = offsets[tailStart * 2]!;
-    if (tailPos >= path.length) {
-      params["*"] = "";
-    } else {
-      const rawTail = path.slice(tailPos);
-      if (rawTail.indexOf("%") === -1) {
-        params["*"] = rawTail;
-      } else {
-        const parts = rawTail.split("/");
-        let tail = decodeSeg(parts[0]!);
-        for (let i = 1; i < parts.length; i++) tail += "/" + decodeSeg(parts[i]!);
-        params["*"] = tail;
-      }
-    }
+    const raw = path.slice(tailPos);
+    params["*"] = raw.includes("%") ? decodeEscapedTail(raw) : raw;
   }
   return params;
 }

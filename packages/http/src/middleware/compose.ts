@@ -16,6 +16,28 @@ interface ChainPool {
   size: number;
 }
 
+type MakeStep = (slot: ChainSlot, downstream: HttpNext) => HttpNext;
+
+// Capture route metadata once. Per-concurrency continuations retain only their slot and successor.
+function compileStep(
+  current: HttpMiddleware,
+  handle: HttpMiddleware["handle"],
+  direct: boolean,
+  index: number,
+): MakeStep {
+  return (slot, downstream) =>
+    (() => {
+      if (slot.index >= index) return Promise.reject(new Error(NEXT_TWICE));
+      slot.index = index;
+      try {
+        const out = handle.call(current, slot.ctx!, downstream);
+        return direct || out instanceof Promise ? out : Promise.resolve(out);
+      } catch (err) {
+        return Promise.reject(err);
+      }
+    }) as HttpNext;
+}
+
 /** One shared prototype for all routes. Each pool and its pre-bound next functions stay route-local. */
 class ChainSlot implements PooledChainSlot {
   ctx: HttpContext | undefined;
@@ -27,38 +49,17 @@ class ChainSlot implements PooledChainSlot {
 
   constructor(
     pool: ChainPool,
-    mw: readonly HttpMiddleware[],
-    handles: readonly HttpMiddleware["handle"][],
-    sync: readonly boolean[],
-    handler: MiddlewareHandler,
+    steps: readonly MakeStep[],
+    terminal: (ctx: HttpContext) => Response | Promise<Response>,
   ) {
     this.pool = pool;
-    const length = mw.length;
-    this.length = length;
-    const terminal = sync[length - 1] ? callDirect : callPromised;
+    this.length = steps.length + 1;
     let step = (() => {
-      if (this.index >= length) return Promise.reject(new Error(NEXT_TWICE));
-      this.index = length;
-      return terminal(handler, this.ctx!);
+      if (this.index >= this.length) return Promise.reject(new Error(NEXT_TWICE));
+      this.index = this.length;
+      return terminal(this.ctx!);
     }) as HttpNext;
-
-    // Only build continuations when concurrency grows. Each step advances exactly one layer.
-    for (let i = length - 1; i > 0; i--) {
-      const current = mw[i]!;
-      const handle = handles[i]!;
-      const downstream = step;
-      const direct = sync[i - 1];
-      step = (() => {
-        if (this.index >= i) return Promise.reject(new Error(NEXT_TWICE));
-        this.index = i;
-        try {
-          const out = handle.call(current, this.ctx!, downstream);
-          return direct || out instanceof Promise ? out : Promise.resolve(out);
-        } catch (err) {
-          return Promise.reject(err);
-        }
-      }) as HttpNext;
-    }
+    for (let i = steps.length - 1; i >= 0; i--) step = steps[i]!(this, step);
     this.next = step;
   }
 
@@ -89,6 +90,12 @@ export function composeMiddleware(
   const handles = mw.map((m) => m.handle);
   const handle = handles[0]!;
   const sync = mw.map((m) => m.sync === true);
+  const steps: MakeStep[] = [];
+  for (let i = 1; i < mw.length; i++) {
+    steps.push(compileStep(mw[i]!, handles[i]!, sync[i - 1]!, i));
+  }
+  const invoke = sync[mw.length - 1] ? callDirect : callPromised;
+  const terminal = (ctx: HttpContext) => invoke(handler, ctx);
   const pool: ChainPool = { head: undefined, size: 0 };
 
   return (ctx) => {
@@ -101,7 +108,7 @@ export function composeMiddleware(
       slot.free = undefined;
       pool.size--;
     } else {
-      slot = new ChainSlot(pool, mw, handles, sync, handler);
+      slot = new ChainSlot(pool, steps, terminal);
     }
     slot.ctx = ctx;
     slot.index = 0;

@@ -135,3 +135,42 @@ test("query fields follow form decoding, repeated keys, empty flags and malforme
     last: "1",
   });
 });
+
+test("targeted cookie reads reject partial names, embedded values and invalid lookup keys", () => {
+  const header =
+    'xsid=x; x=sid=bad; sid2=bad; xx; \t sid \t= "hello%20there"; sid=second; other=ok; k=v';
+  const request = new Request("http://localhost/", { headers: { cookie: header } }) as BunRequest;
+  const expected = referenceCookies(header);
+  for (const name of ["sid", "", "sid ", " sid", "x=sid", "x; x", "id", "x", "xx", "k"]) {
+    const jar = new CookieJar(request);
+    expect(jar.get(name)).toBe(expected.get(name));
+    expect(jar.get("other")).toBe("ok");
+    expect(jar.get(name)).toBe(expected.get(name));
+    expect(jar.get("k")).toBe("v");
+    expect([...jar.entries()]).toEqual([...expected]);
+  }
+  const snapshot = new CookieJar(request);
+  expect(snapshot.get("sid")).toBe("hello there");
+  request.headers.set("cookie", "other=changed; k=changed");
+  expect(snapshot.get("other")).toBe("ok");
+  expect(snapshot.get("k")).toBe("v");
+});
+
+test("query escape cursors stop at field and fragment boundaries", () => {
+  expect(parseQueryRecord("/%20?+%2B+=x%2By+&a&b&%63=c&+d=%20+&=+%2B#x=%41+")).toEqual({
+    " + ": "x+y ",
+    a: "",
+    b: "",
+    c: "c",
+    " d": "  ",
+    "": " +",
+  });
+  expect(parseQueryRecord("/?a=&b&c=1=2#%20+")).toEqual({ a: "", b: "", c: "1=2" });
+  expect(parseQueryRecord("/?%2B&+&+%20&flag&z=%2B+%25%26")).toEqual({
+    "+": "",
+    " ": "",
+    "  ": "",
+    flag: "",
+    z: "+ %&",
+  });
+});
