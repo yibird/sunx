@@ -11,7 +11,7 @@ import { defaultStatusFor, HttpDefinitionError } from "../errors/index.ts";
 import { composeMiddleware, usesBodyLimit, type MiddlewareHandler } from "../middleware/index.ts";
 import {
   buildSerializedJsonResponse,
-  normalizeResult,
+  serializeBody,
   prepareResponseHeaders,
 } from "../routing/response.ts";
 import type { DiscoveredRoute } from "../routing/types.ts";
@@ -51,10 +51,6 @@ export function buildRouteRuntime(
     throw new HttpDefinitionError("Route timeout must be a non-negative number.");
   const schemas = route.schemas;
   assertRouteSchemas(schemas);
-  const hasInputSchema = !!(
-    schemas &&
-    (schemas.params || schemas.query || schemas.headers || schemas.body)
-  );
   const isSse = route.sse;
   const handlerFn = route.handler;
   const zeroArgFn = route.zeroArgHandler;
@@ -76,24 +72,29 @@ export function buildRouteRuntime(
   const hasQuerySchema = !!schemas?.query;
   const hasHeadersSchema = !!schemas?.headers;
   const hasBodySchema = !!schemas?.body;
+  const hasInputSchema = hasParamsSchema || hasQuerySchema || hasHeadersSchema || hasBodySchema;
+  const fast = mw.length === 0 && !isSse;
   const isBodyOnlySchema =
     hasBodySchema && !hasParamsSchema && !hasQuerySchema && !hasHeadersSchema;
-  const makeHandlerInput = hasInputSchema
-    ? compileHandlerInputFactory(hasParamsSchema, hasQuerySchema, hasHeadersSchema, hasBodySchema)
-    : undefined;
+  const makeHandlerInput =
+    hasInputSchema && !isBodyOnlySchema && (!fast || zeroArgFn === undefined)
+      ? compileHandlerInputFactory(hasParamsSchema, hasQuerySchema, hasHeadersSchema, hasBodySchema)
+      : undefined;
   const directValidationResponse =
     !isSse && deps.options.onError === undefined && deps.currentErrorFilter === undefined;
-  const compiledValidator =
-    hasInputSchema && schemas && !isBodyOnlySchema ? compileRouteValidator(schemas) : undefined;
   const bodyOnlyInvoker =
     isBodyOnlySchema && schemas
       ? compileBodyOnlyRouteInvoker(schemas, handlerFn, directValidationResponse)
       : undefined;
   const syncInputInvoker =
-    hasInputSchema && schemas && zeroArgFn === undefined && makeHandlerInput !== undefined
+    schemas && zeroArgFn === undefined && makeHandlerInput !== undefined
       ? compileSyncInputRouteInvoker(schemas, handlerFn, makeHandlerInput, directValidationResponse)
       : undefined;
-  const fast = mw.length === 0 && !isSse;
+  // The specialized invokers already compile their validators, including async fallbacks.
+  const compiledValidator =
+    hasInputSchema && schemas && !bodyOnlyInvoker && !syncInputInvoker
+      ? compileRouteValidator(schemas)
+      : undefined;
 
   const applyFastResponseValidation =
     fast && asyncResponseProcessor !== undefined
@@ -106,7 +107,7 @@ export function buildRouteRuntime(
           if (isThenableObject(serialized)) {
             return Promise.resolve(serialized).then((body) =>
               body === null
-                ? normalizeResult(out as never, preparedHeaders, status, defaultStatus)
+                ? serializeBody(out, preparedHeaders, status, defaultStatus)
                 : buildSerializedJsonResponse(body, resolvedStatus, preparedHeaders),
             );
           }
@@ -183,18 +184,12 @@ export function buildRouteRuntime(
 
   let chain: MiddlewareHandler | undefined;
   if (!fast) {
-    const respond = (ctx: HttpContext, res: unknown): Response | Promise<Response> => {
-      if (!isSse && res instanceof Response) return res;
-      const out = isSse
-        ? deps.prepareSse(res, ctx as RequestContext, preparedHeaders?.raw)
-        : res instanceof SseStream
-          ? deps.trackSse(res, ctx as RequestContext, preparedHeaders?.raw)
-          : res;
-      if (
-        asyncResponseProcessor !== undefined &&
-        !(out instanceof Response) &&
-        !(out instanceof SseStream)
-      ) {
+    const respond = (ctx: HttpContext, out: unknown): Response | Promise<Response> => {
+      if (isSse) return deps.prepareSse(out, ctx as RequestContext, preparedHeaders?.raw);
+      if (out instanceof Response) return out;
+      if (out instanceof SseStream)
+        return deps.trackSse(out, ctx as RequestContext, preparedHeaders?.raw);
+      if (asyncResponseProcessor !== undefined) {
         const resolvedStatus =
           out === null || out === undefined ? (status ?? 204) : (status ?? defaultStatus);
         if (resolvedStatus !== 204 && resolvedStatus !== 304) {
@@ -202,7 +197,7 @@ export function buildRouteRuntime(
           if (isThenableObject(serialized)) {
             return Promise.resolve(serialized).then((body) =>
               body === null
-                ? normalizeResult(out as never, preparedHeaders, status, defaultStatus)
+                ? serializeBody(out, preparedHeaders, status, defaultStatus)
                 : buildSerializedJsonResponse(body, resolvedStatus, preparedHeaders),
             );
           }
@@ -211,13 +206,7 @@ export function buildRouteRuntime(
           }
         }
       }
-      return normalizeResult(
-        out as never,
-        preparedHeaders,
-        status,
-        defaultStatus,
-        syncResponseSerializer,
-      );
+      return serializeBody(out, preparedHeaders, status, defaultStatus, syncResponseSerializer);
     };
     const catchRespond = (out: Promise<Response>, ctx: HttpContext): Promise<Response> =>
       out.catch((e) => deps.mapError(e, ctx));

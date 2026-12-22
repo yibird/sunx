@@ -4,7 +4,7 @@ import type { Logger } from "@sunxjs/core";
 import { isThenableObject } from "@sunxjs/core/internal";
 import type { RequestContext } from "../context/index.ts";
 import { ErrorFilter, fallback500, HttpError, unavailable } from "../errors/index.ts";
-import { normalizeResult } from "../routing/response.ts";
+import { serializeBody } from "../routing/response.ts";
 import { SseStream } from "../sse/stream.ts";
 import type { HttpContext } from "../types.ts";
 import { MAX_FREE, type RequestTracker } from "./tracker.ts";
@@ -157,24 +157,43 @@ export class RequestSettlement {
     return promise;
   }
 
-  finishSync(
-    route: RouteRuntime,
-    ctx: RequestContext,
-    res: unknown,
-    allow: boolean,
-  ): Response | Promise<Response> {
-    try {
-      const out =
-        res instanceof SseStream ? this.#trackSse(res, ctx, route.preparedHeaders?.raw) : res;
-      const response = ctx.applyCookies(
-        normalizeResult(
-          out as never,
+  #renderValue(route: RouteRuntime, ctx: RequestContext, value: unknown): Response {
+    return value instanceof SseStream
+      ? this.#trackSse(value, ctx, route.preparedHeaders?.raw)
+      : serializeBody(
+          value,
           route.preparedHeaders,
           route.status,
           route.defaultStatus,
           route.syncResponseSerializer,
-        ),
-      );
+        );
+  }
+
+  finishSync(
+    route: RouteRuntime,
+    ctx: RequestContext,
+    value: unknown,
+    allow: boolean,
+  ): Response | Promise<Response> {
+    let res: Response;
+    try {
+      res = this.#renderValue(route, ctx, value);
+    } catch (err) {
+      return this.beginFail(ctx, route.timeoutMs, allow, err);
+    }
+    return this.finishResponse(route, ctx, res, allow);
+  }
+
+  finishResponse(
+    route: RouteRuntime,
+    ctx: RequestContext,
+    res: Response,
+    allow: boolean,
+  ): Response | Promise<Response> {
+    // Serialization (including user-defined toJSON) can itself write cookies or open a scope.
+    if (ctx.fastClose()) return res;
+    try {
+      const response = ctx.applyCookies(res);
       if (ctx.deferred) return response;
       const disposal = ctx.dispose();
       if (!disposal) return response;
@@ -182,6 +201,19 @@ export class RequestSettlement {
     } catch (err) {
       return this.beginFail(ctx, route.timeoutMs, allow, err);
     }
+  }
+
+  #finishAsync(
+    route: RouteRuntime,
+    ctx: RequestContext,
+    value: unknown,
+  ): Response | Promise<Response> {
+    const res = value instanceof Response ? value : this.#renderValue(route, ctx, value);
+    if (ctx.fastClose()) {
+      this.#tracker.finish(ctx);
+      return res;
+    }
+    return this.finalize(ctx, ctx.applyCookies(res));
   }
 
   beginFail(
@@ -275,25 +307,8 @@ export class RequestSettlement {
         const ctx = slot.ctx as RequestContext;
         const route = slot.route!;
         this.#releaseSettleSlot(slot);
-        if (val instanceof Response && ctx.fastClose()) {
-          this.#tracker.finish(ctx);
-          return val;
-        }
         try {
-          const out =
-            val instanceof SseStream ? this.#trackSse(val, ctx, route.preparedHeaders?.raw) : val;
-          return this.finalize(
-            ctx,
-            ctx.applyCookies(
-              normalizeResult(
-                out as never,
-                route.preparedHeaders,
-                route.status,
-                route.defaultStatus,
-                route.syncResponseSerializer,
-              ),
-            ),
-          );
+          return this.#finishAsync(route, ctx, val);
         } catch (err) {
           return this.finishError(ctx, err);
         }
@@ -441,29 +456,9 @@ export class RequestSettlement {
       const route = slot.route as RouteRuntime | undefined;
       if (!ctx || !route) return;
       if (slot.state === 0) {
-        if (val instanceof Response && ctx.fastClose()) {
-          const resolve = slot.resolve!;
-          this.#tracker.cancelRequestTimeout(slot);
-          this.#tracker.finish(ctx);
-          resolve(val);
-          return;
-        }
         let finalized: Response | Promise<Response>;
         try {
-          const out =
-            val instanceof SseStream ? this.#trackSse(val, ctx, route.preparedHeaders?.raw) : val;
-          finalized = this.finalize(
-            ctx,
-            ctx.applyCookies(
-              normalizeResult(
-                out as never,
-                route.preparedHeaders,
-                route.status,
-                route.defaultStatus,
-                route.syncResponseSerializer,
-              ),
-            ),
-          );
+          finalized = this.#finishAsync(route, ctx, val);
         } catch (err) {
           this.#settleTimedError(slot, ctx, err);
           return;

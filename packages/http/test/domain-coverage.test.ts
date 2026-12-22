@@ -411,7 +411,7 @@ describe("decorators & middleware composition domain coverage", () => {
           rctx._chainSlot?.release();
         }
 
-        // Pre-warmed pooled slot reused on untracked RequestContext (_trackIdx === -2) returning async:
+        // An untracked asynchronous request must work even when the pool is warm.
         const asyncChain = composeMiddleware(mws, async () => new Response("async-ok"));
         const warmCtx = makeRequestContext();
         warmCtx._trackIdx = -3;

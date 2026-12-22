@@ -36,7 +36,7 @@ class WheelSlotNode implements WheelSlot {
 interface TrackedWithSlot extends TrackedRequest {
   _trackIdx?: number;
   _chainSlot?: PooledChainSlot;
-  readonly hasBag?: boolean;
+  readonly needsTracking?: boolean;
 }
 
 /**
@@ -46,7 +46,7 @@ interface TrackedWithSlot extends TrackedRequest {
  * Key design invariants:
  * 1. **3-state intrusive tracking (`_trackIdx`)**:
  *    - `-2`: untracked or already finished.
- *    - `-1`: counted in `#count` only (zero array write, zero GC barrier when no lazy bag exists).
+ *    - `-1`: counted in `#count` only (zero array write, zero GC barrier when no cleanup is needed).
  *    - `>= 0`: counted AND indexed in `#activeList` so `abortAll()` / `dispose()` can abort it.
  *    When a tracked request finishes, its pooled `_chainSlot` middleware runner (if any) is also
  *    released back to `composeMiddleware`'s freelist.
@@ -89,17 +89,17 @@ export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
   }
 
   /** Zero-array, zero-write-barrier O(1) counter increment for live non-draining requests. */
-  beginFast(req: T & { _trackIdx: number; readonly hasBag?: boolean }): void {
+  beginFast(req: T & { _trackIdx: number; readonly needsTracking?: boolean }): void {
     if (req._trackIdx >= -1) return;
     req._trackIdx = -1;
     this.#count++;
-    if (req.hasBag) this.track(req);
+    if (req.needsTracking) this.track(req);
   }
 
   /** Lazily pins an already-counted `RequestContext` into `#activeList` when it touches scope/signal/onAbort. */
   track(req: T): void {
     const slot = req as TrackedWithSlot;
-    if (slot._trackIdx !== -1) return;
+    if (slot._trackIdx !== -1 || this.disposed) return;
     slot._trackIdx = this.#activeList.length;
     this.#activeList.push(req);
   }
@@ -112,7 +112,7 @@ export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
       if (slot._trackIdx >= -1) return true;
       slot._trackIdx = -1;
       this.#count++;
-      if (slot.hasBag) this.track(req);
+      if (slot.needsTracking) this.track(req);
       return true;
     }
     const map = (this.#fallbackIdx ??= new Map());
@@ -128,21 +128,13 @@ export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
     const slot = req as TrackedWithSlot;
     if (typeof slot._trackIdx === "number") {
       const idx = slot._trackIdx;
-      if (idx < -1) {
-        slot._trackIdx = -2;
-        if (slot._chainSlot !== undefined) {
-          const cs = slot._chainSlot;
-          slot._chainSlot = undefined;
-          cs.release();
-        }
-        return;
-      }
       slot._trackIdx = -2;
       if (slot._chainSlot !== undefined) {
         const cs = slot._chainSlot;
         slot._chainSlot = undefined;
         cs.release();
       }
+      if (idx < -1) return;
       if (idx >= 0) this.#removeAt(idx);
       if (this.#count > 0 && --this.#count === 0 && this.#idleResolve !== undefined)
         this.#resolveIdle();

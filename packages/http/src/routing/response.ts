@@ -109,11 +109,21 @@ export function normalizeResult(
   const prepared = isPrepared(responseHeaders) ? responseHeaders : undefined;
   const raw = prepared ? undefined : (responseHeaders as Bun.HeadersInit | undefined);
   if (result instanceof SseStream) return result.toResponse(prepared ? prepared.raw : raw);
-  const status =
-    result === null || result === undefined
-      ? (explicitStatus ?? 204)
-      : (explicitStatus ?? defaultStatus);
-  if (result === null || result === undefined || status === 204 || status === 304) {
+  return serializeBody(result, prepared, explicitStatus, defaultStatus, responseSerializer, raw);
+}
+
+/** Internal entry point for a body whose Response/SSE handling and headers are already resolved. */
+export function serializeBody(
+  result: unknown,
+  prepared: PreparedResponseHeaders | undefined,
+  explicitStatus: number | undefined,
+  defaultStatus: number,
+  responseSerializer?: SyncResponseSerializer,
+  raw?: Bun.HeadersInit,
+): Response {
+  const empty = result === null || result === undefined;
+  const status = explicitStatus ?? (empty ? 204 : defaultStatus);
+  if (empty || status === 204 || status === 304) {
     const headers = prepared ? prepared.raw : raw === undefined ? undefined : new Headers(raw);
     return headers === undefined
       ? new Response(null, { status })

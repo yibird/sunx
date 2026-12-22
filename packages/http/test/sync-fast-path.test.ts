@@ -63,7 +63,7 @@ describe("sync: true zero-Promise middleware fast path & context extension hooks
       const mws = Array.from({ length: depth }, (_, i) => makeSyncHeaderMw(`x-m${i}`, `${i}`));
       const chain = composeMiddleware(mws, (ctx) => ctx.json({ ok: true, depth }));
 
-      // Both tracked (pooled Chain1Slot..Chain3Slot) and untracked (unpooled) must return sync Response
+      // Both tracked and untracked contexts must return a synchronous Response.
       for (const tracked of [true, false]) {
         for (let run = 0; run < 5; run++) {
           const req = new Request("http://localhost/fast/ping") as never;

@@ -10,6 +10,8 @@ import {
   type HttpContext,
   type RouteContext,
 } from "../index.ts";
+import { createRouteContextTemplate, RequestContext } from "../src/context/index.ts";
+import { RequestTracker } from "../src/server/tracker.ts";
 import { closeApps, localMetadata, startHttp } from "./support.ts";
 
 afterEach(closeApps);
@@ -74,6 +76,32 @@ class ContextController {
   cookiesError(ctx: HttpContext) {
     ctx.cookies.set("on-error", "yes");
     throw new HttpError(409, "conflict", { details: { reason: "cookie" } });
+  }
+
+  @Get("/cookie-read")
+  readCookie(ctx: HttpContext) {
+    return ctx.text(ctx.cookies.get("sid") ?? "none");
+  }
+
+  @Get("/cookie-serialize")
+  serializeCookie(ctx: HttpContext) {
+    const sid = ctx.cookies.get("sid");
+    return {
+      toJSON() {
+        ctx.cookies.set("visited", "yes");
+        return { sid };
+      },
+    };
+  }
+
+  @Get("/serialize-first-use")
+  serializeFirstUse(ctx: HttpContext) {
+    return {
+      toJSON() {
+        ctx.cookies.set("during", "serialization");
+        return { ok: true };
+      },
+    };
   }
 }
 
@@ -167,6 +195,108 @@ test("reads request cookies and writes multiple Set-Cookie headers, including er
     has: false,
     entries: [["bad", "%E0%A4%A"]],
   });
+});
+
+test("read-only cookies need no commit but serialization can still set cookies", async () => {
+  const { server } = await started();
+  const headers = { cookie: "sid=hello%20world" };
+  for (const send of [
+    (path: string) => server.fetch({ path, headers }),
+    (path: string) => fetch(new URL(path, server.url), { headers }),
+  ]) {
+    const read = await send("/ctx/cookie-read");
+    expect(await read.text()).toBe("hello world");
+    expect(read.headers.getSetCookie()).toEqual([]);
+    const serialized = await send("/ctx/cookie-serialize");
+    expect(await serialized.json()).toEqual({ sid: "hello world" });
+    expect(serialized.headers.getSetCookie()).toEqual([expect.stringMatching(/^visited=yes/)]);
+    const firstUse = await send("/ctx/serialize-first-use");
+    expect(await firstUse.json()).toEqual({ ok: true });
+    expect(firstUse.headers.getSetCookie()).toEqual([
+      expect.stringMatching(/^during=serialization/),
+    ]);
+  }
+});
+
+test("cached fields only count toward drain until the context needs abort or disposal", async () => {
+  const route = {
+    method: "POST" as const,
+    path: "/cached",
+    controller: "ContextController",
+    handler: "cached",
+    module: "Context",
+    metadata: new Map(),
+    sse: false,
+  };
+  const tracker = new RequestTracker<RequestContext>();
+  let lookups = 0;
+  const server = {
+    requestIP() {
+      lookups++;
+      return null;
+    },
+  };
+  const template = createRouteContextTemplate(
+    route,
+    "POST",
+    route.path,
+    undefined,
+    { current: server },
+    undefined,
+    false,
+    tracker,
+  );
+  const request = new Request("http://localhost/cached?q=1", { method: "POST" }) as BunRequest;
+  const ctx = new RequestContext(request, template, undefined, undefined, true);
+  request.headers.set("content-length", "5");
+  expect(ctx.transportBodyLength).toBeUndefined();
+  expect(ctx.ip).toBeUndefined();
+  expect(ctx.ip).toBeUndefined();
+  expect(lookups).toBe(1);
+  expect(ctx.hasParsedBody).toBe(false);
+  ctx.setParsedBody(undefined);
+  expect(ctx.hasParsedBody).toBe(true);
+  expect(ctx.parsedBody).toBeUndefined();
+  expect(ctx.cookies.has("sid")).toBe(false);
+  expect(ctx.query.get("q")).toBe("1");
+  ctx.state.set(STATE, 42);
+  tracker.beginFast(ctx);
+  expect(tracker.size).toBe(1);
+  expect(tracker.active()).toHaveLength(0);
+  await Promise.resolve();
+  let calls = 0;
+  ctx.onAbort(() => calls++);
+  const signal = ctx.signal;
+  expect(tracker.active()).toEqual([ctx]);
+  tracker.abortAll("shutdown");
+  expect(signal.reason).toBe("shutdown");
+  expect(calls).toBe(1);
+  tracker.finish(ctx);
+  tracker.finish(ctx);
+  expect(tracker.size).toBe(0);
+  expect(tracker.active()).toHaveLength(0);
+  await ctx.dispose();
+});
+
+test("contexts without a template tracker can subscribe to abort after admission", async () => {
+  const tracker = new RequestTracker<RequestContext>();
+  const ctx = new RequestContext(new Request("http://localhost/missing") as BunRequest, {
+    method: "GET",
+    path: "/missing",
+    controller: "Missing",
+    handler: "missing",
+    module: "Context",
+    metadata: new Map(),
+    sse: false,
+  });
+  expect(tracker.begin(ctx)).toBe(true);
+  await Promise.resolve();
+  const signal = ctx.signal;
+  tracker.abortAll("stop");
+  expect(signal.reason).toBe("stop");
+  tracker.finish(ctx);
+  expect(tracker.size).toBe(0);
+  await ctx.dispose();
 });
 
 test("CookieJar validates browser-rejected attributes and applies pending cookies", async () => {

@@ -2,6 +2,8 @@
 
 **范围：**本文件只呈现 HTTP 框架对比与 HTTP 请求路径优化，与 `packages/core/bench/core.bench.ts` 的 Core 基准分开。
 
+同一提交的优化前后对照见[请求路径性能与内存实测](./request-paths.md)，包含组合请求、四类常规负载、在途请求堆占用和进程工作集。
+
 ## 最新全量零错误快照（2026-12-22：七框架，新增 Hyper，并发 `10 / 32 / 50 / 100`）
 
 本轮已按最新基准规范将 [`pontusab/hyper`](https://github.com/pontusab/hyper)（`1.1.0@521954a`）纳入对比，移除 `c=1000`，仅测量 **`10 / 32 / 50 / 100`** 四个并发档位（`3 samples × 1.5s`，预热 `1s`，Windows P 核隔离绑核：`Server CPUs 0–3` / `oha CPUs 4–11`，Priority=HIGH，EcoQoS=off）。两套独立模式（非 AOT / JIT 与 Bun 1.5 AOT）**各自全部 112 个单元错误率均为 `0.000%`**，已通过 `--update-docs` 严格护栏自动写入：

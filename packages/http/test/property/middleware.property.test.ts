@@ -3,7 +3,8 @@ import type { BunRequest } from "bun";
 import * as fc from "fast-check";
 import { RequestContext } from "../../src/context/index.ts";
 import { composeMiddleware } from "../../src/middleware/index.ts";
-import type { HttpMiddleware } from "../../src/types.ts";
+import { RequestTracker } from "../../src/server/tracker.ts";
+import type { HttpMiddleware, HttpNext, HttpSyncNext } from "../../src/types.ts";
 
 const NUM_RUNS = 30;
 
@@ -91,4 +92,47 @@ test("calling next() twice always rejects and synchronous throws become rejectio
   await expect(
     composeMiddleware([throwing], async () => new Response("ok"))(context()),
   ).rejects.toThrow("sync boom");
+});
+
+test("pooled mixed stacks isolate concurrent requests, short circuits and duplicate next calls", async () => {
+  await fc.assert(
+    fc.asyncProperty(fc.array(fc.boolean(), { minLength: 1, maxLength: 8 }), async (flags) => {
+      const tracker = new RequestTracker<RequestContext>();
+      let stale: HttpNext | undefined;
+      const stop = context();
+      const stack: HttpMiddleware[] = flags.map((sync, i) => ({
+        sync,
+        async handle(ctx, next) {
+          if (ctx === stop && i === flags.length - 1) {
+            stale = next;
+            return new Response("stop");
+          }
+          await Promise.resolve();
+          const result = (next as HttpSyncNext)();
+          expect(result instanceof Response).toBe(sync && i === flags.length - 1);
+          const response = await result;
+          await expect(next()).rejects.toThrow("next() called multiple times.");
+          return response;
+        },
+      }));
+      const chain = composeMiddleware(stack, (ctx) => new Response(ctx.request.headers.get("id")));
+      const run = async (ctx: RequestContext, id: string) => {
+        tracker.beginFast(ctx);
+        ctx.request.headers.set("id", id);
+        try {
+          expect(await (await chain(ctx)).text()).toBe(id);
+        } finally {
+          tracker.finish(ctx);
+        }
+      };
+      await run(stop, "stop");
+      for (let i = 0; i < 2; i++) {
+        const running = [run(context(), "a"), run(context(), "b")];
+        await expect(stale!()).rejects.toThrow("next() called multiple times.");
+        await Promise.all(running);
+        expect(tracker.size).toBe(0);
+      }
+    }),
+    { numRuns: 30 },
+  );
 });

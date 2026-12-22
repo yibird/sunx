@@ -433,17 +433,11 @@ export class HttpServer {
 
   async #start(): Promise<void> {
     await this.#ensureCompiled();
-    const tableMap = new Map<string, Map<string, BunRouteHandler>>();
-    const register = (path: string, method: string, handler: BunRouteHandler) => {
-      let byMethod = tableMap.get(path);
-      if (byMethod === undefined) {
-        byMethod = new Map();
-        tableMap.set(path, byMethod);
-      }
-      byMethod.set(method, handler);
-    };
+    const table: Record<string, Record<string, BunRouteHandler>> = Object.create(null);
+    let hasTable = false;
     for (const { path, method, route } of nativeRoutes(this.#runtimes)) {
-      register(path, method, this.#dispatcher.buildNativeHandler(route, method));
+      (table[path] ??= {})[method] = this.#dispatcher.buildNativeHandler(route, method);
+      hasTable = true;
     }
     if (this.#gatewayRuntimes.length > 0) {
       this.#websocket = new WebSocketRuntime(
@@ -455,13 +449,10 @@ export class HttpServer {
         this.#gatewayRuntimes,
       );
       for (const [id, gateway] of this.#gatewayRuntimes.entries()) {
-        register(gateway.path, "GET", this.#websocket.upgradeHandler(id));
+        (table[gateway.path] ??= {}).GET = this.#websocket.upgradeHandler(id);
+        hasTable = true;
       }
     }
-    const hasTable = tableMap.size > 0;
-    const table: Record<string, Record<string, BunRouteHandler>> | undefined = hasTable
-      ? Object.fromEntries(Array.from(tableMap, ([p, methods]) => [p, Object.fromEntries(methods)]))
-      : undefined;
     const s: HttpServerSettings = this.#options.server ?? {};
     const options = {
       port: this.#requestedPort,
@@ -471,7 +462,7 @@ export class HttpServer {
       ...(s.idleTimeout === undefined ? {} : { idleTimeout: s.idleTimeout }),
       ...(s.maxRequestBodySize === undefined ? {} : { maxRequestBodySize: s.maxRequestBodySize }),
       ...(s.development === undefined ? {} : { development: s.development }),
-      ...(table !== undefined ? { routes: table } : {}),
+      ...(hasTable ? { routes: table } : {}),
       fetch: this.#dispatch.bind(this),
     };
     this.#server = Bun.serve<GatewaySocketData>(

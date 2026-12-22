@@ -12,7 +12,7 @@ import { HttpError, notFound, unavailable } from "../errors/index.ts";
 import { extractPathname, type MiddlewareHandler } from "../middleware/index.ts";
 import type { HttpModuleOptions } from "../module.ts";
 import { normalizePrefix } from "../routing/path.ts";
-import { normalizeResult } from "../routing/response.ts";
+import { serializeBody } from "../routing/response.ts";
 import type { SessionManager } from "../session/index.ts";
 import { SseStream } from "../sse/stream.ts";
 import type { HttpMethod } from "../types.ts";
@@ -104,8 +104,8 @@ export class HttpDispatcher {
         } catch (err) {
           return this.#settle.beginFail(ctx, route.timeoutMs, false, err);
         }
-        return res instanceof Response && ctx.fastClose()
-          ? res
+        return res instanceof Response
+          ? this.#settle.finishResponse(route, ctx, res, false)
           : this.#finishNativeFast(route, ctx, res);
       };
     }
@@ -224,10 +224,11 @@ export class HttpDispatcher {
         res = peek(res);
       }
       if (res instanceof Response) return res;
-      if (!isThenableObject(res) && !(res instanceof SseStream)) {
+      const asyncResult = isThenableObject(res) ? res : undefined;
+      if (!asyncResult && !(res instanceof SseStream)) {
         try {
-          return normalizeResult(
-            res as never,
+          return serializeBody(
+            res,
             route.preparedHeaders,
             route.status,
             route.defaultStatus,
@@ -243,8 +244,8 @@ export class HttpDispatcher {
         }
       }
       const ctx = this.#newCtx(route, req, method, params, srv, ip);
-      return isThenableObject(res)
-        ? this.#settle.startAsyncFast(route, ctx, res, allow)
+      return asyncResult
+        ? this.#settle.startAsyncFast(route, ctx, asyncResult, allow)
         : this.#settle.finishSync(route, ctx, res, allow);
     }
 
@@ -260,20 +261,7 @@ export class HttpDispatcher {
       if (res instanceof Promise && peek.status(res) === "fulfilled") {
         res = peek(res);
       }
-      if (res instanceof Response && ctx.fastClose()) return res;
-      if (!isThenableObject(res) && !(res instanceof SseStream) && ctx.fastClose()) {
-        try {
-          return normalizeResult(
-            res as never,
-            route.preparedHeaders,
-            route.status,
-            route.defaultStatus,
-            route.syncResponseSerializer,
-          );
-        } catch (err) {
-          return this.#settle.beginFail(ctx, route.timeoutMs, allow, err);
-        }
-      }
+      if (res instanceof Response) return this.#settle.finishResponse(route, ctx, res, allow);
       return isThenableObject(res)
         ? this.#settle.startAsyncFast(route, ctx, res, allow)
         : this.#settle.finishSync(route, ctx, res, allow);
@@ -367,10 +355,11 @@ export class HttpDispatcher {
       res = peek(res);
       if (res instanceof Response) return res;
     }
-    if (!isThenableObject(res) && !(res instanceof SseStream)) {
+    const asyncResult = isThenableObject(res) ? res : undefined;
+    if (!asyncResult && !(res instanceof SseStream)) {
       try {
-        return normalizeResult(
-          res as never,
+        return serializeBody(
+          res,
           route.preparedHeaders,
           route.status,
           route.defaultStatus,
@@ -387,8 +376,8 @@ export class HttpDispatcher {
         ? this.#settle.fastWithTimeout(res, route, ctx, route.timeoutMs)
         : this.#settle.fast(res, route, ctx);
     }
-    return isThenableObject(res)
-      ? this.#settle.startAsyncFast(route, ctx, res, false)
+    return asyncResult
+      ? this.#settle.startAsyncFast(route, ctx, asyncResult, false)
       : this.#settle.finishSync(route, ctx, res, false);
   }
 
@@ -400,25 +389,12 @@ export class HttpDispatcher {
     if (res instanceof Promise) {
       if (peek.status(res) === "fulfilled") {
         res = peek(res);
-        if (res instanceof Response && ctx.fastClose()) return res;
+        if (res instanceof Response) return this.#settle.finishResponse(route, ctx, res, false);
       } else {
         this.#tracker.beginFast(ctx);
         return route.timeoutMs > 0
           ? this.#settle.fastWithTimeout(res, route, ctx, route.timeoutMs)
           : this.#settle.fast(res, route, ctx);
-      }
-    }
-    if (!isThenableObject(res) && !(res instanceof SseStream) && ctx.fastClose()) {
-      try {
-        return normalizeResult(
-          res as never,
-          route.preparedHeaders,
-          route.status,
-          route.defaultStatus,
-          route.syncResponseSerializer,
-        );
-      } catch (err) {
-        return this.#settle.beginFail(ctx, route.timeoutMs, false, err);
       }
     }
     return isThenableObject(res)

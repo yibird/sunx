@@ -60,6 +60,19 @@ export function compileTrustedProxies(
   );
 }
 
+function trustsAddress(
+  trusted: Extract<CompiledTrustedProxies, { kind: "set" | "fn" }>,
+  addr: string,
+  request: Request,
+): boolean {
+  if (trusted.kind === "set") return trusted.ips.has(addr);
+  try {
+    return trusted.check(addr, request);
+  } catch {
+    return false;
+  }
+}
+
 export function resolveClientIp(
   request: Request,
   direct: string | undefined,
@@ -68,23 +81,37 @@ export function resolveClientIp(
   if (!trusted || trusted.kind === "none") return direct;
   const xff = request.headers.get("x-forwarded-for");
   if (!xff) return direct;
-  const chain = xff
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
-  if (!chain.length) return direct;
-  if (trusted.kind === "all") return chain[0];
-  if (trusted.kind === "hops") return chain[Math.max(0, chain.length - trusted.count)];
-  if (direct === undefined) return undefined;
-  const isTrusted = (addr: string): boolean => {
-    if (trusted.kind === "set") return trusted.ips.has(addr);
-    try {
-      return trusted.check(addr, request);
-    } catch {
-      return false;
+  if (trusted.kind === "all") {
+    let start = 0;
+    while (start < xff.length) {
+      const comma = xff.indexOf(",", start);
+      const addr = xff.slice(start, comma < 0 ? xff.length : comma).trim();
+      if (addr) return addr;
+      if (comma < 0) break;
+      start = comma + 1;
     }
-  };
-  if (!isTrusted(direct)) return direct;
-  for (let i = chain.length - 1; i >= 0; i--) if (!isTrusted(chain[i]!)) return chain[i];
-  return chain[0];
+    return direct;
+  }
+  // Walk only as far as the trust boundary. Empty fields neither consume hops nor call a predicate.
+  let end = xff.length;
+  let leftmost: string | undefined;
+  let remaining = trusted.kind === "hops" ? trusted.count : 0;
+  while (end > 0) {
+    const comma = xff.lastIndexOf(",", end - 1);
+    const addr = xff.slice(comma + 1, end).trim();
+    end = comma;
+    if (!addr) continue;
+    if (trusted.kind === "hops") {
+      if (--remaining === 0) return addr;
+    } else {
+      if (
+        leftmost === undefined &&
+        (direct === undefined || !trustsAddress(trusted, direct, request))
+      )
+        return direct;
+      if (!trustsAddress(trusted, addr, request)) return addr;
+    }
+    leftmost = addr;
+  }
+  return leftmost ?? direct;
 }

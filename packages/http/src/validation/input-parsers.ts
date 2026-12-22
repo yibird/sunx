@@ -8,44 +8,60 @@ import type { HttpValidationIssue, MultipartLimits, SchemaIssue, SchemaSource } 
 /** Internal sentinel error distinguishing body-decoding failures (400) from server errors (500). */
 export class BodyDecodeError extends Error {}
 
-/**
- * Copies key/value entries into a null-prototype dictionary (`Object.create(null)`) to prevent
- * `__proto__` / `constructor` prototype-pollution attacks during schema validation.
- */
+function appendField(out: Record<string, unknown>, key: string, value: unknown): void {
+  const cur = out[key];
+  if (cur === undefined) out[key] = value;
+  else if (Array.isArray(cur)) cur.push(value);
+  else out[key] = [cur, value];
+}
+
+/** Null-prototype dictionaries keep __proto__ and constructor as ordinary fields. */
 function entriesToObj(entries: Iterable<readonly [string, unknown]>): Record<string, unknown> {
   const out = Object.create(null) as Record<string, unknown>;
-  for (const [k, v] of entries) {
-    const cur = out[k];
-    if (cur === undefined) out[k] = v;
-    else if (Array.isArray(cur)) cur.push(v);
-    else out[k] = [cur, v];
-  }
+  for (const [k, v] of entries) appendField(out, k, v);
   return out;
 }
 
-/**
- * Fast query-string parser returning a null-prototype record (immune to `__proto__` pollution).
- * Parses plain ASCII query strings in a single zero-`URLSearchParams` scan; falls back to
- * `URLSearchParams` only when percent-encoding (`%`) is present.
- */
+function decodeField(raw: string, encoded: boolean): string {
+  const value = raw.includes("+") ? raw.replaceAll("+", " ") : raw;
+  return encoded && value.includes("%") ? decodeURIComponent(value) : value;
+}
+
+/** Parse fields directly, reserving the forgiving platform decoder for malformed encodings. */
 export function parseQueryRecord(url: string): Record<string, unknown> {
-  const out = Object.create(null) as Record<string, unknown>;
   const q = url.indexOf("?");
-  if (q === -1) return out;
+  if (q === -1) return Object.create(null);
   const h = url.indexOf("#");
-  if (h !== -1 && h < q) return out;
   const end = h === -1 ? url.length : h;
-  if (q + 1 >= end) return out;
+  if (q + 1 >= end) return Object.create(null);
   const pct = url.indexOf("%", q + 1);
-  if (pct !== -1 && pct < end) {
-    return entriesToObj(new URLSearchParams(url.slice(q + 1, end)));
+  if (pct === -1 || pct >= end) return scanQuery(url, q + 1, end, false);
+  // Do not allocate a partial record or throw on malformed escapes. The native parser also
+  // strips a leading '?' and converts unpaired surrogates to U+FFFD.
+  if (url.charCodeAt(q + 1) !== 63 && url.isWellFormed() && !/%(?![\da-fA-F]{2})/.test(url)) {
+    try {
+      return scanQuery(url, q + 1, end, true);
+    } catch (error) {
+      if (!(error instanceof URIError)) throw error;
+    }
   }
-  let pos = q + 1;
+  return entriesToObj(new URLSearchParams(url.slice(q + 1, end)));
+}
+
+function scanQuery(
+  url: string,
+  pos: number,
+  end: number,
+  encoded: boolean,
+): Record<string, unknown> {
+  const out = Object.create(null) as Record<string, unknown>;
+  // Cache the next '=' so runs of bare flags never rescan the same suffix.
+  let eq = url.indexOf("=", pos);
   while (pos <= end) {
     let amp = url.indexOf("&", pos);
     if (amp === -1 || amp > end) amp = end;
     if (amp > pos) {
-      const eq = url.indexOf("=", pos);
+      if (eq !== -1 && eq < pos) eq = url.indexOf("=", pos);
       let rawK: string;
       let rawV: string;
       if (eq === -1 || eq >= amp) {
@@ -55,12 +71,7 @@ export function parseQueryRecord(url: string): Record<string, unknown> {
         rawK = url.slice(pos, eq);
         rawV = url.slice(eq + 1, amp);
       }
-      const k = rawK.indexOf("+") === -1 ? rawK : rawK.replaceAll("+", " ");
-      const v = rawV.indexOf("+") === -1 ? rawV : rawV.replaceAll("+", " ");
-      const cur = out[k];
-      if (cur === undefined) out[k] = v;
-      else if (Array.isArray(cur)) cur.push(v);
-      else out[k] = [cur, v];
+      appendField(out, decodeField(rawK, encoded), decodeField(rawV, encoded));
     }
     if (amp === end) break;
     pos = amp + 1;

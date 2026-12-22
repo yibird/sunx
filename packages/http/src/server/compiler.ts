@@ -75,7 +75,7 @@ export interface ServerCompileDeps {
     res: unknown,
     ctx: RequestContext,
     headers: Bun.HeadersInit | undefined,
-  ) => unknown;
+  ) => Response;
   readonly trackSse: (
     stream: SseStream,
     ctx: RequestContext,
@@ -332,7 +332,7 @@ export async function compileHttpServer(deps: ServerCompileDeps): Promise<Server
 
   const runtimes: RouteRuntime[] = [];
   const routeKeys = new Map<string, RouteInfo>();
-  const routeStruct = new Set<string>();
+  const routeStruct = gatewayEntries.length ? new Set<string>() : undefined;
   for (const entry of controllers) {
     const ref = modRef(resolveMod(entry.controller, entry.module, "controller"));
     const ctrl = await ref.resolve(entry.controller);
@@ -362,20 +362,19 @@ export async function compileHttpServer(deps: ServerCompileDeps): Promise<Server
         );
       }
       routeKeys.set(sk, route.info);
-      routeStruct.add(sp);
+      routeStruct?.add(sp);
       const routeMw = route.methodMiddleware.length
         ? [...baseMw, ...(await mwFor(route.methodMiddleware))]
         : baseMw;
       validateRouteMiddleware(route.info, routeMw);
-      runtimes.push(
-        buildRouteRuntime(
-          deps,
-          ref,
-          route,
-          routeMw.filter((m) => appliesToRoute(m, route.info.method, route.info.path)),
-          route.timeoutMs,
-        ),
-      );
+      // Reuse the original list unless at least one middleware is excluded.
+      let matched: HttpMiddleware[] | undefined;
+      for (let i = 0; i < routeMw.length; i++) {
+        const m = routeMw[i]!;
+        if (!appliesToRoute(m, route.info.method, route.info.path)) matched ??= routeMw.slice(0, i);
+        else matched?.push(m);
+      }
+      runtimes.push(buildRouteRuntime(deps, ref, route, matched ?? routeMw, route.timeoutMs));
     }
   }
 
@@ -389,7 +388,7 @@ export async function compileHttpServer(deps: ServerCompileDeps): Promise<Server
     const gw = discoverGateway(inst, tokenName(entry.gateway), ref, ref.name);
     const sp = structuralPath(gw.path);
     if (gwPaths.has(sp)) throw new HttpDefinitionError(`Gateway path collision: ${gw.path}.`);
-    if (routeStruct.has(sp))
+    if (routeStruct?.has(sp))
       throw new HttpDefinitionError(`Gateway path ${gw.path} conflicts with an HTTP route.`);
     gwPaths.add(sp);
     gateways.push(gw);
