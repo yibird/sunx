@@ -35,12 +35,12 @@
       "default": "./dist/index.js"
     },
     "./http": {
-      "types": "./dist/src/http.d.ts",
-      "default": "./dist/src/http.js"
+      "types": "./dist/src/http/index.d.ts",
+      "default": "./dist/src/http/index.js"
     },
     "./queue": {
-      "types": "./dist/src/queue.d.ts",
-      "default": "./dist/src/queue.js"
+      "types": "./dist/src/queue/index.d.ts",
+      "default": "./dist/src/queue/index.js"
     },
     "./testing": {
       "types": "./dist/src/testing/contracts.d.ts",

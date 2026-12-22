@@ -1,6 +1,6 @@
 import type { NormalizedScheduleDefinition } from "./types.ts";
 import { ScheduleDefinitionError } from "./errors.ts";
-import { MAX_TIMER_DELAY } from "./options.ts";
+import { MAX_TIMER_DELAY } from "./options/types.ts";
 
 /** 底层定时器句柄的最小接口（兼容 Bun / Node 定时器与测试替身）。 */
 export interface ClockTimer {

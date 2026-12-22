@@ -29,7 +29,7 @@ import {
   StreamTransport,
   STRUCTURED_LOGGER,
 } from "../index.ts";
-import { getRequestLogger, getRequestTrace, httpLogging } from "../src/http.ts";
+import { getRequestLogger, getRequestTrace, httpLogging } from "../src/http/index.ts";
 
 const tempDirs: string[] = [];
 

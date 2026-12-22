@@ -1,7 +1,8 @@
-import { createRpcClient, type RpcClient, type RpcClientOptions } from "../client.ts";
+import { createRpcClient } from "../client/index.ts";
+import { type RpcClient, type RpcClientOptions } from "../client/types.ts";
 import type { RpcCodec } from "../codec.ts";
 import type { RpcRouter } from "../procedure.ts";
-import type { RpcServer } from "../server.ts";
+import type { RpcServer } from "../server/index.ts";
 
 /** 支持零端口内存直连的测试目标：`RpcServer`、`HttpApp`（含 `inject()`）或任意 `fetch` 函数。 */
 export type RpcTestTarget<TRouter extends RpcRouter<any> = RpcRouter<any>> =

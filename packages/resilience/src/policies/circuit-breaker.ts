@@ -23,6 +23,7 @@ import {
   throwIfAborted,
   type ResilienceEmitter,
 } from "../internal/utils.ts";
+import { CircuitWindow } from "./circuit-window.ts";
 
 /** `circuitBreaker()` / `CircuitBreakerPolicy` 配置选项。 */
 export interface CircuitBreakerOptions extends ResilienceRuntimeHooks {
@@ -72,13 +73,6 @@ export interface CircuitBreakerMetrics {
   readonly openedAt: number | undefined;
 }
 
-interface WindowBucket {
-  slot: number;
-  total: number;
-  failed: number;
-  slow: number;
-}
-
 function defaultShouldTrip(error: unknown): boolean {
   if (error instanceof ResilienceConfigurationError || error instanceof ResilienceClosedError) {
     return false;
@@ -105,9 +99,6 @@ export class CircuitBreakerPolicy implements ResiliencePolicy {
   readonly #failureRateThreshold: number | undefined;
   readonly #slowCallDurationMs: number | undefined;
   readonly #slowCallRateThreshold: number | undefined;
-  readonly #windowMs: number;
-  readonly #bucketCount: number;
-  readonly #bucketMs: number;
   readonly #minimumCalls: number;
   readonly #openDurationMs: number;
   readonly #halfOpenMaxCalls: number;
@@ -116,7 +107,7 @@ export class CircuitBreakerPolicy implements ResiliencePolicy {
   readonly #shouldTripResult: ((result: unknown) => boolean) | undefined;
   readonly #onStateChange: ((event: ResilienceCircuitStateEvent) => void) | undefined;
   readonly #emitter: ResilienceEmitter;
-  readonly #buckets: WindowBucket[];
+  readonly #window: CircuitWindow;
 
   #state: CircuitState = "closed";
   #openedAt: number | undefined;
@@ -157,7 +148,7 @@ export class CircuitBreakerPolicy implements ResiliencePolicy {
         ? undefined
         : assertUnitRate(options.slowCallRateThreshold, "slowCallRateThreshold");
 
-    this.#windowMs =
+    const windowMs =
       options.windowMs === undefined ? 10_000 : assertPositiveFinite(options.windowMs, "windowMs");
     const bucketCount =
       options.bucketCount === undefined
@@ -166,8 +157,6 @@ export class CircuitBreakerPolicy implements ResiliencePolicy {
     if (bucketCount > 100) {
       throw new ResilienceConfigurationError("CircuitBreaker bucketCount must be <= 100.");
     }
-    this.#bucketCount = bucketCount;
-    this.#bucketMs = Math.max(1, this.#windowMs / bucketCount);
     this.#minimumCalls =
       options.minimumCalls === undefined
         ? 10
@@ -188,12 +177,7 @@ export class CircuitBreakerPolicy implements ResiliencePolicy {
     this.#shouldTripResult = options.shouldTripResult;
     this.#onStateChange = options.onStateChange;
     this.#emitter = createEmitter(options);
-    this.#buckets = Array.from({ length: bucketCount }, () => ({
-      slot: -1,
-      total: 0,
-      failed: 0,
-      slow: 0,
-    }));
+    this.#window = new CircuitWindow(windowMs, bucketCount);
   }
 
   /** 读取当前熔断状态（若 `open` 冷却期已过会自动切换为 `half-open`）。 */
@@ -221,7 +205,7 @@ export class CircuitBreakerPolicy implements ResiliencePolicy {
     this.#consecutiveFailures = 0;
     this.#halfOpenInFlight = 0;
     this.#halfOpenSuccesses = 0;
-    this.#clearBuckets();
+    this.#window.clear();
     if (from !== "closed") {
       this.#transitionNotify(from, "closed");
     }
@@ -231,7 +215,7 @@ export class CircuitBreakerPolicy implements ResiliencePolicy {
   metrics(): CircuitBreakerMetrics {
     const now = this.#emitter.clock.now();
     this.#maybeAdvanceFromOpen(now);
-    const agg = this.#aggregateWindow(now);
+    const agg = this.#window.aggregate(now);
     return Object.freeze({
       state: this.#state,
       consecutiveFailures: this.#consecutiveFailures,
@@ -379,7 +363,7 @@ export class CircuitBreakerPolicy implements ResiliencePolicy {
         this.#consecutiveFailures = 0;
         this.#halfOpenInFlight = 0;
         this.#halfOpenSuccesses = 0;
-        this.#clearBuckets();
+        this.#window.clear();
         this.#transitionNotify(from, "closed");
       }
       return;
@@ -387,7 +371,7 @@ export class CircuitBreakerPolicy implements ResiliencePolicy {
 
     if (this.#state !== "closed") return;
     this.#consecutiveFailures = 0;
-    this.#recordBucket(now, false, isSlow);
+    this.#window.record(now, false, isSlow);
     this.#evaluateClosedThresholds(now);
   }
 
@@ -402,7 +386,7 @@ export class CircuitBreakerPolicy implements ResiliencePolicy {
 
     if (this.#state !== "closed") return;
     this.#consecutiveFailures += 1;
-    this.#recordBucket(now, true, isSlow);
+    this.#window.record(now, true, isSlow);
     this.#evaluateClosedThresholds(now);
   }
 
@@ -417,7 +401,7 @@ export class CircuitBreakerPolicy implements ResiliencePolicy {
     }
 
     if (this.#failureRateThreshold !== undefined || this.#slowCallRateThreshold !== undefined) {
-      const agg = this.#aggregateWindow(now);
+      const agg = this.#window.aggregate(now);
       if (agg.total < this.#minimumCalls) return;
       const failureRate = agg.failed / agg.total;
       const slowRate = agg.slow / agg.total;
@@ -520,46 +504,6 @@ export class CircuitBreakerPolicy implements ResiliencePolicy {
         ...(failureRate === undefined ? {} : { failureRate }),
         ...(totalCalls === undefined ? {} : { totalCalls }),
       });
-    }
-  }
-
-  #recordBucket(now: number, failed: boolean, slow: boolean): void {
-    const slot = Math.floor(now / this.#bucketMs);
-    const index = ((slot % this.#bucketCount) + this.#bucketCount) % this.#bucketCount;
-    const bucket = this.#buckets[index]!;
-    if (bucket.slot !== slot) {
-      bucket.slot = slot;
-      bucket.total = 0;
-      bucket.failed = 0;
-      bucket.slow = 0;
-    }
-    bucket.total += 1;
-    if (failed) bucket.failed += 1;
-    if (slow) bucket.slow += 1;
-  }
-
-  #aggregateWindow(now: number): { total: number; failed: number; slow: number } {
-    const nowSlot = Math.floor(now / this.#bucketMs);
-    const oldestValidSlot = nowSlot - this.#bucketCount + 1;
-    let total = 0;
-    let failed = 0;
-    let slow = 0;
-    for (const bucket of this.#buckets) {
-      if (bucket.slot >= oldestValidSlot && bucket.slot <= nowSlot) {
-        total += bucket.total;
-        failed += bucket.failed;
-        slow += bucket.slow;
-      }
-    }
-    return { total, failed, slow };
-  }
-
-  #clearBuckets(): void {
-    for (const bucket of this.#buckets) {
-      bucket.slot = -1;
-      bucket.total = 0;
-      bucket.failed = 0;
-      bucket.slow = 0;
     }
   }
 }

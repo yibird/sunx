@@ -1,3 +1,4 @@
+import { isNonArrayObject } from "@sunxjs/core/internal";
 import {
   createToken,
   defineModule,
@@ -16,24 +17,13 @@ import {
   type ProviderLike,
   type ResolvedDependencies,
 } from "@sunxjs/core";
-import { errorMessage, isNonArrayObject } from "@sunxjs/core/internal";
-
-type ClassConstructor<T> = new (...args: never[]) => T;
 import { DataSource, EntityManager, type DataSourceOptions, type EntityTarget } from "typeorm";
-import { flushEntityDecorators } from "./decorators.ts";
+import { flushEntityDecorators } from "./decorators/adapter.ts";
 import { findDataSourceModule, registerDataSourceMarker } from "./di-decorators.ts";
-import {
-  TypeOrmConfigurationError,
-  TypeOrmDataSourceNotFoundError,
-  TypeOrmInitializationError,
-} from "./errors.ts";
+import { TypeOrmConfigurationError, TypeOrmDataSourceNotFoundError } from "./errors.ts";
 import { TYPEORM_EVENTS } from "./events.ts";
 import { BunSqliteDriver } from "./sqlite-driver.ts";
-import {
-  DEFAULT_SQLITE_ACQUIRE_TIMEOUT_MS,
-  getOrCreateSqliteCoordinator,
-  isSqliteDataSource,
-} from "./sqlite-turns.ts";
+import { getOrCreateSqliteCoordinator, isSqliteDataSource } from "./sqlite-turns.ts";
 import {
   DEFAULT_DATA_SOURCE_NAME,
   getDataSourceToken,
@@ -42,278 +32,25 @@ import {
   getTransactionHostToken,
   normalizeDataSourceName,
 } from "./tokens.ts";
-import { TypeOrmTransactionHost } from "./transaction.ts";
-
-/** `TypeOrmModule.forRoot()` 在标准 TypeORM `DataSourceOptions` 基础上扩展的模块选项。 */
-export interface TypeOrmModuleExtraOptions {
-  /** 数据源名称（多数据源时必填不同名称），默认 `"default"`。 */
-  readonly name?: string;
-  /** 是否注册为受控全局模块，默认 `true`。 */
-  readonly global?: boolean;
-  /** 是否自动收集当前应用导入的 `TypeOrmModule.forFeature()` 实体，默认 `false`。 */
-  readonly autoLoadEntities?: boolean;
-  /** 启动期 `initialize()` 失败后的重试次数，默认 `0`。 */
-  readonly retryAttempts?: number;
-  /** 重试间隔（毫秒），默认 `3000`。 */
-  readonly retryDelay?: number;
-  /** 为 `true` 时只构建 `DataSource` 实例而不自动调用 `initialize()`，默认 `false`。 */
-  readonly manualInitialization?: boolean;
-  /** SQLite 单连接排队等待上限（毫秒），默认 `30000`（传 `Infinity` 表示不限）。 */
-  readonly acquireTimeout?: number;
-}
-
-export type TypeOrmModuleOptions = DataSourceOptions & TypeOrmModuleExtraOptions;
-
-export type TypeOrmDataSourceFactory = (
-  options: DataSourceOptions,
-) => Promise<DataSource> | DataSource;
-
-/** @deprecated 请优先使用 `TypeOrmModule.forRootAsync({ useFactory })`。 */
-export interface TypeOrmOptionsFactory {
-  createTypeOrmOptions(name: string): Promise<TypeOrmModuleOptions> | TypeOrmModuleOptions;
-}
-
-export interface TypeOrmModuleAsyncOptions<
-  D extends readonly ProviderDependency[] = readonly [],
-> extends TypeOrmModuleExtraOptions {
-  readonly imports?: readonly ModuleInput[];
-  readonly inject?: D;
-  readonly useFactory?: (
-    ...dependencies: ResolvedDependencies<D>
-  ) => Promise<TypeOrmModuleOptions> | TypeOrmModuleOptions;
-  /** @deprecated 请优先使用统一的 `useFactory` 异步配置。 */
-  readonly useClass?: ClassConstructor<TypeOrmOptionsFactory>;
-  /** @deprecated 请优先使用统一的 `useFactory` 异步配置。 */
-  readonly useExisting?: InjectionToken<TypeOrmOptionsFactory>;
-  readonly dataSourceFactory?: TypeOrmDataSourceFactory;
-}
-
-const featureMarkers = new WeakMap<
-  Function,
-  { readonly dataSource: string; readonly entities: readonly EntityTarget<any>[] }
->();
+import { TypeOrmTransactionHost } from "./transaction/host.ts";
+import {
+  type TypeOrmModuleExtraOptions,
+  type TypeOrmModuleOptions,
+  type TypeOrmDataSourceFactory,
+  type TypeOrmOptionsFactory,
+  type TypeOrmModuleAsyncOptions,
+  validateExtraOptions,
+} from "./options.ts";
+import {
+  featureMarkers,
+  mergeEntities,
+  collectFeatureEntities,
+  createMarkerClass,
+} from "./features.ts";
+import { safeEmit, safeLog } from "./diagnostics.ts";
+import { stripExtraOptions, applySqliteDriverDefault, initializeWithRetry } from "./connection.ts";
 
 const DESTROY_HOOK_PREFIX = "sunx:typeorm:lifecycle:";
-
-function validateExtraOptions(options: TypeOrmModuleExtraOptions): void {
-  if (options.global !== undefined && typeof options.global !== "boolean") {
-    throw new TypeOrmConfigurationError('option "global" must be a boolean.');
-  }
-  if (options.retryAttempts !== undefined) {
-    if (!Number.isInteger(options.retryAttempts) || options.retryAttempts < 0) {
-      throw new TypeOrmConfigurationError("retryAttempts must be a non-negative integer.");
-    }
-  }
-  if (options.retryDelay !== undefined) {
-    if (!Number.isFinite(options.retryDelay) || options.retryDelay < 0) {
-      throw new TypeOrmConfigurationError("retryDelay must be a non-negative finite number.");
-    }
-  }
-  if (options.acquireTimeout !== undefined) {
-    if (
-      typeof options.acquireTimeout !== "number" ||
-      Number.isNaN(options.acquireTimeout) ||
-      options.acquireTimeout <= 0
-    ) {
-      throw new TypeOrmConfigurationError(
-        "acquireTimeout must be a positive number (or Infinity).",
-      );
-    }
-  }
-}
-
-function safeEmit(eventBus: EventBus, event: string, payload: Record<string, unknown>): void {
-  try {
-    (eventBus as EventBus<Record<string, unknown>>).emit(event, Object.freeze(payload));
-  } catch {
-    /* 事件旁路异常隔离 */
-  }
-}
-
-function safeLog(fn: () => void): void {
-  try {
-    fn();
-  } catch {
-    /* 日志旁路异常隔离 */
-  }
-}
-
-function sleep(ms: number): Promise<void> {
-  if (ms <= 0) return Promise.resolve();
-  return new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    timer.unref?.();
-  });
-}
-
-function mergeEntities(
-  configured: DataSourceOptions["entities"],
-  discovered: readonly EntityTarget<any>[],
-): DataSourceOptions["entities"] {
-  if (discovered.length === 0) return configured;
-  const list: any[] = [];
-  const seen = new Set<unknown>();
-  const add = (item: unknown) => {
-    if (seen.has(item)) return;
-    seen.add(item);
-    list.push(item);
-  };
-  if (Array.isArray(configured)) {
-    for (const item of configured) add(item);
-  } else if (configured && typeof configured === "object") {
-    for (const item of Object.values(configured)) add(item);
-  }
-  for (const item of discovered) add(item);
-  return list;
-}
-
-function collectFeatureEntities(
-  registry: ModuleRegistry,
-  dataSourceName: string,
-): readonly EntityTarget<any>[] {
-  const entities: EntityTarget<any>[] = [];
-  const seen = new Set<unknown>();
-  for (const descriptor of registry.classProviders()) {
-    const marker = featureMarkers.get(descriptor.ctor);
-    if (!marker || marker.dataSource !== dataSourceName) continue;
-    for (const entity of marker.entities) {
-      if (seen.has(entity)) continue;
-      seen.add(entity);
-      entities.push(entity);
-    }
-  }
-  return entities;
-}
-
-function stripExtraOptions(options: TypeOrmModuleOptions): {
-  readonly dsOptions: DataSourceOptions;
-  readonly extra: Required<
-    Pick<
-      TypeOrmModuleExtraOptions,
-      | "name"
-      | "global"
-      | "autoLoadEntities"
-      | "retryAttempts"
-      | "retryDelay"
-      | "manualInitialization"
-      | "acquireTimeout"
-    >
-  >;
-} {
-  const {
-    name,
-    global,
-    autoLoadEntities,
-    retryAttempts,
-    retryDelay,
-    manualInitialization,
-    acquireTimeout,
-    ...rest
-  } = options;
-  validateExtraOptions(options);
-  return {
-    dsOptions: rest as DataSourceOptions,
-    extra: {
-      name: normalizeDataSourceName(name),
-      global: global ?? true,
-      autoLoadEntities: autoLoadEntities === true,
-      retryAttempts: retryAttempts ?? 0,
-      retryDelay: retryDelay ?? 3_000,
-      manualInitialization: manualInitialization === true,
-      acquireTimeout: acquireTimeout ?? DEFAULT_SQLITE_ACQUIRE_TIMEOUT_MS,
-    },
-  };
-}
-
-function applySqliteDriverDefault(options: DataSourceOptions): DataSourceOptions {
-  if (options.type === "better-sqlite3" && !(options as { driver?: unknown }).driver) {
-    return { ...options, driver: BunSqliteDriver } as DataSourceOptions;
-  }
-  return options;
-}
-
-function createMarkerClass(label: string): ClassConstructor<object> {
-  const Marker = class {};
-  Object.defineProperty(Marker, "name", { value: label });
-  Object.defineProperty(Marker, "inject", { value: Object.freeze([]), enumerable: false });
-  return Marker as ClassConstructor<object>;
-}
-
-async function initializeWithRetry(
-  dataSource: DataSource,
-  name: string,
-  extra: { readonly retryAttempts: number; readonly retryDelay: number },
-  logger: Logger,
-  eventBus: EventBus,
-): Promise<void> {
-  const maxAttempts = extra.retryAttempts + 1;
-  const startedAt = Date.now();
-  let lastError: unknown;
-
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    try {
-      await dataSource.initialize();
-      const durationMs = Date.now() - startedAt;
-      safeLog(() =>
-        logger.debug(`TypeORM DataSource "${name}" initialized.`, {
-          event: TYPEORM_EVENTS.DataSourceInitialized,
-          dataSource: name,
-          type: dataSource.options.type,
-          attempts: attempt,
-          durationMs,
-        }),
-      );
-      safeEmit(eventBus, TYPEORM_EVENTS.DataSourceInitialized, {
-        dataSource: name,
-        type: dataSource.options.type,
-        attempts: attempt,
-        durationMs,
-        timestamp: Date.now(),
-      });
-      return;
-    } catch (error) {
-      lastError = error;
-      if (attempt < maxAttempts) {
-        const message = errorMessage(error);
-        safeLog(() =>
-          logger.warn(
-            `TypeORM DataSource "${name}" initialization failed (attempt ${attempt}/${maxAttempts}); retrying in ${extra.retryDelay}ms.`,
-            {
-              event: TYPEORM_EVENTS.DataSourceRetryFailed,
-              dataSource: name,
-              type: dataSource.options.type,
-              attempt,
-              maxAttempts,
-              retryDelayMs: extra.retryDelay,
-              error: message,
-            },
-          ),
-        );
-        safeEmit(eventBus, TYPEORM_EVENTS.DataSourceRetryFailed, {
-          dataSource: name,
-          type: dataSource.options.type,
-          attempt,
-          maxAttempts,
-          retryDelayMs: extra.retryDelay,
-          message,
-          timestamp: Date.now(),
-        });
-        await sleep(extra.retryDelay);
-      }
-    }
-  }
-
-  // 若底层驱动在失败前已部分打开连接，尽力清理
-  if (dataSource.isInitialized) {
-    try {
-      await dataSource.destroy();
-    } catch {
-      /* 保留原始初始化错误 */
-    }
-  }
-
-  throw new TypeOrmInitializationError(name, maxAttempts, undefined, { cause: lastError });
-}
 
 function buildDataSourceModule(
   dataSourceName: string,

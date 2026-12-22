@@ -5,7 +5,7 @@ import {
   QueueStoppedError,
   type DriverJobEnvelope,
 } from "../index.ts";
-import { BullMQQueueDriver } from "../src/drivers/bullmq.ts";
+import { BullMQQueueDriver } from "../src/drivers/bullmq/index.ts";
 import { createFakeBullMQModule, FakeQueueClock, flushMicrotasks } from "./helpers.ts";
 
 function makeJob(queue: string, overrides: Partial<DriverJobEnvelope> = {}): DriverJobEnvelope {

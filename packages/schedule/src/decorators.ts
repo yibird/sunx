@@ -3,7 +3,7 @@ import {
   assertIntervalMilliseconds,
   assertOnceDelay,
   validateCommonScheduleOptions,
-} from "./options.ts";
+} from "./options/validation.ts";
 import type {
   CommonScheduleOptions,
   CronOptions,

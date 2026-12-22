@@ -10,7 +10,7 @@ import {
   ResilienceClosedError,
   timeout,
 } from "../index.ts";
-import { CircuitBreaker, httpResilience, RateLimit } from "../src/http.ts";
+import { CircuitBreaker, httpResilience, RateLimit } from "../src/http/index.ts";
 
 describe("@sunxjs/resilience regressions", () => {
   test("MemoryRateLimitStore bounds expiry probing and refreshes LRU order on hit", async () => {

@@ -1,7 +1,7 @@
 import { arch, cpus, platform } from "node:os";
 import { createApp, createEventBus, createToken, defineModule, type Provider } from "../index.ts";
-import { Injector } from "../src/container/injector.ts";
-import { ModuleCompiler } from "../src/module.ts";
+import { Injector } from "../src/container/injector/index.ts";
+import { ModuleCompiler } from "../src/module/compiler.ts";
 
 interface BenchOptions {
   readonly iterations?: number;

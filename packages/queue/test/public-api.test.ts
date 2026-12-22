@@ -40,7 +40,7 @@ test("@sunxjs/queue root runtime public API is fixed and isolated from optional 
 });
 
 test("@sunxjs/queue/redis exposes RedisQueueDriver and atomic Lua script constants", async () => {
-  const redisEntry = await import("../src/drivers/redis.ts");
+  const redisEntry = await import("../src/drivers/redis/index.ts");
   expect(typeof redisEntry.RedisQueueDriver).toBe("function");
   expect(typeof redisEntry.PROMOTE_DELAYED_LUA).toBe("string");
   expect(typeof redisEntry.START_JOB_LUA).toBe("string");

@@ -6,13 +6,13 @@ import {
   EmailTransportError,
   MemoryEmailTransport,
 } from "../index.ts";
-import { normalizeMessage } from "../src/normalize.ts";
+import { normalizeMessage } from "../src/normalize/message.ts";
 import { ResendEmailTransport } from "../src/transports/resend.ts";
 import {
   SmtpEmailTransport,
   type SmtpMailOptions,
   type SmtpTransporterLike,
-} from "../src/transports/smtp.ts";
+} from "../src/transports/smtp/index.ts";
 import { WebhookEmailTransport } from "../src/transports/webhook.ts";
 
 async function makeNormalized(overrides: Partial<Parameters<typeof normalizeMessage>[0]> = {}) {

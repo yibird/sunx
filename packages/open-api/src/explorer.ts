@@ -1,6 +1,7 @@
 import { errorMessage } from "@sunxjs/core/internal";
 import { OpenApiError } from "./errors.ts";
-import { joinRoutePrefix, type DocsAuthorize, type ResolvedOpenApiOptions } from "./options.ts";
+import { joinRoutePrefix } from "./options/mount.ts";
+import { type DocsAuthorize, type ResolvedOpenApiOptions } from "./options/types.ts";
 import type { DocsRenderer } from "./renderer.ts";
 import type { GeneratedDocument, OpenApiDocument } from "./types.ts";
 

@@ -1,11 +1,4 @@
-import type {
-  Disposable,
-  LogContext,
-  Logger,
-  OnApplicationShutdown,
-  OnModuleDestroy,
-} from "@sunxjs/core";
-import { silenceRejection } from "@sunxjs/core/internal";
+import type { Disposable, Logger, OnApplicationShutdown, OnModuleDestroy } from "@sunxjs/core";
 import type {
   StorageCopyOptions,
   StorageData,
@@ -14,10 +7,7 @@ import type {
   StorageListOptions,
   StorageListResult,
   StorageObjectMetadata,
-  StorageObservation,
   StorageObserver,
-  StorageOperation,
-  StorageOperationOutcome,
   StoragePresignOptions,
   StoragePutOptions,
   StorageReadResult,
@@ -25,7 +15,6 @@ import type {
 import {
   assertValidRange,
   enforceMaxObjectSize,
-  isMetadataFrozen,
   streamToBytes,
   streamToJson,
   streamToText,
@@ -38,16 +27,13 @@ import {
   StorageError,
   StorageKeyError,
   StorageNotFoundError,
-  StorageSizeLimitError,
 } from "../errors.ts";
 import {
   assertStorageByteLength,
-  normalizeStorageKey,
   normalizeStoragePrefix,
   type NormalizeStorageKeyOptions,
-  type NormalizeStoragePrefixOptions,
 } from "../key.ts";
-import { normalizeListParams } from "../list.ts";
+import { StorageOperations } from "./operations.ts";
 import {
   assertPositiveInteger,
   DELETE_MANY_CONCURRENCY,
@@ -57,7 +43,6 @@ import {
   TELEMETRY_SOURCE,
   VALID_PRESIGN_METHODS,
   type InternalStorageConfig,
-  type ResolvedKey,
   type SharedLifecycleState,
   type StorageOptions,
 } from "./config.ts";
@@ -69,6 +54,8 @@ import {
 export class Storage
   implements OnApplicationShutdown, OnModuleDestroy, Disposable, AsyncDisposable
 {
+  readonly #operations: StorageOperations;
+
   readonly #driver: StorageDriver;
   readonly #ownsDriver: boolean;
   readonly #prefix: string;
@@ -77,7 +64,6 @@ export class Storage
   readonly #maxObjectSize: number | undefined;
   readonly #allowLeadingSlash: boolean;
   readonly #keyOptions: NormalizeStorageKeyOptions;
-  readonly #listPrefixOptions: NormalizeStoragePrefixOptions;
   readonly #defaultPresignExpiresInSeconds: number;
   readonly #observers: StorageObserver[];
   #telemetrySources: Set<unknown> | undefined;
@@ -100,7 +86,7 @@ export class Storage
       maxKeyLength: config.maxKeyLength,
       allowLeadingSlash: config.allowLeadingSlash,
     });
-    this.#listPrefixOptions = Object.freeze({
+    const listPrefixOptions = Object.freeze({
       maxKeyLength: config.maxKeyLength,
       allowLeadingSlash: config.allowLeadingSlash,
       preserveTrailingSlash: true,
@@ -113,6 +99,17 @@ export class Storage
     this.#logger = config.logger;
     this.#lifecycle = config.lifecycle;
     this.#isScopedView = config.isScopedView;
+
+    this.#operations = new StorageOperations({
+      listPrefixOptions: listPrefixOptions,
+      driver: this.#driver,
+      prefixWithSlash: this.#prefixWithSlash,
+      maxKeyLength: this.#maxKeyLength,
+      maxObjectSize: this.#maxObjectSize,
+      keyOptions: this.#keyOptions,
+      observers: this.#observers,
+      logger: this.#logger,
+    });
   }
 
   /** @internal 供 `@sunxjs/observability` 等桥接包在运行期按需挂载 `StorageObserver`，按 source 去重。 */
@@ -169,17 +166,17 @@ export class Storage
     data: StorageData,
     options?: StoragePutOptions,
   ): Promise<StorageObjectMetadata> {
-    return this.#observed(
+    return this.#operations.observed(
       "put",
       async () => {
         this.#assertOpen();
-        const { logicalKey, physicalKey } = this.#resolveKey(key);
+        const { logicalKey, physicalKey } = this.#operations.resolveKey(key);
         const guardedData = enforceMaxObjectSize(data, this.#maxObjectSize);
         try {
           const metadata = await this.#driver.put(physicalKey, guardedData, options);
-          return this.#toLogicalMetadata(metadata, logicalKey);
+          return this.#operations.toLogicalMetadata(metadata, logicalKey);
         } catch (error) {
-          throw this.#wrapDriverError("put", error);
+          throw this.#operations.wrapDriverError("put", error);
         }
       },
       (metadata) => ({ outcome: "success", bytes: metadata.size }),
@@ -212,12 +209,12 @@ export class Storage
 
   /** 读取对象流与元数据；对象不存在时返回 `undefined`。 */
   async get(key: string, options?: StorageGetOptions): Promise<StorageReadResult | undefined> {
-    return this.#observed(
+    return this.#operations.observed(
       "get",
       () => {
         this.#assertOpen();
         assertValidRange(options?.range);
-        return this.#getResolved(this.#resolveKey(key), options);
+        return this.#operations.getResolved(this.#operations.resolveKey(key), options);
       },
       (result) =>
         result === undefined
@@ -228,13 +225,13 @@ export class Storage
 
   /** 读取对象流与元数据；对象不存在时抛出 `StorageNotFoundError`。 */
   async getOrThrow(key: string, options?: StorageGetOptions): Promise<StorageReadResult> {
-    return this.#observed(
+    return this.#operations.observed(
       "get",
       async () => {
         this.#assertOpen();
         assertValidRange(options?.range);
-        const resolved = this.#resolveKey(key);
-        const result = await this.#getResolved(resolved, options);
+        const resolved = this.#operations.resolveKey(key);
+        const result = await this.#operations.getResolved(resolved, options);
         if (result === undefined) {
           throw new StorageNotFoundError(resolved.logicalKey);
         }
@@ -246,17 +243,20 @@ export class Storage
 
   /** 便捷读取完整字节数组；不存在时返回 `undefined`。 */
   async getBytes(key: string, options?: StorageGetOptions): Promise<Uint8Array | undefined> {
-    return this.#observed(
+    return this.#operations.observed(
       "get",
       async () => {
         this.#assertOpen();
         assertValidRange(options?.range);
-        const result = await this.#getResolved(this.#resolveKey(key), options);
+        const result = await this.#operations.getResolved(
+          this.#operations.resolveKey(key),
+          options,
+        );
         if (result === undefined) return undefined;
         try {
           return await streamToBytes(result.body);
         } catch (error) {
-          throw this.#wrapDriverError("get", error);
+          throw this.#operations.wrapDriverError("get", error);
         }
       },
       (bytes) =>
@@ -266,17 +266,20 @@ export class Storage
 
   /** 便捷读取 UTF-8 文本；不存在时返回 `undefined`。 */
   async getText(key: string, options?: StorageGetOptions): Promise<string | undefined> {
-    return this.#observed(
+    return this.#operations.observed(
       "get",
       async () => {
         this.#assertOpen();
         assertValidRange(options?.range);
-        const result = await this.#getResolved(this.#resolveKey(key), options);
+        const result = await this.#operations.getResolved(
+          this.#operations.resolveKey(key),
+          options,
+        );
         if (result === undefined) return undefined;
         try {
           return await streamToText(result.body);
         } catch (error) {
-          throw this.#wrapDriverError("get", error);
+          throw this.#operations.wrapDriverError("get", error);
         }
       },
       (text) =>
@@ -288,13 +291,13 @@ export class Storage
 
   /** 便捷读取并解析 JSON；不存在时返回 `undefined`，JSON 格式非法时抛出 `StorageError`。 */
   async getJson<T = unknown>(key: string, options?: StorageGetOptions): Promise<T | undefined> {
-    return this.#observed(
+    return this.#operations.observed(
       "get",
       async () => {
         this.#assertOpen();
         assertValidRange(options?.range);
-        const resolved = this.#resolveKey(key);
-        const result = await this.#getResolved(resolved, options);
+        const resolved = this.#operations.resolveKey(key);
+        const result = await this.#operations.getResolved(resolved, options);
         if (result === undefined) return undefined;
         try {
           return await streamToJson<T>(result.body);
@@ -305,7 +308,7 @@ export class Storage
               { cause },
             );
           }
-          throw this.#wrapDriverError("get", cause);
+          throw this.#operations.wrapDriverError("get", cause);
         }
       },
       (value) => (value === undefined ? { outcome: "miss" } : { outcome: "success" }),
@@ -317,12 +320,15 @@ export class Storage
     key: string,
     options?: StorageGetOptions,
   ): Promise<ReadableStream<Uint8Array> | undefined> {
-    return this.#observed(
+    return this.#operations.observed(
       "get",
       async () => {
         this.#assertOpen();
         assertValidRange(options?.range);
-        const result = await this.#getResolved(this.#resolveKey(key), options);
+        const result = await this.#operations.getResolved(
+          this.#operations.resolveKey(key),
+          options,
+        );
         return result?.body;
       },
       (stream) => (stream === undefined ? { outcome: "miss" } : { outcome: "success" }),
@@ -331,16 +337,18 @@ export class Storage
 
   /** 查询对象元数据；不存在时返回 `undefined`。 */
   async stat(key: string): Promise<StorageObjectMetadata | undefined> {
-    return this.#observed(
+    return this.#operations.observed(
       "stat",
       async () => {
         this.#assertOpen();
-        const { logicalKey, physicalKey } = this.#resolveKey(key);
+        const { logicalKey, physicalKey } = this.#operations.resolveKey(key);
         try {
           const metadata = await this.#driver.stat(physicalKey);
-          return metadata === undefined ? undefined : this.#toLogicalMetadata(metadata, logicalKey);
+          return metadata === undefined
+            ? undefined
+            : this.#operations.toLogicalMetadata(metadata, logicalKey);
         } catch (error) {
-          throw this.#wrapDriverError("stat", error);
+          throw this.#operations.wrapDriverError("stat", error);
         }
       },
       (metadata) =>
@@ -350,15 +358,15 @@ export class Storage
 
   /** 判断对象是否存在。 */
   async exists(key: string): Promise<boolean> {
-    return this.#observed(
+    return this.#operations.observed(
       "exists",
       async () => {
         this.#assertOpen();
-        const { physicalKey } = this.#resolveKey(key);
+        const { physicalKey } = this.#operations.resolveKey(key);
         try {
           return await this.#driver.exists(physicalKey);
         } catch (error) {
-          throw this.#wrapDriverError("exists", error);
+          throw this.#operations.wrapDriverError("exists", error);
         }
       },
       (exists) => ({ outcome: exists ? "success" : "miss" }),
@@ -367,15 +375,15 @@ export class Storage
 
   /** 删除单个对象；若原本存在且删除成功返回 `true`，否则返回 `false`。 */
   async delete(key: string): Promise<boolean> {
-    return this.#observed(
+    return this.#operations.observed(
       "delete",
       async () => {
         this.#assertOpen();
-        const { physicalKey } = this.#resolveKey(key);
+        const { physicalKey } = this.#operations.resolveKey(key);
         try {
           return await this.#driver.delete(physicalKey);
         } catch (error) {
-          throw this.#wrapDriverError("delete", error);
+          throw this.#operations.wrapDriverError("delete", error);
         }
       },
       (deleted) => ({ outcome: deleted ? "success" : "miss" }),
@@ -384,7 +392,7 @@ export class Storage
 
   /** 批量删除多个对象（自动去重），返回实际删除的对象数量。 */
   async deleteMany(keys: readonly string[]): Promise<number> {
-    return this.#observed(
+    return this.#operations.observed(
       "deleteMany",
       async () => {
         this.#assertOpen();
@@ -394,7 +402,7 @@ export class Storage
         if (keys.length === 0) return 0;
 
         const uniquePhysicalKeys = Array.from(
-          new Set(keys.map((key) => this.#resolveKey(key).physicalKey)),
+          new Set(keys.map((key) => this.#operations.resolveKey(key).physicalKey)),
         );
 
         try {
@@ -414,7 +422,7 @@ export class Storage
           }
           return deleted;
         } catch (error) {
-          throw this.#wrapDriverError("deleteMany", error);
+          throw this.#operations.wrapDriverError("deleteMany", error);
         }
       },
       (count) => ({ outcome: count > 0 ? "success" : "miss" }),
@@ -427,13 +435,13 @@ export class Storage
     destinationKey: string,
     options?: StorageCopyOptions,
   ): Promise<StorageObjectMetadata> {
-    return this.#observed(
+    return this.#operations.observed(
       "copy",
       () => {
         this.#assertOpen();
-        const source = this.#resolveKey(sourceKey);
-        const dest = this.#resolveKey(destinationKey);
-        return this.#copyResolved(source, dest, options, "copy");
+        const source = this.#operations.resolveKey(sourceKey);
+        const dest = this.#operations.resolveKey(destinationKey);
+        return this.#operations.copyResolved(source, dest, options, "copy");
       },
       (metadata) => ({ outcome: "success", bytes: metadata.size }),
     );
@@ -445,34 +453,34 @@ export class Storage
     destinationKey: string,
     options?: StorageCopyOptions,
   ): Promise<StorageObjectMetadata> {
-    return this.#observed(
+    return this.#operations.observed(
       "move",
       async () => {
         this.#assertOpen();
-        const source = this.#resolveKey(sourceKey);
-        const dest = this.#resolveKey(destinationKey);
+        const source = this.#operations.resolveKey(sourceKey);
+        const dest = this.#operations.resolveKey(destinationKey);
 
         if (source.logicalKey === dest.logicalKey) {
           let existing: StorageObjectMetadata | undefined;
           try {
             existing = await this.#driver.stat(source.physicalKey);
           } catch (error) {
-            throw this.#wrapDriverError("move", error);
+            throw this.#operations.wrapDriverError("move", error);
           }
           if (existing === undefined) {
             throw new StorageNotFoundError(source.logicalKey);
           }
           if (!hasCopyMetadataOverride(options)) {
-            return this.#toLogicalMetadata(existing, source.logicalKey);
+            return this.#operations.toLogicalMetadata(existing, source.logicalKey);
           }
-          return await this.#copyResolved(source, dest, options, "move");
+          return await this.#operations.copyResolved(source, dest, options, "move");
         }
 
-        const copied = await this.#copyResolved(source, dest, options, "move");
+        const copied = await this.#operations.copyResolved(source, dest, options, "move");
         try {
           await this.#driver.delete(source.physicalKey);
         } catch (error) {
-          throw this.#wrapDriverError("move", error);
+          throw this.#operations.wrapDriverError("move", error);
         }
         return copied;
       },
@@ -482,69 +490,9 @@ export class Storage
 
   /** 按前缀、分隔符与游标分页列举对象；结果中的 Key 与前缀已自动剥离当前命名空间前缀。 */
   async list(options?: StorageListOptions): Promise<StorageListResult> {
-    return this.#observed("list", async () => {
+    return this.#operations.observed("list", async () => {
       this.#assertOpen();
-      const { delimiter, limit, cursor } = normalizeListParams(options);
-      const normalizedListPrefix = normalizeStoragePrefix(options?.prefix, this.#listPrefixOptions);
-
-      let physicalPrefix: string;
-      if (this.#prefixWithSlash === "") {
-        physicalPrefix = normalizedListPrefix;
-      } else {
-        physicalPrefix =
-          normalizedListPrefix === ""
-            ? this.#prefixWithSlash
-            : `${this.#prefixWithSlash}${normalizedListPrefix}`;
-        assertStorageByteLength(physicalPrefix, this.#maxKeyLength, "prefix");
-      }
-
-      let rawResult: StorageListResult;
-      try {
-        rawResult = await this.#driver.list({
-          ...(physicalPrefix.length > 0 ? { prefix: physicalPrefix } : {}),
-          ...(delimiter.length > 0 ? { delimiter } : {}),
-          limit,
-          ...(cursor === undefined ? {} : { cursor }),
-        });
-      } catch (error) {
-        throw this.#wrapDriverError("list", error);
-      }
-
-      const boundary = this.#prefixWithSlash;
-      const boundaryLength = boundary.length;
-
-      const objects: StorageObjectMetadata[] = [];
-      for (const item of rawResult.objects) {
-        let logicalKey: string;
-        if (boundaryLength === 0) {
-          logicalKey = item.key;
-        } else {
-          if (!item.key.startsWith(boundary)) continue;
-          logicalKey = item.key.slice(boundaryLength);
-        }
-        if (logicalKey.length === 0) continue;
-        objects.push(this.#toLogicalMetadata(item, logicalKey));
-      }
-
-      const prefixes: string[] = [];
-      for (const rawPrefix of rawResult.prefixes) {
-        let logicalPrefix: string;
-        if (boundaryLength === 0) {
-          logicalPrefix = rawPrefix;
-        } else {
-          if (!rawPrefix.startsWith(boundary)) continue;
-          logicalPrefix = rawPrefix.slice(boundaryLength);
-        }
-        if (logicalPrefix.length === 0) continue;
-        prefixes.push(logicalPrefix);
-      }
-
-      return Object.freeze({
-        objects: Object.freeze(objects),
-        prefixes: Object.freeze(prefixes),
-        ...(rawResult.cursor === undefined ? {} : { cursor: rawResult.cursor }),
-        truncated: Boolean(rawResult.truncated),
-      });
+      return this.#operations.list(options);
     });
   }
 
@@ -568,9 +516,9 @@ export class Storage
 
   /** 生成预签名 URL；若底层驱动不支持则诚实抛出 `StorageCapabilityError`。 */
   async presign(key: string, options?: StoragePresignOptions): Promise<string> {
-    return this.#observed("presign", async () => {
+    return this.#operations.observed("presign", async () => {
       this.#assertOpen();
-      const { physicalKey } = this.#resolveKey(key);
+      const { physicalKey } = this.#operations.resolveKey(key);
       if (typeof this.#driver.presign !== "function") {
         throw new StorageCapabilityError("presign", this.#driver.name);
       }
@@ -594,7 +542,7 @@ export class Storage
           expiresInSeconds,
         });
       } catch (error) {
-        throw this.#wrapDriverError("presign", error);
+        throw this.#operations.wrapDriverError("presign", error);
       }
 
       if (typeof url !== "string" || url.length === 0) {
@@ -643,7 +591,7 @@ export class Storage
 
   /** 幂等关闭当前实例；仅关闭由当前根实例拥有的底层驱动。 */
   close(): Promise<void> {
-    return this.#observed("close", () => this.#closeValue());
+    return this.#operations.observed("close", () => this.#closeValue());
   }
 
   /** Core 生命周期：应用停止阶段关闭存储资源。 */
@@ -681,233 +629,16 @@ export class Storage
         try {
           await this.#driver.close();
         } catch (error) {
-          throw this.#wrapDriverError("close", error);
+          throw this.#operations.wrapDriverError("close", error);
         }
       }
     })();
     return this.#closing;
   }
 
-  async #getResolved(
-    resolved: ResolvedKey,
-    options?: StorageGetOptions,
-  ): Promise<StorageReadResult | undefined> {
-    try {
-      const result = await this.#driver.get(resolved.physicalKey, options);
-      if (result === undefined) return undefined;
-      return Object.freeze({
-        body: result.body,
-        metadata: this.#toLogicalMetadata(result.metadata, resolved.logicalKey),
-      });
-    } catch (error) {
-      throw this.#wrapDriverError("get", error);
-    }
-  }
-
-  async #copyResolved(
-    source: ResolvedKey,
-    dest: ResolvedKey,
-    options: StorageCopyOptions | undefined,
-    operation: "copy" | "move",
-  ): Promise<StorageObjectMetadata> {
-    if (typeof this.#driver.copy === "function") {
-      if (this.#maxObjectSize !== undefined) {
-        let sourceMeta: StorageObjectMetadata | undefined;
-        try {
-          sourceMeta = await this.#driver.stat(source.physicalKey);
-        } catch (error) {
-          throw this.#wrapDriverError(operation, error);
-        }
-        if (sourceMeta === undefined) {
-          throw new StorageNotFoundError(source.logicalKey);
-        }
-        if (sourceMeta.size > this.#maxObjectSize) {
-          throw new StorageSizeLimitError(this.#maxObjectSize, sourceMeta.size);
-        }
-      }
-
-      try {
-        const metadata = await this.#driver.copy(source.physicalKey, dest.physicalKey, options);
-        return this.#toLogicalMetadata(metadata, dest.logicalKey);
-      } catch (error) {
-        if (error instanceof StorageNotFoundError) {
-          throw new StorageNotFoundError(source.logicalKey, { cause: error.cause });
-        }
-        throw this.#wrapDriverError(operation, error);
-      }
-    }
-
-    // 驱动未提供原生 copy 时，自动使用流式 get -> put 回退。
-    let readResult: StorageReadResult | undefined;
-    try {
-      readResult = await this.#driver.get(source.physicalKey);
-    } catch (error) {
-      throw this.#wrapDriverError(operation, error);
-    }
-    if (readResult === undefined) {
-      throw new StorageNotFoundError(source.logicalKey);
-    }
-
-    if (this.#maxObjectSize !== undefined && readResult.metadata.size > this.#maxObjectSize) {
-      await readResult.body.cancel().catch(() => undefined);
-      throw new StorageSizeLimitError(this.#maxObjectSize, readResult.metadata.size);
-    }
-
-    const guardedBody = enforceMaxObjectSize(readResult.body, this.#maxObjectSize);
-    const putOptions: StoragePutOptions = {
-      contentType: options?.contentType ?? readResult.metadata.contentType,
-      ...(options?.contentDisposition === undefined
-        ? {}
-        : { contentDisposition: options.contentDisposition }),
-      ...(options?.contentEncoding === undefined
-        ? {}
-        : { contentEncoding: options.contentEncoding }),
-      ...(options?.acl === undefined ? {} : { acl: options.acl }),
-      ...(options?.customMetadata !== undefined
-        ? { customMetadata: options.customMetadata }
-        : readResult.metadata.customMetadata !== undefined
-          ? { customMetadata: readResult.metadata.customMetadata }
-          : {}),
-    };
-
-    try {
-      const metadata = await this.#driver.put(dest.physicalKey, guardedBody, putOptions);
-      return this.#toLogicalMetadata(metadata, dest.logicalKey);
-    } catch (error) {
-      throw this.#wrapDriverError(operation, error);
-    }
-  }
-
   #assertOpen(): void {
     if (this.closed) {
       throw new StorageClosedError();
-    }
-  }
-
-  #resolveKey(key: string): ResolvedKey {
-    const logicalKey = normalizeStorageKey(key, this.#keyOptions);
-    if (this.#prefixWithSlash === "") {
-      return { logicalKey, physicalKey: logicalKey };
-    }
-    const physicalKey = `${this.#prefixWithSlash}${logicalKey}`;
-    assertStorageByteLength(physicalKey, this.#maxKeyLength, "key");
-    return { logicalKey, physicalKey };
-  }
-
-  #toLogicalMetadata(metadata: StorageObjectMetadata, logicalKey: string): StorageObjectMetadata {
-    if (metadata.key === logicalKey && isMetadataFrozen(metadata)) {
-      return metadata;
-    }
-    const customMetadata =
-      metadata.customMetadata === undefined
-        ? undefined
-        : Object.isFrozen(metadata.customMetadata)
-          ? metadata.customMetadata
-          : Object.freeze({ ...metadata.customMetadata });
-
-    const frozen: {
-      key: string;
-      size: number;
-      contentType?: string;
-      etag?: string;
-      lastModified?: Date;
-      customMetadata?: Readonly<Record<string, string>>;
-    } = {
-      key: logicalKey,
-      size: metadata.size,
-    };
-    if (metadata.contentType !== undefined) frozen.contentType = metadata.contentType;
-    if (metadata.etag !== undefined) frozen.etag = metadata.etag;
-    if (metadata.lastModified !== undefined) {
-      frozen.lastModified = Object.isFrozen(metadata)
-        ? metadata.lastModified
-        : new Date(metadata.lastModified.getTime());
-    }
-    if (customMetadata !== undefined) frozen.customMetadata = customMetadata;
-    return Object.freeze(frozen);
-  }
-
-  #wrapDriverError(operation: StorageOperation, error: unknown): StorageError {
-    if (error instanceof StorageError) {
-      return error;
-    }
-    const wrapped = new StorageDriverError(operation, this.#driver.name, { cause: error });
-    this.#log(
-      "error",
-      `Storage ${operation} failed on driver "${this.#driver.name}".`,
-      {
-        event: `storage.${operation}Failed`,
-        driver: this.#driver.name,
-        operation,
-      },
-      error,
-    );
-    return wrapped;
-  }
-
-  #log(
-    level: "debug" | "warn" | "error",
-    message: string,
-    context: LogContext,
-    error?: unknown,
-  ): void {
-    try {
-      if (level === "error") this.#logger.error(message, error, context);
-      else if (level === "warn") this.#logger.warn(message, context);
-      else this.#logger.debug(message, context);
-    } catch {
-      // 日志属于旁路能力，异常绝不能影响主流程。
-    }
-  }
-
-  #report(
-    operation: StorageOperation,
-    outcome: StorageOperationOutcome,
-    startedAt: number,
-    bytes?: number,
-    error?: unknown,
-  ): void {
-    const observers = this.#observers;
-    if (observers.length === 0) return;
-    const observation: StorageObservation = Object.freeze({
-      operation,
-      driver: this.#driver.name,
-      outcome,
-      durationMs: Math.max(0, performance.now() - startedAt),
-      ...(bytes === undefined ? {} : { bytes }),
-      ...(error === undefined ? {} : { error }),
-    });
-    for (const observer of observers) {
-      try {
-        silenceRejection(observer.onOperation!(observation));
-      } catch {
-        // 隔离同步观测回调异常，确保其余观测器继续接收事件。
-      }
-    }
-  }
-
-  async #observed<T>(
-    operation: StorageOperation,
-    run: () => Promise<T>,
-    classify: (value: T) => {
-      readonly outcome: StorageOperationOutcome;
-      readonly bytes?: number;
-    } = () => ({
-      outcome: "success",
-    }),
-  ): Promise<T> {
-    if (this.#observers.length === 0) {
-      return run();
-    }
-    const startedAt = performance.now();
-    try {
-      const value = await run();
-      const { outcome, bytes } = classify(value);
-      this.#report(operation, outcome, startedAt, bytes);
-      return value;
-    } catch (error) {
-      this.#report(operation, "error", startedAt, undefined, error);
-      throw error;
     }
   }
 }

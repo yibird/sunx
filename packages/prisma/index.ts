@@ -10,7 +10,7 @@ export type {
   PrismaPostgresTargetOptions,
   PrismaPrebuiltClientOptions,
   PrismaSqliteTargetOptions,
-} from "./src/module.ts";
+} from "./src/options.ts";
 
 // Tokens
 export {
@@ -23,14 +23,15 @@ export {
 export { InjectPrisma, InjectTransactionHost, Transactional } from "./src/di-decorators.ts";
 
 // Transaction host & helpers
-export { PrismaTransactionHost, transactionAware } from "./src/transaction.ts";
+export { PrismaTransactionHost } from "./src/transaction/host.ts";
+export { transactionAware } from "./src/transaction/proxy.ts";
 export type {
   AfterCommitCallback,
   PrismaClientLike,
   PrismaTransactionOptions,
   PrismaTransactionalOptions,
   PrismaTxConfig,
-} from "./src/transaction.ts";
+} from "./src/transaction/types.ts";
 
 // Health check
 export { prismaCheck } from "./src/health.ts";

@@ -1,14 +1,13 @@
 import type { GqlExecutionContext, GraphQLContext, GraphQLRouteInfo } from "../context.ts";
 import { GraphQLSchemaError } from "../errors.ts";
+import { getClassEnhancers, getMethodEnhancers } from "../metadata/registry.ts";
 import {
-  getClassEnhancers,
-  getMethodEnhancers,
   type ConcreteConstructor,
   type GraphQLGuardInput,
   type GraphQLInterceptorInput,
   type ResolverMethodMetadata,
   type StandardSchemaLike,
-} from "../metadata.ts";
+} from "../metadata/types.ts";
 
 function isAbortLike(signal: AbortSignal): Error {
   const reason: unknown = signal.reason;

@@ -13,11 +13,8 @@ import {
   getDrizzleTransactionHostToken,
   normalizeDrizzleName,
 } from "./tokens.ts";
-import type {
-  DrizzleTransactionalOptions,
-  DrizzleTransactionHost,
-  DrizzleTxConfig,
-} from "./transaction.ts";
+import type { DrizzleTransactionalOptions, DrizzleTxConfig } from "./transaction/types.ts";
+import type { DrizzleTransactionHost } from "./transaction/host.ts";
 
 function resolveDrizzleToken<T>(token: InjectionToken<T>, connectionName: string): T {
   try {

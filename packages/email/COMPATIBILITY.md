@@ -8,7 +8,7 @@
   - `@sunxjs/email`（`packages/email/index.ts`）：核心门面、模块、内置内存/日志传输、`escapeHtml` 与错误体系（零第三方依赖）。
   - `@sunxjs/email/resend`（`packages/email/src/transports/resend.ts`）：Resend HTTP API 传输器（原生 `fetch`，零第三方依赖）。
   - `@sunxjs/email/webhook`（`packages/email/src/transports/webhook.ts`）：通用 HTTP Webhook 传输器（原生 `fetch`，零第三方依赖）。
-  - `@sunxjs/email/smtp`（`packages/email/src/transports/smtp.ts`）：SMTP 传输器（可选 peer `nodemailer`）。
+  - `@sunxjs/email/smtp`（`packages/email/src/transports/smtp/index.ts`）：SMTP 传输器（可选 peer `nodemailer`）。
   - `@sunxjs/email/testing`（`packages/email/src/testing/contracts.ts`）：`verifyEmailTransportContract()` 传输层契约测试套件。
 - 根入口不导入 `./resend`、`./webhook`、`./smtp` 或 `./testing`；`src/` 下其余深路径与 `Mailer` 构造函数内部参数不属于稳定公共契约。
 - 公共运行时导出清单由 `test/public-api.test.ts` 固定，无默认导出（`default`）。

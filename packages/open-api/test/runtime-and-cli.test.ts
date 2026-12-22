@@ -30,12 +30,12 @@ import {
 } from "../index.ts";
 import { run } from "../src/cli.ts";
 import { buildDocsController } from "../src/controller.ts";
-import { readControllerRoutes } from "../src/generate/document.ts";
+import { readControllerRoutes } from "../src/generate/routes.ts";
 import {
   resolveDocumentInfo,
   resolveOpenApiAsyncOptions,
   resolveOpenApiOptions,
-} from "../src/options.ts";
+} from "../src/options/resolve.ts";
 
 const apps: Application[] = [];
 const tempDirs: string[] = [];

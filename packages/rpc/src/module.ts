@@ -16,12 +16,12 @@ import {
 } from "@sunxjs/core";
 import { RpcConfigurationError } from "./errors.ts";
 import type { RpcRouter } from "./procedure.ts";
+import { RpcServer } from "./server/index.ts";
 import {
-  RpcServer,
   type RpcHttpContextLike,
   type RpcHttpMiddleware,
   type RpcServerOptions,
-} from "./server.ts";
+} from "./server/types.ts";
 
 const RPC_OPTIONS = createToken<RpcModuleOptions>("sunx:rpc:options");
 const RPC_BASE_MODULE = defineModule({ name: "RpcModule" });

@@ -13,11 +13,8 @@ import {
   getPrismaTransactionHostToken,
   normalizePrismaName,
 } from "./tokens.ts";
-import type {
-  PrismaTransactionalOptions,
-  PrismaTransactionHost,
-  PrismaTxConfig,
-} from "./transaction.ts";
+import type { PrismaTransactionalOptions, PrismaTxConfig } from "./transaction/types.ts";
+import type { PrismaTransactionHost } from "./transaction/host.ts";
 
 function resolvePrismaToken<T>(token: InjectionToken<T>, connectionName: string): T {
   try {

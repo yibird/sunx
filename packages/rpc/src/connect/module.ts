@@ -15,8 +15,8 @@ import {
   type ResolvedDependencies,
 } from "@sunxjs/core";
 import { RpcConfigurationError } from "../errors.ts";
-import type { RpcHttpContextLike, RpcHttpMiddleware } from "../server.ts";
-import { ConnectServer, type ConnectServerOptions } from "./handler.ts";
+import type { RpcHttpContextLike, RpcHttpMiddleware } from "../server/types.ts";
+import { ConnectServer, type ConnectServerOptions } from "./handler/index.ts";
 
 const CONNECT_OPTIONS = createToken<ConnectModuleOptions>("sunx:rpc:connect:options");
 const CONNECT_BASE_MODULE = defineModule({ name: "ConnectModule" });

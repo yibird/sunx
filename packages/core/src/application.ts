@@ -1,5 +1,6 @@
 import { Config } from "./config/config.ts";
-import { loadConfig, type ConfigLoadOptions } from "./config/loader.ts";
+import { loadConfig } from "./config/loader.ts";
+import type { ConfigLoadOptions } from "./config/types.ts";
 import type {
   InjectionToken,
   ModuleInput,
@@ -8,40 +9,30 @@ import type {
   ProviderLike,
   ProviderMocker,
 } from "./contracts.ts";
-import type { DependencyGraphSnapshot, DiagnosticEvent } from "./diagnostics.ts";
-import { reportDiagnostic } from "./diagnostics.ts";
+import {
+  type DependencyGraphSnapshot,
+  type DiagnosticEvent,
+  reportDiagnostic,
+} from "./diagnostics.ts";
 import {
   AppError,
   ApplicationStateError,
   ConfigError,
-  LifecycleError,
   ProviderNotReadyError,
   ScopeViolationError,
   ShutdownTimeoutError,
 } from "./error.ts";
 import { createEventBus, EVENT_BUS, type EventBus, type EventMap } from "./event.ts";
-import { Injector } from "./container/injector.ts";
-import { APPLICATION_LIFECYCLE, type ApplicationLifecycle } from "./lifecycle.ts";
-import { createLogger, LOGGER, type Logger } from "./logger.ts";
+import { Injector } from "./container/injector/index.ts";
 import {
-  defineModule,
-  MODULES,
-  ModuleCompiler,
-  type ModuleRef,
-  type ModuleRegistry,
-} from "./module.ts";
+  APPLICATION_LIFECYCLE,
+  type ApplicationState,
+  createApplicationLifecycle,
+} from "./lifecycle.ts";
+import { createLogger, LOGGER, type Logger } from "./logger.ts";
+import { MODULES, type ModuleRef, type ModuleRegistry } from "./module/registry.ts";
+import { ModuleCompiler } from "./module/compiler.ts";
 import type { ScopeContext, ScopeKind } from "./scope.ts";
-
-/** 应用状态；状态转换由 Application 控制，关闭后不能重新初始化或解析。 */
-export type ApplicationState =
-  | "created"
-  | "initializing"
-  | "initialized"
-  | "starting"
-  | "running"
-  | "stopping"
-  | "stopped"
-  | "failed";
 
 export interface ApplicationOptions<C extends Config<any> = Config, E extends object = EventMap> {
   /** 仅在当前应用内替换已注册的 Provider；未知或重复的 Token 会在 `init()` 报错。 */
@@ -93,8 +84,6 @@ export interface Application<C extends Config<any> = Config, E extends object = 
   /** 获取指定模块定义对应的窄解析句柄；只能访问该模块可见的 Provider。 */
   module(definition: ModuleInput): ModuleRef;
 }
-
-export { defineModule };
 
 /** 诊断转日志：常规事件走 debug，钩子失败走 error；用户 Logger 的异常不能中断应用。 */
 function logDiagnostic(logger: Logger, event: DiagnosticEvent): void {
@@ -207,17 +196,7 @@ export function createApp<C extends Config<any> = Config, E extends object = Eve
       },
     });
   const ownsEvents = options.events === undefined;
-  const lifecycleController = new AbortController();
-  const NOOP = (): void => {};
-  const readyCallbacks: Array<{ callback: () => void; active: boolean }> = [];
-  let ready = false;
   let starting = false;
-  /** 同步触发应用取消信号并丢弃所有待执行就绪回调（初始化/启动失败及停止/关闭前均调用）。 */
-  const abortLifecycle = (): void => {
-    ready = false;
-    readyCallbacks.length = 0;
-    if (!lifecycleController.signal.aborted) lifecycleController.abort();
-  };
   const diagnostics = options.diagnostics;
   const report = (event: DiagnosticEvent): void => {
     if (event.type === "lifecycle.hook.failed") {
@@ -234,49 +213,14 @@ export function createApp<C extends Config<any> = Config, E extends object = Eve
   const injectorDiagnostics = (event: DiagnosticEvent): void => {
     if (dynamicDiagnostics) report(event);
   };
-  /**
-   * 按注册顺序同步执行全部 `onReady` 回调；若回调期间重入注册新回调，仍按队列顺序执行。
-   * 任一回调抛错时立即中止生命周期信号、上报诊断并包装为 `LifecycleError`。
-   */
-  const notifyReady = (): void => {
-    try {
-      while (readyCallbacks.length > 0) {
-        const batch = readyCallbacks.splice(0);
-        for (const entry of batch) {
-          if (entry.active) entry.callback();
-        }
-      }
-      ready = true;
-    } catch (cause) {
-      abortLifecycle();
-      if (dynamicDiagnostics) {
-        report({
-          type: "lifecycle.hook.failed",
-          hook: "onReady",
-          provider: undefined,
-          error: cause,
-        });
-      }
-      throw new LifecycleError("onReady", undefined, cause);
-    }
-  };
-  const lifecycle: ApplicationLifecycle = Object.freeze({
-    signal: lifecycleController.signal,
-    onReady(callback: () => void): () => void {
-      if (typeof callback !== "function") throw new TypeError("onReady requires a function.");
-      if (lifecycleController.signal.aborted) return () => {};
-      if (ready) {
-        callback();
-        return () => {};
-      }
-      const entry = { callback, active: true };
-      readyCallbacks.push(entry);
-      return () => {
-        entry.active = false;
-        entry.callback = NOOP;
-      };
-    },
-  });
+  const { lifecycle, abortLifecycle, notifyReady } = createApplicationLifecycle((cause) =>
+    injectorDiagnostics({
+      type: "lifecycle.hook.failed",
+      hook: "onReady",
+      provider: undefined,
+      error: cause,
+    }),
+  );
   const transition = (to: ApplicationState): void => {
     const from = state;
     state = to;

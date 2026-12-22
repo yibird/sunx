@@ -9,7 +9,7 @@ import type {
 import type { AuthSchema, AuthSession } from "../contracts.ts";
 import type { AuthDefinition } from "../define-auth.ts";
 import type { AuthCheckMode, AuthPolicy } from "../rbac.ts";
-import type { AuthService, LoginOptions, LoginResult } from "../service.ts";
+import type { AuthService, LoginOptions, LoginResult } from "../service/index.ts";
 
 /** 支持的 HTTP 令牌提取来源；出于安全考虑，`"query"` 默认关闭且必须显式开启。 */
 export type HttpTokenSource = "header" | "cookie" | "query";

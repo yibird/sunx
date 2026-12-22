@@ -1,3 +1,4 @@
+import { isPromiseLike } from "@sunxjs/core/internal";
 import {
   createLogger,
   packageLogger,
@@ -6,17 +7,12 @@ import {
   type OnApplicationShutdown,
   type OnModuleDestroy,
 } from "@sunxjs/core";
-import { isPromiseLike } from "@sunxjs/core/internal";
 import type {
   CacheNotifier,
-  CacheObservation,
   CacheObserver,
-  CacheOperation,
-  CacheOperationOutcome,
   CacheSerializer,
   CacheSetOptions,
   CacheStore,
-  CacheStoreSetEntry,
   JsonValue,
 } from "../contracts.ts";
 import {
@@ -25,57 +21,32 @@ import {
   CacheNotifierError,
   CacheStoreError,
 } from "../errors.ts";
-import {
-  assertCacheKey,
-  assertCachePattern,
-  matchGlob,
-  physicalKey,
-  physicalPattern,
-} from "../key.ts";
-import {
-  assertCacheTtl,
-  normalizeCacheOptions,
-  type CacheOptions,
-  type NormalizedCacheOptions,
-} from "../options.ts";
+import { assertCacheKey, physicalKey } from "../key.ts";
+import { assertCacheTtl } from "../validation.ts";
+import { normalizeCacheOptions } from "../options.ts";
+import type { CacheOptions, NormalizedCacheOptions } from "../config.ts";
 import { Singleflight } from "../singleflight.ts";
 import { MemoryStore } from "../stores/memory-store.ts";
+import { CacheTelemetry } from "./telemetry.ts";
+import type { CacheStoreContext } from "./store-context.ts";
+import { CacheWriter } from "./writer.ts";
+import { CacheReader } from "./reader.ts";
 import {
   assertScopePrefix,
-  normalizeTtl,
   outcomeBooleanHit,
   outcomeBooleanSuccess,
   outcomeCountSuccess,
   outcomeDefined,
   outcomeMapHit,
-  outcomeSuccess,
   outcomeTtlHit,
   TELEMETRY_ATTACH,
-  TELEMETRY_SOURCE,
   type CacheFactory,
-  type KeyToken,
   type Writable,
 } from "./utils.ts";
-import {
-  handleInvalidationMessage,
-  handleReconnectEvent,
-  publishInvalidation,
-  publishKeyInvalidations,
-  type InvalidationContext,
-} from "./invalidation.ts";
+import { handleInvalidationMessage, handleReconnectEvent } from "./invalidation.ts";
 import { CacheKeyGuard } from "./key-guard.ts";
 import { createScopedCacheView, type ScopedCache } from "./scoped.ts";
-import {
-  clearCacheStore,
-  deserializeValue,
-  isSyncMemoryStore,
-  readRemoteWithTtl,
-  readStoreBatch,
-  readStoreBatchWithTtl,
-  readStoreKey,
-  readStoreTtl,
-  serializeValue,
-} from "./store-ops.ts";
+import { deserializeValue, isSyncMemoryStore } from "./store-ops.ts";
 
 /**
  * 公共缓存 API；请通过 `createCache()` 或 `CacheModule` 创建实例。
@@ -91,6 +62,10 @@ import {
 export class Cache<Value = JsonValue>
   implements OnApplicationShutdown, OnModuleDestroy, Disposable, AsyncDisposable
 {
+  readonly #writer: CacheWriter;
+
+  readonly #reader: CacheReader;
+
   readonly #namespace: string;
   readonly #defaultTtl: number;
   readonly #maxKeyLength: number;
@@ -101,13 +76,11 @@ export class Cache<Value = JsonValue>
   readonly #ownsRemote: boolean;
   readonly #notifier: CacheNotifier | undefined;
   readonly #ownsNotifier: boolean;
-  readonly #localBackfillTtl: number;
   readonly #failures: NormalizedCacheOptions["failures"];
   readonly #singleflight: Singleflight | undefined;
   readonly #guard: CacheKeyGuard;
-  readonly #invalidationCtx: InvalidationContext;
-  readonly #observers: CacheObserver[];
-  #telemetrySources: Set<unknown> | undefined;
+  readonly #context: CacheStoreContext;
+  readonly #telemetry: CacheTelemetry;
   readonly #logger: Logger;
   /** 本实例唯一标识，用于识别并跳过自身发出的失效广播。 */
   readonly #origin = crypto.randomUUID();
@@ -176,13 +149,12 @@ export class Cache<Value = JsonValue>
     this.#ownsRemote = normalized.ownsRemoteStore;
     this.#notifier = normalized.notifier;
     this.#ownsNotifier = normalized.ownsNotifier;
-    this.#localBackfillTtl = normalized.localBackfillTtl;
     this.#failures = normalized.failures;
     this.#singleflight = normalized.singleflightEnabled ? new Singleflight() : undefined;
     this.#guard = new CacheKeyGuard(this.#singleflight);
-    this.#observers = [...normalized.observers];
+    this.#telemetry = new CacheTelemetry(normalized.observers);
     this.#logger = resolvedLogger;
-    this.#invalidationCtx = {
+    this.#context = {
       namespace: this.#namespace,
       origin: this.#origin,
       maxKeyLength: this.#maxKeyLength,
@@ -193,40 +165,21 @@ export class Cache<Value = JsonValue>
       guard: this.#guard,
       isClosed: () => this.#closed,
       queueLocal: (operation) => this.#queueLocal(operation),
+      assertOpen: () => this.#assertOpen(),
+      physicalKey: (key) => this.#physicalKey(key),
+      resolveTtl: (options) => this.#resolveTtl(options),
+      readError: (operation, store, cause) => this.#onReadError(operation, store, cause),
+      serializer: this.#serializer,
+      remote: this.#remote,
+      localBackfillTtl: normalized.localBackfillTtl,
     };
+    this.#reader = new CacheReader(this.#context);
+    this.#writer = new CacheWriter(this.#context);
   }
 
   /** @internal 供 `@sunxjs/observability` 等桥接包在运行期按需挂载 `CacheObserver`，按 source 去重。 */
   [TELEMETRY_ATTACH](observer: CacheObserver): void {
-    if (
-      typeof observer !== "object" ||
-      observer === null ||
-      Array.isArray(observer) ||
-      typeof observer.onOperation !== "function"
-    ) {
-      throw new CacheConfigurationError("Cache observer must implement onOperation().");
-    }
-    const source = (observer as unknown as Record<PropertyKey, unknown>)[TELEMETRY_SOURCE];
-    if (source !== undefined) {
-      const sources = this.#ensureTelemetrySources();
-      if (sources.has(source)) return;
-      sources.add(source);
-    } else if (this.#observers.includes(observer)) {
-      return;
-    }
-    this.#observers.push(observer);
-  }
-
-  #ensureTelemetrySources(): Set<unknown> {
-    if (this.#telemetrySources === undefined) {
-      const sources = new Set<unknown>();
-      for (const obs of this.#observers) {
-        const src = (obs as unknown as Record<PropertyKey, unknown>)[TELEMETRY_SOURCE];
-        if (src !== undefined) sources.add(src);
-      }
-      this.#telemetrySources = sources;
-    }
-    return this.#telemetrySources;
+    this.#telemetry.attach(observer);
   }
 
   /** 规范化配置、创建默认本地 `MemoryStore`（如需要）并建立 Notifier 订阅；初始化失败时自动回滚资源。 */
@@ -278,260 +231,22 @@ export class Cache<Value = JsonValue>
 
   /** 读取单个逻辑 Key；未命中返回 `undefined`，`null`/`false`/`0`/`""` 均原样返回。 */
   get<T = unknown>(key: string): Promise<T | undefined> {
-    if (this.#observers.length === 0) return this.#getValue<T>(key);
-    return this.#observed("get", () => this.#getValue<T>(key), outcomeDefined);
-  }
-
-  async #getValue<T>(key: string): Promise<T | undefined> {
-    this.#assertOpen();
-    const target = this.#physicalKey(key);
-
-    if (this.#local) {
-      let raw: string | undefined;
-      try {
-        raw = await this.#local.get(target);
-      } catch (cause) {
-        this.#onReadError("get", "local", cause);
-      }
-      if (raw !== undefined) return deserializeValue<T>(this.#serializer, raw);
-    }
-
-    if (!this.#remote) return undefined;
-    return this.#getRemoteValue<T>(target);
-  }
-
-  /** 读取 L2 并在多级模式下受代际保护地回填 L1；若 L2 实现 `getWithTtl()` 则单次 RPC 完成读取与 TTL 获取。 */
-  async #getRemoteValue<T>(target: string): Promise<T | undefined> {
-    const remote = this.#remote!;
-    if (!this.#local) {
-      const raw = await readStoreKey(remote, "remote", target, this.#readError);
-      if (raw === undefined) return undefined;
-      return deserializeValue<T>(this.#serializer, raw);
-    }
-
-    const token = this.#guard.capture(target);
-    try {
-      if (typeof remote.getWithTtl === "function") {
-        const startedAt = performance.now();
-        const entry = await readRemoteWithTtl(remote, target, this.#readError);
-        if (entry === undefined) return undefined;
-
-        const decoded = deserializeValue<T>(this.#serializer, entry.value);
-        const value = isPromiseLike(decoded) ? await decoded : decoded;
-        await this.#backfillLocalWithTtl(
-          target,
-          entry.value,
-          normalizeTtl(entry.ttl),
-          startedAt,
-          token,
-        );
-        return value;
-      }
-
-      const raw = await readStoreKey(remote, "remote", target, this.#readError);
-      if (raw === undefined) return undefined;
-
-      const decoded = deserializeValue<T>(this.#serializer, raw);
-      const value = isPromiseLike(decoded) ? await decoded : decoded;
-      await this.#backfillLocal(target, raw, token);
-      return value;
-    } finally {
-      this.#guard.release(token);
-    }
+    if (!this.#telemetry.enabled) return this.#reader.getValue<T>(key);
+    return this.#telemetry.run("get", () => this.#reader.getValue<T>(key), outcomeDefined);
   }
 
   /**
    * 批量读取多个逻辑 Key，返回仅包含命中项的 `Map<string, T>`（保持输入顺序，自动去重）。
    */
   mget<T = unknown>(keys: readonly string[]): Promise<Map<string, T>> {
-    if (this.#observers.length === 0) return this.#mgetValue<T>(keys);
-    return this.#observed("mget", () => this.#mgetValue<T>(keys), outcomeMapHit);
-  }
-
-  async #mgetValue<T>(keys: readonly string[]): Promise<Map<string, T>> {
-    this.#assertOpen();
-    if (!Array.isArray(keys)) {
-      throw new CacheConfigurationError("Cache mget keys must be an array.");
-    }
-
-    const unique: Array<{ readonly key: string; readonly target: string }> = [];
-    const seen = new Set<string>();
-    for (const key of keys) {
-      const target = this.#physicalKey(key);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      unique.push({ key, target });
-    }
-    if (unique.length === 0) return new Map<string, T>();
-
-    const found = new Map<number, T>();
-    const misses: Array<{ readonly index: number; readonly key: string; readonly target: string }> =
-      [];
-
-    if (this.#local) {
-      if (typeof this.#local.mget === "function") {
-        const raws = await readStoreBatch(
-          this.#local,
-          "local",
-          unique.map((item) => item.target),
-          this.#readError,
-        );
-        if (raws === undefined) {
-          for (let i = 0; i < unique.length; i++) {
-            const item = unique[i]!;
-            misses.push({ index: i, key: item.key, target: item.target });
-          }
-        } else {
-          for (let i = 0; i < unique.length; i++) {
-            const raw = raws[i];
-            if (raw !== undefined) {
-              const decoded = deserializeValue<T>(this.#serializer, raw);
-              found.set(i, isPromiseLike(decoded) ? await decoded : decoded);
-            } else {
-              const item = unique[i]!;
-              misses.push({ index: i, key: item.key, target: item.target });
-            }
-          }
-        }
-      } else {
-        await Promise.all(
-          unique.map(async (item, index) => {
-            const raw = await readStoreKey(this.#local!, "local", item.target, this.#readError);
-            if (raw !== undefined) {
-              found.set(index, await deserializeValue<T>(this.#serializer, raw));
-            } else {
-              misses.push({ index, key: item.key, target: item.target });
-            }
-          }),
-        );
-      }
-    } else {
-      for (let i = 0; i < unique.length; i++) {
-        const item = unique[i]!;
-        misses.push({ index: i, key: item.key, target: item.target });
-      }
-    }
-
-    if (this.#remote && misses.length > 0) {
-      if (this.#local && typeof this.#remote.mgetWithTtl === "function") {
-        const tokens = misses.map((item) => this.#guard.capture(item.target));
-        const startedAt = performance.now();
-        try {
-          const entries = await readStoreBatchWithTtl(
-            this.#remote,
-            "remote",
-            misses.map((item) => item.target),
-            this.#readError,
-          );
-          if (entries !== undefined) {
-            await Promise.all(
-              misses.map(async (item, idx) => {
-                const entry = entries[idx];
-                if (entry === undefined) return;
-                const decoded = deserializeValue<T>(this.#serializer, entry.value);
-                const value = isPromiseLike(decoded) ? await decoded : decoded;
-                found.set(item.index, value);
-                await this.#backfillLocalWithTtl(
-                  item.target,
-                  entry.value,
-                  normalizeTtl(entry.ttl),
-                  startedAt,
-                  tokens[idx]!,
-                );
-              }),
-            );
-          }
-        } finally {
-          for (const token of tokens) this.#guard.release(token);
-        }
-      } else if (typeof this.#remote.mget === "function") {
-        const tokens = this.#local
-          ? misses.map((item) => this.#guard.capture(item.target))
-          : undefined;
-        try {
-          const raws = await readStoreBatch(
-            this.#remote,
-            "remote",
-            misses.map((item) => item.target),
-            this.#readError,
-          );
-          if (raws !== undefined) {
-            await Promise.all(
-              misses.map(async (item, idx) => {
-                const raw = raws[idx];
-                if (raw === undefined) return;
-                const decoded = deserializeValue<T>(this.#serializer, raw);
-                const value = isPromiseLike(decoded) ? await decoded : decoded;
-                found.set(item.index, value);
-                if (tokens) await this.#backfillLocal(item.target, raw, tokens[idx]!);
-              }),
-            );
-          }
-        } finally {
-          if (tokens) {
-            for (const token of tokens) this.#guard.release(token);
-          }
-        }
-      } else {
-        await Promise.all(
-          misses.map(async (item) => {
-            const value = await this.#getRemoteValue<T>(item.target);
-            if (value !== undefined) found.set(item.index, value);
-          }),
-        );
-      }
-    }
-
-    const result = new Map<string, T>();
-    for (let i = 0; i < unique.length; i++) {
-      if (found.has(i)) result.set(unique[i]!.key, found.get(i)!);
-    }
-    return result;
+    if (!this.#telemetry.enabled) return this.#reader.mgetValue<T>(keys);
+    return this.#telemetry.run("mget", () => this.#reader.mgetValue<T>(keys), outcomeMapHit);
   }
 
   /** 写入单个逻辑 Key；拒绝顶层 `undefined`，`null` 等其他值均可正常缓存。 */
   set<T>(key: string, value: Writable<Value, T>, options?: CacheSetOptions): Promise<void> {
-    if (this.#observers.length === 0) return this.#setValue(key, value, options);
-    return this.#observed("set", () => this.#setValue(key, value, options));
-  }
-
-  async #setValue<T>(
-    key: string,
-    value: T,
-    options?: CacheSetOptions,
-    forgetSingleflight = true,
-  ): Promise<void> {
-    this.#assertOpen();
-    const target = this.#physicalKey(key);
-    const ttl = this.#resolveTtl(options);
-    // 在进入变更代际前先完成值校验与序列化，避免非法写入误递增代际或摘除 singleflight。
-    if (value === undefined) throw new CacheConfigurationError("Cache values cannot be undefined.");
-    const serialized = await serializeValue(this.#serializer, value);
-    this.#assertOpen();
-
-    await this.#guard.withKeyMutation(
-      target,
-      async () => {
-        if (!this.#remote) {
-          try {
-            await this.#queueLocal(() => this.#local!.set(target, serialized, { ttl }));
-          } catch (cause) {
-            throw new CacheStoreError("set", "local", { cause });
-          }
-          await publishInvalidation(this.#invalidationCtx, { keys: [key] });
-          return;
-        }
-
-        if (this.#local) await this.#invalidateLocal(target);
-        try {
-          await this.#remote.set(target, serialized, { ttl });
-        } catch (cause) {
-          throw new CacheStoreError("set", "remote", { cause });
-        }
-        await publishInvalidation(this.#invalidationCtx, { keys: [key] });
-      },
-      forgetSingleflight,
-    );
+    if (!this.#telemetry.enabled) return this.#writer.setValue(key, value, options);
+    return this.#telemetry.run("set", () => this.#writer.setValue(key, value, options));
   }
 
   /** 批量写入多个逻辑 Key（支持 `[key, value][]` 或 `Map<string, T>`）。 */
@@ -550,232 +265,32 @@ export class Cache<Value = JsonValue>
     entries: readonly (readonly [string, T])[] | ReadonlyMap<string, T>,
     options?: CacheSetOptions,
   ): Promise<void> {
-    if (this.#observers.length === 0) return this.#msetValue(entries, options);
-    return this.#observed("mset", () => this.#msetValue(entries, options));
-  }
-
-  async #msetValue<T>(
-    entries: readonly (readonly [string, T])[] | ReadonlyMap<string, T>,
-    options?: CacheSetOptions,
-  ): Promise<void> {
-    this.#assertOpen();
-    const ttl = this.#resolveTtl(options);
-    if (!(entries instanceof Map) && !Array.isArray(entries)) {
-      throw new CacheConfigurationError(
-        "Cache mset entries must be a Map or an array of [key, value] pairs.",
-      );
-    }
-
-    const deduped = new Map<
-      string,
-      { readonly key: string; readonly target: string; readonly value: T }
-    >();
-    if (entries instanceof Map) {
-      for (const [key, value] of entries) {
-        const target = this.#physicalKey(key);
-        if (value === undefined)
-          throw new CacheConfigurationError("Cache values cannot be undefined.");
-        deduped.set(key, { key, target, value });
-      }
-    } else {
-      for (const entry of entries) {
-        if (!Array.isArray(entry) || entry.length < 2) {
-          throw new CacheConfigurationError("Each Cache mset entry must be a [key, value] pair.");
-        }
-        const [key, value] = entry;
-        const target = this.#physicalKey(key);
-        if (value === undefined)
-          throw new CacheConfigurationError("Cache values cannot be undefined.");
-        deduped.set(key, { key, target, value });
-      }
-    }
-    if (deduped.size === 0) return;
-
-    const items = [...deduped.values()];
-    const serializedValues = await Promise.all(
-      items.map((item) => serializeValue(this.#serializer, item.value)),
-    );
-    this.#assertOpen();
-
-    const targets = items.map((item) => item.target);
-    const logicalKeys = items.map((item) => item.key);
-    const toBatchEntries = (): CacheStoreSetEntry[] =>
-      items.map((item, i) => ({ key: item.target, value: serializedValues[i]!, ttl }));
-
-    await this.#guard.withKeyMutations(targets, async () => {
-      if (!this.#remote) {
-        try {
-          await this.#queueLocal(async () => {
-            if (typeof this.#local!.mset === "function") {
-              await this.#local!.mset(toBatchEntries());
-              return;
-            }
-            for (let i = 0; i < items.length; i++) {
-              await this.#local!.set(items[i]!.target, serializedValues[i]!, { ttl });
-            }
-          });
-        } catch (cause) {
-          throw new CacheStoreError("set", "local", { cause });
-        }
-        await publishKeyInvalidations(this.#invalidationCtx, logicalKeys);
-        return;
-      }
-
-      if (this.#local) await this.#invalidateLocalKeys(targets);
-      try {
-        if (typeof this.#remote.mset === "function") {
-          await this.#remote.mset(toBatchEntries());
-        } else {
-          await Promise.all(
-            items.map((item, i) => this.#remote!.set(item.target, serializedValues[i]!, { ttl })),
-          );
-        }
-      } catch (cause) {
-        throw new CacheStoreError("set", "remote", { cause });
-      }
-      await publishKeyInvalidations(this.#invalidationCtx, logicalKeys);
-    });
+    if (!this.#telemetry.enabled) return this.#writer.msetValue(entries, options);
+    return this.#telemetry.run("mset", () => this.#writer.msetValue(entries, options));
   }
 
   /** 删除单个逻辑 Key；返回权威层在删除前是否存在该 Key。 */
   del(key: string): Promise<boolean> {
-    if (this.#observers.length === 0) return this.#delValue(key);
-    return this.#observed("del", () => this.#delValue(key), outcomeBooleanSuccess);
-  }
-
-  async #delValue(key: string): Promise<boolean> {
-    this.#assertOpen();
-    const target = this.#physicalKey(key);
-    return this.#guard.withKeyMutation(target, async () => {
-      let localDeleted = false;
-
-      if (this.#local) {
-        try {
-          localDeleted = await this.#queueLocal(() => this.#local!.del(target));
-        } catch (cause) {
-          if (!this.#remote) throw new CacheStoreError("del", "local", { cause });
-          this.#logger.error("Cache L1 delete failed.", cause, { event: "cache.l1DeleteFailed" });
-        }
-      }
-
-      let deleted = localDeleted;
-      if (this.#remote) {
-        try {
-          deleted = await this.#remote.del(target);
-        } catch (cause) {
-          throw new CacheStoreError("del", "remote", { cause });
-        }
-      }
-      await publishInvalidation(this.#invalidationCtx, { keys: [key] });
-      return deleted;
-    });
+    if (!this.#telemetry.enabled) return this.#writer.delValue(key);
+    return this.#telemetry.run("del", () => this.#writer.delValue(key), outcomeBooleanSuccess);
   }
 
   /** 批量删除多个逻辑 Key，返回权威层实际删除的条目数（自动去重）。 */
   mdel(keys: readonly string[]): Promise<number> {
-    if (this.#observers.length === 0) return this.#mdelValue(keys);
-    return this.#observed("mdel", () => this.#mdelValue(keys), outcomeCountSuccess);
-  }
-
-  async #mdelValue(keys: readonly string[]): Promise<number> {
-    this.#assertOpen();
-    if (!Array.isArray(keys)) {
-      throw new CacheConfigurationError("Cache mdel keys must be an array.");
-    }
-
-    const logicalKeys: string[] = [];
-    const targets: string[] = [];
-    const seen = new Set<string>();
-    for (const key of keys) {
-      const target = this.#physicalKey(key);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      logicalKeys.push(key);
-      targets.push(target);
-    }
-    if (targets.length === 0) return 0;
-
-    return this.#guard.withKeyMutations(targets, async () => {
-      let localDeleted = 0;
-      if (this.#local) {
-        try {
-          localDeleted = await this.#queueLocal(async () => {
-            if (typeof this.#local!.mdel === "function") {
-              return this.#local!.mdel(targets);
-            }
-            let count = 0;
-            for (const target of targets) {
-              if (await this.#local!.del(target)) count++;
-            }
-            return count;
-          });
-        } catch (cause) {
-          if (!this.#remote) throw new CacheStoreError("del", "local", { cause });
-          this.#logger.error("Cache L1 delete failed.", cause, { event: "cache.l1DeleteFailed" });
-        }
-      }
-
-      let deleted = localDeleted;
-      if (this.#remote) {
-        try {
-          if (typeof this.#remote.mdel === "function") {
-            deleted = await this.#remote.mdel(targets);
-          } else {
-            const results = await Promise.all(targets.map((target) => this.#remote!.del(target)));
-            deleted = results.reduce((sum, existed) => sum + (existed ? 1 : 0), 0);
-          }
-        } catch (cause) {
-          throw new CacheStoreError("del", "remote", { cause });
-        }
-      }
-      await publishKeyInvalidations(this.#invalidationCtx, logicalKeys);
-      return deleted;
-    });
+    if (!this.#telemetry.enabled) return this.#writer.mdelValue(keys);
+    return this.#telemetry.run("mdel", () => this.#writer.mdelValue(keys), outcomeCountSuccess);
   }
 
   /** 判断逻辑 Key 是否存在（优先查 L1，未命中再查 L2）。 */
   has(key: string): Promise<boolean> {
-    if (this.#observers.length === 0) return this.#hasValue(key);
-    return this.#observed("has", () => this.#hasValue(key), outcomeBooleanHit);
-  }
-
-  async #hasValue(key: string): Promise<boolean> {
-    this.#assertOpen();
-    const target = this.#physicalKey(key);
-    if (this.#local) {
-      try {
-        if (await this.#local.has(target)) return true;
-      } catch (cause) {
-        this.#onReadError("has", "local", cause);
-      }
-    }
-    if (!this.#remote) return false;
-    try {
-      return await this.#remote.has(target);
-    } catch (cause) {
-      this.#onReadError("has", "remote", cause);
-      return false;
-    }
+    if (!this.#telemetry.enabled) return this.#reader.hasValue(key);
+    return this.#telemetry.run("has", () => this.#reader.hasValue(key), outcomeBooleanHit);
   }
 
   /** 查询逻辑 Key 的剩余 TTL（毫秒）：`> 0` 剩余时间，`0` 不存在/已过期，`-1` 永不过期；多级模式以 L2 为权威。 */
   getTtl(key: string): Promise<number> {
-    if (this.#observers.length === 0) return this.#getTtlValue(key);
-    return this.#observed("getTtl", () => this.#getTtlValue(key), outcomeTtlHit);
-  }
-
-  async #getTtlValue(key: string): Promise<number> {
-    this.#assertOpen();
-    const target = this.#physicalKey(key);
-    if (!this.#remote) {
-      try {
-        return normalizeTtl(await this.#local!.getTtl(target));
-      } catch (cause) {
-        this.#onReadError("getTtl", "local", cause);
-        return 0;
-      }
-    }
-    return readStoreTtl(this.#remote, "remote", target, this.#readError);
+    if (!this.#telemetry.enabled) return this.#reader.getTtlValue(key);
+    return this.#telemetry.run("getTtl", () => this.#reader.getTtlValue(key), outcomeTtlHit);
   }
 
   /** 返回当前 namespace 下所有逻辑 Key；顺序不保证。 */
@@ -785,95 +300,24 @@ export class Cache<Value = JsonValue>
 
   /** 按 Glob pattern 返回当前 namespace 的逻辑 Key；多级模式以 L2 为权威，不会混入仅存于 L1 的陈旧 Key。 */
   getKeysByPattern(pattern: string): Promise<string[]> {
-    if (this.#observers.length === 0) return this.#getKeysByPatternValue(pattern);
-    return this.#observed("keys", () => this.#getKeysByPatternValue(pattern));
-  }
-
-  async #getKeysByPatternValue(pattern: string): Promise<string[]> {
-    this.#assertOpen();
-    assertCachePattern(pattern, this.#maxKeyLength);
-    const store = this.#keyStore();
-    const physical = physicalPattern(this.#namespace, pattern);
-
-    let raw: readonly string[];
-    try {
-      raw = await store.store.keys!(physical);
-    } catch (cause) {
-      throw new CacheStoreError("keys", store.label, { cause });
-    }
-    if (!Array.isArray(raw)) {
-      throw new CacheStoreError("keys", store.label, {
-        cause: new TypeError("Cache store keys() must return an array."),
-      });
-    }
-
-    const prefix = this.#namespace === "" ? "" : `${this.#namespace}:`;
-
-    // 原生 MemoryStore.keys() 已按 matchGlob(physical, key) 精确过滤且无重复，跳过冗余 Glob 复核与 Set 去重。
-    if (store.store instanceof MemoryStore && store.store.keys === MemoryStore.prototype.keys) {
-      const result: string[] = [];
-      for (const physicalKeyValue of raw) {
-        const key = prefix === "" ? physicalKeyValue : physicalKeyValue.slice(prefix.length);
-        if (key.length > 0 && key.length <= this.#maxKeyLength) result.push(key);
-      }
-      return result;
-    }
-
-    const keys = new Set<string>();
-    for (const physicalKeyValue of raw) {
-      if (typeof physicalKeyValue !== "string" || !physicalKeyValue.startsWith(prefix)) continue;
-      if (!matchGlob(physical, physicalKeyValue)) continue;
-      const key = prefix === "" ? physicalKeyValue : physicalKeyValue.slice(prefix.length);
-      if (key.length > 0 && key.length <= this.#maxKeyLength) keys.add(key);
-    }
-    return [...keys];
+    if (!this.#telemetry.enabled) return this.#writer.getKeysByPatternValue(pattern);
+    return this.#telemetry.run("keys", () => this.#writer.getKeysByPatternValue(pattern));
   }
 
   /** 按 Glob pattern 删除当前 namespace 下匹配的 Key，并返回权威层删除数量。 */
   delByPattern(pattern: string): Promise<number> {
-    if (this.#observers.length === 0) return this.#delByPatternValue(pattern);
-    return this.#observed(
+    if (!this.#telemetry.enabled) return this.#writer.delByPatternValue(pattern);
+    return this.#telemetry.run(
       "delByPattern",
-      () => this.#delByPatternValue(pattern),
+      () => this.#writer.delByPatternValue(pattern),
       outcomeCountSuccess,
     );
   }
 
-  async #delByPatternValue(pattern: string): Promise<number> {
-    this.#assertOpen();
-    assertCachePattern(pattern, this.#maxKeyLength);
-    const target = physicalPattern(this.#namespace, pattern);
-    return this.#guard.withNamespaceMutation(async () => {
-      let localCount = 0;
-
-      if (this.#local) {
-        try {
-          localCount = await this.#queueLocal(() => this.#local!.delByPattern(target));
-        } catch (cause) {
-          if (!this.#remote) throw new CacheStoreError("delByPattern", "local", { cause });
-          this.#logger.error("Cache L1 pattern delete failed.", cause, {
-            event: "cache.l1PatternDeleteFailed",
-          });
-        }
-      }
-
-      let deleted = localCount;
-      if (this.#remote) {
-        try {
-          deleted = await this.#remote.delByPattern(target);
-        } catch (cause) {
-          throw new CacheStoreError("delByPattern", "remote", { cause });
-        }
-      }
-      await publishInvalidation(this.#invalidationCtx, { pattern });
-      return deleted;
-    });
-  }
-
   /** 清空当前 namespace 下的缓存。 */
   clear(): Promise<void> {
-    if (this.#observers.length === 0) return this.#clearValue();
-    return this.#observed("clear", () => this.#clearValue());
+    if (!this.#telemetry.enabled) return this.#writer.clearValue();
+    return this.#telemetry.run("clear", () => this.#writer.clearValue());
   }
 
   /** 返回绑定子前缀的轻量缓存视图。 */
@@ -883,38 +327,13 @@ export class Cache<Value = JsonValue>
     return createScopedCacheView(this, clean);
   }
 
-  async #clearValue(): Promise<void> {
-    this.#assertOpen();
-    await this.#guard.withNamespaceMutation(async () => {
-      await clearCacheStore(
-        this.#local,
-        this.#namespace,
-        "local",
-        this.#remote === undefined,
-        (op) => this.#queueLocal(op),
-        this.#logger,
-      );
-      if (this.#remote) {
-        await clearCacheStore(
-          this.#remote,
-          this.#namespace,
-          "remote",
-          true,
-          undefined,
-          this.#logger,
-        );
-      }
-      await publishInvalidation(this.#invalidationCtx, { clear: true });
-    });
-  }
-
   /** 读穿缓存辅助方法：命中直接返回，未命中时执行 `factory()` 回源并按代际安全写回。 */
   async getOrSet<T>(
     key: string,
     factory: CacheFactory<Value, T>,
     options?: CacheSetOptions,
   ): Promise<T> {
-    const hasObservers = this.#observers.length > 0;
+    const hasObservers = this.#telemetry.enabled;
     const startedAt = hasObservers ? performance.now() : 0;
     let target: string;
     try {
@@ -925,7 +344,7 @@ export class Cache<Value = JsonValue>
         throw new CacheConfigurationError("Cache getOrSet factory must be a function.");
       }
     } catch (error) {
-      if (hasObservers) this.#report("get", "error", startedAt, error);
+      if (hasObservers) this.#telemetry.report("get", "error", startedAt, error);
       throw error;
     }
 
@@ -945,13 +364,13 @@ export class Cache<Value = JsonValue>
           const decoded = deserializeValue<T>(this.#serializer, raw);
           const value = isPromiseLike(decoded) ? await decoded : decoded;
           if (value !== undefined) {
-            if (hasObservers) this.#report("get", "hit", startedAt);
+            if (hasObservers) this.#telemetry.report("get", "hit", startedAt);
             return value;
           }
         }
         localChecked = !this.#closed && this.#guard.isCleanFor(target, preCheckSeq);
       } catch (error) {
-        if (hasObservers) this.#report("get", "error", startedAt, error);
+        if (hasObservers) this.#telemetry.report("get", "error", startedAt, error);
         throw error;
       }
     }
@@ -967,23 +386,23 @@ export class Cache<Value = JsonValue>
         let hasGetError = false;
         try {
           if (skipLocal) {
-            if (this.#remote) cached = await this.#getRemoteValue<T>(target);
+            if (this.#remote) cached = await this.#reader.getRemoteValue<T>(target);
           } else {
-            cached = await this.#getValue<T>(key);
+            cached = await this.#reader.getValue<T>(key);
           }
 
           if (cached === undefined && !this.#closed && !this.#guard.isFresh(token)) {
             this.#guard.release(token);
             token = this.#guard.capture(target);
-            cached = await this.#getValue<T>(key);
+            cached = await this.#reader.getValue<T>(key);
           }
         } catch (error) {
           hasGetError = true;
           getError = error;
         }
         if (hasObservers) {
-          if (hasGetError) this.#report("get", "error", startedAt, getError);
-          else this.#report("get", cached === undefined ? "miss" : "hit", startedAt);
+          if (hasGetError) this.#telemetry.report("get", "error", startedAt, getError);
+          else this.#telemetry.report("get", cached === undefined ? "miss" : "hit", startedAt);
         }
         if (hasGetError) throw getError;
         if (cached !== undefined) return cached;
@@ -991,7 +410,7 @@ export class Cache<Value = JsonValue>
         const value = await factory();
         // 计算期间如果发生变更或实例关闭，旧结果不得覆盖新值。
         if (value !== undefined && !this.#closed && this.#guard.isFresh(token)) {
-          await this.#observed("set", () => this.#setValue(key, value, options, false));
+          await this.#telemetry.run("set", () => this.#writer.setValue(key, value, options, false));
         }
         return value;
       } finally {
@@ -1006,8 +425,8 @@ export class Cache<Value = JsonValue>
   /** 取消通知订阅并关闭由 Cache 拥有的存储与通知器资源；幂等且不重复上报 `close` 观测事件。 */
   close(): Promise<void> {
     if (this.#closing) return this.#closing;
-    if (this.#observers.length === 0) return this.#closeValue();
-    return this.#observed("close", () => this.#closeValue());
+    if (!this.#telemetry.enabled) return this.#closeValue();
+    return this.#telemetry.run("close", () => this.#closeValue());
   }
 
   #closeValue(): Promise<void> {
@@ -1091,7 +510,7 @@ export class Cache<Value = JsonValue>
 
     try {
       const unsubscribe = await this.#notifier.subscribe((message) =>
-        handleInvalidationMessage(this.#invalidationCtx, message),
+        handleInvalidationMessage(this.#context, message),
       );
       if (typeof unsubscribe !== "function") {
         throw new TypeError("Cache notifier subscribe() must return an unsubscribe function.");
@@ -1104,7 +523,7 @@ export class Cache<Value = JsonValue>
     if (this.#notifier.onReconnect) {
       try {
         const unsubscribeReconnect = this.#notifier.onReconnect(() =>
-          handleReconnectEvent(this.#invalidationCtx),
+          handleReconnectEvent(this.#context),
         );
         if (typeof unsubscribeReconnect !== "function") {
           throw new TypeError("Cache notifier onReconnect() must return an unsubscribe function.");
@@ -1116,102 +535,8 @@ export class Cache<Value = JsonValue>
     }
   }
 
-  async #backfillLocal(target: string, raw: string, token: KeyToken): Promise<void> {
-    if (this.#closed || !this.#local || !this.#remote || !this.#guard.isFresh(token)) return;
-    const startedAt = performance.now();
-    let remaining: number;
-    try {
-      remaining = normalizeTtl(await this.#remote.getTtl(target));
-    } catch (cause) {
-      this.#logger.error("Cache L1 backfill TTL read failed.", cause, {
-        event: "cache.l1BackfillFailed",
-      });
-      return;
-    }
-    await this.#backfillLocalWithTtl(target, raw, remaining, startedAt, token);
-  }
-
-  async #backfillLocalWithTtl(
-    target: string,
-    raw: string,
-    remaining: number,
-    startedAt: number,
-    token: KeyToken,
-  ): Promise<void> {
-    if (remaining === 0 || this.#closed || !this.#local || !this.#guard.isFresh(token)) return;
-
-    try {
-      await this.#queueLocal(async () => {
-        if (this.#closed || !this.#guard.isFresh(token)) return;
-        let ttl: number;
-        if (remaining === -1) {
-          ttl = this.#localBackfillTtl;
-        } else {
-          const elapsed = Math.max(0, performance.now() - startedAt);
-          const adjusted = remaining - elapsed;
-          if (adjusted <= 0) return;
-          ttl = this.#localBackfillTtl > 0 ? Math.min(this.#localBackfillTtl, adjusted) : adjusted;
-        }
-        await this.#local!.set(target, raw, { ttl });
-      });
-    } catch (cause) {
-      this.#logger.error("Cache L1 backfill failed.", cause, { event: "cache.l1BackfillFailed" });
-    }
-  }
-
   #assertOpen(): void {
     if (this.#closed) throw new CacheError("Cache is closed.");
-  }
-
-  #report(
-    operation: CacheOperation,
-    outcome: CacheOperationOutcome,
-    startedAt: number,
-    error?: unknown,
-  ): void {
-    const observers = this.#observers;
-    if (observers.length === 0) return;
-    const observation: CacheObservation = Object.freeze({
-      operation,
-      outcome,
-      durationMs: Math.max(0, performance.now() - startedAt),
-      ...(error === undefined ? {} : { error }),
-    });
-    for (let i = 0; i < observers.length; i++) {
-      try {
-        const result: unknown = observers[i]!.onOperation!(observation);
-        if (isPromiseLike(result)) {
-          Promise.resolve(result).catch(() => undefined);
-        }
-      } catch {
-        // 忽略单个观测器同步异常，保障其余观测器与主路径稳定。
-      }
-    }
-  }
-
-  #observed<T>(
-    operation: CacheOperation,
-    run: () => Promise<T>,
-    outcome: (value: T) => CacheOperationOutcome = outcomeSuccess,
-  ): Promise<T> {
-    if (this.#observers.length === 0) return run();
-    return this.#runObserved(operation, run, outcome);
-  }
-
-  async #runObserved<T>(
-    operation: CacheOperation,
-    run: () => Promise<T>,
-    outcome: (value: T) => CacheOperationOutcome,
-  ): Promise<T> {
-    const startedAt = performance.now();
-    try {
-      const value = await run();
-      this.#report(operation, outcome(value), startedAt);
-      return value;
-    } catch (error) {
-      this.#report(operation, "error", startedAt, error);
-      throw error;
-    }
   }
 
   #physicalKey(key: string): string {
@@ -1221,15 +546,6 @@ export class Cache<Value = JsonValue>
 
   #resolveTtl(options: CacheSetOptions | undefined): number {
     return options?.ttl === undefined ? this.#defaultTtl : assertCacheTtl(options.ttl, "ttl");
-  }
-
-  #keyStore(): { readonly store: CacheStore; readonly label: string } {
-    const store = this.#remote ?? this.#local;
-    const label = this.#remote ? "remote" : "local";
-    if (!store || typeof store.keys !== "function") {
-      throw new CacheConfigurationError(`Cache store "${label}" does not support key iteration.`);
-    }
-    return { store, label };
   }
 
   #queueLocal<T>(operation: () => Promise<T>): Promise<T> {
@@ -1248,14 +564,6 @@ export class Cache<Value = JsonValue>
     return result;
   }
 
-  readonly #readError = (
-    operation: "get" | "has" | "getTtl" | "delByPattern",
-    store: string,
-    cause: unknown,
-  ): void => {
-    this.#onReadError(operation, store, cause);
-  };
-
   #onReadError(
     operation: "get" | "has" | "getTtl" | "delByPattern",
     store: string,
@@ -1269,38 +577,6 @@ export class Cache<Value = JsonValue>
       store,
       operation,
     });
-  }
-
-  async #invalidateLocal(key: string): Promise<void> {
-    if (this.#closed || !this.#local) return;
-    try {
-      await this.#queueLocal(async () => {
-        if (this.#closed || !this.#local) return;
-        await this.#local.del(key);
-      });
-    } catch (cause) {
-      this.#logger.error("Cache L1 invalidation failed.", cause, {
-        event: "cache.l1InvalidationFailed",
-      });
-    }
-  }
-
-  async #invalidateLocalKeys(keys: readonly string[]): Promise<void> {
-    if (this.#closed || !this.#local || keys.length === 0) return;
-    try {
-      await this.#queueLocal(async () => {
-        if (this.#closed || !this.#local) return;
-        if (typeof this.#local.mdel === "function") {
-          await this.#local.mdel(keys);
-          return;
-        }
-        for (const key of keys) await this.#local.del(key);
-      });
-    } catch (cause) {
-      this.#logger.error("Cache L1 invalidation failed.", cause, {
-        event: "cache.l1InvalidationFailed",
-      });
-    }
   }
 }
 

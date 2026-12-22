@@ -35,8 +35,8 @@
       "default": "./dist/index.js"
     },
     "./redis": {
-      "types": "./dist/src/stores/redis.d.ts",
-      "default": "./dist/src/stores/redis.js"
+      "types": "./dist/src/stores/redis/index.d.ts",
+      "default": "./dist/src/stores/redis/index.js"
     },
     "./testing": {
       "types": "./dist/src/testing/contracts.d.ts",

@@ -1,5 +1,5 @@
 // @sunxjs/transform-ignore
-import type { CompiledProvider } from "../../module.ts";
+import type { CompiledProvider } from "../../module/graph.ts";
 import type { ScopeKind } from "../../scope.ts";
 
 export type HookName =

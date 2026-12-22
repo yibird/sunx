@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { jsonFormat } from "../formats.ts";
-import { createStructuredLogger } from "../logger.ts";
+import { jsonFormat } from "../formats/json.ts";
+import { createStructuredLogger } from "../logger/index.ts";
 import { MemoryTransport } from "../transports/memory.ts";
 import type { LogTransport, StructuredLogger, StructuredLoggerOptions } from "../types.ts";
 

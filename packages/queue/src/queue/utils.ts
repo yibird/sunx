@@ -1,7 +1,7 @@
 import type { InjectionToken, ScopeContext } from "@sunxjs/core";
 import { tokenName } from "../discovery.ts";
 import { QueueConfigurationError, QueueDriverError, QueueError } from "../errors.ts";
-import { assertQueueName } from "../options.ts";
+import { assertQueueName } from "../options/validation.ts";
 import type { QueueDefinition } from "./types.ts";
 
 let standaloneScopeCounter = 0;

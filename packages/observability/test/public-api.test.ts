@@ -6,9 +6,9 @@ import * as cacheSubpath from "../src/cache.ts";
 import * as emailSubpath from "../src/email.ts";
 import * as httpSubpath from "../src/http.ts";
 import * as idempotencySubpath from "../src/idempotency.ts";
-import * as otelSubpath from "../src/otel.ts";
-import * as prometheusSubpath from "../src/prometheus.ts";
-import * as queueSubpath from "../src/queue.ts";
+import * as otelSubpath from "../src/otel/index.ts";
+import * as prometheusSubpath from "../src/prometheus/index.ts";
+import * as queueSubpath from "../src/queue/index.ts";
 import * as resilienceSubpath from "../src/resilience.ts";
 import * as rpcSubpath from "../src/rpc.ts";
 import * as scheduleSubpath from "../src/schedule.ts";
@@ -51,15 +51,18 @@ test("@sunxjs/observability subpath runtime public APIs and package exports are 
     "./cache": { types: "./dist/src/cache.d.ts", default: "./dist/src/cache.js" },
     "./schedule": { types: "./dist/src/schedule.d.ts", default: "./dist/src/schedule.js" },
     "./storage": { types: "./dist/src/storage.d.ts", default: "./dist/src/storage.js" },
-    "./queue": { types: "./dist/src/queue.d.ts", default: "./dist/src/queue.js" },
+    "./queue": { types: "./dist/src/queue/index.d.ts", default: "./dist/src/queue/index.js" },
     "./email": { types: "./dist/src/email.d.ts", default: "./dist/src/email.js" },
     "./rpc": { types: "./dist/src/rpc.d.ts", default: "./dist/src/rpc.js" },
     "./sql": { types: "./dist/src/sql.d.ts", default: "./dist/src/sql.js" },
     "./auth": { types: "./dist/src/auth.d.ts", default: "./dist/src/auth.js" },
     "./idempotency": { types: "./dist/src/idempotency.d.ts", default: "./dist/src/idempotency.js" },
     "./resilience": { types: "./dist/src/resilience.d.ts", default: "./dist/src/resilience.js" },
-    "./otel": { types: "./dist/src/otel.d.ts", default: "./dist/src/otel.js" },
-    "./prometheus": { types: "./dist/src/prometheus.d.ts", default: "./dist/src/prometheus.js" },
+    "./otel": { types: "./dist/src/otel/index.d.ts", default: "./dist/src/otel/index.js" },
+    "./prometheus": {
+      types: "./dist/src/prometheus/index.d.ts",
+      default: "./dist/src/prometheus/index.js",
+    },
   });
   expect(Object.keys(httpSubpath).sort()).toEqual(["httpTelemetry"]);
   expect(Object.keys(cacheSubpath).sort()).toEqual(["cacheTelemetry"]);

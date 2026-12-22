@@ -6,7 +6,7 @@ import {
   RpcPayloadTooLargeError,
   RpcUnsupportedProtocolError,
 } from "../../errors.ts";
-import { createBackpressuredReadableStream } from "../../shared.ts";
+import { createBackpressuredReadableStream } from "../../stream.ts";
 import {
   decodeBase64Bytes,
   decodeEnvelopeFrames,

@@ -34,14 +34,19 @@ import {
   runWithLogContext,
   scheduleTraceWrapper,
 } from "../index.ts";
-import { getRequestLogger, getRequestTrace, httpLogging, updateLogContext } from "../src/http.ts";
+import {
+  getRequestLogger,
+  getRequestTrace,
+  httpLogging,
+  updateLogContext,
+} from "../src/http/index.ts";
 import {
   injectQueueTraceHeaders,
   queueLoggingObserver,
   queueTraceInterceptor,
   runJobWithLogContext,
   withJobLogContext,
-} from "../src/queue.ts";
+} from "../src/queue/index.ts";
 
 /** 构造轻量 `HttpContext` 测试桩，无需占用本地端口即可覆盖完整 HTTP 中间件路径。 */
 function makeHttpContext(

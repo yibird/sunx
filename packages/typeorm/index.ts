@@ -6,7 +6,7 @@ export type {
   TypeOrmModuleExtraOptions,
   TypeOrmModuleOptions,
   TypeOrmOptionsFactory,
-} from "./src/module.ts";
+} from "./src/options.ts";
 
 // Tokens
 export {
@@ -28,12 +28,12 @@ export {
 } from "./src/di-decorators.ts";
 
 // Transaction host
-export { TypeOrmTransactionHost } from "./src/transaction.ts";
+export { TypeOrmTransactionHost } from "./src/transaction/host.ts";
 export type {
   AfterCommitCallback,
   TransactionOptions,
   TransactionalOptions,
-} from "./src/transaction.ts";
+} from "./src/transaction/types.ts";
 
 // Native bun:sqlite driver & turn serializer
 export { BunSqliteDriver } from "./src/sqlite-driver.ts";
@@ -84,40 +84,45 @@ export {
   BeforeInsert,
   BeforeRemove,
   BeforeUpdate,
+} from "./src/decorators/hooks.ts";
+export {
   Check,
   ChildEntity,
+  Entity,
+  Index,
+  TableInheritance,
+  Tree,
+  Unique,
+  ViewEntity,
+} from "./src/decorators/entities.ts";
+export {
   Column,
   CreateDateColumn,
   DeleteDateColumn,
-  Entity,
   Generated,
-  Index,
+  PrimaryColumn,
+  PrimaryGeneratedColumn,
+  UpdateDateColumn,
+  VersionColumn,
+  ViewColumn,
+} from "./src/decorators/columns.ts";
+export {
   JoinColumn,
   JoinTable,
   ManyToMany,
   ManyToOne,
   OneToMany,
   OneToOne,
-  PrimaryColumn,
-  PrimaryGeneratedColumn,
   RelationId,
-  TableInheritance,
-  Tree,
   TreeChildren,
   TreeLevelColumn,
   TreeParent,
-  Unique,
-  UpdateDateColumn,
-  VersionColumn,
-  ViewColumn,
-  ViewEntity,
-  flushEntityDecorators,
-  legacy,
-} from "./src/decorators.ts";
+} from "./src/decorators/relations.ts";
+export { flushEntityDecorators, legacy } from "./src/decorators/adapter.ts";
 export type {
   StandardClassDecorator,
   StandardClassOrPropertyDecorator,
   StandardDecorator,
   StandardMethodDecorator,
   StandardPropertyDecorator,
-} from "./src/decorators.ts";
+} from "./src/decorators/adapter.ts";

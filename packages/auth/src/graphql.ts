@@ -15,7 +15,7 @@ import {
   AuthUnauthenticatedError,
 } from "./errors.ts";
 import type { AuthCheckMode, AuthPolicy } from "./rbac.ts";
-import { AuthService } from "./service.ts";
+import { AuthService } from "./service/index.ts";
 
 const LAST_GRAPHQL_SESSION_KEY = Symbol.for("sunx.auth.graphql.session");
 const REALM_GRAPHQL_STATE_KEYS = new Map<string, symbol>();

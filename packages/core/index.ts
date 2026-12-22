@@ -1,6 +1,7 @@
-export { createApp, defineModule } from "./src/application.ts";
-export type { Application, ApplicationOptions, ApplicationState } from "./src/application.ts";
+export { createApp } from "./src/application.ts";
+export type { Application, ApplicationOptions } from "./src/application.ts";
 
+export { defineModule } from "./src/module/definition.ts";
 export { createToken } from "./src/token.ts";
 export { DEPENDENCIES_METADATA, provideFactory } from "./src/contracts.ts";
 export type {
@@ -32,21 +33,13 @@ export type {
 
 export {
   findClassProviderModules,
-  Global,
   indexClassProviderModules,
-  MODULE_METADATA,
   MODULES,
-  Module,
-  readModuleDefinition,
-} from "./src/module.ts";
-export type {
-  ClassProviderDescriptor,
-  ModuleClass,
-  ModuleOptions,
-  ModuleRef,
-  ModuleRegistry,
-  ProviderStrategy,
-} from "./src/module.ts";
+} from "./src/module/registry.ts";
+export { Global, MODULE_METADATA, Module, readModuleDefinition } from "./src/module/definition.ts";
+export type { ClassProviderDescriptor, ModuleRef, ModuleRegistry } from "./src/module/registry.ts";
+export type { ModuleClass, ModuleOptions } from "./src/module/definition.ts";
+export type { ProviderStrategy } from "./src/module/graph.ts";
 export type { ModuleConstructor, ModuleInput } from "./src/contracts.ts";
 export { inject } from "./src/container/inject.ts";
 export type { InjectOptions } from "./src/container/inject.ts";
@@ -54,6 +47,7 @@ export { Injectable } from "./src/injectable.ts";
 
 export { APPLICATION_LIFECYCLE } from "./src/lifecycle.ts";
 export type {
+  ApplicationState,
   ApplicationLifecycle,
   Disposable,
   OnApplicationBootstrap,
@@ -67,7 +61,9 @@ export type { ScopeContext, ScopeKind } from "./src/scope.ts";
 
 export { Config } from "./src/config/config.ts";
 export type { ConfigConstructor } from "./src/config/config.ts";
-export { CONFIG_EXTENSIONS, loadConfig, loadEnvConfig } from "./src/config/loader.ts";
+export { CONFIG_EXTENSIONS } from "./src/config/types.ts";
+export { loadConfig } from "./src/config/loader.ts";
+export { loadEnvConfig } from "./src/config/environment.ts";
 export type {
   ConfigEnvOptions,
   ConfigEnvironment,
@@ -78,7 +74,7 @@ export type {
   StandardSchemaIssue,
   StandardSchemaResult,
   StandardSchemaV1,
-} from "./src/config/loader.ts";
+} from "./src/config/types.ts";
 
 export { createLogger, LOGGER, packageLogger } from "./src/logger.ts";
 export type { LogContext, Logger, LoggerOptions, LogLevel } from "./src/logger.ts";

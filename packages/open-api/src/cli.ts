@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
+import { errorMessage } from "@sunxjs/core/internal";
 import { isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
-import { errorMessage } from "@sunxjs/core/internal";
-import { generateDocumentAsync, type GenerateDocumentOptions } from "./generate/document.ts";
+import { generateDocumentAsync } from "./generate/document.ts";
+import { type GenerateDocumentOptions } from "./generate/contracts.ts";
 import { toYaml } from "./yaml.ts";
 
 type OutputFormat = "json" | "yaml";

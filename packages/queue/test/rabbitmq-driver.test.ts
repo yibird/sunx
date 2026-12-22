@@ -6,7 +6,7 @@ import {
   QueueStoppedError,
   type DriverJobEnvelope,
 } from "../index.ts";
-import { RABBITMQ_CONSUMER_STATUS, RabbitMQQueueDriver } from "../src/drivers/rabbitmq.ts";
+import { RABBITMQ_CONSUMER_STATUS, RabbitMQQueueDriver } from "../src/drivers/rabbitmq/index.ts";
 import { createFakeAmqpBroker, FakeQueueClock, flushMicrotasks } from "./helpers.ts";
 
 function makeJob(queue: string, overrides: Partial<DriverJobEnvelope> = {}): DriverJobEnvelope {

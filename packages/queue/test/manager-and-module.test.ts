@@ -36,9 +36,9 @@ import {
   type QueueObservation,
   type QueueObserver,
 } from "../index.ts";
-import { normalizeEnqueueOptions, normalizeHeaders } from "../src/options.ts";
-import { BullMQQueueDriver } from "../src/drivers/bullmq.ts";
-import { RabbitMQQueueDriver } from "../src/drivers/rabbitmq.ts";
+import { normalizeEnqueueOptions, normalizeHeaders } from "../src/options/jobs.ts";
+import { BullMQQueueDriver } from "../src/drivers/bullmq/index.ts";
+import { RabbitMQQueueDriver } from "../src/drivers/rabbitmq/index.ts";
 import {
   createFakeAmqpBroker,
   createFakeBullMQModule,

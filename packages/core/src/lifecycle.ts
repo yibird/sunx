@@ -1,4 +1,16 @@
+import { LifecycleError } from "./error.ts";
 import { createToken } from "./token.ts";
+
+/** 应用状态；状态转换由 Application 控制，关闭后不能重新初始化或解析。 */
+export type ApplicationState =
+  | "created"
+  | "initializing"
+  | "initialized"
+  | "starting"
+  | "running"
+  | "stopping"
+  | "stopped"
+  | "failed";
 
 /** 应用级就绪与取消通知。回调必须同步；抛错会中止当前启动并回滚。 */
 export interface ApplicationLifecycle {
@@ -52,4 +64,56 @@ export interface OnModuleDestroy {
  */
 export interface Disposable {
   dispose(): void | Promise<void>;
+}
+
+/** 管理单个应用的就绪回调队列和关闭信号。 */
+export function createApplicationLifecycle(onReadyFailure: (cause: unknown) => void) {
+  const lifecycleController = new AbortController();
+  const NOOP = (): void => {};
+  const readyCallbacks: Array<{ callback: () => void; active: boolean }> = [];
+  let ready = false;
+  /** 同步触发应用取消信号并丢弃所有待执行就绪回调（初始化/启动失败及停止/关闭前均调用）。 */
+  const abortLifecycle = (): void => {
+    ready = false;
+    readyCallbacks.length = 0;
+    if (!lifecycleController.signal.aborted) lifecycleController.abort();
+  };
+  /**
+   * 按注册顺序同步执行全部 `onReady` 回调；若回调期间重入注册新回调，仍按队列顺序执行。
+   * 任一回调抛错时立即中止生命周期信号、上报诊断并包装为 `LifecycleError`。
+   */
+  const notifyReady = (): void => {
+    try {
+      while (readyCallbacks.length > 0) {
+        const batch = readyCallbacks.splice(0);
+        for (const entry of batch) {
+          if (entry.active) entry.callback();
+        }
+      }
+      ready = true;
+    } catch (cause) {
+      abortLifecycle();
+      onReadyFailure(cause);
+      throw new LifecycleError("onReady", undefined, cause);
+    }
+  };
+  const lifecycle: ApplicationLifecycle = Object.freeze({
+    signal: lifecycleController.signal,
+    onReady(callback: () => void): () => void {
+      if (typeof callback !== "function") throw new TypeError("onReady requires a function.");
+      if (lifecycleController.signal.aborted) return () => {};
+      if (ready) {
+        callback();
+        return () => {};
+      }
+      const entry = { callback, active: true };
+      readyCallbacks.push(entry);
+      return () => {
+        entry.active = false;
+        entry.callback = NOOP;
+      };
+    },
+  });
+
+  return { lifecycle, abortLifecycle, notifyReady };
 }

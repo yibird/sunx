@@ -3,7 +3,7 @@ import { createLogger } from "@sunxjs/core";
 import { LogEmailTransport, MemoryEmailTransport } from "../index.ts";
 import { verifyEmailTransportContract } from "../src/testing/contracts.ts";
 import { ResendEmailTransport } from "../src/transports/resend.ts";
-import { SmtpEmailTransport, type SmtpTransporterLike } from "../src/transports/smtp.ts";
+import { SmtpEmailTransport, type SmtpTransporterLike } from "../src/transports/smtp/index.ts";
 import { WebhookEmailTransport } from "../src/transports/webhook.ts";
 
 describe("EmailTransport contract suite", () => {

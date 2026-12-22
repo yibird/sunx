@@ -9,7 +9,6 @@ import type {
 import { MemoryStorageDriver } from "../drivers/memory.ts";
 import { StorageConfigurationError } from "../errors.ts";
 import { DEFAULT_MAX_KEY_LENGTH, normalizeStoragePrefix } from "../key.ts";
-import type { Storage } from "./storage.ts";
 
 export const DEFAULT_PRESIGN_EXPIRES_IN_SECONDS = 900;
 export const DELETE_MANY_CONCURRENCY = 16;
@@ -43,20 +42,6 @@ export interface StorageOptions {
   /** 多个公共 API 操作观测钩子（与 `observer` 合并按顺序触发，彼此错误隔离）。 */
   readonly observers?: readonly StorageObserver[];
   /** Core Logger；未提供时使用静默 Logger。 */
-  readonly logger?: Logger;
-}
-
-/** `StorageManager` 多磁盘配置选项；`default` 自动受限于已声明的磁盘名。 */
-export interface StorageManagerOptions<Disks extends string = string> {
-  /** 默认磁盘名称；仅配置单个磁盘或存在 `"default"` 磁盘时可省略。 */
-  readonly default?: NoInfer<Disks>;
-  /** 命名磁盘配置表，每项可为 `StorageOptions` 或已构造的 `Storage` 实例。 */
-  readonly disks: Readonly<Record<Disks, StorageOptions | Storage>>;
-  /** 全局默认观测器（未显式配置观测器的磁盘自动继承）。 */
-  readonly observer?: StorageObserver;
-  /** 全局默认多观测器列表（与 `observer` 合并，未显式配置观测器的磁盘自动继承）。 */
-  readonly observers?: readonly StorageObserver[];
-  /** 全局默认 Logger（未显式配置 Logger 的磁盘自动继承）。 */
   readonly logger?: Logger;
 }
 

@@ -5,16 +5,16 @@ import {
   type HttpMiddleware,
   type HttpNext,
 } from "@sunxjs/http";
+import {
+  type CorsOriginOption,
+  isThenable,
+  type ResolvedCorsOrigin,
+  CORS_WILDCARD,
+  resolveOrigin,
+} from "./src/origin.ts";
+import { mutateHeaders, appendVary } from "./src/headers.ts";
 
-export type CorsOriginOption =
-  | boolean
-  | string
-  | RegExp
-  | readonly (string | RegExp)[]
-  | ((
-      origin: string,
-      ctx: HttpContext,
-    ) => boolean | string | null | undefined | Promise<boolean | string | null | undefined>);
+export type { CorsOriginOption } from "./src/origin.ts";
 
 export interface CorsOptions {
   readonly origin?: CorsOriginOption;
@@ -51,125 +51,8 @@ function assertOptionKeys(options: unknown): void {
   }
 }
 
-function mutateHeaders(res: Response, apply: (h: Headers) => void): Response {
-  try {
-    apply(res.headers);
-    return res;
-  } catch {
-    const headers = new Headers(res.headers);
-    apply(headers);
-    return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
-  }
-}
-
-function asciiTokenEqualsIgnoreCase(
-  src: string,
-  start: number,
-  end: number,
-  lower: string,
-): boolean {
-  if (end - start !== lower.length) return false;
-  for (let i = 0; i < lower.length; i++) {
-    let c = src.charCodeAt(start + i);
-    if (c >= 65 && c <= 90) c += 32;
-    if (c !== lower.charCodeAt(i)) return false;
-  }
-  return true;
-}
-
-function appendVary(headers: Headers, field: string, lowerField: string): void {
-  const existing = headers.get("vary");
-  if (!existing) {
-    headers.set("vary", field);
-    return;
-  }
-  const len = existing.length;
-  let pos = 0;
-  while (pos < len) {
-    let comma = existing.indexOf(",", pos);
-    if (comma === -1) comma = len;
-    let s = pos;
-    let e = comma;
-    while (s < e && existing.charCodeAt(s) <= 32) s++;
-    while (e > s && existing.charCodeAt(e - 1) <= 32) e--;
-    if (e - s === 1 && existing.charCodeAt(s) === 42) return;
-    if (asciiTokenEqualsIgnoreCase(existing, s, e, lowerField)) return;
-    pos = comma + 1;
-  }
-  headers.set("vary", `${existing}, ${field}`);
-}
-
 const joinList = (v: readonly string[] | string | undefined): string | undefined =>
   v === undefined ? undefined : typeof v === "string" ? v : v.join(", ");
-
-function matchPatterns(val: string, patterns: readonly (string | RegExp)[]): boolean {
-  for (const p of patterns) {
-    if (typeof p === "string") {
-      if (val === p) return true;
-    } else if (p instanceof RegExp) {
-      p.lastIndex = 0;
-      if (p.test(val)) return true;
-    }
-  }
-  return false;
-}
-
-const isThenable = <T = unknown>(v: unknown): v is PromiseLike<T> =>
-  typeof v === "object" && v !== null && typeof (v as { then?: unknown }).then === "function";
-
-type ResolvedCorsOrigin = { readonly value?: string; readonly vary: boolean };
-const CORS_NONE: ResolvedCorsOrigin = Object.freeze({ vary: false });
-const CORS_WILDCARD: ResolvedCorsOrigin = Object.freeze({ value: "*", vary: false });
-const CORS_VARY_ONLY: ResolvedCorsOrigin = Object.freeze({ vary: true });
-
-function resolveOriginResult(
-  reqOrigin: string,
-  r: boolean | string | null | undefined,
-): ResolvedCorsOrigin {
-  return {
-    value: r === true ? reqOrigin : typeof r === "string" && r ? r : undefined,
-    vary: true,
-  };
-}
-
-function resolveOrigin(
-  opt: CorsOriginOption,
-  reqOrigin: string | null,
-  creds: boolean,
-  ctx: HttpContext,
-): ResolvedCorsOrigin | Promise<ResolvedCorsOrigin> {
-  if (opt === false) return CORS_NONE;
-  if (opt === "*") {
-    return creds
-      ? reqOrigin !== null
-        ? { value: reqOrigin, vary: true }
-        : CORS_VARY_ONLY
-      : CORS_WILDCARD;
-  }
-  if (opt === true) return reqOrigin !== null ? { value: reqOrigin, vary: true } : CORS_VARY_ONLY;
-  if (typeof opt === "string") {
-    return reqOrigin === opt ? { value: opt, vary: true } : CORS_VARY_ONLY;
-  }
-  if (Array.isArray(opt)) {
-    return reqOrigin !== null && matchPatterns(reqOrigin, opt)
-      ? { value: reqOrigin, vary: true }
-      : CORS_VARY_ONLY;
-  }
-  if (opt instanceof RegExp) {
-    opt.lastIndex = 0;
-    return reqOrigin !== null && opt.test(reqOrigin)
-      ? { value: reqOrigin, vary: true }
-      : CORS_VARY_ONLY;
-  }
-  if (typeof opt === "function") {
-    if (reqOrigin === null) return CORS_VARY_ONLY;
-    const r = opt(reqOrigin, ctx);
-    return isThenable(r)
-      ? Promise.resolve(r).then((v) => resolveOriginResult(reqOrigin, v))
-      : resolveOriginResult(reqOrigin, r);
-  }
-  return CORS_NONE;
-}
 
 /**
  * Configures CORS response headers and `OPTIONS` preflight handling for `@sunxjs/http`.

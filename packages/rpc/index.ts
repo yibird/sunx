@@ -23,19 +23,19 @@ export type {
   RpcUnaryHandler,
 } from "./src/procedure.ts";
 
-export { createRpcServer, rpcMiddleware, RpcServer } from "./src/server.ts";
+export { createRpcServer, rpcMiddleware, RpcServer } from "./src/server/index.ts";
 export type {
   RpcDirectCallOptions,
   RpcHttpContextLike,
   RpcHttpMiddleware,
   RpcServerOptions,
   RpcServerState,
-} from "./src/server.ts";
+} from "./src/server/types.ts";
 
 export { RpcMiddleware, RpcModule } from "./src/module.ts";
 export type { RpcModuleAsyncOptions, RpcModuleOptions } from "./src/module.ts";
 
-export { createRpcClient } from "./src/client.ts";
+export { createRpcClient } from "./src/client/index.ts";
 export type {
   RpcBaseCallOptions,
   RpcCallOptions,
@@ -44,7 +44,7 @@ export type {
   RpcMutationCallOptions,
   RpcQueryCallOptions,
   RpcStreamCallOptions,
-} from "./src/client.ts";
+} from "./src/client/types.ts";
 
 export { createRpcStateKey } from "./src/contracts.ts";
 export type {
@@ -77,10 +77,12 @@ export {
   grpcCodeToRpcCode,
   httpStatusToRpcCode,
   isRpcStatusCode,
-  normalizeRpcError,
   RPC_CODES,
   rpcCodeToGrpcCode,
   rpcCodeToHttpStatus,
+} from "./src/status.ts";
+export {
+  normalizeRpcError,
   RpcClientError,
   RpcClosedError,
   RpcCodecError,
@@ -94,12 +96,8 @@ export {
   RpcValidationError,
   serializeRpcErrorEnvelope,
 } from "./src/errors.ts";
-export type {
-  RpcErrorEnvelope,
-  RpcErrorOptions,
-  RpcStatusCode,
-  RpcValidationIssue,
-} from "./src/errors.ts";
+export type { RpcErrorEnvelope, RpcErrorOptions, RpcValidationIssue } from "./src/errors.ts";
+export type { RpcStatusCode } from "./src/status.ts";
 
 export { RPC_EVENTS } from "./src/events.ts";
 export type {

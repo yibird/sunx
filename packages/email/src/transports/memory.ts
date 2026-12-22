@@ -5,7 +5,7 @@ import type {
   NormalizedEmailMessage,
 } from "../contracts.ts";
 import { EmailClosedError, EmailConfigurationError, EmailTransportError } from "../errors.ts";
-import { collectRecipientAddresses } from "../normalize.ts";
+import { collectRecipientAddresses } from "../normalize/address.ts";
 
 /** `MemoryEmailTransport` 记录的单封已发送不可变快照。 */
 export interface MemoryEmailRecord {

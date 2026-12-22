@@ -8,7 +8,7 @@ import type {
   Repository,
 } from "typeorm";
 import { TypeOrmConfigurationError } from "./errors.ts";
-import type { TypeOrmTransactionHost } from "./transaction.ts";
+import type { TypeOrmTransactionHost } from "./transaction/host.ts";
 
 /** 默认数据源名称。 */
 export const DEFAULT_DATA_SOURCE_NAME = "default";

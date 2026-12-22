@@ -9,7 +9,6 @@ import {
   type OnApplicationShutdown,
   type OnModuleDestroy,
 } from "@sunxjs/core";
-import { isThenableObject } from "@sunxjs/core/internal";
 import type { CronExpression } from "../decorators.ts";
 import {
   BunScheduleEngine,
@@ -27,49 +26,36 @@ import {
   ScheduleLimitError,
   ScheduleNotFoundError,
   ScheduleStoppedError,
-  ScheduleTimeoutError,
 } from "../errors.ts";
 import { SCHEDULE_EVENTS } from "../events.ts";
-import {
-  abortReason,
-  freezeRunResult,
-  freezeStats,
-  scheduleErrorInfo,
-  waitForRuns,
-} from "../execution.ts";
-import {
-  assertAbortRunningOptions,
-  normalizeScheduleDefinition,
-  normalizeStopOptions,
-  type NormalizedScheduleModuleOptions,
-  type PauseScheduleOptions,
-  type RemoveScheduleOptions,
-  type StopOptions,
-} from "../options.ts";
+import { abortReason, freezeStats, waitForRuns } from "../execution.ts";
+import { assertAbortRunningOptions, normalizeStopOptions } from "../options/shutdown.ts";
+import { normalizeScheduleDefinition } from "../options/definition.ts";
+import type {
+  NormalizedScheduleModuleOptions,
+  PauseScheduleOptions,
+  RemoveScheduleOptions,
+  StopOptions,
+} from "../options/types.ts";
 import type {
   CronScheduleDefinition,
   IntervalScheduleDefinition,
   NormalizedScheduleDefinition,
   OnceScheduleDefinition,
   ScheduleDefinition,
-  ScheduleErrorInfo,
-  ScheduleFailureContext,
   ScheduleRunResult,
   ScheduleSnapshot,
   ScheduleSource,
   ScheduleStats,
   ScheduleStatus,
   ScheduleTask,
-  ScheduleTaskContext,
-  ScheduleTrigger,
   SchedulerState,
 } from "../types.ts";
+import { ScheduleExecution } from "./execution.ts";
 import { discoverScheduleCandidates } from "./discovery.ts";
-import { executeWithLock, executeWithWrapper, type ScheduleRunnerHost } from "./runner.ts";
 import {
   deferred,
   newStats,
-  SKIP_WARN_THROTTLE_MS,
   TELEMETRY_ATTACH,
   TELEMETRY_SOURCE,
   type ActiveRun,
@@ -90,6 +76,8 @@ export class Scheduler
     Disposable,
     AsyncDisposable
 {
+  readonly #execution: ScheduleExecution;
+
   readonly #options: NormalizedScheduleModuleOptions;
   readonly #modules: ModuleRegistry;
   readonly #events: EventBus;
@@ -101,7 +89,6 @@ export class Scheduler
   readonly #completedDynamicOnce = new Set<string>();
   /** 调度器级活动执行集合（含已被 `remove()` 移出注册表的在途执行）。 */
   readonly #activeRuns = new Set<ActiveRun>();
-  readonly #runnerHost: ScheduleRunnerHost;
   #telemetryUnsubscribers: Array<() => void> | undefined;
   #telemetrySources: Set<unknown> | undefined;
   #telemetryHooks: Set<unknown> | undefined;
@@ -124,13 +111,19 @@ export class Scheduler
     this.#clock = internals.clock ?? systemClock;
     this.#engine = internals.engine ?? new BunScheduleEngine(this.#clock, options.keepAlive);
     this.#logger = packageLogger(logger, "schedule");
-    this.#runnerHost = {
+
+    this.#execution = new ScheduleExecution({
+      options: this.#options,
+      events: this.#events,
+      clock: this.#clock,
+      logger: this.#logger,
+      entries: this.#entries,
+      completedDynamicOnce: this.#completedDynamicOnce,
+      activeRuns: this.#activeRuns,
+
       isDisposed: () => this.#disposed,
-      settle: (entry, run, failed, error) => this.#settle(entry, run, failed, error),
-      settleSkipped: (entry, run, reason) => this.#settleSkipped(entry, run, reason),
-      logError: (event, message, error, context) => this.#logError(event, message, error, context),
-      logDebug: (event, message, context) => this.#logDebug(event, message, context),
-    };
+      disarm: this.#disarm.bind(this),
+    });
   }
 
   /** @internal 供 `@sunxjs/observability` 等桥接包挂载事件订阅钩子，按 source 去重并在停机后自动退订。 */
@@ -187,7 +180,7 @@ export class Scheduler
       entry.task = undefined;
       throw cause;
     }
-    this.#emit(SCHEDULE_EVENTS.ScheduleRegistered, {
+    this.#execution.emit(SCHEDULE_EVENTS.ScheduleRegistered, {
       id: normalized.id,
       kind: normalized.kind,
       source: normalized.source,
@@ -232,7 +225,7 @@ export class Scheduler
     this.#entries.delete(id);
     this.#completedDynamicOnce.delete(id);
     entry.task = undefined;
-    this.#emit(SCHEDULE_EVENTS.ScheduleRemoved, { id });
+    this.#execution.emit(SCHEDULE_EVENTS.ScheduleRemoved, { id });
     return true;
   }
 
@@ -265,7 +258,7 @@ export class Scheduler
     ) {
       throw new ScheduleFinishedError(id);
     }
-    return this.#invoke(entry, "manual", this.#clock.now(), true);
+    return this.#execution.invoke(entry, "manual", this.#clock.now(), true);
   }
 
   pause(id: string, options?: PauseScheduleOptions): boolean {
@@ -283,7 +276,7 @@ export class Scheduler
     entry.desiredArmed = false;
     this.#disarm(entry);
     if (abortRunning) this.#abortEntry(entry);
-    if (changed) this.#emit(SCHEDULE_EVENTS.SchedulePaused, { id });
+    if (changed) this.#execution.emit(SCHEDULE_EVENTS.SchedulePaused, { id });
     return true;
   }
 
@@ -305,7 +298,7 @@ export class Scheduler
       entry.desiredArmed = false;
       throw cause;
     }
-    this.#emit(SCHEDULE_EVENTS.ScheduleResumed, { id });
+    this.#execution.emit(SCHEDULE_EVENTS.ScheduleResumed, { id });
     return true;
   }
 
@@ -329,7 +322,7 @@ export class Scheduler
       this.#state = "idle";
       throw cause;
     }
-    this.#emit(SCHEDULE_EVENTS.SchedulerStarted, {});
+    this.#execution.emit(SCHEDULE_EVENTS.SchedulerStarted, {});
   }
 
   stop(options?: StopOptions): Promise<void> {
@@ -337,7 +330,7 @@ export class Scheduler
     if (this.#state === "stopped") return Promise.resolve();
     const normalized = normalizeStopOptions(options, this.#options);
     this.#state = "stopping";
-    this.#emit(SCHEDULE_EVENTS.SchedulerStopping, {});
+    this.#execution.emit(SCHEDULE_EVENTS.SchedulerStopping, {});
     const operation = this.#doStop(normalized.timeout, normalized.abortRunning);
     this.#stopPromise = operation.then(
       () => {
@@ -394,7 +387,7 @@ export class Scheduler
     this.#entries.clear();
     this.#completedDynamicOnce.clear();
     for (const run of this.#activeRuns) {
-      this.#clearTimeoutTimer(run);
+      this.#execution.clearTimeoutTimer(run);
       this.#abortRun(run);
     }
     this.#activeRuns.clear();
@@ -456,7 +449,7 @@ export class Scheduler
     for (const candidate of candidates) {
       const entry = this.#createEntry(candidate.definition, candidate.task);
       this.#entries.set(candidate.definition.id, entry);
-      this.#emit(SCHEDULE_EVENTS.ScheduleRegistered, {
+      this.#execution.emit(SCHEDULE_EVENTS.ScheduleRegistered, {
         id: candidate.definition.id,
         kind: candidate.definition.kind,
         source: candidate.definition.source,
@@ -518,7 +511,7 @@ export class Scheduler
     try {
       handle.cancel();
     } catch (cause) {
-      this.#logError(
+      this.#execution.logError(
         "schedule.cancelFailed",
         `Schedule "${entry.definition.id}" failed to cancel its trigger.`,
         cause,
@@ -545,7 +538,7 @@ export class Scheduler
         try {
           handle.cancel();
         } catch (cause) {
-          this.#logError(
+          this.#execution.logError(
             "schedule.onceReleaseFailed",
             `Schedule "${entry.definition.id}" failed to release its once trigger.`,
             cause,
@@ -555,9 +548,9 @@ export class Scheduler
       }
     }
     try {
-      this.#invoke(entry, "scheduled", scheduledAt, false);
+      this.#execution.invoke(entry, "scheduled", scheduledAt, false);
     } catch (cause) {
-      this.#logError(
+      this.#execution.logError(
         "schedule.invokeFailed",
         `Schedule "${entry.definition.id}" could not start its scheduled run.`,
         cause,
@@ -566,418 +559,12 @@ export class Scheduler
     }
   }
 
-  #invoke(
-    entry: EntryRuntime,
-    trigger: ScheduleTrigger,
-    scheduledAt: number,
-    awaitResult: true,
-  ): Promise<ScheduleRunResult>;
-  #invoke(
-    entry: EntryRuntime,
-    trigger: ScheduleTrigger,
-    scheduledAt: number,
-    awaitResult: false,
-  ): undefined;
-  #invoke(
-    entry: EntryRuntime,
-    trigger: ScheduleTrigger,
-    scheduledAt: number,
-    awaitResult: boolean,
-  ): Promise<ScheduleRunResult> | undefined {
-    const definition = entry.definition;
-    const active = entry.activeRuns.size;
-    if (active >= definition.maxConcurrent) {
-      const reason = definition.overlap === "skip" ? "overlap" : "max-concurrency";
-      const runId = crypto.randomUUID();
-      entry.stats.skipped++;
-      let oldest: number | undefined;
-      for (const activeRun of entry.activeRuns.values()) {
-        if (oldest === undefined || activeRun.startedAt < oldest) oldest = activeRun.startedAt;
-      }
-      const now = this.#clock.now();
-      if (now - entry.lastSkipWarnAt >= SKIP_WARN_THROTTLE_MS) {
-        const suppressed = entry.suppressedSkipWarns;
-        entry.lastSkipWarnAt = now;
-        entry.suppressedSkipWarns = 0;
-        this.#logWarn(
-          "schedule.skipped",
-          `Schedule "${definition.id}" skipped: ${reason === "overlap" ? "previous run is still active" : "max concurrency reached"}.`,
-          {
-            schedule: definition.id,
-            reason,
-            activeRuns: active,
-            ...(oldest === undefined ? {} : { oldestRunAgeMs: now - oldest }),
-            ...(suppressed > 0 ? { suppressedCount: suppressed } : {}),
-          },
-        );
-      } else {
-        entry.suppressedSkipWarns++;
-        this.#logDebug(
-          "schedule.skipped",
-          `Schedule "${definition.id}" skipped (throttled): ${reason === "overlap" ? "previous run is still active" : "max concurrency reached"}.`,
-          {
-            schedule: definition.id,
-            reason,
-            activeRuns: active,
-            ...(oldest === undefined ? {} : { oldestRunAgeMs: now - oldest }),
-          },
-        );
-      }
-      this.#emit(SCHEDULE_EVENTS.ScheduleSkipped, { id: definition.id, runId, reason });
-      if (!awaitResult) return undefined;
-      return Promise.resolve(
-        freezeRunResult({
-          id: definition.id,
-          runId,
-          trigger,
-          status: "skipped",
-          scheduledAt,
-          skipReason: reason,
-        }),
-      );
-    }
-
-    const task = entry.task!;
-    const runId = crypto.randomUUID();
-    const startedAt = this.#clock.now();
-    const startedMono = this.#clock.monotonicNow();
-    const controller = new AbortController();
-    const result = awaitResult ? deferred<ScheduleRunResult>() : undefined;
-    const run: ActiveRun = {
-      scheduleId: definition.id,
-      runId,
-      trigger,
-      scheduledAt,
-      startedAt,
-      startedMono,
-      controller,
-      resolveResult: result?.resolve,
-      timedOut: false,
-      logicalFinished: false,
-      physicalSettled: false,
-    };
-
-    if (definition.timeout !== undefined) {
-      const timer = this.#clock.setTimeout(() => {
-        this.#handleTimeout(entry, run);
-      }, definition.timeout);
-      if (!this.#options.keepAlive) {
-        try {
-          timer.unref?.();
-        } catch (cause) {
-          try {
-            this.#clock.clearTimeout(timer);
-          } catch {
-            // 清理定时器失败时不掩盖原始 unref 异常
-          }
-          throw cause;
-        }
-      }
-      run.timeoutTimer = timer;
-    }
-
-    if (definition.kind === "once") {
-      entry.onceStarted = true;
-      entry.desiredArmed = false;
-      if (trigger === "manual") this.#disarm(entry);
-    }
-
-    entry.activeRuns.set(runId, run);
-    this.#activeRuns.add(run);
-    entry.stats.runs++;
-    entry.stats.lastStartedAt = startedAt;
-
-    const context: ScheduleTaskContext = Object.freeze({
-      id: definition.id,
-      runId,
-      kind: definition.kind,
-      source: definition.source,
-      scheduledAt,
-      startedAt,
-      signal: controller.signal,
-    });
-    this.#emit(SCHEDULE_EVENTS.ScheduleStarted, {
-      id: definition.id,
-      runId,
-      kind: definition.kind,
-      scheduledAt,
-      startedAt,
-    });
-
-    const wrapExecution = this.#options.wrapExecution;
-    const lock = definition.lock;
-    if (lock !== undefined) {
-      executeWithLock(this.#runnerHost, entry, run, task, context, lock, wrapExecution);
-      return result?.promise;
-    }
-    if (wrapExecution !== undefined) {
-      executeWithWrapper(this.#runnerHost, entry, run, task, context, wrapExecution);
-      return result?.promise;
-    }
-
-    let output: unknown;
-    let asyncOutput: boolean;
-    try {
-      output = task(context);
-      asyncOutput = isThenableObject(output);
-    } catch (cause) {
-      this.#settle(entry, run, true, cause);
-      return result?.promise;
-    }
-
-    if (asyncOutput) {
-      void Promise.resolve(output).then(
-        () => this.#settle(entry, run, false, undefined),
-        (cause) => this.#settle(entry, run, true, cause),
-      );
-    } else {
-      this.#settle(entry, run, false, undefined);
-    }
-
-    return result?.promise;
-  }
-
-  #settleSkipped(entry: EntryRuntime, run: ActiveRun, reason: "wrapper" | "lock"): void {
-    if (run.physicalSettled) return;
-    run.physicalSettled = true;
-    this.#clearTimeoutTimer(run);
-    entry.activeRuns.delete(run.runId);
-    this.#activeRuns.delete(run);
-    run.resolvePhysical?.();
-
-    if (run.timedOut) {
-      if (entry.onceTerminal !== undefined) this.#releaseTaskIfIdle(entry);
-      return;
-    }
-
-    entry.stats.runs = Math.max(0, entry.stats.runs - 1);
-    entry.stats.skipped++;
-    this.#emit(SCHEDULE_EVENTS.ScheduleSkipped, {
-      id: entry.definition.id,
-      runId: run.runId,
-      reason,
-    });
-    if (!run.logicalFinished) {
-      run.logicalFinished = true;
-      run.resolveResult?.(
-        freezeRunResult({
-          id: entry.definition.id,
-          runId: run.runId,
-          trigger: run.trigger,
-          status: "skipped",
-          scheduledAt: run.scheduledAt,
-          skipReason: reason,
-        }),
-      );
-    }
-    this.#releaseTaskIfIdle(entry);
-  }
-
-  #handleTimeout(entry: EntryRuntime, run: ActiveRun): void {
-    if (run.physicalSettled || run.timedOut || this.#disposed) return;
-    run.timedOut = true;
-    run.timeoutTimer = undefined;
-    const timeout = entry.definition.timeout!;
-    const error = new ScheduleTimeoutError(entry.definition.id, timeout);
-    const { finishedAt, durationMs } = this.#readFinishTiming(entry, run);
-    const info = scheduleErrorInfo(error, finishedAt);
-
-    entry.stats.timedOut++;
-    entry.stats.lastFinishedAt = finishedAt;
-    entry.stats.lastDurationMs = durationMs;
-    entry.stats.lastError = info;
-
-    run.controller.abort(error);
-
-    this.#logError(
-      "schedule.timedOut",
-      `Schedule "${entry.definition.id}" timed out after ${timeout}ms; underlying work may still be running.`,
-      error,
-      { schedule: entry.definition.id, runId: run.runId },
-    );
-    this.#emit(SCHEDULE_EVENTS.ScheduleTimedOut, {
-      id: entry.definition.id,
-      runId: run.runId,
-      timeout,
-    });
-    this.#reportFailure(entry, run, error, true, durationMs);
-    if (entry.definition.kind === "once") this.#markOnceTerminal(entry, "failed");
-
-    if (!run.logicalFinished) {
-      run.logicalFinished = true;
-      run.resolveResult?.(
-        freezeRunResult({
-          id: entry.definition.id,
-          runId: run.runId,
-          trigger: run.trigger,
-          status: "timed-out",
-          scheduledAt: run.scheduledAt,
-          startedAt: run.startedAt,
-          finishedAt,
-          durationMs,
-          error: info,
-        }),
-      );
-    }
-  }
-
-  #settle(entry: EntryRuntime, run: ActiveRun, failed: boolean, error: unknown): void {
-    if (run.physicalSettled) return;
-    run.physicalSettled = true;
-    this.#clearTimeoutTimer(run);
-    entry.activeRuns.delete(run.runId);
-    this.#activeRuns.delete(run);
-    run.resolvePhysical?.();
-
-    if (run.timedOut) {
-      this.#logDebug(
-        "schedule.afterTimeoutSettled",
-        `Schedule "${entry.definition.id}" underlying run settled after its timeout.`,
-        { schedule: entry.definition.id, runId: run.runId },
-      );
-      if (entry.onceTerminal !== undefined) this.#releaseTaskIfIdle(entry);
-      return;
-    }
-
-    const { finishedAt, durationMs } = this.#readFinishTiming(entry, run);
-    entry.stats.lastFinishedAt = finishedAt;
-    entry.stats.lastDurationMs = durationMs;
-
-    let info: ScheduleErrorInfo | undefined;
-    if (failed) {
-      entry.stats.failed++;
-      info = scheduleErrorInfo(error, finishedAt);
-      entry.stats.lastError = info;
-      this.#logError("schedule.runFailed", `Schedule "${entry.definition.id}" failed.`, error, {
-        schedule: entry.definition.id,
-        runId: run.runId,
-        durationMs,
-      });
-      this.#emit(SCHEDULE_EVENTS.ScheduleFailed, {
-        id: entry.definition.id,
-        runId: run.runId,
-        durationMs,
-        error: info,
-      });
-      this.#reportFailure(entry, run, error, false, durationMs);
-      if (entry.definition.kind === "once") this.#markOnceTerminal(entry, "failed");
-    } else {
-      entry.stats.succeeded++;
-      entry.stats.lastError = undefined;
-      this.#emit(SCHEDULE_EVENTS.ScheduleSucceeded, {
-        id: entry.definition.id,
-        runId: run.runId,
-        durationMs,
-      });
-      if (entry.definition.kind === "once") this.#markOnceTerminal(entry, "completed");
-    }
-
-    if (!run.logicalFinished) {
-      run.logicalFinished = true;
-      if (run.resolveResult !== undefined) {
-        const result: ScheduleRunResult = failed
-          ? {
-              id: entry.definition.id,
-              runId: run.runId,
-              trigger: run.trigger,
-              status: "failed",
-              scheduledAt: run.scheduledAt,
-              startedAt: run.startedAt,
-              finishedAt,
-              durationMs,
-              error: info!,
-            }
-          : {
-              id: entry.definition.id,
-              runId: run.runId,
-              trigger: run.trigger,
-              status: "succeeded",
-              scheduledAt: run.scheduledAt,
-              startedAt: run.startedAt,
-              finishedAt,
-              durationMs,
-            };
-        run.resolveResult(freezeRunResult(result));
-      }
-    }
-    this.#releaseTaskIfIdle(entry);
-  }
-
-  #readFinishTiming(
-    entry: EntryRuntime,
-    run: ActiveRun,
-  ): { readonly finishedAt: number; readonly durationMs: number } {
-    let finishedAt: number;
-    try {
-      finishedAt = this.#clock.now();
-    } catch (cause) {
-      finishedAt = run.startedAt;
-      this.#logError(
-        "schedule.finalizeFailed",
-        `Schedule "${entry.definition.id}" run finalization failed.`,
-        cause,
-        { schedule: entry.definition.id, runId: run.runId },
-      );
-    }
-    let durationMs: number;
-    try {
-      durationMs = Math.max(0, this.#clock.monotonicNow() - run.startedMono);
-    } catch (cause) {
-      durationMs = Math.max(0, finishedAt - run.startedAt);
-      this.#logError(
-        "schedule.finalizeFailed",
-        `Schedule "${entry.definition.id}" run finalization failed.`,
-        cause,
-        { schedule: entry.definition.id, runId: run.runId },
-      );
-    }
-    return { finishedAt, durationMs };
-  }
-
-  #clearTimeoutTimer(run: ActiveRun): void {
-    const timer = run.timeoutTimer;
-    if (timer === undefined) return;
-    run.timeoutTimer = undefined;
-    try {
-      this.#clock.clearTimeout(timer);
-    } catch (cause) {
-      this.#logError(
-        "schedule.timeoutClearFailed",
-        `Schedule "${run.scheduleId}" failed to clear its timeout timer.`,
-        cause,
-        { schedule: run.scheduleId, runId: run.runId },
-      );
-    }
-  }
-
-  #markOnceTerminal(entry: EntryRuntime, status: "completed" | "failed"): void {
-    if (entry.definition.kind !== "once" || entry.onceTerminal !== undefined) return;
-    entry.onceTerminal = status;
-    entry.desiredArmed = false;
-    this.#disarm(entry);
-  }
-
-  #releaseTaskIfIdle(entry: EntryRuntime): void {
-    if (entry.onceTerminal === undefined || entry.activeRuns.size > 0) return;
-    entry.task = undefined;
-    const definition = entry.definition;
-    if (definition.kind !== "once" || this.#entries.get(definition.id) !== entry) return;
-    if (definition.autoRemove) {
-      this.#entries.delete(definition.id);
-      this.#emit(SCHEDULE_EVENTS.ScheduleRemoved, { id: definition.id });
-      return;
-    }
-    if (definition.source.type === "dynamic") {
-      this.#completedDynamicOnce.add(definition.id);
-    }
-  }
-
   #evictCompletedDynamicOnce(needed: number): void {
     let evicted = 0;
     for (const id of this.#completedDynamicOnce) {
       this.#completedDynamicOnce.delete(id);
       this.#entries.delete(id);
-      this.#emit(SCHEDULE_EVENTS.ScheduleRemoved, { id });
+      this.#execution.emit(SCHEDULE_EVENTS.ScheduleRemoved, { id });
       if (++evicted >= needed) break;
     }
   }
@@ -1017,14 +604,16 @@ export class Scheduler
       }
       const unfinished = [...unfinishedSet];
       if (unfinished.length > 0) {
-        this.#logWarn(
+        this.#execution.logWarn(
           "scheduler.stopTimeout",
           `Scheduler stopping with ${unfinished.length} schedule(s) still running after ${timeout}ms.`,
           { schedules: unfinished, timeout },
         );
       }
       this.#state = "stopped";
-      this.#emit(SCHEDULE_EVENTS.SchedulerStopped, { unfinished: Object.freeze(unfinished) });
+      this.#execution.emit(SCHEDULE_EVENTS.SchedulerStopped, {
+        unfinished: Object.freeze(unfinished),
+      });
     } finally {
       for (const entry of entries) entry.task = undefined;
       if (this.#telemetryUnsubscribers !== undefined) {
@@ -1059,79 +648,6 @@ export class Scheduler
       ...(nextRunAt === undefined ? {} : { nextRunAt }),
     });
     return Object.freeze({ definition: entry.definition, status: this.#statusOf(entry), stats });
-  }
-
-  #reportFailure(
-    entry: EntryRuntime,
-    run: ActiveRun,
-    error: unknown,
-    timedOut: boolean,
-    durationMs: number,
-  ): void {
-    const hook = this.#options.onError;
-    if (!hook) return;
-    const context: ScheduleFailureContext = Object.freeze({
-      id: entry.definition.id,
-      runId: run.runId,
-      kind: entry.definition.kind,
-      source: entry.definition.source,
-      startedAt: run.startedAt,
-      durationMs,
-      timedOut,
-      error,
-    });
-    try {
-      const result = hook(context);
-      if (isThenableObject(result)) {
-        void Promise.resolve(result).catch((cause) => {
-          this.#logError("schedule.onErrorRejected", "Schedule onError hook rejected.", cause);
-        });
-      }
-    } catch (cause) {
-      this.#logError("schedule.onErrorThrew", "Schedule onError hook threw.", cause);
-    }
-  }
-
-  #emit(event: string, payload: Readonly<Record<string, unknown>>): void {
-    try {
-      this.#events.emit(event, Object.freeze(payload));
-    } catch (cause) {
-      this.#logError(
-        "schedule.eventListenerFailed",
-        `Schedule event "${event}" listener failed.`,
-        cause,
-        { eventName: event },
-      );
-    }
-  }
-
-  #logError(
-    event: string,
-    message: string,
-    error?: unknown,
-    context?: Readonly<Record<string, unknown>>,
-  ): void {
-    try {
-      this.#logger.error(message, error, { event, ...context });
-    } catch {
-      // 日志属于旁路能力
-    }
-  }
-
-  #logWarn(event: string, message: string, context?: Readonly<Record<string, unknown>>): void {
-    try {
-      this.#logger.warn(message, { event, ...context });
-    } catch {
-      // 忽略日志输出异常
-    }
-  }
-
-  #logDebug(event: string, message: string, context?: Readonly<Record<string, unknown>>): void {
-    try {
-      this.#logger.debug(message, { event, ...context });
-    } catch {
-      // 忽略日志输出异常
-    }
   }
 }
 

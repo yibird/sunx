@@ -12,10 +12,10 @@
   - `@sunxjs/observability/cache`（`packages/observability/src/cache.ts`）
   - `@sunxjs/observability/schedule`（`packages/observability/src/schedule.ts`）
   - `@sunxjs/observability/storage`（`packages/observability/src/storage.ts`）
-  - `@sunxjs/observability/queue`（`packages/observability/src/queue.ts`）
+  - `@sunxjs/observability/queue`（`packages/observability/src/queue/index.ts`）
   - `@sunxjs/observability/email`（`packages/observability/src/email.ts`）
-  - `@sunxjs/observability/otel`（`packages/observability/src/otel.ts`）
-  - `@sunxjs/observability/prometheus`（`packages/observability/src/prometheus.ts`）
+  - `@sunxjs/observability/otel`（`packages/observability/src/otel/index.ts`）
+  - `@sunxjs/observability/prometheus`（`packages/observability/src/prometheus/index.ts`）
 
 除上述声明的 `exports` 子路径外，其他 `src/` 深路径（例如 `src/telemetry.ts` 中的内部工具）均不属于稳定契约。公共运行时导出由 `test/public-api.test.ts` 固定：
 

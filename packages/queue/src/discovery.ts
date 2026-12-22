@@ -17,7 +17,7 @@ import {
   type ProcessorMetadata,
 } from "./decorators.ts";
 import { QueueDefinitionError } from "./errors.ts";
-import type { ProcessorProviderEntry } from "./options.ts";
+import type { ProcessorProviderEntry } from "./options/types.ts";
 
 /** 从原型链扫描出的单个 `@Process` 方法描述。 */
 export interface DiscoveredProcessMethod {

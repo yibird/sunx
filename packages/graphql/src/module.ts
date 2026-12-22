@@ -17,13 +17,13 @@ import {
   type ResolvedDependencies,
 } from "@sunxjs/core";
 import { GraphQLConfigurationError } from "./errors.ts";
+import { GraphQLSchemaHost } from "./server/schema-host.ts";
+import { GraphQLServer } from "./server/index.ts";
 import {
-  GraphQLSchemaHost,
-  GraphQLServer,
   type GraphQLHttpContextLike,
   type GraphQLHttpMiddleware,
   type GraphQLServerOptions,
-} from "./server.ts";
+} from "./server/options.ts";
 
 /** `GraphQLModule` 配置项 DI Token。 */
 export const GRAPHQL_OPTIONS = createToken<GraphQLModuleOptions>("sunx:graphql:options");

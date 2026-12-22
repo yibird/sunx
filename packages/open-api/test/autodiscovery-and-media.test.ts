@@ -34,7 +34,7 @@ import {
   type PageOptions,
 } from "../index.ts";
 import { generateDocumentFromRoutes } from "../src/generate/document.ts";
-import { resolveDocumentInfo } from "../src/options.ts";
+import { resolveDocumentInfo } from "../src/options/resolve.ts";
 
 const apps: Application[] = [];
 

@@ -20,12 +20,13 @@ export type {
   ScaffoldProjectResult,
 } from "./src/commands/new.ts";
 
-export { generateSchematic, registerInAppModule } from "./src/commands/generate.ts";
+export { generateSchematic } from "./src/commands/generate/index.ts";
+export { registerInAppModule } from "./src/commands/generate/registration.ts";
 export type {
   GenerateSchematicOptions,
   GenerateSchematicResult,
   SchematicKind,
-} from "./src/commands/generate.ts";
+} from "./src/commands/generate/index.ts";
 
 export { startProject } from "./src/commands/start.ts";
 export type { StartProjectOptions } from "./src/commands/start.ts";

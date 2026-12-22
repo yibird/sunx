@@ -18,8 +18,8 @@ import {
 } from "../src/errors.ts";
 import { SCHEDULE_EVENTS } from "../src/events.ts";
 import { Once } from "../src/decorators.ts";
-import { normalizeScheduleModuleOptions } from "../src/options.ts";
-import { Scheduler } from "../src/scheduler.ts";
+import { normalizeScheduleModuleOptions } from "../src/options/module.ts";
+import { Scheduler } from "../src/scheduler/index.ts";
 import type {
   ScheduleExecutionWrapContext,
   ScheduleRunResult,

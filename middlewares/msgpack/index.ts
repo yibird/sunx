@@ -2,14 +2,14 @@
 import {
   BadRequestError,
   HttpDefinitionError,
-  HttpError,
-  HttpStatus,
   type HttpContext,
   type HttpMiddleware,
   type HttpNext,
   type HttpSyncNext,
 } from "@sunxjs/http";
 import { decodeMsgpack, encodeMsgpack, type MsgpackDecodeOptions } from "./codec.ts";
+import { isMsgpackMediaType, prefersMsgpack } from "./src/negotiation.ts";
+import { readBoundedBytes, transcodeJsonToMsgpack } from "./src/body.ts";
 
 export { decodeMsgpack, encodeMsgpack, type MsgpackDecodeOptions };
 
@@ -22,12 +22,6 @@ export interface MsgpackOptions extends MsgpackDecodeOptions {
 
 const ALLOWED_KEYS = ["maxBytes", "maxDepth", "maxCollectionLength", "contentType"] as const;
 
-const MSGPACK_TYPES = new Set([
-  "application/msgpack",
-  "application/x-msgpack",
-  "application/vnd.msgpack",
-]);
-
 function assertOptionKeys(options: unknown): void {
   if (!options || typeof options !== "object" || Array.isArray(options)) {
     throw new HttpDefinitionError("msgpack options must be an object.");
@@ -37,165 +31,6 @@ function assertOptionKeys(options: unknown): void {
       throw new HttpDefinitionError(`msgpack: unknown option "${key}".`);
     }
   }
-}
-
-function isMsgpackMediaType(raw: string | null): boolean {
-  if (raw === null || !raw.includes("msgpack")) return false;
-  const semi = raw.indexOf(";");
-  const media = (semi === -1 ? raw : raw.slice(0, semi)).trim().toLowerCase();
-  return MSGPACK_TYPES.has(media);
-}
-
-function parseQ(params: string): number {
-  let pos = 0;
-  while (pos < params.length) {
-    let semi = params.indexOf(";", pos);
-    if (semi === -1) semi = params.length;
-    const part = params.slice(pos, semi).trim();
-    if (part.startsWith("q=") || part.startsWith("Q=")) {
-      const q = Number(part.slice(2).trim());
-      return Number.isFinite(q) && q >= 0 && q <= 1 ? q : 0;
-    }
-    pos = semi + 1;
-  }
-  return 1;
-}
-
-function prefersMsgpack(accept: string | null): boolean {
-  if (accept === null || !accept.includes("msgpack")) return false;
-  let msgpackQ = -1;
-  let jsonQ = -1;
-  let start = 0;
-  while (start < accept.length) {
-    let comma = accept.indexOf(",", start);
-    if (comma === -1) comma = accept.length;
-    const item = accept.slice(start, comma).trim();
-    if (item) {
-      const semi = item.indexOf(";");
-      const media = (semi === -1 ? item : item.slice(0, semi)).trim().toLowerCase();
-      const q = semi === -1 ? 1 : parseQ(item.slice(semi + 1));
-      if (MSGPACK_TYPES.has(media)) {
-        if (q > msgpackQ) msgpackQ = q;
-      } else if (media === "application/json") {
-        if (q > jsonQ) jsonQ = q;
-      }
-    }
-    start = comma + 1;
-  }
-  return msgpackQ > 0 && msgpackQ >= jsonQ;
-}
-
-function isJsonContentType(raw: string | null): boolean {
-  if (raw === null) return false;
-  if (raw.startsWith("application/json")) return true;
-  const semi = raw.indexOf(";");
-  const media = (semi === -1 ? raw : raw.slice(0, semi)).trim().toLowerCase();
-  return media === "application/json" || media.endsWith("+json");
-}
-
-function appendVaryAccept(headers: Headers): void {
-  const cur = headers.get("vary");
-  if (!cur) {
-    headers.set("vary", "Accept");
-    return;
-  }
-  if (cur.trim() === "*") return;
-  let start = 0;
-  while (start < cur.length) {
-    let comma = cur.indexOf(",", start);
-    if (comma === -1) comma = cur.length;
-    if (cur.slice(start, comma).trim().toLowerCase() === "accept") return;
-    start = comma + 1;
-  }
-  headers.set("vary", `${cur}, Accept`);
-}
-
-async function readBoundedBytes(req: Request, maxBytes: number): Promise<Uint8Array> {
-  const cl = req.headers.get("content-length");
-  if (cl !== null) {
-    const len = Number(cl);
-    if (Number.isFinite(len) && len > maxBytes) {
-      throw new HttpError(
-        HttpStatus.CONTENT_TOO_LARGE,
-        `MessagePack payload exceeds limit of ${maxBytes} bytes.`,
-      );
-    }
-  }
-  const stream = req.body;
-  if (!stream) return new Uint8Array(0);
-  const reader = stream.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > maxBytes) {
-        void reader.cancel().catch(() => undefined);
-        throw new HttpError(
-          HttpStatus.CONTENT_TOO_LARGE,
-          `MessagePack payload exceeds limit of ${maxBytes} bytes.`,
-        );
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  if (chunks.length === 0) return new Uint8Array(0);
-  if (chunks.length === 1) return chunks[0]!;
-  const merged = new Uint8Array(total);
-  let offset = 0;
-  for (let i = 0; i < chunks.length; i++) {
-    const c = chunks[i]!;
-    merged.set(c, offset);
-    offset += c.byteLength;
-  }
-  return merged;
-}
-
-async function transcodeJsonToMsgpack(
-  res: Response,
-  method: string,
-  outContentType: string,
-): Promise<Response> {
-  if (
-    res.status === 204 ||
-    res.status === 304 ||
-    res.headers.has("content-encoding") ||
-    !isJsonContentType(res.headers.get("content-type"))
-  ) {
-    return res;
-  }
-
-  const headers = new Headers(res.headers);
-  appendVaryAccept(headers);
-
-  if (method === "HEAD" || res.body === null) {
-    headers.set("content-type", outContentType);
-    headers.delete("content-length");
-    return new Response(null, { status: res.status, statusText: res.statusText, headers });
-  }
-
-  const rawText = await res.text();
-  if (!rawText.trim()) return res;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(rawText);
-  } catch {
-    return new Response(rawText, { status: res.status, statusText: res.statusText, headers });
-  }
-  const encoded = encodeMsgpack(parsed);
-  headers.set("content-type", outContentType);
-  headers.set("content-length", String(encoded.byteLength));
-  // ETag computed over JSON bytes would mismatch MessagePack bytes
-  headers.delete("etag");
-  return new Response(encoded as Uint8Array<ArrayBuffer>, {
-    status: res.status,
-    statusText: res.statusText,
-    headers,
-  });
 }
 
 async function handleInboundAndNext(

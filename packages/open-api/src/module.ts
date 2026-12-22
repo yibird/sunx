@@ -18,22 +18,22 @@ import { buildDocsController, type DocsControllerClass } from "./controller.ts";
 import { OpenApiDefinitionError } from "./errors.ts";
 import { OpenApiExplorer } from "./explorer.ts";
 import { isOpenApiDocsRoute } from "./metadata.ts";
+import { deduplicateControllers } from "./options/controllers.ts";
+import { joinRoutePrefix, normalizeRoutePrefix, resolveAuthorize } from "./options/mount.ts";
 import {
-  deduplicateControllers,
-  joinRoutePrefix,
-  normalizeRoutePrefix,
-  resolveAuthorize,
   resolveDocumentInfo,
   resolveOpenApiAsyncOptions,
   resolveOpenApiOptions,
+} from "./options/resolve.ts";
+import {
   type ControllerClass,
   type OpenApiAsyncOptions,
   type OpenApiControllerEntry,
   type OpenApiOptions,
   type ResolvedOpenApiOptions,
-} from "./options.ts";
+} from "./options/types.ts";
+import { collectRouteInfos } from "./generate/routes.ts";
 import {
-  collectRouteInfos,
   generateDocumentFromRoutes,
   generateDocumentFromRoutesAsync,
 } from "./generate/document.ts";

@@ -6,7 +6,7 @@
 
 - 稳定公共入口仅包含 `package.json` 中声明的 4 个导出路径：
   - `@sunxjs/resilience`（`packages/resilience/index.ts`）：核心策略、管线、`MemoryRateLimitStore`、`ResilienceRegistry`、`ResilienceModule`、错误类型与事件常量（零第三方依赖）。
-  - `@sunxjs/resilience/http`（`packages/resilience/src/http.ts`）：HTTP 限流/弹性中间件、错误映射与路由元数据装饰器（可选 peer `@sunxjs/http`）。
+  - `@sunxjs/resilience/http`（`packages/resilience/src/http/index.ts`）：HTTP 限流/弹性中间件、错误映射与路由元数据装饰器（可选 peer `@sunxjs/http`）。
   - `@sunxjs/resilience/redis`（`packages/resilience/src/stores/redis-rate-limit.ts`）：基于 Bun 原生 `Bun.RedisClient` 或兼容客户端的原子 Lua 分布式限流存储。
   - `@sunxjs/resilience/testing`（`packages/resilience/src/testing/contracts.ts`）：`verifyRateLimitStoreContract()` 限流存储契约测试套件。
 - 根入口不导入 `./http`、`./redis` 或 `./testing`。

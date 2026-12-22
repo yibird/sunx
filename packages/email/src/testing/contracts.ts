@@ -1,6 +1,7 @@
 import type { EmailAddressInput, EmailTransport } from "../contracts.ts";
 import { EmailCapabilityError } from "../errors.ts";
-import { normalizeAddress, normalizeMessage } from "../normalize.ts";
+import { normalizeAddress } from "../normalize/address.ts";
+import { normalizeMessage } from "../normalize/message.ts";
 
 /**
  * 内置或第三方 `EmailTransport` 的契约测试选项。

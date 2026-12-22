@@ -6,8 +6,8 @@
 
 - 稳定公共入口仅包含 `package.json` 中声明的 4 个导出路径：
   - `@sunxjs/logger`（`packages/logger/index.ts`）：核心结构化 Logger、管线（Context / Serializers / Filters / Mask & Sanitize）、扁平 `jsonFormat`、`prettyFormat`、W3C `traceparent`、`AsyncLocalStorage` 上下文、零依赖跨模块追踪桥接（`scheduleTraceWrapper()`、`emailTraceHook()`）、4 种内置传输器（`ConsoleTransport`、`FileTransport`、`StreamTransport`、`MemoryTransport`）、标准动态模块 `LoggerModule`（`forRoot` / `forRootAsync`）与错误体系（零第三方运行时依赖）。
-  - `@sunxjs/logger/http`（`packages/logger/src/http.ts`）：HTTP 请求追踪与访问日志中间件 `httpLogging()`、`getRequestTrace()`、`getRequestLogger()`（可选 peer `@sunxjs/http`）。
-  - `@sunxjs/logger/queue`（`packages/logger/src/queue.ts`）：异步队列链路透传 `queueTraceInterceptor()`、`injectQueueTraceHeaders()`、`runJobWithLogContext()`、`withJobLogContext()`、`queueLoggingObserver()`（可选 peer `@sunxjs/queue`）。
+  - `@sunxjs/logger/http`（`packages/logger/src/http/index.ts`）：HTTP 请求追踪与访问日志中间件 `httpLogging()`、`getRequestTrace()`、`getRequestLogger()`（可选 peer `@sunxjs/http`）。
+  - `@sunxjs/logger/queue`（`packages/logger/src/queue/index.ts`）：异步队列链路透传 `queueTraceInterceptor()`、`injectQueueTraceHeaders()`、`runJobWithLogContext()`、`withJobLogContext()`、`queueLoggingObserver()`（可选 peer `@sunxjs/queue`）。
   - `@sunxjs/logger/testing`（`packages/logger/src/testing/contracts.ts`）：`createTestLogger()` 与 `verifyLogTransportContract()` 契约测试套件。
 - 根入口不导入 `@sunxjs/http`、`@sunxjs/queue`、`@sunxjs/schedule`、`@sunxjs/email` 或 `./testing`；`src/` 下其余深路径不属于稳定公共契约。
 - 公共运行时导出清单由 `test/public-api.test.ts` 固定，无默认导出（`default`）。

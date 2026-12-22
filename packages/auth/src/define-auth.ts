@@ -1,7 +1,7 @@
 import { createToken, type TypedToken } from "@sunxjs/core";
 import type { AuthSchema, AuthSession } from "./contracts.ts";
 import { AuthConfigurationError } from "./errors.ts";
-import type { AuthService } from "./service.ts";
+import type { AuthService } from "./service/service.ts";
 
 const REALM_PATTERN = /^[A-Za-z0-9_-]+$/;
 

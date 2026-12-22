@@ -37,16 +37,16 @@
       "default": "./dist/index.js"
     },
     "./redis": {
-      "types": "./dist/src/drivers/redis.d.ts",
-      "default": "./dist/src/drivers/redis.js"
+      "types": "./dist/src/drivers/redis/index.d.ts",
+      "default": "./dist/src/drivers/redis/index.js"
     },
     "./bullmq": {
-      "types": "./dist/src/drivers/bullmq.d.ts",
-      "default": "./dist/src/drivers/bullmq.js"
+      "types": "./dist/src/drivers/bullmq/index.d.ts",
+      "default": "./dist/src/drivers/bullmq/index.js"
     },
     "./rabbitmq": {
-      "types": "./dist/src/drivers/rabbitmq.d.ts",
-      "default": "./dist/src/drivers/rabbitmq.js"
+      "types": "./dist/src/drivers/rabbitmq/index.d.ts",
+      "default": "./dist/src/drivers/rabbitmq/index.js"
     },
     "./testing": {
       "types": "./dist/src/testing/contracts.d.ts",

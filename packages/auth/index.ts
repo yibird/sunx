@@ -68,7 +68,8 @@ export type { GenerateOpaqueTokenOptions } from "./src/crypto/token.ts";
 export { hashPassword, needsPasswordRehash, verifyPassword } from "./src/crypto/password.ts";
 export type { PasswordAlgorithm, PasswordHashOptions } from "./src/crypto/password.ts";
 
-export { decodeJwtHeader, decodeJwtPayload, signJwt, verifyJwt } from "./src/crypto/jwt.ts";
+export { decodeJwtHeader, decodeJwtPayload } from "./src/crypto/jwt/claims.ts";
+export { signJwt, verifyJwt } from "./src/crypto/jwt/index.ts";
 export type {
   JwtAlgorithm,
   JwtClaims,
@@ -78,7 +79,7 @@ export type {
   JwtSignOptions,
   JwtVerifyOptions,
   VerifiedJwt,
-} from "./src/crypto/jwt.ts";
+} from "./src/crypto/jwt/types.ts";
 
 // 通配符 RBAC 与资源级 Policy
 export { definePolicy, evaluatePermissions, evaluateRoles, matchPermission } from "./src/rbac.ts";
@@ -115,7 +116,7 @@ export { CacheAuthStore } from "./src/stores/cache.ts";
 export type { CacheAuthStoreOptions } from "./src/stores/cache.ts";
 
 // 核心认证与鉴权服务
-export { AuthService, createAuthService } from "./src/service.ts";
+export { AuthService, createAuthService } from "./src/service/index.ts";
 export type {
   AuthenticateResult,
   AuthJwtModeOptions,
@@ -128,7 +129,7 @@ export type {
   RoleCheckOptions,
   VerifyDetailedResult,
   VerifyOptions,
-} from "./src/service.ts";
+} from "./src/service/index.ts";
 
 // Core DI 动态模块
 export { AuthModule } from "./src/module.ts";

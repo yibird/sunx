@@ -9,7 +9,7 @@ import {
 } from "@sunxjs/core";
 import { isRecord } from "@sunxjs/core/internal";
 import { LoggerConfigurationError } from "./errors.ts";
-import { createStructuredLogger, isStructuredLogger } from "./logger.ts";
+import { createStructuredLogger, isStructuredLogger } from "./logger/index.ts";
 import type { StructuredLogger, StructuredLoggerOptions } from "./types.ts";
 
 /** 用于在 DI 容器中注入 `StructuredLogger` 实例的 Token（需要动态调级或手动刷盘时使用）。 */
