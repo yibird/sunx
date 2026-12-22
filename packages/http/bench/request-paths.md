@@ -1,5 +1,7 @@
 # HTTP 请求路径性能与内存实测
 
+以下记录对应第一轮请求路径调整。第二轮使用独立工作区，结果见[后续性能与资源对照](./worktree-performance.md)。
+
 2026-12-22，在 Windows x64、Intel Core i5-13400F、Bun 1.5.0 JIT 和 oha 1.15.0 上，将 `53cf278fd9e3267d9f73d2c4b82b6131cbbd083c` 与当前修改版在同一台机器交替运行。两版共用依赖，均从 TypeScript 源码加载，设置 `NODE_ENV=production`。以下数据不包含 AOT、外部网络、TLS 或业务数据库开销。
 
 ## 改动范围
