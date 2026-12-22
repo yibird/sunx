@@ -1,4 +1,4 @@
-import type { RpcStatusCode } from "./errors.ts";
+import type { RpcStatusCode } from "./status.ts";
 
 /** `@sunxjs/rpc` 稳定事件名常量（通过 `@sunxjs/core` `EventBus` 发布）。 */
 export const RPC_EVENTS = Object.freeze({

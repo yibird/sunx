@@ -1,11 +1,9 @@
 import { Database } from "bun:sqlite";
 import { drizzle, type SQLiteBunDatabase } from "drizzle-orm/bun-sqlite";
 import type { AnyRelations, EmptyRelations } from "drizzle-orm/relations";
-import {
-  DrizzleTransactionHost,
-  installSqliteSyncTransactionGuard,
-  transactionAware,
-} from "./transaction.ts";
+import { DrizzleTransactionHost } from "./transaction/host.ts";
+import { installSqliteSyncTransactionGuard } from "./transaction/sqlite.ts";
+import { transactionAware } from "./transaction/proxy.ts";
 
 export interface DrizzleInMemoryOptions<TRelations extends AnyRelations = EmptyRelations> {
   /** Drizzle 1.0 `defineRelations()` 对象。 */

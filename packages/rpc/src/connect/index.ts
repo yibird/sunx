@@ -11,7 +11,7 @@ export {
   defineConnectServerStream,
   defineConnectService,
   defineConnectUnary,
-} from "./handler.ts";
+} from "./handler/index.ts";
 export type {
   ConnectMessageCodec,
   ConnectMethodDefinition,
@@ -21,7 +21,7 @@ export type {
   ConnectServiceDefinition,
   ConnectUnaryMethodDefinition,
   ConnectUniversalHandlerLike,
-} from "./handler.ts";
+} from "./handler/index.ts";
 
 export { ConnectMiddleware, ConnectModule } from "./module.ts";
 export type { ConnectModuleAsyncOptions, ConnectModuleOptions } from "./module.ts";

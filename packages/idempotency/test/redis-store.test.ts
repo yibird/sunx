@@ -4,7 +4,7 @@ import {
   IdempotencyConfigurationError,
   IdempotencyStoreError,
 } from "../src/errors.ts";
-import { RedisIdempotencyStore } from "../src/stores/redis.ts";
+import { RedisIdempotencyStore } from "../src/stores/redis/index.ts";
 import { createFakeRedisClient } from "../src/testing/contracts.ts";
 
 describe("RedisIdempotencyStore", () => {

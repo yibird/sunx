@@ -8,7 +8,7 @@ import {
   createPrometheusTelemetry,
   DEFAULT_PROMETHEUS_BUCKETS,
   PROMETHEUS_CONTENT_TYPE,
-} from "../src/prometheus.ts";
+} from "../src/prometheus/index.ts";
 
 test("createPrometheusTelemetry renders empty state, handler headers, counters and deterministic sorted output", async () => {
   const prom = createPrometheusTelemetry();

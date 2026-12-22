@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import * as rootApi from "../index.ts";
-import * as redisApi from "../src/stores/redis.ts";
+import * as redisApi from "../src/stores/redis/index.ts";
 import * as testingApi from "../src/testing/contracts.ts";
 
 describe("@sunxjs/idempotency public API contract", () => {

@@ -1,12 +1,9 @@
 import type { JobContext } from "./contracts.ts";
 import { QueueDefinitionError } from "./errors.ts";
-import {
-  assertJobName,
-  assertQueueName,
-  normalizeProcessorOptions,
-  type ProcessorOptions,
-} from "./options.ts";
-import type { QueueDefinition } from "./queue.ts";
+import { assertJobName, assertQueueName } from "./options/validation.ts";
+import { normalizeProcessorOptions } from "./options/jobs.ts";
+import { type ProcessorOptions } from "./options/types.ts";
+import type { QueueDefinition } from "./queue/types.ts";
 
 /** `@Processor` 装饰器存储在类上的只读元数据。 */
 export interface ProcessorMetadata {

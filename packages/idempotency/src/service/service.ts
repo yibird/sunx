@@ -13,7 +13,6 @@ import {
   type IdempotencyConflictStrategy,
   type IdempotencyFailureMode,
   type IdempotencyMode,
-  type IdempotencyObservation,
   type IdempotencyObserver,
   type IdempotencyRecord,
   type IdempotencyStore,
@@ -22,13 +21,13 @@ import {
   IdempotencyClosedError,
   IdempotencyConfigurationError,
   IdempotencyConflictError,
-  IdempotencyPayloadMismatchError,
   IdempotencyStoreError,
 } from "../errors.ts";
 import { IDEMPOTENCY_EVENTS } from "../events.ts";
 import { normalizeIdempotencyKey } from "../fingerprint.ts";
 import { MemoryIdempotencyStore } from "../stores/memory.ts";
-import { RedisIdempotencyStore, type RedisIdempotencyStoreOptions } from "../stores/redis.ts";
+import { RedisIdempotencyStore, type RedisIdempotencyStoreOptions } from "../stores/redis/index.ts";
+import { IdempotencyOutcomes } from "./outcomes.ts";
 import { createIdempotencyLockHandle, type LockHandleDeps } from "./lock-handle.ts";
 import {
   assertConflictStrategy,
@@ -43,7 +42,6 @@ import {
   elapsedMs,
   isRedisClient,
   resolveDefaultRenewInterval,
-  safeReason,
   sleepWithAbort,
   TELEMETRY_ATTACH,
   TELEMETRY_SOURCE,
@@ -65,6 +63,8 @@ import type {
  * - 实现 Core 生命周期钩子，应用停机时幂等释放受管存储资源而不关闭外部复用连接。
  */
 export class IdempotencyService implements OnApplicationShutdown, OnModuleDestroy, Disposable {
+  readonly #outcomes: IdempotencyOutcomes;
+
   readonly #store: IdempotencyStore;
   readonly #ownsStore: boolean;
   readonly #ttlMs: number;
@@ -127,12 +127,20 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
       activeTimers: this.#activeTimers,
       isClosed: () => this.#closed,
       notifyWaiters: (key) => this.#notifyWaiters(key),
-      emit: (event, payload) => this.#emit(event, payload),
-      observe: (observation) => this.#observe(observation),
-      logDebug: (message, context) => this.#logDebug(message, context),
-      logWarn: (message, context) => this.#logWarn(message, context),
-      logError: (message, error, context) => this.#logError(message, error, context),
+      emit: (event, payload) => this.#outcomes.emit(event, payload),
+      observe: (observation) => this.#outcomes.observe(observation),
+      logDebug: (message, context) => this.#outcomes.logDebug(message, context),
+      logWarn: (message, context) => this.#outcomes.logWarn(message, context),
+      logError: (message, error, context) => this.#outcomes.logError(message, error, context),
     };
+
+    this.#outcomes = new IdempotencyOutcomes({
+      store: this.#store,
+      logger: this.#logger,
+      eventBus: this.#eventBus,
+      observers: this.#observers,
+      clock: this.#clock,
+    });
   }
 
   /** @internal 供 `@sunxjs/observability` 等桥接包在运行期按需挂载 `IdempotencyObserver`，按 source 去重。 */
@@ -288,26 +296,26 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
         ...(options.fingerprint === undefined ? {} : { fingerprint: options.fingerprint }),
       });
     } catch (error) {
-      return this.#handleStoreFailure(key, "acquire", failureMode, error, startedAt);
+      return this.#outcomes.handleStoreFailure(key, "acquire", failureMode, error, startedAt);
     }
 
     if (acquireResult.acquired) {
       this.#registerWaiter(key);
       const durationMs = elapsedMs(startedAt);
-      this.#logDebug("Idempotency lock acquired", {
+      this.#outcomes.logDebug("Idempotency lock acquired", {
         event: IDEMPOTENCY_EVENTS.RecordAcquired,
         key,
         store: this.#store.name,
         lockTtlMs,
         durationMs,
       });
-      this.#emit(IDEMPOTENCY_EVENTS.RecordAcquired, {
+      this.#outcomes.emit(IDEMPOTENCY_EVENTS.RecordAcquired, {
         key,
         store: this.#store.name,
         lockTtlMs,
         timestamp: this.#clock.now(),
       });
-      this.#observe({
+      this.#outcomes.observe({
         operation: "acquire",
         store: this.#store.name,
         key,
@@ -329,15 +337,20 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
     }
 
     // 命中已有记录：先校验请求指纹一致性
-    this.#assertFingerprintMatch(key, acquireResult.record, options.fingerprint, startedAt);
+    this.#outcomes.assertFingerprintMatch(
+      key,
+      acquireResult.record,
+      options.fingerprint,
+      startedAt,
+    );
 
     if (acquireResult.record.state === "completed") {
-      return this.#handleCompletedHit(key, acquireResult.record, mode, false, startedAt);
+      return this.#outcomes.handleCompletedHit(key, acquireResult.record, mode, false, startedAt);
     }
 
     // 命中 processing 并发中记录
     if (onConflict === "reject") {
-      this.#recordConflict(key, "in-flight", "reject", startedAt);
+      this.#outcomes.recordConflict(key, "in-flight", "reject", startedAt);
       throw new IdempotencyConflictError(key, "in-flight");
     }
 
@@ -354,7 +367,7 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
           await sleepWithAbort(remaining, options.signal);
         }
       } catch (abortErr) {
-        this.#recordConflict(key, "in-flight", "wait", startedAt);
+        this.#outcomes.recordConflict(key, "in-flight", "wait", startedAt);
         throw new IdempotencyConflictError(
           key,
           "in-flight",
@@ -367,7 +380,7 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
       try {
         current = await this.#store.get<T>(key);
       } catch (error) {
-        return this.#handleStoreFailure(key, "get", failureMode, error, startedAt);
+        return this.#outcomes.handleStoreFailure(key, "get", failureMode, error, startedAt);
       }
 
       if (current === undefined) {
@@ -381,18 +394,18 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
             ...(options.fingerprint === undefined ? {} : { fingerprint: options.fingerprint }),
           });
         } catch (error) {
-          return this.#handleStoreFailure(key, "acquire", failureMode, error, startedAt);
+          return this.#outcomes.handleStoreFailure(key, "acquire", failureMode, error, startedAt);
         }
         if (retryAcquire.acquired) {
           this.#registerWaiter(key);
           const durationMs = elapsedMs(startedAt);
-          this.#emit(IDEMPOTENCY_EVENTS.RecordAcquired, {
+          this.#outcomes.emit(IDEMPOTENCY_EVENTS.RecordAcquired, {
             key,
             store: this.#store.name,
             lockTtlMs,
             timestamp: this.#clock.now(),
           });
-          this.#observe({
+          this.#outcomes.observe({
             operation: "acquire",
             store: this.#store.name,
             key,
@@ -415,13 +428,13 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
         current = retryAcquire.record;
       }
 
-      this.#assertFingerprintMatch(key, current, options.fingerprint, startedAt);
+      this.#outcomes.assertFingerprintMatch(key, current, options.fingerprint, startedAt);
       if (current.state === "completed") {
-        return this.#handleCompletedHit(key, current, mode, true, startedAt);
+        return this.#outcomes.handleCompletedHit(key, current, mode, true, startedAt);
       }
     }
 
-    this.#recordConflict(key, "in-flight", "wait", startedAt);
+    this.#outcomes.recordConflict(key, "in-flight", "wait", startedAt);
     throw new IdempotencyConflictError(
       key,
       "in-flight",
@@ -486,154 +499,6 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
     }
   }
 
-  #assertFingerprintMatch(
-    key: string,
-    record: IdempotencyRecord<unknown>,
-    incomingFingerprint: string | undefined,
-    startedAt: number,
-  ): void {
-    // 指纹校验必须 fail-closed：只要已存记录带指纹，本次请求就必须携带完全一致的指纹；
-    // 「一方有指纹、另一方没有」同样视为不匹配，否则攻击者或缺陷客户端可用同一 Key 换 Body 重放。
-    if (incomingFingerprint !== record.fingerprint) {
-      const durationMs = elapsedMs(startedAt);
-      this.#logWarn("Idempotency request fingerprint mismatch", {
-        event: IDEMPOTENCY_EVENTS.RecordMismatch,
-        key,
-        store: this.#store.name,
-        durationMs,
-      });
-      this.#emit(IDEMPOTENCY_EVENTS.RecordMismatch, {
-        key,
-        store: this.#store.name,
-        timestamp: this.#clock.now(),
-      });
-      this.#observe({
-        operation: "mismatch",
-        store: this.#store.name,
-        key,
-        durationMs,
-        replayed: false,
-      });
-      throw new IdempotencyPayloadMismatchError(key);
-    }
-  }
-
-  #handleCompletedHit<T>(
-    key: string,
-    record: IdempotencyRecord<T>,
-    mode: IdempotencyMode,
-    waited: boolean,
-    startedAt: number,
-  ): IdempotencyBeginResult<T> {
-    if (mode === "lock-only") {
-      this.#recordConflict(key, "completed", "reject", startedAt);
-      throw new IdempotencyConflictError(key, "completed");
-    }
-    const durationMs = elapsedMs(startedAt);
-    this.#logDebug("Idempotency record replayed", {
-      event: IDEMPOTENCY_EVENTS.RecordReplayed,
-      key,
-      store: this.#store.name,
-      waited,
-      durationMs,
-    });
-    this.#emit(IDEMPOTENCY_EVENTS.RecordReplayed, {
-      key,
-      store: this.#store.name,
-      waited,
-      durationMs,
-      timestamp: this.#clock.now(),
-    });
-    this.#observe({
-      operation: "replay",
-      store: this.#store.name,
-      key,
-      durationMs,
-      replayed: true,
-    });
-    return { status: "replayed", record, waited };
-  }
-
-  #recordConflict(
-    key: string,
-    reason: "in-flight" | "completed",
-    strategy: IdempotencyConflictStrategy,
-    startedAt: number,
-  ): void {
-    const durationMs = elapsedMs(startedAt);
-    this.#logDebug("Idempotency conflict detected", {
-      event: IDEMPOTENCY_EVENTS.RecordConflict,
-      key,
-      store: this.#store.name,
-      reason,
-      strategy,
-      durationMs,
-    });
-    this.#emit(IDEMPOTENCY_EVENTS.RecordConflict, {
-      key,
-      store: this.#store.name,
-      reason,
-      strategy,
-      timestamp: this.#clock.now(),
-    });
-    this.#observe({
-      operation: "conflict",
-      store: this.#store.name,
-      key,
-      durationMs,
-      replayed: false,
-    });
-  }
-
-  #handleStoreFailure(
-    key: string,
-    operation: string,
-    failureMode: IdempotencyFailureMode,
-    error: unknown,
-    startedAt: number,
-  ): IdempotencyBeginResult<never> {
-    const durationMs = elapsedMs(startedAt);
-    const wrapped =
-      error instanceof IdempotencyStoreError
-        ? error
-        : new IdempotencyStoreError(
-            this.#store.name,
-            operation,
-            `Idempotency store "${this.#store.name}" failed during "${operation}".`,
-            { cause: error },
-          );
-
-    this.#logWarn("Idempotency store operation failed", {
-      event: IDEMPOTENCY_EVENTS.StoreFailed,
-      key,
-      store: this.#store.name,
-      operation,
-      failureMode,
-      reason: safeReason(error),
-      durationMs,
-    });
-    this.#emit(IDEMPOTENCY_EVENTS.StoreFailed, {
-      key,
-      store: this.#store.name,
-      operation,
-      failureMode,
-      reason: safeReason(error),
-      timestamp: this.#clock.now(),
-    });
-    this.#observe({
-      operation: "store-error",
-      store: this.#store.name,
-      key,
-      durationMs,
-      error: wrapped,
-    });
-
-    if (failureMode === "fail-open") {
-      return { status: "bypassed", reason: "store-error", error: wrapped };
-    }
-    throw wrapped;
-  }
-
   #registerWaiter(key: string): void {
     if (this.#inFlightNotify.has(key)) return;
     let resolve!: () => void;
@@ -670,55 +535,6 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
       renewIntervalMs,
       startedAt,
     );
-  }
-
-  #emit(event: string, payload: Readonly<Record<string, unknown>>): void {
-    if (this.#eventBus === undefined) return;
-    try {
-      const frozen = Object.freeze({ ...payload });
-      this.#eventBus.emit(event, frozen);
-    } catch {
-      // 事件发布属于旁路通知，绝不影响主流程
-    }
-  }
-
-  #observe(observation: IdempotencyObservation): void {
-    if (this.#observers.length === 0) return;
-    const frozen = Object.freeze(observation);
-    for (const observer of this.#observers) {
-      try {
-        const result = observer.onOperation(frozen);
-        if (result && typeof (result as PromiseLike<unknown>).then === "function") {
-          void Promise.resolve(result).catch(() => undefined);
-        }
-      } catch {
-        // 观测钩子异常完全隔离
-      }
-    }
-  }
-
-  #logDebug(message: string, context: Record<string, unknown>): void {
-    try {
-      this.#logger?.debug(message, context);
-    } catch {
-      // 日志异常完全隔离
-    }
-  }
-
-  #logWarn(message: string, context: Record<string, unknown>): void {
-    try {
-      this.#logger?.warn(message, context);
-    } catch {
-      // 日志异常完全隔离
-    }
-  }
-
-  #logError(message: string, error: unknown, context: Record<string, unknown>): void {
-    try {
-      this.#logger?.error(message, error, context);
-    } catch {
-      // 日志异常完全隔离
-    }
   }
 }
 

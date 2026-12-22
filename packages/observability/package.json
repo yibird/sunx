@@ -52,8 +52,8 @@
       "default": "./dist/src/storage.js"
     },
     "./queue": {
-      "types": "./dist/src/queue.d.ts",
-      "default": "./dist/src/queue.js"
+      "types": "./dist/src/queue/index.d.ts",
+      "default": "./dist/src/queue/index.js"
     },
     "./email": {
       "types": "./dist/src/email.d.ts",
@@ -80,12 +80,12 @@
       "default": "./dist/src/resilience.js"
     },
     "./otel": {
-      "types": "./dist/src/otel.d.ts",
-      "default": "./dist/src/otel.js"
+      "types": "./dist/src/otel/index.d.ts",
+      "default": "./dist/src/otel/index.js"
     },
     "./prometheus": {
-      "types": "./dist/src/prometheus.d.ts",
-      "default": "./dist/src/prometheus.js"
+      "types": "./dist/src/prometheus/index.d.ts",
+      "default": "./dist/src/prometheus/index.js"
     }
   },
   "files": [

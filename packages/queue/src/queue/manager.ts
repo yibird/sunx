@@ -12,49 +12,30 @@ import {
   type OnModuleDestroy,
 } from "@sunxjs/core";
 import type {
-  DeadLetterRecord,
-  DriverJobEnvelope,
-  EnqueueBatchItem,
-  EnqueuedJob,
-  EnqueueOptions,
   JobContext,
   JobHandler,
-  JobRecord,
-  ListDeadLettersOptions,
   QueueBackoffOptions,
   QueueClock,
   QueueDriver,
   QueueDriverCapabilities,
-  QueueEnqueueInterceptorContext,
-  QueueInterceptor,
   QueueObserver,
-  QueueSerializer,
-  QueueStats,
   QueueTimerHandle,
 } from "../contracts.ts";
 import { discoverProcessors } from "../discovery.ts";
-import { MemoryQueueDriver } from "../drivers/memory.ts";
-import {
-  DuplicateProcessorError,
-  QueueCapabilityError,
-  QueueDefinitionError,
-  QueueStoppedError,
-} from "../errors.ts";
+import { MemoryQueueDriver } from "../drivers/memory/driver.ts";
+import { DuplicateProcessorError, QueueDefinitionError, QueueStoppedError } from "../errors.ts";
 import { QUEUE_EVENTS } from "../events.ts";
-import {
-  assertJobId,
-  assertJobName,
-  assertQueueName,
-  normalizeEnqueueOptions,
-  normalizeListDeadLettersOptions,
-  normalizeProcessorOptions,
-  normalizeStopQueueOptions,
-  type NormalizedQueueModuleOptions,
-  type QueueManagerState,
-  type QueueMode,
-  type StopQueueOptions,
-  type WorkerOptions,
-} from "../options.ts";
+import { assertJobName, assertQueueName } from "../options/validation.ts";
+import { normalizeProcessorOptions } from "../options/jobs.ts";
+import { normalizeStopQueueOptions } from "../options/module.ts";
+import type {
+  NormalizedQueueModuleOptions,
+  QueueManagerState,
+  QueueMode,
+  StopQueueOptions,
+  WorkerOptions,
+} from "../options/types.ts";
+import { QueueJobs } from "./jobs.ts";
 import { Queue } from "./handle.ts";
 import { isQueueDefinition, wrapDriverError } from "./utils.ts";
 import { QueueTelemetry } from "./observability.ts";
@@ -67,7 +48,8 @@ import {
   type TypedQueue,
   type WorkerRuntime,
 } from "./types.ts";
-import { handleJobDelivery, type JobDeliveryContext } from "./worker-loop.ts";
+import { handleJobDelivery } from "./worker-loop.ts";
+import type { JobDeliveryContext } from "./worker-context.ts";
 
 /**
  * 队列核心运行时管理器。
@@ -85,11 +67,9 @@ export class QueueManager
   readonly #options: NormalizedQueueModuleOptions;
   readonly #modules: ModuleRegistry;
   readonly #clock: QueueClock;
-  readonly #serializer: QueueSerializer;
   readonly #driver: QueueDriver;
   readonly #ownsDriver: boolean;
   readonly #telemetry: QueueTelemetry;
-  readonly #enqueueInterceptors: readonly QueueInterceptor[];
   readonly #deliveryCtx: JobDeliveryContext;
 
   readonly #queues = new Map<string, Queue<unknown>>();
@@ -114,9 +94,9 @@ export class QueueManager
     this.#options = options;
     this.#modules = modules;
     this.#clock = options.clock;
-    this.#serializer = options.serializer;
+    const serializer = options.serializer;
     this.#telemetry = new QueueTelemetry(events, options.observers, logger);
-    this.#enqueueInterceptors = options.interceptors.filter(
+    const enqueueInterceptors = options.interceptors.filter(
       (interceptor) => typeof interceptor.onEnqueue === "function",
     );
     const executionInterceptors = options.interceptors.filter(
@@ -139,7 +119,7 @@ export class QueueManager
 
     this.#deliveryCtx = {
       clock: this.#clock,
-      serializer: this.#serializer,
+      serializer,
       driver: this.#driver,
       defaults: options.defaults,
       executionInterceptors,
@@ -148,23 +128,18 @@ export class QueueManager
       telemetry: this.#telemetry,
     };
 
-    const getCapabilities = (): QueueDriverCapabilities => this.capabilities;
-    this.#bridge = {
-      get capabilities(): QueueDriverCapabilities {
-        return getCapabilities();
-      },
-      enqueue: (q, name, data, opts) => this.#enqueue(q, name, data, opts),
-      enqueueBatch: (q, items) => this.#enqueueBatch(q, items),
-      getJob: <T>(q: string, id: string) => this.#getJob<T>(q, id),
-      removeJob: (q, id) => this.#removeJob(q, id),
-      getStats: (q) => this.#getStats(q),
-      listDeadLetters: <T>(q: string, opts?: ListDeadLettersOptions) =>
-        this.#listDeadLetters<T>(q, opts),
-      replayDeadLetter: (q, id) => this.#replayDeadLetter(q, id),
-      purgeDeadLetters: (q) => this.#purgeDeadLetters(q),
-      pause: (q) => this.pause(q),
-      resume: (q) => this.resume(q),
-    };
+    this.#bridge = new QueueJobs({
+      defaults: options.defaults,
+      clock: this.#clock,
+      serializer,
+      driver: this.#driver,
+      telemetry: this.#telemetry,
+      enqueueInterceptors,
+      workers: this.#workers,
+      assertAccepting: this.#assertAccepting.bind(this),
+      pause: (queue) => this.pause(queue),
+      resume: (queue) => this.resume(queue),
+    });
   }
 
   get state(): QueueManagerState {
@@ -412,170 +387,6 @@ export class QueueManager
     return this.dispose();
   }
 
-  async #enqueue(
-    queue: string,
-    name: string,
-    data: unknown,
-    options?: EnqueueOptions,
-  ): Promise<EnqueuedJob> {
-    this.#assertAccepting("enqueue jobs");
-    const envelope = this.#buildEnvelope(queue, name, data, options);
-
-    let result;
-    try {
-      result = await this.#driver.enqueue(envelope);
-    } catch (cause) {
-      throw wrapDriverError(this.#driver.name, "enqueue", queue, cause);
-    }
-
-    const deduplicated = result.deduplicated === true;
-    this.#recordEnqueued(queue, result.id, envelope.name, envelope.delayMs, deduplicated);
-    return Object.freeze({ id: result.id, queue, name: envelope.name, deduplicated });
-  }
-
-  async #enqueueBatch<T>(
-    queue: string,
-    items: readonly EnqueueBatchItem<T>[],
-  ): Promise<readonly EnqueuedJob[]> {
-    this.#assertAccepting("enqueue jobs");
-    if (!Array.isArray(items)) {
-      throw new QueueDefinitionError("enqueueBatch items must be an array.");
-    }
-    if (items.length === 0) return Object.freeze([]);
-
-    const envelopes = items.map((item) =>
-      this.#buildEnvelope(queue, item.name, item.data, item.options),
-    );
-
-    let results;
-    try {
-      if (typeof this.#driver.enqueueBatch === "function") {
-        results = await this.#driver.enqueueBatch(envelopes);
-      } else {
-        const sequential = [];
-        for (const envelope of envelopes) sequential.push(await this.#driver.enqueue(envelope));
-        results = sequential;
-      }
-    } catch (cause) {
-      throw wrapDriverError(this.#driver.name, "enqueueBatch", queue, cause);
-    }
-
-    const jobs: EnqueuedJob[] = results.map((res, idx) => {
-      const env = envelopes[idx]!;
-      const deduplicated = res.deduplicated === true;
-      this.#recordEnqueued(queue, res.id, env.name, env.delayMs, deduplicated);
-      return Object.freeze({ id: res.id, queue, name: env.name, deduplicated });
-    });
-
-    return Object.freeze(jobs);
-  }
-
-  async #getJob<T>(queue: string, id: string): Promise<JobRecord<T> | undefined> {
-    const validId = assertJobId(id, "id");
-    this.#assertCapability("jobLookup", queue, typeof this.#driver.getJob === "function");
-    let raw;
-    try {
-      raw = await this.#driver.getJob!(queue, validId);
-    } catch (cause) {
-      throw wrapDriverError(this.#driver.name, "getJob", queue, cause);
-    }
-    if (!raw) return undefined;
-    return Object.freeze({
-      id: raw.id,
-      queue: raw.queue,
-      name: raw.name,
-      data: this.#serializer.deserialize<T>(raw.payload),
-      headers: raw.headers,
-      status: raw.status,
-      attempt: raw.attempt,
-      maxAttempts: raw.maxAttempts,
-      ...(raw.priority === undefined ? {} : { priority: raw.priority }),
-      ...(raw.delayMs === undefined ? {} : { delayMs: raw.delayMs }),
-      createdAt: raw.createdAt,
-      availableAt: raw.availableAt,
-      ...(raw.startedAt === undefined ? {} : { startedAt: raw.startedAt }),
-      ...(raw.finishedAt === undefined ? {} : { finishedAt: raw.finishedAt }),
-      ...(raw.failedReason === undefined ? {} : { failedReason: raw.failedReason }),
-    });
-  }
-
-  async #removeJob(queue: string, id: string): Promise<boolean> {
-    const validId = assertJobId(id, "id");
-    this.#assertCapability("jobLookup", queue, typeof this.#driver.removeJob === "function");
-    try {
-      return await this.#driver.removeJob!(queue, validId);
-    } catch (cause) {
-      throw wrapDriverError(this.#driver.name, "removeJob", queue, cause);
-    }
-  }
-
-  async #getStats(queue: string): Promise<QueueStats> {
-    this.#assertCapability("stats", queue, typeof this.#driver.getStats === "function");
-    try {
-      return await this.#driver.getStats!(queue);
-    } catch (cause) {
-      throw wrapDriverError(this.#driver.name, "getStats", queue, cause);
-    }
-  }
-
-  async #listDeadLetters<T>(
-    queue: string,
-    options?: ListDeadLettersOptions,
-  ): Promise<readonly DeadLetterRecord<T>[]> {
-    const normalized = normalizeListDeadLettersOptions(options);
-    this.#assertCapability("deadLetter", queue, typeof this.#driver.listDeadLetters === "function");
-    let rawList;
-    try {
-      rawList = await this.#driver.listDeadLetters!(queue, normalized);
-    } catch (cause) {
-      throw wrapDriverError(this.#driver.name, "listDeadLetters", queue, cause);
-    }
-    return Object.freeze(
-      rawList.map((raw) =>
-        Object.freeze({
-          id: raw.id,
-          queue: raw.queue,
-          name: raw.name,
-          data: this.#serializer.deserialize<T>(raw.payload),
-          headers: raw.headers,
-          attempts: raw.attempts,
-          maxAttempts: raw.maxAttempts,
-          reason: raw.reason,
-          failedAt: raw.failedAt,
-          createdAt: raw.createdAt,
-        }),
-      ),
-    );
-  }
-
-  async #replayDeadLetter(queue: string, id: string): Promise<boolean> {
-    this.#assertAccepting("replay dead letters");
-    const validId = assertJobId(id, "id");
-    this.#assertCapability(
-      "deadLetter",
-      queue,
-      typeof this.#driver.replayDeadLetter === "function",
-    );
-    try {
-      return await this.#driver.replayDeadLetter!(queue, validId);
-    } catch (cause) {
-      throw wrapDriverError(this.#driver.name, "replayDeadLetter", queue, cause);
-    }
-  }
-
-  async #purgeDeadLetters(queue: string): Promise<number> {
-    this.#assertCapability(
-      "deadLetter",
-      queue,
-      typeof this.#driver.purgeDeadLetters === "function",
-    );
-    try {
-      return await this.#driver.purgeDeadLetters!(queue);
-    } catch (cause) {
-      throw wrapDriverError(this.#driver.name, "purgeDeadLetters", queue, cause);
-    }
-  }
-
   #unavailable(): boolean {
     return this.#disposed || this.#state === "stopping" || this.#state === "stopped";
   }
@@ -590,92 +401,6 @@ export class QueueManager
         `Cannot ${action} while the queue manager is stopping or stopped.`,
       );
     }
-  }
-
-  #assertCapability(
-    capability: keyof QueueDriverCapabilities,
-    queue: string,
-    methodPresent = true,
-  ): void {
-    if (!this.#driver.capabilities[capability] || !methodPresent) {
-      throw new QueueCapabilityError(this.#driver.name, capability, queue);
-    }
-  }
-
-  #buildEnvelope(
-    queue: string,
-    name: string,
-    data: unknown,
-    options?: EnqueueOptions,
-  ): DriverJobEnvelope {
-    const jobName = assertJobName(name, "jobName");
-    const normalized = normalizeEnqueueOptions(options);
-
-    if (normalized.delayMs > 0) this.#assertCapability("delay", queue);
-    if (normalized.priority !== undefined) this.#assertCapability("priority", queue);
-    if (normalized.jobId !== undefined) this.#assertCapability("deduplication", queue);
-
-    const payload = this.#serializer.serialize(data);
-    let headers = normalized.headers;
-    if (this.#enqueueInterceptors.length > 0) {
-      const mutableHeaders: Record<string, string> = { ...headers };
-      const interceptorCtx: QueueEnqueueInterceptorContext = {
-        queue,
-        jobName,
-        headers: mutableHeaders,
-      };
-      for (const interceptor of this.#enqueueInterceptors) {
-        try {
-          interceptor.onEnqueue!(interceptorCtx);
-        } catch (cause) {
-          this.#telemetry.logError(
-            "queue.interceptor.enqueueFailed",
-            `Queue interceptor onEnqueue() failed for job "${jobName}" on queue "${queue}".`,
-            cause,
-            { queue, jobName },
-          );
-        }
-      }
-      for (const key of Object.keys(mutableHeaders)) {
-        if (typeof mutableHeaders[key] !== "string") delete mutableHeaders[key];
-      }
-      headers = Object.freeze(mutableHeaders);
-    }
-
-    const worker = this.#workers.get(queue);
-    const route = worker?.routes.get(jobName) ?? worker?.routes.get("*");
-    const maxAttempts =
-      normalized.maxAttempts ??
-      route?.maxAttempts ??
-      worker?.maxAttempts ??
-      this.#options.defaults.maxAttempts;
-    const backoff =
-      normalized.backoff ?? route?.backoff ?? worker?.backoff ?? this.#options.defaults.backoff;
-    const timeout =
-      normalized.timeout ?? route?.timeout ?? worker?.timeout ?? this.#options.defaults.timeout;
-
-    const id = normalized.jobId ?? crypto.randomUUID();
-    return Object.freeze({
-      id,
-      queue,
-      name: jobName,
-      payload,
-      headers,
-      attempt: 0,
-      maxAttempts,
-      ...(normalized.priority === undefined ? {} : { priority: normalized.priority }),
-      delayMs: normalized.delayMs,
-      backoff,
-      ...(timeout === undefined ? {} : { timeout }),
-      ...(normalized.jobId === undefined ? {} : { deduplicationKey: normalized.jobId }),
-      ...(normalized.deduplicationTtlMs === undefined
-        ? {}
-        : { deduplicationTtlMs: normalized.deduplicationTtlMs }),
-      createdAt: this.#clock.now(),
-      ...(normalized.driverOptions === undefined
-        ? {}
-        : { driverOptions: normalized.driverOptions }),
-    });
   }
 
   #getOrCreateWorker(
@@ -877,43 +602,6 @@ export class QueueManager
         cause,
         { driver: this.#driver.name },
       );
-    }
-  }
-
-  #recordEnqueued(
-    queue: string,
-    jobId: string,
-    jobName: string,
-    delayMs: number,
-    deduplicated: boolean,
-  ): void {
-    const timestamp = this.#clock.now();
-    this.#telemetry.emit(QUEUE_EVENTS.JobEnqueued, {
-      queue,
-      jobId,
-      jobName,
-      delayMs,
-      deduplicated,
-      timestamp,
-    });
-    if (this.#telemetry.hasObservers) {
-      this.#telemetry.observe({
-        kind: "enqueued",
-        queue,
-        jobId,
-        jobName,
-        delayMs,
-        timestamp,
-      });
-    }
-    if (this.#telemetry.isDebugEnabled) {
-      this.#telemetry.logDebug("queue.job.enqueued", `Job "${jobName}" (${jobId}) enqueued.`, {
-        queue,
-        jobId,
-        jobName,
-        delayMs,
-        deduplicated,
-      });
     }
   }
 

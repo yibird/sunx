@@ -8,7 +8,6 @@ import {
   packageLogger,
   type DynamicModule,
   type EventBus,
-  type InjectionToken,
   type Logger,
   type ModuleInput,
   type ModuleRegistry,
@@ -26,296 +25,28 @@ import {
   getDrizzleTransactionHostToken,
   normalizeDrizzleName,
 } from "./tokens.ts";
+import { DrizzleTransactionHost } from "./transaction/host.ts";
+import { installSqliteSyncTransactionGuard } from "./transaction/sqlite.ts";
+import { transactionAware } from "./transaction/proxy.ts";
 import {
-  DrizzleTransactionHost,
-  installSqliteSyncTransactionGuard,
-  transactionAware,
-} from "./transaction.ts";
-
-type ClassConstructor<T> = new (...args: never[]) => T;
-type DrizzleFactoryFn = (options: Record<string, unknown>) => object;
-
-export type DrizzleConnectionInput = string | URL | ({ readonly url?: string } & SQL.Options);
-
-export interface DrizzleCommonOptions {
-  /** 数据库名称（默认 `"default"`）。 */
-  readonly name?: string;
-  /** 是否注册为受控全局模块，默认 `true`。 */
-  readonly global?: boolean;
-  /** 可选自定义 driver 的 `drizzle()` 函数（省略时按客户端自动选择）。 */
-  readonly drizzle?: DrizzleFactoryFn;
-  /** Drizzle 1.0 `defineRelations()` 关系定义。 */
-  readonly relations?: unknown;
-  /** Drizzle 0.45 兼容 schema 选项。 */
-  readonly schema?: unknown;
-  /** Drizzle logger（`true` 或 `{ logQuery(query, params) }`）。 */
-  readonly logger?: boolean | { logQuery(query: string, params: unknown[]): void };
-  /** 键名映射：`"snake_case"` 或 `"camelCase"`。 */
-  readonly casing?: "snake_case" | "camelCase";
-  /** 透传给 `drizzle()` 的其他选项。 */
-  readonly config?: Readonly<Record<string, unknown>>;
-  /** 停机时是否自动关闭客户端；`connection` 默认 `true`，`client`/`db` 默认 `false`，与 `sql` 互斥。 */
-  readonly autoCloseConnection?: boolean;
-  /** 关闭 `Bun.SQL` 客户端时等待在途查询的秒数，默认 `5`。 */
-  readonly closeTimeout?: number;
-  /** 对自有 `connection` 客户端在启动期执行 `SELECT 1`，默认 `true`。 */
-  readonly verifyConnection?: boolean;
-  /** `bun:sqlite` 单连接事务排队超时（毫秒），默认不限。 */
-  readonly acquireTimeout?: number;
-}
-
-export interface DrizzleModuleOptions extends DrizzleCommonOptions {
-  /** 复用 `@sunxjs/sql` 连接池：`true` / `"default"` 或自定义连接名。 */
-  readonly sql?: boolean | string;
-  /** 由本模块创建并托管的 `Bun.SQL` 连接 URL 或选项。 */
-  readonly connection?: DrizzleConnectionInput;
-  /** 外部借用的 `Bun.SQL` 或 `bun:sqlite` `Database` 客户端。 */
-  readonly client?: SQL | Database;
-  /** 外部借用的已构造 Drizzle 数据库实例（如 `withReplicas()`）。 */
-  readonly db?: object;
-}
-
-export type DrizzleModuleFactoryOptions = Omit<DrizzleModuleOptions, "name" | "sql" | "global">;
-
-/** @deprecated 请优先使用 `DrizzleModule.forRootAsync({ useFactory })`。 */
-export interface DrizzleOptionsFactory {
-  createDrizzleOptions(
-    name: string,
-  ): Promise<DrizzleModuleFactoryOptions> | DrizzleModuleFactoryOptions;
-}
-
-export interface DrizzleModuleAsyncOptions<D extends readonly ProviderDependency[] = readonly []> {
-  readonly name?: string;
-  /** 是否注册为受控全局模块，默认 `true`。 */
-  readonly global?: boolean;
-  readonly sql?: boolean | string;
-  readonly imports?: readonly ModuleInput[];
-  readonly inject?: D;
-  readonly useFactory?: (
-    ...dependencies: ResolvedDependencies<D>
-  ) => Promise<DrizzleModuleFactoryOptions> | DrizzleModuleFactoryOptions;
-  /** @deprecated 请优先使用统一的 `useFactory` 异步配置。 */
-  readonly useClass?: ClassConstructor<DrizzleOptionsFactory>;
-  /** @deprecated 请优先使用统一的 `useFactory` 异步配置。 */
-  readonly useExisting?: InjectionToken<DrizzleOptionsFactory>;
-}
-
-const KNOWN_KEYS = new Set<string>([
-  "name",
-  "global",
-  "sql",
-  "connection",
-  "client",
-  "db",
-  "drizzle",
-  "relations",
-  "schema",
-  "logger",
-  "casing",
-  "config",
-  "autoCloseConnection",
-  "closeTimeout",
-  "verifyConnection",
-  "acquireTimeout",
-]);
-
-function assertNoUnknownKeys(options: Record<string, unknown>, context: string): void {
-  for (const key of Object.keys(options)) {
-    if (!KNOWN_KEYS.has(key)) {
-      throw new DrizzleConfigurationError(`Unknown option "${key}" in ${context}.`);
-    }
-  }
-}
-
-function normalizeGlobalOption(value: unknown, context: string): boolean {
-  if (value === undefined) return true;
-  if (typeof value !== "boolean") {
-    throw new DrizzleConfigurationError(`${context} option "global" must be a boolean.`);
-  }
-  return value;
-}
-
-function isPlainObject(value: unknown): boolean {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isBunSqliteDatabase(value: unknown): value is Database {
-  if (!value || typeof value !== "object") return false;
-  const c = value as { exec?: unknown; prepare?: unknown; query?: unknown; close?: unknown };
-  return (
-    !(value instanceof SQL) &&
-    typeof c.exec === "function" &&
-    typeof c.prepare === "function" &&
-    typeof c.query === "function" &&
-    typeof c.close === "function"
-  );
-}
-
-function isSqliteUrl(url: string): boolean {
-  return (
-    url === ":memory:" ||
-    url.startsWith("sqlite:") ||
-    url.startsWith("file:") ||
-    /\.(sqlite|sqlite3|db)(\?|$)/i.test(url)
-  );
-}
-
-function detectAdapter(client: SQL): "postgres" | "mysql" | "sqlite" {
-  const opts = (client as unknown as { options?: { adapter?: string } }).options;
-  const adapter = opts?.adapter;
-  if (adapter === "mysql" || adapter === "mariadb") return "mysql";
-  if (adapter === "sqlite") return "sqlite";
-  return "postgres";
-}
-
-function isSqliteConnectionInput(connection: DrizzleConnectionInput): boolean {
-  if (typeof connection === "string") return isSqliteUrl(connection);
-  if (connection instanceof URL)
-    return connection.protocol === "sqlite:" || connection.protocol === "file:";
-  const adapter = (connection as { adapter?: string }).adapter;
-  if (adapter === "sqlite") return true;
-  if (typeof connection.url === "string") return isSqliteUrl(connection.url);
-  if (typeof (connection as { filename?: unknown }).filename === "string") return true;
-  return false;
-}
-
-function openBunSqlClient(connection: DrizzleConnectionInput): { client: SQL; isSqlite: boolean } {
-  const isSqlite = isSqliteConnectionInput(connection);
-  if (typeof connection === "string" || connection instanceof URL) {
-    const raw = connection.toString();
-    if (isSqlite) {
-      return { client: new SQL({ url: raw, safeIntegers: true }), isSqlite: true };
-    }
-    return { client: new SQL(raw), isSqlite: false };
-  }
-  const opts: SQL.Options =
-    isSqlite && (connection as { safeIntegers?: boolean }).safeIntegers === undefined
-      ? ({ ...connection, safeIntegers: true } as SQL.SQLiteOptions)
-      : connection;
-  return { client: new SQL(opts), isSqlite };
-}
-
-async function resolveDrizzleDriver(
-  client: SQL | Database,
-  override?: DrizzleFactoryFn,
-): Promise<{ fn: DrizzleFactoryFn; dialect: string }> {
-  if (override) {
-    return {
-      fn: override,
-      dialect: isBunSqliteDatabase(client) ? "bun-sqlite" : detectAdapter(client),
-    };
-  }
-  if (isBunSqliteDatabase(client)) {
-    const mod = await import("drizzle-orm/bun-sqlite");
-    return { fn: mod.drizzle as unknown as DrizzleFactoryFn, dialect: "bun-sqlite" };
-  }
-  const adapter = detectAdapter(client);
-  if (adapter === "mysql") {
-    const mod = await import("drizzle-orm/bun-sql/mysql");
-    return { fn: mod.drizzle as unknown as DrizzleFactoryFn, dialect: "mysql" };
-  }
-  if (adapter === "sqlite") {
-    const mod = await import("drizzle-orm/bun-sql/sqlite");
-    return { fn: mod.drizzle as unknown as DrizzleFactoryFn, dialect: "sqlite" };
-  }
-  const mod = await import("drizzle-orm/bun-sql/postgres");
-  return { fn: mod.drizzle as unknown as DrizzleFactoryFn, dialect: "postgres" };
-}
-
-function collectClients(db: object, primaryClient?: SQL | Database): Array<SQL | Database> {
-  const clients: Array<SQL | Database> = [];
-  const seen = new Set<unknown>();
-  const add = (c: unknown) => {
-    if (!c || typeof c !== "object" || seen.has(c)) return;
-    if (c instanceof SQL || isBunSqliteDatabase(c)) {
-      seen.add(c);
-      clients.push(c);
-    }
-  };
-  add(primaryClient);
-  const rec = db as {
-    $client?: unknown;
-    $primary?: { $client?: unknown };
-    $replicas?: readonly { $client?: unknown }[];
-  };
-  add(rec.$client);
-  add(rec.$primary?.$client);
-  if (Array.isArray(rec.$replicas)) {
-    for (const replica of rec.$replicas) add(replica?.$client);
-  }
-  return clients;
-}
-
-async function closeClient(client: SQL | Database, timeoutSeconds: number): Promise<void> {
-  if (client instanceof SQL) {
-    await client.close({ timeout: timeoutSeconds });
-  } else if (isBunSqliteDatabase(client)) {
-    client.close();
-  }
-}
-
-async function resolveSharedSqlClient(
-  registry: ModuleRegistry,
-  sqlOption: true | string,
-): Promise<{ raw: SQL; sqlRef: SQL }> {
-  const sqlName = sqlOption === true ? "default" : sqlOption;
-  const sqlPkg = await import("@sunxjs/sql");
-  const token = sqlPkg.SqlModule.token(sqlName);
-  const visited = new Set<ModuleInput>();
-  // 按全应用模块图定位对应 SqlModule 注册的 Token
-  for (const descriptor of registry.classProviders()) {
-    if (visited.has(descriptor.module)) continue;
-    visited.add(descriptor.module);
-    // 尝试解析可见的 SqlModule Token
-    try {
-      const ref = registry.module(descriptor.module);
-      const client = await ref.resolve(token);
-      if (client) {
-        return { raw: sqlPkg.unwrapSql(client) ?? client, sqlRef: client };
-      }
-    } catch {
-      /* 非该连接所属模块，继续寻找 */
-    }
-  }
-  throw new DrizzleConfigurationError(
-    `Could not locate @sunxjs/sql connection "${sqlName}" in this application. Import SqlModule.forRoot(${sqlName === "default" ? "..." : `{ name: "${sqlName}", ... }`}).`,
-  );
-}
-
-function validateSourceCount(options: DrizzleModuleOptions, hasOuterSql: boolean): void {
-  const hasSql = hasOuterSql || (options.sql !== undefined && options.sql !== false);
-  const sources =
-    (hasSql ? 1 : 0) +
-    (options.connection !== undefined ? 1 : 0) +
-    (options.client !== undefined ? 1 : 0) +
-    (options.db !== undefined ? 1 : 0);
-  if (sources !== 1) {
-    throw new DrizzleConfigurationError(
-      "DrizzleModule requires exactly one connection source: sql, connection, client, or db.",
-    );
-  }
-  if (hasSql && options.autoCloseConnection === true) {
-    throw new DrizzleConfigurationError(
-      'autoCloseConnection: true cannot be used with "sql" (SqlModule owns the shared pool).',
-    );
-  }
-}
-
-function safeEmit(eventBus: EventBus, event: string, payload: Record<string, unknown>): void {
-  try {
-    (eventBus as EventBus<Record<string, unknown>>).emit(event, Object.freeze(payload));
-  } catch {
-    /* 事件旁路异常隔离 */
-  }
-}
-
-function safeLog(fn: () => void): void {
-  try {
-    fn();
-  } catch {
-    /* 日志旁路异常隔离 */
-  }
-}
+  type DrizzleModuleOptions,
+  type DrizzleOptionsFactory,
+  type DrizzleModuleAsyncOptions,
+  assertNoUnknownKeys,
+  normalizeGlobalOption,
+  validateSourceCount,
+} from "./options.ts";
+import {
+  isPlainObject,
+  isBunSqliteDatabase,
+  detectAdapter,
+  openBunSqlClient,
+  resolveDrizzleDriver,
+  collectClients,
+  closeClient,
+  resolveSharedSqlClient,
+} from "./connection.ts";
+import { safeEmit, safeLog } from "./diagnostics.ts";
 
 function buildDrizzleModule(
   connectionName: string,

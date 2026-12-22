@@ -18,7 +18,7 @@ import {
   type OtelTextMapSetter,
   type OtelTraceApiLike,
   type OtelTracerLike,
-} from "../src/otel.ts";
+} from "../src/otel/index.ts";
 
 const SPAN_KEY = Symbol("fake-otel.span");
 const BAGGAGE_KEY = Symbol("fake-otel.baggage");

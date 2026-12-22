@@ -1,7 +1,7 @@
 import { createLogger, packageLogger, type LogContext, type Logger } from "@sunxjs/core";
 import type { EmailSendResult, EmailTransport, NormalizedEmailMessage } from "../contracts.ts";
 import { EmailConfigurationError, EmailTransportError } from "../errors.ts";
-import { collectRecipientAddresses } from "../normalize.ts";
+import { collectRecipientAddresses } from "../normalize/address.ts";
 
 /** `LogEmailTransport` 配置选项。 */
 export interface LogEmailTransportOptions {

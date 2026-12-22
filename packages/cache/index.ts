@@ -1,5 +1,5 @@
-export { Cache, createCache } from "./src/cache.ts";
-export type { ScopedCache } from "./src/cache.ts";
+export { Cache, createCache } from "./src/cache/index.ts";
+export type { ScopedCache } from "./src/cache/index.ts";
 export { CacheModule } from "./src/module.ts";
 
 export { MemoryStore } from "./src/stores/memory-store.ts";
@@ -30,7 +30,7 @@ export type {
   CacheOptions,
   CacheRemoteOptions,
   CacheSingleflightOptions,
-} from "./src/options.ts";
+} from "./src/config.ts";
 
 export {
   CacheConfigurationError,

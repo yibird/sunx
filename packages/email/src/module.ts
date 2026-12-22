@@ -15,7 +15,7 @@ import {
   prepareMailerOptions,
   type MailerOptions,
   type PreparedMailerOptions,
-} from "./mailer.ts";
+} from "./mailer/index.ts";
 
 /** `EmailModule.forRoot()` 配置选项。 */
 export type EmailModuleOptions = MailerOptions & {

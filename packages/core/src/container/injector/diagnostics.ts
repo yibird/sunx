@@ -1,6 +1,6 @@
 // @sunxjs/transform-ignore
 import type { DependencyGraphSnapshot, ProviderNode } from "../../diagnostics.ts";
-import type { CompiledGraph } from "../../module.ts";
+import type { CompiledGraph } from "../../module/graph.ts";
 import { getTokenName } from "../../token.ts";
 
 /** 生成深度冻结的依赖图只读快照，合并编译期静态边与构造期 `inject()` 动态边。 */

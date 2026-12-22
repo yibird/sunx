@@ -31,7 +31,7 @@ import {
   resilienceErrorToHttp,
   Timeout,
   UseResilience,
-} from "../src/http.ts";
+} from "../src/http/index.ts";
 
 function createMockContext(
   route: RouteInfo,

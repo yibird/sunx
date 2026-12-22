@@ -4,12 +4,14 @@ export type {
   SqlModuleAsyncOptions,
   SqlModuleOptions,
   SqlUrlOptions,
-} from "./src/module.ts";
+} from "./src/options.ts";
 
 export { DEFAULT_SQL_CLOSE_TIMEOUT, SqlManager } from "./src/manager.ts";
 export type { SqlHealthResult, SqlManagerOptions } from "./src/manager.ts";
 
-export { detectSqlAdapter, sanitizeSql, traceSql } from "./src/trace.ts";
+export { detectSqlAdapter } from "./src/trace/observation.ts";
+export { sanitizeSql } from "./src/trace/sanitize.ts";
+export { traceSql } from "./src/trace/index.ts";
 export type {
   SqlAdapter,
   SqlObservation,
@@ -17,7 +19,7 @@ export type {
   SqlOperation,
   SqlOperationOutcome,
   TraceSqlOptions,
-} from "./src/trace.ts";
+} from "./src/trace/types.ts";
 
 export { bindSqlHandle, unwrapSql } from "./src/handles.ts";
 

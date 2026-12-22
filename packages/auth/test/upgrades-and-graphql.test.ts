@@ -17,7 +17,7 @@ import {
   getGraphQLSession,
   requireGraphQLSession,
 } from "../src/graphql.ts";
-import { HttpAuthMiddleware, HttpAuthModule, RequireAuth } from "../src/http.ts";
+import { HttpAuthMiddleware, HttpAuthModule, RequireAuth } from "../src/http/index.ts";
 
 const TELEMETRY_KIND = Symbol.for("sunx:telemetry:kind");
 const TELEMETRY_ATTACH = Symbol.for("sunx:telemetry:attach");

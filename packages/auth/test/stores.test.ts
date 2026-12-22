@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { createCache } from "@sunxjs/cache";
 import { CacheAuthStore, MemoryAuthStore } from "../index.ts";
-import { RedisAuthStore } from "../src/stores/redis.ts";
+import { RedisAuthStore } from "../src/stores/redis/index.ts";
 import { createFakeRedisAuthClient, verifyAuthStoreContract } from "../src/testing/contracts.ts";
 
 describe("@sunxjs/auth session stores contract & ownership", () => {

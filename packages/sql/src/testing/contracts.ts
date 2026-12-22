@@ -1,6 +1,7 @@
 import { SQL } from "bun";
 import type { SqlManager } from "../manager.ts";
-import { traceSql, type TraceSqlOptions } from "../trace.ts";
+import { traceSql } from "../trace/index.ts";
+import { type TraceSqlOptions } from "../trace/types.ts";
 
 /** 创建内存 SQLite `Bun.SQL` 测试实例（可附带 `traceSql` 选项）。 */
 export function createMemorySql(traceOptions?: TraceSqlOptions): SQL {

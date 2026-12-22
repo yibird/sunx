@@ -1,6 +1,7 @@
 import {
   packageLogger,
   type Disposable,
+  type Logger,
   type OnApplicationShutdown,
   type OnModuleDestroy,
 } from "@sunxjs/core";
@@ -10,10 +11,23 @@ import {
   normalizeObservers,
   normalizeStorageConfig,
   TELEMETRY_ATTACH,
-  type StorageManagerOptions,
   type StorageOptions,
 } from "./config.ts";
 import { Storage } from "./storage.ts";
+
+/** `StorageManager` 多磁盘配置选项；`default` 自动受限于已声明的磁盘名。 */
+export interface StorageManagerOptions<Disks extends string = string> {
+  /** 默认磁盘名称；仅配置单个磁盘或存在 `"default"` 磁盘时可省略。 */
+  readonly default?: NoInfer<Disks>;
+  /** 命名磁盘配置表，每项可为 `StorageOptions` 或已构造的 `Storage` 实例。 */
+  readonly disks: Readonly<Record<Disks, StorageOptions | Storage>>;
+  /** 全局默认观测器（未显式配置观测器的磁盘自动继承）。 */
+  readonly observer?: StorageObserver;
+  /** 全局默认多观测器列表（与 `observer` 合并，未显式配置观测器的磁盘自动继承）。 */
+  readonly observers?: readonly StorageObserver[];
+  /** 全局默认 Logger（未显式配置 Logger 的磁盘自动继承）。 */
+  readonly logger?: Logger;
+}
 
 /**
  * 多磁盘存储注册表：管理默认磁盘与多个命名磁盘（如 `avatars`、`exports`、`temp`），

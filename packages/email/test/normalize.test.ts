@@ -1,19 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import type { EmailMessage } from "../src/contracts.ts";
 import { EmailValidationError } from "../src/errors.ts";
+import { assertNoHeaderInjection } from "../src/normalize/validation.ts";
 import {
-  assertNoHeaderInjection,
   encodeBytesToBase64,
-  formatAddress,
   inferAttachmentContentType,
-  mergeHeaders,
-  normalizeAddress,
-  normalizeAddressList,
   normalizeAttachments,
-  normalizeHeaders,
-  normalizeMessage,
-  normalizeTags,
-} from "../src/normalize.ts";
+} from "../src/normalize/attachments.ts";
+import { formatAddress, normalizeAddress, normalizeAddressList } from "../src/normalize/address.ts";
+import { mergeHeaders, normalizeHeaders, normalizeTags } from "../src/normalize/headers.ts";
+import { normalizeMessage } from "../src/normalize/message.ts";
 
 describe("address parsing, validation, and formatting", () => {
   test("parses plain, angle-bracket, quoted display name, and object addresses", () => {

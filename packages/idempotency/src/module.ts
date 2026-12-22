@@ -15,15 +15,15 @@ import { validateIdempotentOptions } from "./decorators.ts";
 import { IdempotencyConfigurationError } from "./errors.ts";
 import {
   IDEMPOTENCY_HTTP_OPTIONS,
-  IdempotencyMiddleware,
   type IdempotencyMiddlewareOptions,
-} from "./middleware.ts";
+} from "./middleware/context.ts";
+import { IdempotencyMiddleware } from "./middleware/index.ts";
 import {
   createIdempotencyService,
   IdempotencyService,
   validateIdempotencyServiceOptions,
   type IdempotencyServiceOptions,
-} from "./service.ts";
+} from "./service/index.ts";
 
 /** `IdempotencyModule.forRoot()` 完整配置：合并核心服务选项与 HTTP 中间件默认选项。 */
 export type IdempotencyModuleOptions = IdempotencyServiceOptions &

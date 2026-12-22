@@ -105,7 +105,7 @@ async function createBridgeForKind(kind: string, telemetry: Telemetry): Promise<
       return storageTelemetry(telemetry);
     }
     case "queue": {
-      const { queueTelemetry } = await import("./queue.ts");
+      const { queueTelemetry } = await import("./queue/index.ts");
       return queueTelemetry(telemetry);
     }
     case "schedule": {

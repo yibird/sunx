@@ -1,4 +1,5 @@
-import { RpcCodecError, rpcCodeToGrpcCode, type RpcError, type RpcStatusCode } from "../errors.ts";
+import { RpcCodecError, type RpcError } from "../errors.ts";
+import { rpcCodeToGrpcCode, type RpcStatusCode } from "../status.ts";
 
 /** Connect 协议流式结束帧标志位（RFC Connect Protocol）。 */
 export const CONNECT_FLAG_END_STREAM = 0x02;

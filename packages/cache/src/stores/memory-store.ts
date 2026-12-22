@@ -6,7 +6,7 @@ import type {
 } from "../contracts.ts";
 import { CacheConfigurationError, CacheError } from "../errors.ts";
 import { assertCacheKey, matchGlob } from "../key.ts";
-import { MAX_SWEEP_INTERVAL_MS } from "../options.ts";
+import { MAX_SWEEP_INTERVAL_MS } from "../validation.ts";
 
 /** 满载写入触发淘汰时单次最多检查的最老条目数，保证稳态写入严格 O(1)。 */
 const EVICTION_SWEEP_LIMIT = 64;

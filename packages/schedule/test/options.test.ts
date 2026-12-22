@@ -1,17 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import { Module } from "@sunxjs/core";
+import { assertAbortRunningOptions, normalizeStopOptions } from "../src/options/shutdown.ts";
 import {
-  assertAbortRunningOptions,
   assertIntervalMilliseconds,
   assertOnceDelay,
-  MAX_TIMER_DELAY,
   moduleInputName,
-  normalizeScheduleDefinition,
+  validateCommonScheduleOptions,
+} from "../src/options/validation.ts";
+import { MAX_TIMER_DELAY } from "../src/options/types.ts";
+import { normalizeScheduleDefinition } from "../src/options/definition.ts";
+import {
   normalizeScheduleModuleAsyncOptions,
   normalizeScheduleModuleOptions,
-  normalizeStopOptions,
-  validateCommonScheduleOptions,
-} from "../src/options.ts";
+} from "../src/options/module.ts";
 import { ScheduleConfigurationError, ScheduleDefinitionError } from "../src/errors.ts";
 import type { ScheduleSource } from "../src/types.ts";
 

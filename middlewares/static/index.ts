@@ -1,6 +1,6 @@
 // @sunxjs/transform-ignore
 import { existsSync, realpathSync, statSync, type Stats } from "node:fs";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import {
   BadRequestError,
   ForbiddenError,
@@ -11,6 +11,8 @@ import {
   type HttpMiddleware,
   type HttpSyncNext,
 } from "@sunxjs/http";
+import { normalizeUrlPrefix, isInsideRoot, sameRealPath } from "./src/path.ts";
+import { matchesINM, parseSingleByteRange, ifRangeAllows } from "./src/conditional.ts";
 
 export type DotfilesPolicy = "ignore" | "deny" | "allow";
 
@@ -59,8 +61,6 @@ const ALLOWED_KEYS = [
   "fallthrough",
 ] as const;
 
-const IS_WIN = process.platform === "win32";
-
 function assertOptionKeys(options: unknown): void {
   if (!options || typeof options !== "object" || Array.isArray(options)) {
     throw new HttpDefinitionError("serveStatic options must be an object.");
@@ -70,102 +70,6 @@ function assertOptionKeys(options: unknown): void {
       throw new HttpDefinitionError(`serveStatic: unknown option "${key}".`);
     }
   }
-}
-
-function normalizeUrlPrefix(raw: string): string {
-  const trimmed = raw.trim();
-  if (!trimmed || trimmed === "/") return "/";
-  const withLead = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
-  return withLead.endsWith("/") ? withLead.slice(0, -1) : withLead;
-}
-
-function isInsideRoot(rootDir: string, candidate: string): boolean {
-  const rel = relative(rootDir, candidate);
-  if (rel === "") return true;
-  if (rel === ".." || rel.startsWith("..\\") || rel.startsWith("../") || isAbsolute(rel)) {
-    return false;
-  }
-  return true;
-}
-
-function sameRealPath(a: string, b: string): boolean {
-  return IS_WIN ? a.toLowerCase() === b.toLowerCase() : a === b;
-}
-
-const stripWeak = (t: string): string => {
-  const s = t.trim();
-  return s.startsWith("W/") || s.startsWith("w/") ? s.slice(2).trim() : s;
-};
-
-function matchesINM(header: string, tag: string): boolean {
-  const t = header.trim();
-  if (t === "*") return true;
-  const target = stripWeak(tag);
-  let start = 0;
-  while (start < t.length) {
-    let comma = t.indexOf(",", start);
-    if (comma === -1) comma = t.length;
-    if (stripWeak(t.slice(start, comma)) === target) return true;
-    start = comma + 1;
-  }
-  return false;
-}
-
-type RangeParseResult =
-  | { readonly kind: "ignore" }
-  | { readonly kind: "invalid" }
-  | { readonly kind: "ok"; readonly start: number; readonly end: number };
-
-function parseSingleByteRange(raw: string, size: number): RangeParseResult {
-  if (!raw.startsWith("bytes=")) return { kind: "ignore" };
-  const spec = raw.slice(6).trim();
-  if (!spec || spec.includes(",")) return { kind: "ignore" };
-  const dash = spec.indexOf("-");
-  if (dash === -1) return { kind: "invalid" };
-  if (size === 0) return { kind: "invalid" };
-
-  const left = spec.slice(0, dash).trim();
-  const right = spec.slice(dash + 1).trim();
-  if (!left && !right) return { kind: "invalid" };
-
-  if (!left) {
-    if (!/^\d+$/.test(right)) return { kind: "invalid" };
-    const suffix = Number(right);
-    if (!Number.isSafeInteger(suffix) || suffix <= 0) return { kind: "invalid" };
-    const start = suffix >= size ? 0 : size - suffix;
-    return { kind: "ok", start, end: size - 1 };
-  }
-
-  if (!/^\d+$/.test(left)) return { kind: "invalid" };
-  const start = Number(left);
-  if (!Number.isSafeInteger(start) || start >= size) return { kind: "invalid" };
-  if (!right) return { kind: "ok", start, end: size - 1 };
-
-  if (!/^\d+$/.test(right)) return { kind: "invalid" };
-  const parsedEnd = Number(right);
-  if (!Number.isSafeInteger(parsedEnd) || parsedEnd < start) return { kind: "invalid" };
-  return { kind: "ok", start, end: parsedEnd >= size ? size - 1 : parsedEnd };
-}
-
-function ifRangeAllows(
-  ifRange: string,
-  tag: string | undefined,
-  mtimeUtc: string | undefined,
-  mtimeSec: number,
-): boolean {
-  const trimmed = ifRange.trim();
-  if (!trimmed) return true;
-  if (trimmed.startsWith('"') || trimmed.startsWith("W/") || trimmed.startsWith("w/")) {
-    // RFC 9110 §13.1.5: If-Range requires strong ETag comparison
-    if (!tag || trimmed.startsWith("W/") || trimmed.startsWith("w/") || tag.startsWith("W/")) {
-      return false;
-    }
-    return trimmed === tag;
-  }
-  if (!mtimeUtc) return false;
-  if (trimmed === mtimeUtc) return true;
-  const parsed = Date.parse(trimmed);
-  return !Number.isNaN(parsed) && Math.floor(parsed / 1000) === mtimeSec;
 }
 
 /**

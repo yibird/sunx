@@ -21,7 +21,7 @@ import {
   runWithLogContext,
   type LogTransport,
 } from "../index.ts";
-import { httpLogging } from "../src/http.ts";
+import { httpLogging } from "../src/http/index.ts";
 
 class NullSinkTransport implements LogTransport {
   readonly name = "null-sink";

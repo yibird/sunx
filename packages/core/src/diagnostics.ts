@@ -1,6 +1,6 @@
 // @sunxjs/transform-ignore
 import type { ProviderScope } from "./contracts.ts";
-import type { ApplicationState } from "./application.ts";
+import type { ApplicationState } from "./lifecycle.ts";
 
 /** 结构化的启动与运行时诊断事件。Core 不内置日志；由上层 Logger 模块订阅或转发。 */
 export type DiagnosticEvent =

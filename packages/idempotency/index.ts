@@ -58,18 +58,21 @@ export {
   EXTEND_LUA,
   RedisIdempotencyStore,
   RELEASE_LUA,
-} from "./src/stores/redis.ts";
-export type { RedisIdempotencyClient, RedisIdempotencyStoreOptions } from "./src/stores/redis.ts";
+} from "./src/stores/redis/index.ts";
+export type {
+  RedisIdempotencyClient,
+  RedisIdempotencyStoreOptions,
+} from "./src/stores/redis/index.ts";
 
 // 核心服务门面
-export { createIdempotencyService, IdempotencyService } from "./src/service.ts";
+export { createIdempotencyService, IdempotencyService } from "./src/service/index.ts";
 export type {
   IdempotencyBeginResult,
   IdempotencyExecuteOptions,
   IdempotencyExecuteResult,
   IdempotencyLockHandle,
   IdempotencyServiceOptions,
-} from "./src/service.ts";
+} from "./src/service/index.ts";
 
 // Controller 端点装饰器与元数据读取
 export {
@@ -88,10 +91,13 @@ export type {
 export {
   createIdempotencyMiddleware,
   getIdempotencyContext,
-  IDEMPOTENCY_HTTP_OPTIONS,
   IdempotencyMiddleware,
-} from "./src/middleware.ts";
-export type { HttpIdempotencyContext, IdempotencyMiddlewareOptions } from "./src/middleware.ts";
+} from "./src/middleware/index.ts";
+export { IDEMPOTENCY_HTTP_OPTIONS } from "./src/middleware/context.ts";
+export type {
+  HttpIdempotencyContext,
+  IdempotencyMiddlewareOptions,
+} from "./src/middleware/context.ts";
 export {
   buildStorageKey,
   computeRequestFingerprint,

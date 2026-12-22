@@ -2,7 +2,6 @@ import {
   createLogger,
   packageLogger,
   type Disposable,
-  type LogContext,
   type Logger,
   type OnApplicationShutdown,
   type OnModuleDestroy,
@@ -11,10 +10,7 @@ import type {
   EmailBeforeSendHook,
   EmailClock,
   EmailMessage,
-  EmailObservation,
   EmailObserver,
-  EmailOperation,
-  EmailOperationOutcome,
   EmailSendResult,
   EmailTemplateData,
   EmailTemplateMap,
@@ -31,17 +27,14 @@ import {
   EmailTransportError,
   EmailValidationError,
 } from "../errors.ts";
-import {
-  mergeHeaders,
-  normalizeHeaders,
-  normalizeMessage,
-  type NormalizeMessageDefaults,
-  type NormalizeMessageLimits,
-} from "../normalize.ts";
+import { mergeHeaders, normalizeHeaders } from "../normalize/headers.ts";
+import { normalizeMessage } from "../normalize/message.ts";
+import type { NormalizeMessageDefaults, NormalizeMessageLimits } from "../normalize/types.ts";
 import { EmailTemplateRegistry } from "../template.ts";
 import { MemoryEmailTransport } from "../transports/memory.ts";
+import { MailDelivery } from "./delivery.ts";
+import { prepareMailerOptions } from "./options.ts";
 import {
-  prepareMailerOptions,
   SET_DEFAULT_LOGGER,
   TELEMETRY_ATTACH,
   TELEMETRY_SOURCE,
@@ -49,13 +42,8 @@ import {
   type MailerOptions,
   type NormalizedRetryConfig,
   type PreparedMailerOptions,
-} from "./options.ts";
-import {
-  countRecipients,
-  createBatchAbortSignal,
-  executeWithRetry,
-  headersUnchanged,
-} from "./retry.ts";
+} from "./config.ts";
+import { countRecipients, createBatchAbortSignal } from "./retry.ts";
 
 /**
  * 统一邮件发送门面：负责地址与头注入安全校验、附件限制、`overrideTo` 测试重定向、
@@ -65,6 +53,8 @@ import {
 export class Mailer<Templates extends EmailTemplateMap = EmailTemplateMap>
   implements OnApplicationShutdown, OnModuleDestroy, Disposable, AsyncDisposable
 {
+  readonly #delivery: MailDelivery;
+
   declare readonly _templatesBrand?: Templates;
   readonly #transport: EmailTransport;
   readonly #ownsTransport: boolean;
@@ -95,6 +85,15 @@ export class Mailer<Templates extends EmailTemplateMap = EmailTemplateMap>
     this.#onBeforeSend = config.onBeforeSend;
     this.#logger = config.logger;
     this.#clock = config.clock;
+
+    this.#delivery = new MailDelivery({
+      transport: this.#transport,
+      retry: this.#retry,
+      observers: this.#observers,
+      onBeforeSend: this.#onBeforeSend,
+      logger: this.#logger,
+      clock: this.#clock,
+    });
   }
 
   /** @internal 供 `@sunxjs/observability` 等桥接包在运行期按需挂载 `EmailObserver`，按 source 去重。 */
@@ -156,20 +155,20 @@ export class Mailer<Templates extends EmailTemplateMap = EmailTemplateMap>
   async send(message: EmailMessage): Promise<EmailSendResult> {
     let recipientCount: number | undefined;
     return this.#trackInFlight(
-      this.#observed(
+      this.#delivery.observed(
         "send",
         async () => {
           this.#assertOpen();
-          const normalized = this.#applyBeforeSend(
+          const normalized = this.#delivery.applyBeforeSend(
             await normalizeMessage(message, this.#defaults, this.#limits),
           );
           recipientCount = countRecipients(normalized);
-          const result = await this.#executeWithRetry(
+          const result = await this.#delivery.executeWithRetry(
             "send",
             () => this.#transport.send(normalized),
             normalized.signal,
           );
-          this.#log("debug", `Email "${result.id}" sent via "${this.#transport.name}".`, {
+          this.#delivery.log("debug", `Email "${result.id}" sent via "${this.#transport.name}".`, {
             event: "email.sent",
             transport: this.#transport.name,
             id: result.id,
@@ -196,7 +195,7 @@ export class Mailer<Templates extends EmailTemplateMap = EmailTemplateMap>
     let recipientCount: number | undefined;
     let messageCount: number | undefined;
     return this.#trackInFlight(
-      this.#observed(
+      this.#delivery.observed(
         "sendBatch",
         async () => {
           this.#assertOpen();
@@ -212,7 +211,7 @@ export class Mailer<Templates extends EmailTemplateMap = EmailTemplateMap>
           const normalizedList: NormalizedEmailMessage[] = [];
           let totalRecipients = 0;
           for (const msg of messages) {
-            const normalized = this.#applyBeforeSend(
+            const normalized = this.#delivery.applyBeforeSend(
               await normalizeMessage(msg, this.#defaults, this.#limits),
             );
             totalRecipients += countRecipients(normalized);
@@ -244,7 +243,7 @@ export class Mailer<Templates extends EmailTemplateMap = EmailTemplateMap>
               }
               const combined = createBatchAbortSignal([...uniqueSignals]);
               try {
-                const chunkResults = await this.#executeWithRetry(
+                const chunkResults = await this.#delivery.executeWithRetry(
                   "sendBatch",
                   () => this.#transport.sendBatch!(chunk),
                   combined.signal,
@@ -282,7 +281,7 @@ export class Mailer<Templates extends EmailTemplateMap = EmailTemplateMap>
                 if (index >= normalizedList.length) return;
                 const item = normalizedList[index]!;
                 try {
-                  orderedResults[index] = await this.#executeWithRetry(
+                  orderedResults[index] = await this.#delivery.executeWithRetry(
                     "send",
                     () => this.#transport.send(item),
                     item.signal,
@@ -318,7 +317,7 @@ export class Mailer<Templates extends EmailTemplateMap = EmailTemplateMap>
             results = Object.freeze(completed);
           }
 
-          this.#log(
+          this.#delivery.log(
             "debug",
             `Email batch (${results.length}) sent via "${this.#transport.name}".`,
             {
@@ -357,7 +356,7 @@ export class Mailer<Templates extends EmailTemplateMap = EmailTemplateMap>
   ): Promise<EmailSendResult> {
     let recipientCount: number | undefined;
     return this.#trackInFlight(
-      this.#observed(
+      this.#delivery.observed(
         "send",
         async () => {
           this.#assertOpen();
@@ -390,16 +389,16 @@ export class Mailer<Templates extends EmailTemplateMap = EmailTemplateMap>
             ...(html === undefined ? {} : { html }),
           } as EmailMessage;
 
-          const normalized = this.#applyBeforeSend(
+          const normalized = this.#delivery.applyBeforeSend(
             await normalizeMessage(mergedMessage, effectiveDefaults, this.#limits),
           );
           recipientCount = countRecipients(normalized);
-          const result = await this.#executeWithRetry(
+          const result = await this.#delivery.executeWithRetry(
             "send",
             () => this.#transport.send(normalized),
             normalized.signal,
           );
-          this.#log(
+          this.#delivery.log(
             "debug",
             `Template email "${name}" (${result.id}) sent via "${this.#transport.name}".`,
             {
@@ -422,7 +421,7 @@ export class Mailer<Templates extends EmailTemplateMap = EmailTemplateMap>
 
   /** 校验底层传输器连通性；若传输器未实现 `verify()` 则抛出 `EmailCapabilityError`。 */
   async verify(): Promise<void> {
-    return this.#observed("verify", async () => {
+    return this.#delivery.observed("verify", async () => {
       this.#assertOpen();
       if (typeof this.#transport.verify !== "function") {
         throw new EmailCapabilityError("verify", this.#transport.name);
@@ -438,7 +437,7 @@ export class Mailer<Templates extends EmailTemplateMap = EmailTemplateMap>
           `Email transport "${this.#transport.name}" verification failed.`,
           { retryable: false, cause: error },
         );
-        this.#log(
+        this.#delivery.log(
           "error",
           `Email verify failed on transport "${this.#transport.name}".`,
           {
@@ -464,38 +463,40 @@ export class Mailer<Templates extends EmailTemplateMap = EmailTemplateMap>
     }
     this.#closed = true;
 
-    const closing = this.#observed("close", async () => {
-      if (this.#inFlight.size > 0) {
-        await Promise.allSettled([...this.#inFlight]);
-      }
-      if (!this.#ownsTransport || typeof this.#transport.close !== "function") {
-        return;
-      }
-      try {
-        await this.#transport.close();
-      } catch (error) {
-        if (error instanceof EmailError) {
-          throw error;
+    const closing = this.#delivery
+      .observed("close", async () => {
+        if (this.#inFlight.size > 0) {
+          await Promise.allSettled([...this.#inFlight]);
         }
-        const wrapped = new EmailTransportError(
-          this.#transport.name,
-          `Failed to close email transport "${this.#transport.name}".`,
-          { retryable: false, cause: error },
-        );
-        this.#log(
-          "error",
-          `Email close failed on transport "${this.#transport.name}".`,
-          {
-            event: "email.closeFailed",
-            transport: this.#transport.name,
-          },
-          error,
-        );
-        throw wrapped;
-      }
-    }).finally(() => {
-      this.#closing = undefined;
-    });
+        if (!this.#ownsTransport || typeof this.#transport.close !== "function") {
+          return;
+        }
+        try {
+          await this.#transport.close();
+        } catch (error) {
+          if (error instanceof EmailError) {
+            throw error;
+          }
+          const wrapped = new EmailTransportError(
+            this.#transport.name,
+            `Failed to close email transport "${this.#transport.name}".`,
+            { retryable: false, cause: error },
+          );
+          this.#delivery.log(
+            "error",
+            `Email close failed on transport "${this.#transport.name}".`,
+            {
+              event: "email.closeFailed",
+              transport: this.#transport.name,
+            },
+            error,
+          );
+          throw wrapped;
+        }
+      })
+      .finally(() => {
+        this.#closing = undefined;
+      });
 
     this.#closing = closing;
     return closing;
@@ -533,137 +534,6 @@ export class Mailer<Templates extends EmailTemplateMap = EmailTemplateMap>
   #assertOpen(): void {
     if (this.#closed) {
       throw new EmailClosedError();
-    }
-  }
-
-  #applyBeforeSend(normalized: NormalizedEmailMessage): NormalizedEmailMessage {
-    const hook = this.#onBeforeSend;
-    if (hook === undefined) {
-      return normalized;
-    }
-
-    const draftHeaders: Record<string, string> = { ...normalized.headers };
-    try {
-      const maybePromise = hook(
-        Object.freeze({
-          headers: draftHeaders,
-          to: normalized.to,
-          subject: normalized.subject,
-        }),
-      ) as unknown;
-      if (
-        maybePromise !== undefined &&
-        typeof (maybePromise as PromiseLike<unknown>).then === "function"
-      ) {
-        void Promise.resolve(maybePromise).catch(() => {
-          // 隔离误传异步钩子的未处理拒绝。
-        });
-      }
-    } catch {
-      // onBeforeSend 属于旁路注入钩子，异常隔离并回退原始邮件头继续发送。
-      this.#log("warn", `Email onBeforeSend hook failed on transport "${this.#transport.name}".`, {
-        event: "email.beforeSendFailed",
-        transport: this.#transport.name,
-      });
-      return normalized;
-    }
-
-    if (headersUnchanged(normalized.headers, draftHeaders)) {
-      return normalized;
-    }
-
-    // 钩子写入或修改的头仍须通过头名与 CRLF/NUL 注入校验。
-    const validatedHeaders = normalizeHeaders(draftHeaders, "onBeforeSend.headers");
-    return Object.freeze({
-      ...normalized,
-      headers: validatedHeaders,
-    });
-  }
-
-  #executeWithRetry<T>(
-    operation: "send" | "sendBatch",
-    run: () => Promise<T>,
-    signal: AbortSignal | undefined,
-  ): Promise<T> {
-    return executeWithRetry({
-      transportName: this.#transport.name,
-      retry: this.#retry,
-      clock: this.#clock,
-      log: (level, message, context, error) => this.#log(level, message, context, error),
-      operation,
-      run,
-      signal,
-    });
-  }
-
-  #log(
-    level: "debug" | "warn" | "error",
-    message: string,
-    context: LogContext,
-    error?: unknown,
-  ): void {
-    try {
-      if (level === "error") this.#logger.error(message, error, context);
-      else if (level === "warn") this.#logger.warn(message, context);
-      else this.#logger.debug(message, context);
-    } catch {
-      // 日志属于旁路能力，异常绝不能影响主流程。
-    }
-  }
-
-  #report(
-    operation: EmailOperation,
-    outcome: EmailOperationOutcome,
-    startedAt: number,
-    meta?: { readonly recipientCount?: number; readonly messageCount?: number },
-    error?: unknown,
-  ): void {
-    const observation: EmailObservation = Object.freeze({
-      operation,
-      transport: this.#transport.name,
-      outcome,
-      durationMs: Math.max(0, this.#clock.monotonicNow() - startedAt),
-      ...(meta?.recipientCount === undefined ? {} : { recipientCount: meta.recipientCount }),
-      ...(meta?.messageCount === undefined ? {} : { messageCount: meta.messageCount }),
-      ...(error === undefined ? {} : { error }),
-    });
-
-    for (const observer of this.#observers) {
-      try {
-        const maybePromise = observer.onOperation!(observation);
-        if (
-          maybePromise !== undefined &&
-          typeof (maybePromise as PromiseLike<void>).then === "function"
-        ) {
-          void Promise.resolve(maybePromise).catch(() => {
-            // 隔离异步观测回调拒绝，避免产生 unhandledRejection。
-          });
-        }
-      } catch {
-        // 隔离同步观测回调异常，确保后续观测器与主流程不受影响。
-      }
-    }
-  }
-
-  async #observed<T>(
-    operation: EmailOperation,
-    run: () => Promise<T>,
-    getMeta?: () => {
-      readonly recipientCount?: number;
-      readonly messageCount?: number;
-    },
-  ): Promise<T> {
-    if (this.#observers.length === 0) {
-      return run();
-    }
-    const startedAt = this.#clock.monotonicNow();
-    try {
-      const value = await run();
-      this.#report(operation, "success", startedAt, getMeta?.());
-      return value;
-    } catch (error) {
-      this.#report(operation, "error", startedAt, getMeta?.(), error);
-      throw error;
     }
   }
 }

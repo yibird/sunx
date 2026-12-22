@@ -1,6 +1,10 @@
 import type { GraphQLScalarType, GraphQLSchema } from "graphql";
 import { GraphQLConfigurationError } from "../errors.ts";
-import type { GraphQLGuardInput, GraphQLInterceptorInput, TypeConstructor } from "../metadata.ts";
+import type {
+  GraphQLGuardInput,
+  GraphQLInterceptorInput,
+  TypeConstructor,
+} from "../metadata/types.ts";
 
 /** Schema-First 模式下按类型名索引的 Resolver 映射表。 */
 export interface SchemaFirstResolversMap {

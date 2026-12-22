@@ -30,7 +30,7 @@ import {
   rewriteRefs,
 } from "../src/generate/refs.ts";
 import { normalizeSchema, SchemaStore, titledAs } from "../src/generate/schemas.ts";
-import { pathParamNames, pathTemplate } from "../src/generate/operations.ts";
+import { pathParamNames, pathTemplate } from "../src/generate/paths.ts";
 import { Warnings } from "../src/generate/warnings.ts";
 import { apiDocOf, securityFor } from "../src/metadata.ts";
 import { resolveRendererAssets } from "../src/renderers/assets.ts";

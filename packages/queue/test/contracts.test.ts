@@ -1,8 +1,8 @@
 import { test } from "bun:test";
 import { MemoryQueueDriver } from "../index.ts";
-import { BullMQQueueDriver } from "../src/drivers/bullmq.ts";
-import { RabbitMQQueueDriver } from "../src/drivers/rabbitmq.ts";
-import { RedisQueueDriver } from "../src/drivers/redis.ts";
+import { BullMQQueueDriver } from "../src/drivers/bullmq/index.ts";
+import { RabbitMQQueueDriver } from "../src/drivers/rabbitmq/index.ts";
+import { RedisQueueDriver } from "../src/drivers/redis/index.ts";
 import { verifyQueueDriverContract } from "../src/testing/contracts.ts";
 import {
   createFakeAmqpBroker,

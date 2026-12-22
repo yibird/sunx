@@ -19,11 +19,13 @@ import { ScheduleConfigurationError } from "./errors.ts";
 import {
   normalizeScheduleModuleAsyncOptions,
   normalizeScheduleModuleOptions,
+} from "./options/module.ts";
+import {
   type NormalizedScheduleModuleOptions,
   type ScheduleModuleAsyncOptions,
   type ScheduleModuleOptions,
-} from "./options.ts";
-import { Scheduler } from "./scheduler.ts";
+} from "./options/types.ts";
+import { Scheduler } from "./scheduler/index.ts";
 
 const OPTIONS = createToken<NormalizedScheduleModuleOptions>("sunx:schedule:options");
 const BASE = defineModule({ name: "ScheduleModule" });

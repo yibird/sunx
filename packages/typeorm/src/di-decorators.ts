@@ -17,7 +17,8 @@ import {
   getTransactionHostToken,
   normalizeDataSourceName,
 } from "./tokens.ts";
-import type { TransactionalOptions, TypeOrmTransactionHost } from "./transaction.ts";
+import type { TransactionalOptions } from "./transaction/types.ts";
+import type { TypeOrmTransactionHost } from "./transaction/host.ts";
 
 /** 内部登记：`forRoot()` 在模块中放置的零开销类标记（`eager: false`），仅供 `TypeOrmModule.forFeature()` 定位数据源模块。 */
 const dataSourceMarkers = new WeakMap<Function, { readonly name: string }>();

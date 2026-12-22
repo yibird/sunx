@@ -3,11 +3,8 @@ import { dirname, join, relative, resolve } from "node:path";
 import { CliScaffoldError } from "../errors.ts";
 import { createColors, type CliIo } from "../io.ts";
 import { parsePackageAndFolderName } from "../suggest.ts";
-import {
-  buildProjectFiles,
-  type GeneratedFile,
-  type ProjectTemplate,
-} from "../templates/project.ts";
+import { buildProjectFiles } from "../templates/project.ts";
+import { type GeneratedFile, type ProjectTemplate } from "../templates/types.ts";
 
 export type PackageManager = "bun" | "pnpm" | "npm" | "yarn";
 

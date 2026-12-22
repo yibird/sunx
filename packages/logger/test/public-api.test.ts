@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import * as rootApi from "../index.ts";
-import * as httpApi from "../src/http.ts";
-import * as queueApi from "../src/queue.ts";
+import * as httpApi from "../src/http/index.ts";
+import * as queueApi from "../src/queue/index.ts";
 import * as testingApi from "../src/testing/contracts.ts";
 
 describe("@sunxjs/logger public API contract", () => {

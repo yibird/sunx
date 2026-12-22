@@ -36,20 +36,20 @@
       "default": "./dist/index.js"
     },
     "./http": {
-      "types": "./dist/src/http.d.ts",
-      "default": "./dist/src/http.js"
+      "types": "./dist/src/http/index.d.ts",
+      "default": "./dist/src/http/index.js"
     },
     "./rpc": {
-      "types": "./dist/src/rpc.d.ts",
-      "default": "./dist/src/rpc.js"
+      "types": "./dist/src/rpc/index.d.ts",
+      "default": "./dist/src/rpc/index.js"
     },
     "./graphql": {
       "types": "./dist/src/graphql.d.ts",
       "default": "./dist/src/graphql.js"
     },
     "./redis": {
-      "types": "./dist/src/stores/redis.d.ts",
-      "default": "./dist/src/stores/redis.js"
+      "types": "./dist/src/stores/redis/index.d.ts",
+      "default": "./dist/src/stores/redis/index.js"
     },
     "./testing": {
       "types": "./dist/src/testing/contracts.d.ts",

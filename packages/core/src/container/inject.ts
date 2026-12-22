@@ -1,7 +1,7 @@
 import type { Config } from "../config/config.ts";
 import type { InjectionToken } from "../contracts.ts";
 import { InjectionContextError } from "../error.ts";
-import type { CompiledModule } from "../module.ts";
+import type { CompiledModule } from "../module/graph.ts";
 import { getTokenName } from "../token.ts";
 
 /** Injector 提供给构造期 inject() 的最小能力；scope 由 Injector 内部解释。 */

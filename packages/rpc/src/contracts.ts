@@ -1,5 +1,5 @@
 import type { ScopeContext } from "@sunxjs/core";
-import type { RpcStatusCode } from "./errors.ts";
+import type { RpcStatusCode } from "./status.ts";
 import type { RpcProtocolKind } from "./events.ts";
 
 /** TypeScript RPC 过程类型：只读查询、写变更或服务端流式推送。 */

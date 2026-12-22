@@ -1,5 +1,5 @@
-export { createMailer, Mailer } from "./src/mailer.ts";
-export type { MailerOptions } from "./src/mailer.ts";
+export { createMailer, Mailer } from "./src/mailer/index.ts";
+export type { MailerOptions } from "./src/mailer/index.ts";
 
 export { EmailModule } from "./src/module.ts";
 export type { EmailModuleAsyncOptions, EmailModuleOptions } from "./src/module.ts";

@@ -10,11 +10,9 @@ import { scheduledMethods } from "../decorators.ts";
 import { discoverScheduledMethods, tokenName } from "../discovery.ts";
 import type { Clock } from "../engine.ts";
 import { DuplicateScheduleError, ScheduleDefinitionError } from "../errors.ts";
-import {
-  moduleInputName,
-  normalizeScheduleDefinition,
-  type NormalizedScheduleModuleOptions,
-} from "../options.ts";
+import { moduleInputName } from "../options/validation.ts";
+import { normalizeScheduleDefinition } from "../options/definition.ts";
+import { type NormalizedScheduleModuleOptions } from "../options/types.ts";
 import type { NormalizedScheduleDefinition, ScheduleTask, ScheduleTaskContext } from "../types.ts";
 import { sourceFromMetadata } from "./types.ts";
 

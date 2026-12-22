@@ -11,7 +11,7 @@ import {
   getResolverClassMetadata,
   getResolverMethods,
   isGraphQLScalarTypeLike,
-} from "../metadata.ts";
+} from "../metadata/registry.ts";
 import { createWrappedResolver, wrapSubscriptionField } from "./resolver-wrapper.ts";
 import type { SchemaBuildOptions } from "./types.ts";
 

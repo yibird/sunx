@@ -9,7 +9,7 @@ import type {
   AuthSession,
   AuthStore,
 } from "../contracts.ts";
-import type { JwtAlgorithm, JwtClaims, JwtKeyRing, JwtSecret } from "../crypto/jwt.ts";
+import type { JwtAlgorithm, JwtClaims, JwtKeyRing, JwtSecret } from "../crypto/jwt/types.ts";
 import type { AuthDefinition } from "../define-auth.ts";
 import type { AuthUnauthenticatedError } from "../errors.ts";
 import type { AuthCheckMode } from "../rbac.ts";

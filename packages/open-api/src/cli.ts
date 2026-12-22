@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 import { isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
-import { generateDocumentAsync, type GenerateDocumentOptions } from "./generate/document.ts";
+import { generateDocumentAsync } from "./generate/document.ts";
+import { type GenerateDocumentOptions } from "./generate/contracts.ts";
 import { toYaml } from "./yaml.ts";
 
 type OutputFormat = "json" | "yaml";

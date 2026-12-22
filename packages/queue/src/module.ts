@@ -17,15 +17,14 @@ import {
   type ResolvedDependencies,
 } from "@sunxjs/core";
 import { QueueConfigurationError } from "./errors.ts";
+import { assertBoolean, isRecord } from "./options/validation.ts";
+import { normalizeQueueModuleOptions } from "./options/module.ts";
 import {
-  assertBoolean,
-  isRecord,
-  normalizeQueueModuleOptions,
   type NormalizedQueueModuleOptions,
   type QueueModuleAsyncOptions,
   type QueueModuleOptions,
-} from "./options.ts";
-import { QueueManager } from "./queue.ts";
+} from "./options/types.ts";
+import { QueueManager } from "./queue/index.ts";
 
 const QUEUE_OPTIONS = createToken<NormalizedQueueModuleOptions>("sunx:queue:options");
 const QUEUE_BASE_MODULE = defineModule({ name: "QueueModule" });

@@ -20,7 +20,7 @@ import {
   createAuthService,
   validateAuthServiceOptions,
   type AuthServiceOptions,
-} from "./service.ts";
+} from "./service/index.ts";
 
 export type AuthModuleOptions<TSchema extends AuthSchema = AuthSchema> =
   AuthServiceOptions<TSchema> & {

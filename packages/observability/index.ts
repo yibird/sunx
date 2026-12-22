@@ -19,7 +19,7 @@ export type {
 export { ObservabilityModule, TELEMETRY } from "./src/module.ts";
 export type { ObservabilityModuleAsyncOptions, ObservabilityModuleOptions } from "./src/module.ts";
 
-export { createOtelLogContextProvider, createOtelTelemetry } from "./src/otel.ts";
+export { createOtelLogContextProvider, createOtelTelemetry } from "./src/otel/index.ts";
 export type {
   OtelContextApiLike,
   OtelCounterLike,
@@ -35,14 +35,14 @@ export type {
   OtelTextMapSetter,
   OtelTraceApiLike,
   OtelTracerLike,
-} from "./src/otel.ts";
+} from "./src/otel/index.ts";
 
 export {
   createPrometheusTelemetry,
   DEFAULT_PROMETHEUS_BUCKETS,
   PROMETHEUS_CONTENT_TYPE,
-} from "./src/prometheus.ts";
-export type { PrometheusTelemetry, PrometheusTelemetryOptions } from "./src/prometheus.ts";
+} from "./src/prometheus/index.ts";
+export type { PrometheusTelemetry, PrometheusTelemetryOptions } from "./src/prometheus/index.ts";
 
 export { httpTelemetry } from "./src/http.ts";
 export type { HttpTelemetryOptions } from "./src/http.ts";
@@ -55,8 +55,8 @@ export { scheduleTelemetry } from "./src/schedule.ts";
 export { storageTelemetry } from "./src/storage.ts";
 export type { StorageTelemetryOptions } from "./src/storage.ts";
 
-export { queueEventsTelemetry, queueTelemetry } from "./src/queue.ts";
-export type { QueueTelemetryOptions } from "./src/queue.ts";
+export { queueEventsTelemetry, queueTelemetry } from "./src/queue/index.ts";
+export type { QueueTelemetryOptions } from "./src/queue/index.ts";
 
 export { emailTelemetry } from "./src/email.ts";
 export type { EmailTelemetryOptions } from "./src/email.ts";

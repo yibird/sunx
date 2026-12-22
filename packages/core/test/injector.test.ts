@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createToken, defineModule, ProviderCreationError } from "../index.ts";
-import { Injector } from "../src/container/injector.ts";
-import { ModuleCompiler } from "../src/module.ts";
+import { Injector } from "../src/container/injector/index.ts";
+import { ModuleCompiler } from "../src/module/compiler.ts";
 
 test("singleton creation is deduplicated and retried after a rejection", async () => {
   const RESOURCE = createToken<object>("resource");

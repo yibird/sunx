@@ -59,15 +59,12 @@ export type {
   TimeoutStrategy,
 } from "./src/policies/timeout.ts";
 
-export { calculateRetryDelay, retry, RetryBudget, RetryPolicy } from "./src/policies/retry.ts";
-export type {
-  RetryAttemptInfo,
-  RetryBackoffStrategy,
-  RetryBudgetOptions,
-  RetryBudgetStats,
-  RetryJitterStrategy,
-  RetryPolicyOptions,
-} from "./src/policies/retry.ts";
+export { calculateRetryDelay } from "./src/policies/backoff.ts";
+export { retry, RetryPolicy } from "./src/policies/retry.ts";
+export { RetryBudget } from "./src/policies/retry-budget.ts";
+export type { RetryAttemptInfo, RetryPolicyOptions } from "./src/policies/retry.ts";
+export type { RetryBackoffStrategy, RetryJitterStrategy } from "./src/policies/backoff.ts";
+export type { RetryBudgetOptions, RetryBudgetStats } from "./src/policies/retry-budget.ts";
 
 export { circuitBreaker, CircuitBreakerPolicy } from "./src/policies/circuit-breaker.ts";
 export type {

@@ -1,7 +1,7 @@
 import type { LogContext } from "@sunxjs/core";
 import type { EmailClock, NormalizedEmailMessage } from "../contracts.ts";
 import { EmailError, EmailTransportError } from "../errors.ts";
-import type { NormalizedRetryConfig } from "./options.ts";
+import type { NormalizedRetryConfig } from "./config.ts";
 
 /** 检查 `onBeforeSend` 钩子是否修改了任意邮件头（用于跳过无变化的重复校验）。 */
 export function headersUnchanged(

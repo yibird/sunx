@@ -36,8 +36,8 @@
       "default": "./dist/index.js"
     },
     "./http": {
-      "types": "./dist/src/http.d.ts",
-      "default": "./dist/src/http.js"
+      "types": "./dist/src/http/index.d.ts",
+      "default": "./dist/src/http/index.js"
     },
     "./redis": {
       "types": "./dist/src/stores/redis-rate-limit.d.ts",

@@ -1,11 +1,8 @@
 import type { EmailSendResult, EmailTransport, NormalizedEmailMessage } from "../contracts.ts";
 import { EmailConfigurationError, EmailTransportError } from "../errors.ts";
-import {
-  assertNoHeaderInjection,
-  collectRecipientAddresses,
-  encodeBytesToBase64,
-  formatAddress,
-} from "../normalize.ts";
+import { assertNoHeaderInjection } from "../normalize/validation.ts";
+import { collectRecipientAddresses, formatAddress } from "../normalize/address.ts";
+import { encodeBytesToBase64 } from "../normalize/attachments.ts";
 
 /** 与标准 `fetch` 兼容的最小函数签名，便于在单测中注入离线桩。 */
 export type ResendFetchLike = (

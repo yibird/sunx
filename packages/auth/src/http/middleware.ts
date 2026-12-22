@@ -10,7 +10,7 @@ import { runWithAuthContext } from "../context.ts";
 import type { AuthSchema } from "../contracts.ts";
 import type { AuthDefinition } from "../define-auth.ts";
 import { AuthConfigurationError, AuthUnauthenticatedError } from "../errors.ts";
-import { AuthService } from "../service.ts";
+import { AuthService } from "../service/index.ts";
 import { getHttpAuthRouteMetadata, HTTP_AUTH_MIDDLEWARE_REALMS } from "./decorators.ts";
 import {
   authErrorToHttp,

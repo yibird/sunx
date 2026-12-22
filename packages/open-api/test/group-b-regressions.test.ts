@@ -2,8 +2,8 @@ import { expect, test } from "bun:test";
 import { createSchemaAdapter, type MetadataKey, type RouteInfo } from "@sunxjs/http";
 import { OpenApiExplorer, OpenApiModule } from "../index.ts";
 import { generateDocumentFromRoutes } from "../src/generate/document.ts";
-import { VALIDATION_ERROR } from "../src/generate/operations.ts";
-import { resolveDocumentInfo } from "../src/options.ts";
+import { VALIDATION_ERROR } from "../src/generate/responses.ts";
+import { resolveDocumentInfo } from "../src/options/resolve.ts";
 
 test("auto-detects Symbol.for('sunx:auth:route') metadata, emits security + 401/403 and security: [] for public routes", () => {
   const authKey = Symbol.for("sunx:auth:route") as MetadataKey<unknown>;

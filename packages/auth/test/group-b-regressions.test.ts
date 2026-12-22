@@ -18,9 +18,9 @@ import {
   RequireAuth,
   RequirePermissions,
   RequireRoles,
-} from "../src/http.ts";
-import { getRpcSession, rpcAuth } from "../src/rpc.ts";
-import { RedisAuthStore } from "../src/stores/redis.ts";
+} from "../src/http/index.ts";
+import { getRpcSession, rpcAuth } from "../src/rpc/index.ts";
+import { RedisAuthStore } from "../src/stores/redis/index.ts";
 import { createFakeRedisAuthClient } from "../src/testing/contracts.ts";
 
 describe("@sunxjs/auth Group B regressions", () => {

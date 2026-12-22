@@ -1,6 +1,6 @@
 import { createToken, type TypedToken } from "@sunxjs/core";
 import { PrismaConfigurationError } from "./errors.ts";
-import type { PrismaTransactionHost } from "./transaction.ts";
+import type { PrismaTransactionHost } from "./transaction/host.ts";
 
 /** 默认 Prisma 客户端名称。 */
 export const DEFAULT_PRISMA_NAME = "default";

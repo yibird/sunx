@@ -5,7 +5,7 @@ import type {
   IdempotencyStore,
 } from "../contracts.ts";
 import { IdempotencyConfigurationError } from "../errors.ts";
-import type { RedisIdempotencyClient } from "../stores/redis.ts";
+import type { RedisIdempotencyClient } from "../stores/redis/index.ts";
 
 export const DEFAULT_TTL_MS = 86_400_000;
 export const DEFAULT_LOCK_TTL_MS = 30_000;

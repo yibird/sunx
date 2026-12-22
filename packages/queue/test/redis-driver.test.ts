@@ -11,7 +11,7 @@ import {
   PROMOTE_DELAYED_LUA,
   RedisQueueDriver,
   START_JOB_LUA,
-} from "../src/drivers/redis.ts";
+} from "../src/drivers/redis/index.ts";
 import { FakeQueueClock, FakeRedisQueueClient, flushMicrotasks } from "./helpers.ts";
 
 function makeJob(queue: string, overrides: Partial<DriverJobEnvelope> = {}): DriverJobEnvelope {

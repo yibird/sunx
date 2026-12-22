@@ -8,7 +8,7 @@ import type {
   QueueDriverCapabilities,
   QueueStats,
 } from "../contracts.ts";
-import { assertQueueName } from "../options.ts";
+import { assertQueueName } from "../options/validation.ts";
 import type { QueueBridge } from "./types.ts";
 
 /**

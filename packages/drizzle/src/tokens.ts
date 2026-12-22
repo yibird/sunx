@@ -1,6 +1,6 @@
 import { createToken, type TypedToken } from "@sunxjs/core";
 import { DrizzleConfigurationError } from "./errors.ts";
-import type { DrizzleTransactionHost } from "./transaction.ts";
+import type { DrizzleTransactionHost } from "./transaction/host.ts";
 
 /** 默认数据库连接名称。 */
 export const DEFAULT_DRIZZLE_NAME = "default";

@@ -3,7 +3,8 @@ import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { createTransformPlugin } from "@sunxjs/transform";
-import { transformSource, tryFastZeroDepTransform } from "../src/transform.ts";
+import { transformSource } from "../src/transform.ts";
+import { tryFastZeroDepTransform } from "../src/fast-path.ts";
 
 const key = Symbol.for("sunx:deps");
 

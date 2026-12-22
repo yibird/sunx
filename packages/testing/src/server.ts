@@ -1,6 +1,6 @@
 import type { Application } from "@sunxjs/core";
 import { TestingConfigurationError } from "./errors.ts";
-import { createTestAgent, request, type TestAgent, type TestClient } from "./http-client.ts";
+import { createTestAgent, request, type TestAgent, type TestClient } from "./http-client/index.ts";
 
 /** 运行在随机本地端口（`127.0.0.1:0`）上的真实 HTTP/WebSocket 测试服务器。 */
 export interface TestServer {

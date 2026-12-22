@@ -8,7 +8,10 @@ import type {
   IdempotencyRecord,
   IdempotencyStore,
 } from "../contracts.ts";
-import type { RedisIdempotencyClient, RedisIdempotencyStoreOptions } from "../stores/redis.ts";
+import type {
+  RedisIdempotencyClient,
+  RedisIdempotencyStoreOptions,
+} from "../stores/redis/index.ts";
 
 /** `IdempotencyService` 公共配置字段。 */
 export interface IdempotencyServiceBaseOptions {

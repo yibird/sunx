@@ -6,7 +6,7 @@
 
 - 稳定公共入口仅包含 `package.json` 声明的 3 个导出路径：
   - `@sunxjs/idempotency`（`packages/idempotency/index.ts`）：核心服务、错误体系、事件常量、装饰器（`@Idempotent` / `@SkipIdempotency`）、HTTP 中间件、内存与 Redis 存储及 DI 模块。
-  - `@sunxjs/idempotency/redis`（`packages/idempotency/src/stores/redis.ts`）：`RedisIdempotencyStore` 与原子 Lua 脚本常量。
+  - `@sunxjs/idempotency/redis`（`packages/idempotency/src/stores/redis/index.ts`）：`RedisIdempotencyStore` 与原子 Lua 脚本常量。
   - `@sunxjs/idempotency/testing`（`packages/idempotency/src/testing/contracts.ts`）：`verifyIdempotencyStoreContract()` 与 `createFakeRedisClient()`。
 - 公共运行时导出清单由 `test/public-api.test.ts` 固定，无默认导出（`default`）。
 

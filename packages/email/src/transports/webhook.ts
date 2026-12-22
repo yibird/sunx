@@ -1,11 +1,8 @@
 import type { EmailSendResult, EmailTransport, NormalizedEmailMessage } from "../contracts.ts";
 import { EmailConfigurationError, EmailTransportError } from "../errors.ts";
-import {
-  collectRecipientAddresses,
-  encodeBytesToBase64,
-  mergeHeaders,
-  normalizeHeaders,
-} from "../normalize.ts";
+import { collectRecipientAddresses } from "../normalize/address.ts";
+import { encodeBytesToBase64 } from "../normalize/attachments.ts";
+import { mergeHeaders, normalizeHeaders } from "../normalize/headers.ts";
 
 /** 与标准 `fetch` 兼容的最小函数签名，便于离线单测注入。 */
 export type WebhookFetchLike = (

@@ -11,7 +11,9 @@ import type { SQL } from "bun";
 import { SqlClosedError, SqlConfigurationError, SqlConnectionError } from "./errors.ts";
 import { SQL_EVENTS } from "./events.ts";
 import { unwrapSql } from "./handles.ts";
-import { detectSqlAdapter, TELEMETRY_ATTACH, type SqlAdapter, type SqlObserver } from "./trace.ts";
+import { detectSqlAdapter } from "./trace/observation.ts";
+import { TELEMETRY_ATTACH } from "./trace/index.ts";
+import { type SqlAdapter, type SqlObserver } from "./trace/types.ts";
 
 /** 默认优雅关闭等待毫秒数（调用 Bun `sql.close({ timeout })` 时自动换算为秒）。 */
 export const DEFAULT_SQL_CLOSE_TIMEOUT = 5_000;

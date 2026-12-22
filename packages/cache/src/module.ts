@@ -7,13 +7,10 @@ import {
   type ProviderDependency,
   type ResolvedDependencies,
 } from "@sunxjs/core";
-import { Cache, createCache } from "./cache.ts";
+import { Cache, createCache } from "./cache/index.ts";
 import { CacheConfigurationError } from "./errors.ts";
-import {
-  normalizeCacheOptions,
-  type CacheModuleAsyncOptions,
-  type CacheModuleOptions,
-} from "./options.ts";
+import { normalizeCacheOptions } from "./options.ts";
+import { type CacheModuleAsyncOptions, type CacheModuleOptions } from "./config.ts";
 
 /** 模块内部用于传递缓存选项的私有 Token。 */
 const CACHE_OPTIONS = createToken<CacheModuleOptions | undefined>("sunx:cache:options");

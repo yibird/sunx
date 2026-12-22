@@ -16,7 +16,7 @@ import {
   StorageManager,
   type StorageManagerOptions,
   type StorageOptions,
-} from "./storage.ts";
+} from "./storage/index.ts";
 
 /** `StorageModule.forRoot()` 配置：支持单磁盘 `StorageOptions` 或多磁盘 `StorageManagerOptions`。 */
 export type StorageModuleOptions = (StorageOptions | StorageManagerOptions) & {

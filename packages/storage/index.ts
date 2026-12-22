@@ -1,5 +1,10 @@
-export { createStorage, createStorageManager, Storage, StorageManager } from "./src/storage.ts";
-export type { StorageManagerOptions, StorageOptions } from "./src/storage.ts";
+export {
+  createStorage,
+  createStorageManager,
+  Storage,
+  StorageManager,
+} from "./src/storage/index.ts";
+export type { StorageManagerOptions, StorageOptions } from "./src/storage/index.ts";
 
 export { StorageModule } from "./src/module.ts";
 export type { StorageModuleAsyncOptions, StorageModuleOptions } from "./src/module.ts";
@@ -7,10 +12,10 @@ export type { StorageModuleAsyncOptions, StorageModuleOptions } from "./src/modu
 export { MemoryStorageDriver } from "./src/drivers/memory.ts";
 export type { MemoryStorageDriverOptions } from "./src/drivers/memory.ts";
 
-export { LocalStorageDriver } from "./src/drivers/local.ts";
-export type { LocalStorageDriverOptions } from "./src/drivers/local.ts";
+export { LocalStorageDriver } from "./src/drivers/local/driver.ts";
+export type { LocalStorageDriverOptions } from "./src/drivers/local/types.ts";
 
-export { S3StorageDriver } from "./src/drivers/s3.ts";
+export { S3StorageDriver } from "./src/drivers/s3/driver.ts";
 export type {
   S3ClientLike,
   S3FileLike,
@@ -19,7 +24,7 @@ export type {
   S3StatsLike,
   S3StorageDriverOptions,
   S3WriterLike,
-} from "./src/drivers/s3.ts";
+} from "./src/drivers/s3/client.ts";
 
 export {
   inferContentType,

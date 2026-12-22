@@ -5,9 +5,10 @@ import {
   type Logger,
   type ModuleRegistry,
 } from "@sunxjs/core";
-import { normalizeScheduleModuleOptions, type ScheduleModuleOptions } from "../src/options.ts";
+import { normalizeScheduleModuleOptions } from "../src/options/module.ts";
+import { type ScheduleModuleOptions } from "../src/options/types.ts";
 import type { Clock, ClockTimer, EngineHandle, ScheduleEngine } from "../src/engine.ts";
-import { Scheduler } from "../src/scheduler.ts";
+import { Scheduler } from "../src/scheduler/index.ts";
 import type { NormalizedScheduleDefinition } from "../src/types.ts";
 
 interface TimerRecord {

@@ -26,8 +26,13 @@ import {
   getCurrentSession,
   type AuthServiceOf,
 } from "../index.ts";
-import { createHttpAuth, HttpAuthMiddleware, HttpAuthModule, RequireAuth } from "../src/http.ts";
-import { createRpcAuth } from "../src/rpc.ts";
+import {
+  createHttpAuth,
+  HttpAuthMiddleware,
+  HttpAuthModule,
+  RequireAuth,
+} from "../src/http/index.ts";
+import { createRpcAuth } from "../src/rpc/index.ts";
 import { createTestAuth } from "../src/testing/contracts.ts";
 
 describe("@sunxjs/auth/http and @sunxjs/auth/rpc integration", () => {

@@ -1,7 +1,7 @@
 export { Cron, CronExpression, Interval, Once } from "./src/decorators.ts";
 export { createScheduler, ScheduleModule } from "./src/module.ts";
 export type { CreateSchedulerOptions } from "./src/module.ts";
-export { Scheduler } from "./src/scheduler.ts";
+export { Scheduler } from "./src/scheduler/index.ts";
 
 export { SCHEDULE_EVENTS } from "./src/events.ts";
 export type {
@@ -37,6 +37,6 @@ export type {
   ScheduleModuleOptions,
   ScheduleShutdownOptions,
   StopOptions,
-} from "./src/options.ts";
+} from "./src/options/types.ts";
 
 export type * from "./src/types.ts";

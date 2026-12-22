@@ -1,36 +1,34 @@
 // Module & Server
 export { GRAPHQL_OPTIONS, GraphQLMiddleware, GraphQLModule } from "./src/module.ts";
 export type { GraphQLModuleAsyncOptions, GraphQLModuleOptions } from "./src/module.ts";
-export { GraphQLSchemaHost, GraphQLServer } from "./src/server.ts";
+export { GraphQLSchemaHost } from "./src/server/schema-host.ts";
+export { GraphQLServer } from "./src/server/index.ts";
 export type {
   GraphQLHttpContextLike,
   GraphQLHttpMiddleware,
   GraphQLServerOptions,
-} from "./src/server.ts";
+} from "./src/server/options.ts";
 
 // Decorators
+export { Args, Context, Info, Parent } from "./src/decorators/parameters.ts";
 export {
-  Args,
   ArgsType,
-  Context,
   Field,
   HideField,
-  Info,
   InputType,
   InterfaceType,
-  Mutation,
   ObjectType,
-  Parent,
+  createUnionType,
+  registerEnumType,
+} from "./src/decorators/types.ts";
+export {
+  Mutation,
   Query,
   ResolveField,
   Resolver,
-  SetGraphQLMetadata,
   Subscription,
-  UseGuards,
-  UseInterceptors,
-  createUnionType,
-  registerEnumType,
-} from "./src/decorators.ts";
+} from "./src/decorators/resolver.ts";
+export { SetGraphQLMetadata, UseGuards, UseInterceptors } from "./src/decorators/enhancers.ts";
 
 // Mapped types
 export { IntersectionType, OmitType, PartialType, PickType } from "./src/mapped-types.ts";
@@ -64,10 +62,10 @@ export type {
   TypeOptions,
   UnionToken,
   UnionTypeOptions,
-} from "./src/metadata.ts";
+} from "./src/metadata/types.ts";
 
 // Schema builder types
-export type { SchemaFirstResolversMap } from "./src/schema-builder.ts";
+export type { SchemaFirstResolversMap } from "./src/schema-builder/index.ts";
 
 // Context
 export { createGraphQLContext } from "./src/context.ts";
@@ -85,13 +83,8 @@ export type {
 } from "./src/loader.ts";
 
 // Limits & Cache
-export {
-  DocumentCache,
-  complexityLimit,
-  depthLimit,
-  noIntrospection,
-  parseBodySize,
-} from "./src/limits.ts";
+export { DocumentCache } from "./src/document-cache.ts";
+export { complexityLimit, depthLimit, noIntrospection, parseBodySize } from "./src/limits.ts";
 
 // HTTP & WS transports
 export {

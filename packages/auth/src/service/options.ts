@@ -5,7 +5,7 @@ import {
   type AuthSession,
   type AuthSessionRecord,
 } from "../contracts.ts";
-import type { JwtAlgorithm, JwtSecret } from "../crypto/jwt.ts";
+import type { JwtAlgorithm, JwtSecret } from "../crypto/jwt/types.ts";
 import { AuthConfigurationError } from "../errors.ts";
 import type { AuthJwtModeOptions, NormalizedJwtConfig } from "./types.ts";
 

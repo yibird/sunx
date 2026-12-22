@@ -1,10 +1,5 @@
-import {
-  addFieldMetadata,
-  collectInheritedFields,
-  type FieldMetadata,
-  type NullableOption,
-  type TypeConstructor,
-} from "./metadata.ts";
+import { addFieldMetadata, collectInheritedFields } from "./metadata/registry.ts";
+import { type FieldMetadata, type NullableOption, type TypeConstructor } from "./metadata/types.ts";
 
 const initializedCtors = new WeakSet<Function>();
 

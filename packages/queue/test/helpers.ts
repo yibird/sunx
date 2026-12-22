@@ -5,7 +5,7 @@ import type {
   BullMQModuleLike,
   BullMQQueueLike,
   BullMQWorkerLike,
-} from "../src/drivers/bullmq.ts";
+} from "../src/drivers/bullmq/index.ts";
 import {
   RABBITMQ_CONSUMER_STATUS,
   type RabbitAsyncMessageLike,
@@ -17,7 +17,7 @@ import {
   type RabbitMQClientModuleLike,
   type RabbitPublisherLike,
   type RabbitPublisherPropsLike,
-} from "../src/drivers/rabbitmq.ts";
+} from "../src/drivers/rabbitmq/index.ts";
 import {
   ACK_JOB_LUA,
   DEAD_LETTER_JOB_LUA,
@@ -28,7 +28,7 @@ import {
   REQUEUE_JOB_LUA,
   START_JOB_LUA,
   type RedisQueueClient,
-} from "../src/drivers/redis.ts";
+} from "../src/drivers/redis/index.ts";
 
 interface ScheduledTimer {
   readonly id: number;

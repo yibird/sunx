@@ -44,8 +44,8 @@
       "default": "./dist/src/transports/webhook.js"
     },
     "./smtp": {
-      "types": "./dist/src/transports/smtp.d.ts",
-      "default": "./dist/src/transports/smtp.js"
+      "types": "./dist/src/transports/smtp/index.d.ts",
+      "default": "./dist/src/transports/smtp/index.js"
     },
     "./testing": {
       "types": "./dist/src/testing/contracts.d.ts",

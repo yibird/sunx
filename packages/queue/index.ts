@@ -67,11 +67,11 @@ export type {
 export { Process, Processor } from "./src/decorators.ts";
 export type { ProcessMethodMetadata, ProcessorMetadata } from "./src/decorators.ts";
 
-export { MemoryQueueDriver } from "./src/drivers/memory.ts";
-export type { MemoryQueueDriverOptions } from "./src/drivers/memory.ts";
+export { MemoryQueueDriver } from "./src/drivers/memory/driver.ts";
+export type { MemoryQueueDriverOptions } from "./src/drivers/memory/driver.ts";
 
-export { defineQueue, Queue, QueueManager } from "./src/queue.ts";
-export type { QueueDefinition, TypedEnqueueBatchItem, TypedQueue } from "./src/queue.ts";
+export { defineQueue, Queue, QueueManager } from "./src/queue/index.ts";
+export type { QueueDefinition, TypedEnqueueBatchItem, TypedQueue } from "./src/queue/index.ts";
 export { createQueueManager, QueueModule } from "./src/module.ts";
 export type {
   ProcessorOptions,
@@ -85,4 +85,4 @@ export type {
   QueueShutdownOptions,
   StopQueueOptions,
   WorkerOptions,
-} from "./src/options.ts";
+} from "./src/options/types.ts";

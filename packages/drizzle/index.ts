@@ -7,7 +7,7 @@ export type {
   DrizzleModuleFactoryOptions,
   DrizzleModuleOptions,
   DrizzleOptionsFactory,
-} from "./src/module.ts";
+} from "./src/options.ts";
 
 // Tokens
 export {
@@ -20,21 +20,18 @@ export {
 export { InjectDrizzle, InjectTransactionHost, Transactional } from "./src/di-decorators.ts";
 
 // Transaction host & helpers
-export {
-  DrizzleTransactionHost,
-  bunSqlOf,
-  installSqliteSyncTransactionGuard,
-  transactionAware,
-} from "./src/transaction.ts";
+export { DrizzleTransactionHost } from "./src/transaction/host.ts";
+export { bunSqlOf, transactionAware } from "./src/transaction/proxy.ts";
+export { installSqliteSyncTransactionGuard } from "./src/transaction/sqlite.ts";
+export type { AfterCommitCallback } from "./src/transaction/host.ts";
 export type {
-  AfterCommitCallback,
   DrizzleTransactionOptions,
   DrizzleTransactionalOptions,
   DrizzleTxConfig,
-} from "./src/transaction.ts";
+} from "./src/transaction/types.ts";
 
 // SQLite turn coordinator
-export { SqliteTurnCoordinator, getSqliteTurnCoordinator } from "./src/sqlite-turns.ts";
+export { SqliteTurnCoordinator, getSqliteTurnCoordinator } from "@sunxjs/sql";
 
 // Health check & testing helpers
 export { drizzleCheck } from "./src/health.ts";

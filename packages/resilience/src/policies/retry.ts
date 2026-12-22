@@ -1,20 +1,11 @@
 import type {
   ExecuteOptions,
-  ResilienceClock,
   ResilienceContext,
   ResiliencePolicy,
   ResiliencePolicySnapshot,
   ResilienceRuntimeHooks,
 } from "../contracts.ts";
-import { systemResilienceClock } from "../contracts.ts";
-import {
-  BulkheadRejectedError,
-  CircuitOpenError,
-  RateLimitExceededError,
-  ResilienceClosedError,
-  ResilienceConfigurationError,
-  ResiliencePolicyNotFoundError,
-} from "../errors.ts";
+import { ResilienceConfigurationError } from "../errors.ts";
 import { RESILIENCE_EVENTS } from "../events.ts";
 import {
   assertNonNegativeFinite,
@@ -22,7 +13,6 @@ import {
   assertPolicyName,
   assertPositiveFinite,
   assertPositiveInteger,
-  assertUnitRate,
   createEmitter,
   getNeverAbortedSignal,
   silenceRejection,
@@ -30,12 +20,13 @@ import {
   throwIfAborted,
   type ResilienceEmitter,
 } from "../internal/utils.ts";
-
-/** 退避算法种类。 */
-export type RetryBackoffStrategy = "fixed" | "linear" | "exponential";
-
-/** 抖动算法种类，默认 `"full"` 缓解重试惊群效应。 */
-export type RetryJitterStrategy = "none" | "full" | "equal" | "decorrelated";
+import {
+  type RetryBackoffStrategy,
+  type RetryJitterStrategy,
+  calculateRetryDelay,
+  defaultShouldRetry,
+} from "./backoff.ts";
+import { RetryBudget } from "./retry-budget.ts";
 
 export interface RetryAttemptInfo {
   readonly policy: string;
@@ -45,137 +36,6 @@ export interface RetryAttemptInfo {
   readonly reason: "error" | "result";
   readonly error?: unknown;
   readonly result?: unknown;
-}
-
-/** `RetryBudget` 配置选项（基于滑动窗口防止级联重试风暴）。 */
-export interface RetryBudgetOptions {
-  /** 统计窗口时长（毫秒），默认 `10_000`。 */
-  readonly ttlMs?: number;
-  /** 允许重试次数占正常请求数的最大比例 `(0, 1]`，默认 `0.2`（20%）。 */
-  readonly retryRatio?: number;
-  /** 低流量兜底：每秒至少允许的重试次数，默认 `10`。 */
-  readonly minRetriesPerSecond?: number;
-  /** 时间桶数量（1–60），默认 `10`。 */
-  readonly bucketCount?: number;
-  /** 可注入时钟。 */
-  readonly clock?: ResilienceClock;
-}
-
-export interface RetryBudgetStats {
-  readonly requests: number;
-  readonly retries: number;
-  readonly maxRetriesAllowed: number;
-  readonly remainingRetries: number;
-}
-
-interface BudgetBucket {
-  slot: number;
-  requests: number;
-  retries: number;
-}
-
-/**
- * 重试预算器（借鉴 Google SRE / Envoy Retry Budget）：
- * 当下游全面雪崩时将额外重试流量控制在总请求的固定比例内，避免放大故障。
- */
-export class RetryBudget {
-  readonly #ttlMs: number;
-  readonly #retryRatio: number;
-  readonly #minRetriesPerWindow: number;
-  readonly #bucketCount: number;
-  readonly #bucketMs: number;
-  readonly #clock: ResilienceClock;
-  readonly #buckets: BudgetBucket[];
-
-  constructor(options: RetryBudgetOptions = {}) {
-    assertObject(options, "RetryBudget options must be an object.");
-    this.#ttlMs =
-      options.ttlMs === undefined ? 10_000 : assertPositiveFinite(options.ttlMs, "ttlMs");
-    this.#retryRatio =
-      options.retryRatio === undefined ? 0.2 : assertUnitRate(options.retryRatio, "retryRatio");
-    const minRetriesPerSecond =
-      options.minRetriesPerSecond === undefined
-        ? 10
-        : assertNonNegativeFinite(options.minRetriesPerSecond, "minRetriesPerSecond");
-    const bucketCount =
-      options.bucketCount === undefined
-        ? 10
-        : assertPositiveInteger(options.bucketCount, "bucketCount");
-    if (bucketCount > 60) {
-      throw new ResilienceConfigurationError("RetryBudget bucketCount must be <= 60.");
-    }
-    this.#bucketCount = bucketCount;
-    this.#bucketMs = Math.max(1, this.#ttlMs / bucketCount);
-    this.#minRetriesPerWindow = Math.floor(minRetriesPerSecond * (this.#ttlMs / 1000));
-    this.#clock = options.clock ?? systemResilienceClock;
-    this.#buckets = Array.from({ length: bucketCount }, () => ({
-      slot: -1,
-      requests: 0,
-      retries: 0,
-    }));
-  }
-
-  /** 记录一次原始请求。 */
-  recordRequest(): void {
-    const bucket = this.#currentBucket();
-    bucket.requests += 1;
-  }
-
-  /** 尝试消耗一次重试预算；返回 `true` 表示放行，返回 `false` 表示预算耗尽。 */
-  tryAcquireRetry(): boolean {
-    const { requests, retries, maxRetriesAllowed } = this.stats();
-    if (retries >= maxRetriesAllowed && retries >= Math.floor(requests * this.#retryRatio)) {
-      return false;
-    }
-    const bucket = this.#currentBucket();
-    bucket.retries += 1;
-    return true;
-  }
-
-  /** 读取当前窗口内的请求数、已用重试数与剩余预算快照。 */
-  stats(): RetryBudgetStats {
-    const nowSlot = Math.floor(this.#clock.now() / this.#bucketMs);
-    const oldestValidSlot = nowSlot - this.#bucketCount + 1;
-    let requests = 0;
-    let retries = 0;
-    for (const bucket of this.#buckets) {
-      if (bucket.slot >= oldestValidSlot && bucket.slot <= nowSlot) {
-        requests += bucket.requests;
-        retries += bucket.retries;
-      }
-    }
-    const maxRetriesAllowed = Math.max(
-      this.#minRetriesPerWindow,
-      Math.floor(requests * this.#retryRatio),
-    );
-    return Object.freeze({
-      requests,
-      retries,
-      maxRetriesAllowed,
-      remainingRetries: Math.max(0, maxRetriesAllowed - retries),
-    });
-  }
-
-  /** 清空全部统计桶。 */
-  reset(): void {
-    for (const bucket of this.#buckets) {
-      bucket.slot = -1;
-      bucket.requests = 0;
-      bucket.retries = 0;
-    }
-  }
-
-  #currentBucket(): BudgetBucket {
-    const slot = Math.floor(this.#clock.now() / this.#bucketMs);
-    const index = ((slot % this.#bucketCount) + this.#bucketCount) % this.#bucketCount;
-    const bucket = this.#buckets[index]!;
-    if (bucket.slot !== slot) {
-      bucket.slot = slot;
-      bucket.requests = 0;
-      bucket.retries = 0;
-    }
-    return bucket;
-  }
 }
 
 /** `retry()` / `RetryPolicy` 配置选项。 */
@@ -206,69 +66,6 @@ export interface RetryPolicyOptions extends ResilienceRuntimeHooks {
   readonly budget?: RetryBudget;
   /** 每次重试退避前触发的旁路回调（异常自动隔离）。 */
   readonly onRetry?: (info: RetryAttemptInfo) => void | Promise<void>;
-}
-
-/** 计算给定尝试序号与退避策略下的重试延迟（毫秒）。 */
-export function calculateRetryDelay(options: {
-  readonly attempt: number;
-  readonly backoff: RetryBackoffStrategy;
-  readonly baseDelayMs: number;
-  readonly maxDelayMs: number;
-  readonly factor: number;
-  readonly jitter: RetryJitterStrategy;
-  readonly previousDelayMs?: number;
-  readonly random?: () => number;
-}): number {
-  const rand = options.random ?? Math.random;
-  const clampedRand = Math.min(1, Math.max(0, rand()));
-  let raw: number;
-
-  if (options.jitter === "decorrelated") {
-    const prev = options.previousDelayMs ?? options.baseDelayMs;
-    const upper = Math.max(options.baseDelayMs, prev * 3);
-    raw = options.baseDelayMs + clampedRand * (upper - options.baseDelayMs);
-    return Math.round(Math.min(options.maxDelayMs, Math.max(0, raw)));
-  }
-
-  if (options.backoff === "fixed") {
-    raw = options.baseDelayMs;
-  } else if (options.backoff === "linear") {
-    raw = options.baseDelayMs * options.attempt;
-  } else {
-    raw = options.baseDelayMs * options.factor ** (options.attempt - 1);
-  }
-
-  const capped = Math.min(options.maxDelayMs, Math.max(0, raw));
-  if (options.jitter === "none" || capped === 0) {
-    return Math.round(capped);
-  }
-  if (options.jitter === "equal") {
-    const half = capped / 2;
-    return Math.round(half + clampedRand * half);
-  }
-  // full jitter: [0, capped]
-  return Math.round(clampedRand * capped);
-}
-
-function defaultShouldRetry(error: unknown): boolean {
-  if (
-    error instanceof ResilienceConfigurationError ||
-    error instanceof ResilienceClosedError ||
-    error instanceof ResiliencePolicyNotFoundError ||
-    error instanceof CircuitOpenError ||
-    error instanceof BulkheadRejectedError ||
-    error instanceof RateLimitExceededError
-  ) {
-    return false;
-  }
-  if (
-    typeof error === "object" &&
-    error !== null &&
-    (error as { name?: unknown }).name === "AbortError"
-  ) {
-    return false;
-  }
-  return true;
 }
 
 /**

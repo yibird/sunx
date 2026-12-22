@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { IdempotencyConfigurationError, MemoryIdempotencyStore } from "../index.ts";
-import { RedisIdempotencyStore } from "../src/stores/redis.ts";
+import { RedisIdempotencyStore } from "../src/stores/redis/index.ts";
 import { createFakeRedisClient, verifyIdempotencyStoreContract } from "../src/testing/contracts.ts";
 
 verifyIdempotencyStoreContract({
