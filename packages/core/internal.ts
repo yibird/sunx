@@ -6,7 +6,7 @@ export {
   isNonNullObject,
   isPlainObject,
   isRecord,
-} from "./src/internal/guards.ts";
+} from "./src/internal/object.ts";
 export {
   isNonNegativeFinite,
   isNonNegativeInteger,

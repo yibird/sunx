@@ -1,7 +1,7 @@
 // @sunxjs/transform-ignore
 import { ConfigError } from "../error.ts";
 import { errorMessage } from "../internal/error.ts";
-import { isPlainObject } from "../internal/guards.ts";
+import { isPlainObject } from "../internal/object.ts";
 import { Config, type ConfigConstructor } from "./config.ts";
 
 /** 支持扫描的配置文件扩展名，按默认优先级（JSON → YAML → JS/TS）排列。 */
