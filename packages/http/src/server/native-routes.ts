@@ -96,7 +96,8 @@ interface IndexedFixedBucket<R> {
 function buildFixedBucket<R>(
   items: readonly ParsedNativeCandidate<R>[],
   len: number,
-): IndexedFixedBucket<R> {
+): IndexedFixedBucket<R> | undefined {
+  if (items.length === 1) return undefined;
   if (len === 0 || items.length <= 4) {
     return { all: items, pivot: -1, dynAtPivot: items, staticAtPivot: new Map() };
   }
@@ -127,7 +128,9 @@ function buildFixedBucket<R>(
     if (worstCase < bestWorstCase) {
       bestWorstCase = worstCase;
       bestPivot = k;
-      if (worstCase <= 1) break;
+      // A unique static value per route proves all pairs disjoint in this fixed-length bucket.
+      // Tail wildcards are still checked separately in nativeRoutes.
+      if (dyn === 0 && maxGroup === 1) return undefined;
     }
   }
   const dynAtPivot: ParsedNativeCandidate<R>[] = [];
@@ -224,7 +227,10 @@ export function nativeRoutes<R extends { readonly info: RouteInfo }>(runtimes: r
   const fixedByMethod = new Map<HttpMethod, Map<number, IndexedFixedBucket<R>>>();
   for (const [method, byLen] of rawFixedByMethod) {
     const indexed = new Map<number, IndexedFixedBucket<R>>();
-    for (const [len, items] of byLen) indexed.set(len, buildFixedBucket(items, len));
+    for (const [len, items] of byLen) {
+      const bucket = buildFixedBucket(items, len);
+      if (bucket !== undefined) indexed.set(len, bucket);
+    }
     fixedByMethod.set(method, indexed);
   }
 
