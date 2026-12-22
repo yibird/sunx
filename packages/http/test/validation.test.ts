@@ -14,7 +14,7 @@ import {
   HttpValidationError,
   Post,
   type HttpMiddleware,
-  type Input,
+  type RouteContext,
   type StandardSchemaV1,
 } from "../index.ts";
 import { closeApps, localMetadata, startHttp } from "./support.ts";
@@ -40,18 +40,18 @@ test("Zod Standard Schemas validate and transform params, query and headers", as
   @Controller("/zod")
   class ZodController {
     @Get("/users/:id", { params })
-    find(input: Input<{ params: typeof params }, "/users/:id">) {
-      return { raw: input.req.params?.id, id: input.params.id };
+    find(ctx: RouteContext<{ params: typeof params }, "/users/:id">) {
+      return { raw: ctx.req.params?.id, id: ctx.params.id };
     }
 
     @Get("/search", { query })
-    search(input: Input<{ query: typeof query }, "/search">) {
-      return input.query;
+    search(ctx: RouteContext<{ query: typeof query }, "/search">) {
+      return ctx.query;
     }
 
     @Get("/secure", { headers })
-    secure(input: Input<{ headers: typeof headers }, "/secure">) {
-      return input.headers;
+    secure(ctx: RouteContext<{ headers: typeof headers }, "/secure">) {
+      return ctx.headers;
     }
 
     @Get("/multi/:id", {
@@ -121,8 +121,8 @@ test("middleware sees raw params while the handler gets validated input and POST
   @Controller("/flow")
   class FlowController {
     @Post("/:id", { params })
-    create(input: Input<{ params: typeof params }, "/:id">) {
-      return { id: input.params.id };
+    create(ctx: RouteContext<{ params: typeof params }, "/:id">) {
+      return { id: ctx.params.id };
     }
   }
   localMetadata(RawParamsMiddleware);
@@ -140,27 +140,27 @@ test("middleware sees raw params while the handler gets validated input and POST
   expect(seen).toEqual(["7"]);
 });
 
-test("validated Input keeps the full request context and response helpers", async () => {
+test("validated RouteContext keeps the full request context and response helpers", async () => {
   const params = z.object({ id: z.coerce.number().int().positive() });
   const SEEN = Symbol("seen");
 
   @Controller("/validated-context")
   class ValidatedContextController {
     @Get("/:id", { params })
-    inspect(input: Input<{ params: typeof params }, "/:id">) {
-      input.state.set(SEEN, true);
-      input.cookies.set("theme", "dark");
-      input.abort(new Error("stop"));
-      const text = input.text("t");
-      const html = input.html("<p>x</p>");
-      const moved = input.redirect("/elsewhere");
-      const empty = input.noContent();
-      return input.json(
+    inspect(ctx: RouteContext<{ params: typeof params }, "/:id">) {
+      ctx.state.set(SEEN, true);
+      ctx.cookies.set("theme", "dark");
+      ctx.abort(new Error("stop"));
+      const text = ctx.text("t");
+      const html = ctx.html("<p>x</p>");
+      const moved = ctx.redirect("/elsewhere");
+      const empty = ctx.noContent();
+      return ctx.json(
         {
-          id: input.params.id,
-          state: input.state.get(SEEN),
-          scope: input.scope !== undefined,
-          aborted: input.signal.aborted,
+          id: ctx.params.id,
+          state: ctx.state.get(SEEN),
+          scope: ctx.scope !== undefined,
+          aborted: ctx.signal.aborted,
           text: text.headers.get("content-type"),
           html: html.status,
           redirect: moved.status,
@@ -200,24 +200,24 @@ test("Zod body schemas support JSON, form, text, empty and raw request access", 
   @Controller("/body")
   class BodyController {
     @Post("/json", { body: jsonBody, preserveRawBody: true })
-    async json(input: Input<{ body: typeof jsonBody }, "/json">) {
-      const raw = await input.req.json();
-      return { input: input.body, raw };
+    async json(ctx: RouteContext<{ body: typeof jsonBody }, "/json">) {
+      const raw = await ctx.req.json();
+      return { input: ctx.body, raw };
     }
 
     @Post("/form", { body: jsonBody })
-    form(input: Input<{ body: typeof jsonBody }, "/form">) {
-      return input.body;
+    form(ctx: RouteContext<{ body: typeof jsonBody }, "/form">) {
+      return ctx.body;
     }
 
     @Post("/text", { body: z.string().min(2) })
-    text(input: Input<{ body: ReturnType<typeof z.string> }, "/text">) {
-      return { body: input.body };
+    text(ctx: RouteContext<{ body: ReturnType<typeof z.string> }, "/text">) {
+      return { body: ctx.body };
     }
 
     @Post("/empty", { body: z.any() })
-    empty(input: Input<{ body: ReturnType<typeof z.any> }, "/empty">) {
-      return { empty: input.body === undefined };
+    empty(ctx: RouteContext<{ body: ReturnType<typeof z.any> }, "/empty">) {
+      return { empty: ctx.body === undefined };
     }
   }
   localMetadata(BodyController);
@@ -281,13 +281,13 @@ test("Valibot and ArkType work through Standard Schema without adapters", async 
   @Controller("/standard")
   class StandardController {
     @Post("/valibot", { body: valibotBody })
-    valibot(input: Input<{ body: typeof valibotBody }, "/valibot">) {
-      return input.body;
+    valibot(ctx: RouteContext<{ body: typeof valibotBody }, "/valibot">) {
+      return ctx.body;
     }
 
     @Post("/ark", { body: arkBody })
-    ark(input: Input<{ body: typeof arkBody }, "/ark">) {
-      return input.body;
+    ark(ctx: RouteContext<{ body: typeof arkBody }, "/ark">) {
+      return ctx.body;
     }
   }
   localMetadata(StandardController);
@@ -316,13 +316,13 @@ test("TypeBox adapter converts values and exposes native JSON Schema on the rout
   @Controller("/typebox")
   class TypeBoxController {
     @Get("/users/:id", { params })
-    find(input: Input<{ params: typeof params }, "/users/:id">) {
-      return { id: input.params.id };
+    find(ctx: RouteContext<{ params: typeof params }, "/users/:id">) {
+      return { id: ctx.params.id };
     }
 
     @Post("/users", { body })
-    create(input: Input<{ body: typeof body }, "/users">) {
-      return input.body;
+    create(ctx: RouteContext<{ body: typeof body }, "/users">) {
+      return ctx.body;
     }
   }
   localMetadata(TypeBoxController);
@@ -381,8 +381,8 @@ test("custom adapters can validate, transform and publish JSON Schema", async ()
   @Controller("/adapter")
   class AdapterController {
     @Get("/upper", { query: uppercase })
-    upper(input: Input<{ query: typeof uppercase }, "/upper">) {
-      return input.query;
+    upper(ctx: RouteContext<{ query: typeof uppercase }, "/upper">) {
+      return ctx.query;
     }
 
     @Get("/empty", { query: emptyIssues })
@@ -396,10 +396,10 @@ test("custom adapters can validate, transform and publish JSON Schema", async ()
     }
 
     @Get("/proto", { query: identity })
-    proto(input: Input<{ query: typeof identity }, "/proto">) {
+    proto(ctx: RouteContext<{ query: typeof identity }, "/proto">) {
       return {
-        keys: Object.keys(input.query),
-        proto: input.query.__proto__,
+        keys: Object.keys(ctx.query),
+        proto: ctx.query.__proto__,
         polluted: ({} as Record<string, unknown>).polluted ?? null,
       };
     }
@@ -459,18 +459,18 @@ test("async Standard Schema validation and binary bodies are supported", async (
   @Controller("/async")
   class AsyncController {
     @Get("/no-json", { query: noJsonSchema })
-    noJson(input: Input<{ query: typeof noJsonSchema }, "/no-json">) {
-      return input.query;
+    noJson(ctx: RouteContext<{ query: typeof noJsonSchema }, "/no-json">) {
+      return ctx.query;
     }
 
     @Post("/standard", { body: asyncSchema })
-    standard(input: Input<{ body: typeof asyncSchema }, "/standard">) {
-      return { body: input.body };
+    standard(ctx: RouteContext<{ body: typeof asyncSchema }, "/standard">) {
+      return { body: ctx.body };
     }
 
     @Post("/binary", { body: binary })
-    binary(input: Input<{ body: typeof binary }, "/binary">) {
-      return { size: input.body.byteLength };
+    binary(ctx: RouteContext<{ body: typeof binary }, "/binary">) {
+      return { size: ctx.body.byteLength };
     }
   }
   localMetadata(AsyncController);

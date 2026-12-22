@@ -1,5 +1,5 @@
 // @sunxjs/transform-ignore
-import { canonicalRoutePath } from "../routing.ts";
+import { canonicalRoutePath } from "../routing/path.ts";
 import type { HttpMethod, RouteInfo } from "../types.ts";
 
 const NATIVE_METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);

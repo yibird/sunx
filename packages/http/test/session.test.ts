@@ -4,16 +4,15 @@ import {
   BadRequestError,
   Controller,
   Get,
+  getSession,
   HttpDefinitionError,
   HttpFactory,
   HttpModule,
   HttpSession,
   MemorySessionStore,
   Post,
-  getSession,
-  session,
-  type HttpMiddleware,
-  type Input,
+  type RouteContext,
+  type SessionOptions,
   type SessionRecord,
   type SessionStore,
   type StandardSchemaV1,
@@ -34,71 +33,115 @@ const firstCookiePair = (res: Response): string => {
 
 const createApp = async (
   controllers: (new (...args: never[]) => object)[],
-  middleware: HttpMiddleware[] = [],
+  session?: boolean | SessionOptions<AppSession>,
 ) => {
   const root = defineModule({
     name: "SessionTestRoot",
     providers: controllers,
-    imports: [HttpModule.forRoot({ controllers, middleware })],
+    imports: [
+      HttpModule.forRoot({
+        controllers,
+        ...(session !== undefined ? { session } : {}),
+      }),
+    ],
   });
   return HttpFactory.create(root);
 };
 
-describe("session() option validation", () => {
-  test("rejects unknown keys, invalid ttlMs, empty name, empty secret, and invalid cookies", () => {
-    expect(() => session({ unknownKey: true } as never)).toThrow(HttpDefinitionError);
-    expect(() => session({ name: "" })).toThrow(HttpDefinitionError);
-    expect(() => session({ name: "   " })).toThrow(HttpDefinitionError);
-    expect(() => session({ ttlMs: 0 })).toThrow(HttpDefinitionError);
-    expect(() => session({ ttlMs: Number.POSITIVE_INFINITY })).toThrow(HttpDefinitionError);
-    expect(() => session({ maxEntries: 0 })).toThrow(HttpDefinitionError);
-    expect(() => session({ secret: "" })).toThrow(HttpDefinitionError);
-    expect(() => session({ secret: [] })).toThrow(HttpDefinitionError);
-    expect(() => session({ secret: ["ok", ""] })).toThrow(HttpDefinitionError);
-    expect(() => session({ genId: "bad" as never })).toThrow(HttpDefinitionError);
-    expect(() => session({ skip: "bad" as never })).toThrow(HttpDefinitionError);
-    expect(() => session({ name: "__Secure-sid", cookie: { secure: false } })).toThrow(
-      HttpDefinitionError,
-    );
-    expect(() => session({ name: "__Host-sid" })).toThrow(HttpDefinitionError);
-    expect(() => session({ name: "__Host-sid", cookie: { secure: true, path: "/app" } })).toThrow(
-      HttpDefinitionError,
-    );
-    expect(() =>
-      session({ name: "__Host-sid", cookie: { secure: true, domain: "example.com" } }),
-    ).toThrow(HttpDefinitionError);
-    expect(() => session({ cookie: { sameSite: "none" } })).toThrow(HttpDefinitionError);
-  });
+describe("built-in HttpModule.session option validation", () => {
+  test("rejects unknown keys, invalid ttlMs, empty name, empty secret, and invalid cookies at startup", async () => {
+    const badConfigs: unknown[] = [
+      null,
+      123,
+      { unknownKey: true },
+      { name: "" },
+      { name: "   " },
+      { ttlMs: 0 },
+      { ttlMs: Number.POSITIVE_INFINITY },
+      { maxEntries: 0 },
+      { secret: "" },
+      { secret: [] },
+      { secret: ["ok", ""] },
+      { genId: "bad" },
+      { skip: "bad" },
+      { name: "__Secure-sid", cookie: { secure: false } },
+      { name: "__Host-sid" },
+      { name: "__Host-sid", cookie: { secure: true, path: "/app" } },
+      { name: "__Host-sid", cookie: { secure: true, domain: "example.com" } },
+      { cookie: { sameSite: "none" } },
+    ];
 
-  test("getSession throws when session() middleware is not registered", async () => {
-    @Controller("/no-sess")
-    class NoSessController {
+    @Controller("/noop")
+    class NoopController {
       @Get("/")
-      show(input: Input) {
-        return getSession(input).data;
+      ok() {
+        return { ok: true };
       }
     }
 
-    await using app = await createApp([NoSessController]);
-    const res = await app.inject({ url: "/no-sess" });
-    expect(res.status).toBe(500);
+    for (const cfg of badConfigs) {
+      let caught: unknown;
+      try {
+        await createApp([NoopController], cfg as never);
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(Error);
+      const unwrapped =
+        caught instanceof HttpDefinitionError ? caught : (caught as { cause?: unknown }).cause;
+      expect(unwrapped).toBeInstanceOf(HttpDefinitionError);
+    }
+  });
+
+  test("works out-of-the-box via ctx.session with zero configuration, and throws when session: false", async () => {
+    @Controller("/builtin")
+    class BuiltinController {
+      @Post("/set")
+      write(ctx: RouteContext) {
+        ctx.session.set("userId", "zero-config-user");
+        return { id: ctx.session.id };
+      }
+
+      @Get("/get")
+      read(ctx: RouteContext) {
+        return {
+          viaProp: ctx.session.get<string>("userId") ?? null,
+          viaHelper: getSession<AppSession>(ctx).get("userId") ?? null,
+        };
+      }
+    }
+
+    await using defaultApp = await createApp([BuiltinController]);
+    const writeRes = await defaultApp.inject({ method: "POST", url: "/builtin/set" });
+    expect(writeRes.status).toBe(201);
+    const cookie = firstCookiePair(writeRes);
+
+    const readRes = await defaultApp.inject({ url: "/builtin/get", headers: { cookie } });
+    expect(await readRes.json()).toEqual({
+      viaProp: "zero-config-user",
+      viaHelper: "zero-config-user",
+    });
+
+    await using disabledApp = await createApp([BuiltinController], false);
+    const disabledRes = await disabledApp.inject({ url: "/builtin/get" });
+    expect(disabledRes.status).toBe(500);
   });
 });
 
-describe("session() lifecycle and cookie behavior", () => {
+describe("built-in session lifecycle and cookie behavior", () => {
   test("saveUninitialized defaults to false and avoids setting cookies on untouched sessions", async () => {
     const store = new MemorySessionStore<AppSession>();
 
     @Controller("/uninit")
     class UninitController {
       @Get("/")
-      read(input: Input) {
-        const s = getSession<AppSession>(input);
+      read(ctx: RouteContext) {
+        const s = getSession<AppSession>(ctx);
         return { isNew: s.isNew, isDirty: s.isDirty, userId: s.get("userId") ?? null };
       }
     }
 
-    await using app = await createApp([UninitController], [session({ store })]);
+    await using app = await createApp([UninitController], { store });
     const res = await app.inject({ url: "/uninit" });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ isNew: true, isDirty: false, userId: null });
@@ -112,16 +155,16 @@ describe("session() lifecycle and cookie behavior", () => {
     @Controller("/init")
     class InitController {
       @Get("/")
-      read(input: Input) {
-        const s = getSession<AppSession>(input);
-        return { isNew: s.isNew, id: s.id };
+      read(ctx: RouteContext) {
+        return { isNew: ctx.session.isNew, id: ctx.session.id };
       }
     }
 
-    await using app = await createApp(
-      [InitController],
-      [session({ store, saveUninitialized: true, ttlMs: 120_000 })],
-    );
+    await using app = await createApp([InitController], {
+      store,
+      saveUninitialized: true,
+      ttlMs: 120_000,
+    });
     const res = await app.inject({ url: "/init" });
     expect(res.status).toBe(200);
     const setCookie = res.headers.getSetCookie()[0]!;
@@ -135,16 +178,16 @@ describe("session() lifecycle and cookie behavior", () => {
     @Controller("/browser")
     class BrowserController {
       @Post("/")
-      login(input: Input) {
-        getSession<AppSession>(input).set("userId", "u1");
+      login(ctx: RouteContext) {
+        ctx.session.set("userId", "u1");
         return { ok: true };
       }
     }
 
-    await using app = await createApp(
-      [BrowserController],
-      [session({ cookie: { maxAge: undefined }, ttlMs: 60_000 })],
-    );
+    await using app = await createApp([BrowserController], {
+      cookie: { maxAge: undefined },
+      ttlMs: 60_000,
+    });
     const res = await app.inject({ method: "POST", url: "/browser" });
     const setCookie = res.headers.getSetCookie()[0]!;
     expect(setCookie).not.toContain("Max-Age=");
@@ -176,15 +219,15 @@ describe("session() lifecycle and cookie behavior", () => {
     @Controller("/crud")
     class CrudController {
       @Post("/seed")
-      seed(input: Input) {
-        const s = getSession<AppSession>(input);
+      seed(ctx: RouteContext) {
+        const s = getSession<AppSession>(ctx);
         s.set("userId", "u_1").set("role", "member").set("visits", 1);
         return { isDirty: s.isDirty, data: s.data };
       }
 
       @Get("/read")
-      read(input: Input) {
-        const s = getSession<AppSession>(input);
+      read(ctx: RouteContext) {
+        const s = getSession<AppSession>(ctx);
         return {
           isNew: s.isNew,
           hasUser: s.has("userId"),
@@ -195,14 +238,14 @@ describe("session() lifecycle and cookie behavior", () => {
       }
 
       @Post("/touch")
-      touch(input: Input) {
-        getSession<AppSession>(input).touch();
+      touch(ctx: RouteContext) {
+        ctx.session.touch();
         return { ok: true };
       }
 
       @Post("/mutate")
-      mutate(input: Input) {
-        const s = getSession<AppSession>(input);
+      mutate(ctx: RouteContext) {
+        const s = getSession<AppSession>(ctx);
         const deletedRole = s.delete("role");
         const deletedMissing = s.delete("role");
         s.set("visits", (s.get("visits") ?? 0) + 1);
@@ -210,17 +253,13 @@ describe("session() lifecycle and cookie behavior", () => {
       }
 
       @Post("/clear")
-      clear(input: Input) {
-        const s = getSession<AppSession>(input);
-        s.clear();
-        return { data: s.data };
+      clear(ctx: RouteContext) {
+        ctx.session.clear();
+        return { data: ctx.session.data };
       }
     }
 
-    await using app = await createApp(
-      [CrudController],
-      [session({ store: spyStore, ttlMs: 60_000 })],
-    );
+    await using app = await createApp([CrudController], { store: spyStore, ttlMs: 60_000 });
 
     const seedRes = await app.inject({ method: "POST", url: "/crud/seed" });
     expect(await seedRes.json()).toEqual({
@@ -272,7 +311,6 @@ describe("session() lifecycle and cookie behavior", () => {
       data: {},
     });
 
-    // rolling: true slides expiration and re-emits cookie even on read-only requests
     const rollingCalls: string[] = [];
     const rollingStore: SessionStore<AppSession> = {
       get: (id) => backing.get(id),
@@ -286,10 +324,11 @@ describe("session() lifecycle and cookie behavior", () => {
         backing.touch(id, exp, ttl);
       },
     };
-    await using rollingApp = await createApp(
-      [CrudController],
-      [session({ store: rollingStore, rolling: true, ttlMs: 30_000 })],
-    );
+    await using rollingApp = await createApp([CrudController], {
+      store: rollingStore,
+      rolling: true,
+      ttlMs: 30_000,
+    });
     const rollingRes = await rollingApp.inject({ url: "/crud/read", headers: { cookie } });
     expect(rollingRes.status).toBe(200);
     expect(rollingCalls).toEqual(["touch"]);
@@ -297,7 +336,7 @@ describe("session() lifecycle and cookie behavior", () => {
   });
 });
 
-describe("session() security: signing, rotation, regenerate, destroy", () => {
+describe("built-in session security: signing, rotation, regenerate, destroy", () => {
   test("signed cookies support [V2, V1] key rotation and reject tampered cookies before store.get()", async () => {
     let getCalls = 0;
     const backing = new MemorySessionStore<AppSession>();
@@ -313,34 +352,30 @@ describe("session() security: signing, rotation, regenerate, destroy", () => {
     @Controller("/signed")
     class SignedController {
       @Post("/login")
-      login(input: Input) {
-        getSession<AppSession>(input).set("userId", "alice");
+      login(ctx: RouteContext) {
+        ctx.session.set("userId", "alice");
         return { ok: true };
       }
 
       @Get("/me")
-      me(input: Input) {
-        const s = getSession<AppSession>(input);
+      me(ctx: RouteContext) {
+        const s = getSession<AppSession>(ctx);
         return { isNew: s.isNew, userId: s.get("userId") ?? null };
       }
     }
 
-    await using v1App = await createApp(
-      [SignedController],
-      [session({ store, secret: "secret-v1" })],
-    );
+    await using v1App = await createApp([SignedController], { store, secret: "secret-v1" });
     const loginRes = await v1App.inject({ method: "POST", url: "/signed/login" });
     const v1Cookie = firstCookiePair(loginRes);
     expect(v1Cookie).toContain("=s%3A");
 
-    await using v2App = await createApp(
-      [SignedController],
-      [session({ store, secret: ["secret-v2", "secret-v1"] })],
-    );
+    await using v2App = await createApp([SignedController], {
+      store,
+      secret: ["secret-v2", "secret-v1"],
+    });
     const okRes = await v2App.inject({ url: "/signed/me", headers: { cookie: v1Cookie } });
     expect(await okRes.json()).toEqual({ isNew: false, userId: "alice" });
 
-    // Tampered cookie is rejected prior to calling store.get()
     getCalls = 0;
     const tampered = `${v1Cookie}x`;
     const badRes = await v2App.inject({ url: "/signed/me", headers: { cookie: tampered } });
@@ -354,28 +389,28 @@ describe("session() security: signing, rotation, regenerate, destroy", () => {
     @Controller("/fixation")
     class FixationController {
       @Post("/pre")
-      pre(input: Input) {
-        const s = getSession<AppSession>(input);
+      pre(ctx: RouteContext) {
+        const s = getSession<AppSession>(ctx);
         s.set("role", "guest");
         return { id: s.id };
       }
 
       @Post("/login")
-      login(input: Input) {
-        const s = getSession<AppSession>(input);
+      login(ctx: RouteContext) {
+        const s = getSession<AppSession>(ctx);
         const oldId = s.id;
         s.regenerate({ userId: "bob", role: "admin" });
         return { oldId, newId: s.id, data: s.data };
       }
 
       @Get("/me")
-      me(input: Input) {
-        const s = getSession<AppSession>(input);
+      me(ctx: RouteContext) {
+        const s = getSession<AppSession>(ctx);
         return { isNew: s.isNew, id: s.id, data: s.data };
       }
     }
 
-    await using app = await createApp([FixationController], [session({ store })]);
+    await using app = await createApp([FixationController], { store });
     const preRes = await app.inject({ method: "POST", url: "/fixation/pre" });
     const oldCookie = firstCookiePair(preRes);
     const preBody = (await preRes.json()) as { id: string };
@@ -385,12 +420,15 @@ describe("session() security: signing, rotation, regenerate, destroy", () => {
       url: "/fixation/login",
       headers: { cookie: oldCookie },
     });
-    const loginBody = (await loginRes.json()) as { oldId: string; newId: string; data: AppSession };
+    const loginBody = (await loginRes.json()) as {
+      oldId: string;
+      newId: string;
+      data: AppSession;
+    };
     expect(loginBody.oldId).toBe(preBody.id);
     expect(loginBody.newId).not.toBe(loginBody.oldId);
     expect(loginBody.data).toEqual({ userId: "bob", role: "admin" });
 
-    // Old ID must be deleted from the store and unusable for replay.
     expect(store.get(preBody.id)).toBeUndefined();
     const replayRes = await app.inject({ url: "/fixation/me", headers: { cookie: oldCookie } });
     expect(await replayRes.json()).toMatchObject({ isNew: true, data: {} });
@@ -410,16 +448,15 @@ describe("session() security: signing, rotation, regenerate, destroy", () => {
     @Controller("/auth")
     class AuthController {
       @Post("/login")
-      login(input: Input) {
-        getSession<AppSession>(input).set("userId", "carol");
+      login(ctx: RouteContext) {
+        ctx.session.set("userId", "carol");
         return { ok: true };
       }
 
       @Post("/logout")
-      logout(input: Input) {
-        const s = getSession<AppSession>(input);
+      logout(ctx: RouteContext) {
+        const s = getSession<AppSession>(ctx);
         s.destroy();
-        // Idempotent second destroy call
         s.destroy();
         expect(s.isDestroyed).toBe(true);
         expect(() => s.set("userId", "evil")).toThrow(HttpDefinitionError);
@@ -433,13 +470,13 @@ describe("session() security: signing, rotation, regenerate, destroy", () => {
       }
 
       @Get("/me")
-      me(input: Input) {
-        const s = getSession<AppSession>(input);
+      me(ctx: RouteContext) {
+        const s = getSession<AppSession>(ctx);
         return { isNew: s.isNew, userId: s.get("userId") ?? null };
       }
     }
 
-    await using app = await createApp([AuthController], [session({ store })]);
+    await using app = await createApp([AuthController], { store });
     const loginRes = await app.inject({ method: "POST", url: "/auth/login" });
     const cookie = firstCookiePair(loginRes);
     expect(store.size).toBe(1);
@@ -458,19 +495,19 @@ describe("session() security: signing, rotation, regenerate, destroy", () => {
   });
 });
 
-describe("session() flash messages, error paths, skip, and Input handlers", () => {
-  test("flash(), peekFlash(), and consumeFlash() work across PRG redirect flow", async () => {
+describe("built-in session flash messages, error paths, skip, and Input handlers", () => {
+  test("flash(), peekFlash(), and consumeFlash() work across PRG redirect flow in lazy mode", async () => {
     @Controller("/form")
     class FormController {
       @Post("/submit")
-      submit(input: Input) {
-        getSession(input).flash("notice", "Saved!");
-        return input.redirect("/form/done", 303);
+      submit(ctx: RouteContext) {
+        ctx.session.flash("notice", "Saved!");
+        return ctx.redirect("/form/done", 303);
       }
 
       @Get("/done")
-      done(input: Input) {
-        const s = getSession(input);
+      done(ctx: RouteContext) {
+        const s = ctx.session;
         const peeked = s.peekFlash<string>("notice");
         const consumed = s.consumeFlash<string>("notice");
         const again = s.consumeFlash<string>("notice");
@@ -478,7 +515,7 @@ describe("session() flash messages, error paths, skip, and Input handlers", () =
       }
     }
 
-    await using app = await createApp([FormController], [session()]);
+    await using app = await createApp([FormController]);
     const postRes = await app.inject({ method: "POST", url: "/form/submit" });
     expect(postRes.status).toBe(303);
     const cookie = firstCookiePair(postRes);
@@ -500,33 +537,40 @@ describe("session() flash messages, error paths, skip, and Input handlers", () =
     });
   });
 
-  test("commits session changes and Set-Cookie even when handler throws an error", async () => {
-    const store = new MemorySessionStore<AppSession>();
-
+  test("commits session changes and Set-Cookie even when handler throws an error (both lazy sync and custom store modes)", async () => {
     @Controller("/err")
     class ErrController {
       @Post("/fail")
-      fail(input: Input) {
-        getSession<AppSession>(input).set("userId", "persisted-on-error");
+      fail(ctx: RouteContext) {
+        ctx.session.set("userId", "persisted-on-error");
         throw new BadRequestError("boom");
       }
 
       @Get("/me")
-      me(input: Input) {
-        return { userId: getSession<AppSession>(input).get("userId") ?? null };
+      me(ctx: RouteContext) {
+        return { userId: ctx.session.get<string>("userId") ?? null };
       }
     }
 
-    await using app = await createApp([ErrController], [session({ store })]);
-    const errRes = await app.inject({ method: "POST", url: "/err/fail" });
+    // 1. Lazy sync default MemorySessionStore mode (Tier 2 fast route throwing error)
+    await using lazyApp = await createApp([ErrController]);
+    const lazyErr = await lazyApp.inject({ method: "POST", url: "/err/fail" });
+    expect(lazyErr.status).toBe(400);
+    const lazyCookie = firstCookiePair(lazyErr);
+    const lazyMe = await lazyApp.inject({ url: "/err/me", headers: { cookie: lazyCookie } });
+    expect(await lazyMe.json()).toEqual({ userId: "persisted-on-error" });
+
+    // 2. Custom store eager mode
+    const store = new MemorySessionStore<AppSession>();
+    await using eagerApp = await createApp([ErrController], { store });
+    const errRes = await eagerApp.inject({ method: "POST", url: "/err/fail" });
     expect(errRes.status).toBe(400);
     const cookie = firstCookiePair(errRes);
-
-    const meRes = await app.inject({ url: "/err/me", headers: { cookie } });
+    const meRes = await eagerApp.inject({ url: "/err/me", headers: { cookie } });
     expect(await meRes.json()).toEqual({ userId: "persisted-on-error" });
   });
 
-  test("supports async store, skip predicate, and schema-validated Input handler", async () => {
+  test("supports async store, skip predicate, and schema-validated RouteContext handler", async () => {
     const map = new Map<string, SessionRecord<AppSession>>();
     const asyncStore: SessionStore<AppSession> = {
       async get(id) {
@@ -562,30 +606,25 @@ describe("session() flash messages, error paths, skip, and Input handlers", () =
       }
 
       @Post("/save", { query: querySchema })
-      save(input: Input<{ query: typeof querySchema }>) {
-        getSession<AppSession>(input).set("userId", input.query.name);
-        return { saved: input.query.name };
+      save(ctx: RouteContext<{ query: typeof querySchema }>) {
+        ctx.session.set("userId", ctx.query.name);
+        return { saved: ctx.query.name };
       }
 
       @Get("/read")
-      read(input: Input) {
-        return { userId: getSession<AppSession>(input).get("userId") ?? null };
+      read(ctx: RouteContext) {
+        return { userId: getSession<AppSession>(ctx).get("userId") ?? null };
       }
     }
 
-    await using app = await createApp(
-      [AsyncController],
-      [
-        session({
-          store: asyncStore,
-          saveUninitialized: true,
-          skip: async (ctx) => {
-            await Promise.resolve();
-            return ctx.path === "/async/skip";
-          },
-        }),
-      ],
-    );
+    await using app = await createApp([AsyncController], {
+      store: asyncStore,
+      saveUninitialized: true,
+      skip: async (ctx) => {
+        await Promise.resolve();
+        return ctx.path === "/async/skip";
+      },
+    });
 
     const skipRes = await app.inject({ url: "/async/skip" });
     expect(skipRes.status).toBe(200);
@@ -611,16 +650,13 @@ describe("MemorySessionStore & HttpSession safety", () => {
 
     const payload: AppSession = { userId: "a", prefs: { theme: "dark" } };
     store.set("s1", { data: payload, expiresAt: future }, 10_000);
-    // Mutating caller object does not mutate stored record
     payload.prefs!.theme = "light";
     const loaded = store.get("s1")!;
     expect(loaded.data.prefs?.theme).toBe("dark");
-    // Mutating returned object does not mutate stored record
     loaded.data.prefs!.theme = "solarized";
     expect(store.get("s1")!.data.prefs?.theme).toBe("dark");
 
     store.set("s2", { data: { userId: "b" }, expiresAt: future }, 10_000);
-    // Touch s1 so s2 becomes oldest and gets evicted on s3 insertion
     expect(store.get("s1")!.data.userId).toBe("a");
     store.set("s3", { data: { userId: "c" }, expiresAt: future }, 10_000);
     expect(store.size).toBe(2);
@@ -628,7 +664,6 @@ describe("MemorySessionStore & HttpSession safety", () => {
     expect(store.get("s1")?.data.userId).toBe("a");
     expect(store.get("s3")?.data.userId).toBe("c");
 
-    // Expired entry expiration on read
     store.set("short", { data: { userId: "temp" }, expiresAt: Date.now() + 20 }, 20);
     await Bun.sleep(35);
     expect(store.get("short")).toBeUndefined();

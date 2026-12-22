@@ -1,5 +1,5 @@
 import { createLogger, defineModule } from "@sunxjs/core";
-import { Controller, Get, HttpFactory, HttpModule, Post, type Input } from "@sunxjs/http";
+import { Controller, Get, HttpFactory, HttpModule, Post, type RouteContext } from "@sunxjs/http";
 
 @Controller("/")
 class HelloController {
@@ -9,13 +9,13 @@ class HelloController {
   }
 
   @Get("/hello/:name")
-  hello(input: Input<{}, "/hello/:name">) {
-    return { hello: input.params.name };
+  hello(ctx: RouteContext<"/hello/:name">) {
+    return { hello: ctx.params.name };
   }
 
   @Post("/echo")
-  async echo(input: Input) {
-    return { echo: await input.req.json() };
+  async echo(ctx: RouteContext) {
+    return { echo: await ctx.req.json() };
   }
 }
 

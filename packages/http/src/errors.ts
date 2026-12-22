@@ -268,12 +268,12 @@ export interface ErrorFilterOptions {
   readonly includeCode?: boolean;
 }
 const JSON_CT = "application/json; charset=utf-8";
+const JSON_ERR_HEADERS = { "content-type": JSON_CT } as const;
+const UNHANDLED_500_BODY = '{"statusCode":500,"message":"Internal Server Error"}';
 function errorJson(payload: unknown, status: number, headers?: Bun.HeadersInit): Response {
   const body = JSON.stringify(payload);
   if (headers === undefined) {
-    const res = new Response(body, { status });
-    res.headers.set("content-type", JSON_CT);
-    return res;
+    return new Response(body, { status, headers: JSON_ERR_HEADERS });
   }
   const merged = new Headers(headers);
   if (!merged.has("content-type")) merged.set("content-type", JSON_CT);
@@ -301,34 +301,42 @@ export class ErrorFilter {
   }
   handleError(error: unknown, ctx: HttpContext): Response | Promise<Response> {
     if (error instanceof Response) return error;
-    const meta = {
-      method: ctx.method,
-      path: ctx.path,
-      controller: ctx.route.controller,
-      handler: ctx.route.handler,
-    };
     if (error instanceof HttpError) {
-      if (!error.expose) {
-        this.#logger?.error("Hidden HTTP request error", error, {
+      if (!error.expose && this.#logger !== undefined) {
+        this.#logger.error("Hidden HTTP request error", error, {
           event: "http.error.hidden",
           status: error.status,
           ...(error.code !== undefined ? { code: error.code } : {}),
-          ...meta,
+          method: ctx.method,
+          path: ctx.path,
+          controller: ctx.route.controller,
+          handler: ctx.route.handler,
         });
       }
-      const payload: Record<string, unknown> = {
-        statusCode: error.status,
-        message: error.expose ? error.message : statusTextFor(error.status),
-      };
-      if (this.#includeCode && error.code !== undefined) payload.code = error.code;
-      if (error.details !== undefined) payload.details = error.details;
-      return errorJson(payload, error.status, error.headers);
+      const status = error.status;
+      const message = error.expose ? error.message : statusTextFor(status);
+      const code = this.#includeCode ? error.code : undefined;
+      const details = error.details;
+      const payload =
+        code !== undefined
+          ? details !== undefined
+            ? { statusCode: status, message, code, details }
+            : { statusCode: status, message, code }
+          : details !== undefined
+            ? { statusCode: status, message, details }
+            : { statusCode: status, message };
+      return errorJson(payload, status, error.headers);
     }
-    this.#logger?.error("Unhandled HTTP request error", error, {
-      event: "http.error.unhandled",
-      ...meta,
-    });
-    return errorJson({ statusCode: 500, message: "Internal Server Error" }, 500);
+    if (this.#logger !== undefined) {
+      this.#logger.error("Unhandled HTTP request error", error, {
+        event: "http.error.unhandled",
+        method: ctx.method,
+        path: ctx.path,
+        controller: ctx.route.controller,
+        handler: ctx.route.handler,
+      });
+    }
+    return new Response(UNHANDLED_500_BODY, { status: 500, headers: JSON_ERR_HEADERS });
   }
 }
 

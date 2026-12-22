@@ -1,14 +1,14 @@
 // @sunxjs/transform-ignore
 import type { BunRequest, Server, ServerWebSocket } from "bun";
 import type { Logger } from "@sunxjs/core";
-import { parseQuery, resolveClientIp, type CompiledTrustedProxies } from "../context.ts";
+import { parseQuery, resolveClientIp, type CompiledTrustedProxies } from "../context/ip.ts";
 import { CookieJar } from "../cookies.ts";
 import {
   createSocketRuntime,
   type GatewayRuntime,
   type GatewaySocketData,
   type SocketContext,
-} from "../realtime.ts";
+} from "../websocket.ts";
 import type { UpgradeContext, UpgradeDecision } from "../types.ts";
 import { isThenable, unavailable } from "./utils.ts";
 import type { SocketEvent } from "./types.ts";

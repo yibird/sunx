@@ -1,7 +1,12 @@
 // @sunxjs/transform-ignore
 export { parseQueryRecord } from "./input-parsers.ts";
 export { compileJsonSchemaSerializer, compileResponseProcessor } from "./response-serializer.ts";
-export { compileRouteValidator, validateRouteInput } from "./route-validator.ts";
+export {
+  compileBodyOnlyRouteInvoker,
+  compileRouteValidator,
+  compileSyncInputRouteInvoker,
+  validateRouteInput,
+} from "./route-validator.ts";
 export {
   assertRouteSchemas,
   createSchemaAdapter,

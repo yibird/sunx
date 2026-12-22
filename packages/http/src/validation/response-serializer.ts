@@ -545,6 +545,7 @@ export function compileResponseProcessor(
 
   const entries = new Map<number, CompiledStatusEntry>();
   let needsRuntimeValidation = false;
+  let usesContext = false;
 
   const registerStatus = (status: number, schema: HttpSchema): void => {
     if (status === 204 || status === 304) return;
@@ -552,7 +553,10 @@ export function compileResponseProcessor(
     const encode =
       jsonSchema !== undefined ? compileJsonSchemaSerializer(jsonSchema) : encodeFallback;
     const shouldValidate = mode === "validate" || jsonSchema === undefined;
-    if (shouldValidate) needsRuntimeValidation = true;
+    if (shouldValidate) {
+      needsRuntimeValidation = true;
+      if (!isStandardSchema(schema)) usesContext = true;
+    }
     entries.set(status, {
       encode,
       validate: shouldValidate ? compileResponseValidatorFn(schema) : undefined,
@@ -619,5 +623,5 @@ export function compileResponseProcessor(
     return entry.encode(unwrapValidatedResponse(res));
   };
 
-  return { syncSerializer: undefined, processAndSerialize };
+  return { syncSerializer: undefined, usesContext, processAndSerialize };
 }

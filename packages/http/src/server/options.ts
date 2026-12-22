@@ -1,0 +1,100 @@
+// @sunxjs/transform-ignore
+import { compileTrustedProxies, type CompiledTrustedProxies } from "../context/ip.ts";
+import { HttpDefinitionError } from "../errors.ts";
+import { assertOptionKeys, type HttpModuleOptions } from "../module.ts";
+import { normalizePrefix } from "../routing/path.ts";
+import { createSessionManager, type SessionManager } from "../session/index.ts";
+import type { ResponseSchemaMode } from "../validation/index.ts";
+import { checkPort } from "./utils.ts";
+
+export interface ParsedHttpServerOptions {
+  readonly requestedPort: number;
+  readonly prefix: string | undefined;
+  readonly trustedProxies: CompiledTrustedProxies;
+  readonly timeout: number;
+  readonly responseMode: ResponseSchemaMode;
+  readonly logRoutes: boolean;
+  readonly drainDelay: number;
+  readonly shutdownTimeout: number;
+  readonly sessionManager: SessionManager;
+}
+
+export function parseHttpServerOptions(options: HttpModuleOptions): ParsedHttpServerOptions {
+  assertOptionKeys("HttpModule", options, [
+    "imports",
+    "prefix",
+    "controllers",
+    "gateways",
+    "middleware",
+    "modules",
+    "server",
+    "session",
+    "shutdown",
+    "onError",
+    "timeout",
+    "responseMode",
+    "logRoutes",
+  ]);
+  if (options.server !== undefined) {
+    assertOptionKeys("HttpModule.server", options.server, [
+      "port",
+      "hostname",
+      "reusePort",
+      "tls",
+      "idleTimeout",
+      "maxRequestBodySize",
+      "development",
+      "trustedProxies",
+    ]);
+  }
+  if (options.shutdown !== undefined) {
+    assertOptionKeys("HttpModule.shutdown", options.shutdown, [
+      "drainDelay",
+      "timeout",
+      "allowDuringDrain",
+    ]);
+  }
+  const timeout = options.timeout ?? 30_000;
+  const shutdownTimeout = options.shutdown?.timeout ?? 10_000;
+  const drainDelay = options.shutdown?.drainDelay ?? 0;
+  if (!Number.isFinite(timeout) || timeout < 0)
+    throw new HttpDefinitionError("timeout must be a non-negative number.");
+  if (!Number.isFinite(shutdownTimeout) || shutdownTimeout <= 0)
+    throw new HttpDefinitionError("shutdown.timeout must be a positive number.");
+  if (!Number.isFinite(drainDelay) || drainDelay < 0)
+    throw new HttpDefinitionError("shutdown.drainDelay must be a non-negative number.");
+  if (
+    options.shutdown?.allowDuringDrain !== undefined &&
+    typeof options.shutdown.allowDuringDrain !== "function"
+  ) {
+    throw new HttpDefinitionError("shutdown.allowDuringDrain must be a function.");
+  }
+  if (options.server?.port !== undefined) checkPort(options.server.port);
+  if (options.server?.reusePort !== undefined && typeof options.server.reusePort !== "boolean") {
+    throw new HttpDefinitionError("HttpModule.server.reusePort must be a boolean.");
+  }
+  if (options.prefix !== undefined && typeof options.prefix !== "string") {
+    throw new HttpDefinitionError("HttpModuleOptions.prefix must be a string.");
+  }
+  const responseMode = options.responseMode ?? "strip";
+  if (responseMode !== "strip" && responseMode !== "validate" && responseMode !== "none") {
+    throw new HttpDefinitionError(
+      'HttpModuleOptions.responseMode must be "strip", "validate", or "none".',
+    );
+  }
+  if (options.logRoutes !== undefined && typeof options.logRoutes !== "boolean") {
+    throw new HttpDefinitionError("HttpModuleOptions.logRoutes must be a boolean.");
+  }
+  const normPrefix = options.prefix ? normalizePrefix(options.prefix) : undefined;
+  return {
+    requestedPort: options.server?.port ?? 3000,
+    prefix: normPrefix === "/" ? undefined : normPrefix,
+    trustedProxies: compileTrustedProxies(options.server?.trustedProxies),
+    timeout,
+    responseMode,
+    logRoutes: options.logRoutes ?? true,
+    drainDelay,
+    shutdownTimeout,
+    sessionManager: createSessionManager(options.session),
+  };
+}

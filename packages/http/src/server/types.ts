@@ -1,12 +1,12 @@
 // @sunxjs/transform-ignore
 import type { BunRequest, Server } from "bun";
 import type { ModuleRef } from "@sunxjs/core";
-import type { RouteContextTemplate } from "../context.ts";
-import type { MiddlewareHandler } from "../middleware/index.ts";
-import type { GatewaySocketData } from "../realtime.ts";
-import type { PreparedResponseHeaders } from "../routing.ts";
+import type { RouteContextTemplate } from "../context/request-context.ts";
+import type { MiddlewareHandler } from "../middleware/unpooled.ts";
+import type { PreparedResponseHeaders } from "../routing/response.ts";
 import type { HttpContext, HttpMethod, ReadonlyMetadataMap, RouteInfo } from "../types.ts";
 import type { SyncResponseSerializer } from "../validation/index.ts";
+import type { GatewaySocketData } from "../websocket.ts";
 
 /**
  * Configures how `X-Forwarded-For` / proxy headers are trusted when resolving `ctx.ip`.
@@ -175,7 +175,7 @@ export interface AsyncSettleSlot {
   free: AsyncSettleSlot | undefined;
   readonly onFastOk: (val: unknown) => Response | Promise<Response>;
   readonly onChainOk: (r: Response) => Response | Promise<Response>;
-  readonly onErr: (err: unknown) => Promise<Response>;
+  readonly onErr: (err: unknown) => Response | Promise<Response>;
 }
 
 /** Class/instance metadata shape emitted by auto-mounted official HTTP middlewares. */

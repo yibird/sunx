@@ -9,25 +9,17 @@ import type {
   ModuleRef,
   ModuleRegistry,
 } from "@sunxjs/core";
+import type { CompiledTrustedProxies, RequestContext } from "../context/index.ts";
 import {
-  createHandlerInput,
-  createRouteContextTemplate,
-  RequestContext,
-  type CompiledTrustedProxies,
-} from "../context.ts";
-import {
-  defaultStatusFor,
-  ErrorFilter,
-  HttpDefinitionError,
-  HttpError,
-  isErrorFilterClass,
-} from "../errors.ts";
+  getControllerMetadata,
+  getGatewayMetadata,
+  validateRouteMiddleware,
+} from "../decorators/index.ts";
+import { ErrorFilter, HttpDefinitionError, HttpError, isErrorFilterClass } from "../errors.ts";
 import {
   appliesToRoute,
   composeMiddleware,
-  HEALTH_LIVENESS_PATH,
   usesBodyLimit,
-  type HealthCheckMiddleware,
   type MiddlewareHandler,
 } from "../middleware/index.ts";
 import type {
@@ -37,42 +29,25 @@ import type {
   MiddlewareEntry,
   MiddlewareInput,
 } from "../module.ts";
-import {
-  discoverGateway,
-  SseStream,
-  type GatewayRuntime,
-  type GatewaySocketData,
-} from "../realtime.ts";
-import {
-  buildSerializedJsonResponse,
-  compileRouteMatcher,
-  discoverController,
-  getControllerMetadata,
-  getGatewayMetadata,
-  normalizePrefix,
-  normalizeResult,
-  prepareResponseHeaders,
-  validateRouteMiddleware,
-  type CompiledRouteMatcher,
-  type DiscoveredRoute,
-} from "../routing.ts";
+import { discoverController } from "../routing/discovery.ts";
+import { compileRouteMatcher, type CompiledRouteMatcher } from "../routing/matcher.ts";
+import { normalizePrefix } from "../routing/path.ts";
+import type { SessionManager } from "../session/index.ts";
+import type { SseStream } from "../sse/stream.ts";
 import type { HttpContext, HttpMiddleware, HttpMiddlewareFn, RouteInfo } from "../types.ts";
-import {
-  assertRouteSchemas,
-  compileResponseProcessor,
-  compileRouteValidator,
-  type ResponseSchemaMode,
-  type RouteInput,
-} from "../validation/index.ts";
-import { isEsClass, isThenable, moduleLabel, structuralPath, tokenName } from "./utils.ts";
+import type { ResponseSchemaMode } from "../validation/index.ts";
+import { discoverGateway, type GatewayRuntime, type GatewaySocketData } from "../websocket.ts";
+import { buildRouteRuntime } from "./route-compiler.ts";
 import type { RequestTracker } from "./tracker.ts";
 import {
   AUTO_MIDDLEWARE,
-  RouteRuntimeRecord,
   TELEMETRY_SOURCE,
   type AutoMiddlewareMeta,
   type RouteRuntime,
 } from "./types.ts";
+import { isEsClass, moduleLabel, structuralPath, tokenName } from "./utils.ts";
+
+export { buildRouteRuntime } from "./route-compiler.ts";
 
 /** Dependencies supplied by `HttpServer` during one-time boot compilation. */
 export interface ServerCompileDeps {
@@ -88,8 +63,9 @@ export interface ServerCompileDeps {
   readonly telemetryMiddleware: readonly HttpMiddleware[];
   readonly serverRef: { current: Server<GatewaySocketData> | undefined };
   readonly tracker: RequestTracker<RequestContext>;
+  readonly sessionManager: SessionManager;
   readonly currentErrorFilter: ErrorFilter | undefined;
-  readonly mapError: (error: unknown, ctx: HttpContext) => Promise<Response>;
+  readonly mapError: (error: unknown, ctx: HttpContext) => Response | Promise<Response>;
   readonly prepareSse: (
     res: unknown,
     ctx: RequestContext,
@@ -153,7 +129,6 @@ export async function resolveErrorFilter(
 /**
  * Resolves a list of middleware declarations (instances, plain functions, DI tokens, or
  * `{ middleware, module? }` descriptors) into executable `HttpMiddleware` objects.
- * Plain `HttpMiddlewareFn` functions keep their original reference without an extra wrapper arrow.
  */
 export async function resolveMiddleware(
   modRef: (d: ModuleInput) => ModuleRef,
@@ -180,9 +155,16 @@ export async function resolveMiddleware(
         !isEsClass(inp)
       ) {
         const fn = inp as HttpMiddlewareFn;
-        out.push(
-          fn.pathPrefix !== undefined ? { pathPrefix: fn.pathPrefix, handle: fn } : { handle: fn },
-        );
+        out.push({
+          name: fn.name,
+          pathPrefix: fn.pathPrefix,
+          matchMethods: fn.matchMethods,
+          matchPaths: fn.matchPaths,
+          drainExemptPaths: fn.drainExemptPaths,
+          captureTransportBodyLength: fn.captureTransportBodyLength,
+          sync: fn.sync,
+          handle: fn,
+        });
         continue;
       }
     }
@@ -207,215 +189,8 @@ export async function resolveMiddleware(
 }
 
 /**
- * Compiles one discovered controller route into its monomorphic `RouteRuntimeRecord`.
- *
- * Dispatch tier selection:
- * - **Tier 1 (`invokeZero`)**: no middleware, not SSE, no input schema, no async response
- *   validator, and handler ignores `ctx`. Runs even when `timeout > 0` because sync hits never
- *   allocate a context or timer.
- * - **Tier 2 (`fast`)**: no middleware, not SSE, no async response validator (may include sync or
- *   async input schemas via `effectiveInvoke`). Skips `composeMiddleware` and `RequestTracker`
- *   on synchronous hits.
- * - **Tier 3 (`chain`)**: routes with middleware, SSE, or runtime response validation.
- *
- * Async settlement helpers (`catchRespond`, `settleThenableRespond`, `invokeAfterAsyncValidate`)
- * are extracted outside the hot arrow bodies so JSC does not allocate dead lexical environments on
- * synchronous requests.
- */
-export function buildRouteRuntime(
-  deps: ServerCompileDeps,
-  moduleRef: ModuleRef,
-  route: DiscoveredRoute,
-  mw: readonly HttpMiddleware[],
-  timeoutMs: number | undefined,
-): RouteRuntime {
-  const timeout = route.sse ? 0 : (timeoutMs ?? deps.timeout);
-  if (!Number.isFinite(timeout) || timeout < 0)
-    throw new HttpDefinitionError("Route timeout must be a non-negative number.");
-  const schemas = route.schemas;
-  assertRouteSchemas(schemas);
-  const hasInputSchema = !!(
-    schemas &&
-    (schemas.params || schemas.query || schemas.headers || schemas.body)
-  );
-  const isSse = route.sse;
-  const handlerFn = route.handler;
-  const zeroArgFn = route.zeroArgHandler;
-  const status = route.info.status;
-  const defaultStatus = isSse ? 200 : defaultStatusFor(route.info.method);
-  const preparedHeaders = prepareResponseHeaders(route.responseHeaders);
-  const effectiveResponseMode = schemas?.responseMode ?? deps.responseMode;
-  const compiledResponse = compileResponseProcessor(
-    schemas?.response,
-    effectiveResponseMode,
-    status,
-    defaultStatus,
-    isSse,
-  );
-  const syncResponseSerializer = compiledResponse?.syncSerializer;
-  const asyncResponseProcessor = compiledResponse?.processAndSerialize;
-  const compiledValidator = hasInputSchema && schemas ? compileRouteValidator(schemas) : undefined;
-  const fast = mw.length === 0 && !isSse && asyncResponseProcessor === undefined;
-  let effectiveInvoke: (input: HttpContext) => unknown = handlerFn;
-  if (fast && compiledValidator !== undefined) {
-    if (zeroArgFn !== undefined) {
-      const settleZero = (validated: PromiseLike<RouteInput>): Promise<unknown> =>
-        Promise.resolve(validated).then(() => zeroArgFn());
-      effectiveInvoke = (ctx) => {
-        const validated = compiledValidator(ctx);
-        return isThenable(validated) ? settleZero(validated) : zeroArgFn();
-      };
-    } else {
-      const settleInput = (
-        validated: PromiseLike<RouteInput>,
-        ctx: RequestContext,
-      ): Promise<unknown> =>
-        Promise.resolve(validated).then((inp) => handlerFn(createHandlerInput(ctx, inp)));
-      effectiveInvoke = (ctx) => {
-        const validated = compiledValidator(ctx);
-        return isThenable(validated)
-          ? settleInput(validated, ctx as RequestContext)
-          : handlerFn(createHandlerInput(ctx as RequestContext, validated));
-      };
-    }
-  }
-  let chain: MiddlewareHandler | undefined;
-  if (!fast) {
-    const respond = (ctx: HttpContext, res: unknown): Response | Promise<Response> => {
-      if (!isSse && res instanceof Response) return res;
-      const out = isSse
-        ? deps.prepareSse(res, ctx as RequestContext, preparedHeaders?.raw)
-        : res instanceof SseStream
-          ? deps.trackSse(res, ctx as RequestContext, preparedHeaders?.raw)
-          : res;
-      if (
-        asyncResponseProcessor !== undefined &&
-        !(out instanceof Response) &&
-        !(out instanceof SseStream)
-      ) {
-        const resolvedStatus =
-          out === null || out === undefined ? (status ?? 204) : (status ?? defaultStatus);
-        if (resolvedStatus !== 204 && resolvedStatus !== 304) {
-          const serialized = asyncResponseProcessor(out, resolvedStatus, ctx);
-          if (isThenable(serialized)) {
-            return Promise.resolve(serialized).then((body) =>
-              body === null
-                ? normalizeResult(out as never, preparedHeaders, status, defaultStatus)
-                : buildSerializedJsonResponse(body, resolvedStatus, preparedHeaders),
-            );
-          }
-          if (serialized !== null) {
-            return buildSerializedJsonResponse(serialized, resolvedStatus, preparedHeaders);
-          }
-        }
-      }
-      return normalizeResult(
-        out as never,
-        preparedHeaders,
-        status,
-        defaultStatus,
-        syncResponseSerializer,
-      );
-    };
-    const catchRespond = (out: Promise<Response>, ctx: HttpContext): Promise<Response> =>
-      out.catch((e) => deps.mapError(e, ctx));
-    const finishRespond = (ctx: HttpContext, val: unknown): Response | Promise<Response> => {
-      try {
-        const out = respond(ctx, val);
-        return out instanceof Promise ? catchRespond(out, ctx) : out;
-      } catch (e) {
-        return deps.mapError(e, ctx);
-      }
-    };
-    const settleThenableRespond = (
-      res: PromiseLike<unknown>,
-      ctx: HttpContext,
-    ): Promise<Response> =>
-      Promise.resolve(res).then(
-        (v) => finishRespond(ctx, v),
-        (e) => deps.mapError(e, ctx),
-      );
-    if (!hasInputSchema && !isSse) {
-      if (zeroArgFn !== undefined) {
-        chain = composeMiddleware(mw, (ctx) => {
-          try {
-            const res = zeroArgFn();
-            if (res instanceof Response) return res;
-            return isThenable(res) ? settleThenableRespond(res, ctx) : finishRespond(ctx, res);
-          } catch (e) {
-            return deps.mapError(e, ctx);
-          }
-        });
-      } else {
-        chain = composeMiddleware(mw, (ctx) => {
-          try {
-            const res = handlerFn(ctx);
-            if (res instanceof Response) return res;
-            return isThenable(res) ? settleThenableRespond(res, ctx) : finishRespond(ctx, res);
-          } catch (e) {
-            return deps.mapError(e, ctx);
-          }
-        });
-      }
-    } else {
-      const invokeAfterAsyncValidate = (
-        validated: PromiseLike<RouteInput>,
-        ctx: HttpContext,
-      ): Promise<unknown> =>
-        Promise.resolve(validated).then((inp) =>
-          handlerFn(createHandlerInput(ctx as RequestContext, inp)),
-        );
-      chain = composeMiddleware(mw, (ctx) => {
-        try {
-          let res: unknown;
-          if (compiledValidator !== undefined) {
-            const validated = compiledValidator(ctx);
-            res = isThenable(validated)
-              ? invokeAfterAsyncValidate(validated, ctx)
-              : handlerFn(createHandlerInput(ctx as RequestContext, validated));
-          } else {
-            res = handlerFn(ctx);
-          }
-          return isThenable(res) ? settleThenableRespond(res, ctx) : finishRespond(ctx, res);
-        } catch (e) {
-          return deps.mapError(e, ctx);
-        }
-      });
-    }
-  }
-  const liveTpl = createRouteContextTemplate(
-    route.info,
-    route.info.method,
-    route.info.path,
-    moduleRef,
-    deps.serverRef,
-    deps.trustedProxies,
-    route.info.method === "GET",
-    deps.tracker,
-  );
-  return new RouteRuntimeRecord(
-    route.info,
-    timeout,
-    moduleRef,
-    preparedHeaders,
-    status,
-    defaultStatus,
-    syncResponseSerializer,
-    chain,
-    effectiveInvoke,
-    fast && !hasInputSchema ? zeroArgFn : undefined,
-    fast,
-    !fast && usesBodyLimit(mw),
-    liveTpl,
-  );
-}
-
-/**
  * Discovers controllers, gateways, and middlewares across configured modules, validates structural
  * route/gateway uniqueness, and compiles the Segment Trie matcher and per-route runtimes.
- *
- * Middleware execution order (outside-in):
- * `telemetry -> explicit global -> auto-mounted (sorted by order) -> controller entry -> @Controller -> @Route`.
  */
 export async function compileHttpServer(deps: ServerCompileDeps): Promise<ServerCompileResult> {
   const refs = new Map<ModuleInput, ModuleRef>();
@@ -531,11 +306,23 @@ export async function compileHttpServer(deps: ServerCompileDeps): Promise<Server
     autoCandidates.push({ mw: mwInst, order });
   }
   autoCandidates.sort((a, b) => a.order - b.order);
-  const globalMw = [...dedupedTelemetryMw, ...explicitGlobalMw, ...autoCandidates.map((c) => c.mw)];
+  const sessionHook = deps.sessionManager.lifecycleHook;
+  const globalMw = [
+    ...dedupedTelemetryMw,
+    ...(sessionHook ? [sessionHook] : []),
+    ...explicitGlobalMw,
+    ...autoCandidates.map((c) => c.mw),
+  ];
   let drainAllowedPaths: Set<string> | undefined;
   for (const mw of globalMw) {
-    const lp = (mw as HealthCheckMiddleware)[HEALTH_LIVENESS_PATH];
-    if (typeof lp === "string" && lp) (drainAllowedPaths ??= new Set()).add(normalizePrefix(lp));
+    const exempt = mw.drainExemptPaths;
+    if (Array.isArray(exempt)) {
+      for (const p of exempt) {
+        if (typeof p === "string" && p) {
+          (drainAllowedPaths ??= new Set()).add(normalizePrefix(p));
+        }
+      }
+    }
   }
 
   const runtimes: RouteRuntime[] = [];
@@ -624,8 +411,8 @@ export async function compileHttpServer(deps: ServerCompileDeps): Promise<Server
     unmatchedBodyLimit,
     unmatchedChain,
     routes: Object.freeze(runtimes.map((r) => r.info)),
-    runtimes: Object.freeze(runtimes),
-    gatewayRuntimes: Object.freeze(gateways),
+    runtimes,
+    gatewayRuntimes: gateways,
     routeMatcher: compileRouteMatcher(runtimes),
   };
 }

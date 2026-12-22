@@ -8,7 +8,7 @@ import {
   HttpDefinitionError,
   HttpError,
   type HttpContext,
-  type Input,
+  type RouteContext,
 } from "../index.ts";
 import { closeApps, localMetadata, startHttp } from "./support.ts";
 
@@ -19,7 +19,7 @@ const STATE = Symbol("state");
 @Controller("/ctx")
 class ContextController {
   @Get("/inspect/:id")
-  inspect(ctx: Input<{}, "/inspect/:id">) {
+  inspect(ctx: RouteContext<"/inspect/:id">) {
     const sizeBefore = ctx.state.size;
     ctx.state.set(STATE, "shared");
     return {

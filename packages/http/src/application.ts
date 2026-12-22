@@ -78,13 +78,15 @@ function formatClockTime(): string {
 }
 
 /**
- * 未配置 `LoggerModule` 且未显式传入 `options.logger` 时，`HttpFactory` 在非测试环境下提供的默认控制台 Logger：
+ * @internal 未配置 `LoggerModule` 且未显式传入 `options.logger` 时，`HttpFactory` 在非测试环境下提供的默认控制台 Logger：
  * 输出带 `[Sunx]` 品牌标识的简洁开发终端日志，同时隐藏启动横幅中已在正文展示的冗余结构化字段。
  */
-function createDefaultSunxHttpLogger(level: LogLevel = "info"): Logger {
+export function createDefaultSunxHttpLogger(
+  level: LogLevel = "info",
+  useColor = Boolean(process.stdout?.isTTY) && !process.env.NO_COLOR,
+): Logger {
   const sink = createLogger({ level });
   const threshold = LOG_LEVELS[level];
-  const useColor = Boolean(process.stdout?.isTTY) && !process.env.NO_COLOR;
   const c = useColor
     ? (code: string, text: string) => `\x1b[${code}m${text}\x1b[0m`
     : (_code: string, text: string) => text;

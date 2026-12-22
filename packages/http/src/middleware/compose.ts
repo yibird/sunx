@@ -1,114 +1,18 @@
 // @sunxjs/transform-ignore
-import { RequestContext, type PooledChainSlot } from "../context.ts";
-import { normalizePrefix } from "../routing.ts";
+import { RequestContext, type PooledChainSlot } from "../context/request-context.ts";
 import type { HttpContext, HttpMiddleware, HttpNext } from "../types.ts";
+import {
+  callDirect,
+  callPromised,
+  NEXT_TWICE,
+  runUnpooled1,
+  runUnpooled2,
+  runUnpooled3,
+  runUnpooledN,
+  type MiddlewareHandler,
+} from "./unpooled.ts";
 
-export type MiddlewareHandler = (ctx: HttpContext) => Response | Promise<Response>;
-
-const NEXT_TWICE = "next() called multiple times.";
 const MAX_CHAIN_POOL = 2_048;
-
-function callPromised(fn: MiddlewareHandler, ctx: HttpContext): Promise<Response> {
-  try {
-    const v = fn(ctx);
-    return v instanceof Promise ? v : Promise.resolve(v);
-  } catch (err) {
-    return Promise.reject(err);
-  }
-}
-
-/** Cold unpooled fallbacks for standalone tests or contexts outside `RequestTracker`. */
-function runUnpooled1(
-  m0: HttpMiddleware,
-  h0: HttpMiddleware["handle"],
-  handler: MiddlewareHandler,
-  ctx: HttpContext,
-): Response | Promise<Response> {
-  let called = false;
-  try {
-    return h0.call(m0, ctx, () => {
-      if (called) return Promise.reject(new Error(NEXT_TWICE));
-      called = true;
-      return callPromised(handler, ctx);
-    });
-  } catch (err) {
-    return Promise.reject(err);
-  }
-}
-
-function runUnpooled2(
-  m0: HttpMiddleware,
-  m1: HttpMiddleware,
-  h0: HttpMiddleware["handle"],
-  h1: HttpMiddleware["handle"],
-  handler: MiddlewareHandler,
-  ctx: HttpContext,
-): Response | Promise<Response> {
-  let mask = 0;
-  const n1: HttpNext = () => {
-    if (mask & 2) return Promise.reject(new Error(NEXT_TWICE));
-    mask |= 2;
-    return callPromised(handler, ctx);
-  };
-  const n0: HttpNext = () => {
-    if (mask & 1) return Promise.reject(new Error(NEXT_TWICE));
-    mask |= 1;
-    try {
-      const v = h1.call(m1, ctx, n1);
-      return v instanceof Promise ? v : Promise.resolve(v);
-    } catch (err) {
-      return Promise.reject(err);
-    }
-  };
-  try {
-    return h0.call(m0, ctx, n0);
-  } catch (err) {
-    return Promise.reject(err);
-  }
-}
-
-function runUnpooled3(
-  m0: HttpMiddleware,
-  m1: HttpMiddleware,
-  m2: HttpMiddleware,
-  h0: HttpMiddleware["handle"],
-  h1: HttpMiddleware["handle"],
-  h2: HttpMiddleware["handle"],
-  handler: MiddlewareHandler,
-  ctx: HttpContext,
-): Response | Promise<Response> {
-  let mask = 0;
-  const n2: HttpNext = () => {
-    if (mask & 4) return Promise.reject(new Error(NEXT_TWICE));
-    mask |= 4;
-    return callPromised(handler, ctx);
-  };
-  const n1: HttpNext = () => {
-    if (mask & 2) return Promise.reject(new Error(NEXT_TWICE));
-    mask |= 2;
-    try {
-      const v = h2.call(m2, ctx, n2);
-      return v instanceof Promise ? v : Promise.resolve(v);
-    } catch (err) {
-      return Promise.reject(err);
-    }
-  };
-  const n0: HttpNext = () => {
-    if (mask & 1) return Promise.reject(new Error(NEXT_TWICE));
-    mask |= 1;
-    try {
-      const v = h1.call(m1, ctx, n1);
-      return v instanceof Promise ? v : Promise.resolve(v);
-    } catch (err) {
-      return Promise.reject(err);
-    }
-  };
-  try {
-    return h0.call(m0, ctx, n0);
-  } catch (err) {
-    return Promise.reject(err);
-  }
-}
 
 /**
  * Composes an onion middleware stack around `handler`.
@@ -116,11 +20,11 @@ function runUnpooled3(
  * Invariants & performance design:
  * - Calling `next()` more than once in any layer always rejects with `NEXT_TWICE`.
  * - Synchronous throws at any layer convert into rejected Promises.
- * - For 1/2/3-layer chains executed on a tracked `RequestContext`, monomorphic pooled slot
- *   runners (`Chain1Slot`..`Chain3Slot`) reuse pre-bound `next()` closures across requests.
- *   A slot is recycled on `release()` only if all downstream `next()` steps completed (`wasComplete`),
- *   preventing a retained stale `next()` closure from mutating a recycled request after a short-circuit.
- * - Cold unpooled fallbacks are extracted into module-level functions so JSC skips allocating dead
+ * - For all middleware stack depths (`1..N`) executed on a `RequestContext`, monomorphic pooled slot
+ *   runners (`Chain1Slot`..`Chain3Slot`, `ChainNSlot`) reuse pre-bound `next()` closures across requests.
+ *   A slot is recycled on `release()` only if all downstream `next()` steps completed, preventing
+ *   a retained stale `next()` closure from mutating a recycled request after a short-circuit.
+ * - Cold unpooled fallbacks are extracted into `unpooled.ts` so JSC skips allocating dead
  *   `JSLexicalEnvironment` frames on hot pooled calls.
  */
 export function composeMiddleware(
@@ -132,6 +36,7 @@ export function composeMiddleware(
   if (len === 1) {
     const m0 = mw[0]!;
     const h0 = m0.handle;
+    const s0 = m0.sync === true;
     let freeHead: Chain1Slot | undefined;
     let poolSize = 0;
 
@@ -149,11 +54,19 @@ export function composeMiddleware(
       nextFree: Chain1Slot | undefined = undefined;
       readonly n0: HttpNext;
       constructor() {
-        this.n0 = () => {
-          if (this.called) return Promise.reject(new Error(NEXT_TWICE));
-          this.called = true;
-          return callPromised(handler, this.ctx!);
-        };
+        this.n0 = (
+          s0
+            ? () => {
+                if (this.called) return Promise.reject(new Error(NEXT_TWICE));
+                this.called = true;
+                return callDirect(handler, this.ctx!);
+              }
+            : () => {
+                if (this.called) return Promise.reject(new Error(NEXT_TWICE));
+                this.called = true;
+                return callPromised(handler, this.ctx!);
+              }
+        ) as HttpNext;
       }
       release(): void {
         const complete = this.called;
@@ -164,25 +77,38 @@ export function composeMiddleware(
     }
 
     return (ctx) => {
-      if (ctx instanceof RequestContext && ctx._trackIdx !== -2 && ctx._chainSlot === undefined) {
+      if (ctx instanceof RequestContext && ctx._chainSlot === undefined) {
+        const canPoolAsync = ctx._trackIdx !== -2;
         let slot = freeHead;
         if (slot !== undefined) {
           freeHead = slot.nextFree;
           slot.nextFree = undefined;
           poolSize--;
-        } else {
+        } else if (canPoolAsync) {
           slot = new Chain1Slot();
         }
-        slot.ctx = ctx;
-        slot.called = false;
-        ctx._chainSlot = slot;
-        try {
-          return h0.call(m0, ctx, slot.n0);
-        } catch (err) {
-          return Promise.reject(err);
+        if (slot !== undefined) {
+          slot.ctx = ctx;
+          slot.called = false;
+          let out: Response | Promise<Response>;
+          try {
+            out = h0.call(m0, ctx, slot.n0);
+          } catch (err) {
+            slot.release();
+            return Promise.reject(err);
+          }
+          if (out instanceof Response) {
+            slot.release();
+            return out;
+          }
+          if (canPoolAsync) {
+            ctx._chainSlot = slot;
+            return out;
+          }
+          return out.finally(() => slot!.release());
         }
       }
-      return runUnpooled1(m0, h0, handler, ctx);
+      return runUnpooled1(m0, h0, s0, handler, ctx);
     };
   }
   if (len === 2) {
@@ -190,6 +116,8 @@ export function composeMiddleware(
       m1 = mw[1]!;
     const h0 = m0.handle,
       h1 = m1.handle;
+    const s0 = m0.sync === true,
+      s1 = m1.sync === true;
     let freeHead: Chain2Slot | undefined;
     let poolSize = 0;
 
@@ -208,21 +136,41 @@ export function composeMiddleware(
       readonly n0: HttpNext;
       readonly n1: HttpNext;
       constructor() {
-        this.n1 = () => {
-          if (this.mask & 2) return Promise.reject(new Error(NEXT_TWICE));
-          this.mask |= 2;
-          return callPromised(handler, this.ctx!);
-        };
-        this.n0 = () => {
-          if (this.mask & 1) return Promise.reject(new Error(NEXT_TWICE));
-          this.mask |= 1;
-          try {
-            const v = h1.call(m1, this.ctx!, this.n1);
-            return v instanceof Promise ? v : Promise.resolve(v);
-          } catch (err) {
-            return Promise.reject(err);
-          }
-        };
+        this.n1 = (
+          s1
+            ? () => {
+                if (this.mask & 2) return Promise.reject(new Error(NEXT_TWICE));
+                this.mask |= 2;
+                return callDirect(handler, this.ctx!);
+              }
+            : () => {
+                if (this.mask & 2) return Promise.reject(new Error(NEXT_TWICE));
+                this.mask |= 2;
+                return callPromised(handler, this.ctx!);
+              }
+        ) as HttpNext;
+        this.n0 = (
+          s0
+            ? () => {
+                if (this.mask & 1) return Promise.reject(new Error(NEXT_TWICE));
+                this.mask |= 1;
+                try {
+                  return h1.call(m1, this.ctx!, this.n1);
+                } catch (err) {
+                  return Promise.reject(err);
+                }
+              }
+            : () => {
+                if (this.mask & 1) return Promise.reject(new Error(NEXT_TWICE));
+                this.mask |= 1;
+                try {
+                  const v = h1.call(m1, this.ctx!, this.n1);
+                  return v instanceof Promise ? v : Promise.resolve(v);
+                } catch (err) {
+                  return Promise.reject(err);
+                }
+              }
+        ) as HttpNext;
       }
       release(): void {
         const complete = this.mask === 3;
@@ -233,25 +181,38 @@ export function composeMiddleware(
     }
 
     return (ctx) => {
-      if (ctx instanceof RequestContext && ctx._trackIdx !== -2 && ctx._chainSlot === undefined) {
+      if (ctx instanceof RequestContext && ctx._chainSlot === undefined) {
+        const canPoolAsync = ctx._trackIdx !== -2;
         let slot = freeHead;
         if (slot !== undefined) {
           freeHead = slot.nextFree;
           slot.nextFree = undefined;
           poolSize--;
-        } else {
+        } else if (canPoolAsync) {
           slot = new Chain2Slot();
         }
-        slot.ctx = ctx;
-        slot.mask = 0;
-        ctx._chainSlot = slot;
-        try {
-          return h0.call(m0, ctx, slot.n0);
-        } catch (err) {
-          return Promise.reject(err);
+        if (slot !== undefined) {
+          slot.ctx = ctx;
+          slot.mask = 0;
+          let out: Response | Promise<Response>;
+          try {
+            out = h0.call(m0, ctx, slot.n0);
+          } catch (err) {
+            slot.release();
+            return Promise.reject(err);
+          }
+          if (out instanceof Response) {
+            slot.release();
+            return out;
+          }
+          if (canPoolAsync) {
+            ctx._chainSlot = slot;
+            return out;
+          }
+          return out.finally(() => slot!.release());
         }
       }
-      return runUnpooled2(m0, m1, h0, h1, handler, ctx);
+      return runUnpooled2(m0, m1, h0, h1, s0, s1, handler, ctx);
     };
   }
   if (len === 3) {
@@ -261,6 +222,9 @@ export function composeMiddleware(
     const h0 = m0.handle,
       h1 = m1.handle,
       h2 = m2.handle;
+    const s0 = m0.sync === true,
+      s1 = m1.sync === true,
+      s2 = m2.sync === true;
     let freeHead: Chain3Slot | undefined;
     let poolSize = 0;
 
@@ -280,31 +244,63 @@ export function composeMiddleware(
       readonly n1: HttpNext;
       readonly n2: HttpNext;
       constructor() {
-        this.n2 = () => {
-          if (this.mask & 4) return Promise.reject(new Error(NEXT_TWICE));
-          this.mask |= 4;
-          return callPromised(handler, this.ctx!);
-        };
-        this.n1 = () => {
-          if (this.mask & 2) return Promise.reject(new Error(NEXT_TWICE));
-          this.mask |= 2;
-          try {
-            const v = h2.call(m2, this.ctx!, this.n2);
-            return v instanceof Promise ? v : Promise.resolve(v);
-          } catch (err) {
-            return Promise.reject(err);
-          }
-        };
-        this.n0 = () => {
-          if (this.mask & 1) return Promise.reject(new Error(NEXT_TWICE));
-          this.mask |= 1;
-          try {
-            const v = h1.call(m1, this.ctx!, this.n1);
-            return v instanceof Promise ? v : Promise.resolve(v);
-          } catch (err) {
-            return Promise.reject(err);
-          }
-        };
+        this.n2 = (
+          s2
+            ? () => {
+                if (this.mask & 4) return Promise.reject(new Error(NEXT_TWICE));
+                this.mask |= 4;
+                return callDirect(handler, this.ctx!);
+              }
+            : () => {
+                if (this.mask & 4) return Promise.reject(new Error(NEXT_TWICE));
+                this.mask |= 4;
+                return callPromised(handler, this.ctx!);
+              }
+        ) as HttpNext;
+        this.n1 = (
+          s1
+            ? () => {
+                if (this.mask & 2) return Promise.reject(new Error(NEXT_TWICE));
+                this.mask |= 2;
+                try {
+                  return h2.call(m2, this.ctx!, this.n2);
+                } catch (err) {
+                  return Promise.reject(err);
+                }
+              }
+            : () => {
+                if (this.mask & 2) return Promise.reject(new Error(NEXT_TWICE));
+                this.mask |= 2;
+                try {
+                  const v = h2.call(m2, this.ctx!, this.n2);
+                  return v instanceof Promise ? v : Promise.resolve(v);
+                } catch (err) {
+                  return Promise.reject(err);
+                }
+              }
+        ) as HttpNext;
+        this.n0 = (
+          s0
+            ? () => {
+                if (this.mask & 1) return Promise.reject(new Error(NEXT_TWICE));
+                this.mask |= 1;
+                try {
+                  return h1.call(m1, this.ctx!, this.n1);
+                } catch (err) {
+                  return Promise.reject(err);
+                }
+              }
+            : () => {
+                if (this.mask & 1) return Promise.reject(new Error(NEXT_TWICE));
+                this.mask |= 1;
+                try {
+                  const v = h1.call(m1, this.ctx!, this.n1);
+                  return v instanceof Promise ? v : Promise.resolve(v);
+                } catch (err) {
+                  return Promise.reject(err);
+                }
+              }
+        ) as HttpNext;
       }
       release(): void {
         const complete = this.mask === 7;
@@ -315,122 +311,148 @@ export function composeMiddleware(
     }
 
     return (ctx) => {
-      if (ctx instanceof RequestContext && ctx._trackIdx !== -2 && ctx._chainSlot === undefined) {
+      if (ctx instanceof RequestContext && ctx._chainSlot === undefined) {
+        const canPoolAsync = ctx._trackIdx !== -2;
         let slot = freeHead;
         if (slot !== undefined) {
           freeHead = slot.nextFree;
           slot.nextFree = undefined;
           poolSize--;
-        } else {
+        } else if (canPoolAsync) {
           slot = new Chain3Slot();
         }
-        slot.ctx = ctx;
-        slot.mask = 0;
-        ctx._chainSlot = slot;
-        try {
-          return h0.call(m0, ctx, slot.n0);
-        } catch (err) {
-          return Promise.reject(err);
+        if (slot !== undefined) {
+          slot.ctx = ctx;
+          slot.mask = 0;
+          let out: Response | Promise<Response>;
+          try {
+            out = h0.call(m0, ctx, slot.n0);
+          } catch (err) {
+            slot.release();
+            return Promise.reject(err);
+          }
+          if (out instanceof Response) {
+            slot.release();
+            return out;
+          }
+          if (canPoolAsync) {
+            ctx._chainSlot = slot;
+            return out;
+          }
+          return out.finally(() => slot!.release());
         }
       }
-      return runUnpooled3(m0, m1, m2, h0, h1, h2, handler, ctx);
+      return runUnpooled3(m0, m1, m2, h0, h1, h2, s0, s1, s2, handler, ctx);
     };
   }
-  return (ctx) => {
-    let index = -1;
-    const dispatch = (i: number): Response | Promise<Response> => {
-      if (i <= index) return Promise.reject(new Error(NEXT_TWICE));
-      index = i;
-      if (i === len) return handler(ctx);
-      return mw[i]!.handle(ctx, () => {
-        try {
-          const v = dispatch(i + 1);
-          return v instanceof Promise ? v : Promise.resolve(v);
-        } catch (err) {
-          return Promise.reject(err);
-        }
-      });
-    };
-    try {
-      return dispatch(0);
-    } catch (err) {
-      return Promise.reject(err);
+  const syncFlags = mw.map((m) => m.sync === true);
+  const m0 = mw[0]!;
+  const h0 = m0.handle;
+  let freeHead: ChainNSlot | undefined;
+  let poolSize = 0;
+
+  const pushFree = (slot: ChainNSlot): void => {
+    if (poolSize < MAX_CHAIN_POOL) {
+      slot.nextFree = freeHead;
+      freeHead = slot;
+      poolSize++;
     }
   };
-}
 
-export const HEALTH_LIVENESS_PATH = Symbol("sunx.http.healthLivenessPath");
-export interface HealthCheckMiddleware extends HttpMiddleware {
-  readonly [HEALTH_LIVENESS_PATH]?: string;
-}
+  class ChainNSlot implements PooledChainSlot {
+    ctx: HttpContext | undefined = undefined;
+    index = 0;
+    nextFree: ChainNSlot | undefined = undefined;
+    readonly n0: HttpNext;
 
-/** Side-channel metadata tables identifying health-probe and `bodyLimit` middleware handles. */
-export const probePaths = new WeakMap<HttpMiddleware["handle"], readonly string[]>();
-export const bodyLimitHandles = new WeakSet<HttpMiddleware["handle"]>();
+    constructor() {
+      const lastSync = syncFlags[len - 1]!;
+      let nextStep: HttpNext = (
+        lastSync
+          ? () => {
+              if (this.index >= len) return Promise.reject(new Error(NEXT_TWICE));
+              this.index = len;
+              return callDirect(handler, this.ctx!);
+            }
+          : () => {
+              if (this.index >= len) return Promise.reject(new Error(NEXT_TWICE));
+              this.index = len;
+              return callPromised(handler, this.ctx!);
+            }
+      ) as HttpNext;
 
-export const usesBodyLimit = (mw: readonly HttpMiddleware[]): boolean =>
-  mw.some((m) => bodyLimitHandles.has(m.handle));
+      for (let i = len - 2; i >= 0; i--) {
+        const stepIdx = i + 1;
+        const mi = mw[stepIdx]!;
+        const hi = mi.handle;
+        const downstream = nextStep;
+        const isSync = syncFlags[i]!;
+        nextStep = (
+          isSync
+            ? () => {
+                if (this.index >= stepIdx) return Promise.reject(new Error(NEXT_TWICE));
+                this.index = stepIdx;
+                try {
+                  return hi.call(mi, this.ctx!, downstream);
+                } catch (err) {
+                  return Promise.reject(err);
+                }
+              }
+            : () => {
+                if (this.index >= stepIdx) return Promise.reject(new Error(NEXT_TWICE));
+                this.index = stepIdx;
+                try {
+                  const v = hi.call(mi, this.ctx!, downstream);
+                  return v instanceof Promise ? v : Promise.resolve(v);
+                } catch (err) {
+                  return Promise.reject(err);
+                }
+              }
+        ) as HttpNext;
+      }
+      this.n0 = nextStep;
+    }
 
-/** Determines whether `mw` must run for the given route method and path template. */
-export function appliesToRoute(mw: HttpMiddleware, method: string, path: string): boolean {
-  const mwPrefix = mw.pathPrefix;
-  if (typeof mwPrefix === "string" && mwPrefix.length > 0) {
-    const norm = normalizePrefix(mwPrefix);
-    if (norm !== "/") {
-      const dyn = path.search(/[:*]/);
-      if (dyn === -1) {
-        if (path !== norm && !path.startsWith(`${norm}/`)) return false;
-      } else {
-        const staticHead = path.slice(0, dyn);
-        if (
-          staticHead !== norm &&
-          !staticHead.startsWith(`${norm}/`) &&
-          !norm.startsWith(staticHead)
-        ) {
-          return false;
+    release(): void {
+      const complete = this.index === len;
+      this.ctx = undefined;
+      this.index = len;
+      if (complete) pushFree(this);
+    }
+  }
+
+  return (ctx) => {
+    if (ctx instanceof RequestContext && ctx._chainSlot === undefined) {
+      const canPoolAsync = ctx._trackIdx !== -2;
+      let slot = freeHead;
+      if (slot !== undefined) {
+        freeHead = slot.nextFree;
+        slot.nextFree = undefined;
+        poolSize--;
+      } else if (canPoolAsync) {
+        slot = new ChainNSlot();
+      }
+      if (slot !== undefined) {
+        slot.ctx = ctx;
+        slot.index = 0;
+        let out: Response | Promise<Response>;
+        try {
+          out = h0.call(m0, ctx, slot.n0);
+        } catch (err) {
+          slot.release();
+          return Promise.reject(err);
         }
+        if (out instanceof Response) {
+          slot.release();
+          return out;
+        }
+        if (canPoolAsync) {
+          ctx._chainSlot = slot;
+          return out;
+        }
+        return out.finally(() => slot!.release());
       }
     }
-  }
-  const probes = probePaths.get(mw.handle);
-  if (!probes) return true;
-  if (method !== "GET" && method !== "HEAD") return false;
-  const dyn = path.search(/[:*]/);
-  if (dyn === -1) return probes.includes(path);
-  const prefix = path.slice(0, dyn);
-  return probes.some((p) => p.startsWith(prefix));
-}
-
-/**
- * Extracts the URL pathname without allocating a `URL` object, using SIMD-backed `indexOf` checks.
- * Preserves authority-only URLs (e.g. `http://host?a=1` -> `/`), query/hash stripping, and relative paths.
- */
-export function extractPathname(url: string): string {
-  const len = url.length;
-  if (len === 0) return "/";
-  if (url.charCodeAt(0) !== 47) {
-    let afterScheme = -1;
-    if (url.startsWith("http://")) afterScheme = 7;
-    else if (url.startsWith("https://")) afterScheme = 8;
-    else {
-      const scheme = url.indexOf("://");
-      if (scheme !== -1) afterScheme = scheme + 3;
-    }
-    if (afterScheme !== -1) {
-      const slash = url.indexOf("/", afterScheme);
-      if (slash === -1) return "/";
-      const q = url.indexOf("?", afterScheme);
-      if (q !== -1 && q < slash) return "/";
-      const h = url.indexOf("#", afterScheme);
-      if (h !== -1 && h < slash) return "/";
-      if (q === -1 && h === -1) return url.slice(slash);
-      const end = q === -1 ? h : h === -1 ? q : q < h ? q : h;
-      return url.slice(slash, end);
-    }
-  }
-  const q = url.indexOf("?");
-  const h = url.indexOf("#");
-  if (q === -1 && h === -1) return url;
-  const end = q === -1 ? h : h === -1 ? q : q < h ? q : h;
-  return end === 0 ? "/" : url.slice(0, end);
+    return runUnpooledN(mw, syncFlags, len, handler, ctx);
+  };
 }

@@ -47,7 +47,7 @@
 
 | 不变量 | 证据 |
 | --- | --- |
-| 公开导出面零破坏：精确 63 个运行时导出、无 `default`、私有实现不泄漏、`@sunxjs/http/typebox` 子路径完好 | `test/public-api.test.ts` |
+| 公开导出面零破坏：精确 52 个运行时导出（独立中间件抽离至 `@sunxjs/http-*`）、无 `default`、私有实现不泄漏、`@sunxjs/http/typebox` 子路径完好 | `test/public-api.test.ts` |
 | 已启动后 `listen(port)` 不得改写实际端口（P0-1） | `test/factory.test.ts`、`test/definition.test.ts` |
 | `onReady` 不得在容器锁内触发（P0-4） | `@sunxjs/core` 生命周期测试 |
 | 优雅停机：新请求 `503`、在途请求完成后关闭、超时抛 `HttpShutdownTimeoutError` | `test/http.test.ts`、`test/upgrade-p0-p2.test.ts`、`test/upgrade-live.test.ts` |

@@ -1,19 +1,16 @@
 import { expect, test } from "bun:test";
 import { defineModule, Injectable } from "@sunxjs/core";
 import {
-  bodyLimit,
   Controller,
-  cors,
   createSchemaAdapter,
   defineRouteSchemas,
   extractJsonSchema,
   Get,
+  HttpError,
   HttpFactory,
   HttpModule,
   Post,
-  rateLimit,
   registerJsonSchemaConverter,
-  securityHeaders,
   type HttpContext,
   type HttpMiddleware,
   type HttpNext,
@@ -328,17 +325,42 @@ test("parseQueryRecord, zero-clone JSON decodeBody, single-slot onAbort, and syn
     }
   }
 
+  const inlineBodyLimit: HttpMiddleware = {
+    name: "test:body-limit",
+    captureTransportBodyLength: true,
+    async handle(c, proceed) {
+      if (c.transportBodyLength !== undefined) {
+        if (c.transportBodyLength > 128) throw new HttpError(413, "Request body exceeds limit");
+        return proceed();
+      }
+      const cl = c.headers.get("content-length");
+      if (cl !== null && Number(cl) > 128) {
+        throw new HttpError(413, "Request body exceeds limit");
+      }
+      if (c.request.body !== null && !c.request.bodyUsed) {
+        const buf = await c.request.clone().arrayBuffer();
+        if (buf.byteLength > 128) throw new HttpError(413, "Request body exceeds limit");
+      }
+      return proceed();
+    },
+  };
+  const inlineHeaders: HttpMiddleware = {
+    handle(_c, next) {
+      return next().then((res) => {
+        res.headers.set("access-control-allow-origin", "*");
+        res.headers.set("x-content-type-options", "nosniff");
+        res.headers.set("ratelimit-limit", "5");
+        return res;
+      });
+    },
+  };
+
   const app = await HttpFactory.create(
     defineModule({
       imports: [
         HttpModule.forRoot({
           controllers: [PerfController],
-          middleware: [
-            cors(),
-            securityHeaders(),
-            bodyLimit({ maxBytes: 128 }),
-            rateLimit({ limit: 5, windowMs: 60_000 }),
-          ],
+          middleware: [inlineHeaders, inlineBodyLimit],
         }),
       ],
       providers: [PerfController],

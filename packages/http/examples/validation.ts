@@ -1,5 +1,5 @@
 import { defineModule } from "@sunxjs/core";
-import { Controller, defineRouteSchemas, Get, Post, type Input } from "@sunxjs/http";
+import { Controller, defineRouteSchemas, Get, Post, type RouteContext } from "@sunxjs/http";
 import { z } from "zod";
 import { serveExample } from "./_shared.ts";
 
@@ -25,21 +25,21 @@ const searchSchema = defineRouteSchemas({ query: Search });
 class UsersController {
   // POST 默认 201；Schema 直接作为第二个参数。
   @Post("/", createSchema)
-  create(input: Input<typeof createSchema>) {
-    return input.body; // 已转换为 number、已校验
+  create(ctx: RouteContext<typeof createSchema>) {
+    return ctx.body; // 已转换为 number、已校验
   }
 
   @Get("/:id", findSchema)
-  find(input: Input<typeof findSchema, "/:id">) {
+  find(ctx: RouteContext<typeof findSchema, "/:id">) {
     return {
-      raw: input.req.params?.id, // string（原始路径参数）
-      parsed: input.params.id, // number（校验后）
+      raw: ctx.req.params?.id, // string（原始路径参数）
+      parsed: ctx.params.id, // number（校验后）
     };
   }
 
   @Get("/search", searchSchema)
-  search(input: Input<typeof searchSchema, "/search">) {
-    return input.query;
+  search(ctx: RouteContext<typeof searchSchema, "/search">) {
+    return ctx.query;
   }
 }
 

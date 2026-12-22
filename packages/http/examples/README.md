@@ -25,11 +25,10 @@ bun --preload @sunxjs/transform/preload packages/http/examples/<file>.ts
 | `basic.ts` | 最小 HTTP GET/POST、`modules` 注册、优雅关闭 | `bun --cwd packages/http example` | `curl localhost:3000/` |
 | `routing.ts` | 路由前缀、参数、query、201、响应头、204、Response、redirect | `bun --preload @sunxjs/transform/preload packages/http/examples/routing.ts` | `curl localhost:3000/api/v1/items/1` |
 | `middleware.ts` | 全局/Controller 中间件、`ctx.state`、鉴权错误 | `bun --preload @sunxjs/transform/preload packages/http/examples/middleware.ts` | `curl -H 'x-token: secret' localhost:3000/secure` |
-| `validation.ts` | Zod 校验 params/query/body、`Input<S>` 顶层字段 | `bun --preload @sunxjs/transform/preload packages/http/examples/validation.ts` | `curl -X POST -H 'content-type: application/json' -d '{"name":"Ada","age":37}' localhost:3000/users` |
+| `validation.ts` | Zod 校验 params/query/body、`RouteContext<S>` 顶层字段 | `bun --preload @sunxjs/transform/preload packages/http/examples/validation.ts` | `curl -X POST -H 'content-type: application/json' -d '{"name":"Ada","age":37}' localhost:3000/users` |
 | `errors.ts` | `HttpError`、`HttpStatus`、`expose:false`、抛 Response、未知错误 | `bun --preload @sunxjs/transform/preload packages/http/examples/errors.ts` | `curl -i localhost:3000/errors/teapot` |
 | `error-filter.ts` | 可注入的 `ErrorFilter` 类、`super.handleError` 回退、容器解析依赖 | `bun --preload @sunxjs/transform/preload packages/http/examples/error-filter.ts` | `curl -i localhost:3000/domain-filter/conflict` |
 | `cookies.ts` | 请求 Cookie 读取、`getAll()`、HMAC-SHA256 签名 Cookie 与密钥轮换、删除 | `bun --preload @sunxjs/transform/preload packages/http/examples/cookies.ts` | `curl -c /tmp/jar -b /tmp/jar localhost:3000/cookies/login` |
-| `cors-and-security.ts` | 内置 `cors`、`csrf`、`securityHeaders`、`bodyLimit`、`rateLimit`、`etag`、`healthCheck` | `bun --preload @sunxjs/transform/preload packages/http/examples/cors-and-security.ts` | `curl -i -H 'Origin: http://localhost:5173' localhost:3000/api/profile` |
 | `sse.ts` | `SseStream`、心跳、定时发送、关闭清理 | `bun --preload @sunxjs/transform/preload packages/http/examples/sse.ts` | `curl -N localhost:3000/events/ticks` |
 | `sse-generator.ts` | `AsyncIterable<SseEvent>` 生成器式 SSE | `bun --preload @sunxjs/transform/preload packages/http/examples/sse-generator.ts` | `curl -N localhost:3000/events/numbers` |
 | `websocket.ts` | Gateway upgrade 鉴权、open/message/close | `bun --preload @sunxjs/transform/preload packages/http/examples/websocket.ts` | 用 WebSocket 客户端连接 `ws://localhost:3000/chat?token=demo` |

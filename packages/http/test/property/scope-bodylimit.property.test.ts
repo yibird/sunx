@@ -3,7 +3,7 @@ import type { BunRequest } from "bun";
 import { defineModule } from "@sunxjs/core";
 import * as fc from "fast-check";
 import { RequestContext } from "../../src/context.ts";
-import { bodyLimit, Controller, Post, type HttpContext } from "../../index.ts";
+import { Controller, HttpError, Post, type HttpContext, type HttpMiddleware } from "../../index.ts";
 import { closeApps, localMetadata, startHttp } from "../support.ts";
 
 afterEach(closeApps);
@@ -68,12 +68,30 @@ class LimitController {
 }
 localMetadata(LimitController);
 
-test("bodyLimit Content-Length fast rejection matches live and injected requests", async () => {
+test("captureTransportBodyLength fast rejection matches live and injected requests", async () => {
+  const inlineLimit: HttpMiddleware = {
+    captureTransportBodyLength: true,
+    async handle(ctx, proceed) {
+      if (ctx.transportBodyLength !== undefined) {
+        if (ctx.transportBodyLength > 16) throw new HttpError(413, "Payload Too Large");
+        return proceed();
+      }
+      const cl = ctx.headers.get("content-length");
+      if (cl !== null && Number(cl) > 16) {
+        throw new HttpError(413, "Payload Too Large");
+      }
+      if (ctx.request.body !== null && !ctx.request.bodyUsed) {
+        const buf = await ctx.request.clone().arrayBuffer();
+        if (buf.byteLength > 16) throw new HttpError(413, "Payload Too Large");
+      }
+      return proceed();
+    },
+  };
   const feature = defineModule({ name: "Limit", providers: [LimitController] });
   const { server } = await startHttp({
     feature,
     controllers: [LimitController],
-    middleware: [bodyLimit({ maxBytes: 16 })],
+    middleware: [inlineLimit],
   });
   const base = server.url!.replace(/\/$/, "");
 

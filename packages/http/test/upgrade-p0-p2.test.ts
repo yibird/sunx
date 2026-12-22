@@ -8,13 +8,11 @@ import {
   ConflictError,
   Controller,
   CookieJar,
-  cors,
   createStateKey,
   defineController,
   ErrorFilter,
   ForbiddenError,
   Get,
-  healthCheck,
   html,
   HttpDefinitionError,
   HttpError,
@@ -26,7 +24,6 @@ import {
   noContent,
   NotFoundError,
   Post,
-  securityHeaders,
   ServiceUnavailableError,
   Sse,
   SseStream,
@@ -39,7 +36,7 @@ import {
   type HttpContext,
   type HttpMiddleware,
   type HttpNext,
-  type Input,
+  type RouteContext,
   type RouteInfo,
   type SseEvent,
   type TrustedProxiesOption,
@@ -143,11 +140,21 @@ test("P0.1 ErrorFilter executes inside outer middleware ALS/span and flows error
     }
 
     @Post("/validated", { body: z.object({ count: z.number().int().positive() }) })
-    validated(input: Input<{ body: z.ZodObject<{ count: z.ZodNumber }> }>) {
-      return input.body;
+    validated(ctx: RouteContext<{ body: z.ZodObject<{ count: z.ZodNumber }> }>) {
+      return ctx.body;
     }
   }
   localMetadata(P01Controller);
+
+  const outerHeaders: HttpMiddleware = {
+    async handle(_ctx, next) {
+      const response = await next();
+      response.headers.set("access-control-allow-origin", "*");
+      response.headers.set("x-content-type-options", "nosniff");
+      response.headers.set("x-frame-options", "DENY");
+      return response;
+    },
+  };
 
   const feature = defineModule({ name: "P01", providers: [TracingErrorFilter, P01Controller] });
   const app = await HttpFactory.create(
@@ -156,7 +163,7 @@ test("P0.1 ErrorFilter executes inside outer middleware ALS/span and flows error
       imports: [
         feature,
         HttpModule.forRoot({
-          middleware: [traceMiddleware, cors(), securityHeaders()],
+          middleware: [traceMiddleware, outerHeaders],
           onError: TracingErrorFilter,
         }),
       ],
@@ -286,7 +293,25 @@ test("P0.2 unmatched requests traverse globalMiddleware and custom ErrorFilter, 
               response.headers.set("x-global", "yes");
               return response;
             },
-            cors({ origin: "https://client.test", methods: ["GET", "POST"] }),
+            async (ctx, next) => {
+              const origin = ctx.headers.get("origin");
+              if (ctx.method === "OPTIONS" && origin === "https://client.test") {
+                return new Response(null, {
+                  status: 204,
+                  headers: {
+                    "access-control-allow-origin": "https://client.test",
+                    "access-control-allow-methods": "GET, POST",
+                    "access-control-allow-headers":
+                      ctx.headers.get("access-control-request-headers") ?? "",
+                  },
+                });
+              }
+              const res = await next();
+              if (origin === "https://client.test") {
+                res.headers.set("access-control-allow-origin", "https://client.test");
+              }
+              return res;
+            },
           ],
         }),
       ],
@@ -520,9 +545,9 @@ test("P1.1 & P1.2 supports direct instances, functions, DI tokens, app.use(), @M
     @Get("/:id")
     @Middleware(methodMw1)
     @Middleware(methodMw2)
-    getItem(input: Input<{}, "/:id">) {
-      order.push(`handler:${input.params.id}`);
-      return { id: input.params.id, path: input.path };
+    getItem(ctx: RouteContext<"/:id">) {
+      order.push(`handler:${ctx.params.id}`);
+      return { id: ctx.params.id, path: ctx.path };
     }
 
     @Get("/")
@@ -747,9 +772,9 @@ test("P1.4 createStateKey and ctx.get/set provide typed state without eagerly al
   @Controller("/state")
   class StateController {
     @Get("/", { query })
-    read(input: Input<{ query: typeof query }>) {
-      input.set(OTHER_KEY, input.query.n * 2);
-      return { user: input.get(USER_KEY), count: input.get(OTHER_KEY) };
+    read(ctx: RouteContext<{ query: typeof query }>) {
+      ctx.set(OTHER_KEY, ctx.query.n * 2);
+      return { user: ctx.get(USER_KEY), count: ctx.get(OTHER_KEY) };
     }
   }
   localMetadata(StateController);
@@ -804,18 +829,18 @@ test("P1.5 app.inject() and server.fetch() match static, :param, wildcard routes
     }
 
     @Get("/users/:id")
-    byId(input: Input<{}, "/users/:id">) {
-      return { id: input.params.id, raw: input.req.params?.id, tags: input.query.getAll("tag") };
+    byId(ctx: RouteContext<"/users/:id">) {
+      return { id: ctx.params.id, raw: ctx.req.params?.id, tags: ctx.query.getAll("tag") };
     }
 
     @Get("/files/*")
-    files(input: Input<{}, "/files/*">) {
-      return { wildcard: input.params["*"] };
+    files(ctx: RouteContext<"/files/*">) {
+      return { wildcard: ctx.params["*"] };
     }
 
     @Post("/echo")
-    async echo(input: Input) {
-      return { body: await input.req.json(), ct: input.headers.get("content-type") };
+    async echo(ctx: RouteContext) {
+      return { body: await ctx.req.json(), ct: ctx.headers.get("content-type") };
     }
 
     @Sse("/events")
@@ -939,23 +964,23 @@ test("P1.7 & P2.4 multipart upload limits enforce 413/415 and decodeBody avoids 
   @Controller("/upload")
   class UploadController {
     @Post("/default", { body: anyBody })
-    defaultBody(input: Input<{ body: typeof anyBody }>) {
-      return { body: input.body, bodyUsed: input.req.bodyUsed };
+    defaultBody(ctx: RouteContext<{ body: typeof anyBody }>) {
+      return { body: ctx.body, bodyUsed: ctx.req.bodyUsed };
     }
 
     @Post("/preserved", { body: anyBody, preserveRawBody: true })
-    async preservedBody(input: Input<{ body: typeof anyBody }>) {
-      const beforeRead = input.req.bodyUsed;
-      const raw = await input.req.json();
-      return { body: input.body, beforeRead, raw };
+    async preservedBody(ctx: RouteContext<{ body: typeof anyBody }>) {
+      const beforeRead = ctx.req.bodyUsed;
+      const raw = await ctx.req.json();
+      return { body: ctx.body, beforeRead, raw };
     }
 
     @Post("/limited", {
       body: anyBody,
       limits: { maxFileSize: 10, maxFiles: 1, allowedMimeTypes: ["image/*", "text/plain"] },
     })
-    limited(input: Input<{ body: typeof anyBody }>) {
-      const file = (input.body as Record<string, unknown>).file as File;
+    limited(ctx: RouteContext<{ body: typeof anyBody }>) {
+      const file = (ctx.body as Record<string, unknown>).file as File;
       return { name: file.name, size: file.size, type: file.type };
     }
   }
@@ -1246,6 +1271,17 @@ test("P0.4 allowDuringDrain and built-in healthCheck liveness work through injec
   }
   localMetadata(DrainTestController);
 
+  const inlineProbe: HttpMiddleware = {
+    matchMethods: ["GET", "HEAD"],
+    matchPaths: ["/livez", "/readyz"],
+    drainExemptPaths: ["/livez"],
+    handle(ctx, next) {
+      const p = new URL(ctx.request.url).pathname;
+      if (p === "/livez" || p === "/readyz") return ctx.json({ status: "ok" });
+      return next();
+    },
+  };
+
   const feature = defineModule({ name: "DrainUnit", providers: [DrainTestController] });
   const app = await HttpFactory.create(
     defineModule({
@@ -1253,7 +1289,7 @@ test("P0.4 allowDuringDrain and built-in healthCheck liveness work through injec
       imports: [
         feature,
         HttpModule.forRoot({
-          middleware: [healthCheck()],
+          middleware: [inlineProbe],
           shutdown: {
             allowDuringDrain: (req) => new URL(req.url).pathname === "/app/custom-probe",
           },
@@ -1285,16 +1321,16 @@ test("edge coverage: HandlerInput.ip/onAbort, inject URLSearchParams/full URL/mi
   @Controller("/")
   class EdgeController {
     @Get("/validated-meta", { query: qSchema })
-    meta(input: Input<{ query: typeof qSchema }>) {
-      const off = input.onAbort((reason) => abortedLog.push(reason));
-      input.abort("manual-stop");
+    meta(ctx: RouteContext<{ query: typeof qSchema }>) {
+      const off = ctx.onAbort((reason) => abortedLog.push(reason));
+      ctx.abort("manual-stop");
       off();
-      return { ip: input.ip, tag: input.query.tag };
+      return { ip: ctx.ip, tag: ctx.query.tag };
     }
 
     @Get("/proxy/*/tail")
-    midWild(input: Input<{}, "/proxy/*/tail">) {
-      return { mid: input.params["*"] };
+    midWild(ctx: RouteContext<"/proxy/*/tail">) {
+      return { mid: ctx.params["*"] };
     }
   }
   localMetadata(EdgeController);

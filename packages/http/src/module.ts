@@ -10,9 +10,10 @@ import {
 import type { AsyncModuleConfig, DynamicModule, InjectionToken, Logger } from "@sunxjs/core";
 import type { ModuleInput, ModuleRegistry, ProviderDependency, ProviderLike } from "@sunxjs/core";
 import type { ResolvedDependencies } from "@sunxjs/core";
+import { getControllerMetadata } from "./decorators/metadata.ts";
 import { HttpDefinitionError, type ErrorFilterClass } from "./errors.ts";
-import { getControllerMetadata } from "./routing.ts";
 import { HttpServer, type HttpServerSettings } from "./server/index.ts";
+import type { SessionOptions } from "./session/index.ts";
 import type { HttpMiddleware, HttpMiddlewareFn } from "./types.ts";
 import type { ResponseSchemaMode } from "./validation/index.ts";
 
@@ -63,6 +64,8 @@ export interface HttpModuleOptions {
   readonly middleware?: readonly MiddlewareInput[];
   readonly modules?: readonly ModuleInput[];
   readonly server?: HttpServerSettings;
+  /** 内置服务端 Session 配置（不传或 `true` 默认启用惰性 `MemorySessionStore`；传 `false` 禁用）。 */
+  readonly session?: boolean | SessionOptions<object>;
   readonly shutdown?: HttpShutdownOptions;
   readonly onError?: ErrorFilterClass;
   readonly timeout?: number;

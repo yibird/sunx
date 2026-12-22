@@ -19,7 +19,7 @@ import {
 } from "../index.ts";
 import { localMetadata } from "./support.ts";
 
-test("@Controller supports options object with prefix/path, middleware, and all excludes rule forms", async () => {
+test("@Controller supports options object with prefix/path, middleware, and handler/path excludes rules", async () => {
   const trace: string[] = [];
   const mw = async (ctx: HttpContext, next: HttpNext) => {
     trace.push(`${ctx.method} ${ctx.path}`);
@@ -31,13 +31,7 @@ test("@Controller supports options object with prefix/path, middleware, and all 
   @Controller({
     prefix: "/items",
     middleware: [mw],
-    excludes: [
-      "legacyRemove",
-      "/internal/stats",
-      "DELETE /:id",
-      { method: "PATCH", path: "/:id" },
-      { path: "debug/info/" },
-    ],
+    excludes: ["legacyRemove", "removeById", "patchById", "/internal/stats", "/debug/info/"],
   })
   class ItemsController {
     @Get("/")
@@ -110,7 +104,7 @@ test("@Controller supports options object with prefix/path, middleware, and all 
   expect(trace).toEqual(["GET /items", "GET /items/:id"]);
 });
 
-test("@Controller supports (prefix, options), path alias, and base controller inheritance with excludes", async () => {
+test("@Controller supports (prefix, options), path alias, and base controller inheritance with excludes and includes", async () => {
   const ROLE = createMetadataKey<string>("sunx.test:role");
   const order: string[] = [];
 
@@ -147,7 +141,7 @@ test("@Controller supports (prefix, options), path alias, and base controller in
     }
   }
 
-  @Controller("/readonly-users", { excludes: ["update", "DELETE /:id"], middleware: [subMw] })
+  @Controller("/readonly-users", { excludes: ["update", "remove"], middleware: [subMw] })
   @SetMetadata(ROLE, "sub-role")
   class ReadonlyUsersController extends BaseCrudController {
     @Get("/")
@@ -155,6 +149,9 @@ test("@Controller supports (prefix, options), path alias, and base controller in
       return { kind: "sub-list", role: ctx.route.metadata.get(ROLE) };
     }
   }
+
+  @Controller("/whitelist-users", { includes: ["list", "find"] })
+  class WhitelistUsersController extends BaseCrudController {}
 
   @Controller({ path: "/path-alias", excludes: ["hidden"] })
   class PathAliasController {
@@ -170,11 +167,12 @@ test("@Controller supports (prefix, options), path alias, and base controller in
   }
 
   localMetadata(ReadonlyUsersController);
+  localMetadata(WhitelistUsersController);
   localMetadata(PathAliasController);
 
   const feature = defineModule({
     name: "Crud",
-    providers: [ReadonlyUsersController, PathAliasController],
+    providers: [ReadonlyUsersController, WhitelistUsersController, PathAliasController],
   });
   const root = defineModule({ name: "Root", imports: [feature, HttpModule.forRoot()] });
   await using app = await HttpFactory.create(root);
@@ -191,50 +189,125 @@ test("@Controller supports (prefix, options), path alias, and base controller in
   expect((await app.inject({ method: "PUT", url: "/readonly-users/7" })).status).toBe(404);
   expect((await app.inject({ method: "DELETE", url: "/readonly-users/7" })).status).toBe(404);
 
+  expect((await app.inject("/whitelist-users")).status).toBe(200);
+  expect((await app.inject("/whitelist-users/7")).status).toBe(200);
+  expect((await app.inject({ method: "PUT", url: "/whitelist-users/7" })).status).toBe(404);
+  expect((await app.inject({ method: "DELETE", url: "/whitelist-users/7" })).status).toBe(404);
+
   expect((await app.inject("/path-alias/open")).status).toBe(200);
   expect((await app.inject("/path-alias/hidden")).status).toBe(404);
 });
 
-test("excluding all declared routes is allowed and defineController also supports excludes", async () => {
-  @Controller("/disabled", { excludes: ["ping", "POST /reset"] })
+test("includes and excludes follow empty no-op and tsconfig-style include -> exclude pipeline", async () => {
+  // 1. Both empty arrays -> no-op, all declared routes remain active
+  @Controller("/empty-filters", { includes: [], excludes: [] })
+  class EmptyFiltersController {
+    @Get("/a")
+    a() {
+      return "a";
+    }
+
+    @Post("/b")
+    b() {
+      return "b";
+    }
+  }
+  localMetadata(EmptyFiltersController);
+
+  // 2. Both non-empty -> includes selects candidates first, then excludes removes matching routes
+  @Controller("/pipeline", {
+    includes: ["/records/", "health", "conflict"],
+    excludes: ["clearRecords", "conflict"],
+  })
+  class PipelineController {
+    @Get("/records")
+    listRecords() {
+      return ["r1"];
+    }
+
+    @Post("/records")
+    createRecord() {
+      return { created: true };
+    }
+
+    @Delete("/records")
+    clearRecords() {
+      return null;
+    }
+
+    @Get("/health")
+    health() {
+      return "ok";
+    }
+
+    @Get("/conflict")
+    conflict() {
+      return "conflict";
+    }
+
+    @Get("/unlisted")
+    unlisted() {
+      return "unlisted";
+    }
+  }
+  localMetadata(PipelineController);
+
+  // 3. defineController supports includes + excludes pipeline as well
+  const FunctionalPipelineController = defineController(
+    {
+      path: "/fn-pipeline",
+      includes: ["/items", "ping"],
+      excludes: ["dropItems"],
+    },
+    (r) => {
+      r.get("/items", { name: "getItems" }, () => ["i1"]);
+      r.delete("/items", { name: "dropItems" }, () => null);
+      r.get("/ping", { name: "ping" }, () => "pong");
+      r.get("/secret", { name: "secret" }, () => "secret");
+    },
+  );
+
+  // 4. Filtering out every route via includes or excludes is allowed without startup error
+  @Controller("/disabled", { includes: ["nonExistentHandler"] })
   class DisabledController {
     @Get("/ping")
     ping() {
       return "pong";
     }
-
-    @Post("/reset")
-    reset() {
-      return { ok: true };
-    }
   }
   localMetadata(DisabledController);
 
-  const ExplicitExController = defineController(
-    {
-      path: "/explicit-ex",
-      excludes: ["secret"],
-    },
-    (r) => {
-      r.get("/public", { name: "pub" }, () => "public");
-      r.get("/secret", { name: "secret" }, () => "secret");
-    },
-  );
-
   const feature = defineModule({
-    name: "Disabled",
-    providers: [DisabledController, ExplicitExController],
+    name: "Filters",
+    providers: [
+      EmptyFiltersController,
+      PipelineController,
+      FunctionalPipelineController,
+      DisabledController,
+    ],
   });
   const root = defineModule({ name: "Root", imports: [feature, HttpModule.forRoot()] });
   await using app = await HttpFactory.create(root);
 
+  expect((await app.inject("/empty-filters/a")).status).toBe(200);
+  expect((await app.inject({ method: "POST", url: "/empty-filters/b" })).status).toBe(201);
+
+  expect((await app.inject("/pipeline/records")).status).toBe(200);
+  expect((await app.inject({ method: "POST", url: "/pipeline/records" })).status).toBe(201);
+  expect((await app.inject({ method: "DELETE", url: "/pipeline/records" })).status).toBe(404);
+  expect((await app.inject("/pipeline/health")).status).toBe(200);
+  expect((await app.inject("/pipeline/conflict")).status).toBe(404);
+  expect((await app.inject("/pipeline/unlisted")).status).toBe(404);
+
+  expect((await app.inject("/fn-pipeline/items")).status).toBe(200);
+  expect((await app.inject({ method: "DELETE", url: "/fn-pipeline/items" })).status).toBe(404);
+  expect((await app.inject("/fn-pipeline/ping")).status).toBe(200);
+  expect((await app.inject("/fn-pipeline/secret")).status).toBe(404);
+
   expect((await app.inject("/disabled/ping")).status).toBe(404);
-  expect((await app.inject({ method: "POST", url: "/disabled/reset" })).status).toBe(404);
-  expect((await app.inject("/explicit-ex/public")).status).toBe(200);
-  expect((await app.inject("/explicit-ex/secret")).status).toBe(404);
 });
 
-test("@Controller validates invalid options and exclude rules eagerly", () => {
+test("@Controller validates invalid options and rejects malformed includes/excludes rules eagerly", () => {
   expect(() => Controller({ prefix: "/a", path: "/b" } as never)).toThrow(HttpDefinitionError);
   expect(() => Controller({ prefix: 123 as never })).toThrow(HttpDefinitionError);
   expect(() => Controller(null as never)).toThrow(HttpDefinitionError);
@@ -245,16 +318,21 @@ test("@Controller validates invalid options and exclude rules eagerly", () => {
   expect(() => (Controller as Function)("/a", { prefix: "/b" })).toThrow(HttpDefinitionError);
   expect(() => (Controller as Function)("/a", { path: "/b" })).toThrow(HttpDefinitionError);
   expect(() => Controller("/a", { excludes: "remove" as never })).toThrow(HttpDefinitionError);
+  expect(() => Controller("/a", { includes: "list" as never })).toThrow(HttpDefinitionError);
   expect(() => Controller("/a", { middleware: "bad" as never })).toThrow(HttpDefinitionError);
-  expect(() => Controller("/a", { excludes: [""] })).toThrow(HttpDefinitionError);
-  expect(() => Controller("/a", { excludes: ["   "] })).toThrow(HttpDefinitionError);
-  expect(() => Controller("/a", { excludes: ["DEL /:id"] })).toThrow(HttpDefinitionError);
-  expect(() => Controller("/a", { excludes: [{ path: "" }] })).toThrow(HttpDefinitionError);
-  expect(() => Controller("/a", { excludes: [{ method: "BAD" as never, path: "/" }] })).toThrow(
-    HttpDefinitionError,
-  );
-  expect(() => Controller("/a", { excludes: [{ method: 123 as never, path: "/" }] })).toThrow(
-    HttpDefinitionError,
-  );
-  expect(() => Controller("/a", { excludes: [123 as never] })).toThrow(HttpDefinitionError);
+
+  for (const key of ["includes", "excludes"] as const) {
+    expect(() => Controller("/a", { [key]: [""] })).toThrow(HttpDefinitionError);
+    expect(() => Controller("/a", { [key]: ["   "] })).toThrow(HttpDefinitionError);
+    expect(() => Controller("/a", { [key]: ["DELETE /:id"] })).toThrow(HttpDefinitionError);
+    expect(() => Controller("/a", { [key]: ["DEL /:id"] })).toThrow(HttpDefinitionError);
+    expect(() => Controller("/a", { [key]: ["debug/info"] })).toThrow(HttpDefinitionError);
+    expect(() => Controller("/a", { [key]: [{ path: "/debug" } as never] })).toThrow(
+      HttpDefinitionError,
+    );
+    expect(() =>
+      Controller("/a", { [key]: [{ method: "DELETE", path: "/:id" } as never] }),
+    ).toThrow(HttpDefinitionError);
+    expect(() => Controller("/a", { [key]: [123 as never] })).toThrow(HttpDefinitionError);
+  }
 });

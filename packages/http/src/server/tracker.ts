@@ -1,5 +1,5 @@
 // @sunxjs/transform-ignore
-import type { PooledChainSlot } from "../context.ts";
+import type { PooledChainSlot } from "../context/request-context.ts";
 import type { TrackedRequest, WheelSlot } from "./types.ts";
 
 /** Threshold below which timeouts use native `setTimeout` instead of the 250ms coarse wheel. */
@@ -90,6 +90,7 @@ export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
 
   /** Zero-array, zero-write-barrier O(1) counter increment for live non-draining requests. */
   beginFast(req: T & { _trackIdx: number; readonly hasBag?: boolean }): void {
+    if (req._trackIdx >= -1) return;
     req._trackIdx = -1;
     this.#count++;
     if (req.hasBag) this.track(req);
@@ -108,7 +109,7 @@ export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
     if (this.draining && !allowDuringDrain) return false;
     const slot = req as TrackedWithSlot;
     if (typeof slot._trackIdx === "number") {
-      if (slot._trackIdx !== -2) return true;
+      if (slot._trackIdx >= -1) return true;
       slot._trackIdx = -1;
       this.#count++;
       if (slot.hasBag) this.track(req);
@@ -127,7 +128,15 @@ export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
     const slot = req as TrackedWithSlot;
     if (typeof slot._trackIdx === "number") {
       const idx = slot._trackIdx;
-      if (idx === -2) return;
+      if (idx < -1) {
+        slot._trackIdx = -2;
+        if (slot._chainSlot !== undefined) {
+          const cs = slot._chainSlot;
+          slot._chainSlot = undefined;
+          cs.release();
+        }
+        return;
+      }
       slot._trackIdx = -2;
       if (slot._chainSlot !== undefined) {
         const cs = slot._chainSlot;
@@ -239,9 +248,11 @@ export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
     }
     this.#ensureWheelTicker();
     entry.timer = undefined;
-    entry.deadline = this.#now() + timeoutMs;
+    const deadline = this.#now() + timeoutMs;
+    entry.deadline = deadline;
     this.#pending++;
-    this.#place(entry, this.#epochFor(entry.deadline));
+    const n = Math.ceil((deadline - this.#baseTime) / TICK_MS) - 1;
+    this.#placeFast(entry, n < this.#epoch ? this.#epoch : n);
     return entry;
   }
 
@@ -484,6 +495,19 @@ export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
     entry.free = this.#free;
     this.#free = entry;
     this.#freeSize++;
+  }
+
+  #placeFast(entry: WheelSlot, epoch: number): void {
+    const ring = this.#ring!;
+    const minEp = this.#minEpoch!;
+    entry.epoch = epoch;
+    const idx = epoch & RING_MASK;
+    if (epoch < minEp[idx]!) minEp[idx] = epoch;
+    const head = ring[idx];
+    entry.prev = undefined;
+    entry.next = head;
+    if (head !== undefined) head.prev = entry;
+    ring[idx] = entry;
   }
 
   #place(entry: WheelSlot, epoch: number): void {

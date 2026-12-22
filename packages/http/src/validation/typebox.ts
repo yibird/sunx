@@ -1,3 +1,4 @@
+// @sunxjs/transform-ignore
 import type { StaticDecode, TSchema } from "@sinclair/typebox";
 import { TypeCompiler } from "@sinclair/typebox/compiler";
 import { Value } from "@sinclair/typebox/value";

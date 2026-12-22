@@ -3,7 +3,6 @@ import { defineModule } from "@sunxjs/core";
 import { Type } from "@sinclair/typebox";
 import {
   Controller,
-  csrf,
   Get,
   HttpFactory,
   HttpModule,
@@ -12,12 +11,12 @@ import {
   OnMessage,
   OnOpen,
   Post,
-  rateLimit,
   SseStream,
   WebSocket,
   type HttpContext,
   type HttpMiddleware,
-  type Input,
+  type HttpMiddlewareFn,
+  type RouteContext,
   type SocketContext,
 } from "../index.ts";
 import { CookieJar } from "../src/cookies.ts";
@@ -107,109 +106,6 @@ test("RequestTracker timeout defers scope disposal and activeRequests decrement 
   await app.close();
 });
 
-test("MemoryRateLimitStore refreshes LRU order on hit and evicts least-recently-used key instead of global 429", async () => {
-  @Controller("/rl")
-  class RlController {
-    @Get("/ping")
-    ping() {
-      return { ok: true };
-    }
-  }
-  localMetadata(RlController);
-  const feature = defineModule({ name: "RlLru", providers: [RlController] });
-  const app = await HttpFactory.create(
-    defineModule({
-      name: "RlRoot",
-      imports: [
-        feature,
-        HttpModule.forRoot({
-          controllers: [RlController],
-          middleware: [rateLimit({ limit: 2, windowMs: 60_000, maxEntries: 2 })],
-        }),
-      ],
-    }),
-  );
-  // Insert A, B
-  expect((await app.inject({ path: "/rl/ping", remoteAddress: "10.0.0.1" })).status).toBe(200);
-  expect((await app.inject({ path: "/rl/ping", remoteAddress: "10.0.0.2" })).status).toBe(200);
-  // Touch A so B becomes oldest LRU
-  expect((await app.inject({ path: "/rl/ping", remoteAddress: "10.0.0.1" })).status).toBe(200);
-  // Insert C -> evicts B, NOT A, and returns 200 (no global lockout)
-  expect((await app.inject({ path: "/rl/ping", remoteAddress: "10.0.0.3" })).status).toBe(200);
-  // A still has count=2 -> next call is 429
-  expect((await app.inject({ path: "/rl/ping", remoteAddress: "10.0.0.1" })).status).toBe(429);
-  // B was evicted -> starts fresh at count=1 -> 200
-  expect((await app.inject({ path: "/rl/ping", remoteAddress: "10.0.0.2" })).status).toBe(200);
-  await app.close();
-});
-
-test("csrf validates explicit Origin before Sec-Fetch-Site: none and rejects Origin: null even with same-origin Referer", async () => {
-  @Controller("/csrf-check")
-  class CsrfController {
-    @Post("/mutate")
-    mutate() {
-      return { ok: true };
-    }
-  }
-  localMetadata(CsrfController);
-  const feature = defineModule({ name: "CsrfCheck", providers: [CsrfController] });
-  const app = await HttpFactory.create(
-    defineModule({
-      name: "CsrfRoot",
-      imports: [
-        feature,
-        HttpModule.forRoot({
-          controllers: [CsrfController],
-          middleware: [csrf()],
-        }),
-      ],
-    }),
-  );
-
-  expect(
-    (
-      await app.inject({
-        method: "POST",
-        path: "/csrf-check/mutate",
-        headers: {
-          host: "app.test",
-          "sec-fetch-site": "none",
-          origin: "https://attacker.test",
-        },
-      })
-    ).status,
-  ).toBe(403);
-
-  expect(
-    (
-      await app.inject({
-        method: "POST",
-        path: "/csrf-check/mutate",
-        headers: {
-          host: "app.test",
-          origin: "null",
-          referer: "http://app.test/form",
-        },
-      })
-    ).status,
-  ).toBe(403);
-
-  expect(
-    (
-      await app.inject({
-        method: "POST",
-        path: "/csrf-check/mutate",
-        headers: {
-          host: "app.test:80",
-          origin: "http://app.test",
-        },
-      })
-    ).status,
-  ).toBe(201);
-
-  await app.close();
-});
-
 test("CookieJar.apply appends set-cookie in-place when headers are mutable and clones when immutable", () => {
   const req = new Request("http://localhost/") as unknown as Bun.BunRequest;
   const jar = new CookieJar(req);
@@ -271,6 +167,17 @@ test("RouteInfo copies limits and response schemas and prefix-scoped middleware 
     },
   };
 
+  const probeOnly: HttpMiddlewareFn = Object.assign(
+    async (ctx: HttpContext, next: () => Promise<Response>) => {
+      calls.push(`probe:${ctx.path}`);
+      return next();
+    },
+    {
+      matchMethods: ["GET", "HEAD"] as const,
+      matchPaths: ["/rpc/call"] as const,
+    },
+  );
+
   @Controller("/api")
   class ApiController {
     @Get("/fast")
@@ -279,7 +186,9 @@ test("RouteInfo copies limits and response schemas and prefix-scoped middleware 
     }
 
     @Post("/upload", { limits, response: responseSchema })
-    upload(_input: Input<{ limits: typeof limits; response: typeof responseSchema }, "/upload">) {
+    upload(
+      _input: RouteContext<{ limits: typeof limits; response: typeof responseSchema }, "/upload">,
+    ) {
       return { ok: true };
     }
   }
@@ -299,7 +208,7 @@ test("RouteInfo copies limits and response schemas and prefix-scoped middleware 
   const { server } = await startHttp({
     feature,
     controllers: [ApiController, RpcDummyController],
-    middleware: [rpcOnly],
+    middleware: [rpcOnly, probeOnly],
   });
 
   const uploadRoute = server.routes.find((r) => r.path === "/api/upload")!;
@@ -307,9 +216,10 @@ test("RouteInfo copies limits and response schemas and prefix-scoped middleware 
   expect(uploadRoute.response).toBe(responseSchema);
 
   expect((await server.fetch("/api/fast")).status).toBe(200);
+  expect((await server.fetch({ method: "POST", path: "/api/upload" })).status).toBe(201);
   expect(calls).toEqual([]);
   expect((await server.fetch("/rpc/call")).status).toBe(200);
-  expect(calls).toEqual(["/rpc/call"]);
+  expect(calls).toEqual(["/rpc/call", "probe:/rpc/call"]);
 });
 
 test("discoverGateway walks prototype chain for inherited lifecycle handlers", () => {

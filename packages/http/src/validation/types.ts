@@ -147,6 +147,7 @@ export type SyncResponseSerializer = (value: unknown, status: number) => string 
 /** Compiled per-route response validation + whitelist serialization handles. */
 export interface CompiledResponseProcessor {
   readonly syncSerializer: SyncResponseSerializer | undefined;
+  readonly usesContext?: boolean;
   readonly processAndSerialize:
     | ((
         value: unknown,

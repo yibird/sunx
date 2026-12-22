@@ -164,32 +164,18 @@ function isBlankText(raw: string): boolean {
   return true;
 }
 
-/**
- * Decodes a request body based on `Content-Type` without cloning unless `preserveRaw` is true.
- * Uses `try/catch` instead of `.catch()` closures to avoid per-request closure allocations.
- */
-export async function decodeBody(
+const SHARED_UTF8_DECODER = new TextDecoder();
+
+async function decodeRawBodyBytes(
+  bytes: Uint8Array,
   req: BunRequest,
-  preserveRaw?: boolean,
-  limits?: MultipartLimits,
+  limits: MultipartLimits | undefined,
 ): Promise<unknown> {
-  if (req.bodyUsed)
-    throw new HttpError(500, "Request body was already consumed before input validation.", {
-      expose: false,
-    });
-  if (req.body === null) return undefined;
-  const cl = req.headers.get("content-length");
-  if (cl !== null && (cl === "0" || cl.trim() === "0") && !req.headers.has("transfer-encoding"))
-    return undefined;
-  const src = preserveRaw === true ? req.clone() : req;
   const ct = normalizeContentType(req.headers.get("content-type"));
+  if (ct === "application/octet-stream") return bytes;
   if (ct === "application/json" || ct.endsWith("+json")) {
-    let raw: string;
-    try {
-      raw = await src.text();
-    } catch {
-      throw new BodyDecodeError("Invalid request body: unable to read JSON payload.");
-    }
+    if (bytes.byteLength === 0) return undefined;
+    const raw = SHARED_UTF8_DECODER.decode(bytes);
     if (isBlankText(raw)) return undefined;
     try {
       return JSON.parse(raw);
@@ -197,6 +183,71 @@ export async function decodeBody(
       throw new BodyDecodeError("Invalid request body: malformed JSON.");
     }
   }
+  if (ct === "application/x-www-form-urlencoded") {
+    return entriesToObj(new URLSearchParams(SHARED_UTF8_DECODER.decode(bytes)));
+  }
+  if (ct === "multipart/form-data") {
+    let fd: unknown;
+    try {
+      fd = await new Response(bytes as Uint8Array<ArrayBuffer>, {
+        headers: req.headers,
+      }).formData();
+    } catch {
+      throw new BodyDecodeError("Invalid request body: malformed form data.");
+    }
+    const entries = fd as Iterable<readonly [string, unknown]>;
+    if (limits !== undefined) enforceMultipartLimits(entries, limits);
+    return entriesToObj(entries);
+  }
+  return SHARED_UTF8_DECODER.decode(bytes);
+}
+
+/**
+ * Decodes a request body based on `Content-Type` without cloning unless `preserveRaw` is true.
+ * Uses `try/catch` instead of `.catch()` closures to avoid per-request closure allocations.
+ * If an upstream middleware already supplied `parsedBody` or `rawBody` on `ctx`, reuses it directly.
+ */
+export async function decodeBody(
+  req: BunRequest,
+  preserveRaw?: boolean,
+  limits?: MultipartLimits,
+  ctx?: HttpContext,
+): Promise<unknown> {
+  if (ctx !== undefined) {
+    if (ctx instanceof RequestContext) {
+      if (ctx.hasParsedBody) return ctx.parsedBody;
+    } else if (ctx.parsedBody !== undefined) {
+      return ctx.parsedBody;
+    }
+    if (ctx.rawBody !== undefined) {
+      return decodeRawBodyBytes(ctx.rawBody, req, limits);
+    }
+  }
+  if (req.bodyUsed)
+    throw new HttpError(500, "Request body was already consumed before input validation.", {
+      expose: false,
+    });
+  if (req.body === null) return undefined;
+  const ct = normalizeContentType(req.headers.get("content-type"));
+  if (ct === "application/json" || ct.endsWith("+json")) {
+    const src = preserveRaw === true ? req.clone() : req;
+    let raw: string;
+    try {
+      raw = await src.text();
+    } catch {
+      throw new BodyDecodeError("Invalid request body: unable to read JSON payload.");
+    }
+    if (raw.length === 0 || isBlankText(raw)) return undefined;
+    try {
+      return JSON.parse(raw);
+    } catch {
+      throw new BodyDecodeError("Invalid request body: malformed JSON.");
+    }
+  }
+  const cl = req.headers.get("content-length");
+  if (cl !== null && (cl === "0" || cl.trim() === "0") && !req.headers.has("transfer-encoding"))
+    return undefined;
+  const src = preserveRaw === true ? req.clone() : req;
   if (ct === "application/x-www-form-urlencoded" || ct === "multipart/form-data") {
     let fd: unknown;
     try {

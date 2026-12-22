@@ -4,7 +4,7 @@ import {
   defineRouteSchemas,
   Get,
   type InferSchemaOutput,
-  type Input,
+  type RouteContext,
   type RouteParams,
   type StandardSchemaV1,
 } from "../index.ts";
@@ -30,8 +30,8 @@ const CreateUser: StandardSchemaV1<unknown, { name: string; age: number }> = {
 const _Query = defineRouteSchemas({ query: NumberId, body: CreateUser });
 const Params = defineRouteSchemas({ params: NumberId });
 
-type Typed = Input<typeof _Query, "/users/:id">;
-type Raw = Input<{}, "/users/:id/posts/:postId">;
+type Typed = RouteContext<typeof _Query, "/users/:id">;
+type Raw = RouteContext<"/users/:id/posts/:postId">;
 
 type _Query = Assert<Typed["query"] extends number ? true : false>;
 type _Body = Assert<Typed["body"] extends { name: string; age: number } ? true : false>;
@@ -44,7 +44,7 @@ type _Root = Assert<RouteParams<"/"> extends Readonly<Record<string, string>> ? 
 type _Single = Assert<RouteParams<"/users/:id"> extends { id: string } ? true : false>;
 type _Wildcard = Assert<RouteParams<"/files/*"> extends { "*": string } ? true : false>;
 
-type UndefSchemas = Input<
+type UndefSchemas = RouteContext<
   { params: undefined; query: undefined; headers: undefined; body: undefined },
   "/users/:id"
 >;
@@ -75,14 +75,14 @@ test("route decorators accept schemas directly and infer the handler input", () 
   @Controller("users")
   class UsersController {
     @Get("/:id", Params)
-    find(input: Input<typeof Params, "/:id">) {
-      const id: number = input.params;
+    find(ctx: RouteContext<typeof Params, "/:id">) {
+      const id: number = ctx.params;
       return { id };
     }
 
     @Get("/:id/raw")
-    raw(input: Input<{}, "/:id/raw">) {
-      const id: string = input.params.id;
+    raw(ctx: RouteContext<"/:id/raw">) {
+      const id: string = ctx.params.id;
       return { id };
     }
   }

@@ -4,19 +4,14 @@ import { defineModule, type ModuleRef } from "@sunxjs/core";
 import * as fc from "fast-check";
 import * as v from "valibot";
 import {
-  bodyLimit,
   Controller,
-  cors,
-  csrf,
-  etag,
+  ForbiddenError,
   Get,
-  healthCheck,
   HttpDefinitionError,
   HttpError,
   HttpServer,
   HttpValidationError,
   Post,
-  rateLimit,
   type HttpContext,
   type HttpMiddleware,
 } from "../../index.ts";
@@ -241,12 +236,24 @@ class MethodCaseController {
 }
 localMetadata(MethodCaseController);
 
-test("mixed-case HTTP methods normalize ctx.method to uppercase across routing, HEAD fallback, csrf, and etag", async () => {
+test("mixed-case HTTP methods normalize ctx.method to uppercase across routing, middleware, and HEAD fallback", async () => {
+  const methodGuard: HttpMiddleware = {
+    async handle(ctx, next) {
+      if (ctx.method === "POST" && ctx.headers.get("origin") !== "http://localhost") {
+        throw new ForbiddenError("Origin required");
+      }
+      const res = await next();
+      if (ctx.method === "GET" || ctx.method === "HEAD") {
+        res.headers.set("x-normalized-method", ctx.method);
+      }
+      return res;
+    },
+  };
   const feature = defineModule({ name: "MethodCase", providers: [MethodCaseController] });
   const { app } = createHttpApp({
     feature,
     controllers: [MethodCaseController],
-    middleware: [csrf({ requireOrigin: true }), etag()],
+    middleware: [methodGuard],
   });
   await app.init();
   const server = app.get(HttpServer);
@@ -273,14 +280,15 @@ test("mixed-case HTTP methods normalize ctx.method to uppercase across routing, 
 
       const getRes = await server.fetch(mkReq(g, "/case/item"));
       expect(getRes.status).toBe(200);
-      expect(getRes.headers.get("etag")).toBeTruthy();
+      expect(getRes.headers.get("x-normalized-method")).toBe("GET");
       expect(await getRes.json()).toEqual({ method: "GET" });
 
       const headRes = await server.fetch(mkReq(h, "/case/item"));
       expect(headRes.status).toBe(200);
+      expect(headRes.headers.get("x-normalized-method")).toBe("HEAD");
       expect(await headRes.text()).toBe("");
 
-      // Mixed-case POST without Origin MUST still be rejected by csrf (not bypassed!)
+      // Mixed-case POST without Origin MUST still be rejected by middleware (not bypassed!)
       const blocked = await server.fetch(mkReq(p, "/case/write"));
       expect(blocked.status).toBe(403);
 
@@ -407,10 +415,25 @@ test("draining rejects normal and /readyz requests with 503 while admitting /liv
     providers: [DrainController],
     exports: [DrainController],
   });
+  const probeMw: HttpMiddleware = {
+    matchMethods: ["GET", "HEAD"],
+    matchPaths: ["/livez", "/readyz"],
+    drainExemptPaths: ["/livez"],
+    handle(ctx, next) {
+      const p = extractPathname(ctx.request.url);
+      if (p === "/livez" || p === "/readyz") {
+        return new Response(ctx.method === "HEAD" ? null : '{"status":"ok"}', {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return next();
+    },
+  };
   const { app } = createHttpApp({
     feature,
     controllers: [DrainController],
-    middleware: [healthCheck({ livenessPath: "/livez", readinessPath: "/readyz" })],
+    middleware: [probeMw],
     options: {
       shutdown: {
         allowDuringDrain: (req) => new URL(req.url).pathname === "/drain/exempt",
@@ -433,7 +456,7 @@ test("draining rejects normal and /readyz requests with 503 while admitting /liv
   const { app: app2 } = createHttpApp({
     feature,
     controllers: [DrainController],
-    middleware: [healthCheck({ livenessPath: "/livez", readinessPath: "/readyz" })],
+    middleware: [probeMw],
     options: {
       shutdown: {
         drainDelay: 300,
@@ -519,168 +542,7 @@ test("resolveClientIp resists X-Forwarded-For spoofing across none, hops, set, a
 });
 
 // ---------------------------------------------------------------------------
-// 9. P1.7 / P2.4: Streaming Chunked bodyLimit Without Content-Length
-// ---------------------------------------------------------------------------
-
-@Controller("/chunk")
-class ChunkController {
-  @Post("/echo")
-  async echo(ctx: HttpContext) {
-    return { text: await ctx.request.text() };
-  }
-}
-localMetadata(ChunkController);
-
-test("bodyLimit enforces maxBytes over chunked streams without Content-Length across arbitrary chunk splits", async () => {
-  const MAX = 32;
-  const feature = defineModule({ name: "ChunkProp", providers: [ChunkController] });
-  const { app } = createHttpApp({
-    feature,
-    controllers: [ChunkController],
-    middleware: [bodyLimit({ maxBytes: MAX })],
-  });
-  await app.init();
-  const server = app.get(HttpServer);
-
-  await fc.assert(
-    fc.asyncProperty(
-      fc.array(fc.stringMatching(/^[a-z]{1,12}$/), { minLength: 1, maxLength: 8 }),
-      async (chunks) => {
-        const expected = chunks.join("");
-        const encoder = new TextEncoder();
-        const stream = new ReadableStream<Uint8Array>({
-          start(controller) {
-            for (const c of chunks) controller.enqueue(encoder.encode(c));
-            controller.close();
-          },
-        });
-        const req = new Request("http://localhost/chunk/echo", {
-          method: "POST",
-          headers: { "content-type": "text/plain" },
-          body: stream,
-        });
-        const res = await server.fetch(req);
-        if (expected.length > MAX) {
-          expect(res.status).toBe(413);
-        } else {
-          expect(res.status).toBe(201);
-          expect(await res.json()).toEqual({ text: expected });
-        }
-      },
-    ),
-    { numRuns: 35 },
-  );
-});
-
-// ---------------------------------------------------------------------------
-// 10. Built-in Middleware Security & Cache Matrix (cors, csrf, etag, rateLimit)
-// ---------------------------------------------------------------------------
-
-@Controller("/sec")
-class SecController {
-  @Get("/data")
-  data() {
-    return { v: "stable" };
-  }
-  @Get("/stream")
-  stream() {
-    const enc = new TextEncoder();
-    return new Response(
-      new ReadableStream<Uint8Array>({
-        start(c) {
-          for (let i = 0; i < 6; i++) c.enqueue(enc.encode("abcdefgh"));
-          c.close();
-        },
-      }),
-      { headers: { "content-type": "text/plain" } },
-    );
-  }
-  @Post("/mutate")
-  mutate() {
-    return { mutated: true };
-  }
-}
-localMetadata(SecController);
-
-test("cors allowlist reflection, csrf double-submit, etag 304, and rateLimit active-quota preservation hold", async () => {
-  const feature = defineModule({ name: "SecProp", providers: [SecController] });
-  const { app } = createHttpApp({
-    feature,
-    controllers: [SecController],
-    middleware: [
-      cors({ origin: ["https://allowed.test"] }),
-      csrf({ doubleSubmit: true }),
-      etag({ weak: true, maxBytes: 32 }),
-      rateLimit({
-        limit: 2,
-        windowMs: 60_000,
-        maxEntries: 3,
-        keyGenerator: (ctx) => ctx.headers.get("x-client") ?? "default",
-      }),
-    ],
-  });
-  await app.init();
-  const server = app.get(HttpServer);
-
-  // CORS origin allowlist + Vary: Origin
-  const okCors = await server.fetch({
-    path: "/sec/data",
-    headers: { origin: "https://allowed.test", "x-client": "c1" },
-  });
-  expect(okCors.headers.get("access-control-allow-origin")).toBe("https://allowed.test");
-  expect(okCors.headers.get("vary")).toContain("Origin");
-  const tag = okCors.headers.get("etag")!;
-  expect(tag).toMatch(/^W\/"/);
-
-  const badCors = await server.fetch({
-    path: "/sec/data",
-    headers: { origin: "https://evil.test", "x-client": "c1" },
-  });
-  expect(badCors.headers.get("access-control-allow-origin")).toBeNull();
-
-  // ETag If-None-Match weak/strong list -> 304 bodyless preserving ETag
-  const notMod = await server.fetch({
-    path: "/sec/data",
-    headers: { "if-none-match": `"other", ${tag.slice(2)}`, "x-client": "c2" },
-  });
-  expect(notMod.status).toBe(304);
-  expect(notMod.headers.get("etag")).toBe(tag);
-  expect(await notMod.text()).toBe("");
-
-  // CSRF double-submit: extract issued token and verify tamper rejection
-  const csrfCookie = okCors.headers
-    .getSetCookie()
-    .find((c) => c.startsWith("csrf-token="))!
-    .split(";")[0]!;
-  const csrfVal = csrfCookie.slice("csrf-token=".length);
-
-  const badCsrf = await server.fetch({
-    method: "POST",
-    path: "/sec/mutate",
-    headers: {
-      origin: "http://localhost",
-      cookie: csrfCookie,
-      "x-csrf-token": `${csrfVal}x`,
-      "x-client": "c3",
-    },
-  });
-  expect(badCsrf.status).toBe(403);
-
-  // Oversized streaming response bypasses ETag without deadlocking on Request/Response.clone() tee cancel (CE6)
-  const bigStream = await server.fetch({ path: "/sec/stream", headers: { "x-client": "c3" } });
-  expect(bigStream.status).toBe(200);
-  expect(bigStream.headers.get("etag")).toBeNull();
-  expect((await bigStream.text()).length).toBe(48);
-
-  // rateLimit maxEntries=3 saturated (LRU order: c1, c2, c3): new key c4 evicts oldest LRU key c1 instead of global 429
-  const c4Allowed = await server.fetch({ path: "/sec/data", headers: { "x-client": "c4" } });
-  expect(c4Allowed.status).toBe(200);
-  const c3StillTracked = await server.fetch({ path: "/sec/data", headers: { "x-client": "c3" } });
-  expect(c3StillTracked.status).toBe(200);
-});
-
-// ---------------------------------------------------------------------------
-// 11. Validation Prototype-Pollution Immunity & Raw Input Stripping
+// 9. Validation Prototype-Pollution Immunity & Raw Input Stripping
 // ---------------------------------------------------------------------------
 
 test("validateRouteInput resists prototype pollution keys and strips raw Valibot input from issues", async () => {

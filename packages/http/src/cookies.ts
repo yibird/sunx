@@ -131,6 +131,9 @@ export class CookieJar {
     );
     return this;
   }
+  get hasPending(): boolean {
+    return (this.#pending?.size ?? 0) > 0;
+  }
   apply(response: Response): Response {
     if (!this.#pending?.size) return response;
     try {

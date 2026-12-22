@@ -1,20 +1,20 @@
 import { defineModule } from "@sunxjs/core";
-import { Controller, Get, Post, type Input } from "@sunxjs/http";
+import { Controller, Get, Post, type RouteContext } from "@sunxjs/http";
 import { serveExample } from "./_shared.ts";
 
 @Controller("api/v1/")
 class ItemsController {
   @Get("items/")
-  list(input: Input) {
+  list(ctx: RouteContext) {
     return {
       items: [{ id: "1", name: "Ada" }],
-      filter: input.query.get("filter"), // 未声明 query schema，保持 URLSearchParams
+      filter: ctx.query.get("filter"), // 未声明 query schema，保持 URLSearchParams
     };
   }
 
   @Get("items/:id")
-  find(input: Input<{}, "items/:id">) {
-    return { id: input.params.id };
+  find(ctx: RouteContext<"items/:id">) {
+    return { id: ctx.params.id };
   }
 
   @Post("items/", {
@@ -38,8 +38,8 @@ class ItemsController {
   }
 
   @Get("redirect")
-  redirect(input: Input) {
-    return input.redirect("/api/v1/items");
+  redirect(ctx: RouteContext) {
+    return ctx.redirect("/api/v1/items");
   }
 }
 

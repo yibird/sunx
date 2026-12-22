@@ -18,7 +18,7 @@ import {
   HttpServer,
   type HttpContext,
   type HttpMiddleware,
-  type Input,
+  type RouteContext,
   type HttpModuleOptions,
 } from "../index.ts";
 
@@ -63,7 +63,7 @@ class UsersController {
   constructor(private readonly greetings: GreetingService) {}
 
   @Get("/:id")
-  find(ctx: Input<{}, "/:id">) {
+  find(ctx: RouteContext<"/:id">) {
     return { id: ctx.params.id, message: this.greetings.greeting(ctx.params.id) };
   }
 

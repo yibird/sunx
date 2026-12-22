@@ -12,7 +12,7 @@ import {
   Post,
   type HttpApp,
   type HttpMiddlewareFn,
-  type Input,
+  type RouteContext,
   type StandardSchemaV1,
 } from "../index.ts";
 import { typebox } from "../src/validation/typebox.ts";
@@ -75,7 +75,7 @@ describe("Response Schema runtime projection, validation, and fast serialization
 
       // Tier 2: context fast route (sync & async)
       @Get("/:id", { response: PublicUser })
-      async byId(ctx: Input<{}, "/:id">) {
+      async byId(ctx: RouteContext<"/:id">) {
         await Promise.resolve();
         return {
           id: ctx.params.id,
@@ -94,7 +94,7 @@ describe("Response Schema runtime projection, validation, and fast serialization
         body: CreateUserBody,
         response: PublicUser,
       })
-      create(ctx: Input<{ body: typeof CreateUserBody }>) {
+      create(ctx: RouteContext<{ body: typeof CreateUserBody }>) {
         return {
           id: "u_new",
           name: ctx.body.name,

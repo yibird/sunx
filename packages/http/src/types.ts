@@ -1,7 +1,9 @@
+// @sunxjs/transform-ignore
 import type { BunRequest } from "bun";
 import type { ScopeContext } from "@sunxjs/core";
 import type { CookieJar } from "./cookies.ts";
-import type { SseStream } from "./realtime.ts";
+import type { SseStream } from "./sse/stream.ts";
+import type { HttpSession } from "./session/http-session.ts";
 import type {
   HttpSchema,
   MultipartLimits,
@@ -33,6 +35,7 @@ export interface RouteInfo {
 }
 export type RouteResult = Response | SseStream | object | string | null | undefined;
 export type HttpNext = () => Promise<Response>;
+export type HttpSyncNext = () => Response | Promise<Response>;
 export interface HttpContext<P = Readonly<Record<string, string>>> {
   readonly req: BunRequest;
   readonly request: BunRequest;
@@ -47,6 +50,16 @@ export interface HttpContext<P = Readonly<Record<string, string>>> {
   readonly searchParams: URLSearchParams;
   /** 始终为原始请求 `Headers`（不受 `headers` Schema 校验结果覆盖）。 */
   readonly requestHeaders: Headers;
+  /** 预先快照的传输层 `Content-Length` 字节数（无请求体、分块传输或非法值时为 `undefined`）。 */
+  readonly transportBodyLength?: number;
+  /** 读取上游解码中间件（如 `@sunxjs/http-msgpack`）注入的预解析请求体。 */
+  readonly parsedBody?: unknown;
+  /** 由上游解码中间件注入预解析请求体，供路由 Schema 校验与控制器直接消费。 */
+  setParsedBody?(value: unknown): void;
+  /** 读取上游验签中间件（如 `@sunxjs/http-webhook`）注入的原始请求体字节。 */
+  readonly rawBody?: Uint8Array;
+  /** 由上游中间件注入原始请求体字节，使下游 Schema 校验免于触发 `request.bodyUsed` 报错。 */
+  setRawBody?(bytes: Uint8Array): void;
   /** 经 Schema 校验后的强类型输入集合（仅当路由声明对应 Schema 时存在对应字段）。 */
   readonly valid?: Readonly<{
     readonly params?: unknown;
@@ -61,6 +74,7 @@ export interface HttpContext<P = Readonly<Record<string, string>>> {
   set<T>(key: StateKey<T>, value: T): void;
   delete(key: StateKey<unknown>): boolean;
   readonly cookies: CookieJar;
+  readonly session: HttpSession;
   readonly ip: string | undefined;
   readonly signal: AbortSignal;
   onAbort(listener: (reason?: unknown) => void): () => void;
@@ -72,14 +86,31 @@ export interface HttpContext<P = Readonly<Record<string, string>>> {
   redirect(url: string, status?: number): Response;
   noContent(init?: ResponseInit): Response;
 }
+export interface HttpMiddlewareMetadata {
+  /** 可选中间件诊断名称（如 `"sunx:http-cors"`）。 */
+  readonly name?: string;
+  /** 仅挂载到该路径前缀下的已匹配路由（未匹配路由回退链仍会执行）。 */
+  readonly pathPrefix?: string;
+  /** 仅挂载到指定 HTTP 方法集合内的已匹配路由。 */
+  readonly matchMethods?: readonly HttpMethod[];
+  /** 仅挂载到路径模板可能命中此列表中任一路径的已匹配路由。 */
+  readonly matchPaths?: readonly string[];
+  /** 优雅停机排空期（`draining`）豁免 `503` 的请求路径列表（如 `["/livez"]`）。 */
+  readonly drainExemptPaths?: readonly string[];
+  /** 是否在进入中间件链前预先快照传输层 `Content-Length` 到 `ctx.transportBodyLength`。 */
+  readonly captureTransportBodyLength?: boolean;
+  /**
+   * 声明该中间件兼容同步 `Response` 返回值（先判断 `out instanceof Response` 或使用 `await next()`，而非直接调用 `next().then(...)`）。
+   * 启用后，当下游层与终端路由均为同步时，`next()` 直接返回同步 `Response` 对象，保留零 `Promise` 快速路径。
+   */
+  readonly sync?: boolean;
+}
 export type HttpMiddlewareFn = ((
   ctx: HttpContext,
   next: HttpNext,
-) => Response | Promise<Response>) & {
-  readonly pathPrefix?: string;
-};
-export interface HttpMiddleware {
-  readonly pathPrefix?: string;
+) => Response | Promise<Response>) &
+  HttpMiddlewareMetadata;
+export interface HttpMiddleware extends HttpMiddlewareMetadata {
   handle(ctx: HttpContext, next: HttpNext): Response | Promise<Response>;
 }
 export interface UpgradeContext {

@@ -2,10 +2,8 @@ import { afterEach, expect, test } from "bun:test";
 import { defineModule } from "@sunxjs/core";
 import {
   Controller,
-  cors,
   WebSocket as WebSocketEndpoint,
   Get,
-  healthCheck,
   HttpFactory,
   HttpModule,
   OnClose,
@@ -14,6 +12,7 @@ import {
   OnUpgrade,
   type HttpApp,
   type HttpContext,
+  type HttpMiddleware,
   type SocketContext,
   type UpgradeContext,
   type UpgradeResult,
@@ -42,6 +41,18 @@ test("live Bun.serve exposes ctx.ip via server.requestIP and trustedProxies, and
   }
   localMetadata(LiveIpController);
 
+  const preflightMw: HttpMiddleware = {
+    handle(ctx, next) {
+      if (ctx.method === "OPTIONS" && ctx.headers.get("origin") === "https://browser.test") {
+        return new Response(null, {
+          status: 204,
+          headers: { "access-control-allow-origin": "https://browser.test" },
+        });
+      }
+      return next();
+    },
+  };
+
   const feature = defineModule({ name: "LiveIp", providers: [LiveIpController] });
   const app = await HttpFactory.create(
     defineModule({
@@ -49,7 +60,7 @@ test("live Bun.serve exposes ctx.ip via server.requestIP and trustedProxies, and
       imports: [
         feature,
         HttpModule.forRoot({
-          middleware: [cors({ origin: "https://browser.test", methods: ["GET", "POST"] })],
+          middleware: [preflightMw],
           server: { port: 0, hostname: "127.0.0.1", trustedProxies: 1 },
         }),
       ],
@@ -98,6 +109,18 @@ test("live draining exempts built-in healthCheck liveness and custom shutdown.al
   }
   localMetadata(K8sController);
 
+  const probeMw: HttpMiddleware = {
+    matchMethods: ["GET", "HEAD"],
+    matchPaths: ["/livez", "/readyz"],
+    drainExemptPaths: ["/livez"],
+    handle(ctx, next) {
+      const p = new URL(ctx.request.url).pathname;
+      if (p === "/livez") return ctx.json({ status: "ok" });
+      if (p === "/readyz") return ctx.json({ status: "ok", checks: {} });
+      return next();
+    },
+  };
+
   const feature = defineModule({ name: "K8s", providers: [K8sController] });
   const app = await HttpFactory.create(
     defineModule({
@@ -105,7 +128,7 @@ test("live draining exempts built-in healthCheck liveness and custom shutdown.al
       imports: [
         feature,
         HttpModule.forRoot({
-          middleware: [healthCheck()],
+          middleware: [probeMw],
           server: { port: 0, hostname: "127.0.0.1" },
           shutdown: {
             drainDelay: 150,
