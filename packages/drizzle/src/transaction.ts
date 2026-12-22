@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Database } from "bun:sqlite";
 import type { EventBus, Logger } from "@sunxjs/core";
+import { errorMessage, isPromiseLike, raceWithAbort } from "@sunxjs/core/internal";
 import type { AfterCommitCallback } from "@sunxjs/sql";
 import { SQL } from "bun";
 import {
@@ -82,14 +83,6 @@ export function bunSqlOf(tx: unknown): SQL {
   );
 }
 
-function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
-  return (
-    value !== null &&
-    (typeof value === "object" || typeof value === "function") &&
-    typeof (value as { then?: unknown }).then === "function"
-  );
-}
-
 function isAbortError(error: unknown, signal: AbortSignal | undefined): boolean {
   if (!signal?.aborted) return false;
   if (error === signal.reason) return true;
@@ -102,25 +95,6 @@ function abortReason(signal: AbortSignal): Error {
   const err = new Error(reason === undefined ? "Transaction aborted." : String(reason));
   err.name = "AbortError";
   return err;
-}
-
-function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
-  if (!signal) return promise;
-  if (signal.aborted) return Promise.reject(abortReason(signal));
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(abortReason(signal));
-    signal.addEventListener("abort", onAbort, { once: true });
-    promise.then(
-      (value) => {
-        signal.removeEventListener("abort", onAbort);
-        resolve(value);
-      },
-      (error: unknown) => {
-        signal.removeEventListener("abort", onAbort);
-        reject(error);
-      },
-    );
-  });
 }
 
 function safeLog(fn: () => void): void {
@@ -445,7 +419,9 @@ export class DrizzleTransactionHost<TDb extends object = any> {
 
         client.exec("BEGIN");
         try {
-          const result = await this.#als.run(nextStore, () => raceWithAbort(fn(this.db), signal));
+          const result = await this.#als.run(nextStore, () =>
+            raceWithAbort(fn(this.db), signal, abortReason),
+          );
           if (signal?.aborted) {
             rolledBackReason = "aborted";
             throw abortReason(signal);
@@ -520,7 +496,9 @@ export class DrizzleTransactionHost<TDb extends object = any> {
 
     client.exec(`SAVEPOINT ${spName}`);
     try {
-      const result = await this.#als.run(nextStore, () => raceWithAbort(fn(this.db), signal));
+      const result = await this.#als.run(nextStore, () =>
+        raceWithAbort(fn(this.db), signal, abortReason),
+      );
       if (signal?.aborted) {
         rolledBackReason = "aborted";
         throw abortReason(signal);
@@ -599,7 +577,9 @@ export class DrizzleTransactionHost<TDb extends object = any> {
             outerActive: true,
           };
           try {
-            const res = await this.#als.run(nextStore, () => raceWithAbort(fn(rawTx), signal));
+            const res = await this.#als.run(nextStore, () =>
+              raceWithAbort(fn(rawTx), signal, abortReason),
+            );
             if (signal?.aborted) {
               rolledBackReason = "aborted";
               throw abortReason(signal);
@@ -676,7 +656,9 @@ export class DrizzleTransactionHost<TDb extends object = any> {
             outerActive: true,
           };
           try {
-            const res = await this.#als.run(nextStore, () => raceWithAbort(fn(rawTx), signal));
+            const res = await this.#als.run(nextStore, () =>
+              raceWithAbort(fn(rawTx), signal, abortReason),
+            );
             if (signal?.aborted) {
               rolledBackReason = "aborted";
               throw abortReason(signal);
@@ -725,7 +707,7 @@ export class DrizzleTransactionHost<TDb extends object = any> {
     try {
       await callback();
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorMessage(error);
       safeLog(() =>
         this.#logger?.error(`Drizzle afterCommit callback failed on "${this.name}".`, error, {
           event: DRIZZLE_EVENTS.TransactionAfterCommitFailed,

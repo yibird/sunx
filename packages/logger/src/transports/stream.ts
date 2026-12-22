@@ -1,4 +1,5 @@
 import type { LogLevel } from "@sunxjs/core";
+import { isPromiseLike } from "@sunxjs/core/internal";
 import { LoggerConfigurationError, LoggerTransportError } from "../errors.ts";
 import {
   INTERNAL_DIRECT_WRITE,
@@ -228,7 +229,7 @@ export class StreamTransport implements LogTransport {
         await new Promise<void>((resolve, reject) => {
           try {
             const ret = this.#nodeStream!.end!();
-            if (ret && typeof (ret as PromiseLike<unknown>).then === "function") {
+            if (isPromiseLike(ret)) {
               Promise.resolve(ret).then(() => resolve(), reject);
             } else {
               resolve();

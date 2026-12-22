@@ -5,6 +5,7 @@ import {
   ProviderNotFoundError,
   type InjectionToken,
 } from "@sunxjs/core";
+import { isPromiseLike } from "@sunxjs/core/internal";
 import { PrismaClientNotFoundError, PrismaTransactionError } from "./errors.ts";
 import {
   DEFAULT_PRISMA_NAME,
@@ -61,14 +62,6 @@ export function InjectTransactionHost(name: string = DEFAULT_PRISMA_NAME) {
     }
     return () => resolvePrismaToken(token, connectionName);
   };
-}
-
-function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
-  return (
-    value !== null &&
-    (typeof value === "object" || typeof value === "function") &&
-    typeof (value as { then?: unknown }).then === "function"
-  );
 }
 
 /**

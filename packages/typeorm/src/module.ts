@@ -16,6 +16,7 @@ import {
   type ProviderLike,
   type ResolvedDependencies,
 } from "@sunxjs/core";
+import { errorMessage, isNonArrayObject } from "@sunxjs/core/internal";
 
 type ClassConstructor<T> = new (...args: never[]) => T;
 import { DataSource, EntityManager, type DataSourceOptions, type EntityTarget } from "typeorm";
@@ -93,10 +94,6 @@ const featureMarkers = new WeakMap<
 >();
 
 const DESTROY_HOOK_PREFIX = "sunx:typeorm:lifecycle:";
-
-function isRecord(value: unknown): boolean {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function validateExtraOptions(options: TypeOrmModuleExtraOptions): void {
   if (options.global !== undefined && typeof options.global !== "boolean") {
@@ -277,7 +274,7 @@ async function initializeWithRetry(
     } catch (error) {
       lastError = error;
       if (attempt < maxAttempts) {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = errorMessage(error);
         safeLog(() =>
           logger.warn(
             `TypeORM DataSource "${name}" initialization failed (attempt ${attempt}/${maxAttempts}); retrying in ${extra.retryDelay}ms.`,
@@ -360,7 +357,7 @@ function buildDataSourceModule(
         rootLogger: Logger,
         eventBus: EventBus,
       ): Promise<DataSource> => {
-        if (!isRecord(rawOptions)) {
+        if (!isNonArrayObject(rawOptions)) {
           throw new TypeOrmConfigurationError(
             `TypeOrmModule("${dataSourceName}") options must be an object.`,
           );
@@ -509,7 +506,7 @@ function buildDataSourceModule(
  */
 export class TypeOrmModule {
   static forRoot(options: TypeOrmModuleOptions): DynamicModule {
-    if (!isRecord(options)) {
+    if (!isNonArrayObject(options)) {
       throw new TypeOrmConfigurationError("TypeOrmModule.forRoot() options must be an object.");
     }
     const { extra } = stripExtraOptions(options);
@@ -525,7 +522,7 @@ export class TypeOrmModule {
   static forRootAsync<const D extends readonly ProviderDependency[] = readonly []>(
     options: TypeOrmModuleAsyncOptions<D>,
   ): DynamicModule {
-    if (!isRecord(options)) {
+    if (!isNonArrayObject(options)) {
       throw new TypeOrmConfigurationError(
         "TypeOrmModule.forRootAsync() options must be an object.",
       );

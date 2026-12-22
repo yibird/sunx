@@ -54,15 +54,6 @@ export function freezeStats(stats: ScheduleStats): ScheduleStats {
   return Object.freeze(stats);
 }
 
-/** 判断值是否为类 Promise（thenable），用于检测异步 `onError` 回调。 */
-export function isThenable(value: unknown): value is PromiseLike<unknown> {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    typeof (value as { then?: unknown }).then === "function"
-  );
-}
-
 /** 构造用于暂停、移除与关闭场景的标准取消原因。 */
 export function abortReason(): DOMException {
   return new DOMException("Schedule execution aborted.", "AbortError");

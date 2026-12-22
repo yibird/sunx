@@ -1,4 +1,5 @@
 import type { LogContext, LogLevel } from "@sunxjs/core";
+import { isPromiseLike } from "@sunxjs/core/internal";
 import { getLogContext } from "./context.ts";
 import { LoggerConfigurationError, LoggerTransportError } from "./errors.ts";
 import {
@@ -1508,7 +1509,7 @@ function buildLoggerInstance(
   ): void => {
     try {
       const result = transport[INTERNAL_DIRECT_WRITE](formatted, level);
-      if (result && typeof (result as PromiseLike<void>).then === "function") {
+      if (isPromiseLike(result)) {
         void Promise.resolve(result).catch((error) => {
           reportInternalError(state, error, `transport.${transport.name ?? 0}.write`);
         });
@@ -1536,7 +1537,7 @@ function buildLoggerInstance(
       : (transport: DirectWriteRawTransport, lineWithEol: string, level: ActiveLogLevel): void => {
           try {
             const result = transport[INTERNAL_DIRECT_WRITE_RAW](lineWithEol, level);
-            if (result && typeof (result as PromiseLike<void>).then === "function") {
+            if (isPromiseLike(result)) {
               void Promise.resolve(result).catch((error) => {
                 reportInternalError(state, error, `transport.${transport.name ?? 0}.write`);
               });
@@ -1562,7 +1563,7 @@ function buildLoggerInstance(
       }
       try {
         const result = t0.write(formatted, finalEntry);
-        if (result && typeof (result as PromiseLike<void>).then === "function") {
+        if (isPromiseLike(result)) {
           void Promise.resolve(result).catch((error) => {
             reportInternalError(state, error, `transport.${t0.name ?? 0}.write`);
           });
@@ -1596,7 +1597,7 @@ function buildLoggerInstance(
       }
       try {
         const result = transport.write(formatted, finalEntry);
-        if (result && typeof (result as PromiseLike<void>).then === "function") {
+        if (isPromiseLike(result)) {
           void Promise.resolve(result).catch((error) => {
             reportInternalError(state, error, `transport.${transport.name ?? i}.write`);
           });
@@ -2989,7 +2990,7 @@ function buildLoggerInstance(
       const t0 = singleTransport!;
       try {
         const result = t0.write(formatted, finalEntry);
-        if (result && typeof (result as PromiseLike<void>).then === "function") {
+        if (isPromiseLike(result)) {
           void Promise.resolve(result).catch((error) => {
             reportInternalError(state, error, `transport.${t0.name ?? 0}.write`);
           });

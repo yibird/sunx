@@ -1,9 +1,9 @@
 import type { Logger } from "@sunxjs/core";
+import { isNonNullObject } from "@sunxjs/core/internal";
 import type { CacheInvalidationMessage, CacheNotifier, CacheStore } from "../contracts.ts";
 import { CacheNotifierError } from "../errors.ts";
 import { isInvalidationMessage, MAX_INVALIDATION_KEYS } from "../invalidation.ts";
 import { namespacePattern, physicalKey, physicalPattern } from "../key.ts";
-import { isRecord } from "./utils.ts";
 import type { CacheKeyGuard } from "./key-guard.ts";
 
 export interface InvalidationContext {
@@ -90,7 +90,7 @@ export async function handleInvalidationMessage(
 ): Promise<void> {
   if (ctx.isClosed() || !ctx.local) return;
   const local = ctx.local;
-  const namespace = isRecord(value) ? value.namespace : undefined;
+  const namespace = isNonNullObject(value) ? value.namespace : undefined;
   if (typeof namespace === "string" && namespace !== ctx.namespace) return;
 
   if (!isInvalidationMessage(value, ctx.maxKeyLength)) {

@@ -1,3 +1,4 @@
+import { errorMessage } from "@sunxjs/core/internal";
 import { RpcCodecError } from "./errors.ts";
 
 /**
@@ -33,10 +34,10 @@ export class JsonRpcCodec implements RpcCodec {
       return serialized;
     } catch (error) {
       if (error instanceof RpcCodecError) throw error;
-      throw new RpcCodecError(
-        `Failed to JSON-encode RPC payload: ${error instanceof Error ? error.message : String(error)}`,
-        { httpStatus: 500, cause: error },
-      );
+      throw new RpcCodecError(`Failed to JSON-encode RPC payload: ${errorMessage(error)}`, {
+        httpStatus: 500,
+        cause: error,
+      });
     }
   }
 
@@ -46,10 +47,10 @@ export class JsonRpcCodec implements RpcCodec {
     try {
       return JSON.parse(text);
     } catch (error) {
-      throw new RpcCodecError(
-        `Invalid JSON RPC payload: ${error instanceof Error ? error.message : String(error)}`,
-        { httpStatus: 400, cause: error },
-      );
+      throw new RpcCodecError(`Invalid JSON RPC payload: ${errorMessage(error)}`, {
+        httpStatus: 400,
+        cause: error,
+      });
     }
   }
 }

@@ -9,6 +9,7 @@ import {
   type ProviderDependency,
   type ResolvedDependencies,
 } from "@sunxjs/core";
+import { isRecord } from "@sunxjs/core/internal";
 import { tagTelemetrySource } from "./internal.ts";
 import type { Telemetry } from "./telemetry.ts";
 
@@ -32,10 +33,6 @@ const OBSERVABILITY_AUTO_INSTRUMENT = createToken<object>("sunx:observability:au
 const TELEMETRY_KIND = Symbol.for("sunx:telemetry:kind");
 const TELEMETRY_ATTACH = Symbol.for("sunx:telemetry:attach");
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function assertOptionalBoolean(value: unknown, field: string): boolean | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== "boolean") {
@@ -51,7 +48,7 @@ function parseModuleOptions(options: unknown): {
   if (options === undefined) {
     return { global: true, autoInstrument: true };
   }
-  if (!isPlainObject(options)) {
+  if (!isRecord(options)) {
     throw new TypeError("ObservabilityModule options must be an object.");
   }
   return {
@@ -201,7 +198,7 @@ export class ObservabilityModule {
   static forRootAsync<const D extends readonly ProviderDependency[] = readonly []>(
     options: ObservabilityModuleAsyncOptions<D>,
   ): DynamicModule {
-    if (!isPlainObject(options)) {
+    if (!isRecord(options)) {
       throw new TypeError("ObservabilityModule.forRootAsync options must be an object.");
     }
     const { global, autoInstrument } = parseModuleOptions(options);

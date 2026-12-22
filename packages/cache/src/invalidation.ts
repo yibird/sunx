@@ -1,17 +1,14 @@
+import { isNonNullObject } from "@sunxjs/core/internal";
 import type { CacheInvalidationMessage } from "./contracts.ts";
 
 export const MAX_INVALIDATION_KEYS = 1_024;
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
 
 /** 发送端和接收端使用同一批量上限；格式非法时接收方清空本地 namespace。 */
 export function isInvalidationMessage(
   value: unknown,
   maxKeyLength: number,
 ): value is CacheInvalidationMessage {
-  if (!isRecord(value) || value.version !== 1) return false;
+  if (!isNonNullObject(value) || value.version !== 1) return false;
   if (typeof value.id !== "string" || !value.id.length || typeof value.namespace !== "string")
     return false;
   if (

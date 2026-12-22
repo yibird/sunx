@@ -1,3 +1,4 @@
+import { isNonNegativeInteger, isPositiveInteger, isRecord } from "@sunxjs/core/internal";
 import type {
   IdempotencyConflictStrategy,
   IdempotencyFailureMode,
@@ -15,25 +16,19 @@ export const DEFAULT_MAX_KEY_LENGTH = 256;
 export const TELEMETRY_ATTACH = Symbol.for("sunx:telemetry:attach");
 export const TELEMETRY_SOURCE = Symbol.for("sunx:telemetry:source");
 
-export function isObjectLike(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 export function isRedisClient(value: unknown): value is RedisIdempotencyClient {
-  return (
-    isObjectLike(value) && (typeof value.send === "function" || typeof value.call === "function")
-  );
+  return isRecord(value) && (typeof value.send === "function" || typeof value.call === "function");
 }
 
 export function assertPositiveInt(value: unknown, label: string): number {
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 1) {
+  if (!isPositiveInteger(value)) {
     throw new IdempotencyConfigurationError(`${label} must be a positive integer.`);
   }
   return value;
 }
 
 export function assertNonNegativeInt(value: unknown, label: string): number {
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
+  if (!isNonNegativeInteger(value)) {
     throw new IdempotencyConfigurationError(`${label} must be a non-negative integer.`);
   }
   return value;
@@ -72,7 +67,7 @@ export function resolveDefaultRenewInterval(
 
 export function isIdempotencyStore(value: unknown): value is IdempotencyStore {
   return (
-    isObjectLike(value) &&
+    isRecord(value) &&
     typeof value.name === "string" &&
     typeof value.acquire === "function" &&
     typeof value.complete === "function" &&
@@ -86,7 +81,7 @@ export function isIdempotencyStore(value: unknown): value is IdempotencyStore {
 /** 急切校验 `IdempotencyServiceOptions`，供 `IdempotencyModule.forRoot()` 与构造函数复用。 */
 export function validateIdempotencyServiceOptions(options: unknown): void {
   if (options === undefined) return;
-  if (!isObjectLike(options)) {
+  if (!isRecord(options)) {
     throw new IdempotencyConfigurationError("IdempotencyService options must be an object.");
   }
   if (options.store !== undefined && options.redis !== undefined) {
@@ -99,7 +94,7 @@ export function validateIdempotencyServiceOptions(options: unknown): void {
       "IdempotencyService store must implement IdempotencyStore.",
     );
   }
-  if (options.redis !== undefined && !isObjectLike(options.redis)) {
+  if (options.redis !== undefined && !isRecord(options.redis)) {
     throw new IdempotencyConfigurationError(
       "IdempotencyService redis must be a Redis client or RedisIdempotencyStoreOptions.",
     );

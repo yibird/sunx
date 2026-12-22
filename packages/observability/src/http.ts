@@ -1,8 +1,8 @@
+import { silenceRejection } from "@sunxjs/core/internal";
 import { HttpError, type HttpContext, type HttpMiddleware, type HttpNext } from "@sunxjs/http";
 import { tagTelemetrySource } from "./internal.ts";
 import {
   safeTelemetry,
-  silenceRejection,
   type Telemetry,
   type TelemetryAttributes,
   type TelemetrySpan,

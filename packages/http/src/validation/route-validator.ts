@@ -1,4 +1,5 @@
 // @sunxjs/transform-ignore
+import { isThenableObject } from "@sunxjs/core/internal";
 import {
   createBodyOnlyHandlerInput,
   createParamsOnlyHandlerInput,
@@ -26,9 +27,6 @@ import type {
   SchemaIssue,
   SchemaSource,
 } from "./types.ts";
-
-const isThenable = (v: unknown): v is PromiseLike<unknown> =>
-  typeof v === "object" && v !== null && typeof (v as { then?: unknown }).then === "function";
 
 type CompiledSourceFn = (value: unknown, ctx: HttpContext) => unknown;
 
@@ -122,7 +120,7 @@ function runCompiledStep(
   issues: HttpValidationIssue[],
 ): Promise<void> | undefined {
   const res = fn(value, ctx);
-  if (isThenable(res)) {
+  if (isThenableObject(res)) {
     return Promise.resolve(res).then((resolved) =>
       applyValidationResult(resolved, source, input, issues),
     );
@@ -202,7 +200,7 @@ export function compileRouteValidator(
     const issuesRef: { list: HttpValidationIssue[] | undefined } = { list: undefined };
     if (pFn !== undefined) {
       const r0 = pFn(ctx.params, ctx);
-      if (isThenable(r0)) {
+      if (isThenableObject(r0)) {
         return finishCompiledValidationAsync(
           r0,
           "params",
@@ -222,7 +220,7 @@ export function compileRouteValidator(
     }
     if (qFn !== undefined) {
       const r1 = qFn(readQueryObj(ctx), ctx);
-      if (isThenable(r1)) {
+      if (isThenableObject(r1)) {
         return finishCompiledValidationAsync(
           r1,
           "query",
@@ -242,7 +240,7 @@ export function compileRouteValidator(
     }
     if (hFn !== undefined) {
       const r2 = hFn(headersToObj(ctx.headers), ctx);
-      if (isThenable(r2)) {
+      if (isThenableObject(r2)) {
         return finishCompiledValidationAsync(
           r2,
           "headers",
@@ -309,7 +307,7 @@ export function compileBodyOnlyRouteInvoker(
       throw new HttpValidationError(issues);
     }
     let res = bFn(body, ctx);
-    if (isThenable(res)) res = await res;
+    if (isThenableObject(res)) res = await res;
     if (!res || typeof res !== "object") throw invalidAdapterError("body");
     const rawIssues = (res as { issues?: unknown }).issues;
     if (rawIssues !== undefined) {
@@ -340,7 +338,7 @@ export function compileSyncInputRouteInvoker(
   if (pFn !== undefined && qFn === undefined) {
     return (ctx: RequestContext): unknown => {
       const r0 = pFn(ctx.params, ctx);
-      if (isThenable(r0)) {
+      if (isThenableObject(r0)) {
         return finishCompiledValidationAsync(
           r0,
           "params",
@@ -371,7 +369,7 @@ export function compileSyncInputRouteInvoker(
   if (pFn === undefined && qFn !== undefined) {
     return (ctx: RequestContext): unknown => {
       const r1 = qFn(readQueryObj(ctx), ctx);
-      if (isThenable(r1)) {
+      if (isThenableObject(r1)) {
         return finishCompiledValidationAsync(
           r1,
           "query",
@@ -402,7 +400,7 @@ export function compileSyncInputRouteInvoker(
   if (pFn !== undefined && qFn !== undefined) {
     return (ctx: RequestContext): unknown => {
       const r0 = pFn(ctx.params, ctx);
-      if (isThenable(r0)) {
+      if (isThenableObject(r0)) {
         return finishCompiledValidationAsync(
           r0,
           "params",
@@ -429,7 +427,7 @@ export function compileSyncInputRouteInvoker(
       }
 
       const r1 = qFn(readQueryObj(ctx), ctx);
-      if (isThenable(r1)) {
+      if (isThenableObject(r1)) {
         const partial: Record<string, unknown> = issues === undefined ? { params: v0 } : {};
         return finishCompiledValidationAsync(
           r1,

@@ -221,6 +221,7 @@ try {
   await Bun.write(
     join(consumerDir, "smoke.ts"),
     `import { Config, defineModule, Global, Module } from "@sunxjs/core";
+import { isRecord } from "@sunxjs/core/internal";
 import {
   Controller,
   defineRouteSchemas,
@@ -476,6 +477,10 @@ const router = defineRpcRouter({
   ping: defineProcedure.query(() => ({ pong: true })),
 });
 const testClock = createTestClock();
+const candidate: unknown = { ready: true };
+if (!isRecord(candidate) || candidate.ready !== true || isRecord([])) {
+  throw new Error("Core internal guards failed in the packed consumer");
+}
 if (
   !router ||
   !testClock ||

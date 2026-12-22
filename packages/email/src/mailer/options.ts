@@ -1,4 +1,5 @@
 import type { Logger } from "@sunxjs/core";
+import { isNonNegativeInteger, isPositiveInteger } from "@sunxjs/core/internal";
 import type {
   EmailAddressInput,
   EmailBeforeSendHook,
@@ -138,7 +139,7 @@ export const systemEmailClock: EmailClock = Object.freeze({
 
 function assertPositiveInteger(value: number | undefined, fallback: number, name: string): number {
   const resolved = value ?? fallback;
-  if (!Number.isInteger(resolved) || resolved <= 0) {
+  if (!isPositiveInteger(resolved)) {
     throw new EmailConfigurationError(`${name} must be a positive integer.`);
   }
   return resolved;
@@ -150,7 +151,7 @@ function assertNonNegativeInteger(
   name: string,
 ): number {
   const resolved = value ?? fallback;
-  if (!Number.isInteger(resolved) || resolved < 0) {
+  if (!isNonNegativeInteger(resolved)) {
     throw new EmailConfigurationError(`${name} must be a non-negative integer.`);
   }
   return resolved;

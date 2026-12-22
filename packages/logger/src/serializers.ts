@@ -1,3 +1,4 @@
+import { errorMessage } from "@sunxjs/core/internal";
 import { setProp } from "./internal.ts";
 import type { LogSerializer } from "./types.ts";
 
@@ -9,7 +10,7 @@ function safeGet(target: object, key: string): unknown {
   try {
     return (target as Record<string, unknown>)[key];
   } catch (error) {
-    return `[Unreadable: ${error instanceof Error ? error.message : String(error)}]`;
+    return `[Unreadable: ${errorMessage(error)}]`;
   }
 }
 

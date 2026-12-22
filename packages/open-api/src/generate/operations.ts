@@ -1,3 +1,4 @@
+import { errorMessage, isRecord } from "@sunxjs/core/internal";
 import {
   defaultStatusFor,
   extractJsonSchema,
@@ -21,7 +22,7 @@ import type {
   RequestBodyObject,
   ResponseObject,
 } from "../types.ts";
-import { componentNameOf, isPlainObject, refTo } from "./refs.ts";
+import { componentNameOf, refTo } from "./refs.ts";
 import { normalizeSchema, type NormalizedSchema, type SchemaStore } from "./schemas.ts";
 import type { Warnings } from "./warnings.ts";
 
@@ -205,20 +206,18 @@ const responseJsonSchema = (
     if (typeof output === "function") {
       try {
         const converted = output({ target: "draft-2020-12" });
-        if (isPlainObject(converted)) return converted;
+        if (isRecord(converted)) return converted;
         warnings.add(
           `${label}: response schema vendor "${vendor}" returned a non-object JSON Schema; the response body is documented as permissive.`,
         );
       } catch (error) {
-        warnings.add(
-          `${label}: response schema conversion failed - ${error instanceof Error ? error.message : String(error)}.`,
-        );
+        warnings.add(`${label}: response schema conversion failed - ${errorMessage(error)}.`);
       }
       return permissive(`"${vendor}" response schema could not be converted to JSON Schema.`);
     }
     if (typeof schema["~standard"].jsonSchema?.input !== "function") {
       const extracted = extractJsonSchema(schema as HttpSchema, "output");
-      if (isPlainObject(extracted)) return extracted;
+      if (isRecord(extracted)) return extracted;
     }
     warnings.add(
       `${label}: response schema vendor "${vendor}" has no JSON Schema output converter; the response body is documented as permissive.`,
@@ -228,14 +227,14 @@ const responseJsonSchema = (
 
   if (hasAdapterJsonSchema(schema)) {
     const extracted = extractJsonSchema(schema as HttpSchema, "output");
-    if (isPlainObject(extracted)) return extracted;
+    if (isRecord(extracted)) return extracted;
     warnings.add(
       `${label}: response SchemaAdapter has no jsonSchema; the response body is documented as permissive.`,
     );
     return permissive("the response SchemaAdapter did not provide a JSON Schema.");
   }
 
-  if (isPlainObject(schema)) return schema;
+  if (isRecord(schema)) return schema;
   warnings.add(`${label}: response schema is not an object; it is documented as permissive.`);
   return permissive("the response schema is not a JSON Schema object.");
 };
@@ -259,7 +258,7 @@ const objectShape = (
     return undefined;
   }
   const object = normalized.root ?? normalized.schema;
-  if (!isPlainObject(object)) {
+  if (!isRecord(object)) {
     warnings.add(
       `${label}: ${source} schema is not an object with properties; the source is omitted.`,
     );
@@ -272,7 +271,7 @@ const objectShape = (
     return undefined;
   }
   const properties = object["properties"];
-  if (!isPlainObject(properties)) {
+  if (!isRecord(properties)) {
     warnings.add(
       `${label}: ${source} schema is not an object with properties; the source is omitted.`,
     );
@@ -293,11 +292,11 @@ const parameterFrom = (
   fallback: JsonSchema = {},
 ): ParameterObject => {
   const schema =
-    isPlainObject(schemaValue) || typeof schemaValue === "boolean"
+    isRecord(schemaValue) || typeof schemaValue === "boolean"
       ? (schemaValue as JsonSchema)
       : fallback;
   const description =
-    isPlainObject(schema) && typeof schema["description"] === "string"
+    isRecord(schema) && typeof schema["description"] === "string"
       ? schema["description"]
       : undefined;
   return {
@@ -416,7 +415,7 @@ const BODY_KIND_MEDIA_TYPES: Readonly<Record<string, string>> = Object.freeze({
 
 /** 判断 JSON Schema 节点（含数组项、组合分支或组件引用）是否表示二进制/文件上传字段。 */
 const isBinaryUploadSchema = (value: unknown, store: SchemaStore, seen: Set<string>): boolean => {
-  if (!isPlainObject(value)) return false;
+  if (!isRecord(value)) return false;
   const ref = value["$ref"];
   if (typeof ref === "string") {
     const name = componentNameOf(ref);
@@ -473,7 +472,7 @@ const resolveBodyContentType = (
   }
 
   const root = normalized?.root ?? normalized?.schema;
-  if (isPlainObject(root)) {
+  if (isRecord(root)) {
     const rootMedia = root["contentMediaType"];
     if (typeof rootMedia === "string" && rootMedia.trim() !== "") {
       return rootMedia.trim();
@@ -484,7 +483,7 @@ const resolveBodyContentType = (
     ) {
       return "application/octet-stream";
     }
-    if (isPlainObject(root["properties"])) {
+    if (isRecord(root["properties"])) {
       for (const prop of Object.values(root["properties"])) {
         if (isBinaryUploadSchema(prop, store, new Set())) {
           return "multipart/form-data";
@@ -610,7 +609,7 @@ const responsesFor = (
           label,
         );
       }
-    } else if (isPlainObject(routeResponse)) {
+    } else if (isRecord(routeResponse)) {
       for (const [rawStatus, schema] of Object.entries(routeResponse)) {
         if (!HTTP_STATUS_KEY.test(rawStatus) || schema === undefined) continue;
         const status = Number(rawStatus);

@@ -1,4 +1,12 @@
 import type { EventBus, LogContext, Logger } from "@sunxjs/core";
+import {
+  isNonArrayObject,
+  isNonNegativeFinite,
+  isNonNegativeInteger,
+  isPositiveFinite,
+  isPositiveInteger,
+  silenceRejection,
+} from "@sunxjs/core/internal";
 import type {
   ResilienceClock,
   ResilienceObservation,
@@ -28,47 +36,43 @@ export function getNeverAbortedSignal(): AbortSignal {
   return NEVER_ABORTED_SIGNAL;
 }
 
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 /** 校验参数为普通对象且不破坏调用方已有的静态类型窄化。 */
 export function assertObject(value: unknown, message: string): void {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+  if (!isNonArrayObject(value)) {
     throw new ResilienceConfigurationError(message);
   }
 }
 
 export function assertPositiveFinite(value: unknown, label: string): number {
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+  if (!isPositiveFinite(value)) {
     throw new ResilienceConfigurationError(`${label} must be a positive finite number.`);
   }
   return value;
 }
 
 export function assertNonNegativeFinite(value: unknown, label: string): number {
-  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+  if (!isNonNegativeFinite(value)) {
     throw new ResilienceConfigurationError(`${label} must be a non-negative finite number.`);
   }
   return value;
 }
 
 export function assertPositiveInteger(value: unknown, label: string): number {
-  if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
+  if (!isPositiveInteger(value)) {
     throw new ResilienceConfigurationError(`${label} must be a positive integer.`);
   }
   return value;
 }
 
 export function assertNonNegativeInteger(value: unknown, label: string): number {
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
+  if (!isNonNegativeInteger(value)) {
     throw new ResilienceConfigurationError(`${label} must be a non-negative integer.`);
   }
   return value;
 }
 
 export function assertUnitRate(value: unknown, label: string): number {
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0 || value > 1) {
+  if (!isPositiveFinite(value) || value > 1) {
     throw new ResilienceConfigurationError(`${label} must be a finite number in (0, 1].`);
   }
   return value;
@@ -94,17 +98,6 @@ export function createAbortError(reason?: unknown): Error {
 export function throwIfAborted(signal?: AbortSignal): void {
   if (signal?.aborted) {
     throw createAbortError(signal.reason);
-  }
-}
-
-/** 静默吞掉旁路或孤立 Promise 的异步拒绝，避免触发未处理拒绝崩溃。 */
-export function silenceRejection(value: unknown): void {
-  if (
-    value !== null &&
-    (typeof value === "object" || typeof value === "function") &&
-    typeof (value as PromiseLike<unknown>).then === "function"
-  ) {
-    void Promise.resolve(value).catch(() => undefined);
   }
 }
 

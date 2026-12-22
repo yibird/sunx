@@ -1,4 +1,5 @@
 import type { ModuleInput } from "@sunxjs/core";
+import { errorMessage, isPromiseLike, isRecord, moduleLabel } from "@sunxjs/core/internal";
 import { HttpDefinitionError, type RouteInfo } from "@sunxjs/http";
 import { OpenApiDefinitionError } from "../errors.ts";
 import {
@@ -37,7 +38,7 @@ import {
   type TagObject,
 } from "../types.ts";
 import { buildOperation, canonicalPathTemplate, pathTemplate } from "./operations.ts";
-import { danglingRefs, isPlainObject, reachableComponents } from "./refs.ts";
+import { danglingRefs, reachableComponents } from "./refs.ts";
 import { isComponentName, SchemaStore, titledAs } from "./schemas.ts";
 import { Warnings } from "./warnings.ts";
 
@@ -77,30 +78,10 @@ interface ContributedOperationInfo {
   readonly security: readonly SecurityRequirement[] | undefined;
 }
 
-const errorMessage = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
-
-const isThenable = (value: unknown): value is PromiseLike<unknown> =>
-  (typeof value === "object" || typeof value === "function") &&
-  value !== null &&
-  typeof (value as { then?: unknown }).then === "function";
-
 const isSource = (value: DocumentContributor): value is DocumentSource =>
   typeof value === "object" &&
   value !== null &&
   typeof (value as { contribute?: unknown }).contribute === "function";
-
-/** 提取模块可读名称，兼容普通模块对象、`@Module` 类与 `DynamicModule`。 */
-const moduleLabelOf = (input: ModuleInput | undefined): string => {
-  if (typeof input === "function") return input.name || "<anonymous>";
-  if (input && typeof input === "object") {
-    const own = (input as { readonly name?: unknown }).name;
-    if (typeof own === "string" && own.length > 0) return own;
-    const base = (input as { readonly module?: unknown }).module;
-    if (base !== undefined) return moduleLabelOf(base as ModuleInput);
-  }
-  return "<anonymous>";
-};
 
 const DESCRIBE_CONTROLLER_METADATA = Symbol.for("sunx:http:describe-controller");
 
@@ -145,7 +126,7 @@ export const collectRouteInfos = (
   const seenCanonical = new Map<string, RouteInfo>();
 
   for (const entry of controllers) {
-    const moduleName = moduleLabelOf(entry.module);
+    const moduleName = moduleLabel(entry.module);
     for (const rawRoute of readControllerRoutes(entry.controller, moduleName)) {
       if (isOpenApiDocsRoute(rawRoute)) continue;
       const route: RouteInfo =
@@ -257,7 +238,7 @@ const asFragment = (
   index: number,
   warnings: Warnings,
 ): DocumentFragment | undefined => {
-  if (!isPlainObject(value)) {
+  if (!isRecord(value)) {
     warnings.add(
       `A document contributor (#${index + 1}) did not return an object and was skipped.`,
     );
@@ -286,7 +267,7 @@ const resolveContributionsSync = (
       );
       continue;
     }
-    if (isThenable(value)) {
+    if (isPromiseLike(value)) {
       throw new OpenApiDefinitionError(
         `contribute[${index}] returned a Promise. Use generateDocumentAsync() for ` +
           "standalone generation; OpenApiModule.forRoot() detects contributors and " +
@@ -362,7 +343,7 @@ const mergeContributions = (
 
   for (const fragment of fragments) {
     if (fragment.paths !== undefined) {
-      if (!isPlainObject(fragment.paths)) {
+      if (!isRecord(fragment.paths)) {
         warnings.add("A contributor supplied invalid paths; they were skipped.");
       } else {
         for (const [path, item] of Object.entries(fragment.paths)) {
@@ -372,7 +353,7 @@ const mergeContributions = (
             );
             continue;
           }
-          if (!isPlainObject(item)) {
+          if (!isRecord(item)) {
             warnings.add(
               `A contributor supplied an invalid path item for "${path}"; it was skipped.`,
             );
@@ -397,11 +378,11 @@ const mergeContributions = (
     }
 
     if (fragment.schemas !== undefined) {
-      if (!isPlainObject(fragment.schemas)) {
+      if (!isRecord(fragment.schemas)) {
         warnings.add("A contributor supplied invalid schemas; they were skipped.");
       } else {
         for (const [name, schema] of Object.entries(fragment.schemas)) {
-          if (!isComponentName(name) || (!isPlainObject(schema) && typeof schema !== "boolean")) {
+          if (!isComponentName(name) || (!isRecord(schema) && typeof schema !== "boolean")) {
             warnings.add(`A contributor supplied an invalid schema "${name}"; it was skipped.`);
             continue;
           }
@@ -430,7 +411,7 @@ const mergeContributions = (
         warnings.add("A contributor supplied invalid tags; they were skipped.");
       } else {
         for (const tag of fragment.tags) {
-          if (!isPlainObject(tag) || typeof tag["name"] !== "string" || tag["name"].trim() === "") {
+          if (!isRecord(tag) || typeof tag["name"] !== "string" || tag["name"].trim() === "") {
             warnings.add("A contributor supplied an invalid tag; it was skipped.");
             continue;
           }
@@ -447,11 +428,11 @@ const mergeContributions = (
     }
 
     if (fragment.securitySchemes !== undefined) {
-      if (!isPlainObject(fragment.securitySchemes)) {
+      if (!isRecord(fragment.securitySchemes)) {
         warnings.add("A contributor supplied invalid securitySchemes; they were skipped.");
       } else {
         for (const [name, scheme] of Object.entries(fragment.securitySchemes)) {
-          if (!isPlainObject(scheme) || typeof scheme["type"] !== "string") {
+          if (!isRecord(scheme) || typeof scheme["type"] !== "string") {
             warnings.add(
               `A contributor supplied an invalid security scheme "${name}"; it was skipped.`,
             );
@@ -493,7 +474,7 @@ const inspectContributedOperations = (
   for (const [path, item] of Object.entries(contributedPaths)) {
     for (const method of OPERATION_ORDER) {
       const rawOp = (item as Readonly<Record<string, unknown>>)[method];
-      if (!isPlainObject(rawOp)) continue;
+      if (!isRecord(rawOp)) continue;
 
       const opId =
         typeof rawOp["operationId"] === "string" && rawOp["operationId"].trim() !== ""
@@ -524,7 +505,7 @@ const inspectContributedOperations = (
       if (Array.isArray(rawOp["security"])) {
         const validReqs: SecurityRequirement[] = [];
         for (const req of rawOp["security"]) {
-          if (isPlainObject(req)) validReqs.push(req as SecurityRequirement);
+          if (isRecord(req)) validReqs.push(req as SecurityRequirement);
         }
         security = validReqs;
       }

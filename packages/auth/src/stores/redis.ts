@@ -1,4 +1,5 @@
 import type { Disposable } from "@sunxjs/core";
+import { errorMessage } from "@sunxjs/core/internal";
 import {
   systemAuthClock,
   type AuthClock,
@@ -463,7 +464,7 @@ export class RedisAuthStore implements AuthStore, Disposable, AsyncDisposable {
     try {
       return await this.#command("EVALSHA", [sha, String(keys.length), ...keys, ...args]);
     } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
+      const msg = errorMessage(error);
       if (msg.includes("NOSCRIPT")) {
         return this.#command("EVAL", [script, String(keys.length), ...keys, ...args]);
       }

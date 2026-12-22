@@ -27,18 +27,6 @@ export type CacheFactory<Value, T> = (() => T | Promise<T>) &
 export const TELEMETRY_ATTACH = Symbol.for("sunx:telemetry:attach");
 export const TELEMETRY_SOURCE = Symbol.for("sunx:telemetry:source");
 
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
-export function isPromiseLike<T>(value: unknown): value is PromiseLike<T> {
-  return (
-    value !== null &&
-    (typeof value === "object" || typeof value === "function") &&
-    typeof (value as PromiseLike<T>).then === "function"
-  );
-}
-
 /** 静态结果分类函数，避免热路径在每次公共调用时分配临时闭包。 */
 export const outcomeSuccess = (): CacheOperationOutcome => "success";
 export const outcomeDefined = (value: unknown): CacheOperationOutcome =>

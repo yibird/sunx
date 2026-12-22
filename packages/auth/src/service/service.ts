@@ -7,6 +7,7 @@ import {
   type OnApplicationShutdown,
   type OnModuleDestroy,
 } from "@sunxjs/core";
+import { isRecord, silenceRejection } from "@sunxjs/core/internal";
 import {
   assertDurationMs,
   assertNonNegativeDurationMs,
@@ -38,7 +39,6 @@ import { AUTH_EVENTS } from "../events.ts";
 import { evaluatePermissions, evaluateRoles, type AuthPolicy } from "../rbac.ts";
 import { MemoryAuthStore } from "../stores/memory.ts";
 import {
-  isObjectLike,
   normalizeJwtConfig,
   parseOpaqueToken,
   toPublicSession,
@@ -962,9 +962,7 @@ export class AuthService<TSchema extends AuthSchema = AuthSchema>
     const { payload } = await this.#verifyJwtClaims(raw);
     const iatMs = typeof payload.iat === "number" ? payload.iat * 1000 : this.#clock.now();
     const expMs = typeof payload.exp === "number" ? payload.exp * 1000 : iatMs + this.#ttlMs;
-    const data = isObjectLike(payload.data)
-      ? Object.freeze({ ...payload.data })
-      : Object.freeze({});
+    const data = isRecord(payload.data) ? Object.freeze({ ...payload.data }) : Object.freeze({});
     return Object.freeze({
       sessionId: typeof payload.jti === "string" && payload.jti.length > 0 ? payload.jti : "",
       realm: this.realm,
@@ -1105,10 +1103,7 @@ export class AuthService<TSchema extends AuthSchema = AuthSchema>
     });
     for (const observer of this.#observers) {
       try {
-        const result = observer.onOperation?.(observation);
-        if (result && typeof (result as PromiseLike<void>).then === "function") {
-          Promise.resolve(result).catch(() => undefined);
-        }
+        silenceRejection(observer.onOperation?.(observation));
       } catch {
         // 旁路观测异常隔离
       }

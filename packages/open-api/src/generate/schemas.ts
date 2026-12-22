@@ -1,10 +1,10 @@
+import { isRecord } from "@sunxjs/core/internal";
 import type { JsonSchema } from "../types.ts";
 import {
   collectRefs,
   componentNameOf,
   COMPONENTS_PREFIX,
   decodePointerToken,
-  isPlainObject,
   refTo,
   resolveJsonPointer,
   rewriteRefs,
@@ -64,7 +64,7 @@ const simpleId = (value: unknown): string | undefined =>
  * 布尔 JSON Schema（`true` / `false`）保持原值不变，防止语义反转。
  */
 export const titledAs = (name: string, schema: JsonSchema): JsonSchema => {
-  if (!isPlainObject(schema)) return schema;
+  if (!isRecord(schema)) return schema;
   return schema["title"] === undefined ? { title: name, ...schema } : schema;
 };
 
@@ -213,10 +213,10 @@ const reachesHashThroughStore = (value: unknown, store: SchemaStore): boolean =>
  */
 export const normalizeSchema = (raw: JsonSchema, options: NormalizeOptions): NormalizedSchema => {
   const { store, warnings, componentize } = options;
-  if (!isPlainObject(raw)) return { schema: raw };
+  if (!isRecord(raw)) return { schema: raw };
 
-  const defs = isPlainObject(raw["$defs"]) ? raw["$defs"] : undefined;
-  const definitions = isPlainObject(raw["definitions"]) ? raw["definitions"] : undefined;
+  const defs = isRecord(raw["$defs"]) ? raw["$defs"] : undefined;
+  const definitions = isRecord(raw["definitions"]) ? raw["definitions"] : undefined;
 
   const defsMap = new Map<string, string>();
   const definitionsMap = new Map<string, string>();
@@ -370,7 +370,7 @@ export const normalizeSchema = (raw: JsonSchema, options: NormalizeOptions): Nor
     const seenRefs = new Set<string>([currentRef]);
     let cyclic = false;
     while (
-      isPlainObject(currentValue) &&
+      isRecord(currentValue) &&
       typeof currentValue["$ref"] === "string" &&
       currentValue["$ref"].startsWith(COMPONENTS_PREFIX) &&
       Object.keys(currentValue).every((key) => key === "$ref" || key === "title")

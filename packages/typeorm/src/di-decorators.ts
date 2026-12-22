@@ -7,6 +7,7 @@ import {
   type ModuleInput,
   type ModuleRegistry,
 } from "@sunxjs/core";
+import { isPromiseLike } from "@sunxjs/core/internal";
 import type { EntityTarget } from "typeorm";
 import { TypeOrmDataSourceNotFoundError, TypeOrmTransactionError } from "./errors.ts";
 import {
@@ -129,14 +130,6 @@ export function InjectTransactionHost(dataSource: string = DEFAULT_DATA_SOURCE_N
     }
     return () => resolveTypeOrmToken(token, name);
   };
-}
-
-function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
-  return (
-    value !== null &&
-    (typeof value === "object" || typeof value === "function") &&
-    typeof (value as { then?: unknown }).then === "function"
-  );
 }
 
 /**

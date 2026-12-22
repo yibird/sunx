@@ -1,3 +1,4 @@
+import { errorMessage } from "@sunxjs/core/internal";
 import { defaultJsonRpcCodec, type RpcCodec } from "./codec.ts";
 import {
   httpStatusToRpcCode,
@@ -289,12 +290,10 @@ export function createRpcClient<TRouter extends RpcRouter<any>>(
           },
         );
       }
-      throw new RpcClientError(
-        procedure,
-        RPC_CODES.Unavailable,
-        error instanceof Error ? error.message : String(error),
-        { httpStatus: 503, cause: error },
-      );
+      throw new RpcClientError(procedure, RPC_CODES.Unavailable, errorMessage(error), {
+        httpStatus: 503,
+        cause: error,
+      });
     } finally {
       for (const fn of cleanups) fn();
     }
@@ -352,12 +351,9 @@ export function createRpcClient<TRouter extends RpcRouter<any>>(
           res = await Promise.race([fetchFn(req), abortPromise]);
         } catch (error) {
           if (controller.signal.aborted) throw error;
-          throw new RpcClientError(
-            procedure,
-            RPC_CODES.Unavailable,
-            error instanceof Error ? error.message : String(error),
-            { cause: error },
-          );
+          throw new RpcClientError(procedure, RPC_CODES.Unavailable, errorMessage(error), {
+            cause: error,
+          });
         }
         await options.onResponse?.(res, procedure);
 

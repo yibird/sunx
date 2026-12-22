@@ -1,3 +1,4 @@
+import { isRecord } from "@sunxjs/core/internal";
 import type { JsonSchema, OpenApiDocument } from "../types.ts";
 
 /** OpenAPI `components.schemas` 的标准 JSON Pointer 前缀。 */
@@ -15,10 +16,6 @@ const SCHEMA_MAP_KEYS = new Set([
   "dependentSchemas",
   "schemas",
 ]);
-
-/** 判断值是否为非 null、非数组的普通对象。 */
-export const isPlainObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** 构造指向指定组件 Schema 的 `$ref` 对象。 */
 export const refTo = (name: string): JsonSchema => ({ $ref: `${COMPONENTS_PREFIX}${name}` });
@@ -62,7 +59,7 @@ export const resolveJsonPointer = (root: unknown, ref: string): JsonPointerResol
       const index = Number(key);
       if (index >= current.length) return { found: false };
       current = current[index];
-    } else if (isPlainObject(current)) {
+    } else if (isRecord(current)) {
       if (!Object.hasOwn(current, key)) return { found: false };
       current = current[key];
     } else {
@@ -89,7 +86,7 @@ const rewriteRefsInner = (
     }
     return output;
   }
-  if (!isPlainObject(value)) return value;
+  if (!isRecord(value)) return value;
 
   const memo = inSchemaMap ? seenMap : seenSchema;
   const cached = memo.get(value);
@@ -140,7 +137,7 @@ const collectRefsInner = (
     }
     return;
   }
-  if (!isPlainObject(value)) return;
+  if (!isRecord(value)) return;
 
   const visited = inSchemaMap ? visitedMap : visitedSchema;
   if (visited.has(value)) return;

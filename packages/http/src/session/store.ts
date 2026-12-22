@@ -1,4 +1,5 @@
 // @sunxjs/transform-ignore
+import { isPositiveInteger } from "@sunxjs/core/internal";
 import type { CookieOptions, CookieSecret } from "../cookies.ts";
 import { HttpDefinitionError } from "../errors.ts";
 import type { HttpContext } from "../types.ts";
@@ -46,7 +47,7 @@ export const DEFAULT_MAX_ENTRIES = 10_000;
 export const DEFAULT_SWEEP_INTERVAL_MS = 60_000;
 
 export const checkPosInt = (v: number, msg: string): void => {
-  if (!Number.isInteger(v) || v <= 0) throw new HttpDefinitionError(msg);
+  if (!isPositiveInteger(v)) throw new HttpDefinitionError(msg);
 };
 
 export const checkPosFinite = (v: number, msg: string): void => {

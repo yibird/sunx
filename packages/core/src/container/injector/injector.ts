@@ -1,4 +1,5 @@
 // @sunxjs/transform-ignore
+import { isPromiseLike } from "../../internal/promise.ts";
 import type { InjectionToken, ModuleInput } from "../../contracts.ts";
 import {
   reportDiagnostic,
@@ -37,7 +38,6 @@ import {
   EMPTY_ARGS,
   findDisposer,
   isObject,
-  isPromiseLike,
   NOT_READY,
   READY,
   readyEntry,

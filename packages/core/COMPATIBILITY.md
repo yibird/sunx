@@ -6,6 +6,8 @@
 
 只有包根入口 `packages/core/index.ts` 是公共 API。`src/` 下的文件路径、内部类（Injector、ModuleCompiler、Registry 等）和类型均不属于公共 API，使用深路径导入不受兼容性保护。
 
+`@sunxjs/core/internal` 随包发布，供同版本的 Sunx 包共享工具方法。外部应用可以解析该子路径，但其导出不属于公共 API，不承诺跨版本兼容。Core 的根入口不转发这些方法。
+
 当前公共运行时导出分组：
 
 - Application：`createApp`、`defineModule`、`Module`、`readModuleDefinition`、`findClassProviderModules`、`indexClassProviderModules`

@@ -8,6 +8,7 @@ import {
   type ProviderDependency,
   type ResolvedDependencies,
 } from "@sunxjs/core";
+import { isPositiveInteger, isRecord } from "@sunxjs/core/internal";
 import { StorageConfigurationError } from "./errors.ts";
 import { DEFAULT_MAX_KEY_LENGTH, normalizeStoragePrefix } from "./key.ts";
 import {
@@ -34,17 +35,13 @@ export type StorageModuleAsyncOptions<D extends readonly ProviderDependency[] = 
 const STORAGE_OPTIONS = createToken<StorageModuleOptions>("sunx:storage:options");
 const STORAGE_BASE_MODULE = defineModule({ name: "StorageModule" });
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function assertStorageOptionsShape(config: unknown, label: string): void {
-  if (!isPlainObject(config)) {
+  if (!isRecord(config)) {
     throw new StorageConfigurationError(`${label} must be an object.`);
   }
   const maxKeyLength =
     config.maxKeyLength === undefined ? DEFAULT_MAX_KEY_LENGTH : config.maxKeyLength;
-  if (typeof maxKeyLength !== "number" || !Number.isInteger(maxKeyLength) || maxKeyLength <= 0) {
+  if (!isPositiveInteger(maxKeyLength)) {
     throw new StorageConfigurationError("maxKeyLength must be a positive integer.");
   }
   const allowLeadingSlash =
@@ -81,11 +78,11 @@ function assertStorageOptionsShape(config: unknown, label: string): void {
 }
 
 function assertModuleOptions(config: unknown): asserts config is StorageModuleOptions {
-  if (!isPlainObject(config)) {
+  if (!isRecord(config)) {
     throw new StorageConfigurationError("StorageModule options must be a plain object.");
   }
   if ("disks" in config && config.disks !== undefined) {
-    if (!isPlainObject(config.disks)) {
+    if (!isRecord(config.disks)) {
       throw new StorageConfigurationError("StorageManager requires a non-empty disks map.");
     }
     const entries = Object.entries(config.disks);
@@ -189,7 +186,7 @@ export class StorageModule {
   static forRootAsync<const D extends readonly ProviderDependency[] = readonly []>(
     options: StorageModuleAsyncOptions<D>,
   ): DynamicModule {
-    if (!isPlainObject(options)) {
+    if (!isRecord(options)) {
       throw new StorageConfigurationError(
         "StorageModule.forRootAsync options must be a plain object.",
       );

@@ -1,9 +1,10 @@
 import type { Logger } from "@sunxjs/core";
+import { isPromiseLike } from "@sunxjs/core/internal";
 import type { CacheSerializer, CacheStore, CacheStoreValueWithTtl } from "../contracts.ts";
 import { CacheSerializationError, CacheStoreError } from "../errors.ts";
 import { namespacePattern } from "../key.ts";
 import { MemoryStore } from "../stores/memory-store.ts";
-import { isPromiseLike, normalizeTtl } from "./utils.ts";
+import { normalizeTtl } from "./utils.ts";
 
 export type ReadErrorHandler = (
   operation: "get" | "has" | "getTtl" | "delByPattern",

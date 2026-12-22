@@ -1,3 +1,4 @@
+import { errorMessage } from "@sunxjs/core/internal";
 import { readLimitedBytes } from "../../contracts.ts";
 import {
   RpcCodecError,
@@ -106,10 +107,9 @@ export async function decodeConnectInput(
     try {
       return codec.fromBinary(payloadBytes);
     } catch (error) {
-      throw new RpcCodecError(
-        `Failed to decode protobuf request: ${error instanceof Error ? error.message : String(error)}`,
-        { cause: error },
-      );
+      throw new RpcCodecError(`Failed to decode protobuf request: ${errorMessage(error)}`, {
+        cause: error,
+      });
     }
   }
 
@@ -120,20 +120,18 @@ export async function decodeConnectInput(
     try {
       jsonValue = JSON.parse(text);
     } catch (error) {
-      throw new RpcCodecError(
-        `Invalid JSON in Connect/gRPC-Web payload: ${error instanceof Error ? error.message : String(error)}`,
-        { cause: error },
-      );
+      throw new RpcCodecError(`Invalid JSON in Connect/gRPC-Web payload: ${errorMessage(error)}`, {
+        cause: error,
+      });
     }
   }
   if (codec?.fromJson) {
     try {
       return codec.fromJson(jsonValue);
     } catch (error) {
-      throw new RpcCodecError(
-        `Failed to parse Connect JSON message: ${error instanceof Error ? error.message : String(error)}`,
-        { cause: error },
-      );
+      throw new RpcCodecError(`Failed to parse Connect JSON message: ${errorMessage(error)}`, {
+        cause: error,
+      });
     }
   }
   return jsonValue;

@@ -5,6 +5,7 @@ import type {
   OnApplicationShutdown,
   OnModuleDestroy,
 } from "@sunxjs/core";
+import { silenceRejection } from "@sunxjs/core/internal";
 import type {
   StorageCopyOptions,
   StorageData,
@@ -878,15 +879,7 @@ export class Storage
     });
     for (const observer of observers) {
       try {
-        const maybePromise = observer.onOperation!(observation);
-        if (
-          maybePromise !== undefined &&
-          typeof (maybePromise as PromiseLike<void>).then === "function"
-        ) {
-          void Promise.resolve(maybePromise).catch(() => {
-            // 隔离异步观测回调拒绝，避免产生 unhandledRejection。
-          });
-        }
+        silenceRejection(observer.onOperation!(observation));
       } catch {
         // 隔离同步观测回调异常，确保其余观测器继续接收事件。
       }

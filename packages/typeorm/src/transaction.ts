@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { EventBus, Logger } from "@sunxjs/core";
+import { errorMessage, raceWithAbort } from "@sunxjs/core/internal";
 import type { DataSource, EntityManager, EntityTarget, Repository, TreeRepository } from "typeorm";
 import type { IsolationLevel } from "typeorm/driver/types/IsolationLevel.js";
 import { TransactionFinishedError, TypeOrmTransactionError } from "./errors.ts";
@@ -71,10 +72,6 @@ function safeEmit(eventBus: EventBus | undefined, event: string, payload: unknow
   }
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 /** 包装事务 `EntityManager`：事务提交或回滚后继续调用任何方法都会抛出 `TransactionFinishedError`。 */
 function createGuardedManager(
   rawManager: EntityManager,
@@ -144,28 +141,6 @@ function abortReason(signal: AbortSignal): Error {
   const err = new Error(reason === undefined ? "Transaction aborted." : String(reason));
   err.name = "AbortError";
   return err;
-}
-
-function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
-  if (!signal) return promise;
-  if (signal.aborted) return Promise.reject(abortReason(signal));
-
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => {
-      reject(abortReason(signal));
-    };
-    signal.addEventListener("abort", onAbort, { once: true });
-    promise.then(
-      (value) => {
-        signal.removeEventListener("abort", onAbort);
-        resolve(value);
-      },
-      (error: unknown) => {
-        signal.removeEventListener("abort", onAbort);
-        reject(error);
-      },
-    );
-  });
 }
 
 /**
@@ -419,7 +394,7 @@ export class TypeOrmTransactionHost {
 
         try {
           const result = await this.#als.run(nextStore, () =>
-            raceWithAbort(fn(localFrame.guardedManager), signal),
+            raceWithAbort(fn(localFrame.guardedManager), signal, abortReason),
           );
           if (signal?.aborted) {
             rolledBackReason = "aborted";
@@ -504,7 +479,7 @@ export class TypeOrmTransactionHost {
 
           try {
             const result = await this.#als.run(nextStore, () =>
-              raceWithAbort(fn(localFrame.guardedManager), signal),
+              raceWithAbort(fn(localFrame.guardedManager), signal, abortReason),
             );
             if (signal?.aborted) {
               rolledBackReason = "aborted";

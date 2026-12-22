@@ -1,3 +1,4 @@
+import { isRecord } from "@sunxjs/core/internal";
 import {
   createMetadataKey,
   type HttpSchema,
@@ -49,9 +50,6 @@ export const API_SECURITY_METHOD = createMetadataKey<readonly SecurityRequiremen
 export const API_HIDDEN = createMetadataKey<boolean>("sunx.openapi:hidden");
 export const OPENAPI_DOCS = createMetadataKey<boolean>("sunx.openapi:docs");
 
-const isPlainObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
 const stringOr = (value: unknown): string | undefined =>
   typeof value === "string" ? value : undefined;
 
@@ -74,7 +72,7 @@ export const apiDocOf = (
   key: MetadataKey<ApiDocMeta>,
 ): ApiDocMeta => {
   const value = metaOf(record, key);
-  if (!isPlainObject(value)) return {};
+  if (!isRecord(value)) return {};
 
   const summary = stringOr(value["summary"]);
   const description = stringOr(value["description"]);
@@ -99,7 +97,7 @@ export const apiDocFor = (route: RouteInfo): ApiDocMeta => ({
 });
 
 const responseEntry = (value: unknown): ApiResponseMeta | undefined => {
-  if (!isPlainObject(value)) return undefined;
+  if (!isRecord(value)) return undefined;
   const description = stringOr(value["description"]);
   const contentType = stringOr(value["contentType"]);
   const schema = value["schema"];
@@ -115,7 +113,7 @@ const responsesOf = (
   key: MetadataKey<ApiResponsesMeta>,
 ): ApiResponsesMeta => {
   const value = metaOf(record, key);
-  if (!isPlainObject(value)) return {};
+  if (!isRecord(value)) return {};
   const output: Record<string, ApiResponseMeta> = {};
   for (const [status, entry] of Object.entries(value)) {
     const parsed = responseEntry(entry);
@@ -134,7 +132,7 @@ const securityOf = (value: unknown): readonly SecurityRequirement[] | undefined 
   if (!Array.isArray(value)) return undefined;
   const output: SecurityRequirement[] = [];
   for (const requirement of value) {
-    if (!isPlainObject(requirement)) return undefined;
+    if (!isRecord(requirement)) return undefined;
     const normalized: Record<string, readonly string[]> = {};
     for (const [name, scopes] of Object.entries(requirement)) {
       if (!Array.isArray(scopes) || !scopes.every((scope) => typeof scope === "string")) {
@@ -159,7 +157,7 @@ export const AUTH_ROUTE_META_KEY = Symbol.for("sunx:auth:route");
 /** 读取 `@sunxjs/auth` 通过 `Symbol.for("sunx:auth:route")` 写入的跨包路由鉴权元数据。 */
 export const authRouteFor = (route: RouteInfo): ExternalAuthRouteMeta | undefined => {
   const raw = (route.metadata as ReadonlyMap<symbol, unknown>).get(AUTH_ROUTE_META_KEY);
-  if (!isPlainObject(raw) || typeof raw["public"] !== "boolean") return undefined;
+  if (!isRecord(raw) || typeof raw["public"] !== "boolean") return undefined;
   const realms = stringsOf(raw["realms"]);
   const roles = stringsOf(raw["roles"]);
   const permissions = stringsOf(raw["permissions"]);

@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
+import { errorMessage } from "@sunxjs/core/internal";
 import { generateDocumentAsync, type GenerateDocumentOptions } from "./generate/document.ts";
 import { toYaml } from "./yaml.ts";
 
@@ -207,7 +208,7 @@ export async function run(argv: readonly string[]): Promise<number> {
     );
     return 0;
   } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
+    console.error(errorMessage(error));
     return 1;
   }
 }

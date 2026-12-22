@@ -1,3 +1,4 @@
+import { silenceRejection } from "@sunxjs/core/internal";
 import type {
   ExecuteOptions,
   ResilienceClock,
@@ -25,7 +26,6 @@ import {
   assertUnitRate,
   createEmitter,
   getNeverAbortedSignal,
-  silenceRejection,
   sleepWithAbort,
   throwIfAborted,
   type ResilienceEmitter,

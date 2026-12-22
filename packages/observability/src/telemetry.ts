@@ -1,3 +1,5 @@
+import { silenceRejection } from "@sunxjs/core/internal";
+
 /** 低基数属性值；避免把业务 Key、原始 URL 或用户数据作为属性。 */
 export type TelemetryAttributeValue = string | number | boolean | undefined;
 
@@ -56,20 +58,6 @@ export interface Telemetry {
   histogram?(name: string, value: number, attributes?: TelemetryAttributes): void;
   /** 记录仪表盘瞬时值（如熔断器状态码、舱壁活跃并发与排队数）。 */
   gauge?(name: string, value: number, attributes?: TelemetryAttributes): void;
-}
-
-/**
- * 若值为 Promise / Thenable，则挂接静默 `.catch()` 以防止未处理拒绝（`unhandledRejection`）。
- * 仅供包内桥接模块与 `safeTelemetry()` 复用。
- */
-export function silenceRejection(value: unknown): void {
-  if (
-    value !== null &&
-    (typeof value === "object" || typeof value === "function") &&
-    typeof (value as PromiseLike<unknown>).then === "function"
-  ) {
-    void Promise.resolve(value).catch(() => {});
-  }
 }
 
 /**

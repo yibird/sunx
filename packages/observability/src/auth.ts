@@ -1,3 +1,4 @@
+import { isNonNegativeFinite } from "@sunxjs/core/internal";
 import type { AuthObserver } from "@sunxjs/auth";
 import { createBoundedCache, tagTelemetrySource } from "./internal.ts";
 import {
@@ -22,10 +23,6 @@ function nonEmptyString(value: unknown): string | undefined {
 
 function nonEmptyOrUnknown(value: unknown): string {
   return nonEmptyString(value) ?? "<unknown>";
-}
-
-function isNonNegativeFinite(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0;
 }
 
 /**

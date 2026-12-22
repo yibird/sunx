@@ -16,10 +16,10 @@ import {
   type ProviderDependency,
   type ResolvedDependencies,
 } from "@sunxjs/core";
+import { isRecord } from "@sunxjs/core/internal";
 import { QueueConfigurationError } from "./errors.ts";
 import {
   assertBoolean,
-  isRecord,
   normalizeQueueModuleOptions,
   type NormalizedQueueModuleOptions,
   type QueueModuleAsyncOptions,

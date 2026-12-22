@@ -7,6 +7,7 @@ import {
   type OptionalDependency,
   type ProviderDependency,
 } from "@sunxjs/core";
+import { isRecord, isTokenLike } from "@sunxjs/core/internal";
 import { nextCronAt, timezoneProblem } from "./cron.ts";
 import { ScheduleConfigurationError, ScheduleDefinitionError, ScheduleError } from "./errors.ts";
 import type {
@@ -182,16 +183,8 @@ export type RawScheduleDefinition =
       readonly autoRemove?: boolean;
     });
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isToken(value: unknown): value is InjectionToken<unknown> {
-  return typeof value === "function" || typeof value === "string" || typeof value === "symbol";
-}
-
 function isOptionalDependency(value: unknown): value is OptionalDependency {
-  return isRecord(value) && value.optional === true && isToken(value.token);
+  return isRecord(value) && value.optional === true && isTokenLike(value.token);
 }
 
 function fail(ErrorType: ErrorClass, message: string, options?: ErrorOptions): never {
@@ -410,8 +403,8 @@ export function normalizeScheduleModuleOptions(
     fail(ScheduleConfigurationError, "schedules must be an array.");
   }
   const schedules = (input.schedules ?? []).map((entry, index) => {
-    if (isToken(entry)) return Object.freeze({ provider: entry as InjectionToken<object> });
-    if (!isRecord(entry) || !isToken(entry.provider)) {
+    if (isTokenLike(entry)) return Object.freeze({ provider: entry as InjectionToken<object> });
+    if (!isRecord(entry) || !isTokenLike(entry.provider)) {
       fail(
         ScheduleConfigurationError,
         `schedules[${index}] must be a provider token or contain a provider token.`,
@@ -513,7 +506,7 @@ export function normalizeScheduleModuleAsyncOptions<const D extends readonly Pro
     fail(ScheduleConfigurationError, "inject must be an array.");
   }
   const inject = (options.inject ?? []).map((entry, index) => {
-    if (!isToken(entry) && !isOptionalDependency(entry)) {
+    if (!isTokenLike(entry) && !isOptionalDependency(entry)) {
       fail(
         ScheduleConfigurationError,
         `inject[${index}] must be a provider token or optional() dependency.`,

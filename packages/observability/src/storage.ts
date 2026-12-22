@@ -1,3 +1,4 @@
+import { isNonNegativeFinite } from "@sunxjs/core/internal";
 import type { StorageObserver } from "@sunxjs/storage";
 import { createBoundedCache, tagTelemetrySource } from "./internal.ts";
 import {
@@ -19,11 +20,6 @@ export interface StorageTelemetryOptions {
    * 内置 `storage.*` 与 `error.type` 属性优先级更高，不会被此字段覆盖。
    */
   readonly attributes?: TelemetryAttributes;
-}
-
-/** 判断数值是否为有效的非负有限数（过滤负数、`NaN` 与 `Infinity`）。 */
-function isNonNegativeFinite(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0;
 }
 
 /**

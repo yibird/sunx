@@ -6,6 +6,7 @@ import type {
   OnModuleDestroy,
   OnModuleInit,
 } from "@sunxjs/core";
+import { errorMessage } from "@sunxjs/core/internal";
 import type {
   DocumentNode,
   ExecutionResult,
@@ -409,9 +410,7 @@ export class GraphQLServer implements OnModuleInit, OnModuleDestroy {
       document = graphql.parse(query, { maxTokens: this.#maxTokens });
     } catch (err) {
       const gqlErr =
-        err instanceof graphql.GraphQLError
-          ? err
-          : new graphql.GraphQLError(err instanceof Error ? err.message : String(err));
+        err instanceof graphql.GraphQLError ? err : new graphql.GraphQLError(errorMessage(err));
       return { errors: [gqlErr], cached: false };
     }
 
@@ -687,7 +686,7 @@ export class GraphQLServer implements OnModuleInit, OnModuleDestroy {
         operationType: opType,
         transport: "http",
         durationMs: Date.now() - startedAt,
-        reason: error instanceof Error ? error.message : String(error),
+        reason: errorMessage(error),
         timestamp: Date.now(),
       });
       throw error;

@@ -1,3 +1,4 @@
+import { isRecord } from "@sunxjs/core/internal";
 import { SetMetadata } from "@sunxjs/http";
 import {
   API_DOC_CLASS,
@@ -26,12 +27,9 @@ const docMethodStore = new WeakMap<object, ApiDocMeta>();
 const responseClassStore = new WeakMap<object, ApiResponsesMeta>();
 const responseMethodStore = new WeakMap<object, ApiResponsesMeta>();
 
-const isPlainObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
 /** 按键浅合并，跳过新对象中值为 undefined 的键以免误清空已有字段。 */
 const mergeRecords = <T extends object>(existing: T | undefined, incoming: T): T => {
-  if (!isPlainObject(incoming)) return existing ?? incoming;
+  if (!isRecord(incoming)) return existing ?? incoming;
   if (existing === undefined) return incoming;
   const merged: Record<string, unknown> = { ...(existing as Record<string, unknown>) };
   for (const [key, value] of Object.entries(incoming)) {

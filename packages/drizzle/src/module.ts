@@ -1,3 +1,4 @@
+import { isNonArrayObject } from "@sunxjs/core/internal";
 import type { Database } from "bun:sqlite";
 import {
   createToken,
@@ -133,10 +134,6 @@ function normalizeGlobalOption(value: unknown, context: string): boolean {
     throw new DrizzleConfigurationError(`${context} option "global" must be a boolean.`);
   }
   return value;
-}
-
-function isPlainObject(value: unknown): boolean {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function isBunSqliteDatabase(value: unknown): value is Database {
@@ -361,7 +358,7 @@ function buildDrizzleModule(
         rootLogger: Logger,
         eventBus: EventBus,
       ) => {
-        if (!isPlainObject(rawOpts)) {
+        if (!isNonArrayObject(rawOpts)) {
           throw new DrizzleConfigurationError(
             `DrizzleModule("${connectionName}") options must be a plain object.`,
           );
@@ -573,7 +570,7 @@ function buildDrizzleModule(
  */
 export class DrizzleModule {
   static forRoot(options: DrizzleModuleOptions): DynamicModule {
-    if (!isPlainObject(options)) {
+    if (!isNonArrayObject(options)) {
       throw new DrizzleConfigurationError(
         "DrizzleModule.forRoot() options must be a plain object.",
       );
@@ -595,7 +592,7 @@ export class DrizzleModule {
   static forRootAsync<const D extends readonly ProviderDependency[] = readonly []>(
     options: DrizzleModuleAsyncOptions<D>,
   ): DynamicModule {
-    if (!isPlainObject(options)) {
+    if (!isNonArrayObject(options)) {
       throw new DrizzleConfigurationError(
         "DrizzleModule.forRootAsync() options must be a plain object.",
       );

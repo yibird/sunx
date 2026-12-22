@@ -7,6 +7,7 @@ import {
   type ModuleInput,
   type ResolvedDependencies,
 } from "@sunxjs/core";
+import { isRecord } from "@sunxjs/core/internal";
 import { controllersFromModules, type ControllerEntry } from "@sunxjs/http";
 import { OpenApiDefinitionError } from "./errors.ts";
 import type { DocsRenderer } from "./renderer.ts";
@@ -148,9 +149,6 @@ const SECURITY_TYPES = new Set<SecuritySchemeType>([
   "mutualTLS",
 ]);
 
-const isPlainObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
 const nonEmptyString = (value: unknown, field: string): string => {
   if (typeof value !== "string" || value.trim() === "") {
     throw new OpenApiDefinitionError(`${field} must be a non-empty string.`);
@@ -168,7 +166,7 @@ const normalizeServers = (value: unknown): readonly ServerObject[] | undefined =
   if (value === undefined) return undefined;
   if (!Array.isArray(value)) throw new OpenApiDefinitionError("servers must be an array.");
   const servers = value.map((entry, index): ServerObject => {
-    if (!isPlainObject(entry)) {
+    if (!isRecord(entry)) {
       throw new OpenApiDefinitionError(`servers[${index}] must be an object.`);
     }
     const url = nonEmptyString(entry["url"], `servers[${index}].url`);
@@ -185,7 +183,7 @@ const normalizeSecuritySchemes = (
   value: unknown,
 ): Readonly<Record<string, SecuritySchemeObject>> | undefined => {
   if (value === undefined) return undefined;
-  if (!isPlainObject(value)) {
+  if (!isRecord(value)) {
     throw new OpenApiDefinitionError("securitySchemes must be an object.");
   }
 
@@ -193,7 +191,7 @@ const normalizeSecuritySchemes = (
   for (const [name, raw] of Object.entries(value)) {
     if (name === "")
       throw new OpenApiDefinitionError("securitySchemes keys must be non-empty strings.");
-    if (!isPlainObject(raw)) {
+    if (!isRecord(raw)) {
       throw new OpenApiDefinitionError(`securitySchemes.${name} must be an object.`);
     }
     const type = raw["type"];
@@ -226,7 +224,7 @@ const normalizeSecuritySchemes = (
         );
       }
     }
-    if (type === "oauth2" && !isPlainObject(raw["flows"])) {
+    if (type === "oauth2" && !isRecord(raw["flows"])) {
       throw new OpenApiDefinitionError(`securitySchemes.${name}.flows is required for oauth2.`);
     }
     if (type === "openIdConnect") {
@@ -278,7 +276,7 @@ const normalizeSecurity = (
   if (value === undefined) return undefined;
   if (!Array.isArray(value)) throw new OpenApiDefinitionError(`${field} must be an array.`);
   const output = value.map((requirement, index): SecurityRequirement => {
-    if (!isPlainObject(requirement)) {
+    if (!isRecord(requirement)) {
       throw new OpenApiDefinitionError(`${field}[${index}] must be an object.`);
     }
     const normalized: Record<string, readonly string[]> = {};
@@ -305,7 +303,7 @@ const normalizeTagGroups = (value: unknown, specVersion: SpecVersion): readonly 
   const parentOf = new Map<string, string>();
 
   for (const [index, raw] of value.entries()) {
-    if (!isPlainObject(raw)) {
+    if (!isRecord(raw)) {
       throw new OpenApiDefinitionError(`tagGroups[${index}] must be an object.`);
     }
     const name = nonEmptyString(raw["name"], `tagGroups[${index}].name`);
@@ -375,7 +373,7 @@ const normalizeContributors = (value: unknown): readonly DocumentContributor[] =
   if (!Array.isArray(value)) throw new OpenApiDefinitionError("contribute must be an array.");
   for (const [index, contributor] of value.entries()) {
     if (typeof contributor === "function") continue;
-    if (isPlainObject(contributor)) continue;
+    if (isRecord(contributor)) continue;
     throw new OpenApiDefinitionError(
       `contribute[${index}] must be a DocumentFragment, DocumentSource or function.`,
     );
@@ -489,7 +487,7 @@ const normalizeControllers = (value: unknown): readonly OpenApiControllerEntry[]
       if (isControllerClass(entry)) {
         return Object.freeze({ controller: entry });
       }
-      if (!isPlainObject(entry)) {
+      if (!isRecord(entry)) {
         throw new OpenApiDefinitionError(
           `controllers[${index}] must be a controller class or { controller, module? } entry.`,
         );
@@ -501,7 +499,7 @@ const normalizeControllers = (value: unknown): readonly OpenApiControllerEntry[]
         );
       }
       const mod = entry["module"];
-      if (mod !== undefined && typeof mod !== "function" && !isPlainObject(mod)) {
+      if (mod !== undefined && typeof mod !== "function" && !isRecord(mod)) {
         throw new OpenApiDefinitionError(
           `controllers[${index}].module must be a module definition or @Module class.`,
         );
@@ -622,7 +620,7 @@ export const resolveControllers = (
  * 校验文档信息。forRoot 与 forRootAsync 的工厂结果共用同一套规则。
  */
 export function resolveDocumentInfo(info: DocumentInfo): ResolvedDocumentInfo {
-  if (!isPlainObject(info)) {
+  if (!isRecord(info)) {
     throw new OpenApiDefinitionError("document info must be an object.");
   }
   const title = nonEmptyString(info.title, "title");
@@ -652,7 +650,7 @@ export function resolveDocumentInfo(info: DocumentInfo): ResolvedDocumentInfo {
  * 校验并规范化同步模块配置。挂载路径在这里固定，文档 Controller 才能在类定义时写入装饰器。
  */
 export function resolveOpenApiOptions(options: OpenApiOptions): ResolvedOpenApiOptions {
-  if (!isPlainObject(options)) {
+  if (!isRecord(options)) {
     throw new OpenApiDefinitionError("OpenApiModule.forRoot() requires an options object.");
   }
 
@@ -685,7 +683,7 @@ export function resolveOpenApiOptions(options: OpenApiOptions): ResolvedOpenApiO
 export function resolveOpenApiAsyncOptions<const D extends readonly InjectionToken[]>(
   options: OpenApiAsyncOptions<D>,
 ): ResolvedOpenApiAsyncOptions<D> {
-  if (!isPlainObject(options)) {
+  if (!isRecord(options)) {
     throw new OpenApiDefinitionError("OpenApiModule.forRootAsync() requires an options object.");
   }
   const controllers = resolveControllers(options.controllers, options.modules, options.recursive);

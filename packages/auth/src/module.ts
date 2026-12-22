@@ -12,6 +12,7 @@ import {
   type ProviderLike,
   type ResolvedDependencies,
 } from "@sunxjs/core";
+import { isRecord } from "@sunxjs/core/internal";
 import type { AuthSchema } from "./contracts.ts";
 import { DEFAULT_AUTH, type AuthDefinition } from "./define-auth.ts";
 import { AuthConfigurationError } from "./errors.ts";
@@ -50,10 +51,6 @@ export type AuthRealmModuleAsyncOptions<
 
 const AUTH_OPTIONS = createToken<AuthModuleOptions<any>>("sunx:auth:options");
 const AUTH_BASE_MODULE = defineModule({ name: "AuthModule" });
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function assertBooleanOption(value: unknown, label: string): void {
   if (value !== undefined && typeof value !== "boolean") {

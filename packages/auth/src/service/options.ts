@@ -1,3 +1,4 @@
+import { isPositiveInteger, isRecord } from "@sunxjs/core/internal";
 import {
   assertDurationMs,
   assertNonNegativeDurationMs,
@@ -8,10 +9,6 @@ import {
 import type { JwtAlgorithm, JwtSecret } from "../crypto/jwt.ts";
 import { AuthConfigurationError } from "../errors.ts";
 import type { AuthJwtModeOptions, NormalizedJwtConfig } from "./types.ts";
-
-export function isObjectLike(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 export function toPublicSession<TSchema extends AuthSchema>(
   record: AuthSessionRecord,
@@ -115,7 +112,7 @@ export function normalizeJwtConfig(jwt: AuthJwtModeOptions | undefined): Normali
 /** 校验 `AuthService` 配置合法性，供 `AuthService` 构造与 `AuthModule.forRoot` 快速失败复用。 */
 export function validateAuthServiceOptions(options: unknown): void {
   if (options === undefined) return;
-  if (!isObjectLike(options)) {
+  if (!isRecord(options)) {
     throw new AuthConfigurationError("AuthService options must be an object.");
   }
   const mode = options.mode ?? "stateful";
@@ -148,7 +145,7 @@ export function validateAuthServiceOptions(options: unknown): void {
     );
   }
   if (options.concurrency !== undefined) {
-    if (!isObjectLike(options.concurrency)) {
+    if (!isRecord(options.concurrency)) {
       throw new AuthConfigurationError("concurrency must be an object.");
     }
     const policy = options.concurrency.policy;
@@ -163,10 +160,7 @@ export function validateAuthServiceOptions(options: unknown): void {
       );
     }
     const maxSessions = options.concurrency.maxSessions;
-    if (
-      maxSessions !== undefined &&
-      (typeof maxSessions !== "number" || !Number.isInteger(maxSessions) || maxSessions < 1)
-    ) {
+    if (maxSessions !== undefined && !isPositiveInteger(maxSessions)) {
       throw new AuthConfigurationError("concurrency.maxSessions must be a positive integer.");
     }
   }
@@ -174,7 +168,7 @@ export function validateAuthServiceOptions(options: unknown): void {
     normalizeJwtConfig(options.jwt as AuthJwtModeOptions | undefined);
   }
   if (options.permissionCache !== undefined) {
-    if (!isObjectLike(options.permissionCache) || !isObjectLike(options.permissionCache.cache)) {
+    if (!isRecord(options.permissionCache) || !isRecord(options.permissionCache.cache)) {
       throw new AuthConfigurationError("permissionCache must provide a valid cache instance.");
     }
     if (options.permissionCache.ttl !== undefined) {

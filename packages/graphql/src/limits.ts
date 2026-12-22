@@ -1,3 +1,4 @@
+import { isNonNegativeInteger, isPositiveInteger } from "@sunxjs/core/internal";
 import type {
   DocumentNode,
   FieldNode,
@@ -15,7 +16,7 @@ const MAX_CACHED_QUERY_BYTES = 8 * 1024; // 8 KB
  * 校验并创建深度限制规则；每个具名 Fragment 仅计算一次，防止指数级展开 DoS。
  */
 export function depthLimit(maxDepth: number, graphql?: typeof import("graphql")): ValidationRule {
-  if (!Number.isInteger(maxDepth) || maxDepth <= 0) {
+  if (!isPositiveInteger(maxDepth)) {
     throw new GraphQLConfigurationError("maxDepth must be a positive integer.");
   }
 
@@ -97,7 +98,7 @@ export function complexityLimit(
   maxComplexity: number,
   graphql?: typeof import("graphql"),
 ): ValidationRule {
-  if (!Number.isInteger(maxComplexity) || maxComplexity <= 0) {
+  if (!isPositiveInteger(maxComplexity)) {
     throw new GraphQLConfigurationError("maxComplexity must be a positive integer.");
   }
 
@@ -254,7 +255,7 @@ export class DocumentCache {
   #misses = 0;
 
   constructor(maxSize = 1000) {
-    if (!Number.isInteger(maxSize) || maxSize < 0) {
+    if (!isNonNegativeInteger(maxSize)) {
       throw new GraphQLConfigurationError("documentCacheSize must be a non-negative integer.");
     }
     this.#maxSize = maxSize;
@@ -302,7 +303,7 @@ export class DocumentCache {
 export function parseBodySize(input: number | string | undefined, fallback = 1024 * 1024): number {
   if (input === undefined) return fallback;
   if (typeof input === "number") {
-    if (!Number.isInteger(input) || input <= 0) {
+    if (!isPositiveInteger(input)) {
       throw new GraphQLConfigurationError("maxBodySize must be a positive integer.");
     }
     return input;
@@ -315,7 +316,7 @@ export function parseBodySize(input: number | string | undefined, fallback = 102
   const unit = (match[2] ?? "b").toLowerCase();
   const mult = unit === "gb" ? 1024 ** 3 : unit === "mb" ? 1024 ** 2 : unit === "kb" ? 1024 : 1;
   const bytes = Math.floor(num * mult);
-  if (!Number.isInteger(bytes) || bytes <= 0) {
+  if (!isPositiveInteger(bytes)) {
     throw new GraphQLConfigurationError(`Invalid maxBodySize value: "${input}".`);
   }
   return bytes;

@@ -9,6 +9,7 @@ import {
   type ModuleRegistry,
   type ProviderLike,
 } from "@sunxjs/core";
+import { formatTokenName } from "@sunxjs/core/internal";
 import {
   getProcessMethodMetadata,
   getProcessorMetadata,
@@ -35,9 +36,7 @@ export interface DiscoveredProcessor {
 
 /** 返回提供者 Token 的稳定可读名称（用于诊断与报错）。 */
 export function tokenName(token: InjectionToken<unknown>): string {
-  if (typeof token === "function") return token.name || "<anonymous>";
-  if (typeof token === "symbol") return token.description ?? token.toString();
-  return token;
+  return formatTokenName(token, { anonymousClass: "<anonymous>", preserveEmptyDescription: true });
 }
 
 /**

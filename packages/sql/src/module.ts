@@ -14,6 +14,7 @@ import {
   type TypedToken,
 } from "@sunxjs/core";
 import { SQL } from "bun";
+import { isRecord } from "@sunxjs/core/internal";
 import { SqlConfigurationError } from "./errors.ts";
 import { DEFAULT_SQL_CLOSE_TIMEOUT, SqlManager } from "./manager.ts";
 import { createAttachableTracedSql, normalizeSqlObservers, type SqlObserver } from "./trace.ts";
@@ -95,10 +96,8 @@ interface NormalizedSqlConfig {
   readonly maxStatementLength: number | undefined;
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return (
-    typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof URL)
-  );
+function isSqlOptionsObject(value: unknown): value is Record<string, unknown> {
+  return isRecord(value) && !(value instanceof URL);
 }
 
 function normalizeConnectionName(name?: string): string {
@@ -199,7 +198,7 @@ function normalizeUrlAndOptions(
     if (typeof urlOrOptions === "string" && urlOrOptions.trim().length === 0) {
       throw new SqlConfigurationError("SQL connection URL must be a non-empty string.");
     }
-    if (extraOptions !== undefined && !isPlainObject(extraOptions)) {
+    if (extraOptions !== undefined && !isSqlOptionsObject(extraOptions)) {
       throw new SqlConfigurationError("SqlModule.forRoot options must be a plain object.");
     }
     const rawObj = (extraOptions ?? {}) as Record<string, unknown>;
@@ -227,7 +226,7 @@ function normalizeUrlAndOptions(
       "Second argument to SqlModule.forRoot is only allowed when the first argument is a connection URL.",
     );
   }
-  if (!isPlainObject(urlOrOptions)) {
+  if (!isSqlOptionsObject(urlOrOptions)) {
     throw new SqlConfigurationError(
       "SqlModule.forRoot expects a connection URL string, URL instance, or plain options object.",
     );
@@ -394,7 +393,7 @@ export class SqlModule {
   static forRootAsync<const D extends readonly ProviderDependency[] = readonly []>(
     options: SqlModuleAsyncOptions<D>,
   ): DynamicModule {
-    if (!isPlainObject(options)) {
+    if (!isSqlOptionsObject(options)) {
       throw new SqlConfigurationError("SqlModule.forRootAsync options must be a plain object.");
     }
     if (typeof options.useFactory !== "function") {

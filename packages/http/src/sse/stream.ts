@@ -1,4 +1,5 @@
 // @sunxjs/transform-ignore
+import { silenceRejection } from "@sunxjs/core/internal";
 import { HttpDefinitionError } from "../errors.ts";
 
 export interface SseEvent {
@@ -133,9 +134,7 @@ export class SseStream {
       if (returned || completed) return;
       returned = true;
       try {
-        const res = it.return?.();
-        if (res && typeof (res as PromiseLike<unknown>).then === "function")
-          void Promise.resolve(res).catch(() => undefined);
+        silenceRejection(it.return?.());
       } catch {
         /* isolate */
       }

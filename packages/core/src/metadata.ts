@@ -1,4 +1,5 @@
 // @sunxjs/transform-ignore
+import { errorMessage } from "./internal/error.ts";
 import { DEPENDENCIES_METADATA, type ProviderDependency } from "./contracts.ts";
 import { DependencyMetadataError } from "./error.ts";
 import { NO_DECORATOR_DEPENDENCIES } from "./injectable.ts";
@@ -253,7 +254,7 @@ export function readClassDependencies(
     try {
       declared = injectDescriptor.get ? injectDescriptor.get.call(type) : injectDescriptor.value;
     } catch (cause) {
-      const detail = cause instanceof Error ? cause.message : String(cause);
+      const detail = errorMessage(cause);
       throw fail(`Could not read static inject: ${detail}`, cause);
     }
     // 空装饰器是标记，不覆盖 Transform 的签名；用户手写的空 static inject 仍需完整校验。
@@ -291,7 +292,7 @@ export function readClassDependencies(
   try {
     metadata = read.call(type);
   } catch (cause) {
-    const detail = cause instanceof Error ? cause.message : String(cause);
+    const detail = errorMessage(cause);
     throw fail(`Could not evaluate constructor dependency metadata: ${detail}`, cause);
   }
   if (

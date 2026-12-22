@@ -5,6 +5,7 @@ import {
   type OnApplicationShutdown,
   type OnModuleDestroy,
 } from "@sunxjs/core";
+import { silenceRejection } from "@sunxjs/core/internal";
 import type {
   ExecuteOptions,
   ResilienceContext,
@@ -23,7 +24,6 @@ import {
   assertPolicyName,
   DYNAMIC_OBSERVER_ACTIVE,
   mergeRuntimeHooks,
-  silenceRejection,
 } from "./internal/utils.ts";
 import { BulkheadPolicy, type BulkheadPolicyOptions } from "./policies/bulkhead.ts";
 import { CircuitBreakerPolicy, type CircuitBreakerOptions } from "./policies/circuit-breaker.ts";

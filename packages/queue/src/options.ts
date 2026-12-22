@@ -5,6 +5,7 @@ import type {
   ModuleInput,
   ProviderDependency,
 } from "@sunxjs/core";
+import { isNonArrayObject, isRecord, isTokenLike } from "@sunxjs/core/internal";
 import { MAX_BACKOFF_DELAY_MS, normalizeBackoffOptions } from "./backoff.ts";
 import {
   systemQueueClock,
@@ -180,19 +181,6 @@ export interface NormalizedQueueModuleOptions {
 
 type ErrorClass = new (message: string, options?: ErrorOptions) => QueueError;
 
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** 仅做运行时对象形态校验，不破坏已具名接口的静态类型收窄。 */
-export function isObjectLike(value: unknown): boolean {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isToken(value: unknown): value is InjectionToken<unknown> {
-  return typeof value === "function" || typeof value === "string" || typeof value === "symbol";
-}
-
 function isModuleInput(value: unknown): value is ModuleInput {
   return isRecord(value) || typeof value === "function";
 }
@@ -301,7 +289,7 @@ export function normalizeProcessorOptions(
   ErrorType: ErrorClass = QueueDefinitionError,
 ): ProcessorOptions {
   if (options === undefined) return EMPTY_PROCESSOR_OPTIONS;
-  if (!isObjectLike(options)) {
+  if (!isNonArrayObject(options)) {
     throw new ErrorType(`${label}: options must be an object.`);
   }
   const concurrency =
@@ -356,7 +344,7 @@ export function normalizeEnqueueOptions(options: EnqueueOptions | undefined): {
   if (options === undefined) {
     return DEFAULT_NORMALIZED_ENQUEUE_OPTIONS;
   }
-  if (!isObjectLike(options)) {
+  if (!isNonArrayObject(options)) {
     throw new QueueDefinitionError("Enqueue options must be an object.");
   }
   const jobId =
@@ -465,17 +453,17 @@ export function normalizeListDeadLettersOptions(options: ListDeadLettersOptions 
 export function normalizeQueueModuleOptions(
   options: QueueModuleOptions = {},
 ): NormalizedQueueModuleOptions {
-  if (!isObjectLike(options)) {
+  if (!isNonArrayObject(options)) {
     throw new QueueConfigurationError("Queue module options must be an object.");
   }
 
   if (options.driver !== undefined) {
     const d = options.driver as Partial<QueueDriver>;
     if (
-      !isObjectLike(d) ||
+      !isNonArrayObject(d) ||
       typeof d.name !== "string" ||
       d.name.trim() === "" ||
-      !isObjectLike(d.capabilities) ||
+      !isNonArrayObject(d.capabilities) ||
       typeof d.enqueue !== "function" ||
       typeof d.consume !== "function"
     ) {
@@ -498,7 +486,7 @@ export function normalizeQueueModuleOptions(
 
   const serializer = options.serializer ?? jsonQueueSerializer;
   if (
-    !isObjectLike(serializer) ||
+    !isNonArrayObject(serializer) ||
     typeof serializer.serialize !== "function" ||
     typeof serializer.deserialize !== "function"
   ) {
@@ -516,7 +504,7 @@ export function normalizeQueueModuleOptions(
       : assertBoolean(options.autoStart, "autoStart", QueueConfigurationError);
 
   const rawDefaults = options.defaults;
-  if (rawDefaults !== undefined && !isObjectLike(rawDefaults)) {
+  if (rawDefaults !== undefined && !isNonArrayObject(rawDefaults)) {
     throw new QueueConfigurationError("defaults must be an object.");
   }
   const concurrency =
@@ -543,10 +531,10 @@ export function normalizeQueueModuleOptions(
     }
     processors = Object.freeze(
       options.processors.map((entry, index) => {
-        if (isToken(entry)) {
+        if (isTokenLike(entry)) {
           return Object.freeze({ provider: entry as InjectionToken<object> });
         }
-        if (!isRecord(entry) || !isToken(entry.provider)) {
+        if (!isRecord(entry) || !isTokenLike(entry.provider)) {
           throw new QueueConfigurationError(
             `processors[${index}] must be a provider token or { provider, module? }.`,
           );
@@ -606,7 +594,7 @@ export function normalizeQueueModuleOptions(
       ? EMPTY_OBSERVERS
       : Object.freeze(
           options.observers.map((observer, index) => {
-            if (!isObjectLike(observer) || typeof observer.record !== "function") {
+            if (!isNonArrayObject(observer) || typeof observer.record !== "function") {
               throw new QueueConfigurationError(
                 `observers[${index}] must implement record(observation).`,
               );
@@ -624,7 +612,7 @@ export function normalizeQueueModuleOptions(
       : Object.freeze(
           options.interceptors.map((interceptor, index) => {
             if (
-              !isObjectLike(interceptor) ||
+              !isNonArrayObject(interceptor) ||
               (interceptor.onEnqueue !== undefined &&
                 typeof interceptor.onEnqueue !== "function") ||
               (interceptor.wrapExecution !== undefined &&
@@ -639,7 +627,7 @@ export function normalizeQueueModuleOptions(
         );
 
   const rawShutdown = options.shutdown;
-  if (rawShutdown !== undefined && !isObjectLike(rawShutdown)) {
+  if (rawShutdown !== undefined && !isNonArrayObject(rawShutdown)) {
     throw new QueueConfigurationError("shutdown must be an object.");
   }
   const shutdownTimeout =
@@ -653,7 +641,7 @@ export function normalizeQueueModuleOptions(
 
   const clock = options.clock ?? systemQueueClock;
   if (
-    !isObjectLike(clock) ||
+    !isNonArrayObject(clock) ||
     typeof clock.now !== "function" ||
     typeof clock.monotonicNow !== "function" ||
     typeof clock.setTimeout !== "function" ||

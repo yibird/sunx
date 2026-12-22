@@ -1,8 +1,11 @@
 // @sunxjs/transform-ignore
-import type { InjectionToken, ModuleInput } from "@sunxjs/core";
+import type { InjectionToken } from "@sunxjs/core";
+import { formatTokenName } from "@sunxjs/core/internal";
 import { HttpDefinitionError } from "../errors.ts";
 import type { HttpMethod, RouteInfo } from "../types.ts";
 import { EMPTY_META, type InjectRequestOptions } from "./types.ts";
+
+export { isThenableObject as isThenable, moduleLabel } from "@sunxjs/core/internal";
 
 /** Detects ES6 classes by their non-writable `prototype` descriptor (distinct from plain functions). */
 export function isEsClass(fn: Function): boolean {
@@ -31,24 +34,8 @@ export const unmatchedInfo = (method: HttpMethod): RouteInfo => {
 };
 
 /** Formats a DI token for startup error messages. */
-export const tokenName = (t: InjectionToken<unknown>) =>
-  typeof t === "function"
-    ? t.name || "<anonymous class>"
-    : typeof t === "symbol"
-      ? (t.description ?? t.toString())
-      : t;
-
-/** Formats a module definition or dynamic module wrapper for startup error messages. */
-export const moduleLabel = (m: ModuleInput): string => {
-  if (typeof m === "function") return m.name || "<anonymous>";
-  if (m && typeof m === "object") {
-    const own = (m as { name?: unknown }).name;
-    if (typeof own === "string" && own) return own;
-    const base = (m as { module?: unknown }).module;
-    if (base !== undefined) return moduleLabel(base as ModuleInput);
-  }
-  return "<anonymous>";
-};
+export const tokenName = (token: InjectionToken) =>
+  formatTokenName(token, { preserveEmptyDescription: true });
 
 /** Normalizes `:param` names to `:*` so colliding routes with different param names are caught. */
 export const structuralPath = (p: string) =>
@@ -56,9 +43,6 @@ export const structuralPath = (p: string) =>
     .split("/")
     .map((s) => (s.startsWith(":") ? ":*" : s))
     .join("/");
-
-export const isThenable = (v: unknown): v is PromiseLike<unknown> =>
-  typeof v === "object" && v !== null && typeof (v as { then?: unknown }).then === "function";
 
 export const isAsyncIterable = (v: unknown): v is AsyncIterable<unknown> =>
   typeof v === "object" && v !== null && Symbol.asyncIterator in v;

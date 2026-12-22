@@ -1,4 +1,5 @@
 import { SQL } from "bun";
+import { isPositiveInteger, silenceRejection } from "@sunxjs/core/internal";
 import { SqlConfigurationError } from "./errors.ts";
 import { bindSqlHandle, unwrapSql } from "./handles.ts";
 
@@ -115,7 +116,7 @@ function truncateStatement(text: string, maxLength: number): string {
  */
 export function sanitizeSql(query: string, maxLength = DEFAULT_MAX_STATEMENT_LENGTH): string {
   if (typeof query !== "string") return "";
-  if (!Number.isInteger(maxLength) || maxLength <= 0) {
+  if (!isPositiveInteger(maxLength)) {
     throw new SqlConfigurationError("sanitizeSql maxLength must be a positive integer.");
   }
 
@@ -302,14 +303,7 @@ export function normalizeSqlObservers(
 function emitSqlObservation(observers: readonly SqlObserver[], observation: SqlObservation): void {
   for (const observer of observers) {
     try {
-      const result = observer.onOperation(observation);
-      if (
-        result !== null &&
-        result !== undefined &&
-        typeof (result as PromiseLike<unknown>).then === "function"
-      ) {
-        Promise.resolve(result).catch(() => {});
-      }
+      silenceRejection(observer.onOperation(observation));
     } catch {
       // 观测钩子不得影响 SQL 主流程。
     }
@@ -657,7 +651,7 @@ export function createAttachableTracedSql(
     throw new SqlConfigurationError("traceSql() sanitize must be a function.");
   }
   const maxLength = options.maxStatementLength ?? DEFAULT_MAX_STATEMENT_LENGTH;
-  if (!Number.isInteger(maxLength) || maxLength <= 0) {
+  if (!isPositiveInteger(maxLength)) {
     throw new SqlConfigurationError("traceSql() maxStatementLength must be a positive integer.");
   }
   const sanitize = options.sanitize ?? ((query: string) => sanitizeSql(query, maxLength));
@@ -711,7 +705,7 @@ export function traceSql(sql: SQL, options: TraceSqlOptions = {}): SQL {
     throw new SqlConfigurationError("traceSql() sanitize must be a function.");
   }
   const maxLength = options.maxStatementLength ?? DEFAULT_MAX_STATEMENT_LENGTH;
-  if (!Number.isInteger(maxLength) || maxLength <= 0) {
+  if (!isPositiveInteger(maxLength)) {
     throw new SqlConfigurationError("traceSql() maxStatementLength must be a positive integer.");
   }
   const sanitize = options.sanitize ?? ((query: string) => sanitizeSql(query, maxLength));

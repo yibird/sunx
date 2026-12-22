@@ -1,3 +1,4 @@
+import { isNonNegativeFinite, isPositiveFinite } from "@sunxjs/core/internal";
 import type { RpcObserver } from "@sunxjs/rpc";
 import { createBoundedCache, tagTelemetrySource } from "./internal.ts";
 import {
@@ -17,14 +18,6 @@ export interface RpcTelemetryOptions {
 
 function nonEmptyString(value: unknown): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
-}
-
-function isNonNegativeFinite(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0;
-}
-
-function isPositiveFinite(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value) && value > 0;
 }
 
 /**

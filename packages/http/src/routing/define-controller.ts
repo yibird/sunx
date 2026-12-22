@@ -5,6 +5,7 @@ import type {
   ProviderDependency,
   ResolvedDependencies,
 } from "@sunxjs/core";
+import { isPromiseLike } from "@sunxjs/core/internal";
 import {
   assertMwArray,
   compileFilterRules,
@@ -239,11 +240,7 @@ export function defineController(
   });
   const placeholders = injectDeps.length === 0 ? [] : injectDeps.map(() => createDryRunProxy());
   const setupResult = setup(staticBuilder, ...placeholders);
-  if (
-    setupResult !== null &&
-    (typeof setupResult === "object" || typeof setupResult === "function") &&
-    typeof (setupResult as { then?: unknown }).then === "function"
-  ) {
+  if (isPromiseLike(setupResult)) {
     throw new HttpDefinitionError(
       "defineController() setup callback must be synchronous; put async logic inside route handlers.",
     );

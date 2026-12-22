@@ -8,6 +8,7 @@ import {
   type ProviderDependency,
   type ResolvedDependencies,
 } from "@sunxjs/core";
+import { isRecord } from "@sunxjs/core/internal";
 import { EmailConfigurationError } from "./errors.ts";
 import {
   createMailerFromPrepared,
@@ -32,10 +33,6 @@ export type EmailModuleAsyncOptions<D extends readonly ProviderDependency[] = re
 
 const EMAIL_PREPARED_OPTIONS = createToken<PreparedMailerOptions>("sunx:email:options");
 const EMAIL_BASE_MODULE = defineModule({ name: "EmailModule" });
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 const mailerProvider = {
   provide: Mailer,

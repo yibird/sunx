@@ -9,6 +9,7 @@ import {
   type OnApplicationShutdown,
   type OnModuleDestroy,
 } from "@sunxjs/core";
+import { isThenableObject } from "@sunxjs/core/internal";
 import type { CronExpression } from "../decorators.ts";
 import {
   BunScheduleEngine,
@@ -33,7 +34,6 @@ import {
   abortReason,
   freezeRunResult,
   freezeStats,
-  isThenable,
   scheduleErrorInfo,
   waitForRuns,
 } from "../execution.ts";
@@ -719,7 +719,7 @@ export class Scheduler
     let asyncOutput: boolean;
     try {
       output = task(context);
-      asyncOutput = isThenable(output);
+      asyncOutput = isThenableObject(output);
     } catch (cause) {
       this.#settle(entry, run, true, cause);
       return result?.promise;
@@ -1082,7 +1082,7 @@ export class Scheduler
     });
     try {
       const result = hook(context);
-      if (isThenable(result)) {
+      if (isThenableObject(result)) {
         void Promise.resolve(result).catch((cause) => {
           this.#logError("schedule.onErrorRejected", "Schedule onError hook rejected.", cause);
         });

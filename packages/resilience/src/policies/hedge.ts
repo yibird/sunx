@@ -1,3 +1,4 @@
+import { isRecord } from "@sunxjs/core/internal";
 import type {
   ExecuteOptions,
   ResilienceContext,
@@ -13,7 +14,6 @@ import {
   assertPositiveInteger,
   createAbortError,
   createEmitter,
-  isRecord,
   linkAbortSignal,
   throwIfAborted,
   type ResilienceEmitter,

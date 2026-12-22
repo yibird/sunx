@@ -6,6 +6,7 @@ import {
   type OnApplicationShutdown,
   type OnModuleDestroy,
 } from "@sunxjs/core";
+import { silenceRejection } from "@sunxjs/core/internal";
 import {
   systemIdempotencyClock,
   type AcquireResult,
@@ -687,10 +688,7 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
     const frozen = Object.freeze(observation);
     for (const observer of this.#observers) {
       try {
-        const result = observer.onOperation(frozen);
-        if (result && typeof (result as PromiseLike<unknown>).then === "function") {
-          void Promise.resolve(result).catch(() => undefined);
-        }
+        silenceRejection(observer.onOperation(frozen));
       } catch {
         // 观测钩子异常完全隔离
       }

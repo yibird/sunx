@@ -1,4 +1,5 @@
 import { createLogger, packageLogger, type Logger } from "@sunxjs/core";
+import { isPositiveInteger } from "@sunxjs/core/internal";
 import type {
   StorageCopyOptions,
   StorageDriver,
@@ -88,7 +89,7 @@ export function assertPositiveInteger(
   name: string,
 ): number {
   const resolved = value ?? fallback;
-  if (!Number.isInteger(resolved) || resolved <= 0) {
+  if (!isPositiveInteger(resolved)) {
     throw new StorageConfigurationError(`${name} must be a positive integer.`);
   }
   return resolved;

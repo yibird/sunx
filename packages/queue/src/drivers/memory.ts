@@ -1,3 +1,4 @@
+import { errorMessage, isNonArrayObject } from "@sunxjs/core/internal";
 import {
   systemQueueClock,
   type DriverConsumeOptions,
@@ -16,7 +17,7 @@ import {
   type QueueTimerHandle,
 } from "../contracts.ts";
 import { QueueConfigurationError, QueueDriverError, QueueStoppedError } from "../errors.ts";
-import { assertInteger, isObjectLike, normalizeListDeadLettersOptions } from "../options.ts";
+import { assertInteger, normalizeListDeadLettersOptions } from "../options.ts";
 
 /** 默认去重键 TTL（24 小时，与 `RedisQueueDriver` 对齐）。 */
 const DEFAULT_DEDUPLICATION_TTL_MS = 86_400_000;
@@ -253,7 +254,7 @@ export class MemoryQueueDriver implements QueueDriver {
   #closed = false;
 
   constructor(options: MemoryQueueDriverOptions = {}) {
-    if (!isObjectLike(options)) {
+    if (!isNonArrayObject(options)) {
       throw new QueueConfigurationError("MemoryQueueDriver options must be an object.");
     }
     this.#clock = options.clock ?? systemQueueClock;
@@ -826,7 +827,7 @@ export class MemoryQueueDriver implements QueueDriver {
           await delivery.nack({
             requeue: false,
             deadLetter: true,
-            reason: cause instanceof Error ? cause.message : String(cause),
+            reason: errorMessage(cause),
             error: cause,
           });
         }

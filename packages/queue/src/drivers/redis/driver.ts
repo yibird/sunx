@@ -1,4 +1,5 @@
 import type { Logger } from "@sunxjs/core";
+import { errorMessage, isNonArrayObject, isRecord } from "@sunxjs/core/internal";
 import {
   systemQueueClock,
   type DriverConsumeOptions,
@@ -26,8 +27,6 @@ import {
   assertBoolean,
   assertInteger,
   EMPTY_HEADERS,
-  isObjectLike,
-  isRecord,
   normalizeListDeadLettersOptions,
 } from "../../options.ts";
 import {
@@ -97,7 +96,7 @@ export class RedisQueueDriver implements QueueDriver {
   #closed = false;
 
   constructor(options: RedisQueueDriverOptions = {}) {
-    if (!isObjectLike(options)) {
+    if (!isNonArrayObject(options)) {
       throw new QueueConfigurationError("RedisQueueDriver options must be an object.");
     }
 
@@ -163,7 +162,7 @@ export class RedisQueueDriver implements QueueDriver {
         : assertInteger(options.pauseSyncIntervalMs, 1, 60_000, "pauseSyncIntervalMs");
     this.#hasExplicitLogger = options.logger !== undefined;
     if (options.logger !== undefined) {
-      if (!isObjectLike(options.logger) || typeof options.logger.error !== "function") {
+      if (!isNonArrayObject(options.logger) || typeof options.logger.error !== "function") {
         throw new QueueConfigurationError(
           "RedisQueueDriver logger must implement the @sunxjs/core Logger interface.",
         );
@@ -175,7 +174,7 @@ export class RedisQueueDriver implements QueueDriver {
     this.#clock = options.clock ?? systemQueueClock;
 
     if (options.client !== undefined) {
-      if (!isObjectLike(options.client) || typeof options.client.send !== "function") {
+      if (!isNonArrayObject(options.client) || typeof options.client.send !== "function") {
         throw new QueueConfigurationError(
           "RedisQueueDriver client must implement send(command, args).",
         );
@@ -616,7 +615,7 @@ export class RedisQueueDriver implements QueueDriver {
     try {
       return await this.#client.send("EVALSHA", [script.sha1, ...tail]);
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : String(cause);
+      const message = errorMessage(cause);
       if (message.includes("NOSCRIPT")) {
         return await this.#send("EVAL", [script.source, ...tail], operation, queue);
       }
@@ -640,7 +639,7 @@ export class RedisQueueDriver implements QueueDriver {
         "MKSTREAM",
       ]);
     } catch (cause) {
-      const msg = cause instanceof Error ? cause.message : String(cause);
+      const msg = errorMessage(cause);
       if (!msg.includes("BUSYGROUP")) {
         throw new QueueDriverError(`Failed to initialize Redis consumer group for "${queue}".`, {
           driver: this.name,
@@ -1039,7 +1038,7 @@ export class RedisQueueDriver implements QueueDriver {
           await delivery.nack({
             requeue: false,
             deadLetter: true,
-            reason: cause instanceof Error ? cause.message : String(cause),
+            reason: errorMessage(cause),
             error: cause,
           });
         }

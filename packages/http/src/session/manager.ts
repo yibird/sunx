@@ -1,4 +1,5 @@
 // @sunxjs/transform-ignore
+import { isThenableObject } from "@sunxjs/core/internal";
 import type { CookieOptions, CookieSecret } from "../cookies.ts";
 import { HttpDefinitionError } from "../errors.ts";
 import type { HttpContext, HttpMiddleware, HttpNext } from "../types.ts";
@@ -39,9 +40,6 @@ function assertSessionOptionKeys(options: unknown): void {
     }
   }
 }
-
-const isThenable = <T = unknown>(v: unknown): v is PromiseLike<T> =>
-  typeof v === "object" && v !== null && typeof (v as { then?: unknown }).then === "function";
 
 const defaultGenId = (): string =>
   Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
@@ -220,7 +218,7 @@ export class SessionManager {
     let record: SessionRecord<object> | undefined;
     if (incomingId) {
       const loaded = this.#getStore().get(incomingId);
-      if (isThenable(loaded)) {
+      if (isThenableObject(loaded)) {
         throw new HttpDefinitionError(
           "Async SessionStore must be configured via HttpModule.forRoot({ session: { store } }).",
         );
@@ -317,7 +315,7 @@ export class SessionManager {
     let record: SessionRecord<object> | undefined;
     if (incomingId) {
       const loaded = store.get(incomingId);
-      record = isThenable(loaded) ? await loaded : loaded;
+      record = isThenableObject(loaded) ? await loaded : loaded;
     }
     const sess =
       incomingId && record !== undefined && record.expiresAt > Date.now()
@@ -343,7 +341,7 @@ export class SessionManager {
   #handleEager(ctx: SessionCarrier, next: HttpNext): Response | Promise<Response> {
     if (this.#skip) {
       const s = this.#skip(ctx);
-      if (isThenable(s)) return this.#awaitSkip(s, ctx, next);
+      if (isThenableObject(s)) return this.#awaitSkip(s, ctx, next);
       if (s) return next();
     }
     return this.#runEager(ctx, next);
@@ -353,7 +351,7 @@ export class SessionManager {
     if (!this.#store) return undefined;
     if (!this.#ownsDefaultStore && typeof this.#store.dispose !== "function") return undefined;
     const out = this.#store.dispose?.();
-    return isThenable(out) ? Promise.resolve(out) : undefined;
+    return isThenableObject(out) ? Promise.resolve(out) : undefined;
   }
 }
 

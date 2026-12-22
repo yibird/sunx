@@ -1,3 +1,4 @@
+import { errorMessage, isNonArrayObject, isRecord } from "@sunxjs/core/internal";
 import {
   systemQueueClock,
   type DriverConsumeOptions,
@@ -19,13 +20,7 @@ import {
   QueueDriverError,
   QueueStoppedError,
 } from "../errors.ts";
-import {
-  assertBoolean,
-  assertInteger,
-  isObjectLike,
-  isRecord,
-  normalizeListDeadLettersOptions,
-} from "../options.ts";
+import { assertBoolean, assertInteger, normalizeListDeadLettersOptions } from "../options.ts";
 
 /** 与 `rabbitmq-client` `ConsumerStatus` 枚举对齐的默认状态码常量。 */
 export const RABBITMQ_CONSUMER_STATUS = Object.freeze({
@@ -306,7 +301,7 @@ export class RabbitMQQueueDriver implements QueueDriver {
   readonly #dlqMeta = new Map<string, DeadLetterMeta>();
 
   constructor(options: RabbitMQQueueDriverOptions = {}) {
-    if (!isObjectLike(options)) {
+    if (!isNonArrayObject(options)) {
       throw new QueueConfigurationError("RabbitMQQueueDriver options must be an object.");
     }
     if (
@@ -930,7 +925,7 @@ export class RabbitMQQueueDriver implements QueueDriver {
           await delivery.nack({
             requeue: false,
             deadLetter: true,
-            reason: cause instanceof Error ? cause.message : String(cause),
+            reason: errorMessage(cause),
             error: cause,
           });
         }

@@ -7,6 +7,7 @@ import {
   type OnApplicationShutdown,
   type OnModuleDestroy,
 } from "@sunxjs/core";
+import { silenceRejection } from "@sunxjs/core/internal";
 import type {
   EmailBeforeSendHook,
   EmailClock,
@@ -630,15 +631,7 @@ export class Mailer<Templates extends EmailTemplateMap = EmailTemplateMap>
 
     for (const observer of this.#observers) {
       try {
-        const maybePromise = observer.onOperation!(observation);
-        if (
-          maybePromise !== undefined &&
-          typeof (maybePromise as PromiseLike<void>).then === "function"
-        ) {
-          void Promise.resolve(maybePromise).catch(() => {
-            // 隔离异步观测回调拒绝，避免产生 unhandledRejection。
-          });
-        }
+        silenceRejection(observer.onOperation!(observation));
       } catch {
         // 隔离同步观测回调异常，确保后续观测器与主流程不受影响。
       }

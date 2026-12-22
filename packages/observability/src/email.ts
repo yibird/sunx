@@ -1,3 +1,4 @@
+import { isNonNegativeFinite, isPositiveFinite } from "@sunxjs/core/internal";
 import type { EmailObserver } from "@sunxjs/email";
 import { createBoundedCache, tagTelemetrySource } from "./internal.ts";
 import {
@@ -30,16 +31,6 @@ export interface EmailTelemetryOptions {
 /** 提取非空字符串，空字符串或非字符串返回 `undefined`。 */
 function nonEmptyString(value: unknown): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
-}
-
-/** 判断数值是否为有效的非负有限数（过滤负数、`NaN` 与 `Infinity`）。 */
-function isNonNegativeFinite(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0;
-}
-
-/** 判断数值是否为有效的正有限数（用于单调递增的收件人计数，过滤 `0`、负数与非有限值）。 */
-function isPositiveFinite(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value) && value > 0;
 }
 
 /**

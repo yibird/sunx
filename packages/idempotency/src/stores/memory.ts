@@ -1,3 +1,4 @@
+import { isNonNegativeInteger, isPositiveInteger } from "@sunxjs/core/internal";
 import {
   systemIdempotencyClock,
   type AcquireInput,
@@ -39,14 +40,14 @@ interface StoredEntry {
 }
 
 function assertPositiveInt(value: unknown, label: string): number {
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 1) {
+  if (!isPositiveInteger(value)) {
     throw new IdempotencyConfigurationError(`${label} must be a positive integer.`);
   }
   return value;
 }
 
 function assertNonNegativeInt(value: unknown, label: string): number {
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
+  if (!isNonNegativeInteger(value)) {
     throw new IdempotencyConfigurationError(`${label} must be a non-negative integer.`);
   }
   return value;

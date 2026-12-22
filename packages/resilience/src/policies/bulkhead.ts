@@ -1,3 +1,4 @@
+import { isRecord } from "@sunxjs/core/internal";
 import type {
   ExecuteOptions,
   ResilienceContext,
@@ -19,7 +20,6 @@ import {
   createAbortError,
   createEmitter,
   getNeverAbortedSignal,
-  isRecord,
   throwIfAborted,
   type ResilienceEmitter,
 } from "../internal/utils.ts";

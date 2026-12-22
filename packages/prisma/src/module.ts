@@ -14,6 +14,7 @@ import {
   type ProviderLike,
   type ResolvedDependencies,
 } from "@sunxjs/core";
+import { isNonArrayObject } from "@sunxjs/core/internal";
 import { PrismaConfigurationError } from "./errors.ts";
 import { PRISMA_EVENTS } from "./events.ts";
 import { pingPrismaClient } from "./health.ts";
@@ -139,10 +140,6 @@ const KNOWN_KEYS = new Set<string>([
   "config",
 ]);
 
-function isPlainObject(value: unknown): boolean {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function assertNoUnknownKeys(options: Record<string, unknown>, context: string): void {
   for (const key of Object.keys(options)) {
     if (!KNOWN_KEYS.has(key)) {
@@ -251,7 +248,7 @@ async function createTargetClient(options: Record<string, unknown>): Promise<{
         { cause },
       );
     }
-    const extra = isPlainObject(options.config)
+    const extra = isNonArrayObject(options.config)
       ? (options.config as Record<string, unknown>)
       : undefined;
     const clientOpts: Record<string, unknown> = {
@@ -282,7 +279,7 @@ async function createTargetClient(options: Record<string, unknown>): Promise<{
       { cause },
     );
   }
-  const extra = isPlainObject(options.config)
+  const extra = isNonArrayObject(options.config)
     ? (options.config as Record<string, unknown>)
     : undefined;
   const clientOpts: Record<string, unknown> = {
@@ -340,7 +337,7 @@ function buildPrismaModule(
         eventBus: EventBus,
       ) => {
         const context = `PrismaModule("${connectionName}")`;
-        if (!isPlainObject(rawOpts)) {
+        if (!isNonArrayObject(rawOpts)) {
           throw new PrismaConfigurationError(`${context} options must be a plain object.`);
         }
         assertNoUnknownKeys(rawOpts, context);
@@ -489,7 +486,7 @@ export class PrismaModule {
   static forRoot<TClient extends PrismaClientLike = any>(
     options: PrismaModuleOptions<TClient>,
   ): DynamicModule {
-    if (!isPlainObject(options)) {
+    if (!isNonArrayObject(options)) {
       throw new PrismaConfigurationError("PrismaModule.forRoot() options must be a plain object.");
     }
     assertNoUnknownKeys(options as unknown as Record<string, unknown>, "PrismaModule.forRoot()");
@@ -508,7 +505,7 @@ export class PrismaModule {
   static forRootAsync<const D extends readonly ProviderDependency[] = readonly []>(
     options: PrismaModuleAsyncOptions<D>,
   ): DynamicModule {
-    if (!isPlainObject(options)) {
+    if (!isNonArrayObject(options)) {
       throw new PrismaConfigurationError(
         "PrismaModule.forRootAsync() options must be a plain object.",
       );

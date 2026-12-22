@@ -1,4 +1,5 @@
 import { createToken } from "@sunxjs/core";
+import { isPositiveInteger } from "@sunxjs/core/internal";
 import { TestingError } from "./errors.ts";
 
 /** 虚拟定时器句柄，兼容 `@sunxjs/queue` 的 `QueueTimerHandle`。 */
@@ -293,7 +294,7 @@ export function createTestClock(initialTime: number | Date = DEFAULT_INITIAL_TIM
   };
 
   clockFn.runAllTimers = (maxIterations = 10_000): number => {
-    if (!Number.isInteger(maxIterations) || maxIterations <= 0) {
+    if (!isPositiveInteger(maxIterations)) {
       throw new TestingError("TestClock.runAllTimers() maxIterations must be a positive integer.");
     }
     let count = 0;
@@ -307,7 +308,7 @@ export function createTestClock(initialTime: number | Date = DEFAULT_INITIAL_TIM
   };
 
   clockFn.runAllTimersAsync = async (maxIterations = 10_000): Promise<number> => {
-    if (!Number.isInteger(maxIterations) || maxIterations <= 0) {
+    if (!isPositiveInteger(maxIterations)) {
       throw new TestingError(
         "TestClock.runAllTimersAsync() maxIterations must be a positive integer.",
       );

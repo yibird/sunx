@@ -41,3 +41,14 @@ bun run build
 ## Public API & Compatibility
 
 Each package maintains a `COMPATIBILITY.md` contract and `test/public-api.test.ts` snapshot. Do not export internal runtime helpers from package roots, and keep `bun run verify` passing before opening a PR.
+
+## Sharing internal helpers
+
+Before adding a helper, check `packages/core/internal.ts`. When two packages need the same behavior, consider sharing a small, side-effect-free function in `packages/core/src/internal/` and test its edge cases in `packages/core/test/internal/`. Keep domain defaults, policy decisions, and error classes in the calling package.
+
+- Inside Core, import the implementation by relative path. Keep the shared modules independent of the Core runtime and other packages.
+- Packages that already depend on Core can import named helpers from `@sunxjs/core/internal`. Never import another package's `src/` or `dist/` files. Avoid adding a Core dependency to standalone packages solely to share a helper.
+- The subpath ships with Core for use across matching Sunx releases. It is outside the application compatibility contract. Keep internal helpers out of package roots.
+- Check semantics before migrating. For example, `isRecord` excludes arrays but accepts class instances, while `isPlainObject` also checks the prototype. Use `isThenableObject` where functions must remain synchronous values.
+
+Run `bun run build` after changing the shared entry so that workspace imports resolve to the updated JavaScript and declarations.

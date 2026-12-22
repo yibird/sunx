@@ -1,3 +1,4 @@
+import { isRecord } from "@sunxjs/core/internal";
 import {
   systemIdempotencyClock,
   type AcquireInput,
@@ -146,10 +147,6 @@ export const EXTEND_LUA = [
   "return 1",
 ].join("\n");
 
-function isObjectLike(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function assertPrefix(value: unknown, label: string): string {
   if (typeof value !== "string" || value.trim().length === 0 || /\s/.test(value)) {
     throw new IdempotencyConfigurationError(
@@ -164,7 +161,7 @@ function parseStoredRecord<T>(raw: unknown, fallbackKey: string): IdempotencyRec
     throw new Error("Redis idempotency record payload is not a JSON string.");
   }
   const parsed = JSON.parse(raw) as Record<string, unknown>;
-  if (!isObjectLike(parsed)) {
+  if (!isRecord(parsed)) {
     throw new Error("Redis idempotency record payload is not a JSON object.");
   }
   const state = parsed.state;

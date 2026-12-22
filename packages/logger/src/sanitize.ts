@@ -1,3 +1,4 @@
+import { errorMessage, isPositiveInteger } from "@sunxjs/core/internal";
 import { LoggerConfigurationError } from "./errors.ts";
 import { fastJsonKeyPrefix } from "./formats.ts";
 import { setProp } from "./internal.ts";
@@ -63,7 +64,7 @@ function needsNormalize(key: string): boolean {
 /** 校验正整数清洗上限。 */
 function assertPositiveInt(value: number | undefined, fallback: number, name: string): number {
   if (value === undefined) return fallback;
-  if (!Number.isInteger(value) || value < 1) {
+  if (!isPositiveInteger(value)) {
     throw new LoggerConfigurationError(
       `Invalid sanitize.${name} "${String(value)}"; expected a positive integer.`,
     );
@@ -302,7 +303,7 @@ export function createSanitizer(
       try {
         rawVal = obj[key];
       } catch (error) {
-        rawVal = `[Unreadable: ${error instanceof Error ? error.message : String(error)}]`;
+        rawVal = `[Unreadable: ${errorMessage(error)}]`;
         if (out === undefined) {
           out = {};
           for (const prevKey in obj) {
@@ -573,7 +574,7 @@ export function createSanitizer(
         try {
           rawVal = (obj as Record<string, unknown>)[key];
         } catch (error) {
-          rawVal = `[Unreadable: ${error instanceof Error ? error.message : String(error)}]`;
+          rawVal = `[Unreadable: ${errorMessage(error)}]`;
         }
         if (rawVal === undefined) continue;
         if (pathSegments !== undefined) pathSegments.push(key);

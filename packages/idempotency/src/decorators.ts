@@ -1,3 +1,4 @@
+import { isNonNegativeInteger, isPositiveInteger, isRecord } from "@sunxjs/core/internal";
 import {
   createMetadataKey,
   SetMetadata,
@@ -115,14 +116,10 @@ export const IDEMPOTENCY_METADATA_KEY = IDEMPOTENCY_METHOD_KEY;
 
 type DecoratorTargetContext = ClassDecoratorContext | ClassMethodDecoratorContext;
 
-function isObjectLike(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 /** 校验 `@Idempotent` 与 `IdempotencyMiddleware` 的 HTTP 选项，确保非法配置在定义/启动期即暴露。 */
 export function validateIdempotentOptions(options: unknown): void {
   if (options === undefined) return;
-  if (!isObjectLike(options)) {
+  if (!isRecord(options)) {
     throw new IdempotencyConfigurationError("@Idempotent options must be an object.");
   }
   if (options.key !== undefined && typeof options.key !== "function") {
@@ -158,13 +155,13 @@ export function validateIdempotentOptions(options: unknown): void {
     "maxResponseBytes",
   ] as const) {
     const val = options[field];
-    if (val !== undefined && (typeof val !== "number" || !Number.isInteger(val) || val < 1)) {
+    if (val !== undefined && !isPositiveInteger(val)) {
       throw new IdempotencyConfigurationError(`@Idempotent ${field} must be a positive integer.`);
     }
   }
   for (const field of ["renewIntervalMs", "retryAfterSeconds"] as const) {
     const val = options[field];
-    if (val !== undefined && (typeof val !== "number" || !Number.isInteger(val) || val < 0)) {
+    if (val !== undefined && !isNonNegativeInteger(val)) {
       throw new IdempotencyConfigurationError(
         `@Idempotent ${field} must be a non-negative integer.`,
       );

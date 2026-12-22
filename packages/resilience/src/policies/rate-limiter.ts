@@ -1,3 +1,4 @@
+import { isRecord } from "@sunxjs/core/internal";
 import type {
   ExecuteOptions,
   RateLimitAlgorithm,
@@ -22,7 +23,6 @@ import {
   assertPositiveFinite,
   createEmitter,
   getNeverAbortedSignal,
-  isRecord,
   sleepWithAbort,
   throwIfAborted,
   type ResilienceEmitter,

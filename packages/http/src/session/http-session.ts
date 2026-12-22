@@ -1,4 +1,5 @@
 // @sunxjs/transform-ignore
+import { isRecord } from "@sunxjs/core/internal";
 import { HttpDefinitionError } from "../errors.ts";
 import type { HttpContext } from "../types.ts";
 import type { SessionData, SessionRecord } from "./store.ts";
@@ -35,13 +36,9 @@ export function snapshotSessionRecord(state: SessionCommitState, expiresAt: numb
   return { data: payload, expiresAt };
 }
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function sanitizeObject(source: unknown): Record<string, unknown> {
   const out = Object.create(null) as Record<string, unknown>;
-  if (!isPlainRecord(source)) return out;
+  if (!isRecord(source)) return out;
   for (const key of Object.keys(source)) {
     if (FORBIDDEN_KEYS.has(key)) continue;
     out[key] = source[key];
@@ -78,7 +75,7 @@ export class HttpSession<T extends object = SessionData> {
       delete sanitized[FLASH_BUCKET_KEY];
     }
     let flash: Record<string, unknown> | undefined;
-    if (isPlainRecord(rawFlash)) {
+    if (isRecord(rawFlash)) {
       const flashObj = sanitizeObject(rawFlash);
       if (Object.keys(flashObj).length > 0) flash = flashObj;
     }

@@ -1,4 +1,5 @@
 // @sunxjs/transform-ignore
+import { errorMessage } from "./internal/error.ts";
 
 /** 框架错误的公共基类。调用方应通过异常类（`instanceof`）区分错误，不必解析面向开发者的诊断消息。 */
 export class AppError extends Error {
@@ -23,10 +24,9 @@ export class ProviderCreationError extends AppError {
     readonly providerPath: readonly string[],
     cause: unknown,
   ) {
-    super(
-      `Failed to create provider:\n  ${providerPath.join("\n  -> ")}: ${cause instanceof Error ? cause.message : String(cause)}`,
-      { cause },
-    );
+    super(`Failed to create provider:\n  ${providerPath.join("\n  -> ")}: ${errorMessage(cause)}`, {
+      cause,
+    });
   }
 }
 
@@ -89,7 +89,7 @@ export class LifecycleError extends AppError {
     cause: unknown,
   ) {
     super(
-      `Lifecycle hook "${hook}" failed${provider ? ` for "${provider}"` : ""}: ${cause instanceof Error ? cause.message : String(cause)}`,
+      `Lifecycle hook "${hook}" failed${provider ? ` for "${provider}"` : ""}: ${errorMessage(cause)}`,
       { cause },
     );
   }

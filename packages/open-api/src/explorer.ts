@@ -1,3 +1,4 @@
+import { errorMessage } from "@sunxjs/core/internal";
 import { OpenApiError } from "./errors.ts";
 import { joinRoutePrefix, type DocsAuthorize, type ResolvedOpenApiOptions } from "./options.ts";
 import type { DocsRenderer } from "./renderer.ts";
@@ -14,7 +15,7 @@ const notFound = (): Response =>
  * 既保留对开发者的可读诊断信息（如可选 peer 缺失提示），又避免向客户端泄露服务器内部目录结构。
  */
 const sanitizeErrorMessage = (error: unknown): string => {
-  const raw = error instanceof Error ? error.message : String(error);
+  const raw = errorMessage(error);
   const firstLine = raw.split(/\r?\n/, 1)[0] ?? "";
   const redacted = firstLine
     .replace(/file:\/\/\/[^\s'"<>]+/gi, "<path>")

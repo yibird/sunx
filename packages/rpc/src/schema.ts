@@ -1,3 +1,4 @@
+import { errorMessage } from "@sunxjs/core/internal";
 import { RpcConfigurationError, RpcValidationError, type RpcValidationIssue } from "./errors.ts";
 
 /** Standard Schema v1 路径段。 */
@@ -118,12 +119,9 @@ export async function validateRpcValue<T>(
             route: undefined,
           }))) as StandardSchemaResult<T>;
     } catch (error) {
-      throw new RpcValidationError(
-        direction,
-        [{ message: error instanceof Error ? error.message : String(error) }],
-        undefined,
-        { cause: error },
-      );
+      throw new RpcValidationError(direction, [{ message: errorMessage(error) }], undefined, {
+        cause: error,
+      });
     }
     if (result.issues !== undefined) {
       const issues: RpcValidationIssue[] = result.issues.map((issue) => ({
@@ -139,11 +137,8 @@ export async function validateRpcValue<T>(
     return await schema(value);
   } catch (error) {
     if (error instanceof RpcValidationError) throw error;
-    throw new RpcValidationError(
-      direction,
-      [{ message: error instanceof Error ? error.message : String(error) }],
-      undefined,
-      { cause: error },
-    );
+    throw new RpcValidationError(direction, [{ message: errorMessage(error) }], undefined, {
+      cause: error,
+    });
   }
 }

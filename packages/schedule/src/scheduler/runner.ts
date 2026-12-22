@@ -1,4 +1,4 @@
-import { isThenable } from "../execution.ts";
+import { isThenableObject } from "@sunxjs/core/internal";
 import type {
   ScheduleExecutionWrapContext,
   ScheduleExecutionWrapper,
@@ -202,7 +202,7 @@ export function executeWithLock(
       let asyncOutput: boolean;
       try {
         output = guardedTask(context);
-        asyncOutput = isThenable(output);
+        asyncOutput = isThenableObject(output);
       } catch (cause) {
         host.settle(entry, run, true, cause);
         return;

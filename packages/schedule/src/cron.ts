@@ -1,3 +1,5 @@
+import { errorMessage } from "@sunxjs/core/internal";
+
 /** 用于探测当前 Bun 运行时是否真正生效 `Bun.cron` 时区选项的固定基准时间。 */
 const PROBE_FROM = new Date("2026-01-15T00:00:00Z");
 const PROBE_EXPRESSION = "0 12 * * *";
@@ -57,6 +59,6 @@ export function nextCronAt(expression: unknown, timezone: string, from: number):
     if (!(next.getTime() > from)) return { error: "the expression produced no future fire time." };
     return { next: next.getTime() };
   } catch (cause) {
-    return { error: cause instanceof Error ? cause.message : String(cause) };
+    return { error: errorMessage(cause) };
   }
 }

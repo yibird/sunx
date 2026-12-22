@@ -2,6 +2,7 @@ import { close as closeFs, open as openFs, write as writeFs } from "node:fs";
 import { mkdir, open, readdir, rename, stat, unlink, type FileHandle } from "node:fs/promises";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import type { LogLevel } from "@sunxjs/core";
+import { isPositiveInteger } from "@sunxjs/core/internal";
 import { LoggerConfigurationError, LoggerTransportError } from "../errors.ts";
 import {
   INTERNAL_DIRECT_WRITE,
@@ -146,7 +147,7 @@ const BYTE_SIZE_RE = /^(\d+(?:\.\d+)?)\s*(b|kb|mb|gb)$/i;
 /** 将字节数或带单位字符串（如 `"50mb"`）解析为正整数字节数。 */
 export function parseByteSize(value: ByteSize | string, fieldName = "rotate.maxSize"): number {
   if (typeof value === "number") {
-    if (!Number.isFinite(value) || !Number.isInteger(value) || value < 1) {
+    if (!isPositiveInteger(value)) {
       throw new LoggerConfigurationError(
         `Invalid ${fieldName} "${String(value)}"; expected a positive integer.`,
       );

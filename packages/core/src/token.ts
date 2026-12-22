@@ -50,9 +50,4 @@ export function isOptionalDependency(value: unknown): value is OptionalDependenc
   );
 }
 
-/** 返回用于错误信息与诊断事件的可读 Token 名称。 */
-export function getTokenName(token: InjectionToken): string {
-  if (typeof token === "function") return token.name || "<anonymous class>";
-  if (typeof token === "symbol") return token.description || token.toString();
-  return token;
-}
+export { formatTokenName as getTokenName } from "./internal/token.ts";

@@ -1,3 +1,4 @@
+import { isRecord } from "@sunxjs/core/internal";
 import { GraphQLSchemaError } from "./errors.ts";
 import {
   addClassEnhancer,
@@ -25,10 +26,6 @@ import {
   type UnionToken,
   type UnionTypeOptions,
 } from "./metadata.ts";
-
-function isOptionsObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function splitNameOrOptions<TOpts extends { readonly name?: string }>(
   nameOrOptions?: string | TOpts,
@@ -293,7 +290,7 @@ export function Args(
     if (typeof typeOrOptions === "function" || Array.isArray(typeOrOptions)) {
       typeRef = typeOrOptions;
       opts = maybeOptions ?? {};
-    } else if (isOptionsObject(typeOrOptions)) {
+    } else if (isRecord(typeOrOptions)) {
       // Distinguish scalar/class constructor (Wait: typeof class === "function") from ArgOptions
       opts = typeOrOptions as ArgOptions;
       typeRef = opts.type;
@@ -301,7 +298,7 @@ export function Args(
       typeRef = typeOrOptions;
       opts = maybeOptions ?? {};
     }
-  } else if (isOptionsObject(nameOrOptions)) {
+  } else if (isRecord(nameOrOptions)) {
     opts = nameOrOptions as ArgOptions;
     paramName = opts.name;
     typeRef = opts.type;

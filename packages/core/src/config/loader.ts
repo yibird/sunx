@@ -1,5 +1,7 @@
 // @sunxjs/transform-ignore
 import { ConfigError } from "../error.ts";
+import { errorMessage } from "../internal/error.ts";
+import { isPlainObject } from "../internal/guards.ts";
 import { Config, type ConfigConstructor } from "./config.ts";
 
 /** 支持扫描的配置文件扩展名，按默认优先级（JSON → YAML → JS/TS）排列。 */
@@ -101,16 +103,6 @@ const ENVIRONMENT_PATTERN = /^[A-Za-z0-9_-]+$/;
 const DECIMAL_PATTERN = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/;
 /** 禁止作为配置键名的原型污染敏感属性。 */
 const FORBIDDEN_KEYS = new Set(["__proto__", "prototype", "constructor"]);
-
-/**
- * 判断值是否为普通对象（或 null 原型对象 / ESM 模块命名空间）。
- * 排除 `Date`、`RegExp`、`Map`、`Set`、`URL`、类实例等内置/自定义对象，避免深度合并时被展开为空对象 `{}`。
- */
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-}
 
 function assertConfigObject(value: unknown, file: string): Record<string, unknown> {
   if (!isPlainObject(value)) {
@@ -353,7 +345,7 @@ async function validateWithSchema(
       output = await schema(values);
     } catch (cause) {
       if (cause instanceof ConfigError) throw cause;
-      const detail = cause instanceof Error ? cause.message : String(cause);
+      const detail = errorMessage(cause);
       throw new ConfigError(`Configuration validation failed: ${detail}`, { cause });
     }
     if (isPlainObject(output)) {
@@ -375,7 +367,7 @@ async function validateWithSchema(
     result = await standard.validate(values);
   } catch (cause) {
     if (cause instanceof ConfigError) throw cause;
-    const detail = cause instanceof Error ? cause.message : String(cause);
+    const detail = errorMessage(cause);
     throw new ConfigError(`Configuration validation failed: ${detail}`, { cause });
   }
   if (result && typeof result === "object" && "issues" in result && result.issues) {

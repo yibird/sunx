@@ -1,3 +1,4 @@
+import { isRecord } from "@sunxjs/core/internal";
 import type {
   DriverConsumeOptions,
   DriverDeadLetterRecord,
@@ -15,7 +16,7 @@ import type {
   QueueStats,
 } from "../contracts.ts";
 import { QueueConfigurationError, QueueDriverError, QueueStoppedError } from "../errors.ts";
-import { isRecord, normalizeListDeadLettersOptions } from "../options.ts";
+import { normalizeListDeadLettersOptions } from "../options.ts";
 
 /** 与 `bullmq` `Job` 兼容的最小结构接口（无需静态安装 `bullmq` 类型即可完整校验）。 */
 export interface BullMQJobLike {

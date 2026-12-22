@@ -1,4 +1,5 @@
 import type { EventBus } from "@sunxjs/core";
+import { isNonNegativeFinite } from "@sunxjs/core/internal";
 import { QUEUE_EVENTS, type QueueObservationKind, type QueueObserver } from "@sunxjs/queue";
 import { createBoundedCache, tagTelemetrySource, type BoundedCache } from "./internal.ts";
 import {
@@ -35,11 +36,6 @@ function nonEmptyOrUnknown(value: unknown): string {
 /** 将任意事件负载安全归一化为普通键值对象，避免缺失或非对象负载导致异常。 */
 function payloadOf(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {};
-}
-
-/** 判断数值是否为有效的非负有限数（过滤负数、`NaN` 与 `Infinity`）。 */
-function isNonNegativeFinite(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0;
 }
 
 /** 判断队列观测分类是否属于失败/异常终态（应计入 `queue.errors`）。 */

@@ -11,6 +11,7 @@ import {
   type ProviderDependency,
   type ResolvedDependencies,
 } from "@sunxjs/core";
+import { isRecord } from "@sunxjs/core/internal";
 import { validateIdempotentOptions } from "./decorators.ts";
 import { IdempotencyConfigurationError } from "./errors.ts";
 import {
@@ -53,10 +54,6 @@ export type IdempotencyModuleAsyncOptions<D extends readonly ProviderDependency[
 
 const IDEMPOTENCY_OPTIONS = createToken<IdempotencyModuleOptions>("sunx:idempotency:options");
 const IDEMPOTENCY_BASE_MODULE = defineModule({ name: "IdempotencyModule" });
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function validateModuleOptions(options: unknown): void {
   validateIdempotencyServiceOptions(options);

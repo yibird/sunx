@@ -7,6 +7,7 @@ import {
   type ProviderDependency,
   type ResolvedDependencies,
 } from "@sunxjs/core";
+import { isRecord } from "@sunxjs/core/internal";
 import { LoggerConfigurationError } from "./errors.ts";
 import { createStructuredLogger, isStructuredLogger } from "./logger.ts";
 import type { StructuredLogger, StructuredLoggerOptions } from "./types.ts";
@@ -53,10 +54,6 @@ const LOGGER_BASE_MODULE = defineModule({ name: "LoggerModule" });
 const LOGGER_RESOLVED = createToken<ResolvedLoggerState>("sunx:logger-resolved");
 const LOGGER_LIFECYCLE = createToken<object>("sunx:logger-lifecycle");
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function assertOptionalBoolean(value: unknown, field: string, caller: string): boolean | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== "boolean") {
@@ -71,7 +68,7 @@ function assertCloseOnDestroy(value: unknown, caller: string): boolean {
 
 function assertModuleOptions(options: unknown, caller: string): ParsedModuleOptions {
   if (options === undefined) return {};
-  if (!isPlainObject(options)) {
+  if (!isRecord(options)) {
     throw new LoggerConfigurationError(`${caller} moduleOptions must be an object.`);
   }
   return {
@@ -122,14 +119,14 @@ export class LoggerModule {
     if (
       loggerOrOptions !== undefined &&
       !isStructuredLogger(loggerOrOptions) &&
-      !isPlainObject(loggerOrOptions)
+      !isRecord(loggerOrOptions)
     ) {
       throw new LoggerConfigurationError(
         "LoggerModule.forRoot() requires a StructuredLogger instance or options object.",
       );
     }
     const inlineOptions: ParsedModuleOptions =
-      !isStructuredLogger(loggerOrOptions) && isPlainObject(loggerOrOptions)
+      !isStructuredLogger(loggerOrOptions) && isRecord(loggerOrOptions)
         ? {
             closeOnDestroy: assertOptionalBoolean(
               loggerOrOptions.closeOnDestroy,
@@ -188,7 +185,7 @@ export class LoggerModule {
   static forRootAsync<const D extends readonly ProviderDependency[] = readonly []>(
     options: LoggerModuleAsyncOptions<D>,
   ): DynamicModule {
-    if (!isPlainObject(options)) {
+    if (!isRecord(options)) {
       throw new LoggerConfigurationError("LoggerModule.forRootAsync() options must be an object.");
     }
     if (typeof options.useFactory !== "function") {
@@ -232,7 +229,7 @@ export class LoggerModule {
             if (resolved === undefined) {
               return { logger: createStructuredLogger({}), closeOnDestroy: defaultCloseOnDestroy };
             }
-            if (!isPlainObject(resolved)) {
+            if (!isRecord(resolved)) {
               throw new LoggerConfigurationError(
                 "LoggerModule.forRootAsync() factory must return a StructuredLogger or options object.",
               );

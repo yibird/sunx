@@ -10,8 +10,8 @@ import {
   type Logger,
   type ResolvedDependencies,
 } from "@sunxjs/core";
+import { isRecord } from "@sunxjs/core/internal";
 import { ResilienceConfigurationError } from "./errors.ts";
-import { isRecord } from "./internal/utils.ts";
 import { ResilienceRegistry, type ResilienceRegistryOptions } from "./registry.ts";
 
 /** `ResilienceModule.forRoot()` 配置选项。 */

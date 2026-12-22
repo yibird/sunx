@@ -1,3 +1,4 @@
+import { isPromiseLike } from "./internal/promise.ts";
 import { createToken } from "./token.ts";
 
 export type EventMap = Record<string, unknown>;
@@ -26,14 +27,6 @@ export interface CreateEventBusOptions {
 
 /** 内部监听条目；`active` 作为墓碑标记，支持在遍历快照期间安全取消或清空监听。 */
 type Entry = { handler: (payload: never) => unknown; once: boolean; active: boolean };
-
-function isThenable(value: unknown): value is PromiseLike<unknown> {
-  return (
-    value !== null &&
-    (typeof value === "object" || typeof value === "function") &&
-    typeof (value as { then?: unknown }).then === "function"
-  );
-}
 
 /**
  * 每次调用创建独立总线；事件名与负载的类型关联由 `Events` 映射保留。
@@ -129,7 +122,7 @@ export function createEventBus<Events extends object = EventMap>(
           }
           const fn = entry.handler as (payload: unknown) => unknown;
           const result = fn(payload);
-          if (isThenable(result)) {
+          if (isPromiseLike(result)) {
             result.then(undefined, (error: unknown) => {
               if (!onAsyncError) return;
               try {

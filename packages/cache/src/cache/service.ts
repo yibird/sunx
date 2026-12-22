@@ -6,6 +6,7 @@ import {
   type OnApplicationShutdown,
   type OnModuleDestroy,
 } from "@sunxjs/core";
+import { isPromiseLike } from "@sunxjs/core/internal";
 import type {
   CacheNotifier,
   CacheObservation,
@@ -41,7 +42,6 @@ import { Singleflight } from "../singleflight.ts";
 import { MemoryStore } from "../stores/memory-store.ts";
 import {
   assertScopePrefix,
-  isPromiseLike,
   normalizeTtl,
   outcomeBooleanHit,
   outcomeBooleanSuccess,

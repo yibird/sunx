@@ -1,3 +1,4 @@
+import { errorMessage } from "@sunxjs/core/internal";
 import type { AuthCacheLike, AuthSchema, AuthSession } from "../contracts.ts";
 import type { AuthServiceOptions } from "./types.ts";
 
@@ -81,7 +82,7 @@ export class AuthRbacCache<TSchema extends AuthSchema> {
             event: "auth.permissionCache.readFailed",
             realm: this.#realm,
             subjectId,
-            reason: cause instanceof Error ? cause.message : String(cause),
+            reason: errorMessage(cause),
           });
         }
       }
@@ -94,7 +95,7 @@ export class AuthRbacCache<TSchema extends AuthSchema> {
             event: "auth.permissionCache.writeFailed",
             realm: this.#realm,
             subjectId,
-            reason: cause instanceof Error ? cause.message : String(cause),
+            reason: errorMessage(cause),
           });
         }
       }

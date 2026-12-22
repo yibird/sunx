@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { EventBus, Logger } from "@sunxjs/core";
+import { errorMessage, raceWithAbort } from "@sunxjs/core/internal";
 import { PrismaTransactionError, TransactionFinishedError } from "./errors.ts";
 import { PRISMA_EVENTS, type TransactionPropagation } from "./events.ts";
 
@@ -104,28 +105,6 @@ function abortReason(signal: AbortSignal): Error {
   return new PrismaTransactionError(
     reason === undefined ? "Transaction aborted." : `Transaction aborted: ${String(reason)}`,
   );
-}
-
-function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
-  if (!signal) return promise;
-  if (signal.aborted) {
-    void promise.then(undefined, () => {});
-    return Promise.reject(abortReason(signal));
-  }
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(abortReason(signal));
-    signal.addEventListener("abort", onAbort, { once: true });
-    promise.then(
-      (value) => {
-        signal.removeEventListener("abort", onAbort);
-        resolve(value);
-      },
-      (error) => {
-        signal.removeEventListener("abort", onAbort);
-        reject(error);
-      },
-    );
-  });
 }
 
 function isAbortError(error: unknown, signal: AbortSignal | undefined): boolean {
@@ -323,7 +302,7 @@ export class PrismaTransactionHost<TClient extends object = any> {
         committedFrame = localFrame;
         try {
           const result = await this.#als.run({ kind: "active", frame: localFrame }, () =>
-            raceWithAbort(Promise.resolve(fn(tx)), signal),
+            raceWithAbort(Promise.resolve(fn(tx)), signal, abortReason),
           );
           if (signal?.aborted) {
             rolledBackReason = "aborted";
@@ -413,7 +392,7 @@ export class PrismaTransactionHost<TClient extends object = any> {
         };
         try {
           const out = await this.#als.run({ kind: "active", frame: localFrame }, () =>
-            raceWithAbort(Promise.resolve(fn(nestedTx)), signal),
+            raceWithAbort(Promise.resolve(fn(nestedTx)), signal, abortReason),
           );
           if (signal?.aborted) {
             rolledBackReason = "aborted";
@@ -468,7 +447,7 @@ export class PrismaTransactionHost<TClient extends object = any> {
     try {
       await cb();
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorMessage(error);
       safeLog(() =>
         this.#logger?.error(`Prisma afterCommit callback failed on "${this.name}": ${message}`, {
           event: PRISMA_EVENTS.TransactionAfterCommitFailed,

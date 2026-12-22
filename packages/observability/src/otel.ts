@@ -1,3 +1,4 @@
+import { errorMessage } from "@sunxjs/core/internal";
 import {
   safeTelemetry,
   type Telemetry,
@@ -249,7 +250,7 @@ export function createOtelTelemetry(options: OtelTelemetryOptions = {}): Telemet
             recordError(error: unknown): void {
               const exception = error instanceof Error ? error : String(error);
               otelSpan.recordException?.(exception);
-              const message = error instanceof Error ? error.message : String(error);
+              const message = errorMessage(error);
               otelSpan.setStatus?.({ code: errorStatusCode, message });
             },
             end(attrs?: TelemetryAttributes): void {

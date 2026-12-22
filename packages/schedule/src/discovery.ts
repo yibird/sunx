@@ -1,12 +1,11 @@
 import type { InjectionToken } from "@sunxjs/core";
+import { formatTokenName } from "@sunxjs/core/internal";
 import { scheduledMethods, type ScheduledMethod } from "./decorators.ts";
 import { ScheduleDefinitionError } from "./errors.ts";
 
 /** 为 Provider Token 生成稳定的可读诊断名称。 */
 export function tokenName(token: InjectionToken<unknown>): string {
-  if (typeof token === "function") return token.name || "<anonymous>";
-  if (typeof token === "symbol") return token.description || token.toString();
-  return token;
+  return formatTokenName(token, { anonymousClass: "<anonymous>" });
 }
 
 /** 沿实例原型链收集所有被调度装饰器标记的方法，并按方法名字典序稳定排序。 */

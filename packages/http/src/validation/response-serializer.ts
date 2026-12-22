@@ -1,4 +1,5 @@
 // @sunxjs/transform-ignore
+import { isThenableObject } from "@sunxjs/core/internal";
 import { HttpError } from "../errors.ts";
 import type { HttpContext } from "../types.ts";
 import {
@@ -16,9 +17,6 @@ import type {
   SchemaAdapter,
   SyncResponseSerializer,
 } from "./types.ts";
-
-const isThenable = (v: unknown): v is PromiseLike<unknown> =>
-  typeof v === "object" && v !== null && typeof (v as { then?: unknown }).then === "function";
 
 interface CompiledObjectProp {
   readonly key: string;
@@ -619,7 +617,7 @@ export function compileResponseProcessor(
     const validateFn = entry.validate;
     if (validateFn === undefined) return entry.encode(value);
     const res = validateFn(value, ctx);
-    if (isThenable(res)) return settleValidatedResponse(res, entry);
+    if (isThenableObject(res)) return settleValidatedResponse(res, entry);
     return entry.encode(unwrapValidatedResponse(res));
   };
 
