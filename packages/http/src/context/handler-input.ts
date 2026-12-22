@@ -1,7 +1,7 @@
 // @sunxjs/transform-ignore
 import type { BunRequest } from "bun";
 import type { ModuleRef } from "@sunxjs/core";
-import { HttpDefinitionError } from "../errors.ts";
+import { HttpDefinitionError } from "../errors/index.ts";
 import { html, json, noContent, redirect, text } from "../routing/response.ts";
 import type { HttpSession } from "../session/index.ts";
 import type { HttpContext, HttpMethod, RouteInfo, StateKey } from "../types.ts";

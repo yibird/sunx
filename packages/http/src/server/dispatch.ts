@@ -1,13 +1,14 @@
 // @sunxjs/transform-ignore
 import { peek, type BunRequest, type Server } from "bun";
 import type { ModuleRef } from "@sunxjs/core";
+import { isThenableObject } from "@sunxjs/core/internal";
 import {
   createRouteContextTemplate,
   RequestContext,
   type CompiledTrustedProxies,
   type RouteContextTemplate,
 } from "../context/index.ts";
-import { HttpError } from "../errors.ts";
+import { HttpError, notFound, unavailable } from "../errors/index.ts";
 import { extractPathname, type MiddlewareHandler } from "../middleware/index.ts";
 import type { HttpModuleOptions } from "../module.ts";
 import { normalizePrefix } from "../routing/path.ts";
@@ -15,11 +16,11 @@ import { normalizeResult } from "../routing/response.ts";
 import type { SessionManager } from "../session/index.ts";
 import { SseStream } from "../sse/stream.ts";
 import type { HttpMethod } from "../types.ts";
-import type { GatewaySocketData } from "../websocket.ts";
+import type { GatewaySocketData } from "../ws/index.ts";
 import type { RequestSettlement } from "./settlement.ts";
 import type { RequestTracker } from "./tracker.ts";
 import type { BunRouteHandler, RouteRuntime } from "./types.ts";
-import { isThenable, notFound, unavailable, unmatchedInfo } from "./utils.ts";
+import { unmatchedInfo } from "./utils.ts";
 
 /**
  * Hot-path route dispatcher & native `Bun.serve({ routes })` handler compiler for `HttpServer`.
@@ -149,7 +150,7 @@ export class HttpDispatcher {
             : done;
         }
         if (!(res instanceof Promise)) {
-          if (!isThenable(res)) {
+          if (!isThenableObject(res)) {
             throw new HttpError(500, "HTTP middleware must return a Response.", { expose: false });
           }
           res = Promise.resolve(res);
@@ -223,7 +224,7 @@ export class HttpDispatcher {
         res = peek(res);
       }
       if (res instanceof Response) return res;
-      if (!isThenable(res) && !(res instanceof SseStream)) {
+      if (!isThenableObject(res) && !(res instanceof SseStream)) {
         try {
           return normalizeResult(
             res as never,
@@ -242,7 +243,7 @@ export class HttpDispatcher {
         }
       }
       const ctx = this.#newCtx(route, req, method, params, srv, ip);
-      return isThenable(res)
+      return isThenableObject(res)
         ? this.#settle.startAsyncFast(route, ctx, res, allow)
         : this.#settle.finishSync(route, ctx, res, allow);
     }
@@ -260,7 +261,7 @@ export class HttpDispatcher {
         res = peek(res);
       }
       if (res instanceof Response && ctx.fastClose()) return res;
-      if (!isThenable(res) && !(res instanceof SseStream) && ctx.fastClose()) {
+      if (!isThenableObject(res) && !(res instanceof SseStream) && ctx.fastClose()) {
         try {
           return normalizeResult(
             res as never,
@@ -273,7 +274,7 @@ export class HttpDispatcher {
           return this.#settle.beginFail(ctx, route.timeoutMs, allow, err);
         }
       }
-      return isThenable(res)
+      return isThenableObject(res)
         ? this.#settle.startAsyncFast(route, ctx, res, allow)
         : this.#settle.finishSync(route, ctx, res, allow);
     }
@@ -312,7 +313,7 @@ export class HttpDispatcher {
           : done;
       }
       if (!(res instanceof Promise)) {
-        if (!isThenable(res)) {
+        if (!isThenableObject(res)) {
           throw new HttpError(500, "HTTP middleware must return a Response.", { expose: false });
         }
         res = Promise.resolve(res);
@@ -366,7 +367,7 @@ export class HttpDispatcher {
       res = peek(res);
       if (res instanceof Response) return res;
     }
-    if (!isThenable(res) && !(res instanceof SseStream)) {
+    if (!isThenableObject(res) && !(res instanceof SseStream)) {
       try {
         return normalizeResult(
           res as never,
@@ -386,7 +387,7 @@ export class HttpDispatcher {
         ? this.#settle.fastWithTimeout(res, route, ctx, route.timeoutMs)
         : this.#settle.fast(res, route, ctx);
     }
-    return isThenable(res)
+    return isThenableObject(res)
       ? this.#settle.startAsyncFast(route, ctx, res, false)
       : this.#settle.finishSync(route, ctx, res, false);
   }
@@ -407,7 +408,7 @@ export class HttpDispatcher {
           : this.#settle.fast(res, route, ctx);
       }
     }
-    if (!isThenable(res) && !(res instanceof SseStream) && ctx.fastClose()) {
+    if (!isThenableObject(res) && !(res instanceof SseStream) && ctx.fastClose()) {
       try {
         return normalizeResult(
           res as never,
@@ -420,7 +421,7 @@ export class HttpDispatcher {
         return this.#settle.beginFail(ctx, route.timeoutMs, false, err);
       }
     }
-    return isThenable(res)
+    return isThenableObject(res)
       ? this.#settle.startAsyncFast(route, ctx, res, false)
       : this.#settle.finishSync(route, ctx, res, false);
   }

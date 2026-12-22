@@ -1,14 +1,14 @@
 // @sunxjs/transform-ignore
 import { peek } from "bun";
 import type { Logger } from "@sunxjs/core";
+import { isThenableObject } from "@sunxjs/core/internal";
 import type { RequestContext } from "../context/index.ts";
-import { ErrorFilter, HttpError } from "../errors.ts";
+import { ErrorFilter, fallback500, HttpError, unavailable } from "../errors/index.ts";
 import { normalizeResult } from "../routing/response.ts";
 import { SseStream } from "../sse/stream.ts";
 import type { HttpContext } from "../types.ts";
 import { MAX_FREE, type RequestTracker } from "./tracker.ts";
 import type { AsyncSettleSlot, RouteRuntime, WheelSlot } from "./types.ts";
-import { fallback500, isThenable, unavailable } from "./utils.ts";
 
 /**
  * Static Promise executor shared by all timed request wrappers (`fastWithTimeout`,
@@ -247,7 +247,7 @@ export class RequestSettlement {
         res = peek(res) as Response;
       }
       if (res instanceof Response) return res;
-      if (isThenable(res)) {
+      if (isThenableObject(res)) {
         return Promise.resolve(res).then(
           (resolved) => this.#validateErrorResponse(resolved, ctx),
           (err) => this.#onErrorFilterThrow(err, ctx),

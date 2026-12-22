@@ -1,6 +1,6 @@
 // @sunxjs/transform-ignore
 import "../routing/discovery.ts";
-import { HttpDefinitionError } from "../errors.ts";
+import { HttpDefinitionError } from "../errors/index.ts";
 import {
   assertMwArray,
   compileFilterRules,

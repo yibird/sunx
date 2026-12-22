@@ -1,5 +1,5 @@
 // @sunxjs/transform-ignore
-import { HttpError } from "../errors.ts";
+import { HttpError } from "../errors/index.ts";
 import { SseStream, type SseEvent } from "./stream.ts";
 
 export interface SseTrackableContext {

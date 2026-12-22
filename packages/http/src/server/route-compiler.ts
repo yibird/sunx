@@ -1,12 +1,13 @@
 // @sunxjs/transform-ignore
 import { peek } from "bun";
 import type { ModuleRef } from "@sunxjs/core";
+import { isThenableObject } from "@sunxjs/core/internal";
 import {
   compileHandlerInputFactory,
   createRouteContextTemplate,
   type RequestContext,
 } from "../context/index.ts";
-import { defaultStatusFor, HttpDefinitionError } from "../errors.ts";
+import { defaultStatusFor, HttpDefinitionError } from "../errors/index.ts";
 import { composeMiddleware, usesBodyLimit, type MiddlewareHandler } from "../middleware/index.ts";
 import {
   buildSerializedJsonResponse,
@@ -26,7 +27,6 @@ import {
 } from "../validation/index.ts";
 import type { ServerCompileDeps } from "./compiler.ts";
 import { RouteRuntimeRecord, type RouteRuntime } from "./types.ts";
-import { isThenable } from "./utils.ts";
 
 /**
  * Compiles one discovered controller route into its monomorphic `RouteRuntimeRecord`.
@@ -103,7 +103,7 @@ export function buildRouteRuntime(
             out === null || out === undefined ? (status ?? 204) : (status ?? defaultStatus);
           if (resolvedStatus === 204 || resolvedStatus === 304) return out;
           const serialized = asyncResponseProcessor(out, resolvedStatus, ctx);
-          if (isThenable(serialized)) {
+          if (isThenableObject(serialized)) {
             return Promise.resolve(serialized).then((body) =>
               body === null
                 ? normalizeResult(out as never, preparedHeaders, status, defaultStatus)
@@ -119,7 +119,7 @@ export function buildRouteRuntime(
   const wrapFastResult =
     applyFastResponseValidation !== undefined
       ? (raw: unknown, ctx: HttpContext): unknown =>
-          isThenable(raw)
+          isThenableObject(raw)
             ? Promise.resolve(raw).then((v) => applyFastResponseValidation(v, ctx))
             : applyFastResponseValidation(raw, ctx)
       : undefined;
@@ -132,7 +132,7 @@ export function buildRouteRuntime(
       const baseZero = effectiveZeroArgFn;
       effectiveZeroArgFn = () => {
         const raw = baseZero();
-        return isThenable(raw)
+        return isThenableObject(raw)
           ? Promise.resolve(raw).then((v) => applyFastResponseValidation(v, undefined as never))
           : applyFastResponseValidation(raw, undefined as never);
       };
@@ -157,7 +157,7 @@ export function buildRouteRuntime(
           Promise.resolve(validated).then(() => zeroArgFn());
         const baseInvoke = (ctx: HttpContext) => {
           const validated = compiledValidator(ctx);
-          return isThenable(validated) ? settleZero(validated) : zeroArgFn();
+          return isThenableObject(validated) ? settleZero(validated) : zeroArgFn();
         };
         effectiveInvoke =
           wrapFastResult !== undefined ? (ctx) => wrapFastResult(baseInvoke(ctx), ctx) : baseInvoke;
@@ -169,7 +169,7 @@ export function buildRouteRuntime(
         ): Promise<unknown> => Promise.resolve(validated).then((inp) => handlerFn(mkInp(ctx, inp)));
         const baseInvoke = (ctx: HttpContext) => {
           const validated = compiledValidator(ctx);
-          return isThenable(validated)
+          return isThenableObject(validated)
             ? settleInput(validated, ctx as RequestContext)
             : handlerFn(mkInp(ctx as RequestContext, validated));
         };
@@ -199,7 +199,7 @@ export function buildRouteRuntime(
           out === null || out === undefined ? (status ?? 204) : (status ?? defaultStatus);
         if (resolvedStatus !== 204 && resolvedStatus !== 304) {
           const serialized = asyncResponseProcessor(out, resolvedStatus, ctx);
-          if (isThenable(serialized)) {
+          if (isThenableObject(serialized)) {
             return Promise.resolve(serialized).then((body) =>
               body === null
                 ? normalizeResult(out as never, preparedHeaders, status, defaultStatus)
@@ -248,7 +248,9 @@ export function buildRouteRuntime(
           try {
             const res = zeroArgFn();
             if (res instanceof Response) return res;
-            return isThenable(res) ? settleThenableRespond(res, ctx) : finishRespond(ctx, res);
+            return isThenableObject(res)
+              ? settleThenableRespond(res, ctx)
+              : finishRespond(ctx, res);
           } catch (e) {
             return deps.mapError(e, ctx);
           }
@@ -258,7 +260,9 @@ export function buildRouteRuntime(
           try {
             const res = handlerFn(ctx);
             if (res instanceof Response) return res;
-            return isThenable(res) ? settleThenableRespond(res, ctx) : finishRespond(ctx, res);
+            return isThenableObject(res)
+              ? settleThenableRespond(res, ctx)
+              : finishRespond(ctx, res);
           } catch (e) {
             return deps.mapError(e, ctx);
           }
@@ -277,7 +281,7 @@ export function buildRouteRuntime(
       chain = composeMiddleware(mw, (ctx) => {
         try {
           const res = syncInputInvoker(ctx as RequestContext);
-          return isThenable(res) ? settleThenableRespond(res, ctx) : finishRespond(ctx, res);
+          return isThenableObject(res) ? settleThenableRespond(res, ctx) : finishRespond(ctx, res);
         } catch (e) {
           return deps.mapError(e, ctx);
         }
@@ -294,13 +298,13 @@ export function buildRouteRuntime(
           let res: unknown;
           if (compiledValidator !== undefined) {
             const validated = compiledValidator(ctx);
-            res = isThenable(validated)
+            res = isThenableObject(validated)
               ? invokeAfterAsyncValidate(validated, ctx)
               : handlerFn(mkInp!(ctx as RequestContext, validated));
           } else {
             res = handlerFn(ctx);
           }
-          return isThenable(res) ? settleThenableRespond(res, ctx) : finishRespond(ctx, res);
+          return isThenableObject(res) ? settleThenableRespond(res, ctx) : finishRespond(ctx, res);
         } catch (e) {
           return deps.mapError(e, ctx);
         }

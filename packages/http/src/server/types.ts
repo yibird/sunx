@@ -6,7 +6,7 @@ import type { MiddlewareHandler } from "../middleware/unpooled.ts";
 import type { PreparedResponseHeaders } from "../routing/response.ts";
 import type { HttpContext, HttpMethod, ReadonlyMetadataMap, RouteInfo } from "../types.ts";
 import type { SyncResponseSerializer } from "../validation/index.ts";
-import type { GatewaySocketData } from "../websocket.ts";
+import type { GatewaySocketData } from "../ws/index.ts";
 
 /**
  * Configures how `X-Forwarded-For` / proxy headers are trusted when resolving `ctx.ip`.
@@ -162,8 +162,6 @@ export type BunRouteHandler = (
   req: BunRequest,
   srv: Server<GatewaySocketData>,
 ) => Response | undefined | Promise<Response | undefined>;
-
-export type SocketEvent = "open" | "message" | "close" | "ping" | "pong";
 
 /**
  * Pooled callback holder for untimed async request settlement (`#settleFast` / `#settleChain`).

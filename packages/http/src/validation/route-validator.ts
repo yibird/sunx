@@ -7,7 +7,7 @@ import {
   createQueryOnlyHandlerInput,
   type RequestContext,
 } from "../context/index.ts";
-import { HttpError, HttpValidationError } from "../errors.ts";
+import { HttpError, HttpValidationError } from "../errors/index.ts";
 import type { HttpContext } from "../types.ts";
 import {
   BodyDecodeError,

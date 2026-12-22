@@ -1,6 +1,6 @@
 // @sunxjs/transform-ignore
 import { isThenableObject } from "@sunxjs/core/internal";
-import { HttpError } from "../errors.ts";
+import { HttpError } from "../errors/index.ts";
 import type { HttpContext } from "../types.ts";
 import {
   extractJsonSchema,

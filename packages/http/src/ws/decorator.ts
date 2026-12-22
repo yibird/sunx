@@ -1,12 +1,22 @@
 // @sunxjs/transform-ignore
-import { HttpDefinitionError } from "../errors.ts";
-import type { UpgradeContext, UpgradeResult } from "../types.ts";
-import type { SocketContext } from "../websocket.ts";
-import { markGateway, markGatewayHandler, type GatewayHandlerKind } from "./metadata.ts";
+import { HttpDefinitionError } from "../errors/index.ts";
+import { normalizePrefix } from "../routing/path.ts";
+import type { GatewayHandlerKind, SocketContext, UpgradeContext, UpgradeResult } from "./types.ts";
+
+interface GatewayMetadata {
+  readonly path: string;
+}
+
+const gateways = new WeakMap<Function, GatewayMetadata>();
+const gatewayHandlers = new WeakMap<Function, GatewayHandlerKind>();
+
+export const getGatewayMetadata = (t: Function): GatewayMetadata | undefined => gateways.get(t);
+export const getGatewayHandlerMetadata = (t: Function): GatewayHandlerKind | undefined =>
+  gatewayHandlers.get(t);
 
 export function WebSocket(path = "") {
   return <T extends abstract new (...args: never[]) => object>(target: T): T => {
-    markGateway(target, path);
+    gateways.set(target, { path: normalizePrefix(path) });
     return target;
   };
 }
@@ -21,7 +31,12 @@ const wsEvent =
     if (typeof ctx.name !== "string") {
       throw new HttpDefinitionError("WebSocket gateway handlers must use a string method name.");
     }
-    markGatewayHandler(value, kind);
+    if (gatewayHandlers.has(value)) {
+      throw new HttpDefinitionError(
+        `Handler "${value.name}" declares more than one gateway event.`,
+      );
+    }
+    gatewayHandlers.set(value, kind);
     return value;
   };
 

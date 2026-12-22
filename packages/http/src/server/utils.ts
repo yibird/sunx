@@ -1,11 +1,9 @@
 // @sunxjs/transform-ignore
 import type { InjectionToken } from "@sunxjs/core";
 import { formatTokenName } from "@sunxjs/core/internal";
-import { HttpDefinitionError } from "../errors.ts";
+import { HttpDefinitionError } from "../errors/index.ts";
 import type { HttpMethod, RouteInfo } from "../types.ts";
 import { EMPTY_META, type InjectRequestOptions } from "./types.ts";
-
-export { isThenableObject as isThenable, moduleLabel } from "@sunxjs/core/internal";
 
 /** Detects ES6 classes by their non-writable `prototype` descriptor (distinct from plain functions). */
 export function isEsClass(fn: Function): boolean {
@@ -43,26 +41,6 @@ export const structuralPath = (p: string) =>
     .split("/")
     .map((s) => (s.startsWith(":") ? ":*" : s))
     .join("/");
-
-export const isAsyncIterable = (v: unknown): v is AsyncIterable<unknown> =>
-  typeof v === "object" && v !== null && Symbol.asyncIterator in v;
-
-/** Preformatted 503 response returned when rejecting requests during graceful drain. */
-export const unavailable = () =>
-  new Response("Service Unavailable", {
-    status: 503,
-    headers: { connection: "close", "retry-after": "1" },
-  });
-
-const jsonErr = (status: number, body: string) => {
-  const r = new Response(body, { status });
-  r.headers.set("content-type", "application/json; charset=utf-8");
-  return r;
-};
-
-export const notFound = () => jsonErr(404, '{"statusCode":404,"message":"Not Found"}');
-export const fallback500 = () =>
-  jsonErr(500, '{"statusCode":500,"message":"Internal Server Error"}');
 
 export const checkPort = (p: number) => {
   if (!Number.isInteger(p) || p < 0 || p > 65_535)

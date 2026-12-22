@@ -1,6 +1,6 @@
 // @sunxjs/transform-ignore
 import { isRecord } from "@sunxjs/core/internal";
-import { HttpDefinitionError } from "../errors.ts";
+import { HttpDefinitionError } from "../errors/index.ts";
 import type { HttpContext } from "../types.ts";
 import type { SessionData, SessionRecord } from "./store.ts";
 

@@ -6,6 +6,7 @@ import {
   Get,
   HttpFactory,
   HttpModule,
+  HttpShutdownTimeoutError,
   OnClose,
   OnMessage,
   OnOpen,
@@ -253,4 +254,48 @@ test("live WebSocket @OnUpgrade passes custom data to SocketContext.data and ser
   await closed;
   for (let i = 0; i < 50 && closedData.length === 0; i++) await Bun.sleep(5);
   expect(closedData).toEqual([{ userId: "user-7", role: "member" }]);
+});
+
+test("drain respects the shutdown timeout and aborts the socket signal after @OnClose returns", async () => {
+  const closing = Promise.withResolvers<AbortSignal>();
+  const release = Promise.withResolvers<void>();
+  const aborted = Promise.withResolvers<void>();
+
+  @WebSocketEndpoint("/slow-close")
+  class SlowCloseGateway {
+    @OnClose()
+    async close(ctx: SocketContext) {
+      ctx.signal.addEventListener("abort", () => aborted.resolve(), { once: true });
+      closing.resolve(ctx.signal);
+      await release.promise;
+    }
+  }
+  localMetadata(SlowCloseGateway);
+
+  const app = await HttpFactory.create(
+    defineModule({
+      name: "SlowClose",
+      providers: [SlowCloseGateway],
+      imports: [
+        HttpModule.forRoot({
+          server: { port: 0, hostname: "127.0.0.1" },
+          shutdown: { timeout: 50 },
+        }),
+      ],
+    }),
+  );
+  apps.push(app);
+  const server = await app.listen();
+  const ws = new WebSocket(`ws://127.0.0.1:${server.port}/slow-close`);
+  ws.addEventListener("open", () => ws.close(), { once: true });
+  ws.addEventListener("error", () => closing.reject(new Error("WebSocket failed")), { once: true });
+  try {
+    const signal = await closing.promise;
+    await expect(server.drain()).rejects.toThrow(HttpShutdownTimeoutError);
+    expect(server.state).toBe("stopped");
+    expect(signal.aborted).toBe(false);
+  } finally {
+    release.resolve();
+  }
+  await aborted.promise;
 });

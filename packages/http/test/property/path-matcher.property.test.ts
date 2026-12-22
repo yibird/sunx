@@ -5,7 +5,7 @@ import {
   joinRoutePath,
   matchCompiledRoute,
   normalizePrefix,
-} from "../../src/routing.ts";
+} from "../../src/routing/index.ts";
 
 const NUM_RUNS = 40;
 

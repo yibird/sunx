@@ -19,11 +19,11 @@ import {
   type RouteContext,
   type SocketContext,
 } from "../index.ts";
-import { CookieJar } from "../src/cookies.ts";
-import { discoverGateway } from "../src/realtime.ts";
-import { RequestTracker } from "../src/server.ts";
+import { CookieJar } from "../src/cookies/index.ts";
+import { discoverGateway } from "../src/ws/index.ts";
+import { RequestTracker } from "../src/server/index.ts";
 import { typebox } from "../src/validation/typebox.ts";
-import { validateRouteInput } from "../src/validation.ts";
+import { validateRouteInput } from "../src/validation/index.ts";
 import { closeApps, localMetadata, startHttp } from "./support.ts";
 
 afterEach(closeApps);

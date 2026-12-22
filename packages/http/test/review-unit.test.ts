@@ -33,19 +33,19 @@ import {
   type SseEvent,
   type StandardSchemaV1,
 } from "../index.ts";
-import { createHandlerInput, HandlerInput, RequestContext } from "../src/context.ts";
-import { isErrorFilterClass } from "../src/errors.ts";
-import { composeMiddleware } from "../src/middleware.ts";
+import { createHandlerInput, HandlerInput, RequestContext } from "../src/context/index.ts";
+import { isErrorFilterClass } from "../src/errors/index.ts";
+import { composeMiddleware } from "../src/middleware/index.ts";
 import {
   discoverController,
   joinRoutePath,
   normalizePrefix,
   normalizeResult,
   prepareResponseHeaders,
-} from "../src/routing.ts";
-import { RequestTracker } from "../src/server.ts";
-import { assertRouteSchemas, validateRouteInput } from "../src/validation.ts";
-import { createSocketRuntime, discoverGateway, type GatewaySocketData } from "../src/realtime.ts";
+} from "../src/routing/index.ts";
+import { RequestTracker } from "../src/server/index.ts";
+import { assertRouteSchemas, validateRouteInput } from "../src/validation/index.ts";
+import { createSocketRuntime, discoverGateway, type GatewaySocketData } from "../src/ws/index.ts";
 import { localMetadata } from "./support.ts";
 
 function fakeRoute(overrides: Partial<RouteInfo> = {}): RouteInfo {

@@ -1,5 +1,5 @@
 // @sunxjs/transform-ignore
-import { HttpDefinitionError } from "../errors.ts";
+import { HttpDefinitionError } from "../errors/index.ts";
 import type { MiddlewareInput } from "../module.ts";
 import { normalizePrefix } from "../routing/path.ts";
 import type { HttpMethod, HttpMiddleware, MetadataKey, RouteInfo } from "../types.ts";
@@ -24,11 +24,6 @@ export interface RouteMetadata {
   readonly handlerName: string;
 }
 
-export type GatewayHandlerKind = "open" | "message" | "close" | "ping" | "pong" | "upgrade";
-export interface GatewayMetadata {
-  readonly path: string;
-}
-
 export type ControllerFilterRule = string;
 export type ControllerIncludeRule = ControllerFilterRule;
 export type ControllerExcludeRule = ControllerFilterRule;
@@ -45,8 +40,6 @@ export type ControllerOptions =
 
 const controllers = new WeakMap<Function, ControllerMetadata>();
 const routes = new WeakMap<Function, RouteMetadata>();
-const gateways = new WeakMap<Function, GatewayMetadata>();
-const gatewayHandlers = new WeakMap<Function, GatewayHandlerKind>();
 const classMetadata = new WeakMap<Function, Map<MetadataKey, unknown>>();
 const methodMetadata = new WeakMap<Function, Map<MetadataKey, unknown>>();
 const classMiddleware = new WeakMap<Function, MiddlewareInput[]>();
@@ -119,23 +112,9 @@ export function markRoute(target: Function, route: RouteMetadata): void {
   routes.set(target, route);
 }
 
-export const markGateway = (target: Function, path: string): void => {
-  gateways.set(target, { path: normalizePrefix(path) });
-};
-
-export function markGatewayHandler(target: Function, kind: GatewayHandlerKind): void {
-  if (gatewayHandlers.has(target)) {
-    throw new HttpDefinitionError(`Handler "${target.name}" declares more than one gateway event.`);
-  }
-  gatewayHandlers.set(target, kind);
-}
-
 export const getControllerMetadata = (t: Function): ControllerMetadata | undefined =>
   controllers.get(t);
 export const getRouteMetadata = (t: Function): RouteMetadata | undefined => routes.get(t);
-export const getGatewayMetadata = (t: Function): GatewayMetadata | undefined => gateways.get(t);
-export const getGatewayHandlerMetadata = (t: Function): GatewayHandlerKind | undefined =>
-  gatewayHandlers.get(t);
 
 export const getClassMetadata = (t: Function): ReadonlyMap<MetadataKey, unknown> =>
   classMetadata.get(t) ?? EMPTY_META;

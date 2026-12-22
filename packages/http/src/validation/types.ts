@@ -1,6 +1,6 @@
 // @sunxjs/transform-ignore
 import type { BunRequest } from "bun";
-import type { HttpStatusCode } from "../errors.ts";
+import type { HttpStatusCode } from "../errors/index.ts";
 import type { HttpContext, RouteInfo } from "../types.ts";
 
 /** Generic read-only JSON Schema object representation. */

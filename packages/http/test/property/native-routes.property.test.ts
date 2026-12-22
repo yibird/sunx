@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { defineModule } from "@sunxjs/core";
 import * as fc from "fast-check";
 import { Controller, Get, Head, HttpServer, Post, type HttpContext } from "../../index.ts";
-import { nativeRoutes } from "../../src/server.ts";
+import { nativeRoutes } from "../../src/server/index.ts";
 import { closeApps, localMetadata, startHttp } from "../support.ts";
 
 afterEach(closeApps);

@@ -49,9 +49,9 @@
 
 针对 `c=1000` 高并发下 `GET /users/:id`（前快照 `80% native`）与 `POST /echo`（前快照 `82% native`，定向实测 `12,693 req/s` / `76.4 µs CPU`）落后于原生 `Bun.serve` 的问题，通过 `bun:jsc` 堆对象消融与服务端 `process.cpuUsage()` 采样定位出 3 个高并发放大瓶颈并完成改造（公开 API、排空与超时语义 100% 不变）：
 
-1. **三态惰性 `RequestTracker`（`src/server.ts`、`src/context.ts`）**：高并发消融显示，把 1,000 条同时在途的 `RequestContext` 全部推入老生代 `#activeList` 会触发 JavaScriptCore 分代 GC 写屏障（`rememberedSet`）与 Eden→Old 晋升抖动（`p95 2,039 → 1,481 ns`）。将 `_trackIdx` 升级为三态：`-2`（未计入/已完成）、`-1`（仅 O(1) 递增 `#count`，**零数组写入、零 GC 写屏障**）、`>= 0`（仅当处理器/中间件实际触碰 `ctx.scope`、`ctx.signal` 或 `ctx.onAbort()` 时才按需登记进 `#activeList`，`beginFast`/`begin` 同时检查 `req.hasBag` 兼容 `await` 前同步注册）。`RequestTracker` 持有 `aborted`/`abortReason`/`disposed` 标志供上下文懒查询，确保 `activeRequests`、`drain()`、`abortAll()` 与 `#teardown()` 行为完全等价（由 `test/property/native-routes.property.test.ts` 的 `LazyTrackerController` 用例验证）。
-2. **`#settleFast` / `#settleChain` 从 `async/await` 改回 `.then()`（`src/server.ts`）**：`bun:jsc` 在 `c=1000` 下实测，外层 `async` 包装会在堆中同时钉住 1,000 个 `JSAsyncGenerator` 状态机（`objsΔ = 51,516`、`p95 = 2,471 ns`、`heap = 5.8 MiB`）；改为直接返回 `Promise.then()` 回调后存活对象数下降 **48.3%**（`objsΔ = 26,618`、`p95 = 2,039 ns`、`heap = 4.8 MiB`）。
-3. **原生 `GET` 路由零 FFI 方法读取（`src/context.ts`、`src/server.ts`）**：为原生 `GET` 路由模板增加 `dynamicMethod: true`，仅当用户代码实际读取 `ctx.method` 时才读取 `this.request.method`，彻底消除 Tier 2 原生 `GET`（如 `GET /users/:id`）每请求的 `req.method !== "GET"` Zig FFI 开销；Bun 原生 `HEAD` 回退剥体语义不受影响。
+1. **三态惰性 `RequestTracker`（`src/server/tracker.ts`、`src/context/request-context.ts`）**：高并发消融显示，把 1,000 条同时在途的 `RequestContext` 全部推入老生代 `#activeList` 会触发 JavaScriptCore 分代 GC 写屏障（`rememberedSet`）与 Eden→Old 晋升抖动（`p95 2,039 → 1,481 ns`）。将 `_trackIdx` 升级为三态：`-2`（未计入/已完成）、`-1`（仅 O(1) 递增 `#count`，**零数组写入、零 GC 写屏障**）、`>= 0`（仅当处理器/中间件实际触碰 `ctx.scope`、`ctx.signal` 或 `ctx.onAbort()` 时才按需登记进 `#activeList`，`beginFast`/`begin` 同时检查 `req.hasBag` 兼容 `await` 前同步注册）。`RequestTracker` 持有 `aborted`/`abortReason`/`disposed` 标志供上下文懒查询，确保 `activeRequests`、`drain()`、`abortAll()` 与 `#teardown()` 行为完全等价（由 `test/property/native-routes.property.test.ts` 的 `LazyTrackerController` 用例验证）。
+2. **`#settleFast` / `#settleChain` 从 `async/await` 改回 `.then()`（`src/server/settlement.ts`）**：`bun:jsc` 在 `c=1000` 下实测，外层 `async` 包装会在堆中同时钉住 1,000 个 `JSAsyncGenerator` 状态机（`objsΔ = 51,516`、`p95 = 2,471 ns`、`heap = 5.8 MiB`）；改为直接返回 `Promise.then()` 回调后存活对象数下降 **48.3%**（`objsΔ = 26,618`、`p95 = 2,039 ns`、`heap = 4.8 MiB`）。
+3. **原生 `GET` 路由零 FFI 方法读取（`src/context/request-context.ts`、`src/server/route-compiler.ts`）**：为原生 `GET` 路由模板增加 `dynamicMethod: true`，仅当用户代码实际读取 `ctx.method` 时才读取 `this.request.method`，彻底消除 Tier 2 原生 `GET`（如 `GET /users/:id`）每请求的 `req.method !== "GET"` Zig FFI 开销；Bun 原生 `HEAD` 回退剥体语义不受影响。
 
 **1. 同机受控 `c=1000` 实时 TCP 诊断（5 轮 × 2s，0 错误，含服务端 `CPU µs/req` 与峰值 RSS）**
 
@@ -76,12 +76,12 @@
 
 针对上一轮（`02:30:30Z`）在 `c=50` 端到端实测中吞吐落后 `@dunx/http` 且 Ready/Peak RSS 偏高（`47.1 / 72.5 MiB`）的问题，本轮基于同机交错 A/B + 服务端 `CPU µs/req` 与分模块 RSS 归因，落地 6 项直接命中端到端热路径与常驻内存的结构性改造（公开 API、路由语义与 `INVARIANTS.md` 全不变量保持 100% 等价）：
 
-1. **三层特化 `Bun.serve({ routes })` 原生路由处理器（`src/server.ts`）**：`nativeRoutes()` 将规范 ASCII 静态路径与同 Method 无重叠 `:param` 路径直接注册到 Bun 原生（Zig）路由表，重叠参数、`*` 通配、非 ASCII 路径与保留参数名（`__proto__`/`constructor`/`prototype`）继续走 JS Segment Trie，保证 TCP 与 `app.inject()` 100% 语义等价（由 `test/property/native-routes.property.test.ts` 120 组随机属性测试守护）。按路由类型编译 3 档专用处理器：
+1. **三层特化 `Bun.serve({ routes })` 原生路由处理器（`src/server/dispatch.ts`）**：`nativeRoutes()` 将规范 ASCII 静态路径与同 Method 无重叠 `:param` 路径直接注册到 Bun 原生（Zig）路由表，重叠参数、`*` 通配、非 ASCII 路径与保留参数名（`__proto__`/`constructor`/`prototype`）继续走 JS Segment Trie，保证 TCP 与 `app.inject()` 100% 语义等价（由 `test/property/native-routes.property.test.ts` 120 组随机属性测试守护）。按路由类型编译 3 档专用处理器：
    - **Tier 1（零参快路由，如 `GET /json`）**：单布尔 `#draining` 检查 + 预绑定 `invokeZero()` + `instanceof Response` 直出，跳过 `req.method` FFI 与 `RequestContext` 构造；
    - **Tier 2（带上下文快路由，如 `GET /users/:id`、`POST /echo`）**：非 `GET` 跳过 `req.method` FFI，零拷贝直读 Bun 原生 `req.params`（消除每请求 `Object.create(null)` 与循环复制），同步返回 `Response` 走 `ctx.fastClose()` 直出；
    - **Tier 3（中间件/Schema 路由，如 `GET /mw`）**：无 Schema/SSE 终端直接透传 `Response`，异步收尾改用零闭包 `async/await`（`#awaitFast` / `#awaitChain`）替代每请求 2 个 `.then()` 闭包。
-2. **共享 `RouteContextTemplate` + 6 槽位 `RequestContext` + `fastClose()`（`src/context.ts`）**：将路由恒定字段（`route`、`method`、`path`、`moduleRef`、`serverRef`、`trustedProxies`）抽离为每路由共享模板，请求期 `new RequestContext(req, tpl)` 从 11 参数/11 字段缩减至 2 参数/6 槽位（`30.6 → 10.0 ns/op`）；未触碰 `#bag` 时 `fastClose()` 单分支标记关闭并跳过 Cookie/Scope/Abort 检查。
-3. **侵入式 O(1) 数组交换 `RequestTracker`（`src/server.ts`）**：以 `RequestContext._trackIdx` + 尾部交换弹出替代每请求 `Set.add`/`Set.delete`（`33.7 → 4.8 ns/op`，**7× 提速**，零哈希表分配）。
+2. **共享 `RouteContextTemplate` + 6 槽位 `RequestContext` + `fastClose()`（`src/context/request-context.ts`）**：将路由恒定字段（`route`、`method`、`path`、`moduleRef`、`serverRef`、`trustedProxies`）抽离为每路由共享模板，请求期 `new RequestContext(req, tpl)` 从 11 参数/11 字段缩减至 2 参数/6 槽位（`30.6 → 10.0 ns/op`）；未触碰 `#bag` 时 `fastClose()` 单分支标记关闭并跳过 Cookie/Scope/Abort 检查。
+3. **侵入式 O(1) 数组交换 `RequestTracker`（`src/server/tracker.ts`）**：以 `RequestContext._trackIdx` + 尾部交换弹出替代每请求 `Set.add`/`Set.delete`（`33.7 → 4.8 ns/op`，**7× 提速**，零哈希表分配）。
 4. **`@sunxjs/transform` 懒加载 `oxc-parser` + 零依赖快路径（`packages/transform/src/transform.ts`）**：移除顶层 `oxc-parser` 静态导入，为纯零参顶层类提供词法安全快路径（遇 `constructor`/`extends`/`declare`/`.tsx`/正则/模板插值即回落完整 `oxc-parser`），并对 `@sunxjs/core`/`@sunxjs/http` 库源码标注 `// @sunxjs/transform-ignore`，消除常驻 ~5 MiB 原生 `.node` 内存与 ~45 ms 启动解析开销。
 5. **`@sunxjs/core` 懒加载 `node:fs/promises`、`node:path` 与 `Bun.pathToFileURL`（`packages/core/src/config/loader.ts`）**：仅在调用 `loadConfig()` 时加载文件模块，减少默认进程常驻内存约 ~1 MiB。
 
@@ -132,8 +132,8 @@
 
 **关键实现改动**
 
-1. **按 Method 分片的 Segment Trie + 单子静态直比（`src/routing.ts`）**：取代原 O(N) 线性动态路由扫描；使用可复用 `Int32Array` `SCRATCH` 切片消除每请求段数组分配；单子静态节点用 `onlyKey` + `path.startsWith(k, s)` 直接比较，跳过 `Map.get()` 与 `path.slice()`；由 `Theorem 1` 穷举证明与旧线性优先级规范完全同构。
-2. **中间件与零分配热路径（`src/middleware.ts`、`src/server.ts`、`src/context.ts`）**：1/2/3 层中间件位掩码展开；`usesBodyLimit` WeakSet 标记使非 `bodyLimit` 路由跳过 `Content-Length` FFI 读取；无参数 handler 省略 `RequestContext` 构造；`RequestContext` 位置快速参数消除 options 对象分配；移除 `cookies.ts` / `middleware.ts` 顶层 `node:crypto` 导入改用 `Bun.CryptoHasher` + 懒加载 `timingSafeEqual`。
+1. **按 Method 分片的 Segment Trie + 单子静态直比（`src/routing/matcher.ts`）**：取代原 O(N) 线性动态路由扫描；使用可复用 `Int32Array` `SCRATCH` 切片消除每请求段数组分配；单子静态节点用 `onlyKey` + `path.startsWith(k, s)` 直接比较，跳过 `Map.get()` 与 `path.slice()`；由 `Theorem 1` 穷举证明与旧线性优先级规范完全同构。
+2. **中间件与零分配热路径（`src/middleware/compose.ts`、`src/server/route-compiler.ts`、`src/context/request-context.ts`）**：1/2/3 层中间件位掩码展开；`usesBodyLimit` WeakSet 标记使非 `bodyLimit` 路由跳过 `Content-Length` FFI 读取；无参数 handler 省略 `RequestContext` 构造；`RequestContext` 位置快速参数消除 options 对象分配；移除 `cookies.ts` / `middleware.ts` 顶层 `node:crypto` 导入改用 `Bun.CryptoHasher` + 懒加载 `timingSafeEqual`。
 3. **修复 6 个新发现反例（CE1–CE6，详见 `INVARIANTS.md`）**：authority-only URL `extractPathname` 截断（CE1）、超时轮多拍事件循环卡顿追赶（CE2）、`dispose()` 后访问 `ctx.scope`/`wsCtx.scope` 泄漏（CE3）、大小写混合 HTTP Method 绕过安全中间件与 `HEAD` 剥体（CE4）、根通配 `/*` 匹配 `/` 缺失 `params["*"]`（CE5）、`bodyLimit`/`etag` 在 `clone().body` 超限时 `await reader.cancel()` 触发 WHATWG `tee()` 永久死锁（CE6）。
 
 **1. 算法级组件微基准（`bench/algorithmic.bench.ts`，Bun 1.4.6，5 轮中位数）**
@@ -186,11 +186,11 @@
 
 **改动**
 
-1. `src/server/request-tracker.ts`：共享超时轮从「每请求一个 entry 对象 + Set 增删 + 每 250ms 全表扫描」改为**按 tick 分桶 + 可复用槽位池**。取消为 O(1) 标记与归还（带回调 token，旧取消函数不会误伤被复用槽位）；deadline 仍以真实时钟为准并做 tick 命中校验，保证不提前触发；空闲 4 个 tick 后才停 `.unref()` ticker，避免连续请求反复创建 interval；回调抛错时把剩余槽位重新入轮。
-2. `src/route/responses.ts`：默认分支（无自定义响应头）先以最少参数构造 `Response`，再 `headers.set("content-type", ...)`，避免 `new Response(body, { headers })` 的一次 Headers 解析/复制；自定义/prepared 头、204/304 剥体、`SseStream` 分支不动。
+1. `src/server/tracker.ts`：共享超时轮从「每请求一个 entry 对象 + Set 增删 + 每 250ms 全表扫描」改为**按 tick 分桶 + 可复用槽位池**。取消为 O(1) 标记与归还（带回调 token，旧取消函数不会误伤被复用槽位）；deadline 仍以真实时钟为准并做 tick 命中校验，保证不提前触发；空闲 4 个 tick 后才停 `.unref()` ticker，避免连续请求反复创建 interval；回调抛错时把剩余槽位重新入轮。
+2. `src/routing/response.ts`：默认分支（无自定义响应头）先以最少参数构造 `Response`，再 `headers.set("content-type", ...)`，避免 `new Response(body, { headers })` 的一次 Headers 解析/复制；自定义/prepared 头、204/304 剥体、`SseStream` 分支不动。
 3. `src/middleware/compose.ts`：逐层 `try/catch` 收敛为链顶一次；`next()` 对已是 Promise 的下游结果直接透传，对同步值仍按 `() => Promise<Response>` 包装；二次 `next()` 拒绝与错误传播顺序不变。
 4. `src/server/http-server.ts`：`#withTimeout` 用 `Promise.withResolvers()` 去掉一层执行器闭包与冗余 `.then`，去掉幂等 `finish()` 的重复调用；`Bun.serve` 的 `fetch` 改为预绑定 `#dispatch`（少一层箭头调用）；无 Gateway 时不再传空的原生 `routes` 表。
-5. `src/route/matcher.ts`：修复未提交版尾部通配 `*` 只收集首段的回归（`/files/*` 命中 `/files/docs/2026/spec.md` 时应为 `docs/2026/spec.md`），恢复与 HEAD 一致的语义。
+5. `src/routing/matcher.ts`：修复未提交版尾部通配 `*` 只收集首段的回归（`/files/*` 命中 `/files/docs/2026/spec.md` 时应为 `docs/2026/spec.md`），恢复与 HEAD 一致的语义。
 6. 测试守护：新增 `test/property/timeout-wheel.property.test.ts`（槽位复用/交错取消/重复取消/clear 边界），修正 `responses.property.test.ts` 对 `-0` 的过强属性预期（JSON 序列化本就把 `-0` 规范化为 `0`，与框架行为无关）。
 
 **组件级 A/B**（同机同进程交替多轮取中位，ns/op）

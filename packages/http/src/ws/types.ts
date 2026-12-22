@@ -1,0 +1,76 @@
+// @sunxjs/transform-ignore
+import type { BunRequest, ServerWebSocket } from "bun";
+import type { InjectionToken, ModuleInput, ModuleRef, ScopeContext } from "@sunxjs/core";
+import type { CookieJar } from "../cookies/index.ts";
+import type { StateKey } from "../types.ts";
+
+export interface GatewayEntry {
+  readonly gateway: InjectionToken<object>;
+  readonly module?: ModuleInput;
+}
+export type GatewayInput = InjectionToken<object> | GatewayEntry;
+
+export type SocketEvent = "open" | "message" | "close" | "ping" | "pong";
+
+export type GatewayHandlerKind = SocketEvent | "upgrade";
+
+export interface UpgradeContext {
+  readonly request: BunRequest;
+  readonly gateway: string;
+  readonly path: string;
+  readonly headers: Headers;
+  readonly query: URLSearchParams;
+  readonly cookies: CookieJar;
+  readonly ip: string | undefined;
+}
+export interface UpgradeDecision<
+  D extends Readonly<Record<string, unknown>> = Readonly<Record<string, unknown>>,
+> {
+  readonly allow: boolean;
+  readonly data?: D;
+}
+export type UpgradeResult<
+  D extends Readonly<Record<string, unknown>> = Readonly<Record<string, unknown>>,
+> =
+  | boolean
+  | Response
+  | UpgradeDecision<D>
+  | undefined
+  | Promise<boolean | Response | UpgradeDecision<D> | undefined>;
+
+export interface SocketContext<
+  D extends Readonly<Record<string, unknown>> = Readonly<Record<string, unknown>>,
+> {
+  readonly ws: ServerWebSocket<unknown>;
+  readonly gateway: string;
+  readonly path: string;
+  readonly data: Readonly<D>;
+  readonly state: Map<symbol, unknown>;
+  get<T>(key: StateKey<T>): T | undefined;
+  has(key: StateKey<unknown>): boolean;
+  set<T>(key: StateKey<T>, value: T): void;
+  delete(key: StateKey<unknown>): boolean;
+  readonly scope: ScopeContext;
+  readonly signal: AbortSignal;
+  send(data: string | Uint8Array | ArrayBuffer): void;
+  close(code?: number, reason?: string): void;
+}
+
+export interface GatewaySocketData {
+  readonly gatewayId?: number;
+  readonly gateway?: GatewayRuntime;
+  readonly data?: Readonly<Record<string, unknown>>;
+}
+
+export interface GatewayRuntime {
+  readonly name: string;
+  readonly path: string;
+  readonly moduleRef: ModuleRef;
+  readonly moduleName: string;
+  readonly open?: (ctx: SocketContext) => unknown;
+  readonly message?: (ctx: SocketContext, data: string | Uint8Array) => unknown;
+  readonly close?: (ctx: SocketContext, code: number, reason: string) => unknown;
+  readonly ping?: (ctx: SocketContext, data: Uint8Array) => unknown;
+  readonly pong?: (ctx: SocketContext, data: Uint8Array) => unknown;
+  readonly upgrade?: (ctx: UpgradeContext) => unknown;
+}

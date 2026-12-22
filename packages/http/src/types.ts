@@ -1,7 +1,7 @@
 // @sunxjs/transform-ignore
 import type { BunRequest } from "bun";
 import type { ScopeContext } from "@sunxjs/core";
-import type { CookieJar } from "./cookies.ts";
+import type { CookieJar } from "./cookies/index.ts";
 import type { SseStream } from "./sse/stream.ts";
 import type { HttpSession } from "./session/http-session.ts";
 import type {
@@ -113,26 +113,3 @@ export type HttpMiddlewareFn = ((
 export interface HttpMiddleware extends HttpMiddlewareMetadata {
   handle(ctx: HttpContext, next: HttpNext): Response | Promise<Response>;
 }
-export interface UpgradeContext {
-  readonly request: BunRequest;
-  readonly gateway: string;
-  readonly path: string;
-  readonly headers: Headers;
-  readonly query: URLSearchParams;
-  readonly cookies: CookieJar;
-  readonly ip: string | undefined;
-}
-export interface UpgradeDecision<
-  D extends Readonly<Record<string, unknown>> = Readonly<Record<string, unknown>>,
-> {
-  readonly allow: boolean;
-  readonly data?: D;
-}
-export type UpgradeResult<
-  D extends Readonly<Record<string, unknown>> = Readonly<Record<string, unknown>>,
-> =
-  | boolean
-  | Response
-  | UpgradeDecision<D>
-  | undefined
-  | Promise<boolean | Response | UpgradeDecision<D> | undefined>;

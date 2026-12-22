@@ -1219,7 +1219,9 @@ describe("server compiler, native-routes, tracker, settlement, and websocket dom
 
     // WebSocket upgrade reading query, cookies, ip, and SocketContext has/delete:
     const wsPayload = await new Promise<Record<string, unknown>>((resolve, reject) => {
-      const ws = new globalThis.WebSocket(`ws://127.0.0.1:${server.port}/cov-ws?room=alpha`);
+      const ws = new globalThis.WebSocket(`ws://127.0.0.1:${server.port}/cov-ws?room=alpha`, {
+        headers: { cookie: "sid=hello%20ws" },
+      });
       ws.onmessage = (ev) => {
         const parsed = JSON.parse(String(ev.data)) as Record<string, unknown>;
         ws.send("bye");
@@ -1229,7 +1231,7 @@ describe("server compiler, native-routes, tracker, settlement, and websocket dom
     });
     expect(wsPayload.had).toBe(true);
     expect(wsPayload.del).toBe(true);
-    expect((wsPayload.data as Record<string, unknown>).q).toBe("alpha");
+    expect(wsPayload.data).toMatchObject({ q: "alpha", c: "hello ws" });
 
     // Exercise draining admission gate on Tier 1, Tier 2, Tier 3, unmatched 404, and app.inject:
     const inFlight = fetch(`${base}/cov/hold-drain`);

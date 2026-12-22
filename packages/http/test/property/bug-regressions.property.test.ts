@@ -15,12 +15,13 @@ import {
   type HttpContext,
   type HttpMiddleware,
 } from "../../index.ts";
-import { compileTrustedProxies, RequestContext, resolveClientIp } from "../../src/context.ts";
-import { extractPathname } from "../../src/middleware.ts";
-import { createSocketRuntime, SseStream, type GatewaySocketData } from "../../src/realtime.ts";
-import { compileRouteMatcher, matchCompiledRoute } from "../../src/routing.ts";
-import { RequestTracker } from "../../src/server.ts";
-import { validateRouteInput } from "../../src/validation.ts";
+import { compileTrustedProxies, RequestContext, resolveClientIp } from "../../src/context/index.ts";
+import { extractPathname } from "../../src/middleware/index.ts";
+import { SseStream } from "../../src/sse/index.ts";
+import { createSocketRuntime, type GatewaySocketData } from "../../src/ws/index.ts";
+import { compileRouteMatcher, matchCompiledRoute } from "../../src/routing/index.ts";
+import { RequestTracker } from "../../src/server/index.ts";
+import { validateRouteInput } from "../../src/validation/index.ts";
 import { closeApps, createHttpApp, localMetadata } from "../support.ts";
 
 afterEach(closeApps);

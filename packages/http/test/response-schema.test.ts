@@ -413,7 +413,7 @@ describe("Response Schema runtime projection, validation, and fast serialization
   });
 
   test("AOT --no-compile-function-source compatibility: isEsClass middleware detection and ELIDE_CONTEXT_METADATA", async () => {
-    const { canElideContext, ELIDE_CONTEXT_METADATA } = await import("../src/routing.ts");
+    const { canElideContext, ELIDE_CONTEXT_METADATA } = await import("../src/routing/index.ts");
 
     function strippedZeroArg() {
       return { ok: true };

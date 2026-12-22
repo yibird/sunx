@@ -11,11 +11,12 @@ import type { AsyncModuleConfig, DynamicModule, InjectionToken, Logger } from "@
 import type { ModuleInput, ModuleRegistry, ProviderDependency, ProviderLike } from "@sunxjs/core";
 import type { ResolvedDependencies } from "@sunxjs/core";
 import { getControllerMetadata } from "./decorators/metadata.ts";
-import { HttpDefinitionError, type ErrorFilterClass } from "./errors.ts";
+import { HttpDefinitionError, type ErrorFilterClass } from "./errors/index.ts";
 import { HttpServer, type HttpServerSettings } from "./server/index.ts";
 import type { SessionOptions } from "./session/index.ts";
 import type { HttpMiddleware, HttpMiddlewareFn } from "./types.ts";
 import type { ResponseSchemaMode } from "./validation/index.ts";
+import type { GatewayInput } from "./ws/index.ts";
 
 export function assertOptionKeys<T extends object>(
   name: string,
@@ -43,12 +44,7 @@ export interface ControllerEntry {
   readonly module?: ModuleInput;
   readonly middleware?: readonly MiddlewareInput[];
 }
-export interface GatewayEntry {
-  readonly gateway: InjectionToken<object>;
-  readonly module?: ModuleInput;
-}
 export type ControllerInput = InjectionToken<object> | ControllerEntry;
-export type GatewayInput = InjectionToken<object> | GatewayEntry;
 export type MiddlewareInput =
   InjectionToken<HttpMiddleware> | MiddlewareEntry | HttpMiddleware | HttpMiddlewareFn;
 export interface HttpShutdownOptions {
