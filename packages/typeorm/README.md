@@ -7,7 +7,7 @@ TypeORM integration for `@sunxjs/core` and Bun:
 - **SQLite single-connection turn serialization**: serializes concurrent transactions and outside writes with `acquireTimeout` (`AcquireTimeoutError`), surviving `destroy()` / `initialize()`.
 - **DI & multi-data-source modules**: `TypeOrmModule.forRoot()`, `forRootAsync()` (`useFactory` / `useClass` / `useExisting` / `dataSourceFactory`), `forFeature()`, `autoLoadEntities`, retry & rollback cleanup, and named data sources.
 - **AsyncLocalStorage-backed transactions**: `TypeOrmTransactionHost` and `@Transactional()` with `required` / `nested` (savepoint) / `requiresNew`, `isolationLevel` validation, `afterCommit()`, `withoutTransaction()`, `cancellable` `AbortSignal`, and `TransactionFinishedError`.
-- **Health checks & observability**: `typeormCheck()` (compatible with `@sunxjs/http` `healthCheck()`), `TYPEORM_EVENTS`, and `packageLogger(logger, "typeorm")`.
+- **Health checks & observability**: `typeormCheck()` (compatible with `@sunxjs/http-health` `health()`), `TYPEORM_EVENTS`, and `packageLogger(logger, "typeorm")`.
 
 ## Install
 

@@ -20,7 +20,7 @@ async function pingClient(client: unknown): Promise<void> {
 }
 
 /**
- * 创建与 `@sunxjs/http` `healthCheck({ checks: { drizzle: drizzleCheck(db) } })` 兼容的健康检查函数。
+ * 创建与 `@sunxjs/http-health` `health({ checks: { drizzle: drizzleCheck(db) } })` 兼容的健康检查函数。
  * 若传入的是 `withReplicas()` 数据库，会同时探测主库与所有只读副本。
  */
 export function drizzleCheck(db: object): () => Promise<void> {

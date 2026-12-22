@@ -1,5 +1,5 @@
 import { createLogger, defineModule, Injectable } from "@sunxjs/core";
-import { Controller, Get, HttpFactory, HttpModule, type Input } from "@sunxjs/http";
+import { Controller, Get, HttpFactory, HttpModule, type RouteContext } from "@sunxjs/http";
 import { OpenApiExplorer, OpenApiModule } from "@sunxjs/openapi";
 
 interface User {
@@ -21,8 +21,8 @@ class UsersController {
   }
 
   @Get("/:id")
-  find(input: Input<{}, "/:id">): User | undefined {
-    return this.#users.find((user) => user.id === input.params.id);
+  find(ctx: RouteContext<"/:id">): User | undefined {
+    return this.#users.find((user) => user.id === ctx.params.id);
   }
 }
 

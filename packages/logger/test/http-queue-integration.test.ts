@@ -115,6 +115,7 @@ function makeHttpContext(
       return state.delete(key);
     },
     cookies: {} as HttpContext["cookies"],
+    session: {} as HttpContext["session"],
     ip: "127.0.0.1",
     get signal(): AbortSignal {
       signalAccessed = true;

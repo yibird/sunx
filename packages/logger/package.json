@@ -80,6 +80,8 @@
   "devDependencies": {
     "@sunxjs/email": "workspace:*",
     "@sunxjs/http": "workspace:*",
+    "@sunxjs/http-cors": "workspace:*",
+    "@sunxjs/http-helmet": "workspace:*",
     "@sunxjs/queue": "workspace:*",
     "@sunxjs/schedule": "workspace:*",
     "@types/bun": "^1.5.0"

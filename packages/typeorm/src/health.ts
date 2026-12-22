@@ -14,7 +14,7 @@ export function defaultPingQueryFor(dataSource: DataSource): string {
 }
 
 /**
- * 创建与 `@sunxjs/http` `healthCheck({ checks: { database: typeormCheck(ds) } })` 兼容的健康检查函数。
+ * 创建与 `@sunxjs/http-health` `health({ checks: { database: typeormCheck(ds) } })` 兼容的健康检查函数。
  *
  * 注意：TypeORM 本身不支持底层查询取消，因此若外层健康检查超时，未完成的查询会被放弃并直接报告不健康。
  */

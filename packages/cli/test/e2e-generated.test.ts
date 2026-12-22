@@ -18,6 +18,9 @@ function linkWorkspaceNodeModules(targetProjectDir: string, transform: boolean):
   const packagesToLink: readonly (readonly [string, string])[] = [
     ["core", join(repoRoot, "packages", "core")],
     ["http", join(repoRoot, "packages", "http")],
+    ["http-cors", join(repoRoot, "middlewares", "cors")],
+    ["http-health", join(repoRoot, "middlewares", "health")],
+    ["http-helmet", join(repoRoot, "middlewares", "helmet")],
     ["logger", join(repoRoot, "packages", "logger")],
     ["cli", cliPkgRoot],
     ...(transform ? ([["transform", join(repoRoot, "packages", "transform")]] as const) : []),

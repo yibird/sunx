@@ -57,6 +57,7 @@ function makeContext(url: string, init: RequestInit = {}, routeMeta?: RouteInfo)
     delete: (key: symbol) => state.delete(key),
     ip: undefined,
     cookies: {} as HttpContext["cookies"],
+    session: {} as HttpContext["session"],
     signal: req.signal,
     onAbort: (listener) => {
       req.signal.addEventListener("abort", listener, { once: true });

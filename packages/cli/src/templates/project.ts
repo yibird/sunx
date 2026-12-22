@@ -22,6 +22,9 @@ function renderPackageJson(options: ProjectTemplateOptions): string {
     "@sunxjs/http": DEFAULT_SUNX_RANGE,
   };
   if (isStandard) {
+    dependencies["@sunxjs/http-cors"] = DEFAULT_SUNX_RANGE;
+    dependencies["@sunxjs/http-health"] = DEFAULT_SUNX_RANGE;
+    dependencies["@sunxjs/http-helmet"] = DEFAULT_SUNX_RANGE;
     dependencies["@sunxjs/logger"] = DEFAULT_SUNX_RANGE;
     dependencies.zod = DEFAULT_ZOD_RANGE;
   }
@@ -331,7 +334,7 @@ function renderStandardGreetingFiles(transform: boolean): GeneratedFile[] {
 
   const controller = [
     ...(transform ? [] : ['import { Injectable } from "@sunxjs/core";']),
-    'import { Controller, Get, Post, type Input } from "@sunxjs/http";',
+    'import { Controller, Get, Post, type RouteContext } from "@sunxjs/http";',
     'import { createGreetingSchema, findGreetingSchema } from "./schemas.ts";',
     'import { GreetingService } from "./service.ts";',
     "",
@@ -346,13 +349,13 @@ function renderStandardGreetingFiles(transform: boolean): GeneratedFile[] {
     "  }",
     "",
     "  @Get(findGreetingSchema)",
-    "  getOne(input: Input<typeof findGreetingSchema>) {",
-    "    return this.greetings.getById(input.params.id);",
+    "  getOne(ctx: RouteContext<typeof findGreetingSchema>) {",
+    "    return this.greetings.getById(ctx.params.id);",
     "  }",
     "",
     "  @Post(createGreetingSchema)",
-    "  create(input: Input<typeof createGreetingSchema>) {",
-    "    return this.greetings.create(input.body.message);",
+    "  create(ctx: RouteContext<typeof createGreetingSchema>) {",
+    "    return this.greetings.create(ctx.body.message);",
     "  }",
     "}",
     "",
@@ -406,7 +409,10 @@ function renderStandardAppFiles(): GeneratedFile[] {
 
   const appFile = [
     'import type { Logger } from "@sunxjs/core";',
-    'import { cors, healthCheck, HttpFactory, securityHeaders, type HttpApp } from "@sunxjs/http";',
+    'import { HttpFactory, type HttpApp } from "@sunxjs/http";',
+    'import { cors } from "@sunxjs/http-cors";',
+    'import { health } from "@sunxjs/http-health";',
+    'import { helmet } from "@sunxjs/http-helmet";',
     'import { httpLogging } from "@sunxjs/logger/http";',
     'import { RootModule } from "./app.module.ts";',
     "",
@@ -420,9 +426,9 @@ function renderStandardAppFiles(): GeneratedFile[] {
     "    httpLogging({",
     '      ignore: (ctx) => ctx.path === "/health" || ctx.path === "/ready",',
     "    }),",
-    "    securityHeaders(),",
+    "    helmet(),",
     "    cors(),",
-    "    healthCheck({",
+    "    health({",
     '      livenessPath: "/health",',
     '      readinessPath: "/ready",',
     "    }),",

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { defineModule, Injectable, type Disposable } from "@sunxjs/core";
-import { Controller, cors, Get, HttpFactory, HttpModule } from "@sunxjs/http";
+import { Controller, Get, HttpFactory, HttpModule } from "@sunxjs/http";
+import { cors } from "@sunxjs/http-cors";
 import { defineProcedure, defineRpcRouter, RpcMiddleware, RpcModule, RpcServer } from "../index.ts";
 import { ConnectMiddleware, ConnectModule, defineConnectService } from "../src/connect/index.ts";
 import { createTestRpcClient } from "../src/testing/contracts.ts";

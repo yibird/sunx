@@ -61,7 +61,7 @@ export async function pingPrismaClient(
 }
 
 /**
- * 创建与 `@sunxjs/http` `healthCheck({ checks: { prisma: prismaCheck(client) } })` 兼容的健康检查函数。
+ * 创建与 `@sunxjs/http-health` `health({ checks: { prisma: prismaCheck(client) } })` 兼容的健康检查函数。
  */
 export function prismaCheck(client: object, options?: PrismaCheckOptions): () => Promise<void> {
   return () => pingPrismaClient(client, options);

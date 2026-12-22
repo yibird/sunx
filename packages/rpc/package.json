@@ -79,6 +79,7 @@
   },
   "devDependencies": {
     "@sunxjs/http": "workspace:*",
+    "@sunxjs/http-cors": "workspace:*",
     "@types/bun": "^1.5.0"
   }
 }

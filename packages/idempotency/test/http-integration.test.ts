@@ -10,7 +10,7 @@ import {
   Post,
   Sse,
   type HttpContext,
-  type Input,
+  type RouteContext,
 } from "@sunxjs/http";
 import {
   getIdempotencyContext,
@@ -84,12 +84,12 @@ describe("@sunxjs/idempotency HTTP integration", () => {
       @Idempotent({
         exposeKeyHeader: true,
       })
-      create(input: Input<{ body: typeof orderBodySchema }>) {
+      create(ctx: RouteContext<{ body: typeof orderBodySchema }>) {
         createCount += 1;
-        lastContextKey = getIdempotencyContext(input)?.rawKey;
-        input.cookies.set("session", "secret-cookie-must-not-replay");
-        return input.json(
-          { orderId: `ord_${createCount}`, item: input.body.item, amount: input.body.amount },
+        lastContextKey = getIdempotencyContext(ctx)?.rawKey;
+        ctx.cookies.set("session", "secret-cookie-must-not-replay");
+        return ctx.json(
+          { orderId: `ord_${createCount}`, item: ctx.body.item, amount: ctx.body.amount },
           { status: 201, headers: { "x-custom-resp": "v1" } },
         );
       }
@@ -115,9 +115,9 @@ describe("@sunxjs/idempotency HTTP integration", () => {
           return parsed.item ? `item:${parsed.item}` : undefined;
         },
       })
-      fromBody(input: Input<{ body: typeof orderBodySchema }>) {
+      fromBody(ctx: RouteContext<{ body: typeof orderBodySchema }>) {
         bodyKeyCount += 1;
-        return { item: input.body.item, seq: bodyKeyCount };
+        return { item: ctx.body.item, seq: bodyKeyCount };
       }
 
       @Post("/optional")

@@ -1,16 +1,16 @@
 import { defineModule } from "@sunxjs/core";
 import {
   Controller,
-  cors,
   createSchemaAdapter,
   defineRouteSchemas,
   Get,
   HttpFactory,
   HttpModule,
   Post,
-  securityHeaders,
-  type Input,
+  type RouteContext,
 } from "@sunxjs/http";
+import { cors } from "@sunxjs/http-cors";
+import { securityHeaders } from "@sunxjs/http-helmet";
 import {
   createStructuredLogger,
   generateTraceId,
@@ -140,13 +140,13 @@ async function main() {
     }
 
     @Get(orderSchema)
-    read(input: Input<typeof orderSchema>) {
-      return { id: input.params.id, page: input.query.page };
+    read(ctx: RouteContext<typeof orderSchema>) {
+      return { id: ctx.params.id, page: ctx.query.page };
     }
 
     @Post(createSchema)
-    create(input: Input<typeof createSchema>) {
-      return { id: input.params.id, page: input.query.page, amount: input.body.amount };
+    create(ctx: RouteContext<typeof createSchema>) {
+      return { id: ctx.params.id, page: ctx.query.page, amount: ctx.body.amount };
     }
   }
 
