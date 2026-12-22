@@ -71,7 +71,7 @@ try {
     packedTarballs.set(srcManifest.name, tgzPath);
 
     // 2. Extract tarball and inspect contents + packed package.json
-    const folder = ws.split(/[\\/]/).pop()!;
+    const folder = ws.replace(/[\\/]/g, "-");
     const pkgUnpackDir = join(unpackedDir, folder);
     mkdirSync(pkgUnpackDir, { recursive: true });
     const untar = await exec(["tar", "-xzf", tgzPath, "-C", pkgUnpackDir], tempRoot);
@@ -225,12 +225,34 @@ import {
   Controller,
   defineRouteSchemas,
   Get,
+  getSession,
   HttpFactory,
   HttpModule,
+  MemorySessionStore,
   Post,
   type HttpContext,
-  type Input,
+  type RouteContext,
 } from "@sunxjs/http";
+import { basicAuth, getBasicAuthUser } from "@sunxjs/http-basic-auth";
+import { bodyLimit } from "@sunxjs/http-body-limit";
+import {
+  cache as httpCache,
+  MemoryResponseCacheStore,
+  SqliteResponseCacheStore,
+} from "@sunxjs/http-cache";
+import { compress } from "@sunxjs/http-compress";
+import { cors } from "@sunxjs/http-cors";
+import { csrf } from "@sunxjs/http-csrf";
+import { etag } from "@sunxjs/http-etag";
+import { health } from "@sunxjs/http-health";
+import { helmet } from "@sunxjs/http-helmet";
+import { ipFilter } from "@sunxjs/http-ip-filter";
+import { decodeMsgpack, encodeMsgpack, msgpack } from "@sunxjs/http-msgpack";
+import { proxy, reverseProxy } from "@sunxjs/http-proxy";
+import { rateLimit } from "@sunxjs/http-rate-limit";
+import { serveStatic } from "@sunxjs/http-static";
+import { timing } from "@sunxjs/http-timing";
+import { signWebhookPayload, webhook } from "@sunxjs/http-webhook";
 import { AuthModule, AuthError, defineAuth, getCurrentSession, type AuthServiceOf } from "@sunxjs/auth";
 import { createGraphQLAuth } from "@sunxjs/auth/graphql";
 import { createHttpAuth, HttpAuthModule } from "@sunxjs/auth/http";
@@ -275,7 +297,8 @@ class SmokeController {
   ) {}
 
   @Get(hiRoute)
-  hi(ctx: Input<typeof hiRoute>) {
+  hi(ctx: RouteContext<typeof hiRoute>) {
+    ctx.session.set("lastGreeted", ctx.rawParams.name);
     return { message: this.greeter.greet(ctx.rawParams.name) };
   }
 
@@ -291,6 +314,14 @@ class SmokeController {
     const session = smokeHttp.requireSession(ctx);
     const alsSession = getCurrentSession(smokeAuth);
     return { subjectId: session.subjectId, alsMatch: alsSession?.sessionId === session.sessionId };
+  }
+
+  @Post("/webhook")
+  hook(ctx: HttpContext) {
+    return {
+      verified: ctx.webhook?.verified === true,
+      event: ctx.webhook?.json<{ type: string }>().type,
+    };
   }
 }
 
@@ -315,6 +346,26 @@ const telemetry = createPrometheusTelemetry();
 // Zero-glue: no manual httpTelemetry(telemetry) or smokeHttp.middlewareToken required!
 const http = HttpModule.forRoot({
   controllers: [{ controller: SmokeController, module: feature }],
+  session: {
+    secret: "smoke-secret-key",
+    store: new MemorySessionStore(100),
+  },
+  middleware: [
+    helmet(),
+    timing(),
+    ipFilter({ deny: ["198.51.100.254"] }),
+    cors({ origin: "https://app.sunx.dev" }),
+    health(),
+    bodyLimit({ maxBytes: 1024 * 64 }),
+    rateLimit({ limit: 100, windowMs: 60_000 }),
+    msgpack(),
+    compress({ threshold: 4096 }),
+    etag(),
+    csrf({ skip: () => true }),
+    { ...webhook({ secret: "smoke-wh-secret" }), matchPaths: ["/api/webhook"] },
+    proxy({ prefix: "/proxy-upstream", stripPrefix: true, target: "http://127.0.0.1:65530" }),
+    serveStatic({ root: "." }),
+  ],
 });
 
 const sqlMod = SqlModule.forRoot({ adapter: "sqlite", filename: ":memory:" });
@@ -350,8 +401,48 @@ if (pingRow?.ok !== 1 || !unwrapSql(db)) {
   throw new Error(\`SQL smoke failed: \${JSON.stringify(pingRow)}\`);
 }
 
-const ok = await app.inject({ method: "GET", path: "/api/hi/sunxjs" });
+const ok = await app.inject({
+  method: "GET",
+  path: "/api/hi/sunxjs",
+  headers: { origin: "https://app.sunx.dev" },
+});
 if (ok.status !== 200) throw new Error(\`Expected 200, got \${ok.status}\`);
+if (ok.headers.get("access-control-allow-origin") !== "https://app.sunx.dev") {
+  throw new Error("CORS middleware smoke failed");
+}
+if (ok.headers.get("x-content-type-options") !== "nosniff") {
+  throw new Error("Helmet middleware smoke failed");
+}
+if (!ok.headers.get("etag") || !ok.headers.get("server-timing") || !ok.headers.getSetCookie().length) {
+  throw new Error("ETag / Timing / built-in Session smoke failed");
+}
+const mpRes = await app.inject({
+  method: "GET",
+  path: "/api/hi/msgpack",
+  headers: { accept: "application/msgpack" },
+});
+const mpDecoded = decodeMsgpack(new Uint8Array(await mpRes.arrayBuffer())) as { message: string };
+if (
+  mpRes.headers.get("content-type") !== "application/msgpack" ||
+  mpDecoded.message !== "hello msgpack" ||
+  !encodeMsgpack(mpDecoded).byteLength
+) {
+  throw new Error("Msgpack middleware smoke failed");
+}
+const whSigned = signWebhookPayload({ secret: "smoke-wh-secret", payload: '{"type":"ping"}' });
+const whRes = await app.inject({
+  method: "POST",
+  path: "/api/webhook",
+  headers: { "content-type": "application/json", ...whSigned.headers },
+  body: '{"type":"ping"}',
+});
+if (whRes.status !== 201 || ((await whRes.json()) as { event: string }).event !== "ping") {
+  throw new Error("Webhook middleware smoke failed");
+}
+const livez = await app.inject({ method: "GET", path: "/livez" });
+if (livez.status !== 200 || typeof getSession !== "function" || reverseProxy !== proxy) {
+  throw new Error("Health / Session / Proxy middleware smoke failed");
+}
 const body = (await ok.json()) as { message: string };
 if (body.message !== "hello sunxjs") throw new Error(\`Unexpected body: \${JSON.stringify(body)}\`);
 

@@ -1,0 +1,62 @@
+{
+  "name": "@sunxjs/http-ip-filter",
+  "version": "0.0.2",
+  "description": "Zero-dependency nanosecond IPv4 (32-bit mask) and IPv6 (128-bit BigInt mask) IP/CIDR allow/deny middleware for @sunxjs/http with zero hot-path regexes",
+  "keywords": [
+    "sunx",
+    "bun",
+    "http",
+    "middleware",
+    "ip-filter",
+    "cidr",
+    "ipv6",
+    "security"
+  ],
+  "license": "MIT",
+  "author": "zchengfeng",
+  "homepage": "https://github.com/yibird/sunx#readme",
+  "bugs": {
+    "url": "https://github.com/yibird/sunx/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yibird/sunx.git",
+    "directory": "middlewares/ip-filter"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "bun": ">=1.5.0"
+  },
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "typecheck": "bun check",
+    "test": "bun test --preload @sunxjs/transform/preload ./test",
+    "test:coverage": "bun test --coverage ./test"
+  },
+  "peerDependencies": {
+    "@sunxjs/http": "workspace:*"
+  },
+  "devDependencies": {
+    "@sunxjs/core": "workspace:*",
+    "@sunxjs/http": "workspace:*",
+    "@sunxjs/transform": "workspace:*",
+    "@types/bun": "^1.5.0"
+  }
+}

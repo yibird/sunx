@@ -1,0 +1,62 @@
+{
+  "name": "@sunxjs/http-csrf",
+  "version": "0.0.2",
+  "description": "Zero-dependency Fetch Metadata, Origin/Referer, and double-submit cookie CSRF protection middleware for @sunxjs/http",
+  "keywords": [
+    "sunx",
+    "sunxjs",
+    "bun",
+    "http",
+    "middleware",
+    "csrf",
+    "security"
+  ],
+  "license": "MIT",
+  "author": "zchengfeng",
+  "homepage": "https://github.com/yibird/sunx#readme",
+  "bugs": {
+    "url": "https://github.com/yibird/sunx/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yibird/sunx.git",
+    "directory": "middlewares/csrf"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "bun": ">=1.5.0"
+  },
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "typecheck": "bun check",
+    "test": "bun test --preload @sunxjs/transform/preload ./test",
+    "test:coverage": "bun test --coverage ./test"
+  },
+  "peerDependencies": {
+    "@sunxjs/http": "workspace:*"
+  },
+  "devDependencies": {
+    "@sunxjs/core": "workspace:*",
+    "@sunxjs/http": "workspace:*",
+    "@sunxjs/transform": "workspace:*",
+    "@types/bun": "^1.5.0",
+    "fast-check": "^5.0.1"
+  }
+}

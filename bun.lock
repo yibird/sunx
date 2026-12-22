@@ -16,6 +16,216 @@
         "typescript": "^7.1.2",
       },
     },
+    "middlewares/basic-auth": {
+      "name": "@sunxjs/http-basic-auth",
+      "version": "0.0.2",
+      "devDependencies": {
+        "@sunxjs/core": "workspace:*",
+        "@sunxjs/http": "workspace:*",
+        "@sunxjs/transform": "workspace:*",
+        "@types/bun": "^1.5.0",
+      },
+      "peerDependencies": {
+        "@sunxjs/http": "workspace:*",
+      },
+    },
+    "middlewares/body-limit": {
+      "name": "@sunxjs/http-body-limit",
+      "version": "0.0.2",
+      "devDependencies": {
+        "@sunxjs/core": "workspace:*",
+        "@sunxjs/http": "workspace:*",
+        "@sunxjs/transform": "workspace:*",
+        "@types/bun": "^1.5.0",
+        "fast-check": "^5.0.1",
+      },
+      "peerDependencies": {
+        "@sunxjs/http": "workspace:*",
+      },
+    },
+    "middlewares/cache": {
+      "name": "@sunxjs/http-cache",
+      "version": "0.0.2",
+      "devDependencies": {
+        "@sunxjs/core": "workspace:*",
+        "@sunxjs/http": "workspace:*",
+        "@sunxjs/transform": "workspace:*",
+        "@types/bun": "^1.5.0",
+      },
+      "peerDependencies": {
+        "@sunxjs/http": "workspace:*",
+      },
+    },
+    "middlewares/compress": {
+      "name": "@sunxjs/http-compress",
+      "version": "0.0.2",
+      "devDependencies": {
+        "@sunxjs/core": "workspace:*",
+        "@sunxjs/http": "workspace:*",
+        "@sunxjs/transform": "workspace:*",
+        "@types/bun": "^1.5.0",
+      },
+      "peerDependencies": {
+        "@sunxjs/http": "workspace:*",
+      },
+    },
+    "middlewares/cors": {
+      "name": "@sunxjs/http-cors",
+      "version": "0.0.2",
+      "devDependencies": {
+        "@sunxjs/core": "workspace:*",
+        "@sunxjs/http": "workspace:*",
+        "@sunxjs/transform": "workspace:*",
+        "@types/bun": "^1.5.0",
+      },
+      "peerDependencies": {
+        "@sunxjs/http": "workspace:*",
+      },
+    },
+    "middlewares/csrf": {
+      "name": "@sunxjs/http-csrf",
+      "version": "0.0.2",
+      "devDependencies": {
+        "@sunxjs/core": "workspace:*",
+        "@sunxjs/http": "workspace:*",
+        "@sunxjs/transform": "workspace:*",
+        "@types/bun": "^1.5.0",
+        "fast-check": "^5.0.1",
+      },
+      "peerDependencies": {
+        "@sunxjs/http": "workspace:*",
+      },
+    },
+    "middlewares/etag": {
+      "name": "@sunxjs/http-etag",
+      "version": "0.0.2",
+      "devDependencies": {
+        "@sunxjs/core": "workspace:*",
+        "@sunxjs/http": "workspace:*",
+        "@sunxjs/transform": "workspace:*",
+        "@types/bun": "^1.5.0",
+      },
+      "peerDependencies": {
+        "@sunxjs/http": "workspace:*",
+      },
+    },
+    "middlewares/health": {
+      "name": "@sunxjs/http-health",
+      "version": "0.0.2",
+      "devDependencies": {
+        "@sunxjs/core": "workspace:*",
+        "@sunxjs/http": "workspace:*",
+        "@sunxjs/transform": "workspace:*",
+        "@types/bun": "^1.5.0",
+      },
+      "peerDependencies": {
+        "@sunxjs/http": "workspace:*",
+      },
+    },
+    "middlewares/helmet": {
+      "name": "@sunxjs/http-helmet",
+      "version": "0.0.2",
+      "devDependencies": {
+        "@sunxjs/core": "workspace:*",
+        "@sunxjs/http": "workspace:*",
+        "@sunxjs/transform": "workspace:*",
+        "@types/bun": "^1.5.0",
+      },
+      "peerDependencies": {
+        "@sunxjs/http": "workspace:*",
+      },
+    },
+    "middlewares/ip-filter": {
+      "name": "@sunxjs/http-ip-filter",
+      "version": "0.0.2",
+      "devDependencies": {
+        "@sunxjs/core": "workspace:*",
+        "@sunxjs/http": "workspace:*",
+        "@sunxjs/transform": "workspace:*",
+        "@types/bun": "^1.5.0",
+      },
+      "peerDependencies": {
+        "@sunxjs/http": "workspace:*",
+      },
+    },
+    "middlewares/msgpack": {
+      "name": "@sunxjs/http-msgpack",
+      "version": "0.0.2",
+      "devDependencies": {
+        "@sunxjs/core": "workspace:*",
+        "@sunxjs/http": "workspace:*",
+        "@sunxjs/transform": "workspace:*",
+        "@types/bun": "^1.5.0",
+      },
+      "peerDependencies": {
+        "@sunxjs/http": "workspace:*",
+      },
+    },
+    "middlewares/proxy": {
+      "name": "@sunxjs/http-proxy",
+      "version": "0.0.2",
+      "devDependencies": {
+        "@sunxjs/core": "workspace:*",
+        "@sunxjs/http": "workspace:*",
+        "@sunxjs/transform": "workspace:*",
+        "@types/bun": "^1.5.0",
+      },
+      "peerDependencies": {
+        "@sunxjs/http": "workspace:*",
+      },
+    },
+    "middlewares/rate-limit": {
+      "name": "@sunxjs/http-rate-limit",
+      "version": "0.0.2",
+      "devDependencies": {
+        "@sunxjs/core": "workspace:*",
+        "@sunxjs/http": "workspace:*",
+        "@sunxjs/transform": "workspace:*",
+        "@types/bun": "^1.5.0",
+      },
+      "peerDependencies": {
+        "@sunxjs/http": "workspace:*",
+      },
+    },
+    "middlewares/static": {
+      "name": "@sunxjs/http-static",
+      "version": "0.0.2",
+      "devDependencies": {
+        "@sunxjs/core": "workspace:*",
+        "@sunxjs/http": "workspace:*",
+        "@sunxjs/transform": "workspace:*",
+        "@types/bun": "^1.5.0",
+      },
+      "peerDependencies": {
+        "@sunxjs/http": "workspace:*",
+      },
+    },
+    "middlewares/timing": {
+      "name": "@sunxjs/http-timing",
+      "version": "0.0.2",
+      "devDependencies": {
+        "@sunxjs/core": "workspace:*",
+        "@sunxjs/http": "workspace:*",
+        "@sunxjs/transform": "workspace:*",
+        "@types/bun": "^1.5.0",
+      },
+      "peerDependencies": {
+        "@sunxjs/http": "workspace:*",
+      },
+    },
+    "middlewares/webhook": {
+      "name": "@sunxjs/http-webhook",
+      "version": "0.0.2",
+      "devDependencies": {
+        "@sunxjs/core": "workspace:*",
+        "@sunxjs/http": "workspace:*",
+        "@sunxjs/transform": "workspace:*",
+        "@types/bun": "^1.5.0",
+      },
+      "peerDependencies": {
+        "@sunxjs/http": "workspace:*",
+      },
+    },
     "packages/auth": {
       "name": "@sunxjs/auth",
       "version": "0.0.2",
@@ -170,6 +380,8 @@
       "devDependencies": {
         "@sunxjs/email": "workspace:*",
         "@sunxjs/http": "workspace:*",
+        "@sunxjs/http-cors": "workspace:*",
+        "@sunxjs/http-helmet": "workspace:*",
         "@sunxjs/queue": "workspace:*",
         "@sunxjs/schedule": "workspace:*",
         "@types/bun": "^1.5.0",
@@ -318,6 +530,7 @@
       },
       "devDependencies": {
         "@sunxjs/http": "workspace:*",
+        "@sunxjs/http-cors": "workspace:*",
         "@types/bun": "^1.5.0",
       },
       "peerDependencies": {
@@ -646,6 +859,38 @@
     "@sunxjs/graphql": ["@sunxjs/graphql@workspace:packages/graphql"],
 
     "@sunxjs/http": ["@sunxjs/http@workspace:packages/http"],
+
+    "@sunxjs/http-basic-auth": ["@sunxjs/http-basic-auth@workspace:middlewares/basic-auth"],
+
+    "@sunxjs/http-body-limit": ["@sunxjs/http-body-limit@workspace:middlewares/body-limit"],
+
+    "@sunxjs/http-cache": ["@sunxjs/http-cache@workspace:middlewares/cache"],
+
+    "@sunxjs/http-compress": ["@sunxjs/http-compress@workspace:middlewares/compress"],
+
+    "@sunxjs/http-cors": ["@sunxjs/http-cors@workspace:middlewares/cors"],
+
+    "@sunxjs/http-csrf": ["@sunxjs/http-csrf@workspace:middlewares/csrf"],
+
+    "@sunxjs/http-etag": ["@sunxjs/http-etag@workspace:middlewares/etag"],
+
+    "@sunxjs/http-health": ["@sunxjs/http-health@workspace:middlewares/health"],
+
+    "@sunxjs/http-helmet": ["@sunxjs/http-helmet@workspace:middlewares/helmet"],
+
+    "@sunxjs/http-ip-filter": ["@sunxjs/http-ip-filter@workspace:middlewares/ip-filter"],
+
+    "@sunxjs/http-msgpack": ["@sunxjs/http-msgpack@workspace:middlewares/msgpack"],
+
+    "@sunxjs/http-proxy": ["@sunxjs/http-proxy@workspace:middlewares/proxy"],
+
+    "@sunxjs/http-rate-limit": ["@sunxjs/http-rate-limit@workspace:middlewares/rate-limit"],
+
+    "@sunxjs/http-static": ["@sunxjs/http-static@workspace:middlewares/static"],
+
+    "@sunxjs/http-timing": ["@sunxjs/http-timing@workspace:middlewares/timing"],
+
+    "@sunxjs/http-webhook": ["@sunxjs/http-webhook@workspace:middlewares/webhook"],
 
     "@sunxjs/idempotency": ["@sunxjs/idempotency@workspace:packages/idempotency"],
 

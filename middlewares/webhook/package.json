@@ -1,0 +1,63 @@
+{
+  "name": "@sunxjs/http-webhook",
+  "version": "0.0.2",
+  "description": "Zero-dependency timingSafeEqual raw-byte webhook signature verification middleware with multi-secret rotation, replay window protection, and ctx.webhook for @sunxjs/http",
+  "keywords": [
+    "sunx",
+    "bun",
+    "http",
+    "middleware",
+    "webhook",
+    "hmac",
+    "security",
+    "stripe",
+    "standard-webhooks"
+  ],
+  "license": "MIT",
+  "author": "zchengfeng",
+  "homepage": "https://github.com/yibird/sunx#readme",
+  "bugs": {
+    "url": "https://github.com/yibird/sunx/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yibird/sunx.git",
+    "directory": "middlewares/webhook"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "bun": ">=1.5.0"
+  },
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "typecheck": "bun check",
+    "test": "bun test --preload @sunxjs/transform/preload ./test",
+    "test:coverage": "bun test --coverage ./test"
+  },
+  "peerDependencies": {
+    "@sunxjs/http": "workspace:*"
+  },
+  "devDependencies": {
+    "@sunxjs/core": "workspace:*",
+    "@sunxjs/http": "workspace:*",
+    "@sunxjs/transform": "workspace:*",
+    "@types/bun": "^1.5.0"
+  }
+}

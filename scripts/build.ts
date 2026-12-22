@@ -67,7 +67,7 @@ async function loadWorkspaces(): Promise<WorkspacePackage[]> {
 
     loaded.push({
       dir,
-      folder: relDir.split(/[\\/]/).pop()!,
+      folder: relDir.replace(/[\\/]/g, "-"),
       manifest,
       srcRoot,
       entrypoints: [...entrySet],

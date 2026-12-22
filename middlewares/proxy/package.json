@@ -1,0 +1,62 @@
+{
+  "name": "@sunxjs/http-proxy",
+  "version": "0.0.2",
+  "description": "Zero-dependency zero-buffered streaming HTTP reverse proxy and API gateway middleware driven by Bun native fetch() with RFC 9110 hop-by-hop stripping, X-Forwarded-*, 504 timeout, and SSRF origin locking",
+  "keywords": [
+    "sunx",
+    "bun",
+    "http",
+    "middleware",
+    "reverse-proxy",
+    "proxy",
+    "api-gateway",
+    "ssrf"
+  ],
+  "license": "MIT",
+  "author": "zchengfeng",
+  "homepage": "https://github.com/yibird/sunx#readme",
+  "bugs": {
+    "url": "https://github.com/yibird/sunx/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yibird/sunx.git",
+    "directory": "middlewares/proxy"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "bun": ">=1.5.0"
+  },
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "typecheck": "bun check",
+    "test": "bun test --preload @sunxjs/transform/preload ./test",
+    "test:coverage": "bun test --coverage ./test"
+  },
+  "peerDependencies": {
+    "@sunxjs/http": "workspace:*"
+  },
+  "devDependencies": {
+    "@sunxjs/core": "workspace:*",
+    "@sunxjs/http": "workspace:*",
+    "@sunxjs/transform": "workspace:*",
+    "@types/bun": "^1.5.0"
+  }
+}
