@@ -12,9 +12,9 @@ import type { ModuleInput, ModuleRegistry, ProviderDependency, ProviderLike } fr
 import type { ResolvedDependencies } from "@sunxjs/core";
 import { HttpDefinitionError, type ErrorFilterClass } from "./errors.ts";
 import { getControllerMetadata } from "./routing.ts";
-import { HttpServer, type HttpServerSettings } from "./server.ts";
+import { HttpServer, type HttpServerSettings } from "./server/index.ts";
 import type { HttpMiddleware, HttpMiddlewareFn } from "./types.ts";
-import type { ResponseSchemaMode } from "./validation.ts";
+import type { ResponseSchemaMode } from "./validation/index.ts";
 
 export function assertOptionKeys<T extends object>(
   name: string,

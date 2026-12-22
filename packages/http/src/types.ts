@@ -7,7 +7,7 @@ import type {
   MultipartLimits,
   RouteInputJsonSchemas,
   SchemaSource,
-} from "./validation.ts";
+} from "./validation/index.ts";
 
 export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS";
 declare const metadataBrand: unique symbol;

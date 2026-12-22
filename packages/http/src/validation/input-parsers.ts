@@ -1,0 +1,226 @@
+// @sunxjs/transform-ignore
+import type { BunRequest } from "bun";
+import { RequestContext } from "../context.ts";
+import { HttpError, HttpStatus } from "../errors.ts";
+import type { HttpContext } from "../types.ts";
+import type { HttpValidationIssue, MultipartLimits, SchemaIssue, SchemaSource } from "./types.ts";
+
+/** Internal sentinel error distinguishing body-decoding failures (400) from server errors (500). */
+export class BodyDecodeError extends Error {}
+
+/**
+ * Copies key/value entries into a null-prototype dictionary (`Object.create(null)`) to prevent
+ * `__proto__` / `constructor` prototype-pollution attacks during schema validation.
+ */
+function entriesToObj(entries: Iterable<readonly [string, unknown]>): Record<string, unknown> {
+  const out = Object.create(null) as Record<string, unknown>;
+  for (const [k, v] of entries) {
+    const cur = out[k];
+    if (cur === undefined) out[k] = v;
+    else if (Array.isArray(cur)) cur.push(v);
+    else out[k] = [cur, v];
+  }
+  return out;
+}
+
+/**
+ * Fast query-string parser returning a null-prototype record (immune to `__proto__` pollution).
+ * Parses plain ASCII query strings in a single zero-`URLSearchParams` scan; falls back to
+ * `URLSearchParams` only when percent-encoding (`%`) is present.
+ */
+export function parseQueryRecord(url: string): Record<string, unknown> {
+  const out = Object.create(null) as Record<string, unknown>;
+  const q = url.indexOf("?");
+  if (q === -1) return out;
+  const h = url.indexOf("#");
+  if (h !== -1 && h < q) return out;
+  const end = h === -1 ? url.length : h;
+  if (q + 1 >= end) return out;
+  const pct = url.indexOf("%", q + 1);
+  if (pct !== -1 && pct < end) {
+    return entriesToObj(new URLSearchParams(url.slice(q + 1, end)));
+  }
+  let pos = q + 1;
+  while (pos <= end) {
+    let amp = url.indexOf("&", pos);
+    if (amp === -1 || amp > end) amp = end;
+    if (amp > pos) {
+      const eq = url.indexOf("=", pos);
+      let rawK: string;
+      let rawV: string;
+      if (eq === -1 || eq >= amp) {
+        rawK = url.slice(pos, amp);
+        rawV = "";
+      } else {
+        rawK = url.slice(pos, eq);
+        rawV = url.slice(eq + 1, amp);
+      }
+      const k = rawK.indexOf("+") === -1 ? rawK : rawK.replaceAll("+", " ");
+      const v = rawV.indexOf("+") === -1 ? rawV : rawV.replaceAll("+", " ");
+      const cur = out[k];
+      if (cur === undefined) out[k] = v;
+      else if (Array.isArray(cur)) cur.push(v);
+      else out[k] = [cur, v];
+    }
+    if (amp === end) break;
+    pos = amp + 1;
+  }
+  return out;
+}
+
+export function readQueryObj(ctx: HttpContext): Record<string, unknown> {
+  return ctx instanceof RequestContext
+    ? parseQueryRecord(ctx.request.url)
+    : entriesToObj(ctx.query);
+}
+
+/** Copies `Headers` into a null-prototype object to block prototype-pollution header keys. */
+export function headersToObj(headers: Headers): Record<string, string> {
+  const out = Object.create(null) as Record<string, string>;
+  headers.forEach((v, k) => {
+    out[k] = v;
+  });
+  return out;
+}
+
+/** Normalizes a schema library issue into a safe, input-free `HttpValidationIssue`. */
+export function normalizeIssue(
+  issue: SchemaIssue | undefined,
+  source: SchemaSource,
+): HttpValidationIssue {
+  const message =
+    typeof issue?.message === "string" && issue.message ? issue.message : "Validation failed";
+  if (!Array.isArray(issue?.path) || issue.path.length === 0) return { source, message };
+  const path = issue.path.map((seg) => {
+    const raw = typeof seg === "object" && seg !== null && "key" in seg ? seg.key : seg;
+    if (typeof raw === "string" || typeof raw === "number") return raw;
+    return typeof raw === "symbol" ? (raw.description ?? raw.toString()) : String(raw);
+  });
+  return { source, path, message };
+}
+
+function enforceMultipartLimits(
+  entries: Iterable<readonly [string, unknown]>,
+  lim: MultipartLimits,
+): void {
+  let files = 0;
+  for (const [, val] of entries) {
+    if (!(val instanceof Blob)) continue;
+    if (lim.maxFiles !== undefined && ++files > lim.maxFiles) {
+      throw new HttpError(
+        HttpStatus.CONTENT_TOO_LARGE,
+        `Too many uploaded files (max ${lim.maxFiles}).`,
+      );
+    }
+    if (lim.maxFileSize !== undefined && val.size > lim.maxFileSize) {
+      throw new HttpError(
+        HttpStatus.CONTENT_TOO_LARGE,
+        `Uploaded file exceeds maximum size of ${lim.maxFileSize} bytes.`,
+      );
+    }
+    if (lim.allowedMimeTypes !== undefined) {
+      const mime = (val.type || "").split(";", 1)[0]!.trim().toLowerCase();
+      const ok =
+        !!mime &&
+        lim.allowedMimeTypes.some((raw) => {
+          const p = raw.trim().toLowerCase();
+          return p === "*/*" || p === mime || (p.endsWith("/*") && mime.startsWith(p.slice(0, -1)));
+        });
+      if (!ok)
+        throw new HttpError(
+          HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+          `Unsupported file MIME type "${mime || "unknown"}".`,
+        );
+    }
+  }
+}
+
+function normalizeContentType(raw: string | null): string {
+  if (raw === null || raw.length === 0) return "";
+  if (
+    raw === "application/json" ||
+    raw === "application/json; charset=utf-8" ||
+    raw === "application/json;charset=utf-8" ||
+    raw === "application/json; charset=UTF-8"
+  ) {
+    return "application/json";
+  }
+  const semi = raw.indexOf(";");
+  const head = semi === -1 ? raw : raw.slice(0, semi);
+  return head.trim().toLowerCase();
+}
+
+function isBlankText(raw: string): boolean {
+  const len = raw.length;
+  for (let i = 0; i < len; i++) {
+    const c = raw.charCodeAt(i);
+    if (c > 32) {
+      return c > 127 ? raw.trim().length === 0 : false;
+    }
+    if (c !== 32 && c !== 9 && c !== 10 && c !== 13 && c !== 12 && c !== 11) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Decodes a request body based on `Content-Type` without cloning unless `preserveRaw` is true.
+ * Uses `try/catch` instead of `.catch()` closures to avoid per-request closure allocations.
+ */
+export async function decodeBody(
+  req: BunRequest,
+  preserveRaw?: boolean,
+  limits?: MultipartLimits,
+): Promise<unknown> {
+  if (req.bodyUsed)
+    throw new HttpError(500, "Request body was already consumed before input validation.", {
+      expose: false,
+    });
+  if (req.body === null) return undefined;
+  const cl = req.headers.get("content-length");
+  if (cl !== null && (cl === "0" || cl.trim() === "0") && !req.headers.has("transfer-encoding"))
+    return undefined;
+  const src = preserveRaw === true ? req.clone() : req;
+  const ct = normalizeContentType(req.headers.get("content-type"));
+  if (ct === "application/json" || ct.endsWith("+json")) {
+    let raw: string;
+    try {
+      raw = await src.text();
+    } catch {
+      throw new BodyDecodeError("Invalid request body: unable to read JSON payload.");
+    }
+    if (isBlankText(raw)) return undefined;
+    try {
+      return JSON.parse(raw);
+    } catch {
+      throw new BodyDecodeError("Invalid request body: malformed JSON.");
+    }
+  }
+  if (ct === "application/x-www-form-urlencoded" || ct === "multipart/form-data") {
+    let fd: unknown;
+    try {
+      fd = await src.formData();
+    } catch {
+      throw new BodyDecodeError("Invalid request body: malformed form data.");
+    }
+    const entries = fd as Iterable<readonly [string, unknown]>;
+    if (ct === "multipart/form-data" && limits !== undefined)
+      enforceMultipartLimits(entries, limits);
+    return entriesToObj(entries);
+  }
+  if (ct === "application/octet-stream") {
+    let ab: ArrayBuffer;
+    try {
+      ab = await src.arrayBuffer();
+    } catch {
+      throw new BodyDecodeError("Invalid request body: unable to read binary payload.");
+    }
+    return new Uint8Array(ab);
+  }
+  try {
+    return await src.text();
+  } catch {
+    throw new BodyDecodeError("Invalid request body: unable to read text payload.");
+  }
+}

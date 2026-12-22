@@ -1,6 +1,6 @@
 # Middleware
 
-`@sunxjs/http` middleware uses the classic onion model (`async (ctx, next) => Response`) folded into a single execution chain at startup. Combined with typed state keys and 7 zero-dependency built-in production middlewares, you have everything needed for cross-cutting concerns. For HTTP status codes, `HttpError`, and `ErrorFilter`, see [Exception Filters](/en/web/exception-filters).
+`@sunxjs/http` middleware uses the classic onion model (`async (ctx, next) => Response`) folded into a single execution chain at startup. Combined with typed state keys and 8 zero-dependency built-in production middlewares (including [`session()`](/en/web/cookies#sessions)), you have everything needed for cross-cutting concerns. For HTTP status codes, `HttpError`, and `ErrorFilter`, see [Exception Filters](/en/web/exception-filters).
 
 ## All 4 `MiddlewareInput` Forms
 
@@ -211,9 +211,9 @@ export class AdminController {
 }
 ```
 
-## 7 Built-In Zero-Dependency Production Middlewares
+## 8 Built-In Zero-Dependency Production Middlewares
 
-`@sunxjs/http` ships with seven production middlewares that require zero external packages and return standard `HttpMiddleware` objects.
+`@sunxjs/http` ships with eight production middlewares that require zero external packages and return standard `HttpMiddleware` objects. In addition to the seven middlewares below, server-side `session()` middleware is documented alongside cookies in [Cookies & Sessions](/en/web/cookies#sessions).
 
 ### 1. `cors(options?)`
 

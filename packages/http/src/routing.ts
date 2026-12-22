@@ -1465,15 +1465,22 @@ interface ParamBinding {
   readonly index: number;
   readonly name: string;
 }
+const PROTO_SENSITIVE = new Set(["__proto__", "constructor", "prototype"]);
+
 interface CompiledLeaf<T> {
   readonly route: T;
-  readonly params: readonly ParamBinding[];
-  readonly single: ParamBinding | undefined;
+  readonly p0Idx: number;
+  readonly p0Name: string;
+  readonly p1Idx: number;
+  readonly p1Name: string;
+  readonly restParams: readonly ParamBinding[] | undefined;
   readonly tailStart: number;
+  readonly nullProto: boolean;
 }
 interface TrieNode<T> {
   onlyKey: string | undefined;
   onlyChild: TrieNode<T> | undefined;
+  onlySegs: number;
   statics: Map<string, TrieNode<T>> | undefined;
   param: TrieNode<T> | undefined;
   wild: TrieNode<T> | undefined;
@@ -1489,15 +1496,52 @@ export interface CompiledRouteMatcher<T> {
   readonly dynamicByMethod: Record<string, TrieNode<T>>;
 }
 
+export const EMPTY_ROUTE_MATCHER: CompiledRouteMatcher<never> = Object.freeze({
+  staticByMethod: Object.freeze(Object.create(null)),
+  dynamicByMethod: Object.freeze(Object.create(null)),
+});
+
 const mkNode = <T>(): TrieNode<T> => ({
   onlyKey: undefined,
   onlyChild: undefined,
+  onlySegs: 1,
   statics: undefined,
   param: undefined,
   wild: undefined,
   leaf: undefined,
   tailLeaf: undefined,
 });
+
+const CANON_URL = new URL("http://localhost");
+
+/**
+ * Canonicalizes a route path identically to WHATWG `URL.pathname`, bypassing C++ `URL` parsing
+ * when the path already consists solely of safe non-dot ASCII route characters.
+ */
+export function canonicalRoutePath(p: string): string {
+  const len = p.length;
+  if (len > 0 && p.charCodeAt(0) === 47) {
+    let fast = true;
+    for (let i = 1; i < len; i++) {
+      const c = p.charCodeAt(i);
+      const ok =
+        (c >= 97 && c <= 122) ||
+        (c >= 65 && c <= 90) ||
+        (c >= 47 && c <= 58) ||
+        c === 45 ||
+        c === 95 ||
+        c === 42 ||
+        c === 64;
+      if (!ok) {
+        fast = false;
+        break;
+      }
+    }
+    if (fast) return p;
+  }
+  CANON_URL.pathname = p;
+  return CANON_URL.pathname;
+}
 
 function decodeSeg(value: string): string {
   if (value.indexOf("%") === -1) return value;
@@ -1508,6 +1552,32 @@ function decodeSeg(value: string): string {
   }
 }
 
+function isPureSingleStatic<T>(node: TrieNode<T>): boolean {
+  return (
+    node.onlyKey !== undefined &&
+    node.statics === undefined &&
+    node.param === undefined &&
+    node.wild === undefined &&
+    node.leaf === undefined &&
+    node.tailLeaf === undefined
+  );
+}
+
+function compressTrie<T>(node: TrieNode<T>): void {
+  while (isPureSingleStatic(node) && isPureSingleStatic(node.onlyChild!)) {
+    const child = node.onlyChild!;
+    node.onlyKey = `${node.onlyKey!}/${child.onlyKey!}`;
+    node.onlyChild = child.onlyChild;
+    node.onlySegs += child.onlySegs;
+  }
+  if (node.onlyChild !== undefined) compressTrie(node.onlyChild);
+  if (node.statics !== undefined) {
+    for (const child of node.statics.values()) compressTrie(child);
+  }
+  if (node.param !== undefined) compressTrie(node.param);
+  if (node.wild !== undefined) compressTrie(node.wild);
+}
+
 export function compileRouteMatcher<T extends Routable>(
   routesList: readonly T[],
 ): CompiledRouteMatcher<T> {
@@ -1515,9 +1585,7 @@ export function compileRouteMatcher<T extends Routable>(
   const dynamicByMethod = Object.create(null) as Record<string, TrieNode<T>>;
   for (const route of routesList) {
     const { method } = route.info;
-    const url = new URL("http://localhost");
-    url.pathname = route.info.path;
-    const path = url.pathname;
+    const path = canonicalRoutePath(route.info.path);
     if (!path.includes(":") && !path.includes("*")) {
       (staticByMethod[method] ??= new Map()).set(path, { route });
       continue;
@@ -1526,15 +1594,29 @@ export function compileRouteMatcher<T extends Routable>(
     const tail = segs[segs.length - 1] === "*";
     const limit = tail ? segs.length - 1 : segs.length;
     let node = (dynamicByMethod[method] ??= mkNode<T>());
-    const params: ParamBinding[] = [];
+    let p0Idx = -1;
+    let p0Name = "";
+    let p1Idx = -1;
+    let p1Name = "";
+    let restParams: ParamBinding[] | undefined;
+    let paramCount = 0;
+    let nullProto = tail;
     for (let i = 0; i < limit; i++) {
       const seg = segs[i]!;
-      if (seg === "*") {
-        params.push({ index: i, name: "*" });
-        node = node.wild ??= mkNode<T>();
-      } else if (seg.startsWith(":")) {
-        params.push({ index: i, name: seg.slice(1) });
-        node = node.param ??= mkNode<T>();
+      if (seg === "*" || seg.startsWith(":")) {
+        const name = seg === "*" ? "*" : seg.slice(1);
+        if (PROTO_SENSITIVE.has(name)) nullProto = true;
+        if (paramCount === 0) {
+          p0Idx = i;
+          p0Name = name;
+        } else if (paramCount === 1) {
+          p1Idx = i;
+          p1Name = name;
+        } else {
+          (restParams ??= []).push({ index: i, name });
+        }
+        paramCount++;
+        node = seg === "*" ? (node.wild ??= mkNode<T>()) : (node.param ??= mkNode<T>());
       } else if (node.statics === undefined && node.onlyKey === undefined) {
         node.onlyKey = seg;
         node = node.onlyChild = mkNode<T>();
@@ -1554,69 +1636,191 @@ export function compileRouteMatcher<T extends Routable>(
     }
     const leaf: CompiledLeaf<T> = {
       route,
-      params,
-      single: !tail && params.length === 1 ? params[0] : undefined,
+      p0Idx,
+      p0Name,
+      p1Idx,
+      p1Name,
+      restParams,
       tailStart: tail ? limit : -1,
+      nullProto,
     };
     if (tail) node.tailLeaf ??= leaf;
     else node.leaf ??= leaf;
   }
+  for (const method of Object.keys(dynamicByMethod)) {
+    compressTrie(dynamicByMethod[method]!);
+  }
   return { staticByMethod, dynamicByMethod };
 }
 
-const SCRATCH = new Int32Array(128);
-let activeOffsets: Int32Array | number[] = SCRATCH;
+let scratch = new Int32Array(128);
 
-function sliceSegments(path: string): number {
-  activeOffsets = SCRATCH;
-  if (path === "/") return 0;
-  let count = 0;
-  let start = 1;
-  while (true) {
-    let end = path.indexOf("/", start);
-    if (end === -1) end = path.length;
-    const pos = count * 2;
-    if (pos >= activeOffsets.length) activeOffsets = Array.from(activeOffsets);
-    activeOffsets[pos] = start;
-    activeOffsets[pos + 1] = end;
-    count++;
-    if (end === path.length) return count;
-    start = end + 1;
-  }
+function ensureScratch(pos: number): Int32Array {
+  if (pos < scratch.length) return scratch;
+  let cap = scratch.length;
+  while (cap <= pos) cap <<= 1;
+  const grown = new Int32Array(cap);
+  grown.set(scratch);
+  scratch = grown;
+  return grown;
 }
 
-function searchTrie<T>(
+function searchTrieLazy<T>(
   node: TrieNode<T>,
   path: string,
-  offsets: Int32Array | number[],
-  count: number,
+  len: number,
+  pos: number,
   depth: number,
 ): CompiledLeaf<T> | undefined {
-  if (depth === count) return node.leaf ?? (count === 0 ? node.tailLeaf : undefined);
-  const s = offsets[depth * 2]!;
-  const e = offsets[depth * 2 + 1]!;
-  if (node.onlyKey !== undefined) {
-    const k = node.onlyKey;
-    if (e - s === k.length && path.startsWith(k, s)) {
-      const hit = searchTrie(node.onlyChild!, path, offsets, count, depth + 1);
-      if (hit !== undefined) return hit;
+  if (pos > len) return node.leaf;
+
+  const onlyKey = node.onlyKey;
+  if (onlyKey !== undefined && node.param === undefined && node.wild === undefined) {
+    const kLen = onlyKey.length;
+    const after = pos + kLen;
+    if (after <= len && path.startsWith(onlyKey, pos)) {
+      if (after === len) {
+        const hit = node.onlyChild!.leaf;
+        if (hit !== undefined) return hit;
+      } else if (path.charCodeAt(after) === 47) {
+        const hit = searchTrieLazy(node.onlyChild!, path, len, after + 1, depth + node.onlySegs);
+        if (hit !== undefined) return hit;
+      }
+    }
+    if (node.tailLeaf === undefined) return undefined;
+    const buf = ensureScratch(depth * 2 + 1);
+    buf[depth * 2] = pos;
+    return node.tailLeaf;
+  }
+
+  const slash = path.indexOf("/", pos);
+  const segEnd = slash === -1 ? len : slash;
+  const nextPos = slash === -1 ? len + 1 : slash + 1;
+  const off = depth * 2;
+  const buf = off + 1 < scratch.length ? scratch : ensureScratch(off + 1);
+  buf[off] = pos;
+  buf[off + 1] = segEnd;
+
+  if (onlyKey !== undefined) {
+    if (node.onlySegs === 1) {
+      if (segEnd - pos === onlyKey.length && path.startsWith(onlyKey, pos)) {
+        const hit = searchTrieLazy(node.onlyChild!, path, len, nextPos, depth + 1);
+        if (hit !== undefined) return hit;
+      }
+    } else {
+      const after = pos + onlyKey.length;
+      if (after <= len && path.startsWith(onlyKey, pos)) {
+        if (after === len) {
+          const hit = node.onlyChild!.leaf;
+          if (hit !== undefined) return hit;
+        } else if (path.charCodeAt(after) === 47) {
+          const hit = searchTrieLazy(node.onlyChild!, path, len, after + 1, depth + node.onlySegs);
+          if (hit !== undefined) return hit;
+        }
+      }
     }
   } else if (node.statics !== undefined) {
-    const child = node.statics.get(path.slice(s, e));
+    const child = node.statics.get(path.slice(pos, segEnd));
     if (child !== undefined) {
-      const hit = searchTrie(child, path, offsets, count, depth + 1);
+      const hit = searchTrieLazy(child, path, len, nextPos, depth + 1);
       if (hit !== undefined) return hit;
     }
   }
-  if (node.param !== undefined && e > s) {
-    const hit = searchTrie(node.param, path, offsets, count, depth + 1);
+  if (node.param !== undefined && segEnd > pos) {
+    const hit = searchTrieLazy(node.param, path, len, nextPos, depth + 1);
     if (hit !== undefined) return hit;
   }
   if (node.wild !== undefined) {
-    const hit = searchTrie(node.wild, path, offsets, count, depth + 1);
+    const hit = searchTrieLazy(node.wild, path, len, nextPos, depth + 1);
     if (hit !== undefined) return hit;
   }
   return node.tailLeaf;
+}
+
+function buildLeafParams<T>(
+  leaf: CompiledLeaf<T>,
+  path: string,
+  offsets: Int32Array,
+): Record<string, string> {
+  const { p0Idx, p1Idx, restParams, tailStart, nullProto } = leaf;
+  if (!nullProto && tailStart === -1 && restParams === undefined) {
+    if (p0Idx === -1) return {};
+    const i0 = p0Idx * 2;
+    const v0 = decodeSeg(path.slice(offsets[i0]!, offsets[i0 + 1]!));
+    if (p1Idx === -1) return { [leaf.p0Name]: v0 };
+    const i1 = p1Idx * 2;
+    const v1 = decodeSeg(path.slice(offsets[i1]!, offsets[i1 + 1]!));
+    return { [leaf.p0Name]: v0, [leaf.p1Name]: v1 };
+  }
+  const params = (nullProto ? Object.create(null) : {}) as Record<string, string>;
+  if (p0Idx !== -1) {
+    const i0 = p0Idx * 2;
+    params[leaf.p0Name] = decodeSeg(path.slice(offsets[i0]!, offsets[i0 + 1]!));
+    if (p1Idx !== -1) {
+      const i1 = p1Idx * 2;
+      params[leaf.p1Name] = decodeSeg(path.slice(offsets[i1]!, offsets[i1 + 1]!));
+      if (restParams !== undefined) {
+        for (let i = 0; i < restParams.length; i++) {
+          const b = restParams[i]!;
+          const idx = b.index * 2;
+          params[b.name] = decodeSeg(path.slice(offsets[idx]!, offsets[idx + 1]!));
+        }
+      }
+    }
+  }
+  if (tailStart !== -1) {
+    const tailPos = offsets[tailStart * 2]!;
+    if (tailPos >= path.length) {
+      params["*"] = "";
+    } else {
+      const rawTail = path.slice(tailPos);
+      if (rawTail.indexOf("%") === -1) {
+        params["*"] = rawTail;
+      } else {
+        const parts = rawTail.split("/");
+        let tail = decodeSeg(parts[0]!);
+        for (let i = 1; i < parts.length; i++) tail += "/" + decodeSeg(parts[i]!);
+        params["*"] = tail;
+      }
+    }
+  }
+  return params;
+}
+
+export let lastMatchedParams: Record<string, string> | undefined;
+
+/**
+ * Zero-wrapper internal route lookup for `HttpServer.#dispatch`: returns the matched route
+ * directly and exposes extracted `params` (if any) via `lastMatchedParams`.
+ */
+export function matchRouteFast<T>(
+  matcher: CompiledRouteMatcher<T>,
+  method: string,
+  path: string,
+): T | undefined {
+  const exact = matcher.staticByMethod[method]?.get(path);
+  if (exact !== undefined) {
+    lastMatchedParams = undefined;
+    return exact.route;
+  }
+  const root = matcher.dynamicByMethod[method];
+  if (root === undefined) return undefined;
+  if (path === "/") {
+    const leaf = root.leaf ?? root.tailLeaf;
+    if (leaf === undefined) return undefined;
+    if (leaf.tailStart !== -1) {
+      const p = Object.create(null) as Record<string, string>;
+      p["*"] = "";
+      lastMatchedParams = p;
+    } else {
+      lastMatchedParams = {};
+    }
+    return leaf.route;
+  }
+  const leaf = searchTrieLazy(root, path, path.length, 1, 0);
+  if (leaf === undefined) return undefined;
+  lastMatchedParams = buildLeafParams(leaf, path, scratch);
+  return leaf.route;
 }
 
 export function matchCompiledRoute<T>(
@@ -1628,32 +1832,17 @@ export function matchCompiledRoute<T>(
   if (exact !== undefined) return exact;
   const root = matcher.dynamicByMethod[method];
   if (root === undefined) return undefined;
-  const count = sliceSegments(path);
-  const offsets = activeOffsets;
-  const leaf = searchTrie(root, path, offsets, count, 0);
-  if (leaf === undefined) return undefined;
-  const params = Object.create(null) as Record<string, string>;
-  if (leaf.single !== undefined) {
-    const idx = leaf.single.index * 2;
-    params[leaf.single.name] = decodeSeg(path.slice(offsets[idx]!, offsets[idx + 1]!));
-    return { route: leaf.route, params };
-  }
-  for (let i = 0; i < leaf.params.length; i++) {
-    const b = leaf.params[i]!;
-    params[b.name] = decodeSeg(path.slice(offsets[b.index * 2]!, offsets[b.index * 2 + 1]!));
-  }
-  if (leaf.tailStart !== -1) {
-    if (leaf.tailStart >= count) {
-      params["*"] = "";
-    } else {
-      let tail = decodeSeg(
-        path.slice(offsets[leaf.tailStart * 2]!, offsets[leaf.tailStart * 2 + 1]!),
-      );
-      for (let i = leaf.tailStart + 1; i < count; i++) {
-        tail += "/" + decodeSeg(path.slice(offsets[i * 2]!, offsets[i * 2 + 1]!));
-      }
-      params["*"] = tail;
+  if (path === "/") {
+    const leaf = root.leaf ?? root.tailLeaf;
+    if (leaf === undefined) return undefined;
+    if (leaf.tailStart !== -1) {
+      const p = Object.create(null) as Record<string, string>;
+      p["*"] = "";
+      return { route: leaf.route, params: p };
     }
+    return { route: leaf.route, params: {} };
   }
-  return { route: leaf.route, params };
+  const leaf = searchTrieLazy(root, path, path.length, 1, 0);
+  if (leaf === undefined) return undefined;
+  return { route: leaf.route, params: buildLeafParams(leaf, path, scratch) };
 }

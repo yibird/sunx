@@ -2,7 +2,7 @@
   { "type": "file", "name": "overview", "label": "HTTP 架构总览" },
   { "type": "file", "name": "controllers-and-routing", "label": "控制器、路由与响应" },
   { "type": "file", "name": "validation", "label": "类型安全输入校验" },
-  { "type": "file", "name": "cookies", "label": "Cookie 管理与签名" },
+  { "type": "file", "name": "cookies", "label": "Cookie 与 Session" },
   { "type": "file", "name": "middleware-and-errors", "label": "中间件" },
   { "type": "file", "name": "exception-filters", "label": "异常过滤器" },
   { "type": "file", "name": "cancellation", "label": "请求取消与超时" },

@@ -1,6 +1,6 @@
 # 中间件
 
-`@sunxjs/http` 的中间件采用经典的洋葱模型（`async (ctx, next) => Response`），所有中间件在启动期一次性折叠为单条执行链。结合类型化状态键与 7 个零依赖内置生产中间件，即可构建完整的横切能力层；HTTP 状态码、`HttpError` 与 `ErrorFilter` 详见 [异常过滤器](/web/exception-filters)。
+`@sunxjs/http` 的中间件采用经典的洋葱模型（`async (ctx, next) => Response`），所有中间件在启动期一次性折叠为单条执行链。结合类型化状态键与 8 个零依赖内置生产中间件（含 [`session()`](/web/cookies#session-会话管理)），即可构建完整的横切能力层；HTTP 状态码、`HttpError` 与 `ErrorFilter` 详见 [异常过滤器](/web/exception-filters)。
 
 ## 4 种 `MiddlewareInput` 注册形态
 
@@ -211,9 +211,9 @@ export class AdminController {
 }
 ```
 
-## 7 个零依赖内置生产中间件
+## 8 个零依赖内置生产中间件
 
-`@sunxjs/http` 内置 7 个高频生产中间件，全部零第三方依赖，直接返回 `HttpMiddleware` 实例对象，可传入 `HttpModuleOptions.middleware`、`app.use()` 或 `@Middleware()`。
+`@sunxjs/http` 内置 8 个高频生产中间件，全部零第三方依赖，直接返回 `HttpMiddleware` 实例对象，可传入 `HttpModuleOptions.middleware`、`app.use()` 或 `@Middleware()`。除了下方 7 个常用中间件外，服务端会话中间件 `session()` 与 Cookie 合并于 [Cookie 与 Session](/web/cookies#session-会话管理) 章节统一介绍。
 
 ### 1. `cors(options?)`
 
