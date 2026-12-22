@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import * as fc from "fast-check";
-import { normalizeResult } from "../../src/routing.ts";
+import { normalizeResult } from "../../src/routing/index.ts";
 
 const NUM_RUNS = 30;
 const STATUS = fc.integer({ min: 200, max: 599 });

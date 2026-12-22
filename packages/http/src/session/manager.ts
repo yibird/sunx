@@ -1,6 +1,12 @@
 // @sunxjs/transform-ignore
-import type { CookieOptions, CookieSecret } from "../cookies.ts";
-import { HttpDefinitionError } from "../errors.ts";
+import { isThenable } from "../async.ts";
+import {
+  assertCookieOptions,
+  normalizeCookieSecrets,
+  type CookieOptions,
+  type CookieSecret,
+} from "../cookies/index.ts";
+import { HttpDefinitionError } from "../errors/index.ts";
 import type { HttpContext, HttpMiddleware, HttpNext } from "../types.ts";
 import { getSessionCommitState, HttpSession, snapshotSessionRecord } from "./http-session.ts";
 import {
@@ -40,38 +46,8 @@ function assertSessionOptionKeys(options: unknown): void {
   }
 }
 
-const isThenable = <T = unknown>(v: unknown): v is PromiseLike<T> =>
-  typeof v === "object" && v !== null && typeof (v as { then?: unknown }).then === "function";
-
 const defaultGenId = (): string =>
   Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
-
-function assertCookieConfig(name: string, o: CookieOptions): void {
-  const bad =
-    (name.startsWith("__Secure-") && o.secure !== true) ||
-    (name.startsWith("__Host-") &&
-      (o.secure !== true || (o.path !== undefined && o.path !== "/") || o.domain !== undefined)) ||
-    (o.sameSite === "none" && o.secure !== true);
-  if (bad) {
-    throw new HttpDefinitionError(
-      `Session cookie "${name}" would be rejected by browsers: secure/sameSite/path/domain attributes are invalid.`,
-    );
-  }
-}
-
-function validateSecrets(secret: CookieSecret): void {
-  const list = typeof secret === "string" ? [secret] : secret;
-  if (!Array.isArray(list) || list.length === 0) {
-    throw new HttpDefinitionError(
-      "Session signing secret must be a non-empty string or non-empty string array.",
-    );
-  }
-  for (const key of list) {
-    if (typeof key !== "string" || key.length === 0) {
-      throw new HttpDefinitionError("Session signing secret must not contain empty keys.");
-    }
-  }
-}
 
 /** @internal Hook surface implemented by `RequestContext` for eager/async session attachment. */
 export interface SessionCarrier extends HttpContext {
@@ -132,7 +108,7 @@ export class SessionManager {
     checkPosFinite(ttlMs, "HttpModule.session ttlMs must be a positive finite number.");
     const maxEntries = options.maxEntries ?? DEFAULT_MAX_ENTRIES;
     checkPosInt(maxEntries, "HttpModule.session maxEntries must be a positive integer.");
-    if (options.secret !== undefined) validateSecrets(options.secret);
+    if (options.secret !== undefined) normalizeCookieSecrets(options.secret, "Session");
     if (options.genId !== undefined && typeof options.genId !== "function") {
       throw new HttpDefinitionError("HttpModule.session genId must be a function.");
     }
@@ -150,7 +126,7 @@ export class SessionManager {
     if (!("maxAge" in userCookie) && !("expires" in userCookie)) {
       cookieOpts.maxAge = Math.floor(ttlMs / 1_000);
     }
-    assertCookieConfig(name, cookieOpts);
+    assertCookieOptions(name, cookieOpts, "Session cookie");
 
     this.enabled = true;
     this.#name = name;

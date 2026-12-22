@@ -1,5 +1,5 @@
 // @sunxjs/transform-ignore
-import { HttpError } from "../errors.ts";
+import { HttpError } from "../errors/index.ts";
 import { SseStream } from "../sse/stream.ts";
 import type { RouteResult } from "../types.ts";
 import type { SyncResponseSerializer } from "../validation/index.ts";

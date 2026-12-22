@@ -2,14 +2,14 @@ import { expect, test } from "bun:test";
 import type { BunRequest } from "bun";
 import { defineModule, type ModuleRef } from "@sunxjs/core";
 import { Controller, Get, HttpDefinitionError, HttpServer } from "../../index.ts";
-import { RequestContext } from "../../src/context.ts";
+import { RequestContext } from "../../src/context/index.ts";
 import {
   compileRouteMatcher,
   joinRoutePath,
   matchCompiledRoute,
   normalizePrefix,
-} from "../../src/routing.ts";
-import { RequestTracker } from "../../src/server.ts";
+} from "../../src/routing/index.ts";
+import { RequestTracker } from "../../src/server/index.ts";
 import { createHttpApp, localMetadata } from "../support.ts";
 
 // ---------------------------------------------------------------------------

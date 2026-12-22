@@ -1,5 +1,5 @@
 // @sunxjs/transform-ignore
-import { HttpDefinitionError } from "../errors.ts";
+import { HttpDefinitionError } from "../errors/index.ts";
 import type { RouteContext } from "../routing/types.ts";
 import type { HttpMethod } from "../types.ts";
 import { assertRouteSchemas, type RouteSchemas } from "../validation/index.ts";

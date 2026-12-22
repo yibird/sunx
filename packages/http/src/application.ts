@@ -16,7 +16,7 @@ import type {
   ScopeContext,
   ScopeKind,
 } from "@sunxjs/core";
-import { HttpDefinitionError } from "./errors.ts";
+import { HttpDefinitionError } from "./errors/index.ts";
 import { assertOptionKeys, type MiddlewareInput } from "./module.ts";
 import { ATTACH_HTTP_APP, HttpServer, type InjectRequestOptions } from "./server/index.ts";
 

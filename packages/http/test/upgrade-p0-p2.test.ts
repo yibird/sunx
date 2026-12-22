@@ -41,9 +41,9 @@ import {
   type SseEvent,
   type TrustedProxiesOption,
 } from "../index.ts";
-import { RequestContext } from "../src/context.ts";
-import { RequestTracker } from "../src/server.ts";
-import { createSocketRuntime, type GatewaySocketData } from "../src/realtime.ts";
+import { RequestContext } from "../src/context/index.ts";
+import { RequestTracker } from "../src/server/index.ts";
+import { createSocketRuntime, type GatewaySocketData } from "../src/ws/index.ts";
 import { localMetadata } from "./support.ts";
 
 const apps: HttpApp[] = [];

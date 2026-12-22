@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import * as fc from "fast-check";
-import { HttpDefinitionError } from "../../src/errors.ts";
-import { SseStream } from "../../src/realtime.ts";
+import { HttpDefinitionError } from "../../src/errors/index.ts";
+import { SseStream } from "../../src/sse/index.ts";
 
 const NUM_RUNS = 30;
 

@@ -11,14 +11,10 @@ export {
   getClassMetadata,
   getClassMiddleware,
   getControllerMetadata,
-  getGatewayHandlerMetadata,
-  getGatewayMetadata,
   getMethodMetadata,
   getMethodMiddleware,
   getRouteMetadata,
   markController,
-  markGateway,
-  markGatewayHandler,
   markRoute,
   setClassMetadataEntry,
   setMethodMetadataEntry,
@@ -35,19 +31,6 @@ export type {
   ControllerIncludeRule,
   ControllerMetadata,
   ControllerOptions,
-  GatewayHandlerKind,
-  GatewayMetadata,
   RouteMetadata,
 } from "./metadata.ts";
 export { Middleware, SetMetadata } from "./middleware.ts";
-export {
-  Gateway,
-  OnClose,
-  OnMessage,
-  OnOpen,
-  OnPing,
-  OnPong,
-  OnUpgrade,
-  WebSocket,
-} from "./websocket.ts";
-export { Sse } from "../sse/decorator.ts";

@@ -16,8 +16,8 @@ import {
   type HttpSyncNext,
   type RouteContext,
 } from "../index.ts";
-import { RequestContext } from "../src/context.ts";
-import { composeMiddleware } from "../src/middleware.ts";
+import { RequestContext } from "../src/context/index.ts";
+import { composeMiddleware } from "../src/middleware/index.ts";
 import { RequestTracker } from "../src/server/tracker.ts";
 
 const CUSTOM_EXT_KEY = createStateKey<{ readonly tag: string }>("sunx.test.ext");

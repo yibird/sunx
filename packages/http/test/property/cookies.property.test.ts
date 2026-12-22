@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { BunRequest } from "bun";
 import * as fc from "fast-check";
-import { CookieJar } from "../../src/cookies.ts";
+import { CookieJar } from "../../src/cookies/index.ts";
 
 const NUM_RUNS = 30;
 const NAME = fc.stringMatching(/^[A-Za-z][A-Za-z0-9_-]{0,14}$/);

@@ -1,13 +1,14 @@
 // @sunxjs/transform-ignore
 import { peek, type BunRequest, type Server } from "bun";
 import type { ModuleRef } from "@sunxjs/core";
+import { isThenable } from "../async.ts";
 import {
   createRouteContextTemplate,
   RequestContext,
   type CompiledTrustedProxies,
   type RouteContextTemplate,
 } from "../context/index.ts";
-import { HttpError } from "../errors.ts";
+import { HttpError, notFound, unavailable } from "../errors/index.ts";
 import { extractPathname, type MiddlewareHandler } from "../middleware/index.ts";
 import type { HttpModuleOptions } from "../module.ts";
 import { normalizePrefix } from "../routing/path.ts";
@@ -15,11 +16,11 @@ import { normalizeResult } from "../routing/response.ts";
 import type { SessionManager } from "../session/index.ts";
 import { SseStream } from "../sse/stream.ts";
 import type { HttpMethod } from "../types.ts";
-import type { GatewaySocketData } from "../websocket.ts";
+import type { GatewaySocketData } from "../ws/index.ts";
 import type { RequestSettlement } from "./settlement.ts";
 import type { RequestTracker } from "./tracker.ts";
 import type { BunRouteHandler, RouteRuntime } from "./types.ts";
-import { isThenable, notFound, unavailable, unmatchedInfo } from "./utils.ts";
+import { unmatchedInfo } from "./utils.ts";
 
 /**
  * Hot-path route dispatcher & native `Bun.serve({ routes })` handler compiler for `HttpServer`.

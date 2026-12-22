@@ -10,12 +10,13 @@ import type {
   ModuleRegistry,
 } from "@sunxjs/core";
 import type { CompiledTrustedProxies, RequestContext } from "../context/index.ts";
+import { getControllerMetadata, validateRouteMiddleware } from "../decorators/index.ts";
 import {
-  getControllerMetadata,
-  getGatewayMetadata,
-  validateRouteMiddleware,
-} from "../decorators/index.ts";
-import { ErrorFilter, HttpDefinitionError, HttpError, isErrorFilterClass } from "../errors.ts";
+  ErrorFilter,
+  HttpDefinitionError,
+  HttpError,
+  isErrorFilterClass,
+} from "../errors/index.ts";
 import {
   appliesToRoute,
   composeMiddleware,
@@ -24,7 +25,6 @@ import {
 } from "../middleware/index.ts";
 import type {
   ControllerEntry,
-  GatewayEntry,
   HttpModuleOptions,
   MiddlewareEntry,
   MiddlewareInput,
@@ -36,7 +36,13 @@ import type { SessionManager } from "../session/index.ts";
 import type { SseStream } from "../sse/stream.ts";
 import type { HttpContext, HttpMiddleware, HttpMiddlewareFn, RouteInfo } from "../types.ts";
 import type { ResponseSchemaMode } from "../validation/index.ts";
-import { discoverGateway, type GatewayRuntime, type GatewaySocketData } from "../websocket.ts";
+import {
+  discoverGateway,
+  getGatewayMetadata,
+  type GatewayEntry,
+  type GatewayRuntime,
+  type GatewaySocketData,
+} from "../ws/index.ts";
 import { buildRouteRuntime } from "./route-compiler.ts";
 import type { RequestTracker } from "./tracker.ts";
 import {
@@ -46,8 +52,6 @@ import {
   type RouteRuntime,
 } from "./types.ts";
 import { isEsClass, moduleLabel, structuralPath, tokenName } from "./utils.ts";
-
-export { buildRouteRuntime } from "./route-compiler.ts";
 
 /** Dependencies supplied by `HttpServer` during one-time boot compilation. */
 export interface ServerCompileDeps {

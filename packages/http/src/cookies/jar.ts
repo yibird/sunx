@@ -1,16 +1,12 @@
 // @sunxjs/transform-ignore
 import type { BunRequest } from "bun";
-import { HttpDefinitionError } from "./errors.ts";
-
-export type CookieOptions = Omit<Bun.CookieInit, "name" | "value">;
-export type CookieSecret = string | readonly string[];
-
-let cachedTse: ((a: Uint8Array, b: Uint8Array) => boolean) | undefined;
-function safeEqual(a: Uint8Array, b: Uint8Array): boolean {
-  if (a.byteLength !== b.byteLength) return false;
-  cachedTse ??= (require("node:crypto") as typeof import("node:crypto")).timingSafeEqual;
-  return cachedTse(a, b);
-}
+import {
+  assertCookieOptions,
+  normalizeCookieSecrets,
+  type CookieOptions,
+  type CookieSecret,
+} from "./options.ts";
+import { signCookie, verifyCookie } from "./signing.ts";
 
 function parseRequestCookies(request: BunRequest): Map<string, string> {
   const parsed = new Map<string, string>();
@@ -30,43 +26,6 @@ function parseRequestCookies(request: BunRequest): Map<string, string> {
     }
   }
   return parsed;
-}
-
-function assertBrowserAccepted(name: string, o: CookieOptions): void {
-  const bad =
-    (name.startsWith("__Secure-") && o.secure !== true) ||
-    (name.startsWith("__Host-") &&
-      (o.secure !== true || (o.path !== undefined && o.path !== "/") || o.domain !== undefined)) ||
-    (o.sameSite === "none" && o.secure !== true);
-  if (bad) {
-    throw new HttpDefinitionError(
-      `Cookie "${name}" would be rejected by browsers: secure/sameSite/path/domain attributes are invalid.`,
-    );
-  }
-}
-
-function normalizeSecrets(secret: CookieSecret): readonly string[] {
-  const list = typeof secret === "string" ? [secret] : secret;
-  if (!Array.isArray(list) || list.length === 0) {
-    throw new HttpDefinitionError(
-      "Cookie signing secret must be a non-empty string or non-empty string array.",
-    );
-  }
-  for (const key of list) {
-    if (typeof key !== "string" || key.length === 0) {
-      throw new HttpDefinitionError("Cookie signing secret must not contain empty keys.");
-    }
-  }
-  return list;
-}
-
-const cookieMac = (name: string, value: string, secret: string): Uint8Array =>
-  new Bun.CryptoHasher("sha256", secret).update(name).update("=").update(value).digest();
-
-function decodeMac(input: string): Uint8Array | undefined {
-  if (!/^[A-Za-z0-9_-]+$/.test(input)) return undefined;
-  const buf = Buffer.from(input, "base64url");
-  return buf.length === 32 && buf.toString("base64url") === input ? buf : undefined;
 }
 
 const pendingKey = (name: string, o: CookieOptions) =>
@@ -98,7 +57,7 @@ export class CookieJar {
     return Object.freeze(out);
   }
   set(name: string, value: string, options: CookieOptions = {}): this {
-    assertBrowserAccepted(name, options);
+    assertCookieOptions(name, options);
     (this.#pending ??= new Map()).set(
       pendingKey(name, options),
       new Bun.Cookie(name, value, options).serialize(),
@@ -106,25 +65,15 @@ export class CookieJar {
     return this;
   }
   setSigned(name: string, value: string, secret: CookieSecret, options: CookieOptions = {}): this {
-    const mac = Buffer.from(cookieMac(name, value, normalizeSecrets(secret)[0]!)).toString(
-      "base64url",
-    );
-    return this.set(name, `s:${value}.${mac}`, options);
+    const keys = normalizeCookieSecrets(secret);
+    return this.set(name, signCookie(name, value, keys[0]!), options);
   }
   getSigned(name: string, secret: CookieSecret): string | undefined {
-    const secrets = normalizeSecrets(secret);
-    const raw = this.get(name);
-    if (raw === undefined || !raw.startsWith("s:")) return undefined;
-    const dot = raw.lastIndexOf(".");
-    if (dot < 2) return undefined;
-    const value = raw.slice(2, dot);
-    const mac = decodeMac(raw.slice(dot + 1));
-    if (!mac) return undefined;
-    for (const key of secrets) if (safeEqual(cookieMac(name, value, key), mac)) return value;
-    return undefined;
+    const keys = normalizeCookieSecrets(secret);
+    return verifyCookie(name, this.get(name), keys);
   }
   delete(name: string, options: CookieOptions = {}): this {
-    assertBrowserAccepted(name, options);
+    assertCookieOptions(name, options);
     (this.#pending ??= new Map()).set(
       pendingKey(name, options),
       new Bun.Cookie(name, "", { ...options, maxAge: 0, expires: new Date(0) }).serialize(),

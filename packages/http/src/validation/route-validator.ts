@@ -1,4 +1,5 @@
 // @sunxjs/transform-ignore
+import { isThenable } from "../async.ts";
 import {
   createBodyOnlyHandlerInput,
   createParamsOnlyHandlerInput,
@@ -6,7 +7,7 @@ import {
   createQueryOnlyHandlerInput,
   type RequestContext,
 } from "../context/index.ts";
-import { HttpError, HttpValidationError } from "../errors.ts";
+import { HttpError, HttpValidationError } from "../errors/index.ts";
 import type { HttpContext } from "../types.ts";
 import {
   BodyDecodeError,
@@ -26,9 +27,6 @@ import type {
   SchemaIssue,
   SchemaSource,
 } from "./types.ts";
-
-const isThenable = (v: unknown): v is PromiseLike<unknown> =>
-  typeof v === "object" && v !== null && typeof (v as { then?: unknown }).then === "function";
 
 type CompiledSourceFn = (value: unknown, ctx: HttpContext) => unknown;
 

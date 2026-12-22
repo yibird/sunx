@@ -1,6 +1,6 @@
 // @sunxjs/transform-ignore
-import type { CookieOptions, CookieSecret } from "../cookies.ts";
-import { HttpDefinitionError } from "../errors.ts";
+import type { CookieOptions, CookieSecret } from "../cookies/index.ts";
+import { HttpDefinitionError } from "../errors/index.ts";
 import type { HttpContext } from "../types.ts";
 
 /** Plain key-value payload stored inside an HTTP session. */

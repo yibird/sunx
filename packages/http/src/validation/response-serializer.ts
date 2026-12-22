@@ -1,5 +1,6 @@
 // @sunxjs/transform-ignore
-import { HttpError } from "../errors.ts";
+import { isThenable } from "../async.ts";
+import { HttpError } from "../errors/index.ts";
 import type { HttpContext } from "../types.ts";
 import {
   extractJsonSchema,
@@ -16,9 +17,6 @@ import type {
   SchemaAdapter,
   SyncResponseSerializer,
 } from "./types.ts";
-
-const isThenable = (v: unknown): v is PromiseLike<unknown> =>
-  typeof v === "object" && v !== null && typeof (v as { then?: unknown }).then === "function";
 
 interface CompiledObjectProp {
   readonly key: string;

@@ -1,8 +1,8 @@
 // @sunxjs/transform-ignore
-import type { BunRequest, Server, ServerWebSocket } from "bun";
+import type { BunRequest, Server } from "bun";
 import type { Logger, ModuleInput, ModuleRegistry } from "@sunxjs/core";
 import type { CompiledTrustedProxies, RequestContext } from "../context/index.ts";
-import { HttpDefinitionError, HttpShutdownTimeoutError } from "../errors.ts";
+import { HttpDefinitionError, HttpShutdownTimeoutError } from "../errors/index.ts";
 import { extractPathname } from "../middleware/index.ts";
 import type { HttpModuleOptions, MiddlewareInput } from "../module.ts";
 import {
@@ -15,7 +15,7 @@ import type { SessionManager } from "../session/index.ts";
 import { prepareSseResult, type SseStream, trackSseStream } from "../sse/index.ts";
 import type { HttpMethod, HttpMiddleware, RouteInfo } from "../types.ts";
 import type { ResponseSchemaMode } from "../validation/index.ts";
-import type { GatewayRuntime, GatewaySocketData } from "../websocket.ts";
+import { WebSocketRuntime, type GatewayRuntime, type GatewaySocketData } from "../ws/index.ts";
 import { compileHttpServer } from "./compiler.ts";
 import { HttpDispatcher } from "./dispatch.ts";
 import { nativeRoutes } from "./native-routes.ts";
@@ -34,20 +34,13 @@ import {
   type RouteRuntime,
 } from "./types.ts";
 import { checkPort, toInjectRequest } from "./utils.ts";
-import {
-  closeTrackedSockets,
-  createWebSocketHandler,
-  handleGatewayUpgrade,
-  type TrackedSocketContext,
-  type WebSocketRuntimeHost,
-} from "./websocket.ts";
 
 /**
  * Bun-native HTTP & WebSocket server hosting `@sunxjs/http` routes, middleware, SSE, and gateways.
  *
  * Delegates option validation (`./options.ts`), boot/route compilation (`./compiler.ts`, `./route-compiler.ts`),
  * hot-path route dispatch (`./dispatch.ts`), pooled async/timeout settlement (`./settlement.ts`),
- * request tracking (`./tracker.ts`), SSE tracking (`../sse/runtime.ts`), and WebSocket lifecycle (`./websocket.ts`).
+ * request tracking (`./tracker.ts`), SSE tracking (`../sse/runtime.ts`), and WebSocket lifecycle (`../ws/runtime.ts`).
  */
 export class HttpServer {
   readonly #options: HttpModuleOptions;
@@ -65,8 +58,7 @@ export class HttpServer {
   readonly #sessionManager: SessionManager;
   readonly #settle: RequestSettlement;
   readonly #dispatcher: HttpDispatcher;
-  #socketContexts: Map<ServerWebSocket<GatewaySocketData>, TrackedSocketContext> | undefined;
-  #pendingSocketCleanups: Set<Promise<void>> | undefined;
+  #websocket: WebSocketRuntime | undefined;
   #streams: Map<SseStream, RequestContext> | undefined;
   readonly #extraMiddleware: MiddlewareInput[] = [];
   readonly #telemetryMiddleware: HttpMiddleware[] = [];
@@ -363,22 +355,15 @@ export class HttpServer {
       }
       this.#streams.clear();
     }
-    if (includePendingCleanups) closeTrackedSockets(this.#socketContexts, socketReason);
-    const contexts = [
-      ...(this.#socketContexts ? this.#socketContexts.values() : []),
-      ...this.#tracker.active(),
-    ];
-    const cleanups =
-      includePendingCleanups && this.#pendingSocketCleanups ? [...this.#pendingSocketCleanups] : [];
-    this.#socketContexts?.clear();
+    const contexts = this.#tracker.active();
     this.#tracker.disposed = true;
     this.#tracker.clear();
-    this.#pendingSocketCleanups?.clear();
     await Promise.allSettled([
+      this.#websocket?.dispose(socketReason, includePendingCleanups),
       ...contexts.map((c) => Promise.resolve(c.dispose())),
-      ...cleanups,
       Promise.resolve(this.#sessionManager.dispose()),
     ]);
+    this.#websocket = undefined;
     this.#server = this.#serverRef.current = this.#url = this.#port = undefined;
     this.#dispatcher.draining = false;
     this.#state = "stopped";
@@ -446,49 +431,39 @@ export class HttpServer {
     return trackSseStream(stream, ctx, streams, this.#settle.logDispose, headers);
   }
 
-  #wsHost(): WebSocketRuntimeHost {
-    return {
-      logger: this.#logger,
-      trustedProxies: this.#trustedProxies,
-      gatewayRuntimes: this.#gatewayRuntimes,
-      isAcceptingUpgrades: () => this.#state === "listening" && !this.#tracker.draining,
-      ensureSocketMaps: () => ({
-        sockets: (this.#socketContexts ??= new Map<
-          ServerWebSocket<GatewaySocketData>,
-          TrackedSocketContext
-        >()),
-        cleanups: (this.#pendingSocketCleanups ??= new Set<Promise<void>>()),
-      }),
-    };
-  }
-
   async #start(): Promise<void> {
     await this.#ensureCompiled();
     const tableMap = new Map<string, Map<string, BunRouteHandler>>();
-    for (const { path, method, route } of nativeRoutes(this.#runtimes)) {
+    const register = (path: string, method: string, handler: BunRouteHandler) => {
       let byMethod = tableMap.get(path);
       if (byMethod === undefined) {
         byMethod = new Map();
         tableMap.set(path, byMethod);
       }
-      byMethod.set(method, this.#dispatcher.buildNativeHandler(route, method));
+      byMethod.set(method, handler);
+    };
+    for (const { path, method, route } of nativeRoutes(this.#runtimes)) {
+      register(path, method, this.#dispatcher.buildNativeHandler(route, method));
     }
-    const wsHost = this.#gatewayRuntimes.length > 0 ? this.#wsHost() : undefined;
-    for (let gwId = 0; gwId < this.#gatewayRuntimes.length; gwId++) {
-      const gw = this.#gatewayRuntimes[gwId]!;
-      let byMethod = tableMap.get(gw.path);
-      if (byMethod === undefined) {
-        byMethod = new Map();
-        tableMap.set(gw.path, byMethod);
+    if (this.#gatewayRuntimes.length > 0) {
+      this.#websocket = new WebSocketRuntime(
+        {
+          logger: this.#logger,
+          trustedProxies: this.#trustedProxies,
+          isAcceptingUpgrades: () => this.#state === "listening" && !this.#tracker.draining,
+        },
+        this.#gatewayRuntimes,
+      );
+      for (const [id, gateway] of this.#gatewayRuntimes.entries()) {
+        register(gateway.path, "GET", this.#websocket.upgradeHandler(id));
       }
-      byMethod.set("GET", (req, srv) => handleGatewayUpgrade(wsHost!, gw, gwId, req, srv));
     }
     const hasTable = tableMap.size > 0;
     const table: Record<string, Record<string, BunRouteHandler>> | undefined = hasTable
       ? Object.fromEntries(Array.from(tableMap, ([p, methods]) => [p, Object.fromEntries(methods)]))
       : undefined;
     const s: HttpServerSettings = this.#options.server ?? {};
-    this.#server = Bun.serve<GatewaySocketData>({
+    const options = {
       port: this.#requestedPort,
       ...(s.hostname === undefined ? {} : { hostname: s.hostname }),
       ...(s.reusePort === undefined ? {} : { reusePort: s.reusePort }),
@@ -496,10 +471,12 @@ export class HttpServer {
       ...(s.idleTimeout === undefined ? {} : { idleTimeout: s.idleTimeout }),
       ...(s.maxRequestBodySize === undefined ? {} : { maxRequestBodySize: s.maxRequestBodySize }),
       ...(s.development === undefined ? {} : { development: s.development }),
-      ...(table !== undefined ? { routes: table as never } : {}),
-      ...(wsHost !== undefined ? { websocket: createWebSocketHandler(wsHost) as never } : {}),
-      fetch: this.#dispatch.bind(this) as never,
-    });
+      ...(table !== undefined ? { routes: table } : {}),
+      fetch: this.#dispatch.bind(this),
+    };
+    this.#server = Bun.serve<GatewaySocketData>(
+      this.#websocket ? { ...options, websocket: this.#websocket.handler } : options,
+    );
     this.#serverRef.current = this.#server;
     this.#url = this.#server.url.href;
     this.#port = this.#server.port;
@@ -551,14 +528,10 @@ export class HttpServer {
         s.close();
       }
     }
-    closeTrackedSockets(this.#socketContexts, "server shutting down");
+    this.#websocket?.closeAll("server shutting down");
     if (!(await this.#waitUntil(stopping, deadline))) timedOut = true;
-    const cleanups = this.#pendingSocketCleanups;
-    if (!timedOut && cleanups !== undefined && cleanups.size > 0) {
-      const waitC = (async () => {
-        while (cleanups.size > 0) await Promise.allSettled([...cleanups]);
-      })();
-      if (!(await this.#waitUntil(waitC, deadline))) timedOut = true;
+    if (!timedOut && this.#websocket) {
+      if (!(await this.#waitUntil(this.#websocket.waitForCleanups(), deadline))) timedOut = true;
     }
     if (timedOut) {
       const err = new HttpShutdownTimeoutError("graceful shutdown", timeoutMs);

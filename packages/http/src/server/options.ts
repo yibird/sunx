@@ -1,6 +1,6 @@
 // @sunxjs/transform-ignore
 import { compileTrustedProxies, type CompiledTrustedProxies } from "../context/ip.ts";
-import { HttpDefinitionError } from "../errors.ts";
+import { HttpDefinitionError } from "../errors/index.ts";
 import { assertOptionKeys, type HttpModuleOptions } from "../module.ts";
 import { normalizePrefix } from "../routing/path.ts";
 import { createSessionManager, type SessionManager } from "../session/index.ts";

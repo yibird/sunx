@@ -1,5 +1,5 @@
 // @sunxjs/transform-ignore
-import { HttpDefinitionError } from "../errors.ts";
+import { HttpDefinitionError } from "../errors/index.ts";
 import type {
   HttpSchema,
   JsonSchema,

@@ -17,7 +17,7 @@ import {
   unshiftMethodMiddleware,
   type CompiledFilterRule,
 } from "../decorators/metadata.ts";
-import { HttpDefinitionError } from "../errors.ts";
+import { HttpDefinitionError } from "../errors/index.ts";
 import type { MiddlewareInput } from "../module.ts";
 import type { HttpMethod } from "../types.ts";
 import { canElideContext, ELIDE_CONTEXT_METADATA } from "./discovery.ts";

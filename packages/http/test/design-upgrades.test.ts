@@ -17,8 +17,8 @@ import {
   type RouteContext,
   type StandardSchemaV1,
 } from "../index.ts";
-import { parseQuery, RequestContext } from "../src/context.ts";
-import { parseQueryRecord } from "../src/validation.ts";
+import { parseQuery, RequestContext } from "../src/context/index.ts";
+import { parseQueryRecord } from "../src/validation/index.ts";
 
 const AUTO_MIDDLEWARE = Symbol.for("sunx:http:auto-middleware");
 const TELEMETRY_ATTACH = Symbol.for("sunx:telemetry:attach");

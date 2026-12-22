@@ -1,5 +1,5 @@
 // @sunxjs/transform-ignore
-import { HttpDefinitionError } from "../errors.ts";
+import { HttpDefinitionError } from "../errors/index.ts";
 
 export interface SseEvent {
   readonly id?: string;

@@ -9,9 +9,9 @@
  *   3. 单次请求超时挂载与取消：原生 setTimeout/clearTimeout vs O(1) 粗粒度时间轮 + 槽位空闲链表
  *   4. URL 路径提取：WHATWG new URL(url).pathname vs 单遍零分配 extractPathname
  */
-import { extractPathname } from "../src/middleware.ts";
-import { compileRouteMatcher, matchCompiledRoute } from "../src/routing.ts";
-import { RequestTracker } from "../src/server.ts";
+import { extractPathname } from "../src/middleware/index.ts";
+import { compileRouteMatcher, matchCompiledRoute } from "../src/routing/index.ts";
+import { RequestTracker } from "../src/server/index.ts";
 import type { HttpMethod } from "../src/types.ts";
 
 interface BenchRoute {

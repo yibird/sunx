@@ -8,7 +8,7 @@ import {
   getRouteMetadata,
   registerControllerDescriber,
 } from "../decorators/metadata.ts";
-import { HttpDefinitionError } from "../errors.ts";
+import { HttpDefinitionError } from "../errors/index.ts";
 import type { MiddlewareInput } from "../module.ts";
 import type { MetadataKey, ReadonlyMetadataMap, RouteInfo } from "../types.ts";
 import { assertRouteSchemas, inputJsonSchemaReport } from "../validation/index.ts";
