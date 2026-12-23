@@ -24,7 +24,7 @@ describe("rpcTelemetry", () => {
       kind: "stream",
       protocol: "sunx-rpc",
       outcome: "success",
-      durationMs: 42.5,
+      duration: 42.5,
       chunks: 3,
     });
 
@@ -33,7 +33,7 @@ describe("rpcTelemetry", () => {
       kind: "mutation",
       protocol: "connect",
       outcome: "error",
-      durationMs: 8.2,
+      duration: 8.2,
       rpcCode: RPC_CODES.NotFound,
       error: new RpcError(RPC_CODES.NotFound, "user missing"),
     });
@@ -89,7 +89,7 @@ describe("rpcTelemetry", () => {
         kind: "query",
         protocol: "sunx-rpc",
         outcome: "success",
-        durationMs: 1,
+        duration: 1,
       }),
     ).not.toThrow();
   });

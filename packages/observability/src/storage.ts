@@ -99,10 +99,10 @@ export function storageTelemetry(
 
         safeTelemetry(() => telemetry.counter?.("storage.operations", 1, attributes));
 
-        const durationMs = observation.durationMs;
-        if (isNonNegativeFinite(durationMs)) {
+        const duration = observation.duration;
+        if (isNonNegativeFinite(duration)) {
           safeTelemetry(() =>
-            telemetry.histogram?.("storage.operation.duration", durationMs, attributes),
+            telemetry.histogram?.("storage.operation.duration", duration, attributes),
           );
         }
 

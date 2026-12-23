@@ -37,17 +37,17 @@ export interface CircuitBreakerOptions extends ResilienceRuntimeHooks {
   /** 时间滑动窗口内失败率阈值 `(0, 1]`（例如 `0.5` 表示 50% 失败即熔断）。 */
   readonly failureRateThreshold?: number;
   /** 滑动窗口时长（毫秒），默认 `10_000`。 */
-  readonly windowMs?: number;
+  readonly window?: number;
   /** 滑动窗口环形桶数量（1–100），默认 `10`。 */
   readonly bucketCount?: number;
   /** 启用比率判定（失败率/慢调用率）前的最小样本调用数，默认 `10`（防冷启动误触发）。 */
   readonly minimumCalls?: number;
-  /** 慢调用耗时阈值（毫秒）；耗时 `>= slowCallDurationMs` 的调用计为慢调用。 */
-  readonly slowCallDurationMs?: number;
-  /** 慢调用率阈值 `(0, 1]`，需配合 `slowCallDurationMs` 使用。 */
+  /** 慢调用耗时阈值（毫秒）；耗时 `>= slowCallDuration` 的调用计为慢调用。 */
+  readonly slowCallDuration?: number;
+  /** 慢调用率阈值 `(0, 1]`，需配合 `slowCallDuration` 使用。 */
   readonly slowCallRateThreshold?: number;
   /** 熔断打开后的冷却时长（毫秒），到期后自动进入 `half-open` 探测，默认 `30_000`。 */
-  readonly openDurationMs?: number;
+  readonly openDuration?: number;
   /** `half-open` 状态允许同时放行的最大探测并发数，默认 `1`。 */
   readonly halfOpenMaxCalls?: number;
   /** `half-open` 状态连续成功多少次后恢复为 `closed`，默认 `1`。 */
@@ -97,10 +97,10 @@ export class CircuitBreakerPolicy implements ResiliencePolicy {
 
   readonly #failureThreshold: number | undefined;
   readonly #failureRateThreshold: number | undefined;
-  readonly #slowCallDurationMs: number | undefined;
+  readonly #slowCallDuration: number | undefined;
   readonly #slowCallRateThreshold: number | undefined;
   readonly #minimumCalls: number;
-  readonly #openDurationMs: number;
+  readonly #openDuration: number;
   readonly #halfOpenMaxCalls: number;
   readonly #halfOpenSuccessThreshold: number;
   readonly #shouldTrip: (error: unknown) => boolean;
@@ -134,22 +134,22 @@ export class CircuitBreakerPolicy implements ResiliencePolicy {
         ? undefined
         : assertUnitRate(options.failureRateThreshold, "failureRateThreshold");
 
-    if (options.slowCallRateThreshold !== undefined && options.slowCallDurationMs === undefined) {
+    if (options.slowCallRateThreshold !== undefined && options.slowCallDuration === undefined) {
       throw new ResilienceConfigurationError(
-        "slowCallDurationMs is required when slowCallRateThreshold is configured.",
+        "slowCallDuration is required when slowCallRateThreshold is configured.",
       );
     }
-    this.#slowCallDurationMs =
-      options.slowCallDurationMs === undefined
+    this.#slowCallDuration =
+      options.slowCallDuration === undefined
         ? undefined
-        : assertPositiveFinite(options.slowCallDurationMs, "slowCallDurationMs");
+        : assertPositiveFinite(options.slowCallDuration, "slowCallDuration");
     this.#slowCallRateThreshold =
       options.slowCallRateThreshold === undefined
         ? undefined
         : assertUnitRate(options.slowCallRateThreshold, "slowCallRateThreshold");
 
-    const windowMs =
-      options.windowMs === undefined ? 10_000 : assertPositiveFinite(options.windowMs, "windowMs");
+    const windowDuration =
+      options.window === undefined ? 10_000 : assertPositiveFinite(options.window, "window");
     const bucketCount =
       options.bucketCount === undefined
         ? 10
@@ -161,10 +161,10 @@ export class CircuitBreakerPolicy implements ResiliencePolicy {
       options.minimumCalls === undefined
         ? 10
         : assertPositiveInteger(options.minimumCalls, "minimumCalls");
-    this.#openDurationMs =
-      options.openDurationMs === undefined
+    this.#openDuration =
+      options.openDuration === undefined
         ? 30_000
-        : assertPositiveFinite(options.openDurationMs, "openDurationMs");
+        : assertPositiveFinite(options.openDuration, "openDuration");
     this.#halfOpenMaxCalls =
       options.halfOpenMaxCalls === undefined
         ? 1
@@ -177,7 +177,7 @@ export class CircuitBreakerPolicy implements ResiliencePolicy {
     this.#shouldTripResult = options.shouldTripResult;
     this.#onStateChange = options.onStateChange;
     this.#emitter = createEmitter(options);
-    this.#window = new CircuitWindow(windowMs, bucketCount);
+    this.#window = new CircuitWindow(windowDuration, bucketCount);
   }
 
   /** 读取当前熔断状态（若 `open` 冷却期已过会自动切换为 `half-open`）。 */
@@ -254,11 +254,11 @@ export class CircuitBreakerPolicy implements ResiliencePolicy {
     this.#maybeAdvanceFromOpen(now);
 
     if (this.#state === "isolated") {
-      this.#reject("isolated", this.#openDurationMs);
+      this.#reject("isolated", this.#openDuration);
     }
 
     if (this.#state === "open") {
-      const remaining = Math.max(0, (this.#openedAt ?? now) + this.#openDurationMs - now);
+      const remaining = Math.max(0, (this.#openedAt ?? now) + this.#openDuration - now);
       this.#reject("open", remaining);
     }
 
@@ -279,9 +279,8 @@ export class CircuitBreakerPolicy implements ResiliencePolicy {
     try {
       const result = await fn(context);
       const finishedAt = this.#emitter.clock.now();
-      const durationMs = Math.max(0, finishedAt - now);
-      const isSlow =
-        this.#slowCallDurationMs !== undefined && durationMs >= this.#slowCallDurationMs;
+      const duration = Math.max(0, finishedAt - now);
+      const isSlow = this.#slowCallDuration !== undefined && duration >= this.#slowCallDuration;
       const resultTripped = this.#shouldTripResult !== undefined && this.#shouldTripResult(result);
 
       if (resultTripped) {
@@ -291,7 +290,7 @@ export class CircuitBreakerPolicy implements ResiliencePolicy {
             policy: this.name,
             kind: this.kind,
             outcome: "failure",
-            durationMs,
+            duration,
             metadata: { state: this.#state, slow: isSlow, resultTripped: true },
           });
         }
@@ -302,7 +301,7 @@ export class CircuitBreakerPolicy implements ResiliencePolicy {
             policy: this.name,
             kind: this.kind,
             outcome: "success",
-            durationMs,
+            duration,
             metadata: { state: this.#state, slow: isSlow },
           });
         }
@@ -310,9 +309,8 @@ export class CircuitBreakerPolicy implements ResiliencePolicy {
       return result;
     } catch (error) {
       const finishedAt = this.#emitter.clock.now();
-      const durationMs = Math.max(0, finishedAt - now);
-      const isSlow =
-        this.#slowCallDurationMs !== undefined && durationMs >= this.#slowCallDurationMs;
+      const duration = Math.max(0, finishedAt - now);
+      const isSlow = this.#slowCallDuration !== undefined && duration >= this.#slowCallDuration;
       const tripped = !signal?.aborted && this.#shouldTrip(error);
 
       if (tripped) {
@@ -326,7 +324,7 @@ export class CircuitBreakerPolicy implements ResiliencePolicy {
           policy: this.name,
           kind: this.kind,
           outcome: "failure",
-          durationMs,
+          duration,
           error,
           metadata: { state: this.#state, tripped },
         });
@@ -337,7 +335,7 @@ export class CircuitBreakerPolicy implements ResiliencePolicy {
 
   #maybeAdvanceFromOpen(now: number): void {
     if (this.#state !== "open" || this.#openedAt === undefined) return;
-    if (now - this.#openedAt >= this.#openDurationMs) {
+    if (now - this.#openedAt >= this.#openDuration) {
       const from = this.#state;
       this.#state = "half-open";
       this.#halfOpenInFlight = 0;
@@ -423,17 +421,17 @@ export class CircuitBreakerPolicy implements ResiliencePolicy {
     this.#transitionNotify(from, "open", failureRate, totalCalls);
   }
 
-  #reject(state: Exclude<CircuitState, "closed">, retryAfterMs: number): never {
+  #reject(state: Exclude<CircuitState, "closed">, retryAfter: number): never {
     const error = new CircuitOpenError({
       state,
-      retryAfterMs,
+      retryAfter,
       policyName: this.name,
     });
     if (this.#emitter.hasEventBus) {
       this.#emitter.emitEvent(RESILIENCE_EVENTS.CircuitRejected, {
         policy: this.name,
         state,
-        retryAfterMs,
+        retryAfter,
       });
     }
     if (this.#emitter.hasObservers) {
@@ -441,9 +439,9 @@ export class CircuitBreakerPolicy implements ResiliencePolicy {
         policy: this.name,
         kind: this.kind,
         outcome: "rejected",
-        durationMs: 0,
+        duration: 0,
         event: RESILIENCE_EVENTS.CircuitRejected,
-        metadata: { state, retryAfterMs },
+        metadata: { state, retryAfter },
         error,
       });
     }
@@ -471,7 +469,7 @@ export class CircuitBreakerPolicy implements ResiliencePolicy {
       to,
       ...(failureRate === undefined ? {} : { failureRate }),
       ...(totalCalls === undefined ? {} : { totalCalls }),
-      ...(to === "open" ? { openDurationMs: this.#openDurationMs } : {}),
+      ...(to === "open" ? { openDuration: this.#openDuration } : {}),
     });
 
     if (this.#onStateChange) {
@@ -490,7 +488,7 @@ export class CircuitBreakerPolicy implements ResiliencePolicy {
         policy: this.name,
         kind: this.kind,
         outcome: "state-change",
-        durationMs: 0,
+        duration: 0,
         event: eventName,
         metadata: payload as unknown as Readonly<Record<string, unknown>>,
       });

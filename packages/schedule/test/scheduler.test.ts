@@ -101,7 +101,7 @@ describe("registration and lifecycle", () => {
     expect(current.stats.activeRuns).toBe(0);
     expect(current.stats.lastStartedAt).toBeNumber();
     expect(current.stats.lastFinishedAt).toBeNumber();
-    expect(current.stats.lastDurationMs).toBeNumber();
+    expect(current.stats.lastDuration).toBeNumber();
     expect(current.status).toBe("scheduled");
 
     scheduler.add({ id: "aaa", kind: "once", delay: 10_000 }, success);

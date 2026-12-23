@@ -10,11 +10,11 @@ import {
 } from "../index.ts";
 
 describe("TimeoutPolicy", () => {
-  test("resolves when operation finishes within timeoutMs", async () => {
+  test("resolves when operation finishes within timeout", async () => {
     const observations: ResilienceObservation[] = [];
     const policy = timeout({
       name: "db-query",
-      timeoutMs: 100,
+      timeout: 100,
       observer: {
         onObservation: (obs) => {
           observations.push(obs);
@@ -30,12 +30,12 @@ describe("TimeoutPolicy", () => {
     });
 
     expect(result).toBe("ok");
-    expect(policy.timeoutMs).toBe(100);
+    expect(policy.timeout).toBe(100);
     expect(policy.strategy).toBe("aggressive");
     expect(policy.snapshot()).toEqual({
       name: "db-query",
       kind: "timeout",
-      metrics: { timeoutMs: 100, strategy: "aggressive" },
+      metrics: { timeout: 100, strategy: "aggressive" },
     });
     expect(observations[0]?.outcome).toBe("success");
   });
@@ -53,7 +53,7 @@ describe("TimeoutPolicy", () => {
 
     const policy = timeout({
       name: "upstream-call",
-      timeoutMs: 15,
+      timeout: 15,
       eventBus,
       logger: createLogger({ level: "silent" }),
       onTimeout: (info) => {
@@ -77,7 +77,7 @@ describe("TimeoutPolicy", () => {
       ),
     ).rejects.toMatchObject({
       name: "ResilienceTimeoutError",
-      timeoutMs: 15,
+      timeout: 15,
       policyName: "upstream-call",
     });
 
@@ -94,7 +94,7 @@ describe("TimeoutPolicy", () => {
     let cleanedUp = false;
     const policy = timeout({
       name: "tx-op",
-      timeoutMs: 15,
+      timeout: 15,
       strategy: "cooperative",
     });
 
@@ -173,10 +173,10 @@ describe("TimeoutPolicy", () => {
     expect(() => new TimeoutPolicy(null as never)).toThrow(ResilienceConfigurationError);
     expect(() => timeout(0)).toThrow(ResilienceConfigurationError);
     expect(() => timeout(-10)).toThrow(ResilienceConfigurationError);
-    expect(() => timeout({ timeoutMs: 10, strategy: "invalid" as never })).toThrow(
+    expect(() => timeout({ timeout: 10, strategy: "invalid" as never })).toThrow(
       ResilienceConfigurationError,
     );
-    expect(() => timeout({ timeoutMs: 10, onTimeout: "bad" as never })).toThrow(
+    expect(() => timeout({ timeout: 10, onTimeout: "bad" as never })).toThrow(
       ResilienceConfigurationError,
     );
     await expect(timeout(50).execute(null as never)).rejects.toThrow(ResilienceConfigurationError);

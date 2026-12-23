@@ -45,10 +45,10 @@ export function createFakeRedisClient(
     return entry.value;
   };
 
-  const setKey = (key: string, value: string, pxMs?: number): void => {
+  const setKey = (key: string, value: string, px?: number): void => {
     data.set(key, {
       value,
-      expiresAt: pxMs === undefined ? undefined : clock.now() + pxMs,
+      expiresAt: px === undefined ? undefined : clock.now() + px,
     });
   };
 

@@ -41,8 +41,8 @@ export interface MemoryQueueDriverOptions {
   readonly maxDeadLetters?: number;
   /** 单队列最大等待任务数上限；省略表示不限制，超限时 `enqueue()` 抛出 `QueueDriverError`。 */
   readonly maxWaitingJobs?: number;
-  /** 未显式指定 `deduplicationTtlMs` 时使用的默认去重键过期毫秒数（默认 86,400,000）。 */
-  readonly defaultDeduplicationTtlMs?: number;
+  /** 未显式指定 `deduplicationTtl` 时使用的默认去重键过期毫秒数（默认 86,400,000）。 */
+  readonly defaultDeduplicationTtl?: number;
 }
 
 const DEDUP_PRUNE_THRESHOLD = 256;
@@ -73,7 +73,7 @@ export class MemoryQueueDriver implements QueueDriver {
   readonly #maxCompletedJobs: number;
   readonly #maxDeadLetters: number;
   readonly #maxWaitingJobs: number | undefined;
-  readonly #defaultDeduplicationTtlMs: number;
+  readonly #defaultDeduplicationTtl: number;
   readonly #queues = new Map<string, MemoryQueueState>();
   #closed = false;
 
@@ -94,14 +94,14 @@ export class MemoryQueueDriver implements QueueDriver {
       options.maxWaitingJobs === undefined
         ? undefined
         : assertInteger(options.maxWaitingJobs, 1, Number.MAX_SAFE_INTEGER, "maxWaitingJobs");
-    this.#defaultDeduplicationTtlMs =
-      options.defaultDeduplicationTtlMs === undefined
+    this.#defaultDeduplicationTtl =
+      options.defaultDeduplicationTtl === undefined
         ? DEFAULT_DEDUPLICATION_TTL_MS
         : assertInteger(
-            options.defaultDeduplicationTtlMs,
+            options.defaultDeduplicationTtl,
             1,
             Number.MAX_SAFE_INTEGER,
-            "defaultDeduplicationTtlMs",
+            "defaultDeduplicationTtl",
           );
 
     this.#delivery = new MemoryDelivery({
@@ -138,7 +138,7 @@ export class MemoryQueueDriver implements QueueDriver {
     }
 
     if (
-      job.delayMs <= 0 &&
+      job.delay <= 0 &&
       this.#maxWaitingJobs !== undefined &&
       state.readyHeap.size >= this.#maxWaitingJobs
     ) {
@@ -149,8 +149,8 @@ export class MemoryQueueDriver implements QueueDriver {
     }
 
     if (job.deduplicationKey !== undefined) {
-      const ttlMs = job.deduplicationTtlMs ?? this.#defaultDeduplicationTtlMs;
-      const expiresAt = now + ttlMs;
+      const ttl = job.deduplicationTtl ?? this.#defaultDeduplicationTtl;
+      const expiresAt = now + ttl;
       state.dedup.set(job.deduplicationKey, {
         jobId: job.id,
         expiresAt,
@@ -161,7 +161,7 @@ export class MemoryQueueDriver implements QueueDriver {
       }
     }
 
-    const availableAt = now + Math.max(0, job.delayMs);
+    const availableAt = now + Math.max(0, job.delay);
     const entry: MemoryJobEntry = {
       id: job.id,
       queue: job.queue,
@@ -171,13 +171,13 @@ export class MemoryQueueDriver implements QueueDriver {
       attempt: job.attempt,
       maxAttempts: job.maxAttempts,
       ...(job.priority === undefined ? {} : { priority: job.priority }),
-      delayMs: job.delayMs,
+      delay: job.delay,
       ...(job.backoff === undefined ? {} : { backoff: job.backoff }),
       ...(job.timeout === undefined ? {} : { timeout: job.timeout }),
       ...(job.deduplicationKey === undefined ? {} : { deduplicationKey: job.deduplicationKey }),
       createdAt: job.createdAt,
       availableAt,
-      status: job.delayMs > 0 ? "delayed" : "waiting",
+      status: job.delay > 0 ? "delayed" : "waiting",
       ...(job.driverOptions === undefined ? {} : { driverOptions: job.driverOptions }),
       sequence: ++this.#delivery.sequence,
       heapIndex: -1,
@@ -185,7 +185,7 @@ export class MemoryQueueDriver implements QueueDriver {
 
     state.jobs.set(entry.id, entry);
 
-    if (job.delayMs > 0) {
+    if (job.delay > 0) {
       state.delayedHeap.push(entry);
       this.#delivery.scheduleDelayed(job.queue, state);
     } else {
@@ -335,7 +335,7 @@ export class MemoryQueueDriver implements QueueDriver {
       headers: record.headers,
       attempt: 0,
       maxAttempts: record.maxAttempts,
-      delayMs: 0,
+      delay: 0,
       createdAt: record.createdAt,
       availableAt: now,
       status: "waiting",
@@ -344,7 +344,7 @@ export class MemoryQueueDriver implements QueueDriver {
     };
 
     entry.attempt = 0;
-    entry.delayMs = 0;
+    entry.delay = 0;
     entry.availableAt = now;
     entry.startedAt = undefined;
     entry.finishedAt = undefined;

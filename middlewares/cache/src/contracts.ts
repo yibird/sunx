@@ -32,14 +32,14 @@ export interface SqliteCacheStoreOptions {
   /** 文件模式下是否启用 `WAL` 日志模式（默认 `true`）。 */
   readonly wal?: boolean;
   /** SQLite 锁等待超时毫秒数（默认 `5_000`）。 */
-  readonly busyTimeoutMs?: number;
+  readonly busyTimeout?: number;
 }
 
 export interface HttpCacheOptions {
   /** 默认新鲜期毫秒数（默认 `60_000`，即 60 秒；当上游响应含 `s-maxage`/`max-age` 且开启 `respectCacheControl` 时以上游为准）。 */
-  readonly ttlMs?: number;
+  readonly ttl?: number;
   /** 默认 `stale-while-revalidate` 宽限窗口毫秒数（默认 `60_000`；设为 `0` 禁用过期秒回）。 */
-  readonly swrMs?: number;
+  readonly swr?: number;
   /** 允许缓存的最大响应体字节数（默认 `5 MiB`，超出则零截断流式透传并标记 `BYPASS`）。 */
   readonly maxBytes?: number;
   /** 默认存储的最大缓存条目数（默认 `1_000`）。 */

@@ -37,7 +37,7 @@ export function verifyIdempotencyStoreContract(options: IdempotencyStoreContract
         const first = await store.acquire({
           key: "order:1",
           lockToken: "tok-1",
-          lockTtlMs: 5_000,
+          lockTtl: 5_000,
           fingerprint: "fp-a",
         });
         expect(first.acquired).toBe(true);
@@ -48,7 +48,7 @@ export function verifyIdempotencyStoreContract(options: IdempotencyStoreContract
         const second = await store.acquire({
           key: "order:1",
           lockToken: "tok-2",
-          lockTtlMs: 5_000,
+          lockTtl: 5_000,
           fingerprint: "fp-b",
         });
         expect(second.acquired).toBe(false);
@@ -67,7 +67,7 @@ export function verifyIdempotencyStoreContract(options: IdempotencyStoreContract
         await store.acquire({
           key: "pay:1",
           lockToken: "tok-a",
-          lockTtlMs: 5_000,
+          lockTtl: 5_000,
           fingerprint: "fp-1",
         });
 
@@ -78,7 +78,7 @@ export function verifyIdempotencyStoreContract(options: IdempotencyStoreContract
           await store.complete({
             key: "pay:1",
             lockToken: "tok-wrong",
-            ttlMs: 60_000,
+            ttl: 60_000,
             value: { hacked: true },
           }),
         ).toBe(false);
@@ -93,7 +93,7 @@ export function verifyIdempotencyStoreContract(options: IdempotencyStoreContract
           await store.complete({
             key: "pay:1",
             lockToken: "tok-a",
-            ttlMs: 60_000,
+            ttl: 60_000,
             value: { id: "pay_123", amount: 99 },
           }),
         ).toBe(true);
@@ -110,7 +110,7 @@ export function verifyIdempotencyStoreContract(options: IdempotencyStoreContract
           await store.complete({
             key: "pay:1",
             lockToken: "tok-a",
-            ttlMs: 60_000,
+            ttl: 60_000,
             value: { id: "new" },
           }),
         ).toBe(false);
@@ -123,11 +123,11 @@ export function verifyIdempotencyStoreContract(options: IdempotencyStoreContract
       const clock = createClock();
       const store = await options.createStore(clock);
       try {
-        await store.acquire({ key: "retry:1", lockToken: "tok-1", lockTtlMs: 5_000 });
+        await store.acquire({ key: "retry:1", lockToken: "tok-1", lockTtl: 5_000 });
         expect(await store.release("retry:1", "tok-1")).toBe(true);
         expect(await store.get("retry:1")).toBeUndefined();
 
-        const next = await store.acquire({ key: "retry:1", lockToken: "tok-2", lockTtlMs: 5_000 });
+        const next = await store.acquire({ key: "retry:1", lockToken: "tok-2", lockTtl: 5_000 });
         expect(next.acquired).toBe(true);
         expect(next.record.lockToken).toBe("tok-2");
       } finally {
@@ -139,19 +139,19 @@ export function verifyIdempotencyStoreContract(options: IdempotencyStoreContract
       const clock = createClock();
       const store = await options.createStore(clock);
       try {
-        await store.acquire({ key: "exp:lock", lockToken: "tok-1", lockTtlMs: 1_000 });
+        await store.acquire({ key: "exp:lock", lockToken: "tok-1", lockTtl: 1_000 });
         clock.advance(1_001);
         expect(await store.get("exp:lock")).toBeUndefined();
 
         const reacquired = await store.acquire({
           key: "exp:lock",
           lockToken: "tok-2",
-          lockTtlMs: 1_000,
+          lockTtl: 1_000,
         });
         expect(reacquired.acquired).toBe(true);
         expect(reacquired.record.lockToken).toBe("tok-2");
 
-        await store.complete({ key: "exp:lock", lockToken: "tok-2", ttlMs: 5_000, value: "ok" });
+        await store.complete({ key: "exp:lock", lockToken: "tok-2", ttl: 5_000, value: "ok" });
         expect((await store.get("exp:lock"))?.state).toBe("completed");
 
         clock.advance(5_001);
@@ -166,8 +166,8 @@ export function verifyIdempotencyStoreContract(options: IdempotencyStoreContract
       const store = await options.createStore(clock);
       try {
         expect(await store.delete("missing")).toBe(false);
-        await store.acquire({ key: "del:1", lockToken: "tok-1", lockTtlMs: 5_000 });
-        await store.complete({ key: "del:1", lockToken: "tok-1", ttlMs: 60_000, value: "v" });
+        await store.acquire({ key: "del:1", lockToken: "tok-1", lockTtl: 5_000 });
+        await store.complete({ key: "del:1", lockToken: "tok-1", ttl: 60_000, value: "v" });
         expect(await store.delete("del:1")).toBe(true);
         expect(await store.delete("del:1")).toBe(false);
         expect(await store.get("del:1")).toBeUndefined();

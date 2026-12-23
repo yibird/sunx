@@ -34,7 +34,7 @@ const observation = (value: Partial<StorageObservation>): StorageObservation => 
   operation: "get",
   driver: "memory",
   outcome: "success",
-  durationMs: 3,
+  duration: 3,
   ...value,
 });
 
@@ -43,16 +43,16 @@ test("storageTelemetry forwards operations, durations, bytes, driver fallback an
   const observer = storageTelemetry(telemetry);
 
   observer.onOperation!(
-    observation({ operation: "put", outcome: "success", durationMs: 5, bytes: 128 }),
+    observation({ operation: "put", outcome: "success", duration: 5, bytes: 128 }),
   );
   observer.onOperation!(
-    observation({ operation: "put", outcome: "success", durationMs: 0, bytes: 0 }),
+    observation({ operation: "put", outcome: "success", duration: 0, bytes: 0 }),
   );
-  observer.onOperation!(observation({ operation: "get", outcome: "miss", durationMs: 2 }));
+  observer.onOperation!(observation({ operation: "get", outcome: "miss", duration: 2 }));
 
   // 空字符串 driver 降级为 <unknown>
   observer.onOperation!(
-    observation({ operation: "stat", driver: "", outcome: "miss", durationMs: 1 }),
+    observation({ operation: "stat", driver: "", outcome: "miss", duration: 1 }),
   );
 
   // 普通 Error、StorageError、空 name 与非对象错误
@@ -79,15 +79,15 @@ test("storageTelemetry forwards operations, durations, bytes, driver fallback an
   observer.onOperation!(observation({ operation: "delete", outcome: "error", error: "raw-error" }));
   observer.onOperation!(observation({ operation: "delete", outcome: "error", error: null }));
 
-  // 负数 / NaN / Infinity 的 durationMs 与 bytes 均不写入直方图
+  // 负数 / NaN / Infinity 的 duration 与 bytes 均不写入直方图
   observer.onOperation!(
-    observation({ operation: "list", outcome: "success", durationMs: -1, bytes: -5 }),
+    observation({ operation: "list", outcome: "success", duration: -1, bytes: -5 }),
   );
   observer.onOperation!(
     observation({
       operation: "list",
       outcome: "success",
-      durationMs: Number.NaN,
+      duration: Number.NaN,
       bytes: Number.NaN,
     }),
   );
@@ -95,7 +95,7 @@ test("storageTelemetry forwards operations, durations, bytes, driver fallback an
     observation({
       operation: "list",
       outcome: "success",
-      durationMs: Number.POSITIVE_INFINITY,
+      duration: Number.POSITIVE_INFINITY,
       bytes: Number.POSITIVE_INFINITY,
     }),
   );
@@ -256,14 +256,14 @@ test("storageTelemetry supports StorageTelemetryOptions disk and custom attribut
   mutableAttrs["storage.region"] = "mutated";
 
   observer.onOperation!(
-    observation({ operation: "put", driver: "s3", outcome: "success", durationMs: 7, bytes: 64 }),
+    observation({ operation: "put", driver: "s3", outcome: "success", duration: 7, bytes: 64 }),
   );
   observer.onOperation!(
     observation({
       operation: "get",
       driver: "s3",
       outcome: "error",
-      durationMs: 4,
+      duration: 4,
       error: new StorageNotFoundError("avatars/missing.png"),
     }),
   );

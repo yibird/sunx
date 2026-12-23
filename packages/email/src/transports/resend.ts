@@ -17,7 +17,7 @@ export interface ResendEmailTransportOptions {
   /** Resend API 基地址，默认 `"https://api.resend.com"`。 */
   readonly baseUrl?: string;
   /** 单次 HTTP 请求超时毫秒数，默认 `10000`。 */
-  readonly timeoutMs?: number;
+  readonly timeout?: number;
   /** 可选自定义 `fetch` 实现，默认使用 `globalThis.fetch`。 */
   readonly fetch?: ResendFetchLike;
   /** 自定义传输器名称，默认 `"resend"`。 */
@@ -133,7 +133,7 @@ export class ResendEmailTransport implements EmailTransport {
   readonly maxBatchSize = RESEND_BATCH_CHUNK_SIZE;
   readonly #authHeader: string;
   readonly #baseUrl: string;
-  readonly #timeoutMs: number;
+  readonly #timeout: number;
   readonly #fetch: ResendFetchLike;
 
   constructor(options: ResendEmailTransportOptions) {
@@ -158,13 +158,11 @@ export class ResendEmailTransport implements EmailTransport {
 
     this.#baseUrl = normalizeBaseUrl(options.baseUrl);
 
-    const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-    if (!Number.isInteger(timeoutMs) || timeoutMs <= 0) {
-      throw new EmailConfigurationError(
-        "ResendEmailTransport timeoutMs must be a positive integer.",
-      );
+    const timeout = options.timeout ?? DEFAULT_TIMEOUT_MS;
+    if (!Number.isInteger(timeout) || timeout <= 0) {
+      throw new EmailConfigurationError("ResendEmailTransport timeout must be a positive integer.");
     }
-    this.#timeoutMs = timeoutMs;
+    this.#timeout = timeout;
 
     if (options.fetch !== undefined) {
       if (typeof options.fetch !== "function") {
@@ -352,8 +350,8 @@ export class ResendEmailTransport implements EmailTransport {
 
     const timer = setTimeout(() => {
       timedOut = true;
-      controller.abort(new Error(`Resend API request timed out after ${this.#timeoutMs}ms.`));
-    }, this.#timeoutMs);
+      controller.abort(new Error(`Resend API request timed out after ${this.#timeout}ms.`));
+    }, this.#timeout);
     timer.unref?.();
 
     const headers: Record<string, string> = {
@@ -383,7 +381,7 @@ export class ResendEmailTransport implements EmailTransport {
       if (timedOut) {
         throw new EmailTransportError(
           this.name,
-          `Resend API request timed out after ${this.#timeoutMs}ms.`,
+          `Resend API request timed out after ${this.#timeout}ms.`,
           { retryable: true, cause },
         );
       }

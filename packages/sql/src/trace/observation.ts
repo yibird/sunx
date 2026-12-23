@@ -117,12 +117,12 @@ export function buildObservation(
     readonly error?: unknown;
   },
 ): SqlObservation {
-  const durationMs = Math.max(0, performance.now() - startedAt);
+  const duration = Math.max(0, performance.now() - startedAt);
   return {
     operation,
     adapter: runtime.adapter,
     outcome,
-    durationMs,
+    duration,
     ...(runtime.connection === undefined ? {} : { connection: runtime.connection }),
     ...(extra?.statement === undefined ? {} : { statement: extra.statement }),
     ...(extra?.command === undefined ? {} : { command: extra.command }),

@@ -28,8 +28,8 @@ export { MemoryResponseCacheStore } from "./src/stores/memory.ts";
 export { SqliteResponseCacheStore } from "./src/stores/sqlite.ts";
 
 const ALLOWED_KEYS = [
-  "ttlMs",
-  "swrMs",
+  "ttl",
+  "swr",
   "maxBytes",
   "maxEntries",
   "vary",
@@ -68,13 +68,13 @@ interface DeferrableContext {
 export function cache(options: HttpCacheOptions = {}): HttpMiddleware {
   assertKeys(options, ALLOWED_KEYS, "cache");
 
-  const ttlMs = options.ttlMs ?? 60_000;
-  if (typeof ttlMs !== "number" || !Number.isFinite(ttlMs) || ttlMs < 0) {
-    throw new HttpDefinitionError("cache ttlMs must be a non-negative finite number.");
+  const ttl = options.ttl ?? 60_000;
+  if (typeof ttl !== "number" || !Number.isFinite(ttl) || ttl < 0) {
+    throw new HttpDefinitionError("cache ttl must be a non-negative finite number.");
   }
-  const swrMs = options.swrMs ?? 60_000;
-  if (typeof swrMs !== "number" || !Number.isFinite(swrMs) || swrMs < 0) {
-    throw new HttpDefinitionError("cache swrMs must be a non-negative finite number.");
+  const swr = options.swr ?? 60_000;
+  if (typeof swr !== "number" || !Number.isFinite(swr) || swr < 0) {
+    throw new HttpDefinitionError("cache swr must be a non-negative finite number.");
   }
   const maxBytes = options.maxBytes ?? 5 * 1024 * 1024;
   if (!Number.isInteger(maxBytes) || maxBytes <= 0) {
@@ -155,10 +155,10 @@ export function cache(options: HttpCacheOptions = {}): HttpMiddleware {
 
   const inflight = new Map<string, Promise<FlightOutcome>>();
 
-  const buildSynthesizedCacheControl = (effTtlMs: number, effSwrMs: number): string | undefined => {
+  const buildSynthesizedCacheControl = (effTtl: number, effSwr: number): string | undefined => {
     if (!emitCacheControl) return undefined;
-    const maxAgeSec = Math.max(0, Math.floor(effTtlMs / 1_000));
-    const swrSec = Math.max(0, Math.floor(effSwrMs / 1_000));
+    const maxAgeSec = Math.max(0, Math.floor(effTtl / 1_000));
+    const swrSec = Math.max(0, Math.floor(effSwr / 1_000));
     return swrSec > 0
       ? `public, max-age=${maxAgeSec}, stale-while-revalidate=${swrSec}`
       : `public, max-age=${maxAgeSec}`;
@@ -169,7 +169,7 @@ export function cache(options: HttpCacheOptions = {}): HttpMiddleware {
     ctx: HttpContext,
   ):
     | { readonly cacheable: false }
-    | { readonly cacheable: true; readonly effTtlMs: number; readonly effSwrMs: number } => {
+    | { readonly cacheable: true; readonly effTtl: number; readonly effSwr: number } => {
     if (!allowedStatuses.has(res.status) || res.status === 204) {
       return { cacheable: false };
     }
@@ -189,32 +189,32 @@ export function cache(options: HttpCacheOptions = {}): HttpMiddleware {
       return { cacheable: false };
     }
 
-    let effTtlMs = ttlMs;
-    let effSwrMs = swrMs;
+    let effTtl = ttl;
+    let effSwr = swr;
     if (respectCacheControl) {
       const cc = parseCacheControl(res.headers.get("cache-control"));
       if (cc.noStore || cc.isPrivate) return { cacheable: false };
       if (cc.noCache) {
-        effTtlMs = 0;
-      } else if (cc.sMaxAgeMs !== undefined) {
-        effTtlMs = cc.sMaxAgeMs;
-      } else if (cc.maxAgeMs !== undefined) {
-        effTtlMs = cc.maxAgeMs;
+        effTtl = 0;
+      } else if (cc.sMaxAge !== undefined) {
+        effTtl = cc.sMaxAge;
+      } else if (cc.maxAge !== undefined) {
+        effTtl = cc.maxAge;
       }
-      if (cc.swrMs !== undefined) effSwrMs = cc.swrMs;
+      if (cc.swr !== undefined) effSwr = cc.swr;
     }
 
-    if (effTtlMs <= 0 && effSwrMs <= 0) {
+    if (effTtl <= 0 && effSwr <= 0) {
       return { cacheable: false };
     }
-    return { cacheable: true, effTtlMs, effSwrMs };
+    return { cacheable: true, effTtl, effSwr };
   };
 
   const captureAndStore = async (
     key: string,
     res: Response,
-    effTtlMs: number,
-    effSwrMs: number,
+    effTtl: number,
+    effSwr: number,
   ): Promise<
     | { readonly stored: true; readonly entry: ResponseCacheEntry }
     | { readonly stored: false; readonly passthroughResponse: Response }
@@ -235,7 +235,7 @@ export function cache(options: HttpCacheOptions = {}): HttpMiddleware {
 
     const storedAt = nowFn();
     const etag = res.headers.get("etag") ?? computeWeakEtag(readResult.bytes);
-    const synthesizedCc = buildSynthesizedCacheControl(effTtlMs, effSwrMs);
+    const synthesizedCc = buildSynthesizedCacheControl(effTtl, effSwr);
     const entry: ResponseCacheEntry = {
       status: res.status,
       statusText: res.statusText,
@@ -243,8 +243,8 @@ export function cache(options: HttpCacheOptions = {}): HttpMiddleware {
       body: readResult.bytes,
       etag,
       storedAt,
-      freshUntil: storedAt + effTtlMs,
-      staleUntil: storedAt + effTtlMs + effSwrMs,
+      freshUntil: storedAt + effTtl,
+      staleUntil: storedAt + effTtl + effSwr,
     };
     await store.set(key, entry);
     return { stored: true, entry };
@@ -267,14 +267,14 @@ export function cache(options: HttpCacheOptions = {}): HttpMiddleware {
           const cc = respectCacheControl
             ? parseCacheControl(res.headers.get("cache-control"))
             : undefined;
-          const effTtlMs = cc?.sMaxAgeMs ?? cc?.maxAgeMs ?? ttlMs;
-          const effSwrMs = cc?.swrMs ?? swrMs;
+          const effTtl = cc?.sMaxAge ?? cc?.maxAge ?? ttl;
+          const effSwr = cc?.swr ?? swr;
           const storedAt = nowFn();
           const freshened: ResponseCacheEntry = {
             ...staleEntry,
             storedAt,
-            freshUntil: storedAt + effTtlMs,
-            staleUntil: storedAt + effTtlMs + effSwrMs,
+            freshUntil: storedAt + effTtl,
+            staleUntil: storedAt + effTtl + effSwr,
           };
           await store.set(key, freshened);
           return { kind: "cached", entry: freshened };
@@ -285,7 +285,7 @@ export function cache(options: HttpCacheOptions = {}): HttpMiddleware {
           void res.body?.cancel().catch(() => undefined);
           return { kind: "bypass" };
         }
-        const captured = await captureAndStore(key, res, verdict.effTtlMs, verdict.effSwrMs);
+        const captured = await captureAndStore(key, res, verdict.effTtl, verdict.effSwr);
         if (!captured.stored) {
           void captured.passthroughResponse.body?.cancel().catch(() => undefined);
           return { kind: "bypass" };
@@ -351,7 +351,7 @@ export function cache(options: HttpCacheOptions = {}): HttpMiddleware {
           finishFlight({ kind: "bypass" });
           return mutateHeader(res, cacheHeader, "BYPASS");
         }
-        const captured = await captureAndStore(key, res, verdict.effTtlMs, verdict.effSwrMs);
+        const captured = await captureAndStore(key, res, verdict.effTtl, verdict.effSwr);
         if (!captured.stored) {
           finishFlight({ kind: "bypass" });
           return captured.passthroughResponse;

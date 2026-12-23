@@ -4,7 +4,7 @@ import type { FileHandle } from "node:fs/promises";
 export interface PendingChunk {
   readonly data: Uint8Array;
   readonly bytes: number;
-  readonly timestampMs: number;
+  readonly timestamp: number;
 }
 
 export function concatChunks(chunks: readonly Uint8Array[], totalBytes: number): Uint8Array {

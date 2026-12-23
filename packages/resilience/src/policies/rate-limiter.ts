@@ -29,7 +29,7 @@ import {
 } from "../internal/utils.ts";
 import { MemoryRateLimitStore } from "../stores/memory-rate-limit.ts";
 
-/** 限流超额行为：`"reject"` 立即抛 `RateLimitExceededError`；`"wait"` 在 `maxWaitMs` 内平滑等待配额恢复。 */
+/** 限流超额行为：`"reject"` 立即抛 `RateLimitExceededError`；`"wait"` 在 `maxWait` 内平滑等待配额恢复。 */
 export type RateLimitMode = "reject" | "wait";
 
 /** 底层限流存储故障时的降级策略。 */
@@ -47,15 +47,15 @@ export interface RateLimiterOptions extends ResilienceRuntimeHooks {
   /** 窗口内最大允许请求数（或令牌桶容量）。 */
   readonly limit: number;
   /** 窗口时长（毫秒），或令牌桶等效周期（毫秒）。 */
-  readonly windowMs: number;
-  /** 令牌桶专用：每秒补充令牌速率（省略时自动按 `limit / (windowMs / 1000)` 推导）。 */
+  readonly window: number;
+  /** 令牌桶专用：每秒补充令牌速率（省略时自动按 `limit / (window / 1000)` 推导）。 */
   readonly refillPerSecond?: number;
   /** 未传 `options.key` 时使用的默认限流键，默认 `"default"`。 */
   readonly defaultKey?: string;
   /** 超额时的处理模式，默认 `"reject"`。 */
   readonly mode?: RateLimitMode;
-  /** `mode: "wait"` 下允许等待配额恢复的最大时长（毫秒），默认等于 `windowMs`。 */
-  readonly maxWaitMs?: number;
+  /** `mode: "wait"` 下允许等待配额恢复的最大时长（毫秒），默认等于 `window`。 */
+  readonly maxWait?: number;
   /** 自定义限流存储（如 `RedisRateLimitStore`）；省略时自动创建进程内 `MemoryRateLimitStore`。 */
   readonly store?: RateLimitStore;
   /** 是否由当前策略负责在 `dispose()` 时关闭 `store`；外部注入时默认 `false`，内部创建时恒为 `true`。 */
@@ -74,11 +74,11 @@ export class RateLimiterPolicy implements ResiliencePolicy {
 
   readonly #algorithm: RateLimitAlgorithm;
   readonly #limit: number;
-  readonly #windowMs: number;
+  readonly #window: number;
   readonly #refillPerSecond: number | undefined;
   readonly #defaultKey: string;
   readonly #mode: RateLimitMode;
-  readonly #maxWaitMs: number;
+  readonly #maxWait: number;
   readonly #store: RateLimitStore;
   readonly #ownsStore: boolean;
   readonly #failureMode: RateLimitFailureMode;
@@ -109,17 +109,17 @@ export class RateLimiterPolicy implements ResiliencePolicy {
 
     this.#algorithm = algorithm;
     this.#limit = assertPositiveFinite(options.limit, "limit");
-    this.#windowMs = assertPositiveFinite(options.windowMs, "windowMs");
+    this.#window = assertPositiveFinite(options.window, "window");
     this.#refillPerSecond =
       options.refillPerSecond === undefined
         ? undefined
         : assertPositiveFinite(options.refillPerSecond, "refillPerSecond");
     this.#defaultKey = assertPolicyName(options.defaultKey, "default");
     this.#mode = mode;
-    this.#maxWaitMs =
-      options.maxWaitMs === undefined
-        ? this.#windowMs
-        : assertNonNegativeFinite(options.maxWaitMs, "maxWaitMs");
+    this.#maxWait =
+      options.maxWait === undefined
+        ? this.#window
+        : assertNonNegativeFinite(options.maxWait, "maxWait");
     this.#failureMode = failureMode;
     this.#emitter = createEmitter(options);
 
@@ -140,8 +140,8 @@ export class RateLimiterPolicy implements ResiliencePolicy {
     return this.#limit;
   }
 
-  get windowMs(): number {
-    return this.#windowMs;
+  get window(): number {
+    return this.#window;
   }
 
   get mode(): RateLimitMode {
@@ -170,7 +170,7 @@ export class RateLimiterPolicy implements ResiliencePolicy {
         key: resolvedKey,
         algorithm: this.#algorithm,
         limit: this.#limit,
-        windowMs: this.#windowMs,
+        window: this.#window,
         cost: resolvedCost,
         ...(this.#refillPerSecond === undefined ? {} : { refillPerSecond: this.#refillPerSecond }),
       });
@@ -182,7 +182,7 @@ export class RateLimiterPolicy implements ResiliencePolicy {
             key: resolvedKey,
             limit: decision.limit,
             remaining: decision.remaining,
-            retryAfterMs: decision.retryAfterMs,
+            retryAfter: decision.retryAfter,
             resetAt: decision.resetAt,
           });
         }
@@ -192,12 +192,12 @@ export class RateLimiterPolicy implements ResiliencePolicy {
             kind: this.kind,
             outcome: "rejected",
             key: resolvedKey,
-            durationMs: Math.max(0, this.#emitter.clock.now() - startedAt),
+            duration: Math.max(0, this.#emitter.clock.now() - startedAt),
             event: RESILIENCE_EVENTS.RateLimitRejected,
             metadata: {
               limit: decision.limit,
               remaining: decision.remaining,
-              retryAfterMs: decision.retryAfterMs,
+              retryAfter: decision.retryAfter,
               resetAt: decision.resetAt,
             },
           });
@@ -255,7 +255,7 @@ export class RateLimiterPolicy implements ResiliencePolicy {
           kind: this.kind,
           outcome: "failure",
           key: resolvedKey,
-          durationMs: Math.max(0, this.#emitter.clock.now() - startedAt),
+          duration: Math.max(0, this.#emitter.clock.now() - startedAt),
           error: storeError,
           metadata: { store: this.#store.name, failureMode: this.#failureMode },
         });
@@ -266,8 +266,8 @@ export class RateLimiterPolicy implements ResiliencePolicy {
         allowed: true,
         limit: this.#limit,
         remaining: this.#limit,
-        resetAt: this.#emitter.clock.now() + this.#windowMs,
-        retryAfterMs: 0,
+        resetAt: this.#emitter.clock.now() + this.#window,
+        retryAfter: 0,
       });
     }
   }
@@ -303,7 +303,7 @@ export class RateLimiterPolicy implements ResiliencePolicy {
 
     const key = options?.key ?? this.#defaultKey;
     const cost = options?.cost ?? 1;
-    const deadline = this.#emitter.clock.now() + this.#maxWaitMs;
+    const deadline = this.#emitter.clock.now() + this.#maxWait;
     let grantedDecision: RateLimitDecision;
 
     while (true) {
@@ -318,7 +318,7 @@ export class RateLimiterPolicy implements ResiliencePolicy {
           limit: decision.limit,
           remaining: decision.remaining,
           resetAt: decision.resetAt,
-          retryAfterMs: decision.retryAfterMs,
+          retryAfter: decision.retryAfter,
           key,
           policyName: this.name,
         });
@@ -326,17 +326,17 @@ export class RateLimiterPolicy implements ResiliencePolicy {
 
       const now = this.#emitter.clock.now();
       const remainingWait = deadline - now;
-      if (remainingWait <= 0 || decision.retryAfterMs > remainingWait) {
+      if (remainingWait <= 0 || decision.retryAfter > remainingWait) {
         throw new RateLimitExceededError({
           limit: decision.limit,
           remaining: decision.remaining,
           resetAt: decision.resetAt,
-          retryAfterMs: decision.retryAfterMs,
+          retryAfter: decision.retryAfter,
           key,
           policyName: this.name,
         });
       }
-      await sleepWithAbort(decision.retryAfterMs, signal);
+      await sleepWithAbort(decision.retryAfter, signal);
     }
 
     onDecision?.(grantedDecision);
@@ -353,7 +353,7 @@ export class RateLimiterPolicy implements ResiliencePolicy {
         kind: this.kind,
         outcome: "success",
         key,
-        durationMs: Math.max(0, this.#emitter.clock.now() - startedAt),
+        duration: Math.max(0, this.#emitter.clock.now() - startedAt),
       });
     }
     return result;
@@ -366,7 +366,7 @@ export class RateLimiterPolicy implements ResiliencePolicy {
       metrics: Object.freeze({
         algorithm: this.#algorithm,
         limit: this.#limit,
-        windowMs: this.#windowMs,
+        window: this.#window,
         mode: this.#mode,
         store: this.#store.name,
         failureMode: this.#failureMode,

@@ -6,7 +6,7 @@ import type { ScopeContext } from "@sunxjs/core";
  * 绝不静默忽略或伪造语义。
  */
 export interface QueueDriverCapabilities {
-  /** 是否支持 `delayMs > 0` 延迟投递。 */
+  /** 是否支持 `delay > 0` 延迟投递。 */
   readonly delay: boolean;
   /** 是否支持 `priority` 任务优先级排序（数值越小优先级越高）。 */
   readonly priority: boolean;
@@ -27,12 +27,12 @@ export interface QueueDriverCapabilities {
 
 /** 失败重试退避策略配置。 */
 export interface QueueBackoffOptions {
-  /** `fixed`: 固定延迟；`exponential`: 指数退避 `delayMs * 2^(attempt - 1)`。 */
+  /** `fixed`: 固定延迟；`exponential`: 指数退避 `delay * 2^(attempt - 1)`。 */
   readonly type: "fixed" | "exponential";
   /** 基础退避毫秒数（>= 0 整数）。 */
-  readonly delayMs: number;
+  readonly delay: number;
   /** 退避上限毫秒数（可选，>= 0 整数）。 */
-  readonly maxDelayMs?: number;
+  readonly maxDelay?: number;
   /** 是否叠加 0–25% 随机抖动，默认 `false`；分布式重试建议开启避免惊群。 */
   readonly jitter?: boolean;
 }
@@ -42,7 +42,7 @@ export interface EnqueueOptions {
   /** 自定义任务 ID；同时在支持 `deduplication` 的驱动上作为去重键。 */
   readonly jobId?: string;
   /** 延迟投递毫秒数（`> 0` 要求驱动 `capabilities.delay === true`）。 */
-  readonly delayMs?: number;
+  readonly delay?: number;
   /** 任务优先级（`>= 0` 整数，数值越小优先级越高；要求 `capabilities.priority === true`）。 */
   readonly priority?: number;
   /** 最大尝试次数（包含首次执行，`>= 1`）。 */
@@ -52,7 +52,7 @@ export interface EnqueueOptions {
   /** 单次执行超时毫秒数（`>= 1` 整数）。 */
   readonly timeout?: number;
   /** 去重窗口毫秒数（可选，例如 Redis `SET NX PX` 过期时间）。 */
-  readonly deduplicationTtlMs?: number;
+  readonly deduplicationTtl?: number;
   /** 随任务传递的只读字符串元数据头。 */
   readonly headers?: Readonly<Record<string, string>>;
   /** 驱动专有逃生口参数（如 RabbitMQ 的 `exchange` / `routingKey` / `headers`）。 */
@@ -88,7 +88,7 @@ export interface JobRecord<T = unknown> {
   readonly attempt: number;
   readonly maxAttempts: number;
   readonly priority?: number;
-  readonly delayMs?: number;
+  readonly delay?: number;
   readonly createdAt: number;
   readonly availableAt: number;
   readonly startedAt?: number;
@@ -174,8 +174,8 @@ export interface QueueObservation {
   readonly jobName: string;
   readonly attempt?: number;
   readonly maxAttempts?: number;
-  readonly delayMs?: number;
-  readonly durationMs?: number;
+  readonly delay?: number;
+  readonly duration?: number;
   readonly error?: unknown;
   readonly reason?: string;
   readonly timestamp: number;
@@ -213,7 +213,7 @@ export interface QueueTimerHandle {
 export interface QueueClock {
   now(): number;
   monotonicNow(): number;
-  setTimeout(callback: () => void, delayMs: number): QueueTimerHandle;
+  setTimeout(callback: () => void, delay: number): QueueTimerHandle;
   clearTimeout(handle: QueueTimerHandle): void;
 }
 
@@ -227,8 +227,8 @@ export class SystemQueueClock implements QueueClock {
     return performance.now();
   }
 
-  setTimeout(callback: () => void, delayMs: number): QueueTimerHandle {
-    const timer = globalThis.setTimeout(callback, delayMs);
+  setTimeout(callback: () => void, delay: number): QueueTimerHandle {
+    const timer = globalThis.setTimeout(callback, delay);
     if (typeof (timer as QueueTimerHandle).unref === "function") {
       (timer as QueueTimerHandle).unref!();
     }
@@ -254,11 +254,11 @@ export interface DriverJobEnvelope {
   readonly attempt: number;
   readonly maxAttempts: number;
   readonly priority?: number;
-  readonly delayMs: number;
+  readonly delay: number;
   readonly backoff?: QueueBackoffOptions;
   readonly timeout?: number;
   readonly deduplicationKey?: string;
-  readonly deduplicationTtlMs?: number;
+  readonly deduplicationTtl?: number;
   readonly createdAt: number;
   readonly driverOptions?: Readonly<Record<string, unknown>>;
 }
@@ -274,7 +274,7 @@ export interface DriverNackOptions {
   /** 是否重新投递以进行下一次重试。 */
   readonly requeue: boolean;
   /** 重新投递前的延迟毫秒数。 */
-  readonly delayMs?: number;
+  readonly delay?: number;
   /** `requeue === false` 时是否路由至死信队列。 */
   readonly deadLetter?: boolean;
   /** 失败原因摘要。 */
@@ -317,7 +317,7 @@ export interface DriverJobRecord {
   readonly attempt: number;
   readonly maxAttempts: number;
   readonly priority?: number;
-  readonly delayMs?: number;
+  readonly delay?: number;
   readonly createdAt: number;
   readonly availableAt: number;
   readonly startedAt?: number;
@@ -344,9 +344,9 @@ export interface DriverConsumeOptions {
   /** 单个队列消费者的最大并发处理数（>= 1）。 */
   readonly concurrency: number;
   /** 轮询间隔毫秒数（可选，供轮询型驱动如 Redis Streams 覆盖）。 */
-  readonly pollIntervalMs?: number;
+  readonly pollInterval?: number;
   /** 锁/租约时长毫秒数（可选，供 BullMQ 等驱动覆盖）。 */
-  readonly lockDurationMs?: number;
+  readonly lockDuration?: number;
 }
 
 /** 驱动订阅控制句柄。 */

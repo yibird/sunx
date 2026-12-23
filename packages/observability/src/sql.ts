@@ -12,7 +12,7 @@ export interface SqlObservation {
   readonly operation: string;
   readonly adapter: string;
   readonly outcome: string;
-  readonly durationMs: number;
+  readonly duration: number;
   readonly connection?: string;
   readonly statement?: string;
   readonly command?: string;
@@ -87,9 +87,9 @@ export function sqlTelemetry(telemetry: Telemetry, options: SqlTelemetryOptions 
 
         safeTelemetry(() => telemetry.counter?.("sql.operations", 1, attributes));
 
-        if (isNonNegativeFinite(observation.durationMs)) {
+        if (isNonNegativeFinite(observation.duration)) {
           safeTelemetry(() =>
-            telemetry.histogram?.("sql.operation.duration", observation.durationMs, attributes),
+            telemetry.histogram?.("sql.operation.duration", observation.duration, attributes),
           );
         }
 

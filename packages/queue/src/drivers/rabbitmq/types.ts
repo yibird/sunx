@@ -169,7 +169,7 @@ export interface RabbitMQQueueDriverOptions {
   readonly prefix?: string;
   /**
    * 延迟投递策略，默认 `"none"`：
-   * - `"none"`：`capabilities.delay = false`，入队传 `delayMs > 0` 立即报 `QueueCapabilityError`；
+   * - `"none"`：`capabilities.delay = false`，入队传 `delay > 0` 立即报 `QueueCapabilityError`；
    * - `"x-delayed-message"`：使用 RabbitMQ Delayed Message Exchange 插件；
    * - `"ttl-dlx"`：使用延迟等待队列的 `expiration` + DLX 回流主队列。
    */

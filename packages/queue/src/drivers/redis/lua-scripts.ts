@@ -49,7 +49,7 @@ const EVICT_BATCH_SIZE = 100;
 
 /** 终态索引有界淘汰公共 Lua 片段（被 `ACK_JOB_LUA` 与 `DEAD_LETTER_JOB_LUA` 共用）。 */
 const EVICT_TERMINAL_LUA = [
-  "local function evictTerminal(jobsKey, completedKey, finishedAt, maxKeep, ttlMs)",
+  "local function evictTerminal(jobsKey, completedKey, finishedAt, maxKeep, ttl)",
   "  local function removeAll(ids)",
   "    local n = #ids",
   "    local i = 1",
@@ -60,8 +60,8 @@ const EVICT_TERMINAL_LUA = [
   "      i = j + 1",
   "    end",
   "  end",
-  "  if ttlMs > 0 then",
-  `    local expired = redis.call('ZRANGEBYSCORE', completedKey, '-inf', finishedAt - ttlMs, 'LIMIT', 0, ${EVICT_BATCH_SIZE})`,
+  "  if ttl > 0 then",
+  `    local expired = redis.call('ZRANGEBYSCORE', completedKey, '-inf', finishedAt - ttl, 'LIMIT', 0, ${EVICT_BATCH_SIZE})`,
   "    if #expired > 0 then removeAll(expired) end",
   "  end",
   "  local card = redis.call('ZCARD', completedKey)",

@@ -37,7 +37,7 @@ export interface AuthJwtModeOptions {
   readonly signingKeyId?: string;
   readonly issuer?: string;
   readonly audience?: string | readonly string[];
-  readonly clockToleranceMs?: number;
+  readonly clockTolerance?: number;
   readonly maxTokenLength?: number;
 }
 
@@ -134,7 +134,7 @@ export interface NormalizedJwtConfig {
   readonly verifyKeys?: JwtKeyRing;
   readonly issuer?: string;
   readonly audience?: string | readonly string[];
-  readonly clockToleranceMs: number;
+  readonly clockTolerance: number;
   readonly maxTokenLength?: number;
 }
 

@@ -18,7 +18,7 @@ HttpModule.forRoot({
   middleware: [
     rateLimit({
       limit: 100,
-      windowMs: 60_000,
+      window: 60_000,
     }),
   ],
 });

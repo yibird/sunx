@@ -128,14 +128,14 @@ export class SqliteTurnCoordinator {
 
   async runInTurn<T>(
     connectionName: string,
-    timeoutMs: number,
+    timeout: number,
     fn: () => Promise<T>,
-    createTimeoutError?: (connectionName: string, timeoutMs: number) => Error,
+    createTimeoutError?: (connectionName: string, timeout: number) => Error,
   ): Promise<T> {
     if (this.hasCurrentTurn()) {
       return fn();
     }
-    const turn = await this.#acquire(connectionName, timeoutMs, createTimeoutError);
+    const turn = await this.#acquire(connectionName, timeout, createTimeoutError);
     try {
       return await this.#als.run(turn, fn);
     } finally {
@@ -145,8 +145,8 @@ export class SqliteTurnCoordinator {
 
   #acquire(
     connectionName: string,
-    timeoutMs: number,
-    createTimeoutError?: (connectionName: string, timeoutMs: number) => Error,
+    timeout: number,
+    createTimeoutError?: (connectionName: string, timeout: number) => Error,
   ): Promise<Turn> {
     if (this.#active === undefined && this.#head >= this.#queue.length) {
       const turn: Turn = { id: Symbol("sunx-sqlite-turn") };
@@ -169,20 +169,20 @@ export class SqliteTurnCoordinator {
         },
       };
 
-      if (Number.isFinite(timeoutMs)) {
+      if (Number.isFinite(timeout)) {
         waiter.timer = setTimeout(() => {
           waiter.cancelled = true;
           waiter.timer = undefined;
           const err = createTimeoutError
-            ? createTimeoutError(connectionName, timeoutMs)
+            ? createTimeoutError(connectionName, timeout)
             : Object.assign(
                 new Error(
-                  `Timed out after ${timeoutMs}ms waiting to acquire the SQLite transaction turn for database "${connectionName}".`,
+                  `Timed out after ${timeout}ms waiting to acquire the SQLite transaction turn for database "${connectionName}".`,
                 ),
-                { [ACQUIRE_TIMEOUT_BRAND]: true, connection: connectionName, timeoutMs },
+                { [ACQUIRE_TIMEOUT_BRAND]: true, connection: connectionName, timeout },
               );
           reject(err);
-        }, timeoutMs);
+        }, timeout);
         waiter.timer.unref?.();
       }
 

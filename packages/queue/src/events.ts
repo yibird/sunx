@@ -22,7 +22,7 @@ export interface QueueJobEnqueuedEvent {
   readonly queue: string;
   readonly jobId: string;
   readonly jobName: string;
-  readonly delayMs: number;
+  readonly delay: number;
   readonly deduplicated: boolean;
   readonly timestamp: number;
 }
@@ -43,7 +43,7 @@ export interface QueueJobCompletedEvent {
   readonly jobId: string;
   readonly jobName: string;
   readonly attempt: number;
-  readonly durationMs: number;
+  readonly duration: number;
   readonly finishedAt: number;
 }
 
@@ -55,7 +55,7 @@ export interface QueueJobRetryingEvent {
   readonly attempt: number;
   readonly nextAttempt: number;
   readonly maxAttempts: number;
-  readonly delayMs: number;
+  readonly delay: number;
   readonly reason: string;
   readonly timestamp: number;
 }
@@ -67,7 +67,7 @@ export interface QueueJobFailedEvent {
   readonly jobName: string;
   readonly attempt: number;
   readonly maxAttempts: number;
-  readonly durationMs: number;
+  readonly duration: number;
   readonly reason: string;
   readonly unrecoverable: boolean;
   readonly finishedAt: number;

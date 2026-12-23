@@ -17,7 +17,7 @@ describe("@sunxjs/http-cache", () => {
   test("preserves zero-Promise synchronous fast path on non-GET/HEAD requests, fresh HITs, STALE responses, and 304 Not Modified", async () => {
     let now = 1_000_000;
     const store = new MemoryResponseCacheStore(16);
-    const mw = cache({ store, ttlMs: 10_000, swrMs: 20_000, now: () => now });
+    const mw = cache({ store, ttl: 10_000, swr: 20_000, now: () => now });
     expect(mw.sync).toBe(true);
     expect(httpCache).toBe(cache);
 
@@ -118,7 +118,7 @@ describe("@sunxjs/http-cache", () => {
       imports: [
         HttpModule.forRoot({
           controllers: [CatalogController],
-          middleware: [cache({ ttlMs: 5_000, swrMs: 15_000, now: () => now })],
+          middleware: [cache({ ttl: 5_000, swr: 15_000, now: () => now })],
         }),
       ],
       providers: [
@@ -137,7 +137,7 @@ describe("@sunxjs/http-cache", () => {
       expect(await r1.json()).toEqual({ version: 1 });
       const etagV1 = r1.headers.get("etag")!;
 
-      // 2. Advance into SWR window (ttlMs=5s < 8s < ttlMs+swrMs=20s)
+      // 2. Advance into SWR window (ttl=5s < 8s < ttl+swr=20s)
       now += 8_000;
       const stale1 = await app.inject("/catalog/products");
       expect(stale1.status).toBe(200);
@@ -206,7 +206,7 @@ describe("@sunxjs/http-cache", () => {
       imports: [
         HttpModule.forRoot({
           controllers: [StampedeController],
-          middleware: [cache({ ttlMs: 30_000, swrMs: 30_000, maxBytes: 512 })],
+          middleware: [cache({ ttl: 30_000, swr: 30_000, maxBytes: 512 })],
         }),
       ],
       providers: [StampedeController],
@@ -268,7 +268,7 @@ describe("@sunxjs/http-cache", () => {
     try {
       // Instance 1 writes to SQLite file
       const store1 = new SqliteResponseCacheStore({ path: dbPath, maxEntries: 2 });
-      const mw1 = cache({ store: store1, ttlMs: 30_000, swrMs: 60_000, now: () => now });
+      const mw1 = cache({ store: store1, ttl: 30_000, swr: 60_000, now: () => now });
 
       const reqA = new Request("http://localhost/persisted/a");
       const resA = await mw1.handle(
@@ -300,7 +300,7 @@ describe("@sunxjs/http-cache", () => {
 
       // Instance 2 reopens the same SQLite file after "restart" and hits /persisted/c synchronously!
       const store2 = new SqliteResponseCacheStore({ path: dbPath, maxEntries: 2 });
-      const mw2 = cache({ store: store2, ttlMs: 30_000, swrMs: 60_000, now: () => now });
+      const mw2 = cache({ store: store2, ttl: 30_000, swr: 60_000, now: () => now });
       const reqC = new Request("http://localhost/persisted/c");
       const hitC = mw2.handle(
         { method: "GET", request: reqC, headers: reqC.headers } as unknown as HttpContext,
@@ -318,8 +318,8 @@ describe("@sunxjs/http-cache", () => {
     }
 
     // Startup validation checks
-    expect(() => cache({ ttlMs: -1 })).toThrow(HttpDefinitionError);
-    expect(() => cache({ swrMs: -1 })).toThrow(HttpDefinitionError);
+    expect(() => cache({ ttl: -1 })).toThrow(HttpDefinitionError);
+    expect(() => cache({ swr: -1 })).toThrow(HttpDefinitionError);
     expect(() => cache({ maxBytes: 0 })).toThrow(HttpDefinitionError);
     expect(() => cache({ store: new MemoryResponseCacheStore(), sqlite: ":memory:" })).toThrow(
       HttpDefinitionError,

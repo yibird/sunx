@@ -65,7 +65,7 @@ export function compileMask(maskOption: boolean | LogMaskOptions | undefined) {
   const trackRawPath = censor !== undefined;
   const trackLowerPath = compiledPaths.length > 0;
   const isSimpleMask = !trackRawPath && !trackLowerPath;
-  // 有界安全键名正负缓存：消除每次日志对 camelCase 业务键名（如 durationMs / orderId / userId）重复执行 toLowerCase + 正则归一化。
+  // 有界安全键名正负缓存：消除每次日志对 camelCase 业务键名（如 duration / orderId / userId）重复执行 toLowerCase + 正则归一化。
   const knownSafeKeys = new Set<string>();
 
   const isFieldMasked = (key: string): boolean => {

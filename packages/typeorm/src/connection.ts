@@ -82,21 +82,21 @@ export async function initializeWithRetry(
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
       await dataSource.initialize();
-      const durationMs = Date.now() - startedAt;
+      const duration = Date.now() - startedAt;
       safeLog(() =>
         logger.debug(`TypeORM DataSource "${name}" initialized.`, {
           event: TYPEORM_EVENTS.DataSourceInitialized,
           dataSource: name,
           type: dataSource.options.type,
           attempts: attempt,
-          durationMs,
+          duration,
         }),
       );
       safeEmit(eventBus, TYPEORM_EVENTS.DataSourceInitialized, {
         dataSource: name,
         type: dataSource.options.type,
         attempts: attempt,
-        durationMs,
+        duration,
         timestamp: Date.now(),
       });
       return;
@@ -113,7 +113,7 @@ export async function initializeWithRetry(
               type: dataSource.options.type,
               attempt,
               maxAttempts,
-              retryDelayMs: extra.retryDelay,
+              retryDelay: extra.retryDelay,
               error: message,
             },
           ),
@@ -123,7 +123,7 @@ export async function initializeWithRetry(
           type: dataSource.options.type,
           attempt,
           maxAttempts,
-          retryDelayMs: extra.retryDelay,
+          retryDelay: extra.retryDelay,
           message,
           timestamp: Date.now(),
         });

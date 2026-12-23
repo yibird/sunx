@@ -83,7 +83,7 @@ describe("@sunxjs/resilience/http", () => {
         limit: 10,
         remaining: 0,
         resetAt: Date.now() + 5000,
-        retryAfterMs: 2500,
+        retryAfter: 2500,
         key: "ip:1",
         policyName: "api",
       }),
@@ -98,7 +98,7 @@ describe("@sunxjs/resilience/http", () => {
     expect(rlHeaders.get("x-ratelimit-limit")).toBe("10");
 
     const cb = resilienceErrorToHttp(
-      new CircuitOpenError({ state: "open", retryAfterMs: 4200, policyName: "pay" }),
+      new CircuitOpenError({ state: "open", retryAfter: 4200, policyName: "pay" }),
     );
     expect(cb!.status).toBe(HttpStatus.SERVICE_UNAVAILABLE);
     expect(new Headers(cb!.headers).get("retry-after")).toBe("5");
@@ -133,7 +133,7 @@ describe("@sunxjs/resilience/http", () => {
     });
 
     const mw = httpRateLimit({
-      limiter: { name: "items-rl", limit: 2, windowMs: 1000 },
+      limiter: { name: "items-rl", limit: 2, window: 1000 },
       headers: "standard",
       skip: (ctx) => ctx.headers.get("x-internal") === "1",
     });
@@ -162,10 +162,10 @@ describe("@sunxjs/resilience/http", () => {
 
     // 自定义 onRejected
     const customMw = httpRateLimit({
-      limiter: { limit: 1, windowMs: 1000 },
+      limiter: { limit: 1, window: 1000 },
       headers: "legacy",
       onRejected: (_ctx, decision) =>
-        Response.json({ retryAfterMs: decision.retryAfterMs }, { status: 429 }),
+        Response.json({ retryAfter: decision.retryAfter }, { status: 429 }),
     });
     await customMw.handle(
       createMockContext(route, { ip: "1.2.3.4" }),
@@ -198,7 +198,7 @@ describe("@sunxjs/resilience/http", () => {
     @Controller("/orders")
     class OrdersController {
       @Get("/limited")
-      @RateLimit({ limit: 1, windowMs: 1000 })
+      @RateLimit({ limit: 1, window: 1000 })
       limited() {
         return { ok: true };
       }

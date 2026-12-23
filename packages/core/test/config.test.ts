@@ -13,7 +13,7 @@ interface AppValues {
     };
   };
   readonly cache?: {
-    readonly ttlMs: number;
+    readonly ttl: number;
   };
   readonly "literal.key"?: string;
 }
@@ -36,7 +36,7 @@ test("reads typed values and 1/2/3-segment paths without mutating the source", (
   expect(config.get("database.host")).toBe("localhost");
   expect(config.get("database.port")).toBe(5432);
   expect(config.get("database.pool.max")).toBe(20);
-  expect(config.get("cache.ttlMs")).toBeUndefined();
+  expect(config.get("cache.ttl")).toBeUndefined();
   expect(config.get("literal.key")).toBe("direct");
   expect(source.database.host).toBe("localhost");
 });

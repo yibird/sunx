@@ -129,7 +129,7 @@ describe("IdempotencyService", () => {
   });
 
   it("handles concurrent in-flight duplicates with reject and wait strategies", async () => {
-    const service = createIdempotencyService({ pollIntervalMs: 10, waitTimeoutMs: 500 });
+    const service = createIdempotencyService({ pollInterval: 10, waitTimeout: 500 });
 
     let releaseFirst!: () => void;
     const firstGate = new Promise<void>((resolve) => {
@@ -151,7 +151,7 @@ describe("IdempotencyService", () => {
 
     // wait 策略等待首个请求完成后直接重放结果
     const waitPromise = service.execute(
-      { key: "concurrent:1", onConflict: "wait", waitTimeoutMs: 1_000, pollIntervalMs: 10 },
+      { key: "concurrent:1", onConflict: "wait", waitTimeout: 1_000, pollInterval: 10 },
       async () => ({ ok: false, id: 100 }),
     );
 
@@ -178,7 +178,7 @@ describe("IdempotencyService", () => {
       throw new Error("boom");
     });
     const waiter = service.execute(
-      { key: "concurrent:2", onConflict: "wait", waitTimeoutMs: 1_000, pollIntervalMs: 10 },
+      { key: "concurrent:2", onConflict: "wait", waitTimeout: 1_000, pollInterval: 10 },
       async () => "takeover-ok",
     );
     failFirst();
@@ -195,8 +195,8 @@ describe("IdempotencyService", () => {
         {
           key: "concurrent:3",
           onConflict: "wait",
-          waitTimeoutMs: 1_000,
-          pollIntervalMs: 50,
+          waitTimeout: 1_000,
+          pollInterval: 50,
           signal: ac.signal,
         },
         async () => "never",
@@ -205,7 +205,7 @@ describe("IdempotencyService", () => {
 
     await expect(
       service.execute(
-        { key: "concurrent:3", onConflict: "wait", waitTimeoutMs: 35, pollIntervalMs: 10 },
+        { key: "concurrent:3", onConflict: "wait", waitTimeout: 35, pollInterval: 10 },
         async () => "never",
       ),
     ).rejects.toBeInstanceOf(IdempotencyConflictError);
@@ -233,8 +233,8 @@ describe("IdempotencyService", () => {
 
     const service = createIdempotencyService({
       store: wrappedStore,
-      lockTtlMs: 200,
-      renewIntervalMs: 25,
+      lockTtl: 200,
+      renewInterval: 25,
     });
 
     const result = await service.execute({ key: "long:1" }, async () => {
@@ -326,7 +326,7 @@ describe("IdempotencyService", () => {
       close: () => baseStore.close(),
     };
 
-    const service = createIdempotencyService({ store: flakyStore, lockTtlMs: 60_000 });
+    const service = createIdempotencyService({ store: flakyStore, lockTtl: 60_000 });
     let calls = 0;
     const handler = async (): Promise<string> => {
       calls += 1;
@@ -404,7 +404,7 @@ describe("IdempotencyService", () => {
         redis: createFakeRedisClient(),
       } as never),
     ).toThrow(IdempotencyConfigurationError);
-    expect(() => createIdempotencyService({ ttlMs: 0 })).toThrow(IdempotencyConfigurationError);
+    expect(() => createIdempotencyService({ ttl: 0 })).toThrow(IdempotencyConfigurationError);
     expect(() => createIdempotencyService({ mode: "bad" as never })).toThrow(
       IdempotencyConfigurationError,
     );

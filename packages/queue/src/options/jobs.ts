@@ -83,12 +83,12 @@ export function normalizeProcessorOptions(
 /** 校验并归一化单次入队选项。 */
 export function normalizeEnqueueOptions(options: EnqueueOptions | undefined): {
   readonly jobId?: string;
-  readonly delayMs: number;
+  readonly delay: number;
   readonly priority?: number;
   readonly maxAttempts?: number;
   readonly backoff?: QueueBackoffOptions;
   readonly timeout?: number;
-  readonly deduplicationTtlMs?: number;
+  readonly deduplicationTtl?: number;
   readonly headers: Readonly<Record<string, string>>;
   readonly driverOptions?: Readonly<Record<string, unknown>>;
 } {
@@ -100,14 +100,14 @@ export function normalizeEnqueueOptions(options: EnqueueOptions | undefined): {
   }
   const jobId =
     options.jobId === undefined ? undefined : assertJobId(options.jobId, "options.jobId");
-  const delayMs =
-    options.delayMs === undefined
+  const delay =
+    options.delay === undefined
       ? 0
       : assertInteger(
-          options.delayMs,
+          options.delay,
           0,
           MAX_BACKOFF_DELAY_MS,
-          "options.delayMs",
+          "options.delay",
           QueueDefinitionError,
         );
   const priority =
@@ -144,14 +144,14 @@ export function normalizeEnqueueOptions(options: EnqueueOptions | undefined): {
           "options.timeout",
           QueueDefinitionError,
         );
-  const deduplicationTtlMs =
-    options.deduplicationTtlMs === undefined
+  const deduplicationTtl =
+    options.deduplicationTtl === undefined
       ? undefined
       : assertInteger(
-          options.deduplicationTtlMs,
+          options.deduplicationTtl,
           1,
           MAX_BACKOFF_DELAY_MS,
-          "options.deduplicationTtlMs",
+          "options.deduplicationTtl",
           QueueDefinitionError,
         );
   const headers = normalizeHeaders(options.headers, "options.headers");
@@ -161,12 +161,12 @@ export function normalizeEnqueueOptions(options: EnqueueOptions | undefined): {
 
   return Object.freeze({
     ...(jobId === undefined ? {} : { jobId }),
-    delayMs,
+    delay,
     ...(priority === undefined ? {} : { priority }),
     ...(maxAttempts === undefined ? {} : { maxAttempts }),
     ...(backoff === undefined ? {} : { backoff }),
     ...(timeout === undefined ? {} : { timeout }),
-    ...(deduplicationTtlMs === undefined ? {} : { deduplicationTtlMs }),
+    ...(deduplicationTtl === undefined ? {} : { deduplicationTtl }),
     headers,
     ...(options.driverOptions === undefined
       ? {}

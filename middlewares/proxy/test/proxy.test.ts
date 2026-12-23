@@ -233,13 +233,13 @@ describe("@sunxjs/http-proxy", () => {
               prefix: "/timed",
               stripPrefix: true,
               target: upstreamOrigin,
-              timeoutMs: 30,
+              timeout: 30,
             }),
             proxy({
               prefix: "/dead",
               stripPrefix: true,
               target: "http://127.0.0.1:1",
-              timeoutMs: 1_000,
+              timeout: 1_000,
             }),
             proxy({
               prefix: "/bad-rewrite",
@@ -316,9 +316,7 @@ describe("@sunxjs/http-proxy", () => {
         allowedOrigins: ["http://example.com/with-path"],
       }),
     ).toThrow(HttpDefinitionError);
-    expect(() => proxy({ target: "http://example.com", timeoutMs: -1 })).toThrow(
-      HttpDefinitionError,
-    );
+    expect(() => proxy({ target: "http://example.com", timeout: -1 })).toThrow(HttpDefinitionError);
     expect(() => proxy({ target: "http://example.com", unknown: 1 } as never)).toThrow(
       HttpDefinitionError,
     );

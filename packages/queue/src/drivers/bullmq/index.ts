@@ -176,7 +176,7 @@ export class BullMQQueueDriver implements QueueDriver {
       ...(this.#options.connection === undefined ? {} : { connection: this.#options.connection }),
       prefix: this.#prefix,
       concurrency: Math.max(1, options.concurrency),
-      ...(options.lockDurationMs === undefined ? {} : { lockDuration: options.lockDurationMs }),
+      ...(options.lockDuration === undefined ? {} : { lockDuration: options.lockDuration }),
     };
 
     const worker = new mod.Worker(
@@ -262,7 +262,7 @@ export class BullMQQueueDriver implements QueueDriver {
     const state = await job.getState();
     const maxAttempts = job.opts?.attempts ?? 1;
     const attemptsMade = job.attemptsMade ?? 0;
-    const delayMs = job.opts?.delay ?? 0;
+    const delay = job.opts?.delay ?? 0;
     const createdAt = unpacked.createdAt;
 
     return Object.freeze({
@@ -275,9 +275,9 @@ export class BullMQQueueDriver implements QueueDriver {
       attempt: attemptsMade,
       maxAttempts,
       ...(job.opts?.priority === undefined ? {} : { priority: job.opts.priority }),
-      ...(delayMs > 0 ? { delayMs } : {}),
+      ...(delay > 0 ? { delay } : {}),
       createdAt,
-      availableAt: createdAt + delayMs,
+      availableAt: createdAt + delay,
       ...(job.processedOn === undefined ? {} : { startedAt: job.processedOn }),
       ...(job.finishedOn === undefined ? {} : { finishedAt: job.finishedOn }),
       ...(job.failedReason === undefined ? {} : { failedReason: job.failedReason }),
@@ -410,12 +410,12 @@ export class BullMQQueueDriver implements QueueDriver {
       jobId,
       attempts: job.maxAttempts,
     };
-    if (job.delayMs > 0) opts.delay = job.delayMs;
+    if (job.delay > 0) opts.delay = job.delay;
     if (job.priority !== undefined) opts.priority = job.priority;
     if (job.backoff !== undefined) {
       opts.backoff = {
         type: job.backoff.type,
-        delay: job.backoff.delayMs,
+        delay: job.backoff.delay,
       };
     }
     return opts;

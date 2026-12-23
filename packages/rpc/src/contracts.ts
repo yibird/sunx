@@ -61,7 +61,7 @@ export interface RpcObservation {
   readonly kind: RpcProcedureKind;
   readonly protocol: RpcProtocolKind;
   readonly outcome: RpcObservationOutcome;
-  readonly durationMs: number;
+  readonly duration: number;
   readonly chunks?: number;
   readonly rpcCode?: RpcStatusCode;
   readonly error?: unknown;

@@ -67,9 +67,9 @@ const emailModule = EmailModule.forRootAsync({
     from: config.values.mail.from,
     transport: new ResendEmailTransport({
       apiKey: config.values.mail.resendApiKey,
-      timeoutMs: 10_000,
+      timeout: 10_000,
     }),
-    retry: { maxAttempts: 3, delayMs: 250, maxDelayMs: 2_000 },
+    retry: { maxAttempts: 3, delay: 250, maxDelay: 2_000 },
   }),
 });
 ```
@@ -116,7 +116,7 @@ import { WebhookEmailTransport } from "@sunxjs/email/webhook";
 
 const resend = new ResendEmailTransport({
   apiKey: process.env.RESEND_API_KEY!,
-  timeoutMs: 10_000,
+  timeout: 10_000,
 });
 
 const webhook = new WebhookEmailTransport({
@@ -163,7 +163,7 @@ const mailer = createMailer({
 ## 重试、取消与可观测性
 
 - **精确重试**：仅当 `retry.maxAttempts > 1` 且传输层抛出 `EmailTransportError` 且 `retryable === true`（例如 HTTP 429/5xx、网络超时、SMTP 4xx）时执行指数退避（可选抖动 `jitter`）；校验错误、模板错误、HTTP 4xx、SMTP 5xx 与已中止的 `AbortSignal` 绝不重试。
-- **旁路观测与链路透传**：支持 `observer` 与 `observers` 多观测器上报 `operation`、`transport`、`outcome`、`durationMs`、`recipientCount`、`messageCount` 与 `error`，不暴露收件人隐私地址；观测器与 `Logger` 的同步异常及异步拒绝均独立隔离。`onBeforeSend` 钩子可在发信前注入 `X-Request-Id`、`traceparent` 等关联头（异常隔离且执行 CRLF/NUL 校验）。
+- **旁路观测与链路透传**：支持 `observer` 与 `observers` 多观测器上报 `operation`、`transport`、`outcome`、`duration`、`recipientCount`、`messageCount` 与 `error`，不暴露收件人隐私地址；观测器与 `Logger` 的同步异常及异步拒绝均独立隔离。`onBeforeSend` 钩子可在发信前注入 `X-Request-Id`、`traceparent` 等关联头（异常隔离且执行 CRLF/NUL 校验）。
 - **生命周期**：`Mailer` 实现 `onApplicationShutdown()`、`onModuleDestroy()`、`dispose()` 与 `[Symbol.asyncDispose]()`（支持 `await using`），`close()` 幂等且遵守传输器所有权（默认仅关闭自动创建的传输器，或显式 `ownsTransport: true` 时关闭外部传输器）。
 
 ## 与 `@sunxjs/queue` 组合实现异步削峰发信
@@ -190,7 +190,7 @@ class AsyncEmailService {
   enqueueWelcome(job: WelcomeEmailJob) {
     return this.queues.enqueue("emails", job, {
       attempts: 5,
-      backoff: { type: "exponential", delayMs: 1_000 },
+      backoff: { type: "exponential", delay: 1_000 },
     });
   }
 

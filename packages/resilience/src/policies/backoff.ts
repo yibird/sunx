@@ -17,11 +17,11 @@ export type RetryJitterStrategy = "none" | "full" | "equal" | "decorrelated";
 export function calculateRetryDelay(options: {
   readonly attempt: number;
   readonly backoff: RetryBackoffStrategy;
-  readonly baseDelayMs: number;
-  readonly maxDelayMs: number;
+  readonly baseDelay: number;
+  readonly maxDelay: number;
   readonly factor: number;
   readonly jitter: RetryJitterStrategy;
-  readonly previousDelayMs?: number;
+  readonly previousDelay?: number;
   readonly random?: () => number;
 }): number {
   const rand = options.random ?? Math.random;
@@ -29,21 +29,21 @@ export function calculateRetryDelay(options: {
   let raw: number;
 
   if (options.jitter === "decorrelated") {
-    const prev = options.previousDelayMs ?? options.baseDelayMs;
-    const upper = Math.max(options.baseDelayMs, prev * 3);
-    raw = options.baseDelayMs + clampedRand * (upper - options.baseDelayMs);
-    return Math.round(Math.min(options.maxDelayMs, Math.max(0, raw)));
+    const prev = options.previousDelay ?? options.baseDelay;
+    const upper = Math.max(options.baseDelay, prev * 3);
+    raw = options.baseDelay + clampedRand * (upper - options.baseDelay);
+    return Math.round(Math.min(options.maxDelay, Math.max(0, raw)));
   }
 
   if (options.backoff === "fixed") {
-    raw = options.baseDelayMs;
+    raw = options.baseDelay;
   } else if (options.backoff === "linear") {
-    raw = options.baseDelayMs * options.attempt;
+    raw = options.baseDelay * options.attempt;
   } else {
-    raw = options.baseDelayMs * options.factor ** (options.attempt - 1);
+    raw = options.baseDelay * options.factor ** (options.attempt - 1);
   }
 
-  const capped = Math.min(options.maxDelayMs, Math.max(0, raw));
+  const capped = Math.min(options.maxDelay, Math.max(0, raw));
   if (options.jitter === "none" || capped === 0) {
     return Math.round(capped);
   }

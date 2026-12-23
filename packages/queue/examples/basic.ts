@@ -53,7 +53,7 @@ const queueModule = QueueModule.forRoot({
   modules: [emailModule],
   defaults: {
     maxAttempts: 3,
-    backoff: { type: "exponential", delayMs: 20 },
+    backoff: { type: "exponential", delay: 20 },
   },
 });
 

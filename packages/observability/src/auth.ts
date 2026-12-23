@@ -66,9 +66,9 @@ export function authTelemetry(
 
         safeTelemetry(() => telemetry.counter?.("auth.operations", 1, attributes));
 
-        if (isNonNegativeFinite(observation.durationMs)) {
+        if (isNonNegativeFinite(observation.duration)) {
           safeTelemetry(() =>
-            telemetry.histogram?.("auth.operation.duration", observation.durationMs, attributes),
+            telemetry.histogram?.("auth.operation.duration", observation.duration, attributes),
           );
         }
 

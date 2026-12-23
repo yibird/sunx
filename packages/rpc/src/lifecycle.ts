@@ -7,7 +7,7 @@ import { RpcTimeoutError } from "./errors.ts";
 export function bindAbort(
   controller: AbortController,
   externalSignal: AbortSignal | undefined,
-  timeoutMs: number,
+  timeout: number,
 ): () => void {
   const cleanups: Array<() => void> = [];
   if (externalSignal) {
@@ -19,12 +19,12 @@ export function bindAbort(
       cleanups.push(() => externalSignal.removeEventListener("abort", onAbort));
     }
   }
-  if (timeoutMs > 0) {
+  if (timeout > 0) {
     const timer = setTimeout(() => {
       if (!controller.signal.aborted) {
-        controller.abort(new RpcTimeoutError(timeoutMs));
+        controller.abort(new RpcTimeoutError(timeout));
       }
-    }, timeoutMs);
+    }, timeout);
     if (typeof (timer as { unref?: () => void }).unref === "function") {
       (timer as { unref: () => void }).unref();
     }
@@ -57,13 +57,13 @@ export function trackActive(
 }
 
 /**
- * 中止所有在途控制器并等待在途任务收敛（受 `timeoutMs` 保护）。
+ * 中止所有在途控制器并等待在途任务收敛（受 `timeout` 保护）。
  * 生命周期状态迁移由调用方负责，这里只做共用的中止 + 等待。
  */
 export async function drainActiveWork(args: {
   readonly activeControllers: Set<AbortController>;
   readonly activeWork: Set<Promise<unknown>>;
-  readonly timeoutMs: number;
+  readonly timeout: number;
   readonly reason: Error;
 }): Promise<void> {
   for (const ac of args.activeControllers) {
@@ -72,7 +72,7 @@ export async function drainActiveWork(args: {
   if (args.activeWork.size === 0) return;
 
   const pending = Promise.allSettled([...args.activeWork]);
-  if (args.timeoutMs <= 0) {
+  if (args.timeout <= 0) {
     await pending;
     return;
   }
@@ -82,7 +82,7 @@ export async function drainActiveWork(args: {
     await Promise.race([
       pending,
       new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, args.timeoutMs);
+        timer = setTimeout(resolve, args.timeout);
         if (typeof (timer as { unref?: () => void }).unref === "function") {
           (timer as { unref: () => void }).unref();
         }

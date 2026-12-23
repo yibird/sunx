@@ -341,7 +341,7 @@ describe("@sunxjs/rpc TypeScript end-to-end RPC", () => {
     const server = createRpcServer({
       router,
       maxBodyBytes: 64,
-      timeoutMs: 40,
+      timeout: 40,
     });
 
     // Oversized body -> 413 Payload Too Large (resource_exhausted)

@@ -126,7 +126,7 @@ export interface HttpAuthToolkit<TSchema extends AuthSchema> {
   ): <T>(target: T, context: DecoratorTargetContext) => T;
   getSession(ctx: HttpContext): AuthSession<TSchema> | undefined;
   requireSession(ctx: HttpContext): AuthSession<TSchema>;
-  setCookie(ctx: Pick<HttpContext, "cookies">, token: string, maxAgeMs?: number): void;
+  setCookie(ctx: Pick<HttpContext, "cookies">, token: string, ttl?: number): void;
   clearCookie(ctx: Pick<HttpContext, "cookies">): void;
   login(
     ctx: Pick<HttpContext, "cookies">,

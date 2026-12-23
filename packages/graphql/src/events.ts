@@ -18,7 +18,7 @@ export interface GraphQLSchemaBuiltEvent {
   readonly path: string;
   readonly typeCount: number;
   readonly resolverCount: number;
-  readonly durationMs: number;
+  readonly duration: number;
   readonly timestamp: number;
 }
 
@@ -34,7 +34,7 @@ export interface GraphQLOperationCompletedEvent {
   readonly operationName: string | undefined;
   readonly operationType: "query" | "mutation" | "subscription" | "unknown";
   readonly transport: "http" | "sse" | "ws" | "internal";
-  readonly durationMs: number;
+  readonly duration: number;
   readonly errorCount: number;
   readonly cached: boolean;
   readonly timestamp: number;
@@ -44,7 +44,7 @@ export interface GraphQLOperationFailedEvent {
   readonly operationName: string | undefined;
   readonly operationType: "query" | "mutation" | "subscription" | "unknown";
   readonly transport: "http" | "sse" | "ws" | "internal";
-  readonly durationMs: number;
+  readonly duration: number;
   readonly reason: string;
   readonly timestamp: number;
 }
@@ -58,7 +58,7 @@ export interface GraphQLSubscriptionStartedEvent {
 export interface GraphQLSubscriptionCompletedEvent {
   readonly operationName: string | undefined;
   readonly transport: "sse" | "ws" | "internal";
-  readonly durationMs: number;
+  readonly duration: number;
   readonly eventCount: number;
   readonly timestamp: number;
 }

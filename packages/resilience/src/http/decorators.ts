@@ -47,7 +47,7 @@ export function Bulkhead(options: BulkheadPolicy | BulkheadPolicyOptions) {
   return SetMetadata(BULKHEAD_METADATA, options);
 }
 
-/** 在 Controller 类或路由方法上声明弹性超时元数据（与 `@sunxjs/http` 内置 `timeoutMs` 互补）。 */
+/** 在 Controller 类或路由方法上声明弹性超时元数据（与 `@sunxjs/http` 内置 `timeout` 互补）。 */
 export function Timeout(options: number | TimeoutPolicy | TimeoutPolicyOptions) {
   return SetMetadata(TIMEOUT_METADATA, options);
 }

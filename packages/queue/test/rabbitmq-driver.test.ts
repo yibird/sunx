@@ -18,7 +18,7 @@ function makeJob(queue: string, overrides: Partial<DriverJobEnvelope> = {}): Dri
     headers: overrides.headers ?? { "x-region": "cn" },
     attempt: overrides.attempt ?? 0,
     maxAttempts: overrides.maxAttempts ?? 3,
-    delayMs: overrides.delayMs ?? 0,
+    delay: overrides.delay ?? 0,
     createdAt: overrides.createdAt ?? 1_700_000_000_000,
     ...(overrides.priority === undefined ? {} : { priority: overrides.priority }),
     ...(overrides.deduplicationKey === undefined
@@ -110,7 +110,7 @@ test("RabbitMQQueueDriver uses rabbitmq-client Publisher (confirm+retries), Cons
   });
 
   // 诚实拒绝不支持的能力
-  await expect(driver.enqueue(makeJob("orders", { delayMs: 100 }))).rejects.toThrow(
+  await expect(driver.enqueue(makeJob("orders", { delay: 100 }))).rejects.toThrow(
     QueueCapabilityError,
   );
   await expect(driver.enqueue(makeJob("orders", { priority: 1 }))).rejects.toThrow(
@@ -157,7 +157,7 @@ test("RabbitMQQueueDriver uses rabbitmq-client Publisher (confirm+retries), Cons
     async (delivery) => {
       trace.push(`${delivery.id}:${delivery.attempt}`);
       if (delivery.id === "retry-1" && delivery.attempt === 1) {
-        await delivery.nack({ requeue: true, delayMs: 0, reason: "try-again" });
+        await delivery.nack({ requeue: true, delay: 0, reason: "try-again" });
         return;
       }
       if (delivery.id === "dead-1") {
@@ -248,7 +248,7 @@ test("RabbitMQQueueDriver supports x-delayed-message, ttl-dlx, priority mapping,
 
   await delayedDriver.enqueue(makeJob("p", { id: "low", priority: 10 }));
   await delayedDriver.enqueue(makeJob("p", { id: "high", priority: 1 }));
-  await delayedDriver.enqueue(makeJob("p", { id: "later", delayMs: 120 }));
+  await delayedDriver.enqueue(makeJob("p", { id: "later", delay: 120 }));
 
   expect(delayedDriver.ownsConnection).toBe(false);
   expect(broker1.exchanges.get("sunx.p.delayed")?.type).toBe("x-delayed-message");
@@ -290,7 +290,7 @@ test("RabbitMQQueueDriver supports x-delayed-message, ttl-dlx, priority mapping,
     { concurrency: 1 },
   );
 
-  await ttlDriver.enqueue(makeJob("t", { id: "ttl-job", delayMs: 80 }));
+  await ttlDriver.enqueue(makeJob("t", { id: "ttl-job", delay: 80 }));
   expect((await ttlDriver.getStats("t")).delayed).toBe(1);
   expect(delivered2).toEqual([]);
 

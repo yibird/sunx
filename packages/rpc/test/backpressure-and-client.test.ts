@@ -155,7 +155,7 @@ describe("@sunxjs/rpc client stream timeout", () => {
     const _router = buildRouter(() => undefined);
     const client = createRpcClient<typeof _router>({
       baseUrl: "http://local/rpc",
-      timeoutMs: 20,
+      timeout: 20,
       fetch: (req) =>
         new Promise((_resolve, reject) =>
           req.signal.addEventListener("abort", () => reject(req.signal.reason), { once: true }),
@@ -167,7 +167,7 @@ describe("@sunxjs/rpc client stream timeout", () => {
     });
   });
 
-  test("honors per-call timeoutMs on a stream call", async () => {
+  test("honors per-call timeout on a stream call", async () => {
     let finalized = 0;
     const router = buildRouter(() => {
       finalized++;
@@ -179,7 +179,7 @@ describe("@sunxjs/rpc client stream timeout", () => {
     const received: Array<{ n: number }> = [];
     let caught: unknown;
     try {
-      for await (const chunk of client.silent.stream(undefined, { timeoutMs: 60 })) {
+      for await (const chunk of client.silent.stream(undefined, { timeout: 60 })) {
         received.push(chunk);
       }
     } catch (error) {
@@ -199,10 +199,10 @@ describe("@sunxjs/rpc client stream timeout", () => {
     await server.close();
   });
 
-  test("honors the client-level default timeoutMs on a stream call", async () => {
+  test("honors the client-level default timeout on a stream call", async () => {
     const router = buildRouter(() => undefined);
     const server = createRpcServer({ router });
-    const client = createTestRpcClient<typeof router>(server, { timeoutMs: 60 });
+    const client = createTestRpcClient<typeof router>(server, { timeout: 60 });
 
     let caught: unknown;
     try {
@@ -226,7 +226,7 @@ describe("@sunxjs/rpc client stream timeout", () => {
       }),
     });
     const server = createRpcServer({ router });
-    const client = createTestRpcClient<typeof router>(server, { timeoutMs: 2_000 });
+    const client = createTestRpcClient<typeof router>(server, { timeout: 2_000 });
 
     const received: Array<{ n: number }> = [];
     for await (const chunk of client.quick.stream()) received.push(chunk);

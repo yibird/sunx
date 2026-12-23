@@ -19,7 +19,7 @@ export type IdempotencyEvent = (typeof IDEMPOTENCY_EVENTS)[keyof typeof IDEMPOTE
 export interface IdempotencyRecordAcquiredEvent {
   readonly key: string;
   readonly store: string;
-  readonly lockTtlMs: number;
+  readonly lockTtl: number;
   readonly timestamp: number;
 }
 
@@ -28,7 +28,7 @@ export interface IdempotencyRecordReplayedEvent {
   readonly key: string;
   readonly store: string;
   readonly waited: boolean;
-  readonly durationMs: number;
+  readonly duration: number;
   readonly timestamp: number;
 }
 
@@ -36,8 +36,8 @@ export interface IdempotencyRecordReplayedEvent {
 export interface IdempotencyRecordCompletedEvent {
   readonly key: string;
   readonly store: string;
-  readonly ttlMs: number;
-  readonly durationMs: number;
+  readonly ttl: number;
+  readonly duration: number;
   readonly timestamp: number;
 }
 

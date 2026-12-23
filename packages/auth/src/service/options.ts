@@ -1,7 +1,7 @@
 import { isPositiveInteger, isRecord } from "@sunxjs/core/internal";
 import {
-  assertDurationMs,
-  assertNonNegativeDurationMs,
+  assertDuration,
+  assertNonNegativeDuration,
   type AuthSchema,
   type AuthSession,
   type AuthSessionRecord,
@@ -104,7 +104,7 @@ export function normalizeJwtConfig(jwt: AuthJwtModeOptions | undefined): Normali
     ...(jwt.keys === undefined ? {} : { verifyKeys: jwt.keys }),
     ...(jwt.issuer === undefined ? {} : { issuer: jwt.issuer }),
     ...(jwt.audience === undefined ? {} : { audience: jwt.audience }),
-    clockToleranceMs: jwt.clockToleranceMs ?? 0,
+    clockTolerance: jwt.clockTolerance ?? 0,
     ...(jwt.maxTokenLength === undefined ? {} : { maxTokenLength: jwt.maxTokenLength }),
   };
 }
@@ -119,13 +119,13 @@ export function validateAuthServiceOptions(options: unknown): void {
   if (mode !== "stateful" && mode !== "jwt" && mode !== "hybrid-jwt") {
     throw new AuthConfigurationError('Auth mode must be "stateful", "jwt", or "hybrid-jwt".');
   }
-  if (options.ttl !== undefined) assertDurationMs(options.ttl, "ttl");
-  if (options.activeTimeout !== undefined) assertDurationMs(options.activeTimeout, "activeTimeout");
+  if (options.ttl !== undefined) assertDuration(options.ttl, "ttl");
+  if (options.activeTimeout !== undefined) assertDuration(options.activeTimeout, "activeTimeout");
   if (options.renewThrottle !== undefined) {
-    assertNonNegativeDurationMs(options.renewThrottle, "renewThrottle");
+    assertNonNegativeDuration(options.renewThrottle, "renewThrottle");
   }
   if (options.tombstoneTtl !== undefined) {
-    assertNonNegativeDurationMs(options.tombstoneTtl, "tombstoneTtl");
+    assertNonNegativeDuration(options.tombstoneTtl, "tombstoneTtl");
   }
   if (
     options.tokenByteLength !== undefined &&
@@ -172,7 +172,7 @@ export function validateAuthServiceOptions(options: unknown): void {
       throw new AuthConfigurationError("permissionCache must provide a valid cache instance.");
     }
     if (options.permissionCache.ttl !== undefined) {
-      assertDurationMs(options.permissionCache.ttl, "permissionCache.ttl");
+      assertDuration(options.permissionCache.ttl, "permissionCache.ttl");
     }
   }
 }

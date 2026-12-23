@@ -201,7 +201,7 @@ export class GraphQLServer implements OnModuleInit, OnModuleDestroy {
     this.#validationRules = rules;
     this.schemaHost.attach(graphql, schema);
 
-    const durationMs = Date.now() - startedAt;
+    const duration = Date.now() - startedAt;
     const typeCount = Object.keys(schema.getTypeMap()).filter((n) => !n.startsWith("__")).length;
     safeLog(() =>
       this.#logger?.debug(`GraphQL schema built (${mode}) at "${this.path}".`, {
@@ -210,7 +210,7 @@ export class GraphQLServer implements OnModuleInit, OnModuleDestroy {
         path: this.path,
         typeCount,
         resolverCount: resolverInstances.length,
-        durationMs,
+        duration,
       }),
     );
     safeEmit(this.#eventBus, GRAPHQL_EVENTS.SchemaBuilt, {
@@ -218,7 +218,7 @@ export class GraphQLServer implements OnModuleInit, OnModuleDestroy {
       path: this.path,
       typeCount,
       resolverCount: resolverInstances.length,
-      durationMs,
+      duration,
       timestamp: Date.now(),
     });
   }
@@ -328,7 +328,7 @@ export class GraphQLServer implements OnModuleInit, OnModuleDestroy {
       operationName: input.operationName,
       operationType: opType,
       transport: "internal",
-      durationMs: Date.now() - startedAt,
+      duration: Date.now() - startedAt,
       errorCount: formatted.errors?.length ?? 0,
       cached: parsed.cached,
       timestamp: Date.now(),
@@ -462,7 +462,7 @@ export class GraphQLServer implements OnModuleInit, OnModuleDestroy {
             safeEmit(this.#eventBus, GRAPHQL_EVENTS.SubscriptionCompleted, {
               operationName: reqData.operationName,
               transport: "sse",
-              durationMs: Date.now() - startedAt,
+              duration: Date.now() - startedAt,
               eventCount,
               timestamp: Date.now(),
             });
@@ -499,7 +499,7 @@ export class GraphQLServer implements OnModuleInit, OnModuleDestroy {
         operationName: reqData.operationName,
         operationType: opType,
         transport: "http",
-        durationMs: Date.now() - startedAt,
+        duration: Date.now() - startedAt,
         errorCount: formatted.errors?.length ?? 0,
         cached: parsed.cached,
         timestamp: Date.now(),
@@ -514,7 +514,7 @@ export class GraphQLServer implements OnModuleInit, OnModuleDestroy {
         operationName: reqData.operationName,
         operationType: opType,
         transport: "http",
-        durationMs: Date.now() - startedAt,
+        duration: Date.now() - startedAt,
         reason: errorMessage(error),
         timestamp: Date.now(),
       });

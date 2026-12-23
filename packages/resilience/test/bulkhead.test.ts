@@ -61,7 +61,7 @@ describe("BulkheadPolicy", () => {
     expect(bh.snapshot().kind).toBe("bulkhead");
   });
 
-  test("supports queueTimeoutMs and AbortSignal cancellation while queued without leaking slots", async () => {
+  test("supports queueTimeout and AbortSignal cancellation while queued without leaking slots", async () => {
     const eventBus = createEventBus();
     const rejectedEvents: Array<{ reason: string }> = [];
     eventBus.on(RESILIENCE_EVENTS.BulkheadRejected, (e) => {
@@ -72,7 +72,7 @@ describe("BulkheadPolicy", () => {
       name: "queue-test",
       maxConcurrent: 1,
       maxQueue: 3,
-      queueTimeoutMs: 25,
+      queueTimeout: 25,
       eventBus,
     });
 

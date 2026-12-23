@@ -57,11 +57,11 @@ describe("@sunxjs/idempotency regressions", () => {
     expect(() => new MemoryIdempotencyStore({ maxBytes: 0 })).toThrow(
       IdempotencyConfigurationError,
     );
-    expect(() => new MemoryIdempotencyStore({ sweepIntervalMs: -1 })).toThrow(
+    expect(() => new MemoryIdempotencyStore({ sweepInterval: -1 })).toThrow(
       IdempotencyConfigurationError,
     );
 
-    const store = new MemoryIdempotencyStore({ maxBytes: 2048, sweepIntervalMs: 0, clock });
+    const store = new MemoryIdempotencyStore({ maxBytes: 2048, sweepInterval: 0, clock });
     const rawResp = new Response(new Uint8Array([10, 20, 30, 40]), {
       status: 201,
       headers: { "content-type": "application/octet-stream" },
@@ -76,11 +76,11 @@ describe("@sunxjs/idempotency regressions", () => {
       expect(ser.serialized.bodyBase64).toBe("");
       expect(getRawBodyBytes(ser.serialized)).toBeInstanceOf(Uint8Array);
 
-      await store.acquire({ key: "raw:1", lockToken: "t1", lockTtlMs: 5_000 });
+      await store.acquire({ key: "raw:1", lockToken: "t1", lockTtl: 5_000 });
       await store.complete({
         key: "raw:1",
         lockToken: "t1",
-        ttlMs: 10_000,
+        ttl: 10_000,
         value: ser.serialized,
       });
       const loaded = await store.get("raw:1");
@@ -92,18 +92,18 @@ describe("@sunxjs/idempotency regressions", () => {
     }
 
     // processing 锁占用容量时绝不淘汰，写入超出 maxBytes 的新记录抛出 IdempotencyStoreError
-    const tight = new MemoryIdempotencyStore({ maxBytes: 500, sweepIntervalMs: 0, clock });
-    await tight.acquire({ key: "p1", lockToken: "t1", lockTtlMs: 5_000 });
-    await tight.acquire({ key: "p2", lockToken: "t2", lockTtlMs: 5_000 });
+    const tight = new MemoryIdempotencyStore({ maxBytes: 500, sweepInterval: 0, clock });
+    await tight.acquire({ key: "p1", lockToken: "t1", lockTtl: 5_000 });
+    await tight.acquire({ key: "p2", lockToken: "t2", lockTtl: 5_000 });
     await expect(
-      tight.acquire({ key: "p3-very-long-key".repeat(20), lockToken: "t3", lockTtlMs: 5_000 }),
+      tight.acquire({ key: "p3-very-long-key".repeat(20), lockToken: "t3", lockTtl: 5_000 }),
     ).rejects.toBeInstanceOf(IdempotencyStoreError);
     expect((await tight.get("p1"))?.state).toBe("processing");
     expect((await tight.get("p2"))?.state).toBe("processing");
 
     // 定时 TTL 清理
-    const sweeper = new MemoryIdempotencyStore({ sweepIntervalMs: 10, clock });
-    await sweeper.acquire({ key: "ttl-1", lockToken: "t1", lockTtlMs: 50 });
+    const sweeper = new MemoryIdempotencyStore({ sweepInterval: 10, clock });
+    await sweeper.acquire({ key: "ttl-1", lockToken: "t1", lockTtl: 50 });
     now += 100;
     await Bun.sleep(25);
     expect(sweeper.size).toBe(0);
@@ -114,7 +114,7 @@ describe("@sunxjs/idempotency regressions", () => {
   });
 
   it("IdempotencyMiddleware skips ctx.signal when onConflict is reject, uses ctx.get/set, and coalesces in-process wait callers", async () => {
-    const service = createIdempotencyService({ pollIntervalMs: 5000 });
+    const service = createIdempotencyService({ pollInterval: 5000 });
     const mw = createIdempotencyMiddleware(service, { onConflict: "reject" });
     const route = {
       method: "POST",
@@ -150,7 +150,7 @@ describe("@sunxjs/idempotency regressions", () => {
     expect(res.status).toBe(201);
     expect(signalAccessed).toBe(false);
 
-    // 同进程 wait 合并：pollIntervalMs=5000ms，但前序请求在 15ms 后完成，等待方应立即唤醒返回！
+    // 同进程 wait 合并：pollInterval=5000ms，但前序请求在 15ms 后完成，等待方应立即唤醒返回！
     const started = performance.now();
     const p1 = service.execute({ key: "coalesce-1", onConflict: "wait" }, async () => {
       await Bun.sleep(15);
@@ -176,19 +176,19 @@ describe("@sunxjs/idempotency regressions", () => {
     const client = createFakeRedisClient({ mode: "bun" });
     const store = new RedisIdempotencyStore({ client });
 
-    await store.acquire({ key: "k1", lockToken: "t1", lockTtlMs: 5_000 });
+    await store.acquire({ key: "k1", lockToken: "t1", lockTtl: 5_000 });
     expect(client.commands.at(-1)?.command).toBe("EVAL");
 
-    await store.acquire({ key: "k2", lockToken: "t2", lockTtlMs: 5_000 });
+    await store.acquire({ key: "k2", lockToken: "t2", lockTtl: 5_000 });
     expect(client.commands.at(-1)?.command).toBe("EVALSHA");
 
     // 模拟 Redis SCRIPT FLUSH：下次 EVALSHA 抛 NOSCRIPT，应自动回退 EVAL 并在之后重新使用 EVALSHA。
     await client.send!("SCRIPT", ["FLUSH"]);
-    await store.acquire({ key: "k3", lockToken: "t3", lockTtlMs: 5_000 });
+    await store.acquire({ key: "k3", lockToken: "t3", lockTtl: 5_000 });
     expect(client.commands.at(-2)?.command).toBe("EVALSHA");
     expect(client.commands.at(-1)?.command).toBe("EVAL");
 
-    await store.acquire({ key: "k4", lockToken: "t4", lockTtlMs: 5_000 });
+    await store.acquire({ key: "k4", lockToken: "t4", lockTtl: 5_000 });
     expect(client.commands.at(-1)?.command).toBe("EVALSHA");
 
     await store.close();

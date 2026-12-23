@@ -40,18 +40,18 @@ export function verifyRateLimitStoreContract(
           key: "user-a",
           algorithm: "sliding-window",
           limit: 2,
-          windowMs: 1000,
+          window: 1000,
           cost: 1,
         });
         expect(d1.allowed).toBe(true);
         expect(d1.remaining).toBe(1);
-        expect(d1.retryAfterMs).toBe(0);
+        expect(d1.retryAfter).toBe(0);
 
         const d2 = await harness.store.consume({
           key: "user-a",
           algorithm: "sliding-window",
           limit: 2,
-          windowMs: 1000,
+          window: 1000,
           cost: 1,
         });
         expect(d2.allowed).toBe(true);
@@ -61,19 +61,19 @@ export function verifyRateLimitStoreContract(
           key: "user-a",
           algorithm: "sliding-window",
           limit: 2,
-          windowMs: 1000,
+          window: 1000,
           cost: 1,
         });
         expect(d3.allowed).toBe(false);
         expect(d3.remaining).toBe(0);
-        expect(d3.retryAfterMs).toBeGreaterThan(0);
+        expect(d3.retryAfter).toBeGreaterThan(0);
 
         // 不同 key 互不影响
         const other = await harness.store.consume({
           key: "user-b",
           algorithm: "sliding-window",
           limit: 2,
-          windowMs: 1000,
+          window: 1000,
           cost: 1,
         });
         expect(other.allowed).toBe(true);
@@ -84,7 +84,7 @@ export function verifyRateLimitStoreContract(
           key: "user-a",
           algorithm: "sliding-window",
           limit: 2,
-          windowMs: 1000,
+          window: 1000,
           cost: 1,
         });
         expect(recovered.allowed).toBe(true);
@@ -101,7 +101,7 @@ export function verifyRateLimitStoreContract(
           key: "api-key-1",
           algorithm: "token-bucket",
           limit: 5,
-          windowMs: 1000,
+          window: 1000,
           refillPerSecond: 5,
           cost: 3,
         });
@@ -112,12 +112,12 @@ export function verifyRateLimitStoreContract(
           key: "api-key-1",
           algorithm: "token-bucket",
           limit: 5,
-          windowMs: 1000,
+          window: 1000,
           refillPerSecond: 5,
           cost: 3,
         });
         expect(d2.allowed).toBe(false);
-        expect(d2.retryAfterMs).toBeGreaterThanOrEqual(190);
+        expect(d2.retryAfter).toBeGreaterThanOrEqual(190);
 
         // 推进 250ms 应补充 1.25 个令牌 -> 总计 3.25 >= 3
         harness.advance(250);
@@ -125,7 +125,7 @@ export function verifyRateLimitStoreContract(
           key: "api-key-1",
           algorithm: "token-bucket",
           limit: 5,
-          windowMs: 1000,
+          window: 1000,
           refillPerSecond: 5,
           cost: 3,
         });
@@ -137,7 +137,7 @@ export function verifyRateLimitStoreContract(
           key: "api-key-1",
           algorithm: "token-bucket",
           limit: 5,
-          windowMs: 1000,
+          window: 1000,
           refillPerSecond: 5,
           cost: 5,
         });

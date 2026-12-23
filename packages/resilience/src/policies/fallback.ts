@@ -19,7 +19,7 @@ import {
 export interface FallbackEventInfo {
   readonly policy: string;
   readonly error: unknown;
-  readonly durationMs: number;
+  readonly duration: number;
 }
 
 /** `fallback()` / `FallbackPolicy` 配置选项。 */
@@ -91,7 +91,7 @@ export class FallbackPolicy<TFallback = unknown> implements ResiliencePolicy<TFa
           policy: this.name,
           kind: this.kind,
           outcome: "success",
-          durationMs: Math.max(0, this.#emitter.clock.now() - startedAt),
+          duration: Math.max(0, this.#emitter.clock.now() - startedAt),
         });
       }
       return result;
@@ -104,10 +104,10 @@ export class FallbackPolicy<TFallback = unknown> implements ResiliencePolicy<TFa
       }
 
       const fallbackValue = await this.#handler(error, context);
-      const durationMs = Math.max(0, this.#emitter.clock.now() - startedAt);
+      const duration = Math.max(0, this.#emitter.clock.now() - startedAt);
       if (this.#onFallback) {
         try {
-          this.#onFallback(Object.freeze({ policy: this.name, error, durationMs }));
+          this.#onFallback(Object.freeze({ policy: this.name, error, duration }));
         } catch {
           // 隔离旁路异常
         }
@@ -115,7 +115,7 @@ export class FallbackPolicy<TFallback = unknown> implements ResiliencePolicy<TFa
       if (this.#emitter.hasEventBus) {
         this.#emitter.emitEvent(RESILIENCE_EVENTS.FallbackTriggered, {
           policy: this.name,
-          durationMs,
+          duration,
         });
       }
       if (this.#emitter.hasObservers) {
@@ -123,7 +123,7 @@ export class FallbackPolicy<TFallback = unknown> implements ResiliencePolicy<TFa
           policy: this.name,
           kind: this.kind,
           outcome: "fallback",
-          durationMs,
+          duration,
           event: RESILIENCE_EVENTS.FallbackTriggered,
           error,
         });
@@ -132,7 +132,7 @@ export class FallbackPolicy<TFallback = unknown> implements ResiliencePolicy<TFa
         this.#emitter.logWarn(`Resilience fallback "${this.name}" triggered`, {
           event: RESILIENCE_EVENTS.FallbackTriggered,
           policy: this.name,
-          durationMs,
+          duration,
         });
       }
       return fallbackValue;

@@ -111,10 +111,10 @@ export function createFakeRedisAuthClient(clock: AuthClock = systemAuthClock): F
     return entry;
   };
 
-  const setString = (key: string, value: string, pxMs?: number): void => {
+  const setString = (key: string, value: string, px?: number): void => {
     strings.set(key, {
       value,
-      ...(pxMs === undefined ? {} : { expiresAt: clock.now() + pxMs }),
+      ...(px === undefined ? {} : { expiresAt: clock.now() + px }),
     });
   };
 
@@ -211,14 +211,14 @@ export function createFakeRedisAuthClient(clock: AuthClock = systemAuthClock): F
         case "SET": {
           const key = args[0]!;
           const value = args[1]!;
-          let pxMs: number | undefined;
+          let px: number | undefined;
           for (let i = 2; i < args.length; i++) {
             if (args[i]?.toUpperCase() === "PX" && args[i + 1] !== undefined) {
-              pxMs = Number(args[i + 1]);
+              px = Number(args[i + 1]);
               i++;
             }
           }
-          setString(key, value, pxMs);
+          setString(key, value, px);
           return "OK";
         }
         case "DEL": {

@@ -280,7 +280,7 @@ export function httpResilience(options: HttpResilienceOptions = {}): HttpResilie
             ? new TimeoutPolicy({
                 ...hooks,
                 name: `${route.method} ${route.path}:timeout`,
-                timeoutMs: toMeta,
+                timeout: toMeta,
               })
             : new TimeoutPolicy({
                 ...hooks,

@@ -1,6 +1,6 @@
 import { isRecord } from "@sunxjs/core/internal";
 import {
-  assertDurationMs,
+  assertDuration,
   type AuthClock,
   type AuthConcurrencyPolicy,
   type AuthMode,
@@ -32,10 +32,10 @@ import type {
 interface SessionTokensHost<TSchema extends AuthSchema> {
   readonly mode: AuthMode;
   readonly store: AuthStore | undefined;
-  readonly ttlMs: number;
-  readonly activeTimeoutMs: number | undefined;
-  readonly renewThrottleMs: number;
-  readonly tombstoneTtlMs: number;
+  readonly ttl: number;
+  readonly activeTimeout: number | undefined;
+  readonly renewThrottle: number;
+  readonly tombstoneTtl: number;
   readonly tokenByteLength: number;
   readonly tokenPrefix: string;
   readonly concurrencyPolicy: AuthConcurrencyPolicy;
@@ -57,21 +57,20 @@ export class SessionTokens<TSchema extends AuthSchema> {
     options: LoginOptions<TSchema>,
   ): Promise<LoginResult<TSchema>> {
     const now = this.host.clock.now();
-    const ttlMs =
-      options.ttl === undefined ? this.host.ttlMs : assertDurationMs(options.ttl, "ttl");
-    const activeTimeoutMs =
+    const ttl = options.ttl === undefined ? this.host.ttl : assertDuration(options.ttl, "ttl");
+    const activeTimeout =
       options.activeTimeout === undefined
-        ? this.host.activeTimeoutMs
-        : assertDurationMs(options.activeTimeout, "activeTimeout");
-    const expiresAt = now + ttlMs;
+        ? this.host.activeTimeout
+        : assertDuration(options.activeTimeout, "activeTimeout");
+    const expiresAt = now + ttl;
     const activeExpiresAt =
-      activeTimeoutMs === undefined ? undefined : Math.min(expiresAt, now + activeTimeoutMs);
+      activeTimeout === undefined ? undefined : Math.min(expiresAt, now + activeTimeout);
     const data = Object.freeze({ ...options.data }) as Readonly<TSchema["data"]>;
     const device = options.device;
     const sessionId = Bun.randomUUIDv7();
 
     if (this.host.mode === "jwt") {
-      const token = await this.#signSessionJwt(sessionId, subjectId, ttlMs, device, data);
+      const token = await this.#signSessionJwt(sessionId, subjectId, ttl, device, data);
       const session: AuthSession<TSchema> = Object.freeze({
         sessionId,
         realm: this.host.realm,
@@ -122,7 +121,7 @@ export class SessionTokens<TSchema extends AuthSchema> {
     let token: string;
     let tokenHash: string;
     if (this.host.mode === "hybrid-jwt") {
-      token = await this.#signSessionJwt(sessionId, subjectId, ttlMs, device, data);
+      token = await this.#signSessionJwt(sessionId, subjectId, ttl, device, data);
       tokenHash = sha256Base64Url(token);
     } else {
       const secret = generateOpaqueToken({ byteLength: this.host.tokenByteLength });
@@ -144,8 +143,8 @@ export class SessionTokens<TSchema extends AuthSchema> {
       status: "active",
     });
 
-    const physicalTtlMs = ttlMs + this.host.tombstoneTtlMs;
-    await this.callStore("setSession", () => store.setSession(record, physicalTtlMs));
+    const physicalTtl = ttl + this.host.tombstoneTtl;
+    await this.callStore("setSession", () => store.setSession(record, physicalTtl));
 
     const replacedSessionIds: string[] = [];
     for (const victim of toReplace) {
@@ -230,13 +229,13 @@ export class SessionTokens<TSchema extends AuthSchema> {
       throw new AuthUnauthenticatedError("replaced", { realm: this.host.realm, sessionId });
     }
     if (now >= record.expiresAt) {
-      if (this.host.tombstoneTtlMs === 0) {
+      if (this.host.tombstoneTtl === 0) {
         await this.#safeDeleteSession(store, record.sessionId, record.subjectId);
       }
       throw new AuthUnauthenticatedError("expired", { realm: this.host.realm, sessionId });
     }
     if (record.activeExpiresAt !== undefined && now >= record.activeExpiresAt) {
-      if (this.host.tombstoneTtlMs === 0) {
+      if (this.host.tombstoneTtl === 0) {
         await this.#safeDeleteSession(store, record.sessionId, record.subjectId);
       }
       throw new AuthUnauthenticatedError("inactive", { realm: this.host.realm, sessionId });
@@ -244,20 +243,17 @@ export class SessionTokens<TSchema extends AuthSchema> {
 
     const shouldRenew = options.renew !== false && record.activeExpiresAt !== undefined;
     if (shouldRenew) {
-      const activeWindowMs =
-        this.host.activeTimeoutMs ?? Math.max(1, record.activeExpiresAt! - record.lastActiveAt);
-      const effectiveThrottleMs = Math.min(
-        this.host.renewThrottleMs,
-        Math.floor(activeWindowMs / 3),
-      );
-      if (now - record.lastActiveAt >= effectiveThrottleMs) {
-        const nextActiveExpiresAt = Math.min(record.expiresAt, now + activeWindowMs);
+      const activeWindow =
+        this.host.activeTimeout ?? Math.max(1, record.activeExpiresAt! - record.lastActiveAt);
+      const effectiveThrottle = Math.min(this.host.renewThrottle, Math.floor(activeWindow / 3));
+      if (now - record.lastActiveAt >= effectiveThrottle) {
+        const nextActiveExpiresAt = Math.min(record.expiresAt, now + activeWindow);
         const updatedRecord: AuthSessionRecord = Object.freeze({
           ...record,
           lastActiveAt: now,
           activeExpiresAt: nextActiveExpiresAt,
         });
-        const remainingPhysicalTtl = Math.max(1, record.expiresAt - now + this.host.tombstoneTtlMs);
+        const remainingPhysicalTtl = Math.max(1, record.expiresAt - now + this.host.tombstoneTtl);
         if (typeof store.touchSession === "function") {
           const touched = await this.callStore("touchSession", () =>
             store.touchSession!(
@@ -313,7 +309,7 @@ export class SessionTokens<TSchema extends AuthSchema> {
   async #signSessionJwt(
     sessionId: string,
     subjectId: string,
-    ttlMs: number,
+    ttl: number,
     device: string | undefined,
     data: Readonly<Record<string, unknown>>,
   ): Promise<string> {
@@ -329,7 +325,7 @@ export class SessionTokens<TSchema extends AuthSchema> {
         algorithm: cfg.algorithm,
         secret: cfg.signingKey,
         ...(cfg.signingKeyId === undefined ? {} : { kid: cfg.signingKeyId }),
-        expiresIn: ttlMs,
+        expiresIn: ttl,
         ...(cfg.issuer === undefined ? {} : { issuer: cfg.issuer }),
         ...(cfg.audience === undefined ? {} : { audience: cfg.audience }),
         subject: subjectId,
@@ -347,7 +343,7 @@ export class SessionTokens<TSchema extends AuthSchema> {
       ...(cfg.verifyKeys === undefined ? {} : { keys: cfg.verifyKeys }),
       ...(cfg.issuer === undefined ? {} : { issuer: cfg.issuer }),
       ...(cfg.audience === undefined ? {} : { audience: cfg.audience }),
-      clockToleranceMs: cfg.clockToleranceMs,
+      clockTolerance: cfg.clockTolerance,
       ...(cfg.maxTokenLength === undefined ? {} : { maxTokenLength: cfg.maxTokenLength }),
       realm: this.host.realm,
       clock: this.host.clock,
@@ -369,8 +365,8 @@ export class SessionTokens<TSchema extends AuthSchema> {
 
   async #verifyStatelessJwt(raw: string): Promise<AuthSession<TSchema>> {
     const { payload } = await this.#verifyJwtClaims(raw);
-    const iatMs = typeof payload.iat === "number" ? payload.iat * 1000 : this.host.clock.now();
-    const expMs = typeof payload.exp === "number" ? payload.exp * 1000 : iatMs + this.host.ttlMs;
+    const iat = typeof payload.iat === "number" ? payload.iat * 1000 : this.host.clock.now();
+    const exp = typeof payload.exp === "number" ? payload.exp * 1000 : iat + this.host.ttl;
     const data = isRecord(payload.data) ? Object.freeze({ ...payload.data }) : Object.freeze({});
     return Object.freeze({
       sessionId: typeof payload.jti === "string" && payload.jti.length > 0 ? payload.jti : "",
@@ -378,9 +374,9 @@ export class SessionTokens<TSchema extends AuthSchema> {
       subjectId: payload.sub as TSchema["subjectId"],
       ...(typeof payload.dev === "string" ? { device: payload.dev as TSchema["device"] } : {}),
       data: data as Readonly<TSchema["data"]>,
-      createdAt: iatMs,
-      lastActiveAt: iatMs,
-      expiresAt: expMs,
+      createdAt: iat,
+      lastActiveAt: iat,
+      expiresAt: exp,
     });
   }
 
@@ -390,21 +386,21 @@ export class SessionTokens<TSchema extends AuthSchema> {
     reason: "kicked" | "replaced",
     now: number,
   ): Promise<void> {
-    if (this.host.tombstoneTtlMs === 0) {
+    if (this.host.tombstoneTtl === 0) {
       await this.callStore("deleteSession", () =>
         store.deleteSession(this.host.realm, record.sessionId, record.subjectId),
       );
       return;
     }
     const remainingTtl = Math.max(0, record.expiresAt - now);
-    const ttlMs = Math.min(Math.max(remainingTtl, 1), this.host.tombstoneTtlMs);
+    const ttl = Math.min(Math.max(remainingTtl, 1), this.host.tombstoneTtl);
     const tombstone: AuthSessionRecord = Object.freeze({
       ...record,
       status: reason,
       revokedAt: now,
       revokeReason: reason,
     });
-    await this.callStore("setSession", () => store.setSession(tombstone, ttlMs));
+    await this.callStore("setSession", () => store.setSession(tombstone, ttl));
   }
 
   async #safeDeleteSession(store: AuthStore, sessionId: string, subjectId: string): Promise<void> {

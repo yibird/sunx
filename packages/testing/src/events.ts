@@ -30,7 +30,7 @@ export interface EventRecorder<Events extends object = EventMap> {
   waitFor<K extends keyof Events & string>(
     event: K,
     options?: {
-      readonly timeoutMs?: number;
+      readonly timeout?: number;
       readonly predicate?: (payload: Events[K]) => boolean;
     },
   ): Promise<Events[K]>;
@@ -146,7 +146,7 @@ export function createEventRecorder<Events extends object = EventMap>(
     waitFor<K extends keyof Events & string>(
       event: K,
       options?: {
-        readonly timeoutMs?: number;
+        readonly timeout?: number;
         readonly predicate?: (payload: Events[K]) => boolean;
       },
     ): Promise<Events[K]> {
@@ -160,17 +160,17 @@ export function createEventRecorder<Events extends object = EventMap>(
           }
         }
       }
-      const timeoutMs = options?.timeoutMs ?? 2_000;
+      const timeout = options?.timeout ?? 2_000;
       return new Promise<Events[K]>((resolve, reject) => {
         const timer = setTimeout(() => {
           waiters.delete(waiter);
           reject(
             new TestingAssertionError(
-              `Timed out after ${timeoutMs}ms waiting for event "${event}".`,
+              `Timed out after ${timeout}ms waiting for event "${event}".`,
               { expected: event },
             ),
           );
-        }, timeoutMs);
+        }, timeout);
         timer.unref?.();
         const waiter = {
           event,

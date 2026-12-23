@@ -7,8 +7,8 @@ export interface RpcBaseCallOptions {
   readonly headers?: Bun.HeadersInit;
   /** 外部协作取消信号。 */
   readonly signal?: AbortSignal;
-  /** 本次调用超时时间（毫秒，覆盖客户端默认 `timeoutMs`）。 */
-  readonly timeoutMs?: number;
+  /** 本次调用超时时间（毫秒，覆盖客户端默认 `timeout`）。 */
+  readonly timeout?: number;
 }
 
 /** `query` 与 `stream` 过程调用选项（额外支持覆盖 GET/POST 方法）。 */
@@ -35,7 +35,7 @@ export interface RpcClientOptions {
   /** 负载编解码器，默认 `JsonRpcCodec`（须与服务端保持一致）。 */
   readonly codec?: RpcCodec;
   /** 默认单次调用超时时间（毫秒）；`0` 或省略表示不超时。 */
-  readonly timeoutMs?: number;
+  readonly timeout?: number;
   /** `query` 过程默认使用的 HTTP 方法，默认 `"GET"`（超长参数自动切换 `"POST"`）。 */
   readonly queryMethod?: "GET" | "POST";
   /** `GET` 查询允许的最大编码长度，超出后自动降级为 `POST`，默认 `2048`。 */

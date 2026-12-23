@@ -20,21 +20,21 @@ describe("@sunxjs/resilience regressions", () => {
       key: "a",
       algorithm: "sliding-window",
       limit: 10,
-      windowMs: 1000,
+      window: 1000,
       cost: 1,
     });
     await store.consume({
       key: "b",
       algorithm: "sliding-window",
       limit: 10,
-      windowMs: 1000,
+      window: 1000,
       cost: 1,
     });
     await store.consume({
       key: "c",
       algorithm: "sliding-window",
       limit: 10,
-      windowMs: 1000,
+      window: 1000,
       cost: 1,
     });
     // 命中 a，使其变为 MRU；插入 d 应淘汰最旧的 b
@@ -42,14 +42,14 @@ describe("@sunxjs/resilience regressions", () => {
       key: "a",
       algorithm: "sliding-window",
       limit: 10,
-      windowMs: 1000,
+      window: 1000,
       cost: 1,
     });
     await store.consume({
       key: "d",
       algorithm: "sliding-window",
       limit: 10,
-      windowMs: 1000,
+      window: 1000,
       cost: 1,
     });
     expect(store.size).toBe(3);
@@ -58,7 +58,7 @@ describe("@sunxjs/resilience regressions", () => {
       key: "a",
       algorithm: "sliding-window",
       limit: 10,
-      windowMs: 1000,
+      window: 1000,
       cost: 1,
     });
     expect(hitA.remaining).toBe(7);
@@ -69,7 +69,7 @@ describe("@sunxjs/resilience regressions", () => {
       key: "e",
       algorithm: "sliding-window",
       limit: 10,
-      windowMs: 1000,
+      window: 1000,
       cost: 1,
     });
     expect(store.size).toBeLessThanOrEqual(3);
@@ -77,7 +77,7 @@ describe("@sunxjs/resilience regressions", () => {
   });
 
   test("BulkheadPolicy intrusive linked list preserves FIFO order with middle abort and timeout removal", async () => {
-    const bh = bulkhead({ name: "ll", maxConcurrent: 1, maxQueue: 4, queueTimeoutMs: 40 });
+    const bh = bulkhead({ name: "ll", maxConcurrent: 1, maxQueue: 4, queueTimeout: 40 });
     const started: string[] = [];
     let releaseHolder!: () => void;
 
@@ -126,7 +126,7 @@ describe("@sunxjs/resilience regressions", () => {
     @Controller("/api")
     class ApiController {
       @Get("/limited")
-      @RateLimit({ limit: 2, windowMs: 5_000 })
+      @RateLimit({ limit: 2, window: 5_000 })
       limited() {
         return { ok: true };
       }
@@ -200,7 +200,7 @@ describe("@sunxjs/resilience regressions", () => {
 
   test("ResiliencePipeline reuses options object when signal is unchanged across layers", async () => {
     const seenOptions: unknown[] = [];
-    const pipe = compose(circuitBreaker({ name: "cb" }), timeout({ name: "to", timeoutMs: 100 }));
+    const pipe = compose(circuitBreaker({ name: "cb" }), timeout({ name: "to", timeout: 100 }));
     const sharedSignal = new AbortController().signal;
     const wrapped = {
       name: "spy",

@@ -10,7 +10,7 @@ interface ActiveSpan {
 interface CompletedMetric {
   readonly name: string;
   readonly durationNs: number | undefined;
-  readonly durationMs: number | undefined;
+  readonly duration: number | undefined;
   readonly description: string | undefined;
 }
 
@@ -98,7 +98,7 @@ export function endTime(ctx: HttpContext, name: string): number | undefined {
   state!.metrics.push({
     name: span.name,
     durationNs,
-    durationMs: undefined,
+    duration: undefined,
     description: span.description,
   });
   return durationNs / 1_000_000;
@@ -109,7 +109,7 @@ export function setMetric(ctx: HttpContext, name: string, description: string): 
 export function setMetric(
   ctx: HttpContext,
   name: string,
-  durationMs?: number,
+  duration?: number,
   description?: string,
 ): void;
 export function setMetric(
@@ -125,14 +125,14 @@ export function setMetric(
     desc = durationOrDesc;
   } else if (durationOrDesc !== undefined) {
     if (typeof durationOrDesc !== "number" || !Number.isFinite(durationOrDesc)) {
-      throw new HttpDefinitionError("timing metric durationMs must be a finite number.");
+      throw new HttpDefinitionError("timing metric duration must be a finite number.");
     }
     durMs = durationOrDesc;
   }
   ensureState(ctx).metrics.push({
     name,
     durationNs: undefined,
-    durationMs: durMs,
+    duration: durMs,
     description: desc,
   });
 }

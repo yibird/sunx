@@ -22,24 +22,22 @@ export function normalizeBackoffOptions(
     throw new ErrorType(`${label}.type must be "fixed" or "exponential".`);
   }
   if (
-    typeof backoff.delayMs !== "number" ||
-    !Number.isSafeInteger(backoff.delayMs) ||
-    backoff.delayMs < 0 ||
-    backoff.delayMs > MAX_BACKOFF_DELAY_MS
+    typeof backoff.delay !== "number" ||
+    !Number.isSafeInteger(backoff.delay) ||
+    backoff.delay < 0 ||
+    backoff.delay > MAX_BACKOFF_DELAY_MS
   ) {
-    throw new ErrorType(
-      `${label}.delayMs must be an integer between 0 and ${MAX_BACKOFF_DELAY_MS}.`,
-    );
+    throw new ErrorType(`${label}.delay must be an integer between 0 and ${MAX_BACKOFF_DELAY_MS}.`);
   }
-  if (backoff.maxDelayMs !== undefined) {
+  if (backoff.maxDelay !== undefined) {
     if (
-      typeof backoff.maxDelayMs !== "number" ||
-      !Number.isSafeInteger(backoff.maxDelayMs) ||
-      backoff.maxDelayMs < 0 ||
-      backoff.maxDelayMs > MAX_BACKOFF_DELAY_MS
+      typeof backoff.maxDelay !== "number" ||
+      !Number.isSafeInteger(backoff.maxDelay) ||
+      backoff.maxDelay < 0 ||
+      backoff.maxDelay > MAX_BACKOFF_DELAY_MS
     ) {
       throw new ErrorType(
-        `${label}.maxDelayMs must be an integer between 0 and ${MAX_BACKOFF_DELAY_MS}.`,
+        `${label}.maxDelay must be an integer between 0 and ${MAX_BACKOFF_DELAY_MS}.`,
       );
     }
   }
@@ -49,8 +47,8 @@ export function normalizeBackoffOptions(
 
   return Object.freeze({
     type: backoff.type,
-    delayMs: backoff.delayMs,
-    ...(backoff.maxDelayMs === undefined ? {} : { maxDelayMs: backoff.maxDelayMs }),
+    delay: backoff.delay,
+    ...(backoff.maxDelay === undefined ? {} : { maxDelay: backoff.maxDelay }),
     ...(backoff.jitter === undefined ? {} : { jitter: backoff.jitter }),
   });
 }
@@ -58,8 +56,8 @@ export function normalizeBackoffOptions(
 /**
  * 根据失败后的尝试序号（1-based）计算下一次重试的等待毫秒数。
  *
- * - `fixed`: `delayMs`
- * - `exponential`: `min(delayMs * 2^(attempt - 1), maxDelayMs)`
+ * - `fixed`: `delay`
+ * - `exponential`: `min(delay * 2^(attempt - 1), maxDelay)`
  * - `jitter === true`: 在截断后的基础延迟上叠加 `[0, 0.25]` 比例的随机抖动，避免惊群重试
  */
 export function calculateBackoffDelay(
@@ -72,16 +70,16 @@ export function calculateBackoffDelay(
 
   let delay: number;
   if (normalized.type === "fixed") {
-    delay = normalized.delayMs;
+    delay = normalized.delay;
   } else {
     // 防止极大重试次数导致 2^n 溢出为 Infinity
     const exponent = Math.min(safeAttempt - 1, 53);
-    const scaled = normalized.delayMs * 2 ** exponent;
+    const scaled = normalized.delay * 2 ** exponent;
     delay = Number.isFinite(scaled) ? scaled : MAX_BACKOFF_DELAY_MS;
   }
 
-  if (normalized.maxDelayMs !== undefined) {
-    delay = Math.min(delay, normalized.maxDelayMs);
+  if (normalized.maxDelay !== undefined) {
+    delay = Math.min(delay, normalized.maxDelay);
   }
 
   delay = Math.min(delay, MAX_BACKOFF_DELAY_MS);

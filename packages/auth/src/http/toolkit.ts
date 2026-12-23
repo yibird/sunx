@@ -66,13 +66,13 @@ export function createHttpAuth<TSchema extends AuthSchema>(
     requireSession(ctx) {
       return requireHttpSession(ctx, auth);
     },
-    setCookie(ctx, token, maxAgeMs) {
+    setCookie(ctx, token, ttl) {
       if (!defaultCookieCfg) {
         throw new AuthConfigurationError(
           `Cannot set auth cookie for realm "${auth.realm}" because cookie option is not configured.`,
         );
       }
-      writeAuthCookie(ctx.cookies, defaultCookieCfg, token, maxAgeMs);
+      writeAuthCookie(ctx.cookies, defaultCookieCfg, token, ttl);
     },
     clearCookie(ctx) {
       if (!defaultCookieCfg) return;
@@ -81,8 +81,8 @@ export function createHttpAuth<TSchema extends AuthSchema>(
     async login(ctx, service, subjectId, loginOptions) {
       const result = await service.login(subjectId, loginOptions);
       if (defaultCookieCfg) {
-        const maxAgeMs = Math.max(1000, result.session.expiresAt - result.session.createdAt);
-        writeAuthCookie(ctx.cookies, defaultCookieCfg, result.token, maxAgeMs);
+        const ttl = Math.max(1000, result.session.expiresAt - result.session.createdAt);
+        writeAuthCookie(ctx.cookies, defaultCookieCfg, result.token, ttl);
       }
       return result;
     },

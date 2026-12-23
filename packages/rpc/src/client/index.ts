@@ -29,7 +29,7 @@ export function createRpcClient<TRouter extends RpcRouter<any>>(
   }
   const baseUrl = options.baseUrl.replace(/\/+$/, "");
   const codec = options.codec ?? defaultJsonRpcCodec;
-  const defaultTimeoutMs = options.timeoutMs ?? 0;
+  const defaultTimeout = options.timeout ?? 0;
   const defaultQueryMethod = options.queryMethod ?? "GET";
   const maxGetUrlLength = options.maxGetUrlLength ?? 2048;
   const fetchFn = options.fetch ?? ((req: Request) => globalThis.fetch(req));
@@ -99,7 +99,7 @@ export function createRpcClient<TRouter extends RpcRouter<any>>(
     input: unknown,
     callOpts?: RpcCallOptions,
   ): Promise<unknown> => {
-    const timeoutMs = callOpts?.timeoutMs ?? defaultTimeoutMs;
+    const timeout = callOpts?.timeout ?? defaultTimeout;
     const controller = new AbortController();
     const cleanups: Array<() => void> = [];
 
@@ -113,11 +113,11 @@ export function createRpcClient<TRouter extends RpcRouter<any>>(
       }
     }
     let timedOut = false;
-    if (timeoutMs > 0) {
+    if (timeout > 0) {
       const timer = setTimeout(() => {
         timedOut = true;
         controller.abort();
-      }, timeoutMs);
+      }, timeout);
       if (typeof (timer as { unref?: () => void }).unref === "function") {
         (timer as { unref: () => void }).unref();
       }
@@ -149,7 +149,7 @@ export function createRpcClient<TRouter extends RpcRouter<any>>(
         throw new RpcClientError(
           procedure,
           RPC_CODES.DeadlineExceeded,
-          `RPC call "${procedure}" timed out after ${timeoutMs}ms.`,
+          `RPC call "${procedure}" timed out after ${timeout}ms.`,
           { httpStatus: 504, cause: error },
         );
       }
@@ -179,7 +179,7 @@ export function createRpcClient<TRouter extends RpcRouter<any>>(
     callOpts?: RpcCallOptions,
   ): AsyncIterable<unknown> => ({
     async *[Symbol.asyncIterator]() {
-      const timeoutMs = callOpts?.timeoutMs ?? defaultTimeoutMs;
+      const timeout = callOpts?.timeout ?? defaultTimeout;
       const externalSignal = callOpts?.signal;
       const controller = new AbortController();
       const cleanups: Array<() => void> = [];
@@ -195,11 +195,11 @@ export function createRpcClient<TRouter extends RpcRouter<any>>(
       }
 
       let timedOut = false;
-      if (timeoutMs > 0) {
+      if (timeout > 0) {
         const timer = setTimeout(() => {
           timedOut = true;
           controller.abort();
-        }, timeoutMs);
+        }, timeout);
         if (typeof (timer as { unref?: () => void }).unref === "function") {
           (timer as { unref: () => void }).unref();
         }
@@ -302,7 +302,7 @@ export function createRpcClient<TRouter extends RpcRouter<any>>(
           throw new RpcClientError(
             procedure,
             RPC_CODES.DeadlineExceeded,
-            `RPC stream "${procedure}" timed out after ${timeoutMs}ms.`,
+            `RPC stream "${procedure}" timed out after ${timeout}ms.`,
             { httpStatus: 504, cause: error },
           );
         }

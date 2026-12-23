@@ -16,30 +16,30 @@ function pad3(value: number): string {
 
 export interface DayWindow {
   readonly dateKey: string;
-  readonly startMs: number;
-  readonly nextBoundaryMs: number;
+  readonly start: number;
+  readonly nextBoundary: number;
 }
 
 /** 格式化日期键 `YYYY-MM-DD`。 */
-export function formatDateKey(timestampMs: number, timezone: "local" | "utc"): string {
-  const date = new Date(timestampMs);
+export function formatDateKey(timestamp: number, timezone: "local" | "utc"): string {
+  const date = new Date(timestamp);
   if (timezone === "utc") {
     return `${date.getUTCFullYear()}-${pad2(date.getUTCMonth() + 1)}-${pad2(date.getUTCDate())}`;
   }
   return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
 }
 
-/** 计算指定时间戳所在自然日的起止边界（`startMs <= ts < nextBoundaryMs`）与日期键，避免热路径逐条格式化日期。 */
-export function computeDayWindow(timestampMs: number, timezone: "local" | "utc"): DayWindow {
-  const date = new Date(timestampMs);
+/** 计算指定时间戳所在自然日的起止边界（`start <= ts < nextBoundary`）与日期键，避免热路径逐条格式化日期。 */
+export function computeDayWindow(timestamp: number, timezone: "local" | "utc"): DayWindow {
+  const date = new Date(timestamp);
   if (timezone === "utc") {
     const year = date.getUTCFullYear();
     const month = date.getUTCMonth();
     const day = date.getUTCDate();
     return {
       dateKey: `${year}-${pad2(month + 1)}-${pad2(day)}`,
-      startMs: Date.UTC(year, month, day),
-      nextBoundaryMs: Date.UTC(year, month, day + 1),
+      start: Date.UTC(year, month, day),
+      nextBoundary: Date.UTC(year, month, day + 1),
     };
   }
   const year = date.getFullYear();
@@ -47,18 +47,18 @@ export function computeDayWindow(timestampMs: number, timezone: "local" | "utc")
   const day = date.getDate();
   return {
     dateKey: `${year}-${pad2(month + 1)}-${pad2(day)}`,
-    startMs: new Date(year, month, day, 0, 0, 0, 0).getTime(),
-    nextBoundaryMs: new Date(year, month, day + 1, 0, 0, 0, 0).getTime(),
+    start: new Date(year, month, day, 0, 0, 0, 0).getTime(),
+    nextBoundary: new Date(year, month, day + 1, 0, 0, 0, 0).getTime(),
   };
 }
 
 /** 格式化包含毫秒的时间戳标记 `YYYY-MM-DDTHH-MM-SS-mmm`（文件名安全，无冒号）。 */
-export function formatTimestampToken(timestampMs: number, timezone: "local" | "utc"): string {
-  const date = new Date(timestampMs);
+export function formatTimestampToken(timestamp: number, timezone: "local" | "utc"): string {
+  const date = new Date(timestamp);
   if (timezone === "utc") {
-    return `${formatDateKey(timestampMs, "utc")}T${pad2(date.getUTCHours())}-${pad2(date.getUTCMinutes())}-${pad2(date.getUTCSeconds())}-${pad3(date.getUTCMilliseconds())}`;
+    return `${formatDateKey(timestamp, "utc")}T${pad2(date.getUTCHours())}-${pad2(date.getUTCMinutes())}-${pad2(date.getUTCSeconds())}-${pad3(date.getUTCMilliseconds())}`;
   }
-  return `${formatDateKey(timestampMs, "local")}T${pad2(date.getHours())}-${pad2(date.getMinutes())}-${pad2(date.getSeconds())}-${pad3(date.getMilliseconds())}`;
+  return `${formatDateKey(timestamp, "local")}T${pad2(date.getHours())}-${pad2(date.getMinutes())}-${pad2(date.getSeconds())}-${pad3(date.getMilliseconds())}`;
 }
 
 /** 检查文件是否存在。 */

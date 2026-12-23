@@ -28,20 +28,20 @@ export function resilienceErrorToHttp(
         policy: error.policyName,
         limit: error.limit,
         remaining: error.remaining,
-        retryAfterMs: error.retryAfterMs,
+        retryAfter: error.retryAfter,
       },
     });
   }
 
   if (error instanceof CircuitOpenError) {
-    const retryAfterSec = Math.max(1, Math.ceil(error.retryAfterMs / 1000));
+    const retryAfterSec = Math.max(1, Math.ceil(error.retryAfter / 1000));
     return new HttpError(HttpStatus.SERVICE_UNAVAILABLE, "Service Unavailable", {
       cause: error,
       headers: { "retry-after": String(retryAfterSec) },
       details: {
         policy: error.policyName,
         state: error.state,
-        retryAfterMs: error.retryAfterMs,
+        retryAfter: error.retryAfter,
       },
     });
   }
@@ -62,7 +62,7 @@ export function resilienceErrorToHttp(
       cause: error,
       details: {
         policy: error.policyName,
-        timeoutMs: error.timeoutMs,
+        timeout: error.timeout,
       },
     });
   }

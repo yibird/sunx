@@ -66,7 +66,7 @@ test("the notifier contract verifies publish, unsubscribe and reconnect", async 
   await verifyCacheNotifierContract(notifier, {
     reconnect: () => notifier.reconnect(),
     close: true,
-    timeoutMs: 100,
+    timeout: 100,
   });
 });
 
@@ -75,12 +75,12 @@ test("the notifier contract times out when messages are never delivered", async 
     publish: async () => {},
     subscribe: async () => () => {},
   };
-  await expect(verifyCacheNotifierContract(silent, { timeoutMs: 20 })).rejects.toThrow(
+  await expect(verifyCacheNotifierContract(silent, { timeout: 20 })).rejects.toThrow(
     "CacheNotifier contract failed [publish]",
   );
 });
 
-test("the store contract cleans up keys before closing and supports configurable ttlMs", async () => {
+test("the store contract cleans up keys before closing and supports configurable ttl", async () => {
   const events: string[] = [];
   const inner = new MemoryStore();
   let closed = false;
@@ -104,13 +104,13 @@ test("the store contract cleans up keys before closing and supports configurable
     },
   };
 
-  await verifyCacheStoreContract(store, { ttlMs: 10, close: true });
+  await verifyCacheStoreContract(store, { ttl: 10, close: true });
   expect(closed).toBe(true);
   expect(events.at(-1)).toBe("close");
   expect(events.at(-2)?.startsWith("delByPattern:")).toBe(true);
 
-  await expect(verifyCacheStoreContract(new MemoryStore(), { ttlMs: 0 })).rejects.toThrow(
-    "CacheStore contract failed [options.ttlMs]",
+  await expect(verifyCacheStoreContract(new MemoryStore(), { ttl: 0 })).rejects.toThrow(
+    "CacheStore contract failed [options.ttl]",
   );
 });
 
@@ -123,7 +123,7 @@ test("the notifier contract uses a valid default namespace without ':'", async (
     await originalPublish(message);
   };
 
-  await verifyCacheNotifierContract(notifier, { timeoutMs: 100 });
+  await verifyCacheNotifierContract(notifier, { timeout: 100 });
   expect(observedNamespaces.length).toBeGreaterThan(0);
   for (const ns of observedNamespaces) {
     expect(ns).not.toContain(":");

@@ -11,7 +11,7 @@ export class AuthRbacCache<TSchema extends AuthSchema> {
   readonly #resolveRoles: AuthServiceOptions<TSchema>["resolveRoles"];
   readonly #resolvePermissions: AuthServiceOptions<TSchema>["resolvePermissions"];
   readonly #cache: AuthCacheLike | undefined;
-  readonly #ttlMs: number;
+  readonly #ttl: number;
   readonly #prefix: string;
   readonly #warn: (message: string, context: Record<string, unknown>) => void;
   readonly #inflightRoles = new Map<string, Promise<readonly TSchema["role"][]>>();
@@ -22,7 +22,7 @@ export class AuthRbacCache<TSchema extends AuthSchema> {
     resolveRoles: AuthServiceOptions<TSchema>["resolveRoles"],
     resolvePermissions: AuthServiceOptions<TSchema>["resolvePermissions"],
     cache: AuthCacheLike | undefined,
-    ttlMs: number,
+    ttl: number,
     prefix: string,
     warn: (message: string, context: Record<string, unknown>) => void,
   ) {
@@ -30,7 +30,7 @@ export class AuthRbacCache<TSchema extends AuthSchema> {
     this.#resolveRoles = resolveRoles;
     this.#resolvePermissions = resolvePermissions;
     this.#cache = cache;
-    this.#ttlMs = ttlMs;
+    this.#ttl = ttl;
     this.#prefix = prefix;
     this.#warn = warn;
   }
@@ -89,7 +89,7 @@ export class AuthRbacCache<TSchema extends AuthSchema> {
       const resolved = Object.freeze([...(await resolver())]);
       if (this.#cache) {
         try {
-          await this.#cache.set(cacheKey, [...resolved], { ttl: this.#ttlMs });
+          await this.#cache.set(cacheKey, [...resolved], { ttl: this.#ttl });
         } catch (cause) {
           this.#warn(`Auth permissionCache set ${kind} failed.`, {
             event: "auth.permissionCache.writeFailed",

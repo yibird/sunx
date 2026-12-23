@@ -43,19 +43,19 @@ export interface IdempotentOptions {
   /** 是否强制要求提供幂等键；默认 `true`（缺失返回 400）。设为 `false` 时缺失将直接放行。 */
   readonly required?: boolean;
   /** 完成后缓存结果的有效期（毫秒），默认继承服务配置（24 小时）。 */
-  readonly ttlMs?: number;
+  readonly ttl?: number;
   /** 处理中分布式锁租约（毫秒），默认继承服务配置（30 秒）。 */
-  readonly lockTtlMs?: number;
+  readonly lockTtl?: number;
   /** 自动续租间隔（毫秒）；`0` 关闭自动续租。 */
-  readonly renewIntervalMs?: number;
+  readonly renewInterval?: number;
   /** 幂等模式：`"replay"`（默认，缓存并重放响应）或 `"lock-only"`（仅防重）。 */
   readonly mode?: IdempotencyMode;
   /** 并发执行中冲突策略：`"reject"`（默认，返回 409）或 `"wait"`（等待完成后重放）。 */
   readonly onConflict?: IdempotencyConflictStrategy;
   /** `"wait"` 模式最大等待时长（毫秒）。 */
-  readonly waitTimeoutMs?: number;
+  readonly waitTimeout?: number;
   /** `"wait"` 模式轮询间隔（毫秒）。 */
-  readonly pollIntervalMs?: number;
+  readonly pollInterval?: number;
   /** 存储故障降级策略：`"fail-closed"`（默认，返回 503）或 `"fail-open"`（放行）。 */
   readonly failureMode?: IdempotencyFailureMode;
   /**
@@ -146,10 +146,10 @@ export function validateIdempotentOptions(options: unknown): void {
     throw new IdempotencyConfigurationError("@Idempotent required must be a boolean.");
   }
   for (const field of [
-    "ttlMs",
-    "lockTtlMs",
-    "waitTimeoutMs",
-    "pollIntervalMs",
+    "ttl",
+    "lockTtl",
+    "waitTimeout",
+    "pollInterval",
     "maxKeyLength",
     "maxBodyBytes",
     "maxResponseBytes",
@@ -159,7 +159,7 @@ export function validateIdempotentOptions(options: unknown): void {
       throw new IdempotencyConfigurationError(`@Idempotent ${field} must be a positive integer.`);
     }
   }
-  for (const field of ["renewIntervalMs", "retryAfterSeconds"] as const) {
+  for (const field of ["renewInterval", "retryAfterSeconds"] as const) {
     const val = options[field];
     if (val !== undefined && !isNonNegativeInteger(val)) {
       throw new IdempotencyConfigurationError(

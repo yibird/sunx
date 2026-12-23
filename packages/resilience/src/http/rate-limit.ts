@@ -66,7 +66,7 @@ export function httpRateLimit(options: HttpRateLimitOptions): HttpMiddleware {
           limit: decision.limit,
           remaining: decision.remaining,
           resetAt: decision.resetAt,
-          retryAfterMs: decision.retryAfterMs,
+          retryAfter: decision.retryAfter,
           key,
           policyName: limiter.name,
         });

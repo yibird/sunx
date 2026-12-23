@@ -232,7 +232,7 @@ export class PrismaTransactionHost<TClient extends object = any> {
         connection: this.name,
         propagation,
         depth: 0,
-        durationMs: Date.now() - startedAt,
+        duration: Date.now() - startedAt,
         timestamp: Date.now(),
       });
       if (committedFrame && committedFrame.afterCommit.length > 0) {
@@ -248,7 +248,7 @@ export class PrismaTransactionHost<TClient extends object = any> {
         connection: this.name,
         propagation,
         depth: 0,
-        durationMs: Date.now() - startedAt,
+        duration: Date.now() - startedAt,
         reason: rolledBackReason,
         timestamp: Date.now(),
       });
@@ -317,7 +317,7 @@ export class PrismaTransactionHost<TClient extends object = any> {
         connection: this.name,
         propagation: "nested",
         depth,
-        durationMs: Date.now() - startedAt,
+        duration: Date.now() - startedAt,
         timestamp: Date.now(),
       });
       return result;
@@ -330,7 +330,7 @@ export class PrismaTransactionHost<TClient extends object = any> {
         connection: this.name,
         propagation: "nested",
         depth,
-        durationMs: Date.now() - startedAt,
+        duration: Date.now() - startedAt,
         reason: rolledBackReason,
         timestamp: Date.now(),
       });

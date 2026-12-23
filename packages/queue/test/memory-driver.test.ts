@@ -16,15 +16,15 @@ function makeJob(queue: string, overrides: Partial<DriverJobEnvelope> = {}): Dri
     headers: overrides.headers ?? {},
     attempt: overrides.attempt ?? 0,
     maxAttempts: overrides.maxAttempts ?? 3,
-    delayMs: overrides.delayMs ?? 0,
+    delay: overrides.delay ?? 0,
     createdAt: overrides.createdAt ?? 1_700_000_000_000,
     ...(overrides.priority === undefined ? {} : { priority: overrides.priority }),
     ...(overrides.deduplicationKey === undefined
       ? {}
       : { deduplicationKey: overrides.deduplicationKey }),
-    ...(overrides.deduplicationTtlMs === undefined
+    ...(overrides.deduplicationTtl === undefined
       ? {}
-      : { deduplicationTtlMs: overrides.deduplicationTtlMs }),
+      : { deduplicationTtl: overrides.deduplicationTtl }),
     ...(overrides.backoff === undefined ? {} : { backoff: overrides.backoff }),
     ...(overrides.timeout === undefined ? {} : { timeout: overrides.timeout }),
   };
@@ -44,8 +44,8 @@ test("MemoryQueueDriver handles deterministic delayed promotion, priority order,
   await driver.enqueue(makeJob("q", { name: "normal" }));
   await driver.enqueue(makeJob("q", { name: "low", priority: 10 }));
   await driver.enqueue(makeJob("q", { name: "high", priority: 1 }));
-  await driver.enqueue(makeJob("q", { name: "delayed-later", delayMs: 500 }));
-  await driver.enqueue(makeJob("q", { name: "delayed-soon", delayMs: 100 }));
+  await driver.enqueue(makeJob("q", { name: "delayed-later", delay: 500 }));
+  await driver.enqueue(makeJob("q", { name: "delayed-soon", delay: 100 }));
 
   expect(clock.pendingTimerCount).toBe(1);
 
@@ -79,10 +79,10 @@ test("MemoryQueueDriver deduplication respects TTL and removeJob clears dedup ke
   const driver = new MemoryQueueDriver({ clock });
 
   const first = await driver.enqueue(
-    makeJob("dedup", { id: "k1", deduplicationKey: "k1", deduplicationTtlMs: 100 }),
+    makeJob("dedup", { id: "k1", deduplicationKey: "k1", deduplicationTtl: 100 }),
   );
   const dup = await driver.enqueue(
-    makeJob("dedup", { id: "k1-b", deduplicationKey: "k1", deduplicationTtlMs: 100 }),
+    makeJob("dedup", { id: "k1-b", deduplicationKey: "k1", deduplicationTtl: 100 }),
   );
   expect(first).toEqual({ id: "k1", deduplicated: false });
   expect(dup).toEqual({ id: "k1", deduplicated: true });
@@ -93,14 +93,14 @@ test("MemoryQueueDriver deduplication respects TTL and removeJob clears dedup ke
   expect(await driver.removeJob("non-existent", "k1")).toBe(false);
 
   const second = await driver.enqueue(
-    makeJob("dedup", { id: "k1-new", deduplicationKey: "k1", deduplicationTtlMs: 100 }),
+    makeJob("dedup", { id: "k1-new", deduplicationKey: "k1", deduplicationTtl: 100 }),
   );
   expect(second).toEqual({ id: "k1-new", deduplicated: false });
 
   // 超过 TTL 后应允许再次入队
   await clock.advance(100);
   const third = await driver.enqueue(
-    makeJob("dedup", { id: "k1-after-ttl", deduplicationKey: "k1", deduplicationTtlMs: 100 }),
+    makeJob("dedup", { id: "k1-after-ttl", deduplicationKey: "k1", deduplicationTtl: 100 }),
   );
   expect(third).toEqual({ id: "k1-after-ttl", deduplicated: false });
 
@@ -132,7 +132,7 @@ test("MemoryQueueDriver supports batch enqueue, pause/resume, requeue with delay
     async (delivery) => {
       seen.push(`${delivery.id}:${delivery.attempt}`);
       if (delivery.id === "j1" && delivery.attempt === 1) {
-        await delivery.nack({ requeue: true, delayMs: 50, reason: "retry-delay" });
+        await delivery.nack({ requeue: true, delay: 50, reason: "retry-delay" });
         return;
       }
       if (delivery.id === "j2") {
@@ -176,7 +176,7 @@ test("MemoryQueueDriver supports batch enqueue, pause/resume, requeue with delay
   expect(seen.length).toBe(5);
 
   // 移除延迟与死信任务覆盖
-  const delayedJob = await driver.enqueue(makeJob("work", { id: "del-1", delayMs: 500 }));
+  const delayedJob = await driver.enqueue(makeJob("work", { id: "del-1", delay: 500 }));
   expect(await driver.removeJob("work", delayedJob.id)).toBe(true);
   expect(await driver.removeJob("work", "j2")).toBe(true);
 
@@ -234,7 +234,7 @@ test("MemoryQueueDriver prunes expired dedup keys and compacts ready/terminal qu
       makeJob("dedup-prune", {
         id: `d-${i}`,
         deduplicationKey: `unique-${i}`,
-        deduplicationTtlMs: i < 290 ? 100 : 1_000,
+        deduplicationTtl: i < 290 ? 100 : 1_000,
       }),
     );
   }
@@ -244,14 +244,14 @@ test("MemoryQueueDriver prunes expired dedup keys and compacts ready/terminal qu
     makeJob("dedup-prune", {
       id: "d-0-again",
       deduplicationKey: "unique-0",
-      deduplicationTtlMs: 100,
+      deduplicationTtl: 100,
     }),
   );
   const stillDup = await driver.enqueue(
     makeJob("dedup-prune", {
       id: "d-295-dup",
       deduplicationKey: "unique-295",
-      deduplicationTtlMs: 1_000,
+      deduplicationTtl: 1_000,
     }),
   );
   expect(reEnq.deduplicated).toBe(false);
@@ -285,8 +285,8 @@ test("MemoryQueueDriver prunes expired dedup keys and compacts ready/terminal qu
   expect((await driver.getJob("compact", "job-319"))?.status).toBe("completed");
 
   // 3. 延迟调度快路径：晚于当前定时器的延迟任务不重设定时器；提前查询 getStats 不提前晋升
-  await driver.enqueue(makeJob("delay-fast", { id: "early", delayMs: 100 }));
-  await driver.enqueue(makeJob("delay-fast", { id: "later", delayMs: 500 }));
+  await driver.enqueue(makeJob("delay-fast", { id: "early", delay: 100 }));
+  await driver.enqueue(makeJob("delay-fast", { id: "later", delay: 500 }));
   expect(clock.pendingTimerCount).toBe(1);
   expect((await driver.getStats("delay-fast")).delayed).toBe(2);
   // 移除最早的延迟任务后自动重排到剩余延迟任务
@@ -315,17 +315,17 @@ test("MemoryQueueDriver prunes expired dedup keys and compacts ready/terminal qu
   await driver.close();
 });
 
-test("MemoryQueueDriver enforces defaultDeduplicationTtlMs, prunes dedup on eviction/purge, enforces maxWaitingJobs, and keeps min-heap order", async () => {
+test("MemoryQueueDriver enforces defaultDeduplicationTtl, prunes dedup on eviction/purge, enforces maxWaitingJobs, and keeps min-heap order", async () => {
   const clock = new FakeQueueClock();
   const driver = new MemoryQueueDriver({
     clock,
     maxCompletedJobs: 2,
     maxDeadLetters: 2,
     maxWaitingJobs: 3,
-    defaultDeduplicationTtlMs: 1_000,
+    defaultDeduplicationTtl: 1_000,
   });
 
-  // 1. Default deduplicationTtlMs expires automatically even when omitted per job
+  // 1. Default deduplicationTtl expires automatically even when omitted per job
   const first = await driver.enqueue(
     makeJob("ttl-dedup", { id: "d1", deduplicationKey: "same-key" }),
   );
@@ -408,9 +408,9 @@ test("MemoryQueueDriver enforces defaultDeduplicationTtlMs, prunes dedup on evic
 
   // 4. Delayed min-heap promotes strictly by runAt then sequence even after removing middle element
   const delayQueue = "delay-heap";
-  await driver.enqueue(makeJob(delayQueue, { id: "d300", delayMs: 300 }));
-  await driver.enqueue(makeJob(delayQueue, { id: "d100", delayMs: 100 }));
-  await driver.enqueue(makeJob(delayQueue, { id: "d200", delayMs: 200 }));
+  await driver.enqueue(makeJob(delayQueue, { id: "d300", delay: 300 }));
+  await driver.enqueue(makeJob(delayQueue, { id: "d100", delay: 100 }));
+  await driver.enqueue(makeJob(delayQueue, { id: "d200", delay: 200 }));
   expect(await driver.removeJob(delayQueue, "d200")).toBe(true);
   const promotedOrder: string[] = [];
   const delaySub = await driver.consume(

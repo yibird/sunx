@@ -199,7 +199,7 @@ export interface ScheduleStats {
   /** 最近一次结束（成功、失败或超时）的时间（epoch 毫秒）。 */
   readonly lastFinishedAt?: number;
   /** 最近一次执行耗时（毫秒，基于单调时钟）。 */
-  readonly lastDurationMs?: number;
+  readonly lastDuration?: number;
   /** 最近一次失败或超时的错误摘要；后续执行成功后清空。 */
   readonly lastError?: ScheduleErrorInfo;
   /** 最佳努力估算的下一次自动触发时间（epoch 毫秒）；未装载时为 `undefined`。 */
@@ -229,7 +229,7 @@ export type ScheduleRunResult =
       readonly status: "succeeded";
       readonly startedAt: number;
       readonly finishedAt: number;
-      readonly durationMs: number;
+      readonly duration: number;
       readonly error?: undefined;
       readonly skipReason?: undefined;
     })
@@ -237,7 +237,7 @@ export type ScheduleRunResult =
       readonly status: "failed" | "timed-out";
       readonly startedAt: number;
       readonly finishedAt: number;
-      readonly durationMs: number;
+      readonly duration: number;
       readonly error: ScheduleErrorInfo;
       readonly skipReason?: undefined;
     })
@@ -245,7 +245,7 @@ export type ScheduleRunResult =
       readonly status: "skipped";
       readonly startedAt?: undefined;
       readonly finishedAt?: undefined;
-      readonly durationMs?: undefined;
+      readonly duration?: undefined;
       readonly error?: undefined;
       readonly skipReason: "overlap" | "max-concurrency" | "wrapper" | "lock";
     });
@@ -257,7 +257,7 @@ export interface ScheduleFailureContext {
   readonly kind: ScheduleKind;
   readonly source: ScheduleSource;
   readonly startedAt: number;
-  readonly durationMs: number;
+  readonly duration: number;
   readonly timedOut: boolean;
   readonly error: unknown;
 }

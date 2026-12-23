@@ -1013,7 +1013,7 @@ async function runFileWorkload(iters) {
           path: FILE_PATH,
           format: mod.jsonFormat(),
           highWaterMark: 65536,
-          flushIntervalMs: 0,
+          flushInterval: 0,
         }),
       ],
     });
@@ -1039,7 +1039,7 @@ async function runFileWorkload(iters) {
           path: FILE_PATH,
           format: mod.jsonFormat(),
           highWaterMark: 65536,
-          flushIntervalMs: 0,
+          flushInterval: 0,
         }),
       ],
     });

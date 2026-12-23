@@ -33,7 +33,7 @@ export interface BulkheadPolicyOptions extends ResilienceRuntimeHooks {
   /** 槽位占满时允许排队的最大等待数（非负整数，默认 `0` 即立即拒绝）。 */
   readonly maxQueue?: number;
   /** 可选队列最大等待超时（毫秒），超时后自动移出队列并抛出 `BulkheadRejectedError`。 */
-  readonly queueTimeoutMs?: number;
+  readonly queueTimeout?: number;
 }
 
 export interface BulkheadStats {
@@ -65,7 +65,7 @@ export class BulkheadPolicy implements ResiliencePolicy {
 
   readonly #maxConcurrent: number;
   readonly #maxQueue: number;
-  readonly #queueTimeoutMs: number | undefined;
+  readonly #queueTimeout: number | undefined;
   readonly #emitter: ResilienceEmitter;
   #head: QueuedWaiter | undefined;
   #tail: QueuedWaiter | undefined;
@@ -82,10 +82,10 @@ export class BulkheadPolicy implements ResiliencePolicy {
     this.#maxConcurrent = assertPositiveInteger(options.maxConcurrent, "maxConcurrent");
     this.#maxQueue =
       options.maxQueue === undefined ? 0 : assertNonNegativeInteger(options.maxQueue, "maxQueue");
-    this.#queueTimeoutMs =
-      options.queueTimeoutMs === undefined
+    this.#queueTimeout =
+      options.queueTimeout === undefined
         ? undefined
-        : assertPositiveFinite(options.queueTimeoutMs, "queueTimeoutMs");
+        : assertPositiveFinite(options.queueTimeout, "queueTimeout");
     this.#emitter = createEmitter(options);
   }
 
@@ -144,7 +144,7 @@ export class BulkheadPolicy implements ResiliencePolicy {
           policy: this.name,
           kind: this.kind,
           outcome: "success",
-          durationMs: Math.max(0, this.#emitter.clock.now() - startedAt),
+          duration: Math.max(0, this.#emitter.clock.now() - startedAt),
         });
       }
       return result;
@@ -154,7 +154,7 @@ export class BulkheadPolicy implements ResiliencePolicy {
           policy: this.name,
           kind: this.kind,
           outcome: "failure",
-          durationMs: Math.max(0, this.#emitter.clock.now() - startedAt),
+          duration: Math.max(0, this.#emitter.clock.now() - startedAt),
           error,
         });
       }
@@ -273,7 +273,7 @@ export class BulkheadPolicy implements ResiliencePolicy {
         },
       };
 
-      if (this.#queueTimeoutMs !== undefined) {
+      if (this.#queueTimeout !== undefined) {
         timer = setTimeout(() => {
           if (waiter.settled) return;
           waiter.settled = true;
@@ -287,7 +287,7 @@ export class BulkheadPolicy implements ResiliencePolicy {
           });
           this.#notifyRejection("queue-timeout", error);
           reject(error);
-        }, this.#queueTimeoutMs);
+        }, this.#queueTimeout);
         timer.unref?.();
       }
 
@@ -327,7 +327,7 @@ export class BulkheadPolicy implements ResiliencePolicy {
         policy: this.name,
         kind: this.kind,
         outcome: "rejected",
-        durationMs: 0,
+        duration: 0,
         event: RESILIENCE_EVENTS.BulkheadRejected,
         metadata: {
           active: this.#active,

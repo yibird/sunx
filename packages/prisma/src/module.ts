@@ -150,13 +150,13 @@ function buildPrismaModule(
             event: PRISMA_EVENTS.ClientConnected,
             connection: connectionName,
             target,
-            durationMs: Date.now() - startedAt,
+            duration: Date.now() - startedAt,
           }),
         );
         safeEmit(eventBus, PRISMA_EVENTS.ClientConnected, {
           connection: connectionName,
           target,
-          durationMs: Date.now() - startedAt,
+          duration: Date.now() - startedAt,
           timestamp: Date.now(),
         });
 

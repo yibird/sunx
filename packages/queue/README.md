@@ -29,7 +29,7 @@ bun add rabbitmq-client
 | `BullMQQueueDriver` | `@sunxjs/queue/bullmq` | 可选 `bullmq >=5` | 是 | 是 | 是 | 是 | 是（failed 重放） | 是 | 原生重试（`nativeRetry: true`） | 已有 Redis + BullMQ 生态、需要完善任务状态机与控制台 |
 | `RabbitMQQueueDriver` | `@sunxjs/queue/rabbitmq` | 可选 `rabbitmq-client >=4.0` | 可选（`x-delayed-message` / `ttl-dlx`） | 可选（`maxPriority > 0`） | 否（诚实声明） | 否（诚实声明） | 是（DLX + DLQ） | 是 | 托管重试 | 已有 AMQP Broker、需要自动重连、Publisher Confirms 与 Exchange/RoutingKey 逃生口 |
 
-> **诚实能力原则**：在 `capabilities.<cap> === false` 的驱动上请求对应能力（例如在默认 RabbitMQ 上设置 `delayMs > 0` 或调用 `getJob()`，或在 Redis Stream 驱动上设置 `priority`）会立即抛出 `QueueCapabilityError`，绝不静默降级或伪造语义。
+> **诚实能力原则**：在 `capabilities.<cap> === false` 的驱动上请求对应能力（例如在默认 RabbitMQ 上设置 `delay > 0` 或调用 `getJob()`，或在 Redis Stream 驱动上设置 `priority`）会立即抛出 `QueueCapabilityError`，绝不静默降级或伪造语义。
 
 ## 快速上手（集成 `@sunxjs/core`）
 
@@ -89,7 +89,7 @@ await emails.enqueue(
   { userId: "u1", to: "ada@example.com" },
   {
     maxAttempts: 3,
-    backoff: { type: "exponential", delayMs: 500, maxDelayMs: 10_000, jitter: true },
+    backoff: { type: "exponential", delay: 500, maxDelay: 10_000, jitter: true },
   },
 );
 ```
@@ -106,7 +106,7 @@ await emails.enqueue(
 每次消费任务时，管理器自动通过处理器所属 `ModuleRef.createScope("job")` 创建独立作用域并挂载到 `job.scope`，任务完成、失败或超时后自动 `scope.dispose()` 释放该任务的 Scoped 资源（如数据库事务单元、请求上下文）。
 
 ### 3. 重试、退避、不可恢复错误与死信队列
-- 支持 `fixed` 与 `exponential` 退避，可选 `maxDelayMs` 上限与 `jitter`（0–25% 随机抖动）；
+- 支持 `fixed` 与 `exponential` 退避，可选 `maxDelay` 上限与 `jitter`（0–25% 随机抖动）；
 - 抛出 `UnrecoverableJobError`（或携带 `{ unrecoverable: true }` 的错误）会跳过剩余重试，直接路由至死信队列（DLQ）；
 - 通过 `queue.listDeadLetters()`、`queue.replayDeadLetter(id)`、`queue.purgeDeadLetters()` 运维死信队列。
 

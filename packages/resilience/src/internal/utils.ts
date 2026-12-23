@@ -127,11 +127,11 @@ export function linkAbortSignal(parent?: AbortSignal): {
 }
 
 /** 支持 `AbortSignal` 的定时器休眠；定时器自动 `.unref?.()` 不阻塞进程优雅退出。 */
-export function sleepWithAbort(delayMs: number, signal?: AbortSignal): Promise<void> {
+export function sleepWithAbort(delay: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) {
     return Promise.reject(createAbortError(signal.reason));
   }
-  if (delayMs <= 0) {
+  if (delay <= 0) {
     return Promise.resolve();
   }
   return new Promise<void>((resolve, reject) => {
@@ -147,7 +147,7 @@ export function sleepWithAbort(delayMs: number, signal?: AbortSignal): Promise<v
       settled = true;
       signal?.removeEventListener("abort", onAbort);
       resolve();
-    }, delayMs);
+    }, delay);
     timer.unref?.();
     signal?.addEventListener("abort", onAbort, { once: true });
   });

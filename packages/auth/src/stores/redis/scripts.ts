@@ -3,7 +3,7 @@
  * - KEYS[1] = session key
  * - KEYS[2] = subject active-session SET key
  * - ARGV[1] = JSON serialized AuthSessionRecord
- * - ARGV[2] = ttlMs (PX)
+ * - ARGV[2] = ttl (PX)
  * - ARGV[3] = sessionId
  * - ARGV[4] = "1" (active) | "0" (tombstone)
  */
@@ -52,7 +52,7 @@ export const DELETE_SESSION_LUA = [
  * - ARGV[2] = lastActiveAt (ms)
  * - ARGV[3] = expiresAt (ms)
  * - ARGV[4] = activeExpiresAt (ms or empty string)
- * - ARGV[5] = ttlMs (PX)
+ * - ARGV[5] = ttl (PX)
  * - ARGV[6] = subject key prefix (`${prefix}:${realm}:subj:`)
  */
 export const TOUCH_SESSION_LUA = [

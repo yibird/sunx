@@ -6,9 +6,9 @@ export interface QueueDriverContractOptions {
   /** 测试使用的物理队列名前缀；默认随机生成避免与真实队列冲突。 */
   readonly queuePrefix?: string;
   /** 等待消费回调的最大毫秒数，默认 `2000`。 */
-  readonly timeoutMs?: number;
+  readonly timeout?: number;
   /** 延迟投递测试使用的延迟毫秒数，默认 `40`。 */
-  readonly delayMs?: number;
+  readonly delay?: number;
   /** 可选时钟推进钩子（配合假时钟实现 0ms 确定性契约测试）。 */
   readonly advanceClock?: (ms: number) => void | Promise<void>;
   /** 是否在测试最后调用并验证 `driver.close()`，默认 `false`。 */
@@ -40,13 +40,13 @@ function assertTrue(caseName: string, condition: boolean, message: string): void
 async function waitUntil(
   caseName: string,
   predicate: () => boolean | Promise<boolean>,
-  timeoutMs: number,
+  timeout: number,
   advanceClock?: (ms: number) => void | Promise<void>,
 ): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
+  const deadline = Date.now() + timeout;
   while (!(await predicate())) {
     if (Date.now() >= deadline) {
-      fail(caseName, `timed out after ${timeoutMs}ms`);
+      fail(caseName, `timed out after ${timeout}ms`);
     }
     if (advanceClock) {
       await advanceClock(10);
@@ -67,16 +67,16 @@ function makeEnvelope(
     headers: overrides.headers ?? Object.freeze({ "x-trace": "contract" }),
     attempt: overrides.attempt ?? 0,
     maxAttempts: overrides.maxAttempts ?? 3,
-    delayMs: overrides.delayMs ?? 0,
+    delay: overrides.delay ?? 0,
     ...(overrides.priority === undefined ? {} : { priority: overrides.priority }),
     ...(overrides.backoff === undefined ? {} : { backoff: overrides.backoff }),
     ...(overrides.timeout === undefined ? {} : { timeout: overrides.timeout }),
     ...(overrides.deduplicationKey === undefined
       ? {}
       : { deduplicationKey: overrides.deduplicationKey }),
-    ...(overrides.deduplicationTtlMs === undefined
+    ...(overrides.deduplicationTtl === undefined
       ? {}
-      : { deduplicationTtlMs: overrides.deduplicationTtlMs }),
+      : { deduplicationTtl: overrides.deduplicationTtl }),
     createdAt: overrides.createdAt ?? Date.now(),
     ...(overrides.driverOptions === undefined ? {} : { driverOptions: overrides.driverOptions }),
   });
@@ -92,8 +92,8 @@ export async function verifyQueueDriverContract(
   options: QueueDriverContractOptions = {},
 ): Promise<void> {
   const prefix = options.queuePrefix ?? `sunx-contract-${crypto.randomUUID().slice(0, 8)}`;
-  const timeoutMs = options.timeoutMs ?? 2_000;
-  const delayMs = options.delayMs ?? 40;
+  const timeout = options.timeout ?? 2_000;
+  const delay = options.delay ?? 40;
   const cap = driver.capabilities;
   const subscriptions: Array<{ close(): Promise<void> }> = [];
 
@@ -123,12 +123,7 @@ export async function verifyQueueDriverContract(
         typeof res.id === "string" && res.id.length > 0,
         "expected non-empty job id",
       );
-      await waitUntil(
-        "basic consume",
-        () => received.length === 1,
-        timeoutMs,
-        options.advanceClock,
-      );
+      await waitUntil("basic consume", () => received.length === 1, timeout, options.advanceClock);
 
       const delivery = received[0]!;
       assertEqual("basic job name", delivery.name, "welcome");
@@ -148,7 +143,7 @@ export async function verifyQueueDriverContract(
         async (delivery) => {
           attempts.push(delivery.attempt);
           if (delivery.attempt === 1) {
-            await delivery.nack({ requeue: true, delayMs: 0, reason: "transient" });
+            await delivery.nack({ requeue: true, delay: 0, reason: "transient" });
           } else {
             await delivery.ack();
           }
@@ -158,7 +153,7 @@ export async function verifyQueueDriverContract(
       subscriptions.push(sub);
 
       await driver.enqueue(makeEnvelope(queue, { maxAttempts: 3 }));
-      await waitUntil("retry consume", () => attempts.length >= 2, timeoutMs, options.advanceClock);
+      await waitUntil("retry consume", () => attempts.length >= 2, timeout, options.advanceClock);
       assertEqual("retry first attempt", attempts[0], 1);
       assertEqual("retry second attempt", attempts[1], 2);
 
@@ -180,22 +175,22 @@ export async function verifyQueueDriverContract(
         );
         subscriptions.push(sub);
 
-        await driver.enqueue(makeEnvelope(queue, { delayMs }));
+        await driver.enqueue(makeEnvelope(queue, { delay }));
         if (options.advanceClock) {
           assertEqual("delay not immediate", deliveredAt.length, 0);
-          await options.advanceClock(delayMs + 10);
+          await options.advanceClock(delay + 10);
         }
         await waitUntil(
           "delay delivered",
           () => deliveredAt.length === 1,
-          timeoutMs,
+          timeout,
           options.advanceClock,
         );
         await sub.close();
       } else {
         let rejected = false;
         try {
-          await driver.enqueue(makeEnvelope(queue, { delayMs: 50 }));
+          await driver.enqueue(makeEnvelope(queue, { delay: 50 }));
         } catch (error) {
           rejected = error instanceof QueueCapabilityError;
         }
@@ -225,12 +220,7 @@ export async function verifyQueueDriverContract(
       );
       subscriptions.push(sub);
 
-      await waitUntil(
-        "priority consume",
-        () => order.length === 2,
-        timeoutMs,
-        options.advanceClock,
-      );
+      await waitUntil("priority consume", () => order.length === 2, timeout, options.advanceClock);
       assertEqual("priority first", order[0], "high");
       assertEqual("priority second", order[1], "low");
       await sub.close();
@@ -257,7 +247,7 @@ export async function verifyQueueDriverContract(
       );
       subscriptions.push(sub);
 
-      await waitUntil("dedup consume", () => seen.length === 1, timeoutMs, options.advanceClock);
+      await waitUntil("dedup consume", () => seen.length === 1, timeout, options.advanceClock);
       await realSleep(20);
       assertEqual("dedup single execution", seen.length, 1);
       await sub.close();
@@ -340,7 +330,7 @@ export async function verifyQueueDriverContract(
       await waitUntil(
         "deadLetter listed",
         async () => (await driver.listDeadLetters!(queue)).some((item) => item.id === first.id),
-        timeoutMs,
+        timeout,
         options.advanceClock,
       );
 
@@ -358,7 +348,7 @@ export async function verifyQueueDriverContract(
       await waitUntil(
         "deadLetter replayed executed",
         () => succeeded === 1,
-        timeoutMs,
+        timeout,
         options.advanceClock,
       );
 
@@ -370,7 +360,7 @@ export async function verifyQueueDriverContract(
       await waitUntil(
         "deadLetter second listed",
         async () => (await driver.listDeadLetters!(queue)).some((item) => item.id === second.id),
-        timeoutMs,
+        timeout,
         options.advanceClock,
       );
       const purged = await driver.purgeDeadLetters!(queue);

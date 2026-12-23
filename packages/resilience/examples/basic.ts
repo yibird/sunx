@@ -32,14 +32,14 @@ const resilienceModule = ResilienceModule.forRoot({
             ...hooks,
             name: "inventory-retry",
             maxAttempts: 3,
-            baseDelayMs: 20,
+            baseDelay: 20,
             jitter: "full",
           }),
           circuitBreaker({
             ...hooks,
             name: "inventory-cb",
             failureThreshold: 3,
-            openDurationMs: 5_000,
+            openDuration: 5_000,
           }),
           bulkhead({
             ...hooks,
@@ -50,7 +50,7 @@ const resilienceModule = ResilienceModule.forRoot({
           timeout({
             ...hooks,
             name: "inventory-timeout",
-            timeoutMs: 100,
+            timeout: 100,
           }),
         )
         .build(),

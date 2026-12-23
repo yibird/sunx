@@ -23,15 +23,15 @@ function makeJob(queue: string, overrides: Partial<DriverJobEnvelope> = {}): Dri
     headers: overrides.headers ?? { "x-app": "sunx" },
     attempt: overrides.attempt ?? 0,
     maxAttempts: overrides.maxAttempts ?? 3,
-    delayMs: overrides.delayMs ?? 0,
+    delay: overrides.delay ?? 0,
     createdAt: overrides.createdAt ?? 1_700_000_000_000,
     ...(overrides.priority === undefined ? {} : { priority: overrides.priority }),
     ...(overrides.deduplicationKey === undefined
       ? {}
       : { deduplicationKey: overrides.deduplicationKey }),
-    ...(overrides.deduplicationTtlMs === undefined
+    ...(overrides.deduplicationTtl === undefined
       ? {}
-      : { deduplicationTtlMs: overrides.deduplicationTtlMs }),
+      : { deduplicationTtl: overrides.deduplicationTtl }),
     ...(overrides.backoff === undefined ? {} : { backoff: overrides.backoff }),
     ...(overrides.timeout === undefined ? {} : { timeout: overrides.timeout }),
   };
@@ -41,12 +41,12 @@ test("RedisQueueDriver validates options and exposes honest capabilities", () =>
   expect(() => new RedisQueueDriver(null as never)).toThrow(QueueConfigurationError);
   expect(() => new RedisQueueDriver({ keyPrefix: "bad prefix" })).toThrow(QueueConfigurationError);
   expect(() => new RedisQueueDriver({ consumerGroup: "" })).toThrow(QueueConfigurationError);
-  expect(() => new RedisQueueDriver({ pollIntervalMs: 0 })).toThrow(QueueConfigurationError);
+  expect(() => new RedisQueueDriver({ pollInterval: 0 })).toThrow(QueueConfigurationError);
   expect(() => new RedisQueueDriver({ removeOnComplete: "yes" as never })).toThrow(
     QueueConfigurationError,
   );
   expect(() => new RedisQueueDriver({ maxCompletedJobs: 0 })).toThrow(QueueConfigurationError);
-  expect(() => new RedisQueueDriver({ completedJobTtlMs: -1 })).toThrow(QueueConfigurationError);
+  expect(() => new RedisQueueDriver({ completedJobTtl: -1 })).toThrow(QueueConfigurationError);
   expect(() => new RedisQueueDriver({ maxDeadLetters: 0 })).toThrow(QueueConfigurationError);
   expect(() => new RedisQueueDriver({ client: {} as never })).toThrow(QueueConfigurationError);
   expect(PROMOTE_DELAYED_LUA).toContain("ZRANGEBYSCORE");
@@ -77,9 +77,9 @@ test("RedisQueueDriver rejects priority honestly and handles Streams XADD/XGROUP
     client,
     clock,
     keyPrefix: "test:q",
-    pollIntervalMs: 10,
-    claimIntervalMs: 500,
-    claimIdleMs: 1_000,
+    pollInterval: 10,
+    claimInterval: 500,
+    claimIdle: 1_000,
   });
 
   await expect(driver.enqueue(makeJob("emails", { priority: 1 }))).rejects.toThrow(
@@ -92,11 +92,11 @@ test("RedisQueueDriver rejects priority honestly and handles Streams XADD/XGROUP
     async (delivery) => {
       seen.push(`${delivery.id}:${delivery.attempt}:${delivery.headers["x-app"]}`);
       if (delivery.id === "j-retry" && delivery.attempt === 1) {
-        await delivery.nack({ requeue: true, delayMs: 100, reason: "retry-later" });
+        await delivery.nack({ requeue: true, delay: 100, reason: "retry-later" });
         return;
       }
       if (delivery.id === "j-retry-now" && delivery.attempt === 1) {
-        await delivery.nack({ requeue: true, delayMs: 0, reason: "retry-now" });
+        await delivery.nack({ requeue: true, delay: 0, reason: "retry-now" });
         return;
       }
       if (delivery.id === "j-dead") {
@@ -170,17 +170,17 @@ test("RedisQueueDriver supports deduplication SET NX PX, removeJob, pause/resume
     keyPrefix: "sunx:t",
     consumerGroup: "g1",
     consumerName: "c-new",
-    pollIntervalMs: 10,
-    claimIntervalMs: 100,
-    claimIdleMs: 500,
+    pollInterval: 10,
+    claimInterval: 100,
+    claimIdle: 500,
   });
 
   // 1. 去重与过期
   const first = await driver.enqueue(
-    makeJob("q", { id: "d1", deduplicationKey: "dk", deduplicationTtlMs: 200 }),
+    makeJob("q", { id: "d1", deduplicationKey: "dk", deduplicationTtl: 200 }),
   );
   const dup = await driver.enqueue(
-    makeJob("q", { id: "d2", deduplicationKey: "dk", deduplicationTtlMs: 200 }),
+    makeJob("q", { id: "d2", deduplicationKey: "dk", deduplicationTtl: 200 }),
   );
   expect(first).toEqual({ id: "d1", deduplicated: false });
   expect(dup).toEqual({ id: "d1", deduplicated: true });
@@ -213,7 +213,7 @@ test("RedisQueueDriver supports deduplication SET NX PX, removeJob, pause/resume
     headers: {},
     attempt: 0,
     maxAttempts: 3,
-    delayMs: 0,
+    delay: 0,
     createdAt: clock.now(),
     availableAt: clock.now(),
     status: "waiting",
@@ -254,9 +254,9 @@ test("a delayed read reply cannot start a delivery after another consumer claims
   let held = false;
   const opts = {
     clock,
-    pollIntervalMs: 10,
-    claimIdleMs: 200,
-    claimIntervalMs: 100,
+    pollInterval: 10,
+    claimIdle: 200,
+    claimInterval: 100,
     removeOnComplete: false,
   };
   const first = new RedisQueueDriver({
@@ -322,7 +322,7 @@ test("losing an ACK reply cannot settle the delivery twice", async () => {
       return result;
     },
   };
-  const driver = new RedisQueueDriver({ client, clock, pollIntervalMs: 10 });
+  const driver = new RedisQueueDriver({ client, clock, pollInterval: 10 });
   try {
     await driver.consume("q", (delivery) => delivery.ack(), { concurrency: 1 });
     await driver.enqueue(makeJob("q"));
@@ -343,7 +343,7 @@ test("losing an ACK reply cannot settle the delivery twice", async () => {
 test("RedisQueueDriver handles subscription pause, unhandled consumer errors, and internal Bun.RedisClient ownership", async () => {
   const clock = new FakeQueueClock();
   const client = new FakeRedisQueueClient(clock);
-  const driver = new RedisQueueDriver({ client, clock, pollIntervalMs: 10 });
+  const driver = new RedisQueueDriver({ client, clock, pollInterval: 10 });
 
   const sub = await driver.consume(
     "err-q",
@@ -381,16 +381,16 @@ test("RedisQueueDriver handles subscription pause, unhandled consumer errors, an
   await flushMicrotasks();
 });
 
-test("RedisQueueDriver bounds completed jobs (maxCompletedJobs / completedJobTtlMs / removeOnComplete) and caps DLQ via MAXLEN", async () => {
+test("RedisQueueDriver bounds completed jobs (maxCompletedJobs / completedJobTtl / removeOnComplete) and caps DLQ via MAXLEN", async () => {
   const clock = new FakeQueueClock();
   const client = new FakeRedisQueueClient(clock);
   const driver = new RedisQueueDriver({
     client,
     clock,
     keyPrefix: "bounded",
-    pollIntervalMs: 10,
+    pollInterval: 10,
     maxCompletedJobs: 2,
-    completedJobTtlMs: 500,
+    completedJobTtl: 500,
     maxDeadLetters: 2,
   });
 
@@ -419,7 +419,7 @@ test("RedisQueueDriver bounds completed jobs (maxCompletedJobs / completedJobTtl
   expect((await driver.getJob("q", "c3"))?.status).toBe("completed");
   expect(client.getZSetSize("bounded:q:completed")).toBe(2);
 
-  // 2. completedJobTtlMs = 500：推进时钟超过 TTL 后再完成新任务，过期旧记录自动淘汰
+  // 2. completedJobTtl = 500：推进时钟超过 TTL 后再完成新任务，过期旧记录自动淘汰
   await clock.advance(600);
   await driver.enqueue(makeJob("q", { id: "c4" }));
   await clock.advance(20);
@@ -462,9 +462,9 @@ test("RedisQueueDriver bounds completed jobs (maxCompletedJobs / completedJobTtl
     client: client2,
     clock,
     keyPrefix: "ephem",
-    pollIntervalMs: 10,
+    pollInterval: 10,
     removeOnComplete: true,
-    completedJobTtlMs: 0,
+    completedJobTtl: 0,
   });
   const sub2 = await ephemDriver.consume(
     "fast",
@@ -488,9 +488,9 @@ test("RedisQueueDriver uses EVALSHA with NOSCRIPT fallback, cuts per-job RTT to 
     client,
     clock,
     keyPrefix: "opt",
-    pollIntervalMs: 10,
-    claimIntervalMs: 60_000,
-    completedJobTtlMs: 0,
+    pollInterval: 10,
+    claimInterval: 60_000,
+    completedJobTtl: 0,
   });
 
   const handled: string[] = [];
@@ -523,7 +523,7 @@ test("RedisQueueDriver uses EVALSHA with NOSCRIPT fallback, cuts per-job RTT to 
   expect(consumeCommands).not.toContain("HINCRBY");
   expect(consumeCommands).not.toContain("XACK");
   expect(consumeCommands).not.toContain("XDEL");
-  // 延迟晋升已按 promoteIntervalMs 节流（默认 100ms），此处窗口内仅执行 start + ack 两个原子脚本
+  // 延迟晋升已按 promoteInterval 节流（默认 100ms），此处窗口内仅执行 start + ack 两个原子脚本
   expect(consumeCommands.filter((c) => c === "EVALSHA").length).toBeGreaterThanOrEqual(2);
 
   // 模拟 Redis SCRIPT FLUSH：清空缓存后自动回退 EVAL 并恢复 EVALSHA
@@ -563,9 +563,9 @@ test("RedisQueueDriver persists XAUTOCLAIM cursor, sends XCLAIM JUSTID lease hea
     client,
     clock,
     keyPrefix: "perf",
-    pollIntervalMs: 50,
-    claimIdleMs: 3_000,
-    claimIntervalMs: 1_000,
+    pollInterval: 50,
+    claimIdle: 3_000,
+    claimInterval: 1_000,
   });
 
   // 1. Default logger hook works when options.logger is omitted
@@ -626,7 +626,7 @@ test("RedisQueueDriver persists XAUTOCLAIM cursor, sends XCLAIM JUSTID lease hea
   await driver.enqueue(makeJob("heartbeat", { id: "long-1" }));
   await clock.advance(60);
   client.commandLog.length = 0;
-  // claimIdleMs=3000 -> heartbeat interval = 1000ms
+  // claimIdle=3000 -> heartbeat interval = 1000ms
   await clock.advance(2_200);
   const heartbeats = client.commandLog.filter(
     (c) => c.command === "XCLAIM" && c.args.includes("JUSTID"),

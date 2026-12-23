@@ -16,7 +16,7 @@ export interface SqlObservation {
   readonly operation: SqlOperation;
   readonly adapter: SqlAdapter;
   readonly outcome: SqlOperationOutcome;
-  readonly durationMs: number;
+  readonly duration: number;
   readonly connection?: string;
   /** 脱敏后的 SQL 语句骨架（或 `file()` 的文件名）；绝不包含绑定参数值。 */
   readonly statement?: string;

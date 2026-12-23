@@ -15,7 +15,7 @@ describe("createTestClock()", () => {
     const clock = createTestClock(1_700_000_000_000);
 
     // @sunxjs/cache MemoryStore expects `() => number`
-    const cache = new MemoryStore({ clock, sweepIntervalMs: 0 });
+    const cache = new MemoryStore({ clock, sweepInterval: 0 });
     await cache.set("k", "v", { ttl: 1_000 });
     expect(await cache.get("k")).toBe("v");
     clock.advance(1_001);
@@ -120,7 +120,7 @@ describe("createEventRecorder()", () => {
     expect(() => recorder.expectEmitted("order.created", 1)).toThrow(TestingAssertionError);
     expect(() => recorder.expectNotEmitted("order.created")).toThrow(TestingAssertionError);
 
-    const waiting = recorder.waitFor("order.failed", { timeoutMs: 500 });
+    const waiting = recorder.waitFor("order.failed", { timeout: 500 });
     queueMicrotask(() => recorder.bus.emit("order.failed", { reason: "timeout" }));
     expect(await waiting).toEqual({ reason: "timeout" });
 
@@ -130,7 +130,7 @@ describe("createEventRecorder()", () => {
     expect(recorder.last("order.created")).toBeUndefined();
 
     // Pending waitFor waiters are cleaned up and rejected on clear() / dispose()
-    const pendingClear = recorder.waitFor("order.failed", { timeoutMs: 10_000 });
+    const pendingClear = recorder.waitFor("order.failed", { timeout: 10_000 });
     recorder.clear();
     await expect(pendingClear).rejects.toThrow(TestingAssertionError);
 
@@ -138,7 +138,7 @@ describe("createEventRecorder()", () => {
     recorder.bus.on("order.created", () => {
       listenerCalled = true;
     });
-    const pendingDispose = recorder.waitFor("order.created", { timeoutMs: 10_000 });
+    const pendingDispose = recorder.waitFor("order.created", { timeout: 10_000 });
     recorder.dispose();
     await expect(pendingDispose).rejects.toThrow(TestingAssertionError);
     recorder.bus.emit("order.created", { id: "after-dispose" });

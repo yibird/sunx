@@ -22,8 +22,8 @@ export type TimeoutStrategy = "aggressive" | "cooperative";
 
 export interface TimeoutEventInfo {
   readonly policy: string;
-  readonly timeoutMs: number;
-  readonly durationMs: number;
+  readonly timeout: number;
+  readonly duration: number;
   readonly strategy: TimeoutStrategy;
 }
 
@@ -32,7 +32,7 @@ export interface TimeoutPolicyOptions extends ResilienceRuntimeHooks {
   /** 策略名称，用于日志、错误与观测标签，默认 `"timeout"`。 */
   readonly name?: string;
   /** 超时时间（毫秒），必须为正有限数。 */
-  readonly timeoutMs: number;
+  readonly timeout: number;
   /** 超时行为模式，默认 `"aggressive"`。 */
   readonly strategy?: TimeoutStrategy;
   /** 超时触发时的旁路回调（异常自动隔离）。 */
@@ -47,7 +47,7 @@ export class TimeoutPolicy implements ResiliencePolicy {
   readonly name: string;
   readonly kind = "timeout" as const;
 
-  readonly #timeoutMs: number;
+  readonly #timeout: number;
   readonly #strategy: TimeoutStrategy;
   readonly #onTimeout: ((info: TimeoutEventInfo) => void) | undefined;
   readonly #emitter: ResilienceEmitter;
@@ -57,7 +57,7 @@ export class TimeoutPolicy implements ResiliencePolicy {
       throw new ResilienceConfigurationError("TimeoutPolicy options must be an object.");
     }
     this.name = assertPolicyName(options.name, "timeout");
-    this.#timeoutMs = assertPositiveFinite(options.timeoutMs, "timeoutMs");
+    this.#timeout = assertPositiveFinite(options.timeout, "timeout");
     const strategy = options.strategy ?? "aggressive";
     if (strategy !== "aggressive" && strategy !== "cooperative") {
       throw new ResilienceConfigurationError(
@@ -72,8 +72,8 @@ export class TimeoutPolicy implements ResiliencePolicy {
     this.#emitter = createEmitter(options);
   }
 
-  get timeoutMs(): number {
-    return this.#timeoutMs;
+  get timeout(): number {
+    return this.#timeout;
   }
 
   get strategy(): TimeoutStrategy {
@@ -112,17 +112,17 @@ export class TimeoutPolicy implements ResiliencePolicy {
       name: this.name,
       kind: this.kind,
       metrics: Object.freeze({
-        timeoutMs: this.#timeoutMs,
+        timeout: this.#timeout,
         strategy: this.#strategy,
       }),
     });
   }
 
-  #notifyTimeout(durationMs: number): void {
+  #notifyTimeout(duration: number): void {
     const info: TimeoutEventInfo = Object.freeze({
       policy: this.name,
-      timeoutMs: this.#timeoutMs,
-      durationMs,
+      timeout: this.#timeout,
+      duration,
       strategy: this.#strategy,
     });
     if (this.#onTimeout) {
@@ -143,22 +143,19 @@ export class TimeoutPolicy implements ResiliencePolicy {
         policy: this.name,
         kind: this.kind,
         outcome: "timeout",
-        durationMs,
+        duration,
         event: RESILIENCE_EVENTS.TimeoutOccurred,
-        metadata: { timeoutMs: this.#timeoutMs, strategy: this.#strategy },
+        metadata: { timeout: this.#timeout, strategy: this.#strategy },
       });
     }
     if (this.#emitter.hasLogger) {
-      this.#emitter.logWarn(
-        `Resilience policy "${this.name}" timed out after ${this.#timeoutMs}ms`,
-        {
-          event: RESILIENCE_EVENTS.TimeoutOccurred,
-          policy: this.name,
-          timeoutMs: this.#timeoutMs,
-          durationMs,
-          strategy: this.#strategy,
-        },
-      );
+      this.#emitter.logWarn(`Resilience policy "${this.name}" timed out after ${this.#timeout}ms`, {
+        event: RESILIENCE_EVENTS.TimeoutOccurred,
+        policy: this.name,
+        timeout: this.#timeout,
+        duration,
+        strategy: this.#strategy,
+      });
     }
   }
 
@@ -175,12 +172,12 @@ export class TimeoutPolicy implements ResiliencePolicy {
         if (settled) return;
         settled = true;
         cleanup();
-        const durationMs = Math.max(0, this.#emitter.clock.now() - startedAt);
-        const timeoutError = new ResilienceTimeoutError(this.#timeoutMs, this.name);
+        const duration = Math.max(0, this.#emitter.clock.now() - startedAt);
+        const timeoutError = new ResilienceTimeoutError(this.#timeout, this.name);
         controller.abort(timeoutError);
-        this.#notifyTimeout(durationMs);
+        this.#notifyTimeout(duration);
         reject(timeoutError);
-      }, this.#timeoutMs);
+      }, this.#timeout);
       timer.unref?.();
 
       let resultPromise: Promise<T>;
@@ -192,12 +189,12 @@ export class TimeoutPolicy implements ResiliencePolicy {
           clearTimeout(timer);
           cleanup();
           if (this.#emitter.hasObservers) {
-            const durationMs = Math.max(0, this.#emitter.clock.now() - startedAt);
+            const duration = Math.max(0, this.#emitter.clock.now() - startedAt);
             this.#emitter.observe({
               policy: this.name,
               kind: this.kind,
               outcome: "failure",
-              durationMs,
+              duration,
               error: syncError,
             });
           }
@@ -213,12 +210,12 @@ export class TimeoutPolicy implements ResiliencePolicy {
           clearTimeout(timer);
           cleanup();
           if (this.#emitter.hasObservers) {
-            const durationMs = Math.max(0, this.#emitter.clock.now() - startedAt);
+            const duration = Math.max(0, this.#emitter.clock.now() - startedAt);
             this.#emitter.observe({
               policy: this.name,
               kind: this.kind,
               outcome: "success",
-              durationMs,
+              duration,
             });
           }
           resolve(value);
@@ -232,12 +229,12 @@ export class TimeoutPolicy implements ResiliencePolicy {
           clearTimeout(timer);
           cleanup();
           if (this.#emitter.hasObservers) {
-            const durationMs = Math.max(0, this.#emitter.clock.now() - startedAt);
+            const duration = Math.max(0, this.#emitter.clock.now() - startedAt);
             this.#emitter.observe({
               policy: this.name,
               kind: this.kind,
               outcome: "failure",
-              durationMs,
+              duration,
               error,
             });
           }
@@ -258,16 +255,16 @@ export class TimeoutPolicy implements ResiliencePolicy {
     let timeoutError: ResilienceTimeoutError | undefined;
     const timer = setTimeout(() => {
       timedOut = true;
-      timeoutError = new ResilienceTimeoutError(this.#timeoutMs, this.name);
+      timeoutError = new ResilienceTimeoutError(this.#timeout, this.name);
       controller.abort(timeoutError);
-    }, this.#timeoutMs);
+    }, this.#timeout);
     timer.unref?.();
 
     try {
       const value = await fn(context);
-      const durationMs = Math.max(0, this.#emitter.clock.now() - startedAt);
+      const duration = Math.max(0, this.#emitter.clock.now() - startedAt);
       if (timedOut) {
-        this.#notifyTimeout(durationMs);
+        this.#notifyTimeout(duration);
         throw timeoutError!;
       }
       if (this.#emitter.hasObservers) {
@@ -275,25 +272,25 @@ export class TimeoutPolicy implements ResiliencePolicy {
           policy: this.name,
           kind: this.kind,
           outcome: "success",
-          durationMs,
+          duration,
         });
       }
       return value;
     } catch (error) {
-      const durationMs = Math.max(0, this.#emitter.clock.now() - startedAt);
+      const duration = Math.max(0, this.#emitter.clock.now() - startedAt);
       if (timedOut) {
-        this.#notifyTimeout(durationMs);
+        this.#notifyTimeout(duration);
         if (error === timeoutError) {
           throw timeoutError;
         }
-        throw new ResilienceTimeoutError(this.#timeoutMs, this.name, undefined, { cause: error });
+        throw new ResilienceTimeoutError(this.#timeout, this.name, undefined, { cause: error });
       }
       if (this.#emitter.hasObservers) {
         this.#emitter.observe({
           policy: this.name,
           kind: this.kind,
           outcome: "failure",
-          durationMs,
+          duration,
           error,
         });
       }
@@ -308,5 +305,5 @@ export class TimeoutPolicy implements ResiliencePolicy {
 
 /** 创建超时策略（支持数字简写或完整配置对象）。 */
 export function timeout(options: number | TimeoutPolicyOptions): TimeoutPolicy {
-  return new TimeoutPolicy(typeof options === "number" ? { timeoutMs: options } : options);
+  return new TimeoutPolicy(typeof options === "number" ? { timeout: options } : options);
 }

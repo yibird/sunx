@@ -272,7 +272,7 @@ export function httpTelemetry(
         ): void => {
           if (finished) return;
           finished = true;
-          const durationMs = Math.max(0, performance.now() - startedAt);
+          const duration = Math.max(0, performance.now() - startedAt);
           if (error !== undefined) {
             safeTelemetry(() => span?.recordError?.(error));
           }
@@ -282,9 +282,7 @@ export function httpTelemetry(
           if (recordAsError) {
             safeTelemetry(() => telemetry.counter?.("http.server.errors", 1, attributes));
           }
-          safeTelemetry(() =>
-            telemetry.histogram?.("http.server.duration", durationMs, attributes),
-          );
+          safeTelemetry(() => telemetry.histogram?.("http.server.duration", duration, attributes));
         };
 
         // 若上游因超时或客户端断开中止请求且 next() 永久挂起，通过被动中止钩子兜底结束 Span 防止泄漏。

@@ -30,18 +30,18 @@ test("scheduleTelemetry records run outcomes, durations, skip reason and schedul
   const events = createEventBus();
   const unsubscribe = scheduleTelemetry(events, telemetry);
 
-  events.emit(SCHEDULE_EVENTS.ScheduleSucceeded, { id: "job", runId: "r1", durationMs: 12 });
+  events.emit(SCHEDULE_EVENTS.ScheduleSucceeded, { id: "job", runId: "r1", duration: 12 });
   events.emit(SCHEDULE_EVENTS.ScheduleFailed, {
     id: "job",
     runId: "r2",
-    durationMs: 8,
+    duration: 8,
     error: new Error("boom"),
   });
   events.emit(SCHEDULE_EVENTS.ScheduleTimedOut, { id: "slow", runId: "r3", timeout: 100 });
   events.emit(SCHEDULE_EVENTS.ScheduleTimedOut, {
     id: "slow-explicit",
     runId: "r3b",
-    durationMs: 105,
+    duration: 105,
     timeout: 100,
   });
   events.emit(SCHEDULE_EVENTS.ScheduleSkipped, { id: "job", runId: "r4", reason: "overlap" });
@@ -100,7 +100,7 @@ test("scheduleTelemetry records run outcomes, durations, skip reason and schedul
     attributes: { "scheduler.action": "stopped" },
   });
 
-  // 耗时直方图包含 succeeded、failed 以及 timedOut（timeout 回退与显式 durationMs）
+  // 耗时直方图包含 succeeded、failed 以及 timedOut（timeout 回退与显式 duration）
   expect(histograms).toContainEqual({
     name: "schedule.run.duration",
     value: 12,
@@ -124,7 +124,7 @@ test("scheduleTelemetry records run outcomes, durations, skip reason and schedul
 
   unsubscribe();
   const before = counters.length;
-  events.emit(SCHEDULE_EVENTS.ScheduleSucceeded, { id: "job", runId: "r5", durationMs: 1 });
+  events.emit(SCHEDULE_EVENTS.ScheduleSucceeded, { id: "job", runId: "r5", duration: 1 });
   expect(counters).toHaveLength(before);
 });
 
@@ -133,14 +133,14 @@ test("scheduleTelemetry normalizes empty id and rejects negative, NaN or Infinit
   const events = createEventBus();
   const unsubscribe = scheduleTelemetry(events, telemetry);
 
-  events.emit(SCHEDULE_EVENTS.ScheduleSucceeded, { id: "", durationMs: -5 });
-  events.emit(SCHEDULE_EVENTS.ScheduleFailed, { id: undefined, durationMs: Number.NaN });
+  events.emit(SCHEDULE_EVENTS.ScheduleSucceeded, { id: "", duration: -5 });
+  events.emit(SCHEDULE_EVENTS.ScheduleFailed, { id: undefined, duration: Number.NaN });
   events.emit(SCHEDULE_EVENTS.ScheduleSucceeded, {
     id: "inf-job",
-    durationMs: Number.POSITIVE_INFINITY,
+    duration: Number.POSITIVE_INFINITY,
   });
   events.emit(SCHEDULE_EVENTS.ScheduleTimedOut, { id: "neg-timeout", timeout: -10 });
-  events.emit(SCHEDULE_EVENTS.ScheduleSucceeded, { id: "zero-ok", durationMs: 0 });
+  events.emit(SCHEDULE_EVENTS.ScheduleSucceeded, { id: "zero-ok", duration: 0 });
   events.emit(SCHEDULE_EVENTS.ScheduleSucceeded, null);
 
   expect(counters).toContainEqual({
@@ -153,7 +153,7 @@ test("scheduleTelemetry normalizes empty id and rejects negative, NaN or Infinit
     value: 1,
     attributes: { "schedule.id": "<unknown>", "schedule.outcome": "failed" },
   });
-  // 只有 durationMs === 0 合法并写入直方图
+  // 只有 duration === 0 合法并写入直方图
   expect(histograms).toEqual([
     {
       name: "schedule.run.duration",
@@ -189,7 +189,7 @@ test("scheduleTelemetry tolerates partial Telemetry and sync/async adapter failu
   // 空对象适配器
   const unsubNoop = scheduleTelemetry(events, {});
   expect(() =>
-    events.emit(SCHEDULE_EVENTS.ScheduleSucceeded, { id: "job", durationMs: 5 }),
+    events.emit(SCHEDULE_EVENTS.ScheduleSucceeded, { id: "job", duration: 5 }),
   ).not.toThrow();
   expect(() => events.emit(SCHEDULE_EVENTS.SchedulerStarted, {})).not.toThrow();
   unsubNoop();
@@ -205,7 +205,7 @@ test("scheduleTelemetry tolerates partial Telemetry and sync/async adapter failu
   });
   expect(() => events.emit(SCHEDULE_EVENTS.ScheduleSucceeded, null)).not.toThrow();
   expect(() =>
-    events.emit(SCHEDULE_EVENTS.ScheduleFailed, { id: "job", durationMs: 3 }),
+    events.emit(SCHEDULE_EVENTS.ScheduleFailed, { id: "job", duration: 3 }),
   ).not.toThrow();
   expect(() => events.emit(SCHEDULE_EVENTS.SchedulerStopped, {})).not.toThrow();
   unsubSync();
@@ -221,7 +221,7 @@ test("scheduleTelemetry tolerates partial Telemetry and sync/async adapter failu
       counter: (() => Promise.reject(new Error("async counter"))) as Telemetry["counter"],
       histogram: (() => Promise.reject(new Error("async histogram"))) as Telemetry["histogram"],
     });
-    events.emit(SCHEDULE_EVENTS.ScheduleSucceeded, { id: "job", durationMs: 4 });
+    events.emit(SCHEDULE_EVENTS.ScheduleSucceeded, { id: "job", duration: 4 });
     events.emit(SCHEDULE_EVENTS.SchedulerStarted, {});
     await Bun.sleep(10);
     expect(unhandled).toHaveLength(0);

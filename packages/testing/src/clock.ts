@@ -19,9 +19,9 @@ export interface TestClock {
   now(): number;
   monotonicNow(): number;
   date(): Date;
-  setTimeout(callback: () => void, delayMs: number): TestTimerHandle;
+  setTimeout(callback: () => void, delay: number): TestTimerHandle;
   clearTimeout(handle: TestTimerHandle): void;
-  setInterval(callback: () => void, intervalMs: number): TestTimerHandle;
+  setInterval(callback: () => void, interval: number): TestTimerHandle;
   clearInterval(handle: TestTimerHandle): void;
   /** 推进虚拟时间指定毫秒数，并按到期顺序执行期间触发的虚拟定时器。 */
   advance(ms: number): number;
@@ -46,7 +46,7 @@ interface ScheduledTimer {
   readonly dueAt: number;
   readonly seq: number;
   readonly callback: () => void;
-  readonly intervalMs?: number;
+  readonly interval?: number;
   cancelled: boolean;
 }
 
@@ -61,7 +61,7 @@ const flushMicrotasks = (): Promise<void> =>
 
 const DEFAULT_INITIAL_TIME = 1_700_000_000_000;
 
-function toEpochMs(input: number | Date): number {
+function toEpoch(input: number | Date): number {
   const value = input instanceof Date ? input.getTime() : input;
   if (!Number.isFinite(value)) {
     throw new TestingError(`TestClock received an invalid timestamp: ${String(input)}.`);
@@ -74,8 +74,8 @@ export const TEST_CLOCK = createToken<TestClock>("sunx:testing:clock");
 
 /** 创建可注入、可确定性推进的虚拟时钟实例。 */
 export function createTestClock(initialTime: number | Date = DEFAULT_INITIAL_TIME): TestClock {
-  let currentMs = toEpochMs(initialTime);
-  let monotonicMs = 0;
+  let current = toEpoch(initialTime);
+  let monotonic = 0;
   let nextId = 1;
   let nextSeq = 1;
   const timers = new Map<number, ScheduledTimer>();
@@ -157,15 +157,15 @@ export function createTestClock(initialTime: number | Date = DEFAULT_INITIAL_TIM
   const scheduleTimer = (
     id: number,
     callback: () => void,
-    delayMs: number,
-    intervalMs?: number,
+    delay: number,
+    interval?: number,
   ): ScheduledTimer => {
     const timer: ScheduledTimer = {
       id,
-      dueAt: monotonicMs + delayMs,
+      dueAt: monotonic + delay,
       seq: nextSeq++,
       callback,
-      ...(intervalMs !== undefined ? { intervalMs } : {}),
+      ...(interval !== undefined ? { interval } : {}),
       cancelled: false,
     };
     timers.set(id, timer);
@@ -175,47 +175,47 @@ export function createTestClock(initialTime: number | Date = DEFAULT_INITIAL_TIM
 
   const popAndFire = (next: ScheduledTimer): void => {
     heapPop();
-    const delta = next.dueAt - monotonicMs;
+    const delta = next.dueAt - monotonic;
     if (delta > 0) {
-      monotonicMs = next.dueAt;
-      currentMs += delta;
+      monotonic = next.dueAt;
+      current += delta;
     }
-    if (next.intervalMs !== undefined) {
+    if (next.interval !== undefined) {
       // 在执行回调前先重排下一次触发，使回调内 clearInterval(handle) 可立即取消新周期。
-      scheduleTimer(next.id, next.callback, next.intervalMs, next.intervalMs);
+      scheduleTimer(next.id, next.callback, next.interval, next.interval);
     } else {
       timers.delete(next.id);
     }
     next.callback();
   };
 
-  const fireDueTimers = (targetMonotonicMs: number): number => {
+  const fireDueTimers = (targetMonotonic: number): number => {
     let fired = 0;
     while (true) {
       const next = heapPeek();
-      if (!next || next.dueAt > targetMonotonicMs) break;
+      if (!next || next.dueAt > targetMonotonic) break;
       fired++;
       popAndFire(next);
     }
-    const remaining = targetMonotonicMs - monotonicMs;
+    const remaining = targetMonotonic - monotonic;
     if (remaining > 0) {
-      monotonicMs = targetMonotonicMs;
-      currentMs += remaining;
+      monotonic = targetMonotonic;
+      current += remaining;
     }
     return fired;
   };
 
-  const clockFn = (() => currentMs) as TestClock;
+  const clockFn = (() => current) as TestClock;
 
-  clockFn.now = () => currentMs;
-  clockFn.monotonicNow = () => monotonicMs;
-  clockFn.date = () => new Date(currentMs);
+  clockFn.now = () => current;
+  clockFn.monotonicNow = () => monotonic;
+  clockFn.date = () => new Date(current);
 
-  clockFn.setTimeout = (callback: () => void, delayMs: number): TestTimerHandle => {
+  clockFn.setTimeout = (callback: () => void, delay: number): TestTimerHandle => {
     if (typeof callback !== "function") {
       throw new TypeError("TestClock.setTimeout requires a callback function.");
     }
-    const safeDelay = Number.isFinite(delayMs) && delayMs > 0 ? delayMs : 0;
+    const safeDelay = Number.isFinite(delay) && delay > 0 ? delay : 0;
     const id = nextId++;
     scheduleTimer(id, callback, safeDelay);
     return createHandle(id);
@@ -231,11 +231,11 @@ export function createTestClock(initialTime: number | Date = DEFAULT_INITIAL_TIM
     }
   };
 
-  clockFn.setInterval = (callback: () => void, intervalMs: number): TestTimerHandle => {
+  clockFn.setInterval = (callback: () => void, interval: number): TestTimerHandle => {
     if (typeof callback !== "function") {
       throw new TypeError("TestClock.setInterval requires a callback function.");
     }
-    const safeInterval = Number.isFinite(intervalMs) && intervalMs > 0 ? intervalMs : 1;
+    const safeInterval = Number.isFinite(interval) && interval > 0 ? interval : 1;
     const id = nextId++;
     scheduleTimer(id, callback, safeInterval, safeInterval);
     return createHandle(id);
@@ -249,8 +249,8 @@ export function createTestClock(initialTime: number | Date = DEFAULT_INITIAL_TIM
         `TestClock.advance() requires a non-negative finite number (received ${String(ms)}).`,
       );
     }
-    fireDueTimers(monotonicMs + ms);
-    return currentMs;
+    fireDueTimers(monotonic + ms);
+    return current;
   };
 
   clockFn.advanceAsync = async (ms: number): Promise<number> => {
@@ -259,31 +259,31 @@ export function createTestClock(initialTime: number | Date = DEFAULT_INITIAL_TIM
         `TestClock.advanceAsync() requires a non-negative finite number (received ${String(ms)}).`,
       );
     }
-    const targetMonotonicMs = monotonicMs + ms;
+    const targetMonotonic = monotonic + ms;
     while (true) {
       await flushMicrotasks();
       const next = heapPeek();
-      if (!next || next.dueAt > targetMonotonicMs) break;
+      if (!next || next.dueAt > targetMonotonic) break;
       popAndFire(next);
     }
-    const remaining = targetMonotonicMs - monotonicMs;
+    const remaining = targetMonotonic - monotonic;
     if (remaining > 0) {
-      monotonicMs = targetMonotonicMs;
-      currentMs += remaining;
+      monotonic = targetMonotonic;
+      current += remaining;
     }
     await flushMicrotasks();
-    return currentMs;
+    return current;
   };
 
   clockFn.set = (time: number | Date): number => {
-    const nextMs = toEpochMs(time);
-    const delta = nextMs - currentMs;
+    const nextTime = toEpoch(time);
+    const delta = nextTime - current;
     if (delta > 0) {
-      fireDueTimers(monotonicMs + delta);
+      fireDueTimers(monotonic + delta);
     } else {
-      currentMs = nextMs;
+      current = nextTime;
     }
-    return currentMs;
+    return current;
   };
 
   clockFn.runNextTimer = (): boolean => {
@@ -329,8 +329,8 @@ export function createTestClock(initialTime: number | Date = DEFAULT_INITIAL_TIM
   clockFn.pendingTimers = (): number => timers.size;
 
   clockFn.reset = (nextInitialTime: number | Date = DEFAULT_INITIAL_TIME): void => {
-    currentMs = toEpochMs(nextInitialTime);
-    monotonicMs = 0;
+    current = toEpoch(nextInitialTime);
+    monotonic = 0;
     timers.clear();
     heap.length = 0;
   };

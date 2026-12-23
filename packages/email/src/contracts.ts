@@ -179,9 +179,9 @@ export interface EmailRetryOptions {
   /** 最大尝试次数（含首次调用），默认 `1`（不重试）。 */
   readonly maxAttempts?: number;
   /** 首次重试基础延迟毫秒数，默认 `200`。 */
-  readonly delayMs?: number;
+  readonly delay?: number;
   /** 退避延迟上限毫秒数，默认 `5000`。 */
-  readonly maxDelayMs?: number;
+  readonly maxDelay?: number;
   /** 是否叠加随机抖动（范围 `[0.5x, 1.0x]`）以避免惊群，默认 `true`。 */
   readonly jitter?: boolean;
 }
@@ -217,7 +217,7 @@ export interface EmailObservation {
   /** 成功或失败分类。 */
   readonly outcome: EmailOperationOutcome;
   /** 操作总耗时（毫秒）。 */
-  readonly durationMs: number;
+  readonly duration: number;
   /** 涉及的收件人总数（按 `to + cc + bcc` 统计）。 */
   readonly recipientCount?: number;
   /** 涉及的邮件封数。 */

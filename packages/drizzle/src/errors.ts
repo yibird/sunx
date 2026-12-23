@@ -76,16 +76,16 @@ export class NoTransactionError extends DrizzleTransactionError {
 /** `bun:sqlite` 单连接排队等待超过 `acquireTimeout` 时抛出。 */
 export class AcquireTimeoutError extends DrizzleTransactionError {
   override readonly connection: string;
-  readonly timeoutMs: number;
+  readonly timeout: number;
 
-  constructor(connection: string, timeoutMs: number, message?: string) {
+  constructor(connection: string, timeout: number, message?: string) {
     super(
       message ??
-        `Timed out after ${timeoutMs}ms waiting to acquire the bun:sqlite transaction turn for database "${connection}".`,
+        `Timed out after ${timeout}ms waiting to acquire the bun:sqlite transaction turn for database "${connection}".`,
       { connection },
     );
     this.connection = connection;
-    this.timeoutMs = timeoutMs;
+    this.timeout = timeout;
     Object.defineProperty(this, ACQUIRE_TIMEOUT_BRAND, { value: true, enumerable: false });
   }
 }

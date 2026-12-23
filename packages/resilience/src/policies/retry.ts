@@ -32,7 +32,7 @@ export interface RetryAttemptInfo {
   readonly policy: string;
   readonly attempt: number;
   readonly maxAttempts: number;
-  readonly delayMs: number;
+  readonly delay: number;
   readonly reason: "error" | "result";
   readonly error?: unknown;
   readonly result?: unknown;
@@ -47,9 +47,9 @@ export interface RetryPolicyOptions extends ResilienceRuntimeHooks {
   /** 退避策略，默认 `"exponential"`。 */
   readonly backoff?: RetryBackoffStrategy;
   /** 基础延迟（毫秒），默认 `100`。 */
-  readonly baseDelayMs?: number;
+  readonly baseDelay?: number;
   /** 单次最大退避延迟（毫秒），默认 `30_000`。 */
-  readonly maxDelayMs?: number;
+  readonly maxDelay?: number;
   /** 指数退避倍增因子，默认 `2`。 */
   readonly factor?: number;
   /** 抖动策略，默认 `"full"`。 */
@@ -60,7 +60,7 @@ export interface RetryPolicyOptions extends ResilienceRuntimeHooks {
   readonly shouldRetry?: (error: unknown, attempt: number) => boolean;
   /** 可选返回值可重试判定（例如 HTTP 503/429 响应无需抛错即可触发重试）。 */
   readonly shouldRetryResult?: (result: unknown, attempt: number) => boolean;
-  /** 可选服务端 `Retry-After` 覆盖提示（返回非负毫秒数时优先使用，仍受 `maxDelayMs` 上限约束）。 */
+  /** 可选服务端 `Retry-After` 覆盖提示（返回非负毫秒数时优先使用，仍受 `maxDelay` 上限约束）。 */
   readonly retryAfter?: (error: unknown, result: unknown, attempt: number) => number | undefined;
   /** 可选重试预算器，防止雪崩期重试放大。 */
   readonly budget?: RetryBudget;
@@ -78,8 +78,8 @@ export class RetryPolicy implements ResiliencePolicy {
 
   readonly #maxAttempts: number;
   readonly #backoff: RetryBackoffStrategy;
-  readonly #baseDelayMs: number;
-  readonly #maxDelayMs: number;
+  readonly #baseDelay: number;
+  readonly #maxDelay: number;
   readonly #factor: number;
   readonly #jitter: RetryJitterStrategy;
   readonly #random: () => number;
@@ -113,14 +113,14 @@ export class RetryPolicy implements ResiliencePolicy {
     }
     this.#backoff = backoff;
     this.#jitter = jitter;
-    this.#baseDelayMs =
-      options.baseDelayMs === undefined
+    this.#baseDelay =
+      options.baseDelay === undefined
         ? 100
-        : assertNonNegativeFinite(options.baseDelayMs, "baseDelayMs");
-    this.#maxDelayMs =
-      options.maxDelayMs === undefined
+        : assertNonNegativeFinite(options.baseDelay, "baseDelay");
+    this.#maxDelay =
+      options.maxDelay === undefined
         ? 30_000
-        : assertNonNegativeFinite(options.maxDelayMs, "maxDelayMs");
+        : assertNonNegativeFinite(options.maxDelay, "maxDelay");
     this.#factor =
       options.factor === undefined ? 2 : assertPositiveFinite(options.factor, "factor");
     this.#random = options.random ?? Math.random;
@@ -144,7 +144,7 @@ export class RetryPolicy implements ResiliencePolicy {
 
     this.#budget?.recordRequest();
     const startedAt = this.#emitter.clock.now();
-    let previousDelayMs = this.#baseDelayMs;
+    let previousDelay = this.#baseDelay;
 
     for (let attempt = 1; attempt <= this.#maxAttempts; attempt++) {
       throwIfAborted(signal);
@@ -169,7 +169,7 @@ export class RetryPolicy implements ResiliencePolicy {
               kind: this.kind,
               outcome: "success",
               attempt,
-              durationMs: Math.max(0, this.#emitter.clock.now() - startedAt),
+              duration: Math.max(0, this.#emitter.clock.now() - startedAt),
             });
           }
           return result;
@@ -180,17 +180,17 @@ export class RetryPolicy implements ResiliencePolicy {
           return result;
         }
 
-        const delayMs = this.#computeDelay(attempt, previousDelayMs, undefined, result);
-        previousDelayMs = delayMs;
+        const delay = this.#computeDelay(attempt, previousDelay, undefined, result);
+        previousDelay = delay;
         this.#emitRetry({
           policy: this.name,
           attempt,
           maxAttempts: this.#maxAttempts,
-          delayMs,
+          delay,
           reason: "result",
           result,
         });
-        await sleepWithAbort(delayMs, signal);
+        await sleepWithAbort(delay, signal);
       } catch (error) {
         if (signal?.aborted) {
           throw error;
@@ -205,7 +205,7 @@ export class RetryPolicy implements ResiliencePolicy {
               kind: this.kind,
               outcome: "failure",
               attempt,
-              durationMs: Math.max(0, this.#emitter.clock.now() - startedAt),
+              duration: Math.max(0, this.#emitter.clock.now() - startedAt),
               error,
             });
           }
@@ -217,17 +217,17 @@ export class RetryPolicy implements ResiliencePolicy {
           throw error;
         }
 
-        const delayMs = this.#computeDelay(attempt, previousDelayMs, error, undefined);
-        previousDelayMs = delayMs;
+        const delay = this.#computeDelay(attempt, previousDelay, error, undefined);
+        previousDelay = delay;
         this.#emitRetry({
           policy: this.name,
           attempt,
           maxAttempts: this.#maxAttempts,
-          delayMs,
+          delay,
           reason: "error",
           error,
         });
-        await sleepWithAbort(delayMs, signal);
+        await sleepWithAbort(delay, signal);
       }
     }
 
@@ -242,29 +242,29 @@ export class RetryPolicy implements ResiliencePolicy {
       metrics: Object.freeze({
         maxAttempts: this.#maxAttempts,
         backoff: this.#backoff,
-        baseDelayMs: this.#baseDelayMs,
-        maxDelayMs: this.#maxDelayMs,
+        baseDelay: this.#baseDelay,
+        maxDelay: this.#maxDelay,
         jitter: this.#jitter,
         ...(this.#budget ? { budget: this.#budget.stats() } : {}),
       }),
     });
   }
 
-  #computeDelay(attempt: number, previousDelayMs: number, error: unknown, result: unknown): number {
+  #computeDelay(attempt: number, previousDelay: number, error: unknown, result: unknown): number {
     if (this.#retryAfter) {
       const hinted = this.#retryAfter(error, result, attempt);
       if (typeof hinted === "number" && Number.isFinite(hinted) && hinted >= 0) {
-        return Math.round(Math.min(this.#maxDelayMs, hinted));
+        return Math.round(Math.min(this.#maxDelay, hinted));
       }
     }
     return calculateRetryDelay({
       attempt,
       backoff: this.#backoff,
-      baseDelayMs: this.#baseDelayMs,
-      maxDelayMs: this.#maxDelayMs,
+      baseDelay: this.#baseDelay,
+      maxDelay: this.#maxDelay,
       factor: this.#factor,
       jitter: this.#jitter,
-      previousDelayMs,
+      previousDelay,
       random: this.#random,
     });
   }
@@ -282,7 +282,7 @@ export class RetryPolicy implements ResiliencePolicy {
         policy: info.policy,
         attempt: info.attempt,
         maxAttempts: info.maxAttempts,
-        delayMs: info.delayMs,
+        delay: info.delay,
         reason: info.reason,
       });
     }
@@ -292,11 +292,11 @@ export class RetryPolicy implements ResiliencePolicy {
         kind: this.kind,
         outcome: "retry",
         attempt: info.attempt,
-        durationMs: info.delayMs,
+        duration: info.delay,
         event: RESILIENCE_EVENTS.RetryAttempted,
         metadata: {
           maxAttempts: info.maxAttempts,
-          delayMs: info.delayMs,
+          delay: info.delay,
           reason: info.reason,
         },
         ...(info.error !== undefined ? { error: info.error } : {}),
@@ -304,13 +304,13 @@ export class RetryPolicy implements ResiliencePolicy {
     }
     if (this.#emitter.hasLogger) {
       this.#emitter.logWarn(
-        `Resilience retry "${this.name}" attempt ${info.attempt}/${info.maxAttempts} scheduled in ${info.delayMs}ms`,
+        `Resilience retry "${this.name}" attempt ${info.attempt}/${info.maxAttempts} scheduled in ${info.delay}ms`,
         {
           event: RESILIENCE_EVENTS.RetryAttempted,
           policy: this.name,
           attempt: info.attempt,
           maxAttempts: info.maxAttempts,
-          delayMs: info.delayMs,
+          delay: info.delay,
           reason: info.reason,
         },
       );
@@ -323,7 +323,7 @@ export class RetryPolicy implements ResiliencePolicy {
     startedAt: number,
     error?: unknown,
   ): void {
-    const durationMs = Math.max(0, this.#emitter.clock.now() - startedAt);
+    const duration = Math.max(0, this.#emitter.clock.now() - startedAt);
     if (this.#emitter.hasEventBus) {
       this.#emitter.emitEvent(RESILIENCE_EVENTS.RetryExhausted, {
         policy: this.name,
@@ -337,7 +337,7 @@ export class RetryPolicy implements ResiliencePolicy {
         kind: this.kind,
         outcome: "failure",
         attempt: attempts,
-        durationMs,
+        duration,
         event: RESILIENCE_EVENTS.RetryExhausted,
         metadata: { attempts, budgetDenied },
         ...(error !== undefined ? { error } : {}),
@@ -351,7 +351,7 @@ export class RetryPolicy implements ResiliencePolicy {
           policy: this.name,
           attempts,
           budgetDenied,
-          durationMs,
+          duration,
         },
       );
     }

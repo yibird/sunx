@@ -135,9 +135,9 @@ export class RedisAuthStore implements AuthStore, Disposable, AsyncDisposable {
     }
   }
 
-  async setSession(record: AuthSessionRecord, ttlMs: number): Promise<void> {
+  async setSession(record: AuthSessionRecord, ttl: number): Promise<void> {
     this.#assertOpen();
-    if (!Number.isFinite(ttlMs) || ttlMs <= 0) {
+    if (!Number.isFinite(ttl) || ttl <= 0) {
       await this.deleteSession(record.realm, record.sessionId, record.subjectId);
       return;
     }
@@ -150,7 +150,7 @@ export class RedisAuthStore implements AuthStore, Disposable, AsyncDisposable {
       await this.#eval(
         SET_SESSION_LUA,
         [sessionKey, subjectKey],
-        [serialized, String(Math.ceil(ttlMs)), record.sessionId, activeFlag],
+        [serialized, String(Math.ceil(ttl)), record.sessionId, activeFlag],
       );
     } catch (cause) {
       throw new AuthStoreError(
@@ -170,10 +170,10 @@ export class RedisAuthStore implements AuthStore, Disposable, AsyncDisposable {
       readonly expiresAt: number;
       readonly activeExpiresAt?: number;
     },
-    ttlMs: number,
+    ttl: number,
   ): Promise<boolean> {
     this.#assertOpen();
-    if (!Number.isFinite(ttlMs) || ttlMs <= 0) return false;
+    if (!Number.isFinite(ttl) || ttl <= 0) return false;
     const sessionKey = this.formatSessionKey(realm, sessionId);
     const subjectPrefix = `${this.#keyPrefix}:${realm}:subj:`;
     try {
@@ -185,7 +185,7 @@ export class RedisAuthStore implements AuthStore, Disposable, AsyncDisposable {
           String(update.lastActiveAt),
           String(update.expiresAt),
           update.activeExpiresAt === undefined ? "" : String(update.activeExpiresAt),
-          String(Math.ceil(ttlMs)),
+          String(Math.ceil(ttl)),
           subjectPrefix,
         ],
       );

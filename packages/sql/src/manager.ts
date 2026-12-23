@@ -22,7 +22,7 @@ export const DEFAULT_SQL_CLOSE_TIMEOUT = 5_000;
 export interface SqlHealthResult {
   readonly name: string;
   readonly status: "up" | "down";
-  readonly latencyMs: number;
+  readonly latency: number;
   readonly error?: unknown;
 }
 
@@ -130,20 +130,20 @@ export class SqlManager implements OnModuleInit, OnModuleDestroy, Disposable, As
     const startedAt = performance.now();
     try {
       await this.rawSql`SELECT 1`;
-      const latencyMs = Math.max(0, performance.now() - startedAt);
+      const duration = Math.max(0, performance.now() - startedAt);
       safeLog(this.logger, "debug", `SQL connection "${this.name}" verified.`, {
         event: SQL_EVENTS.connectionVerified,
         connection: this.name,
         adapter: this.adapter,
-        durationMs: latencyMs,
+        duration,
       });
       safeEmit(this.eventBus, SQL_EVENTS.connectionVerified, {
         connection: this.name,
         adapter: this.adapter,
-        durationMs: latencyMs,
+        duration,
       });
     } catch (error) {
-      const latencyMs = Math.max(0, performance.now() - startedAt);
+      const duration = Math.max(0, performance.now() - startedAt);
       safeLog(
         this.logger,
         "error",
@@ -152,14 +152,14 @@ export class SqlManager implements OnModuleInit, OnModuleDestroy, Disposable, As
           event: SQL_EVENTS.connectionVerifyFailed,
           connection: this.name,
           adapter: this.adapter,
-          durationMs: latencyMs,
+          duration,
         },
         error,
       );
       safeEmit(this.eventBus, SQL_EVENTS.connectionVerifyFailed, {
         connection: this.name,
         adapter: this.adapter,
-        durationMs: latencyMs,
+        duration,
       });
       throw new SqlConnectionError(
         this.name,
@@ -179,43 +179,43 @@ export class SqlManager implements OnModuleInit, OnModuleDestroy, Disposable, As
       const result: SqlHealthResult = {
         name: this.name,
         status: "down",
-        latencyMs: 0,
+        latency: 0,
         error: new SqlClosedError(this.name),
       };
       safeEmit(this.eventBus, SQL_EVENTS.connectionHealthChecked, {
         connection: this.name,
         adapter: this.adapter,
         status: result.status,
-        latencyMs: result.latencyMs,
+        latency: result.latency,
       });
       return result;
     }
     try {
       await this.rawSql`SELECT 1`;
-      const latencyMs = Math.max(0, performance.now() - startedAt);
+      const latency = Math.max(0, performance.now() - startedAt);
       safeEmit(this.eventBus, SQL_EVENTS.connectionHealthChecked, {
         connection: this.name,
         adapter: this.adapter,
         status: "up",
-        latencyMs,
+        latency,
       });
-      return { name: this.name, status: "up", latencyMs };
+      return { name: this.name, status: "up", latency };
     } catch (error) {
-      const latencyMs = Math.max(0, performance.now() - startedAt);
+      const latency = Math.max(0, performance.now() - startedAt);
       safeLog(this.logger, "warn", `SQL health check failed for connection "${this.name}".`, {
         event: SQL_EVENTS.connectionHealthChecked,
         connection: this.name,
         adapter: this.adapter,
         status: "down",
-        durationMs: latencyMs,
+        duration: latency,
       });
       safeEmit(this.eventBus, SQL_EVENTS.connectionHealthChecked, {
         connection: this.name,
         adapter: this.adapter,
         status: "down",
-        latencyMs,
+        latency,
       });
-      return { name: this.name, status: "down", latencyMs, error };
+      return { name: this.name, status: "down", latency, error };
     }
   }
 
@@ -237,20 +237,20 @@ export class SqlManager implements OnModuleInit, OnModuleDestroy, Disposable, As
     this.closePromise = (async () => {
       try {
         await this.rawSql.close({ timeout: timeout / 1000 });
-        const durationMs = Math.max(0, performance.now() - startedAt);
+        const duration = Math.max(0, performance.now() - startedAt);
         safeLog(this.logger, "debug", `SQL connection "${this.name}" closed.`, {
           event: SQL_EVENTS.connectionClosed,
           connection: this.name,
           adapter: this.adapter,
-          durationMs,
+          duration,
         });
         safeEmit(this.eventBus, SQL_EVENTS.connectionClosed, {
           connection: this.name,
           adapter: this.adapter,
-          durationMs,
+          duration,
         });
       } catch (error) {
-        const durationMs = Math.max(0, performance.now() - startedAt);
+        const duration = Math.max(0, performance.now() - startedAt);
         safeLog(
           this.logger,
           "error",
@@ -259,14 +259,14 @@ export class SqlManager implements OnModuleInit, OnModuleDestroy, Disposable, As
             event: SQL_EVENTS.connectionCloseFailed,
             connection: this.name,
             adapter: this.adapter,
-            durationMs,
+            duration,
           },
           error,
         );
         safeEmit(this.eventBus, SQL_EVENTS.connectionCloseFailed, {
           connection: this.name,
           adapter: this.adapter,
-          durationMs,
+          duration,
         });
         throw new SqlConnectionError(this.name, `Failed to close SQL connection "${this.name}".`, {
           cause: error,

@@ -19,7 +19,7 @@ export interface RpcServerOptions<TRouter extends RpcRouter<any> = RpcRouter<any
   /** 单次请求体最大字节上限，默认 `1_048_576`（1 MiB）。 */
   readonly maxBodyBytes?: number;
   /** Unary 调用默认超时时间（毫秒）；`0` 或省略表示不设额外超时。 */
-  readonly timeoutMs?: number;
+  readonly timeout?: number;
   /** 是否向外暴露未识别的内部异常消息（生产默认 `false`，仅开发环境建议开启）。 */
   readonly exposeInternalErrors?: boolean;
   /** 全局拦截器链（由外向内包裹所有过程调用）。 */
@@ -35,7 +35,7 @@ export interface RpcServerOptions<TRouter extends RpcRouter<any> = RpcRouter<any
   /** 可选 `@sunxjs/core` ModuleRef，用于按需创建每请求 `ScopeContext`。 */
   readonly moduleRef?: ModuleRef;
   /** 优雅停机等待在途调用与活跃流收敛的上限（毫秒），默认 `10_000`。 */
-  readonly shutdownTimeoutMs?: number;
+  readonly shutdownTimeout?: number;
 }
 
 /** 供 `@sunxjs/http` 鸭子类型兼容的中间件接口（零硬依赖 `@sunxjs/http`）。 */

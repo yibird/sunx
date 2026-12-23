@@ -61,11 +61,11 @@ export class FakeQueueClock implements QueueClock {
     return this.#mono;
   }
 
-  setTimeout(callback: () => void, delayMs: number): QueueTimerHandle {
+  setTimeout(callback: () => void, delay: number): QueueTimerHandle {
     const id = this.#nextId++;
     const entry: ScheduledTimer = {
       id,
-      dueAt: this.#now + Math.max(0, delayMs),
+      dueAt: this.#now + Math.max(0, delay),
       callback,
       cancelled: false,
       unrefCalled: false,
@@ -127,12 +127,12 @@ export async function flushMicrotasks(rounds = 30): Promise<void> {
 
 export async function waitForCondition(
   predicate: () => boolean | Promise<boolean>,
-  timeoutMs = 2_000,
+  timeout = 2_000,
 ): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
+  const deadline = Date.now() + timeout;
   while (!(await predicate())) {
     if (Date.now() >= deadline) {
-      throw new Error(`Timed out waiting for condition after ${timeoutMs}ms.`);
+      throw new Error(`Timed out waiting for condition after ${timeout}ms.`);
     }
     await Bun.sleep(5);
   }
@@ -569,7 +569,7 @@ export class FakeRedisQueueClient implements RedisQueueClient {
     const streamKey = args[0]!;
     const groupName = args[1]!;
     const consumerName = args[2]!;
-    const minIdleMs = Number(args[3]!);
+    const minIdle = Number(args[3]!);
     const justId = args.includes("JUSTID");
     const ids = args.slice(4).filter((arg) => arg.toUpperCase() !== "JUSTID");
 
@@ -582,7 +582,7 @@ export class FakeRedisQueueClient implements RedisQueueClient {
     for (const id of ids) {
       const pelEntry = group.pel.get(id);
       if (!pelEntry) continue;
-      if (now - pelEntry.deliveredAt >= minIdleMs) {
+      if (now - pelEntry.deliveredAt >= minIdle) {
         pelEntry.consumer = consumerName;
         pelEntry.deliveredAt = now;
         if (justId) {
@@ -601,7 +601,7 @@ export class FakeRedisQueueClient implements RedisQueueClient {
     const streamKey = args[0]!;
     const groupName = args[1]!;
     const consumerName = args[2]!;
-    const minIdleMs = Number(args[3]!);
+    const minIdle = Number(args[3]!);
     const startCursor = args[4] ?? "0-0";
     const countIdx = args.indexOf("COUNT");
     const count = countIdx !== -1 ? Number(args[countIdx + 1]!) : 10;
@@ -627,7 +627,7 @@ export class FakeRedisQueueClient implements RedisQueueClient {
         nextCursor = pelEntry.entryId;
         break;
       }
-      if (now - pelEntry.deliveredAt >= minIdleMs) {
+      if (now - pelEntry.deliveredAt >= minIdle) {
         pelEntry.consumer = consumerName;
         pelEntry.deliveredAt = now;
         const item = stream.find((entry) => entry.id === pelEntry.entryId);
@@ -735,7 +735,7 @@ export class FakeRedisQueueClient implements RedisQueueClient {
       const updatedJson = argv[4]!;
       const finishedAt = Number(argv[5] ?? 0);
       const maxKeep = Number(argv[6] ?? 10_000);
-      const ttlMs = Number(argv[7] ?? 0);
+      const ttl = Number(argv[7] ?? 0);
       const statField = argv[8] || "completed";
       if (this.#hashes.get(statsKey)?.get(`lease:${entryId}`) !== argv[9]) return 0;
       this.#cmdHDel([statsKey, `lease:${entryId}`]);
@@ -746,7 +746,7 @@ export class FakeRedisQueueClient implements RedisQueueClient {
       } else if (this.#hashes.get(jobsKey)?.has(jobId)) {
         this.#cmdHSet([jobsKey, jobId, updatedJson]);
         this.#cmdZAdd(completedKey, finishedAt, jobId);
-        this.#evictTerminal(jobsKey, completedKey, finishedAt, maxKeep, ttlMs);
+        this.#evictTerminal(jobsKey, completedKey, finishedAt, maxKeep, ttl);
       }
 
       this.#cmdHIncrBy(statsKey, statField, 1);
@@ -858,7 +858,7 @@ export class FakeRedisQueueClient implements RedisQueueClient {
       const finishedAt = Number(argv[2] ?? 0);
       const recordJson = argv[3]!;
       const maxKeep = Number(argv[4] ?? 10_000);
-      const ttlMs = Number(argv[5] ?? 0);
+      const ttl = Number(argv[5] ?? 0);
       const maxDeadLetters = argv[6]!;
       const groupName = argv[7]!;
       const entryId = argv[8]!;
@@ -868,7 +868,7 @@ export class FakeRedisQueueClient implements RedisQueueClient {
       if (this.#hashes.get(jobsKey)?.has(jobId)) {
         this.#cmdHSet([jobsKey, jobId, updatedJson]);
         this.#cmdZAdd(completedKey, finishedAt, jobId);
-        this.#evictTerminal(jobsKey, completedKey, finishedAt, maxKeep, ttlMs);
+        this.#evictTerminal(jobsKey, completedKey, finishedAt, maxKeep, ttl);
       }
       const dlqIndexKey = keys[5];
       const dlqEntryId = this.#cmdXAdd([
@@ -920,7 +920,7 @@ export class FakeRedisQueueClient implements RedisQueueClient {
     completedKey: string,
     finishedAt: number,
     maxKeep: number,
-    ttlMs: number,
+    ttl: number,
   ): void {
     const zset = this.#zsets.get(completedKey);
     if (!zset) return;
@@ -934,8 +934,8 @@ export class FakeRedisQueueClient implements RedisQueueClient {
       this.#cmdZRem([completedKey, ...ids]);
     };
 
-    if (ttlMs > 0) {
-      const cutoff = finishedAt - ttlMs;
+    if (ttl > 0) {
+      const cutoff = finishedAt - ttl;
       removeAll(
         ordered()
           .filter(([, score]) => score <= cutoff)
@@ -1428,7 +1428,7 @@ export function createFakeAmqpBroker(clock?: QueueClock): {
       Number(exp) > 0 &&
       typeof q.args["x-dead-letter-exchange"] === "string"
     ) {
-      const delayMs = Number(exp);
+      const delay = Number(exp);
       q.messages.push(stored);
       scheduleFn(() => {
         const idx = q.messages.indexOf(stored);
@@ -1445,7 +1445,7 @@ export function createFakeAmqpBroker(clock?: QueueClock): {
         } else {
           routeExchange(dlx, dlk, forwarded);
         }
-      }, delayMs);
+      }, delay);
       return;
     }
 

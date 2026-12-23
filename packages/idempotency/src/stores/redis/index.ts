@@ -190,17 +190,13 @@ export class RedisIdempotencyStore implements IdempotencyStore {
       ...(input.fingerprint === undefined ? {} : { fingerprint: input.fingerprint }),
       createdAt: now,
       updatedAt: now,
-      expiresAt: now + input.lockTtlMs,
+      expiresAt: now + input.lockTtl,
     };
     const serialized = JSON.stringify(record);
     const redisKey = this.formatKey(input.key);
 
     try {
-      const reply = await this.#eval(
-        ACQUIRE_LUA,
-        [redisKey],
-        [serialized, String(input.lockTtlMs)],
-      );
+      const reply = await this.#eval(ACQUIRE_LUA, [redisKey], [serialized, String(input.lockTtl)]);
       if (!Array.isArray(reply) || reply.length < 2) {
         throw new Error("Unexpected Redis EVAL reply for acquire.");
       }
@@ -251,12 +247,12 @@ export class RedisIdempotencyStore implements IdempotencyStore {
         ...(input.value === undefined ? {} : { value: input.value }),
         createdAt,
         updatedAt: now,
-        expiresAt: now + input.ttlMs,
+        expiresAt: now + input.ttl,
       };
       const reply = await this.#eval(
         COMPLETE_LUA,
         [redisKey],
-        [input.lockToken, JSON.stringify(completed), String(input.ttlMs)],
+        [input.lockToken, JSON.stringify(completed), String(input.ttl)],
       );
       return toNumberFlag(reply) === 1;
     } catch (cause) {
@@ -285,7 +281,7 @@ export class RedisIdempotencyStore implements IdempotencyStore {
     }
   }
 
-  async extend(key: string, lockToken: string, lockTtlMs: number): Promise<boolean> {
+  async extend(key: string, lockToken: string, lockTtl: number): Promise<boolean> {
     this.#assertOpen();
     const now = this.#clock.now();
     const redisKey = this.formatKey(key);
@@ -293,7 +289,7 @@ export class RedisIdempotencyStore implements IdempotencyStore {
       const reply = await this.#eval(
         EXTEND_LUA,
         [redisKey],
-        [lockToken, String(now), String(now + lockTtlMs), String(lockTtlMs)],
+        [lockToken, String(now), String(now + lockTtl), String(lockTtl)],
       );
       return toNumberFlag(reply) === 1;
     } catch (cause) {

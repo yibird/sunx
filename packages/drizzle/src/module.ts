@@ -225,13 +225,13 @@ function buildDrizzleModule(
             event: DRIZZLE_EVENTS.DatabaseConnected,
             connection: connectionName,
             dialect,
-            durationMs: Date.now() - startedAt,
+            duration: Date.now() - startedAt,
           }),
         );
         safeEmit(eventBus, DRIZZLE_EVENTS.DatabaseConnected, {
           connection: connectionName,
           dialect,
-          durationMs: Date.now() - startedAt,
+          duration: Date.now() - startedAt,
           timestamp: Date.now(),
         });
 

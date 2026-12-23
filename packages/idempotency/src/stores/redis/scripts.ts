@@ -2,7 +2,7 @@
  * 原子获取锁 Lua 脚本：
  * - KEYS[1] = full Redis key
  * - ARGV[1] = JSON serialized processing record
- * - ARGV[2] = lockTtlMs (PX)
+ * - ARGV[2] = lockTtl (PX)
  * 返回：`[1, payload]` 表示成功获取锁；`[0, existing]` 表示已存在未过期记录。
  */
 export const ACQUIRE_LUA = [
@@ -19,7 +19,7 @@ export const ACQUIRE_LUA = [
  * - KEYS[1] = full Redis key
  * - ARGV[1] = expected lockToken
  * - ARGV[2] = JSON serialized completed record
- * - ARGV[3] = ttlMs (PX)
+ * - ARGV[3] = ttl (PX)
  * 返回：`1` 表示提交成功；`0` 表示键不存在、状态非 processing 或 lockToken 不匹配。
  */
 export const COMPLETE_LUA = [
@@ -65,7 +65,7 @@ export const RELEASE_LUA = [
  * - ARGV[1] = expected lockToken
  * - ARGV[2] = updatedAt (ms)
  * - ARGV[3] = expiresAt (ms)
- * - ARGV[4] = lockTtlMs (PX)
+ * - ARGV[4] = lockTtl (PX)
  * 返回：`1` 表示续租成功；`0` 表示锁已过期或被其他工作线程接管。
  */
 export const EXTEND_LUA = [

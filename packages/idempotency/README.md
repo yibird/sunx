@@ -7,7 +7,7 @@
 - **声明式 `@Idempotent` 装饰器**：可标注在 Controller 端点方法或整个 Controller 类上（支持 `@SkipIdempotency()` 单端点豁免），支持自定义 `key` 解析器、请求头名、`keyPrefix` 与路由隔离。
 - **Redis 连接复用与严格所有权边界**：`RedisIdempotencyStore` 可直接复用外部已有的 `Bun.RedisClient`（或兼容 `ioredis` 客户端），默认 `ownsClient = false`，应用关闭或存储关闭时绝不会误关共享连接。
 - **原子 Lua 脚本 + 栅栏令牌（Fencing Token）**：`acquire`、`complete`、`release`、`extend` 全部通过原子 Lua 脚本校验 `lockToken`，彻底杜绝分布式锁过期后的误覆盖与误删除。
-- **长任务自动续租（Heartbeat）**：默认按 `lockTtlMs / 3` 自动续期，执行结束或异常时立即清理定时器。
+- **长任务自动续租（Heartbeat）**：默认按 `lockTtl / 3` 自动续期，执行结束或异常时立即清理定时器。
 - **请求指纹一致性校验（Fingerprint）**：对方法、路径、排序后查询串与克隆请求体（不消耗下游 `ctx.req`）计算 SHA-256；相同 Key 不同参数重放返回 `422 Unprocessable Entity`（`IdempotencyPayloadMismatchError`）。
 - **并发请求控制**：支持 `onConflict: "reject"`（默认，返回 `409 Conflict` + `Retry-After`）与 `onConflict: "wait"`（等待首个请求完成后直接重放结果，响应 `AbortSignal`）。
 - **两种执行模式**：`"replay"`（缓存并重放状态码、安全响应头与文本/二进制正文，自动过滤 `Set-Cookie` 等敏感/hop-by-hop 头，并附加 `Idempotency-Replayed: true`）与 `"lock-only"`（仅防重，不缓冲响应体）。
@@ -49,7 +49,7 @@ class OrdersController {
   // 方式 1：默认读取 Idempotency-Key 请求头
   @Post("/")
   @Idempotent({
-    ttlMs: 24 * 60 * 60 * 1000,
+    ttl: 24 * 60 * 60 * 1000,
   })
   create(ctx: HttpContext) {
     return { orderId: crypto.randomUUID() };
@@ -63,7 +63,7 @@ class OrdersController {
       return userId ? `pay:${ctx.params.orderId}:${userId}` : undefined;
     },
     onConflict: "wait",
-    waitTimeoutMs: 5_000,
+    waitTimeout: 5_000,
   })
   pay(ctx: HttpContext<{ orderId: string }>) {
     return { paid: true, orderId: ctx.params.orderId };
@@ -110,7 +110,7 @@ const result = await idempotencyService.execute(
   {
     key: `invoice:${invoiceId}`,
     fingerprint: payloadHash,
-    ttlMs: 86_400_000,
+    ttl: 86_400_000,
   },
   async () => {
     return await billingGateway.charge(invoiceId);

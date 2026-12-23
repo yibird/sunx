@@ -100,9 +100,9 @@ describe("@Idempotent decorator, module validation & fingerprint utilities", () 
       IdempotencyConfigurationError,
     );
     expect(() => Idempotent({ required: 1 as never })).toThrow(IdempotencyConfigurationError);
-    expect(() => Idempotent({ ttlMs: 0 })).toThrow(IdempotencyConfigurationError);
-    expect(() => Idempotent({ lockTtlMs: -1 })).toThrow(IdempotencyConfigurationError);
-    expect(() => Idempotent({ renewIntervalMs: -1 })).toThrow(IdempotencyConfigurationError);
+    expect(() => Idempotent({ ttl: 0 })).toThrow(IdempotencyConfigurationError);
+    expect(() => Idempotent({ lockTtl: -1 })).toThrow(IdempotencyConfigurationError);
+    expect(() => Idempotent({ renewInterval: -1 })).toThrow(IdempotencyConfigurationError);
     expect(() => Idempotent({ retryAfterSeconds: -1 })).toThrow(IdempotencyConfigurationError);
     expect(() => Idempotent({ mode: "invalid" as never })).toThrow(IdempotencyConfigurationError);
     expect(() => Idempotent({ onConflict: "invalid" as never })).toThrow(
@@ -241,8 +241,8 @@ describe("@Idempotent decorator, module validation & fingerprint utilities", () 
     await service.close();
   });
 
-  it("releases the lock when response serialization throws instead of leaking it until lockTtlMs", async () => {
-    const service = createIdempotencyService({ lockTtlMs: 30_000 });
+  it("releases the lock when response serialization throws instead of leaking it until lockTtl", async () => {
+    const service = createIdempotencyService({ lockTtl: 30_000 });
     const mw = createIdempotencyMiddleware(service);
     const ctx = makeIdempotentContext(
       "http://example.com/pay",

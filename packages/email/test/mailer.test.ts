@@ -134,8 +134,8 @@ describe("Mailer configuration, send, sendBatch, and templates", () => {
       { maxTotalAttachmentBytes: -1 },
       { retry: "invalid" },
       { retry: { maxAttempts: 0 } },
-      { retry: { delayMs: -10 } },
-      { retry: { delayMs: 1000, maxDelayMs: 500 } },
+      { retry: { delay: -10 } },
+      { retry: { delay: 1000, maxDelay: 500 } },
       { retry: { jitter: "yes" } },
       { templates: [] },
       { templates: { "": () => ({ subject: "a" }) } },
@@ -384,7 +384,7 @@ describe("Mailer retry, AbortSignal, verify, observer, and lifecycle", () => {
     const mailer = createMailer({
       transport: flakyTransport,
       from: "no-reply@example.com",
-      retry: { maxAttempts: 4, delayMs: 100, maxDelayMs: 250, jitter: false },
+      retry: { maxAttempts: 4, delay: 100, maxDelay: 250, jitter: false },
       clock: fake.clock,
       logger,
     });
@@ -400,7 +400,7 @@ describe("Mailer retry, AbortSignal, verify, observer, and lifecycle", () => {
     expect(JSON.stringify(entries)).not.toContain("u@example.com");
   });
 
-  test("jitter stays bounded in [0.5x, 1.0x] and delayMs=0 skips positive wait", async () => {
+  test("jitter stays bounded in [0.5x, 1.0x] and delay=0 skips positive wait", async () => {
     const fake = createFakeClock();
     let calls = 0;
     const transport: EmailTransport = {
@@ -417,7 +417,7 @@ describe("Mailer retry, AbortSignal, verify, observer, and lifecycle", () => {
     const mailer = createMailer({
       transport,
       from: "no-reply@example.com",
-      retry: { maxAttempts: 3, delayMs: 200, maxDelayMs: 1000, jitter: true },
+      retry: { maxAttempts: 3, delay: 200, maxDelay: 1000, jitter: true },
       clock: fake.clock,
     });
 
@@ -428,7 +428,7 @@ describe("Mailer retry, AbortSignal, verify, observer, and lifecycle", () => {
     expect(fake.sleeps[1]!).toBeGreaterThanOrEqual(200);
     expect(fake.sleeps[1]!).toBeLessThanOrEqual(400);
 
-    // delayMs: 0 分支
+    // delay: 0 分支
     const zeroFake = createFakeClock();
     let zeroCalls = 0;
     const zeroMailer = createMailer({
@@ -441,7 +441,7 @@ describe("Mailer retry, AbortSignal, verify, observer, and lifecycle", () => {
         },
       },
       from: "no-reply@example.com",
-      retry: { maxAttempts: 2, delayMs: 0, maxDelayMs: 0, jitter: true },
+      retry: { maxAttempts: 2, delay: 0, maxDelay: 0, jitter: true },
       clock: zeroFake.clock,
     });
     await zeroMailer.send({ to: "u@example.com", subject: "Zero", text: "Hi" });
@@ -463,7 +463,7 @@ describe("Mailer retry, AbortSignal, verify, observer, and lifecycle", () => {
         },
       },
       from: "no-reply@example.com",
-      retry: { maxAttempts: 4, delayMs: 50, jitter: false },
+      retry: { maxAttempts: 4, delay: 50, jitter: false },
       clock: fake.clock,
     });
 
@@ -485,7 +485,7 @@ describe("Mailer retry, AbortSignal, verify, observer, and lifecycle", () => {
         },
       },
       from: "no-reply@example.com",
-      retry: { maxAttempts: 3, delayMs: 50, jitter: false },
+      retry: { maxAttempts: 3, delay: 50, jitter: false },
       clock: fake.clock,
     });
 
@@ -515,7 +515,7 @@ describe("Mailer retry, AbortSignal, verify, observer, and lifecycle", () => {
         },
       },
       from: "no-reply@example.com",
-      retry: { maxAttempts: 3, delayMs: 100, jitter: false },
+      retry: { maxAttempts: 3, delay: 100, jitter: false },
     });
     await expect(
       preMailer.send({
@@ -539,7 +539,7 @@ describe("Mailer retry, AbortSignal, verify, observer, and lifecycle", () => {
         },
       },
       from: "no-reply@example.com",
-      retry: { maxAttempts: 5, delayMs: 5_000, maxDelayMs: 5_000, jitter: false },
+      retry: { maxAttempts: 5, delay: 5_000, maxDelay: 5_000, jitter: false },
     });
 
     setTimeout(() => controller.abort(new Error("stop retrying")), 20);
@@ -574,7 +574,7 @@ describe("Mailer retry, AbortSignal, verify, observer, and lifecycle", () => {
         },
       },
       from: "no-reply@example.com",
-      retry: { maxAttempts: 3, delayMs: 5_000, maxDelayMs: 5_000, jitter: false },
+      retry: { maxAttempts: 3, delay: 5_000, maxDelay: 5_000, jitter: false },
     });
 
     setTimeout(() => batchAbort2.abort(new Error("batch cancelled")), 20);
@@ -708,7 +708,7 @@ describe("Mailer retry, AbortSignal, verify, observer, and lifecycle", () => {
           },
         },
         from: "no-reply@example.com",
-        retry: { maxAttempts: 2, delayMs: 5, maxDelayMs: 20, jitter: false },
+        retry: { maxAttempts: 2, delay: 5, maxDelay: 20, jitter: false },
       });
       const realRes = await realRetryMailer.send({
         to: "u@example.com",
@@ -1414,7 +1414,7 @@ describe("batch retry, concurrency, graceful drain, logger inheritance, and opti
       transport: chunkedTransport,
       from: "no-reply@example.com",
       clock,
-      retry: { maxAttempts: 2, delayMs: 10, maxDelayMs: 50, jitter: false },
+      retry: { maxAttempts: 2, delay: 10, maxDelay: 50, jitter: false },
     });
     const results = await mailer.sendBatch([
       { to: "a@example.com", subject: "0", text: "0" },

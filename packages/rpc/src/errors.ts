@@ -138,14 +138,14 @@ export class RpcPayloadTooLargeError extends RpcError {
 
 /** 服务端或客户端调用超时时抛出。 */
 export class RpcTimeoutError extends RpcError {
-  readonly timeoutMs: number;
+  readonly timeout: number;
 
-  constructor(timeoutMs: number, message?: string, options: ErrorOptions = {}) {
-    super(RPC_CODES.DeadlineExceeded, message ?? `RPC call timed out after ${timeoutMs}ms.`, {
+  constructor(timeout: number, message?: string, options: ErrorOptions = {}) {
+    super(RPC_CODES.DeadlineExceeded, message ?? `RPC call timed out after ${timeout}ms.`, {
       ...options,
       httpStatus: 504,
     });
-    this.timeoutMs = timeoutMs;
+    this.timeout = timeout;
   }
 }
 

@@ -71,7 +71,7 @@ export interface ResilienceObservation {
   readonly policy: string;
   readonly kind: ResiliencePolicyKind;
   readonly outcome: ResilienceObservationOutcome;
-  readonly durationMs: number;
+  readonly duration: number;
   readonly event?: ResilienceEventName;
   readonly attempt?: number;
   readonly key?: string;
@@ -106,7 +106,7 @@ export interface RateLimitDecision {
   /** 预计配额重置或完全恢复的时间戳（毫秒）。 */
   readonly resetAt: number;
   /** 被拒绝时建议等待后重试的毫秒数；放行时为 0。 */
-  readonly retryAfterMs: number;
+  readonly retryAfter: number;
 }
 
 /** 限流存储消费输入参数。 */
@@ -116,10 +116,10 @@ export interface RateLimitConsumeInput {
   /** 窗口配额上限（`sliding-window`）或桶容量（`token-bucket`）。 */
   readonly limit: number;
   /** 窗口时长（毫秒，`sliding-window`）或补充 1 个完整 `limit` 周期所需毫秒（`token-bucket`）。 */
-  readonly windowMs: number;
+  readonly window: number;
   /** 本次请求消耗的令牌数（正整数，默认 1）。 */
   readonly cost: number;
-  /** 令牌桶专用：每秒补充令牌速率（未显式设置时由 `limit / (windowMs / 1000)` 推导）。 */
+  /** 令牌桶专用：每秒补充令牌速率（未显式设置时由 `limit / (window / 1000)` 推导）。 */
   readonly refillPerSecond?: number;
 }
 

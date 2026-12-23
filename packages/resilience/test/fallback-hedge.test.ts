@@ -82,7 +82,7 @@ describe("FallbackPolicy", () => {
 });
 
 describe("HedgePolicy", () => {
-  test("spawns backup attempt after delayMs, returns fastest winner, and aborts slower attempts", async () => {
+  test("spawns backup attempt after delay, returns fastest winner, and aborts slower attempts", async () => {
     const eventBus = createEventBus();
     const spawned: unknown[] = [];
     eventBus.on(RESILIENCE_EVENTS.HedgeSpawned, (e) => {
@@ -94,7 +94,7 @@ describe("HedgePolicy", () => {
 
     const policy = hedge({
       name: "read-replica",
-      delayMs: 15,
+      delay: 15,
       maxHedges: 1,
       eventBus,
       onHedge: (info) => {
@@ -122,12 +122,12 @@ describe("HedgePolicy", () => {
     expect(policy.snapshot()).toEqual({
       name: "read-replica",
       kind: "hedge",
-      metrics: { delayMs: 15, maxHedges: 1 },
+      metrics: { delay: 15, maxHedges: 1 },
     });
   });
 
   test("triggers immediate hedge on early failure and rejects if all attempts fail", async () => {
-    const policy = hedge({ delayMs: 200, maxHedges: 2 });
+    const policy = hedge({ delay: 200, maxHedges: 2 });
 
     let calls = 0;
     const ok = await policy.execute(async (ctx) => {
@@ -161,8 +161,8 @@ describe("HedgePolicy", () => {
     await expect(pending).rejects.toThrow("parent abort");
 
     expect(() => new HedgePolicy(null as never)).toThrow(ResilienceConfigurationError);
-    expect(() => hedge({ delayMs: -1 })).toThrow(ResilienceConfigurationError);
-    expect(() => hedge({ delayMs: 10, maxHedges: 0 })).toThrow(ResilienceConfigurationError);
+    expect(() => hedge({ delay: -1 })).toThrow(ResilienceConfigurationError);
+    expect(() => hedge({ delay: 10, maxHedges: 0 })).toThrow(ResilienceConfigurationError);
     await expect(policy.execute(null as never)).rejects.toThrow(ResilienceConfigurationError);
   });
 });

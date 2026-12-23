@@ -16,7 +16,7 @@ export interface MutableStats {
   timedOut: number;
   lastStartedAt?: number;
   lastFinishedAt?: number;
-  lastDurationMs?: number;
+  lastDuration?: number;
   lastError?: ScheduleErrorInfo;
 }
 

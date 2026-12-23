@@ -160,7 +160,7 @@ export interface TestAuthHarness<TSchema extends AuthSchema = AuthSchema> {
   readonly clock: AuthClock;
   now(): number;
   advanceTime(ms: number): number;
-  setTime(timestampMs: number): void;
+  setTime(timestamp: number): void;
 }
 
 /**
@@ -191,8 +191,8 @@ export function createTestAuth<TSchema extends AuthSchema = AuthSchema>(
       currentTime += ms;
       return currentTime;
     },
-    setTime(timestampMs: number) {
-      currentTime = timestampMs;
+    setTime(timestamp: number) {
+      currentTime = timestamp;
     },
   });
 }

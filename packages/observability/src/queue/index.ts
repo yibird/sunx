@@ -41,8 +41,8 @@ export function queueTelemetry(
           kind: observation.kind,
           queue: observation.queue,
           jobName: observation.jobName,
-          durationMs: observation.durationMs,
-          delayMs: observation.delayMs,
+          duration: observation.duration,
+          delay: observation.delay,
           error: observation.error,
         });
       },
@@ -57,7 +57,7 @@ export function queueTelemetry(
  *
  * - 指标：`queue.jobs`、`queue.errors`、`queue.job.duration`（毫秒）、`queue.job.delay`（毫秒）、`queue.worker.lifecycle`。
  * - 任务事件属性：`queue.name`、`queue.job`、`queue.outcome`，按需附加 `queue.driver` 与自定义静态属性；
- *   `JobTimedOut` 优先使用 `durationMs`，缺失时回退到 `timeout`。
+ *   `JobTimedOut` 优先使用 `duration`，缺失时回退到 `timeout`。
  * - Worker 生命周期事件属性：`queue.name`、`queue.worker.action`（`started` / `stopped`），
  *   按需附加 `queue.driver`（优先使用 `options.driver`，未配置时采用事件负载中的 `driver`）与自定义静态属性。
  */
@@ -77,14 +77,14 @@ export function queueEventsTelemetry(
     (kind: QueueObservationKind) =>
     (payload: unknown): void => {
       const record = payloadOf(payload);
-      const durationMs =
-        kind === "timedOut" && record.durationMs === undefined ? record.timeout : record.durationMs;
+      const duration =
+        kind === "timedOut" && record.duration === undefined ? record.timeout : record.duration;
       recordJobMetrics(telemetry, base, caches, {
         kind,
         queue: record.queue,
         jobName: record.jobName,
-        durationMs,
-        delayMs: record.delayMs,
+        duration,
+        delay: record.delay,
         error: record.error,
       });
     };

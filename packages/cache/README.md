@@ -139,7 +139,7 @@ const cache = await createCache({
 - 远程写失败不会静默成功；默认 `onReadError: "throw"`、`onWriteError: "throw"`、`onNotifyError: "log"`。
 - 没有 Notifier 时仍可使用多级缓存，但其他实例的 L1 只能依赖 TTL 过期，属于弱一致模式。
 - 一致性是**最终一致**：Pub/Sub 可能丢消息，不能承诺强一致或瞬时一致。
-- `observer` 与 `observers` 可同时提供并按序合并触发，在公共 API 边界收到 `{ operation, outcome, durationMs, error? }`，不包含业务 Key；各 Observer 的同步异常与异步拒绝相互隔离。可直接配合 `@sunxjs/observability` 的 `cacheTelemetry(telemetry)`。
+- `observer` 与 `observers` 可同时提供并按序合并触发，在公共 API 边界收到 `{ operation, outcome, duration, error? }`，不包含业务 Key；各 Observer 的同步异常与异步拒绝相互隔离。可直接配合 `@sunxjs/observability` 的 `cacheTelemetry(telemetry)`。
 
 ### 同实例并发保护
 
@@ -205,7 +205,7 @@ import { MemoryStore } from "@sunxjs/cache";
 
 const local = new MemoryStore({
   maxEntries: 10_000,
-  sweepIntervalMs: 0, // 0 = 只惰性清理
+  sweepInterval: 0, // 0 = 只惰性清理
 });
 ```
 
@@ -236,8 +236,7 @@ import { verifyCacheNotifierContract, verifyCacheStoreContract } from "@sunxjs/c
 
 test("my store contract", async () => {
   await verifyCacheStoreContract(new MyStore(), {
-    ttl: true,          // 验证 set({ ttl }) 与过期；不支持 TTL 的 Store 传 false
-    ttlMs: 20,          // 可选：自定义 TTL 验证时长（毫秒），默认 20
+    ttl: 20,            // 验证 set({ ttl }) 与过期（毫秒，默认 20）；不支持 TTL 的 Store 传 false
     keys: true,         // 验证可选 keys(); 默认在实现时自动验证
     close: true,        // 同时验证可选 close()（先清理残余测试 Key 再关闭）
   });

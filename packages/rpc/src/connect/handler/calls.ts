@@ -31,7 +31,7 @@ import type {
 } from "./types.ts";
 
 interface ConnectCallsHost {
-  readonly timeoutMs: number;
+  readonly timeout: number;
   readonly exposeInternalErrors: boolean;
   readonly observers: readonly RpcObserver[];
   readonly logger: Logger | undefined;
@@ -58,7 +58,7 @@ export class ConnectCalls {
     const cleanupSignal = bindAbort(
       controller,
       getExternalSignal?.() ?? request.signal,
-      this.host.timeoutMs,
+      this.host.timeout,
     );
     let ownedScope: ScopeContext | undefined;
     const startedAt = performance.now();
@@ -102,13 +102,13 @@ export class ConnectCalls {
     try {
       const output = await work;
       const msgBytes = encodeConnectMessage(output, detected, def.output);
-      const durationMs = Math.max(0, performance.now() - startedAt);
+      const duration = Math.max(0, performance.now() - startedAt);
       if (this.host.events) {
         this.#emitEvent(RPC_EVENTS.CallCompleted, {
           procedure: compiled.procedure,
           kind: "mutation",
           protocol: detected.family,
-          durationMs,
+          duration,
           timestamp: Date.now(),
         });
       }
@@ -118,7 +118,7 @@ export class ConnectCalls {
           kind: "mutation",
           protocol: detected.family,
           outcome: "success",
-          durationMs,
+          duration,
         });
       }
 
@@ -148,13 +148,13 @@ export class ConnectCalls {
       const normalized = normalizeRpcError(error, {
         exposeInternalMessage: this.host.exposeInternalErrors,
       });
-      const durationMs = Math.max(0, performance.now() - startedAt);
+      const duration = Math.max(0, performance.now() - startedAt);
       if (this.host.events) {
         this.#emitEvent(RPC_EVENTS.CallFailed, {
           procedure: compiled.procedure,
           kind: "mutation",
           protocol: detected.family,
-          durationMs,
+          duration,
           rpcCode: normalized.rpcCode,
           timestamp: Date.now(),
         });
@@ -165,7 +165,7 @@ export class ConnectCalls {
           kind: "mutation",
           protocol: detected.family,
           outcome: "error",
-          durationMs,
+          duration,
           rpcCode: normalized.rpcCode,
           error: normalized,
         });
@@ -177,7 +177,7 @@ export class ConnectCalls {
             procedure: compiled.procedure,
             protocol: detected.family,
             rpcCode: normalized.rpcCode,
-            durationMs,
+            duration,
           });
         } catch {
           // 日志属于纯旁路，绝不影响主流程错误响应
@@ -250,7 +250,7 @@ export class ConnectCalls {
             procedure: compiled.procedure,
             protocol: detected.family,
             rpcCode: normalized.rpcCode,
-            durationMs: Math.max(0, performance.now() - startedAt),
+            duration: Math.max(0, performance.now() - startedAt),
           });
         } catch {
           // 日志属于纯旁路，绝不影响主流程错误响应
@@ -272,7 +272,7 @@ export class ConnectCalls {
       if (settled) return;
       settled = true;
       cleanupSignal();
-      const durationMs = Math.max(0, performance.now() - startedAt);
+      const duration = Math.max(0, performance.now() - startedAt);
       if (error) {
         const normalized = normalizeRpcError(error, {
           exposeInternalMessage: this.host.exposeInternalErrors,
@@ -282,7 +282,7 @@ export class ConnectCalls {
             procedure: compiled.procedure,
             protocol: detected.family,
             chunks,
-            durationMs,
+            duration,
             rpcCode: normalized.rpcCode,
             timestamp: Date.now(),
           });
@@ -293,7 +293,7 @@ export class ConnectCalls {
             kind: "stream",
             protocol: detected.family,
             outcome: "error",
-            durationMs,
+            duration,
             chunks,
             rpcCode: normalized.rpcCode,
             error: normalized,
@@ -305,7 +305,7 @@ export class ConnectCalls {
             procedure: compiled.procedure,
             protocol: detected.family,
             chunks,
-            durationMs,
+            duration,
             timestamp: Date.now(),
           });
         }
@@ -315,7 +315,7 @@ export class ConnectCalls {
             kind: "stream",
             protocol: detected.family,
             outcome: "success",
-            durationMs,
+            duration,
             chunks,
           });
         }

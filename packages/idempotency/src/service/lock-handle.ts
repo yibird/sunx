@@ -6,13 +6,13 @@ import type {
 } from "../contracts.ts";
 import { IdempotencyStoreError } from "../errors.ts";
 import { IDEMPOTENCY_EVENTS } from "../events.ts";
-import { assertPositiveInt, elapsedMs, safeReason } from "./options.ts";
+import { assertPositiveInt, elapsed, safeReason } from "./options.ts";
 import type { IdempotencyLockHandle } from "./types.ts";
 
 export interface LockHandleDeps {
   readonly store: IdempotencyStore;
   readonly clock: IdempotencyClock;
-  readonly defaultTtlMs: number;
+  readonly defaultTtl: number;
   readonly activeTimers: Set<ReturnType<typeof setTimeout>>;
   readonly isClosed: () => boolean;
   readonly notifyWaiters: (key: string) => void;
@@ -30,14 +30,14 @@ export function createIdempotencyLockHandle<T = unknown>(
   lockToken: string,
   createdAt: number,
   fingerprint: string | undefined,
-  lockTtlMs: number,
-  renewIntervalMs: number,
+  lockTtl: number,
+  renewInterval: number,
   startedAt: number,
 ): IdempotencyLockHandle<T> {
   const {
     store,
     clock,
-    defaultTtlMs,
+    defaultTtl,
     activeTimers,
     isClosed,
     notifyWaiters,
@@ -60,7 +60,7 @@ export function createIdempotencyLockHandle<T = unknown>(
   };
 
   const scheduleRenewal = (): void => {
-    if (renewIntervalMs <= 0 || settled || isClosed()) return;
+    if (renewInterval <= 0 || settled || isClosed()) return;
     timer = setTimeout(() => {
       if (timer !== undefined) {
         activeTimers.delete(timer);
@@ -68,13 +68,13 @@ export function createIdempotencyLockHandle<T = unknown>(
       }
       if (settled || isClosed()) return;
       const extStart = performance.now();
-      void store.extend(key, lockToken, lockTtlMs).then(
+      void store.extend(key, lockToken, lockTtl).then(
         (ok) => {
           observe({
             operation: "extend",
             store: store.name,
             key,
-            durationMs: elapsedMs(extStart),
+            duration: elapsed(extStart),
           });
           if (ok) {
             scheduleRenewal();
@@ -93,12 +93,12 @@ export function createIdempotencyLockHandle<T = unknown>(
           scheduleRenewal();
         },
       );
-    }, renewIntervalMs);
+    }, renewInterval);
     timer.unref?.();
     activeTimers.add(timer);
   };
 
-  if (renewIntervalMs > 0) {
+  if (renewInterval > 0) {
     scheduleRenewal();
   }
 
@@ -108,7 +108,7 @@ export function createIdempotencyLockHandle<T = unknown>(
     createdAt,
     ...(fingerprint === undefined ? {} : { fingerprint }),
     stopHeartbeat,
-    complete: async <V = unknown>(value: V | undefined, ttlMs?: number): Promise<boolean> => {
+    complete: async <V = unknown>(value: V | undefined, ttl?: number): Promise<boolean> => {
       if (settled) return false;
       settled = true;
       stopHeartbeat();
@@ -117,38 +117,38 @@ export function createIdempotencyLockHandle<T = unknown>(
         return false;
       }
 
-      const effectiveTtlMs = ttlMs === undefined ? defaultTtlMs : assertPositiveInt(ttlMs, "ttlMs");
+      const effectiveTtl = ttl === undefined ? defaultTtl : assertPositiveInt(ttl, "ttl");
       const input: CompleteInput<V> = {
         key,
         lockToken,
-        ttlMs: effectiveTtlMs,
+        ttl: effectiveTtl,
         createdAt,
         ...(fingerprint === undefined ? {} : { fingerprint }),
         ...(value === undefined ? {} : { value }),
       };
       try {
         const ok = await store.complete(input);
-        const durationMs = elapsedMs(startedAt);
+        const duration = elapsed(startedAt);
         if (ok) {
           logDebug("Idempotency record completed", {
             event: IDEMPOTENCY_EVENTS.RecordCompleted,
             key,
             store: store.name,
-            ttlMs: effectiveTtlMs,
-            durationMs,
+            ttl: effectiveTtl,
+            duration,
           });
           emit(IDEMPOTENCY_EVENTS.RecordCompleted, {
             key,
             store: store.name,
-            ttlMs: effectiveTtlMs,
-            durationMs,
+            ttl: effectiveTtl,
+            duration,
             timestamp: clock.now(),
           });
           observe({
             operation: "complete",
             store: store.name,
             key,
-            durationMs,
+            duration,
             replayed: false,
           });
         } else {
@@ -157,7 +157,7 @@ export function createIdempotencyLockHandle<T = unknown>(
             key,
             store: store.name,
             reason: "lock-lost",
-            durationMs,
+            duration,
           });
         }
         return ok;
@@ -190,7 +190,7 @@ export function createIdempotencyLockHandle<T = unknown>(
           operation: "store-error",
           store: store.name,
           key,
-          durationMs: elapsedMs(startedAt),
+          duration: elapsed(startedAt),
           error: wrapped,
         });
         // 向上抛出，让上层把「记录未持久化」转成明确的失败响应（HTTP 场景为 503）。
@@ -210,14 +210,14 @@ export function createIdempotencyLockHandle<T = unknown>(
 
       try {
         const ok = await store.release(key, lockToken);
-        const durationMs = elapsedMs(startedAt);
+        const duration = elapsed(startedAt);
         if (ok) {
           logDebug("Idempotency lock released", {
             event: IDEMPOTENCY_EVENTS.RecordReleased,
             key,
             store: store.name,
             reason,
-            durationMs,
+            duration,
           });
           emit(IDEMPOTENCY_EVENTS.RecordReleased, {
             key,
@@ -229,7 +229,7 @@ export function createIdempotencyLockHandle<T = unknown>(
             operation: "release",
             store: store.name,
             key,
-            durationMs,
+            duration,
             replayed: false,
           });
         }
@@ -245,7 +245,7 @@ export function createIdempotencyLockHandle<T = unknown>(
           operation: "store-error",
           store: store.name,
           key,
-          durationMs: elapsedMs(startedAt),
+          duration: elapsed(startedAt),
           error: cause,
         });
         return false;

@@ -130,8 +130,8 @@ export class RpcCalls {
       const normalized = normalizeRpcError(error, {
         exposeInternalMessage: this.host.exposeInternalErrors,
       });
-      const durationMs = Math.max(0, performance.now() - startedAt);
-      this.#recordFailure("stream", compiled.path, durationMs, normalized, 0);
+      const duration = Math.max(0, performance.now() - startedAt);
+      this.#recordFailure("stream", compiled.path, duration, normalized, 0);
       return this.errorResponse(normalized, responseHeaders);
     }
 
@@ -148,19 +148,19 @@ export class RpcCalls {
       if (settled) return;
       settled = true;
       cleanupSignal();
-      const durationMs = Math.max(0, performance.now() - startedAt);
+      const duration = Math.max(0, performance.now() - startedAt);
       if (error) {
         const normalized = normalizeRpcError(error, {
           exposeInternalMessage: this.host.exposeInternalErrors,
         });
-        this.#recordFailure("stream", compiled.path, durationMs, normalized, chunks);
+        this.#recordFailure("stream", compiled.path, duration, normalized, chunks);
       } else {
         if (this.host.events) {
           this.#emitEvent(RPC_EVENTS.StreamCompleted, {
             procedure: compiled.path,
             protocol: "sunx-rpc",
             chunks,
-            durationMs,
+            duration,
             timestamp: Date.now(),
           });
         }
@@ -170,7 +170,7 @@ export class RpcCalls {
             kind: "stream",
             protocol: "sunx-rpc",
             outcome: "success",
-            durationMs,
+            duration,
             chunks,
           });
         }
@@ -179,7 +179,7 @@ export class RpcCalls {
             event: "rpc.stream.completed",
             procedure: compiled.path,
             chunks,
-            durationMs,
+            duration,
           }),
         );
       }
@@ -281,13 +281,13 @@ export class RpcCalls {
         ? await validateRpcValue(compiled.definition.outputSchema, rawOutput, "output")
         : rawOutput;
 
-      const durationMs = Math.max(0, performance.now() - startedAt);
+      const duration = Math.max(0, performance.now() - startedAt);
       if (this.host.events) {
         this.#emitEvent(RPC_EVENTS.CallCompleted, {
           procedure: compiled.path,
           kind,
           protocol: "sunx-rpc",
-          durationMs,
+          duration,
           timestamp: Date.now(),
         });
       }
@@ -297,7 +297,7 @@ export class RpcCalls {
           kind,
           protocol: "sunx-rpc",
           outcome: "success",
-          durationMs,
+          duration,
         });
       }
       safeLog(() =>
@@ -305,7 +305,7 @@ export class RpcCalls {
           event: "rpc.call.completed",
           procedure: compiled.path,
           kind,
-          durationMs,
+          duration,
         }),
       );
       return finalOutput;
@@ -313,8 +313,8 @@ export class RpcCalls {
       const normalized = normalizeRpcError(error, {
         exposeInternalMessage: this.host.exposeInternalErrors,
       });
-      const durationMs = Math.max(0, performance.now() - startedAt);
-      this.#recordFailure(kind, compiled.path, durationMs, normalized);
+      const duration = Math.max(0, performance.now() - startedAt);
+      this.#recordFailure(kind, compiled.path, duration, normalized);
       throw normalized;
     }
   }
@@ -359,7 +359,7 @@ export class RpcCalls {
   #recordFailure(
     kind: "query" | "mutation" | "stream",
     procedure: string,
-    durationMs: number,
+    duration: number,
     error: RpcError,
     chunks?: number,
   ): void {
@@ -369,7 +369,7 @@ export class RpcCalls {
           procedure,
           protocol: "sunx-rpc",
           chunks: chunks ?? 0,
-          durationMs,
+          duration,
           rpcCode: error.rpcCode,
           timestamp: Date.now(),
         });
@@ -378,7 +378,7 @@ export class RpcCalls {
           procedure,
           kind,
           protocol: "sunx-rpc",
-          durationMs,
+          duration,
           rpcCode: error.rpcCode,
           timestamp: Date.now(),
         });
@@ -390,7 +390,7 @@ export class RpcCalls {
         kind,
         protocol: "sunx-rpc",
         outcome: "error",
-        durationMs,
+        duration,
         ...(chunks !== undefined ? { chunks } : {}),
         rpcCode: error.rpcCode,
         error,
@@ -403,7 +403,7 @@ export class RpcCalls {
           procedure,
           kind,
           rpcCode: error.rpcCode,
-          durationMs,
+          duration,
         });
       } else {
         this.host.logger?.warn(`RPC ${kind} "${procedure}" rejected`, {
@@ -411,7 +411,7 @@ export class RpcCalls {
           procedure,
           kind,
           rpcCode: error.rpcCode,
-          durationMs,
+          duration,
         });
       }
     });

@@ -21,22 +21,22 @@ export interface IdempotencyServiceBaseOptions {
    */
   readonly ownsStore?: boolean;
   /** 已完成结果的默认保留时长（毫秒），默认 24 小时（`86_400_000`）。 */
-  readonly ttlMs?: number;
+  readonly ttl?: number;
   /** 处理中锁的默认租约时长（毫秒），默认 30 秒（`30_000`）。 */
-  readonly lockTtlMs?: number;
+  readonly lockTtl?: number;
   /**
    * 自动续租心跳间隔（毫秒）。
-   * 默认为 `Math.floor(lockTtlMs / 3)`（当 `lockTtlMs >= 3000` 时开启）；传 `0` 关闭自动续租。
+   * 默认为 `Math.floor(lockTtl / 3)`（当 `lockTtl >= 3000` 时开启）；传 `0` 关闭自动续租。
    */
-  readonly renewIntervalMs?: number;
+  readonly renewInterval?: number;
   /** 默认执行模式：`"replay"`（缓存并重放）或 `"lock-only"`（仅防重）。默认 `"replay"`。 */
   readonly mode?: IdempotencyMode;
   /** 并发冲突默认策略：`"reject"`（立即冲突）或 `"wait"`（轮询等待完成后重放）。默认 `"reject"`。 */
   readonly onConflict?: IdempotencyConflictStrategy;
   /** `onConflict: "wait"` 模式的最大等待时长（毫秒），默认 `5_000`。 */
-  readonly waitTimeoutMs?: number;
+  readonly waitTimeout?: number;
   /** `onConflict: "wait"` 模式的轮询间隔（毫秒），默认 `50`。 */
-  readonly pollIntervalMs?: number;
+  readonly pollInterval?: number;
   /** 存储故障降级策略：`"fail-closed"`（默认）或 `"fail-open"`。 */
   readonly failureMode?: IdempotencyFailureMode;
   /** 幂等键最大字符长度，默认 `256`。 */
@@ -81,19 +81,19 @@ export interface IdempotencyExecuteOptions {
   /** 可选请求指纹；若与已有记录指纹不一致，抛出 `IdempotencyPayloadMismatchError`。 */
   readonly fingerprint?: string;
   /** 覆盖默认完成态 TTL（毫秒）。 */
-  readonly ttlMs?: number;
+  readonly ttl?: number;
   /** 覆盖默认处理中锁租约（毫秒）。 */
-  readonly lockTtlMs?: number;
+  readonly lockTtl?: number;
   /** 覆盖默认自动续租间隔（毫秒）；`0` 表示关闭。 */
-  readonly renewIntervalMs?: number;
+  readonly renewInterval?: number;
   /** 覆盖默认模式：`"replay"` 或 `"lock-only"`。 */
   readonly mode?: IdempotencyMode;
   /** 覆盖默认并发冲突策略：`"reject"` 或 `"wait"`。 */
   readonly onConflict?: IdempotencyConflictStrategy;
   /** 覆盖 `"wait"` 模式最大等待时长（毫秒）。 */
-  readonly waitTimeoutMs?: number;
+  readonly waitTimeout?: number;
   /** 覆盖 `"wait"` 模式轮询间隔（毫秒）。 */
-  readonly pollIntervalMs?: number;
+  readonly pollInterval?: number;
   /** 覆盖存储故障策略：`"fail-closed"` 或 `"fail-open"`。 */
   readonly failureMode?: IdempotencyFailureMode;
   /** 可选取消信号；`"wait"` 轮询期间立即响应中止。 */
@@ -120,7 +120,7 @@ export interface IdempotencyLockHandle<T = unknown> {
    * - 返回 `false`：句柄已结算、服务已关闭或锁所有权已丢失（栅栏令牌校验失败），完成态**未**写入；
    * - 底层存储抛错时抛出 `IdempotencyStoreError`（绝不静默吞掉），调用方必须据此拒绝本次请求。
    */
-  complete(value: T | undefined, ttlMs?: number): Promise<boolean>;
+  complete(value: T | undefined, ttl?: number): Promise<boolean>;
   /** 原子释放锁并停止续租；存储异常仅记录日志并返回 `false`，避免掩盖调用方原始错误。 */
   release(reason?: string): Promise<boolean>;
 }

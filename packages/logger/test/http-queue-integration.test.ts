@@ -231,7 +231,7 @@ describe("@sunxjs/logger/http middleware", () => {
     expect(completed!.userAgent).toBe("sunx-test/1.0");
     expect(completed!.query).toBe("expand=items");
     expect(completed!.region).toBe("cn-east");
-    expect(typeof completed!.durationMs).toBe("number");
+    expect(typeof completed!.duration).toBe("number");
 
     await app.close();
   });
@@ -662,15 +662,15 @@ describe("@sunxjs/logger/queue end-to-end trace propagation", () => {
     };
 
     observer.record({ ...base, kind: "enqueued" }); // logLifecycleDebug=false 忽略
-    observer.record({ ...base, kind: "retrying", delayMs: 500 });
-    observer.record({ ...base, kind: "failed", durationMs: 12, error: new Error("smtp down") });
+    observer.record({ ...base, kind: "retrying", delay: 500 });
+    observer.record({ ...base, kind: "failed", duration: 12, error: new Error("smtp down") });
     observer.record({
       ...base,
       kind: "deadLettered",
       reason: "exhausted",
       error: new Error("exhausted"),
     });
-    observer.record({ ...base, kind: "timedOut", durationMs: 3000, error: new Error("timeout") });
+    observer.record({ ...base, kind: "timedOut", duration: 3000, error: new Error("timeout") });
 
     expect(memory.findByEvent("queue.job.enqueued").length).toBe(0);
     expect(memory.findByEvent("queue.job.retrying").length).toBe(1);
@@ -740,7 +740,7 @@ describe("@sunxjs/logger/queue end-to-end trace propagation", () => {
       },
     };
     const brokenObs = queueLoggingObserver(brokenLogger);
-    expect(() => brokenObs.record({ ...base, kind: "completed", durationMs: 1 })).not.toThrow();
+    expect(() => brokenObs.record({ ...base, kind: "completed", duration: 1 })).not.toThrow();
 
     expect(
       runJobWithLogContext(
@@ -775,10 +775,10 @@ describe("@sunxjs/logger/queue end-to-end trace propagation", () => {
     });
     filteredObs.record({ ...base, kind: "enqueued" });
     filteredObs.record({ ...base, kind: "started" });
-    filteredObs.record({ ...base, kind: "retrying", delayMs: 100 });
+    filteredObs.record({ ...base, kind: "retrying", delay: 100 });
     filteredObs.record({ ...base, kind: "failed", error: new Error("err") });
     filteredObs.record({ ...base, kind: "timedOut", error: new Error("to") });
-    filteredObs.record({ ...base, kind: "completed", durationMs: 5 });
+    filteredObs.record({ ...base, kind: "completed", duration: 5 });
     filteredObs.record({ ...base, kind: "deadLettered", reason: "max", error: new Error("dl") });
     expect(filteredMem.entries.map((e) => e.event)).toEqual([
       "queue.job.completed",

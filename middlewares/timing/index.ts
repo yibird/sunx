@@ -116,8 +116,8 @@ export function timing(options: TimingOptions = {}): HttpMiddleware {
         const dur =
           m.durationNs !== undefined
             ? formatNs(m.durationNs, scale)
-            : m.durationMs !== undefined
-              ? formatMs(m.durationMs, scale)
+            : m.duration !== undefined
+              ? formatMs(m.duration, scale)
               : undefined;
         parts.push(formatEntry(m.name, dur, m.description));
       }

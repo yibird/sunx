@@ -116,7 +116,7 @@ export class MailDelivery {
       operation,
       transport: this.host.transport.name,
       outcome,
-      durationMs: Math.max(0, this.host.clock.monotonicNow() - startedAt),
+      duration: Math.max(0, this.host.clock.monotonicNow() - startedAt),
       ...(meta?.recipientCount === undefined ? {} : { recipientCount: meta.recipientCount }),
       ...(meta?.messageCount === undefined ? {} : { messageCount: meta.messageCount }),
       ...(error === undefined ? {} : { error }),

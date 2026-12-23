@@ -21,5 +21,5 @@
 
 ## 错误类型与事件契约
 
-- 调用方应使用 `instanceof` 区分 `@sunxjs/resilience` 导出的 9 个类型化异常类及其结构化字段（如 `timeoutMs`、`policyName`、`state`、`retryAfterMs`、`limit`、`remaining`、`resetAt`、`key`、`reason`、`store`、`operation`）。
+- 调用方应使用 `instanceof` 区分 `@sunxjs/resilience` 导出的 9 个类型化异常类及其结构化字段（如 `timeout`、`policyName`、`state`、`retryAfter`、`limit`、`remaining`、`resetAt`、`key`、`reason`、`store`、`operation`）。
 - EventBus 事件常量为 `RESILIENCE_EVENTS`，均遵循 `resilience.<subject>.<action>` 过去时命名规范，所有监听器与观测器异常均旁路隔离。

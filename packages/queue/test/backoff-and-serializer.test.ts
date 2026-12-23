@@ -8,53 +8,53 @@ import {
 } from "../index.ts";
 
 test("calculateBackoffDelay computes fixed backoff accurately", () => {
-  expect(calculateBackoffDelay(1, { type: "fixed", delayMs: 250 })).toBe(250);
-  expect(calculateBackoffDelay(5, { type: "fixed", delayMs: 250 })).toBe(250);
-  expect(calculateBackoffDelay(1, { type: "fixed", delayMs: 500, maxDelayMs: 200 })).toBe(200);
-  expect(calculateBackoffDelay(0, { type: "fixed", delayMs: 0 })).toBe(0);
+  expect(calculateBackoffDelay(1, { type: "fixed", delay: 250 })).toBe(250);
+  expect(calculateBackoffDelay(5, { type: "fixed", delay: 250 })).toBe(250);
+  expect(calculateBackoffDelay(1, { type: "fixed", delay: 500, maxDelay: 200 })).toBe(200);
+  expect(calculateBackoffDelay(0, { type: "fixed", delay: 0 })).toBe(0);
 });
 
-test("calculateBackoffDelay computes exponential backoff with maxDelayMs cap and overflow safety", () => {
-  const backoff = { type: "exponential" as const, delayMs: 100, maxDelayMs: 1_000 };
+test("calculateBackoffDelay computes exponential backoff with maxDelay cap and overflow safety", () => {
+  const backoff = { type: "exponential" as const, delay: 100, maxDelay: 1_000 };
   expect(calculateBackoffDelay(1, backoff)).toBe(100);
   expect(calculateBackoffDelay(2, backoff)).toBe(200);
   expect(calculateBackoffDelay(3, backoff)).toBe(400);
   expect(calculateBackoffDelay(4, backoff)).toBe(800);
   expect(calculateBackoffDelay(5, backoff)).toBe(1_000);
-  expect(calculateBackoffDelay(100, { type: "exponential", delayMs: 1_000 })).toBe(2_147_483_647);
+  expect(calculateBackoffDelay(100, { type: "exponential", delay: 1_000 })).toBe(2_147_483_647);
 });
 
 test("calculateBackoffDelay supports deterministic jitter in [0, 0.25] ratio", () => {
+  expect(calculateBackoffDelay(2, { type: "exponential", delay: 100, jitter: true }, () => 0)).toBe(
+    200,
+  );
   expect(
-    calculateBackoffDelay(2, { type: "exponential", delayMs: 100, jitter: true }, () => 0),
-  ).toBe(200);
-  expect(
-    calculateBackoffDelay(2, { type: "exponential", delayMs: 100, jitter: true }, () => 0.5),
+    calculateBackoffDelay(2, { type: "exponential", delay: 100, jitter: true }, () => 0.5),
   ).toBe(225);
+  expect(calculateBackoffDelay(2, { type: "exponential", delay: 100, jitter: true }, () => 1)).toBe(
+    250,
+  );
   expect(
-    calculateBackoffDelay(2, { type: "exponential", delayMs: 100, jitter: true }, () => 1),
-  ).toBe(250);
-  expect(
-    calculateBackoffDelay(1, { type: "fixed", delayMs: 100, jitter: true }, () => Number.NaN),
+    calculateBackoffDelay(1, { type: "fixed", delay: 100, jitter: true }, () => Number.NaN),
   ).toBe(100);
 });
 
 test("calculateBackoffDelay rejects malformed backoff options", () => {
   expect(() => calculateBackoffDelay(1, null as never)).toThrow(QueueConfigurationError);
-  expect(() => calculateBackoffDelay(1, { type: "linear" as never, delayMs: 10 })).toThrow(
+  expect(() => calculateBackoffDelay(1, { type: "linear" as never, delay: 10 })).toThrow(
     QueueConfigurationError,
   );
-  expect(() => calculateBackoffDelay(1, { type: "fixed", delayMs: -1 })).toThrow(
+  expect(() => calculateBackoffDelay(1, { type: "fixed", delay: -1 })).toThrow(
     QueueConfigurationError,
   );
-  expect(() => calculateBackoffDelay(1, { type: "fixed", delayMs: 10.5 })).toThrow(
+  expect(() => calculateBackoffDelay(1, { type: "fixed", delay: 10.5 })).toThrow(
     QueueConfigurationError,
   );
-  expect(() => calculateBackoffDelay(1, { type: "fixed", delayMs: 10, maxDelayMs: -5 })).toThrow(
+  expect(() => calculateBackoffDelay(1, { type: "fixed", delay: 10, maxDelay: -5 })).toThrow(
     QueueConfigurationError,
   );
   expect(() =>
-    calculateBackoffDelay(1, { type: "fixed", delayMs: 10, jitter: "yes" as never }),
+    calculateBackoffDelay(1, { type: "fixed", delay: 10, jitter: "yes" as never }),
   ).toThrow(QueueConfigurationError);
 });
 

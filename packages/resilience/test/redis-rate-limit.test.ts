@@ -50,10 +50,10 @@ function createFakeRedisClient(mode: "send" | "call" = "send") {
 
       if (script === SLIDING_WINDOW_LUA) {
         const now = Number(argv[0]);
-        const windowMs = Number(argv[1]);
+        const window = Number(argv[1]);
         const limit = Number(argv[2]);
         const cost = Number(argv[3]);
-        const windowStart = Math.floor(now / windowMs) * windowMs;
+        const windowStart = Math.floor(now / window) * window;
         const elapsed = now - windowStart;
         const data = hashes.get(key);
         const storedStart = data?.windowStart !== undefined ? Number(data.windowStart) : undefined;
@@ -63,7 +63,7 @@ function createFakeRedisClient(mode: "send" | "call" = "send") {
           prev = 0;
           curr = 0;
         } else if (storedStart !== windowStart) {
-          if (windowStart - storedStart === windowMs) {
+          if (windowStart - storedStart === window) {
             prev = curr;
             curr = 0;
           } else {
@@ -71,9 +71,9 @@ function createFakeRedisClient(mode: "send" | "call" = "send") {
             curr = 0;
           }
         }
-        const weight = Math.max(0, (windowMs - elapsed) / windowMs);
+        const weight = Math.max(0, (window - elapsed) / window);
         const estimated = prev * weight + curr;
-        const resetAt = windowStart + windowMs;
+        const resetAt = windowStart + window;
         if (estimated + cost <= limit) {
           curr += cost;
           hashes.set(key, {
@@ -85,12 +85,12 @@ function createFakeRedisClient(mode: "send" | "call" = "send") {
           return [1, Math.max(0, Math.floor(limit - (estimated + cost))), resetAt, 0];
         }
         const deficit = estimated + cost - limit;
-        let retryAfterMs = Math.ceil(windowMs - elapsed);
+        let retryAfter = Math.ceil(window - elapsed);
         if (prev > 0 && curr + cost <= limit) {
-          retryAfterMs = Math.ceil((deficit / prev) * windowMs);
+          retryAfter = Math.ceil((deficit / prev) * window);
         }
-        retryAfterMs = Math.max(1, Math.min(Math.ceil(windowMs), retryAfterMs));
-        return [0, 0, resetAt, retryAfterMs];
+        retryAfter = Math.max(1, Math.min(Math.ceil(window), retryAfter));
+        return [0, 0, resetAt, retryAfter];
       }
 
       if (script === TOKEN_BUCKET_LUA) {
@@ -113,9 +113,9 @@ function createFakeRedisClient(mode: "send" | "call" = "send") {
           const resetAt = now + Math.ceil((capacity - tokens) / tokensPerMs);
           return [1, Math.max(0, Math.floor(tokens)), resetAt, 0];
         }
-        const retryAfterMs = Math.max(1, Math.ceil((cost - tokens) / tokensPerMs));
+        const retryAfter = Math.max(1, Math.ceil((cost - tokens) / tokensPerMs));
         const resetAt = now + Math.ceil((capacity - tokens) / tokensPerMs);
-        return [0, Math.max(0, Math.floor(tokens)), resetAt, retryAfterMs];
+        return [0, Math.max(0, Math.floor(tokens)), resetAt, retryAfter];
       }
     }
     throw new Error(`Unsupported command: ${command}`);
@@ -168,7 +168,7 @@ describe("RedisRateLimitStore specifics", () => {
       key: "u1",
       algorithm: "sliding-window",
       limit: 5,
-      windowMs: 1000,
+      window: 1000,
       cost: 1,
     });
     expect(decision.allowed).toBe(true);
@@ -196,7 +196,7 @@ describe("RedisRateLimitStore specifics", () => {
       },
     });
     await expect(
-      failing.consume({ key: "k", algorithm: "sliding-window", limit: 1, windowMs: 1000, cost: 1 }),
+      failing.consume({ key: "k", algorithm: "sliding-window", limit: 1, window: 1000, cost: 1 }),
     ).rejects.toBeInstanceOf(ResilienceStoreError);
     await expect(failing.reset("k")).rejects.toBeInstanceOf(ResilienceStoreError);
 
@@ -209,7 +209,7 @@ describe("RedisRateLimitStore specifics", () => {
         key: "k",
         algorithm: "sliding-window",
         limit: 1,
-        windowMs: 1000,
+        window: 1000,
         cost: 1,
       }),
     ).rejects.toBeInstanceOf(ResilienceStoreError);
@@ -237,7 +237,7 @@ describe("RedisRateLimitStore specifics", () => {
       key: "flood",
       algorithm: "sliding-window",
       limit: 1,
-      windowMs: 1000,
+      window: 1000,
       cost: 1,
     });
     expect(first.allowed).toBe(true);
@@ -248,7 +248,7 @@ describe("RedisRateLimitStore specifics", () => {
       key: "flood",
       algorithm: "sliding-window",
       limit: 1,
-      windowMs: 1000,
+      window: 1000,
       cost: 1,
     });
     expect(denied.allowed).toBe(false);
@@ -260,7 +260,7 @@ describe("RedisRateLimitStore specifics", () => {
       key: "flood",
       algorithm: "sliding-window",
       limit: 1,
-      windowMs: 1000,
+      window: 1000,
       cost: 1,
     });
     expect(deniedAgain.allowed).toBe(false);
@@ -272,7 +272,7 @@ describe("RedisRateLimitStore specifics", () => {
       key: "tb",
       algorithm: "token-bucket",
       limit: 1,
-      windowMs: 1000,
+      window: 1000,
       cost: 1,
     });
     expect(tbFirst.allowed).toBe(true);
@@ -281,7 +281,7 @@ describe("RedisRateLimitStore specifics", () => {
       key: "tb",
       algorithm: "token-bucket",
       limit: 1,
-      windowMs: 1000,
+      window: 1000,
       cost: 1,
     });
     expect(tbDenied.allowed).toBe(false);

@@ -16,7 +16,7 @@ export interface CacheAuthStoreOptions {
   /** 逻辑键前缀，默认 `"sunx:auth"`。 */
   readonly keyPrefix?: string;
   /** 索引键保底 TTL（毫秒），默认取写入会话 TTL 的最大值且不少于 7 天。 */
-  readonly indexTtlMs?: number;
+  readonly indexTtl?: number;
   readonly clock?: AuthClock;
 }
 
@@ -41,7 +41,7 @@ export class CacheAuthStore implements AuthStore, Disposable, AsyncDisposable {
   readonly #cache: AuthCacheLike;
   readonly #ownsCache: boolean;
   readonly #keyPrefix: string;
-  readonly #indexTtlMs: number;
+  readonly #indexTtl: number;
   readonly #clock: AuthClock;
   readonly #locks = new Map<string, Promise<void>>();
   #closed = false;
@@ -62,16 +62,16 @@ export class CacheAuthStore implements AuthStore, Disposable, AsyncDisposable {
         "CacheAuthStore requires a cache implementing get(), set(), and del().",
       );
     }
-    const indexTtlMs = options.indexTtlMs ?? DEFAULT_INDEX_TTL_MS;
-    if (!Number.isInteger(indexTtlMs) || indexTtlMs < 1) {
-      throw new AuthConfigurationError("CacheAuthStore indexTtlMs must be a positive integer.");
+    const indexTtl = options.indexTtl ?? DEFAULT_INDEX_TTL_MS;
+    if (!Number.isInteger(indexTtl) || indexTtl < 1) {
+      throw new AuthConfigurationError("CacheAuthStore indexTtl must be a positive integer.");
     }
 
     this.#cache = cache;
     this.#ownsCache = options.ownsCache ?? false;
     this.#keyPrefix =
       options.keyPrefix === undefined ? "sunx:auth" : assertPrefix(options.keyPrefix);
-    this.#indexTtlMs = indexTtlMs;
+    this.#indexTtl = indexTtl;
     this.#clock = options.clock ?? systemAuthClock;
   }
 
@@ -110,9 +110,9 @@ export class CacheAuthStore implements AuthStore, Disposable, AsyncDisposable {
     }
   }
 
-  async setSession(record: AuthSessionRecord, ttlMs: number): Promise<void> {
+  async setSession(record: AuthSessionRecord, ttl: number): Promise<void> {
     this.#assertOpen();
-    if (!Number.isFinite(ttlMs) || ttlMs <= 0) {
+    if (!Number.isFinite(ttl) || ttl <= 0) {
       await this.deleteSession(record.realm, record.sessionId, record.subjectId);
       return;
     }
@@ -124,7 +124,7 @@ export class CacheAuthStore implements AuthStore, Disposable, AsyncDisposable {
 
     try {
       await this.#cache.set(this.#sessionKey(frozen.realm, frozen.sessionId), frozen, {
-        ttl: Math.ceil(ttlMs),
+        ttl: Math.ceil(ttl),
       });
 
       const subjKey = this.#subjectKey(frozen.realm, frozen.subjectId);
@@ -140,7 +140,7 @@ export class CacheAuthStore implements AuthStore, Disposable, AsyncDisposable {
           await this.#cache.del(subjKey);
         } else {
           await this.#cache.set(subjKey, [...idSet], {
-            ttl: Math.max(this.#indexTtlMs, Math.ceil(ttlMs)),
+            ttl: Math.max(this.#indexTtl, Math.ceil(ttl)),
           });
         }
       });
@@ -163,10 +163,10 @@ export class CacheAuthStore implements AuthStore, Disposable, AsyncDisposable {
       readonly expiresAt: number;
       readonly activeExpiresAt?: number;
     },
-    ttlMs: number,
+    ttl: number,
   ): Promise<boolean> {
     this.#assertOpen();
-    if (!Number.isFinite(ttlMs) || ttlMs <= 0) return false;
+    if (!Number.isFinite(ttl) || ttl <= 0) return false;
     const sessKey = this.#sessionKey(realm, sessionId);
     try {
       const peek = await this.#cache.get<AuthSessionRecord>(sessKey);
@@ -192,7 +192,7 @@ export class CacheAuthStore implements AuthStore, Disposable, AsyncDisposable {
             : {}),
           data: Object.freeze({ ...record.data }),
         });
-        await this.#cache.set(sessKey, updated, { ttl: Math.ceil(ttlMs) });
+        await this.#cache.set(sessKey, updated, { ttl: Math.ceil(ttl) });
         return true;
       });
     } catch (cause) {
@@ -228,7 +228,7 @@ export class CacheAuthStore implements AuthStore, Disposable, AsyncDisposable {
           if (next.length === 0) {
             await this.#cache.del(subjKey);
           } else {
-            await this.#cache.set(subjKey, next, { ttl: this.#indexTtlMs });
+            await this.#cache.set(subjKey, next, { ttl: this.#indexTtl });
           }
         });
       }
@@ -286,7 +286,7 @@ export class CacheAuthStore implements AuthStore, Disposable, AsyncDisposable {
           if (activeIds.length === 0) {
             await this.#cache.del(subjKey);
           } else {
-            await this.#cache.set(subjKey, activeIds, { ttl: this.#indexTtlMs });
+            await this.#cache.set(subjKey, activeIds, { ttl: this.#indexTtl });
           }
         });
       }

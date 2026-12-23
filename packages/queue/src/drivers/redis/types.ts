@@ -34,27 +34,27 @@ export interface RedisQueueDriverOptions {
   /** 当前消费者实例名，默认 `"worker-<uuid>"`。 */
   readonly consumerName?: string;
   /** 消费轮询间隔毫秒数，默认 `50`。 */
-  readonly pollIntervalMs?: number;
+  readonly pollInterval?: number;
   /** PEL 未确认消息超时接管阈值（`XAUTOCLAIM` min-idle-time），默认 `30_000` 毫秒。 */
-  readonly claimIdleMs?: number;
+  readonly claimIdle?: number;
   /** 触发 `XAUTOCLAIM` 巡检的时间间隔，默认 `5_000` 毫秒。 */
-  readonly claimIntervalMs?: number;
+  readonly claimInterval?: number;
   /** 单次从延迟 ZSET 晋升回主 Stream 的最大任务数，默认 `100`。 */
   readonly promoteBatchSize?: number;
-  /** 未指定 `deduplicationTtlMs` 时，去重键 `SET NX PX` 的默认过期毫秒数，默认 24 小时。 */
-  readonly defaultDeduplicationTtlMs?: number;
+  /** 未指定 `deduplicationTtl` 时，去重键 `SET NX PX` 的默认过期毫秒数，默认 24 小时。 */
+  readonly defaultDeduplicationTtl?: number;
   /** 任务完成确认后是否立即从 `{prefix}:{queue}:jobs` 删除状态记录，默认 `false`。 */
   readonly removeOnComplete?: boolean;
   /** 单队列在 `{prefix}:{queue}:jobs` 中最多保留的终态任务条数，默认 `10_000`。 */
   readonly maxCompletedJobs?: number;
   /** 终态任务在 `{prefix}:{queue}:jobs` 中的最大保留毫秒数，默认 `86_400_000`；传 `0` 表示不按时间过期。 */
-  readonly completedJobTtlMs?: number;
+  readonly completedJobTtl?: number;
   /** 单队列死信流最大保留条数，默认 `10_000`。 */
   readonly maxDeadLetters?: number;
   /** 延迟任务晋升（`ZSET -> Stream`）的最小间隔毫秒数，默认 `100`。 */
-  readonly promoteIntervalMs?: number;
+  readonly promoteInterval?: number;
   /** 跨实例暂停标志的缓存刷新间隔毫秒数，默认 `1_000`。 */
-  readonly pauseSyncIntervalMs?: number;
+  readonly pauseSyncInterval?: number;
   /** 驱动内部故障日志出口；未提供时退化为默认 error 级 logger。 */
   readonly logger?: Logger;
   /** 可注入时钟（便于 0ms 确定性单元测试）。 */
@@ -74,7 +74,7 @@ export interface StoredRedisJob {
   readonly headers: Readonly<Record<string, string>>;
   attempt: number;
   readonly maxAttempts: number;
-  delayMs: number;
+  delay: number;
   readonly backoff?: DriverJobEnvelope["backoff"];
   readonly timeout?: number;
   readonly deduplicationKey?: string;
@@ -95,7 +95,7 @@ export interface ParsedStreamEntry {
 export interface RedisSubscriptionRuntime {
   readonly queue: string;
   readonly concurrency: number;
-  readonly pollIntervalMs: number;
+  readonly pollInterval: number;
   readonly handler: (delivery: DriverDelivery) => Promise<void>;
   inFlight: number;
   paused: boolean;

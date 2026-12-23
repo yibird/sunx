@@ -22,7 +22,7 @@ export {
 
 export interface RateLimitOptions {
   readonly limit: number;
-  readonly windowMs?: number;
+  readonly window?: number;
   readonly keyGenerator?: (ctx: HttpContext) => string | Promise<string>;
   readonly skip?: (ctx: HttpContext) => boolean | Promise<boolean>;
   readonly store?: RateLimitStore;
@@ -33,7 +33,7 @@ export interface RateLimitOptions {
 
 const ALLOWED_KEYS = [
   "limit",
-  "windowMs",
+  "window",
   "keyGenerator",
   "skip",
   "store",
@@ -74,14 +74,14 @@ const isThenable = <T = unknown>(v: unknown): v is PromiseLike<T> =>
 export function rateLimit(options: RateLimitOptions): HttpMiddleware {
   assertOptionKeys(options);
   checkPosInt(options.limit, "rateLimit limit must be a positive integer.");
-  const windowMs = options.windowMs ?? 60_000;
-  checkPosFinite(windowMs, "rateLimit windowMs must be a positive finite number.");
+  const window = options.window ?? 60_000;
+  checkPosFinite(window, "rateLimit window must be a positive finite number.");
   const maxEntries = options.maxEntries ?? 10_000;
   checkPosInt(maxEntries, "rateLimit maxEntries must be a positive integer.");
   const includeHeaders = options.headers !== false;
   const msg = options.message ?? "Too Many Requests";
   const keyGen = options.keyGenerator ?? ((c: HttpContext) => c.ip ?? "global");
-  const store = options.store ?? new MemoryRateLimitStore(maxEntries, windowMs);
+  const store = options.store ?? new MemoryRateLimitStore(maxEntries, window);
   const limH = String(options.limit);
 
   const limit = options.limit;
@@ -119,13 +119,13 @@ export function rateLimit(options: RateLimitOptions): HttpMiddleware {
     const key = keyGen(ctx);
     if (isThenable(key)) {
       return Promise.resolve(key).then((k) => {
-        const c = store.consume(k, windowMs);
+        const c = store.consume(k, window);
         return isThenable(c)
           ? Promise.resolve(c).then((r) => finishConsume(r, next))
           : finishConsume(c, next);
       });
     }
-    const c = store.consume(key, windowMs);
+    const c = store.consume(key, window);
     return isThenable(c)
       ? Promise.resolve(c).then((r) => finishConsume(r, next))
       : finishConsume(c, next);

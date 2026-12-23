@@ -17,7 +17,7 @@ export type TransactionPropagation = "required" | "nested" | "requiresNew";
 export interface PrismaClientConnectedEvent {
   readonly connection: string;
   readonly target: string;
-  readonly durationMs: number;
+  readonly duration: number;
   readonly timestamp: number;
 }
 
@@ -38,7 +38,7 @@ export interface PrismaTransactionCommittedEvent {
   readonly connection: string;
   readonly propagation: TransactionPropagation;
   readonly depth: number;
-  readonly durationMs: number;
+  readonly duration: number;
   readonly timestamp: number;
 }
 
@@ -46,7 +46,7 @@ export interface PrismaTransactionRolledBackEvent {
   readonly connection: string;
   readonly propagation: TransactionPropagation;
   readonly depth: number;
-  readonly durationMs: number;
+  readonly duration: number;
   readonly reason: "error" | "aborted";
   readonly timestamp: number;
 }

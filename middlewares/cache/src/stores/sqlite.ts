@@ -10,7 +10,7 @@ import type {
 } from "../contracts.ts";
 import { assertKeys } from "../options.ts";
 
-const SQLITE_ALLOWED_KEYS = ["path", "tableName", "maxEntries", "wal", "busyTimeoutMs"] as const;
+const SQLITE_ALLOWED_KEYS = ["path", "tableName", "maxEntries", "wal", "busyTimeout"] as const;
 
 const TABLE_IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
@@ -66,10 +66,10 @@ export class SqliteResponseCacheStore implements ResponseCacheStore {
         "SqliteResponseCacheStore maxEntries must be a positive integer.",
       );
     }
-    const busyTimeoutMs = opts.busyTimeoutMs ?? 5_000;
-    if (!Number.isInteger(busyTimeoutMs) || busyTimeoutMs < 0) {
+    const busyTimeout = opts.busyTimeout ?? 5_000;
+    if (!Number.isInteger(busyTimeout) || busyTimeout < 0) {
       throw new HttpDefinitionError(
-        "SqliteResponseCacheStore busyTimeoutMs must be a non-negative integer.",
+        "SqliteResponseCacheStore busyTimeout must be a non-negative integer.",
       );
     }
 
@@ -80,7 +80,7 @@ export class SqliteResponseCacheStore implements ResponseCacheStore {
 
     this.#maxEntries = maxEntries;
     this.db = isMemory ? new Database(":memory:") : new Database(rawPath, { create: true });
-    this.db.exec(`PRAGMA busy_timeout = ${busyTimeoutMs};`);
+    this.db.exec(`PRAGMA busy_timeout = ${busyTimeout};`);
     if (!isMemory && opts.wal !== false) {
       this.db.exec("PRAGMA journal_mode = WAL;");
       this.db.exec("PRAGMA synchronous = NORMAL;");

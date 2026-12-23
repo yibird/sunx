@@ -73,7 +73,7 @@ export class RabbitBroker {
   async publishWire(
     publisher: RabbitPublisherLike,
     wire: WireEnvelope,
-    delayMs: number,
+    delay: number,
   ): Promise<void> {
     const driverOpts = (wire.driverOptions ?? {}) as RabbitMQEnqueueDriverOptions;
     const amqpPriority = this.#mapAmqpPriority(wire.priority);
@@ -100,14 +100,14 @@ export class RabbitBroker {
       return;
     }
 
-    if (delayMs > 0) {
+    if (delay > 0) {
       if (this.host.delayStrategy === "x-delayed-message") {
         await publisher.send(
           {
             ...baseEnvelope,
             exchange: this.delayedExchange(wire.queue),
             routingKey: wire.queue,
-            headers: { ...baseHeaders, "x-delay": delayMs },
+            headers: { ...baseHeaders, "x-delay": delay },
           },
           wire,
         );
@@ -118,7 +118,7 @@ export class RabbitBroker {
           {
             ...baseEnvelope,
             routingKey: this.delayQueue(wire.queue),
-            expiration: String(delayMs),
+            expiration: String(delay),
           },
           wire,
         );

@@ -21,7 +21,7 @@ HttpModule.forRoot({
       prefix: "/api/orders",
       stripPrefix: true,
       target: "http://orders.internal:4002",
-      timeoutMs: 10_000,
+      timeout: 10_000,
     }),
   ],
 });

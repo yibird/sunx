@@ -16,7 +16,7 @@ export interface MemoryStoreOptions {
   /** 最大缓存条目数，默认 `10_000`。支持 `Infinity` 关闭容量淘汰并跳过 LRU 搬移；否则达到上限时优先有界清理已过期项，再按 LRU 淘汰存活项。 */
   readonly maxEntries?: number;
   /** 定期后台扫描清理过期项的间隔（毫秒）；`0` 关闭（默认，仅惰性清理），上限为 32 位定时器最大值。 */
-  readonly sweepIntervalMs?: number;
+  readonly sweepInterval?: number;
   /** 若直接使用对象/数组值，是否在读取时克隆以防止外部篡改内部状态；默认 `true`。不可变原始值（`string`/`number`/`boolean`/`null`）始终零拷贝直传。 */
   readonly cloneOnRead?: boolean;
   /** 测试或自定义场景可注入的单调时钟；默认使用 `performance.now`。 */
@@ -72,15 +72,15 @@ export class MemoryStore implements CacheStore {
         "MemoryStore.maxEntries must be a positive integer or Infinity.",
       );
     }
-    const sweepIntervalMs = options.sweepIntervalMs ?? 0;
+    const sweepInterval = options.sweepInterval ?? 0;
     if (
-      typeof sweepIntervalMs !== "number" ||
-      !Number.isFinite(sweepIntervalMs) ||
-      sweepIntervalMs < 0 ||
-      sweepIntervalMs > MAX_SWEEP_INTERVAL_MS
+      typeof sweepInterval !== "number" ||
+      !Number.isFinite(sweepInterval) ||
+      sweepInterval < 0 ||
+      sweepInterval > MAX_SWEEP_INTERVAL_MS
     ) {
       throw new CacheConfigurationError(
-        `MemoryStore.sweepIntervalMs must be a finite number between 0 and ${MAX_SWEEP_INTERVAL_MS}.`,
+        `MemoryStore.sweepInterval must be a finite number between 0 and ${MAX_SWEEP_INTERVAL_MS}.`,
       );
     }
     if (options.cloneOnRead !== undefined && typeof options.cloneOnRead !== "boolean") {
@@ -89,8 +89,8 @@ export class MemoryStore implements CacheStore {
     this.#maxEntries = maxEntries;
     this.#cloneOnRead = options.cloneOnRead ?? true;
     this.#clock = options.clock ?? (() => performance.now());
-    if (sweepIntervalMs > 0) {
-      this.#timer = setInterval(() => this.#sweep(), sweepIntervalMs);
+    if (sweepInterval > 0) {
+      this.#timer = setInterval(() => this.#sweep(), sweepInterval);
       // 定时器不阻塞进程正常退出。
       this.#timer.unref?.();
     }

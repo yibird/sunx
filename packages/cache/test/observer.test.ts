@@ -47,7 +47,7 @@ test("the cache observer receives public operations with outcomes and durations"
   ]);
   for (const observation of observations) {
     expect(Object.isFrozen(observation)).toBe(true);
-    expect(observation.durationMs).toBeGreaterThanOrEqual(0);
+    expect(observation.duration).toBeGreaterThanOrEqual(0);
   }
 });
 

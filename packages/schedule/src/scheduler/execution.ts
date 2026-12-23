@@ -76,7 +76,7 @@ export class ScheduleExecution implements ScheduleRunnerHost {
             schedule: definition.id,
             reason,
             activeRuns: active,
-            ...(oldest === undefined ? {} : { oldestRunAgeMs: now - oldest }),
+            ...(oldest === undefined ? {} : { oldestRunAge: now - oldest }),
             ...(suppressed > 0 ? { suppressedCount: suppressed } : {}),
           },
         );
@@ -89,7 +89,7 @@ export class ScheduleExecution implements ScheduleRunnerHost {
             schedule: definition.id,
             reason,
             activeRuns: active,
-            ...(oldest === undefined ? {} : { oldestRunAgeMs: now - oldest }),
+            ...(oldest === undefined ? {} : { oldestRunAge: now - oldest }),
           },
         );
       }
@@ -249,12 +249,12 @@ export class ScheduleExecution implements ScheduleRunnerHost {
     run.timeoutTimer = undefined;
     const timeout = entry.definition.timeout!;
     const error = new ScheduleTimeoutError(entry.definition.id, timeout);
-    const { finishedAt, durationMs } = this.#readFinishTiming(entry, run);
+    const { finishedAt, duration } = this.#readFinishTiming(entry, run);
     const info = scheduleErrorInfo(error, finishedAt);
 
     entry.stats.timedOut++;
     entry.stats.lastFinishedAt = finishedAt;
-    entry.stats.lastDurationMs = durationMs;
+    entry.stats.lastDuration = duration;
     entry.stats.lastError = info;
 
     run.controller.abort(error);
@@ -270,7 +270,7 @@ export class ScheduleExecution implements ScheduleRunnerHost {
       runId: run.runId,
       timeout,
     });
-    this.#reportFailure(entry, run, error, true, durationMs);
+    this.#reportFailure(entry, run, error, true, duration);
     if (entry.definition.kind === "once") this.#markOnceTerminal(entry, "failed");
 
     if (!run.logicalFinished) {
@@ -284,7 +284,7 @@ export class ScheduleExecution implements ScheduleRunnerHost {
           scheduledAt: run.scheduledAt,
           startedAt: run.startedAt,
           finishedAt,
-          durationMs,
+          duration,
           error: info,
         }),
       );
@@ -309,9 +309,9 @@ export class ScheduleExecution implements ScheduleRunnerHost {
       return;
     }
 
-    const { finishedAt, durationMs } = this.#readFinishTiming(entry, run);
+    const { finishedAt, duration } = this.#readFinishTiming(entry, run);
     entry.stats.lastFinishedAt = finishedAt;
-    entry.stats.lastDurationMs = durationMs;
+    entry.stats.lastDuration = duration;
 
     let info: ScheduleErrorInfo | undefined;
     if (failed) {
@@ -321,15 +321,15 @@ export class ScheduleExecution implements ScheduleRunnerHost {
       this.logError("schedule.runFailed", `Schedule "${entry.definition.id}" failed.`, error, {
         schedule: entry.definition.id,
         runId: run.runId,
-        durationMs,
+        duration,
       });
       this.emit(SCHEDULE_EVENTS.ScheduleFailed, {
         id: entry.definition.id,
         runId: run.runId,
-        durationMs,
+        duration,
         error: info,
       });
-      this.#reportFailure(entry, run, error, false, durationMs);
+      this.#reportFailure(entry, run, error, false, duration);
       if (entry.definition.kind === "once") this.#markOnceTerminal(entry, "failed");
     } else {
       entry.stats.succeeded++;
@@ -337,7 +337,7 @@ export class ScheduleExecution implements ScheduleRunnerHost {
       this.emit(SCHEDULE_EVENTS.ScheduleSucceeded, {
         id: entry.definition.id,
         runId: run.runId,
-        durationMs,
+        duration,
       });
       if (entry.definition.kind === "once") this.#markOnceTerminal(entry, "completed");
     }
@@ -354,7 +354,7 @@ export class ScheduleExecution implements ScheduleRunnerHost {
               scheduledAt: run.scheduledAt,
               startedAt: run.startedAt,
               finishedAt,
-              durationMs,
+              duration,
               error: info!,
             }
           : {
@@ -365,7 +365,7 @@ export class ScheduleExecution implements ScheduleRunnerHost {
               scheduledAt: run.scheduledAt,
               startedAt: run.startedAt,
               finishedAt,
-              durationMs,
+              duration,
             };
         run.resolveResult(freezeRunResult(result));
       }
@@ -376,7 +376,7 @@ export class ScheduleExecution implements ScheduleRunnerHost {
   #readFinishTiming(
     entry: EntryRuntime,
     run: ActiveRun,
-  ): { readonly finishedAt: number; readonly durationMs: number } {
+  ): { readonly finishedAt: number; readonly duration: number } {
     let finishedAt: number;
     try {
       finishedAt = this.host.clock.now();
@@ -389,11 +389,11 @@ export class ScheduleExecution implements ScheduleRunnerHost {
         { schedule: entry.definition.id, runId: run.runId },
       );
     }
-    let durationMs: number;
+    let duration: number;
     try {
-      durationMs = Math.max(0, this.host.clock.monotonicNow() - run.startedMono);
+      duration = Math.max(0, this.host.clock.monotonicNow() - run.startedMono);
     } catch (cause) {
-      durationMs = Math.max(0, finishedAt - run.startedAt);
+      duration = Math.max(0, finishedAt - run.startedAt);
       this.logError(
         "schedule.finalizeFailed",
         `Schedule "${entry.definition.id}" run finalization failed.`,
@@ -401,7 +401,7 @@ export class ScheduleExecution implements ScheduleRunnerHost {
         { schedule: entry.definition.id, runId: run.runId },
       );
     }
-    return { finishedAt, durationMs };
+    return { finishedAt, duration };
   }
 
   clearTimeoutTimer(run: ActiveRun): void {
@@ -447,7 +447,7 @@ export class ScheduleExecution implements ScheduleRunnerHost {
     run: ActiveRun,
     error: unknown,
     timedOut: boolean,
-    durationMs: number,
+    duration: number,
   ): void {
     const hook = this.host.options.onError;
     if (!hook) return;
@@ -457,7 +457,7 @@ export class ScheduleExecution implements ScheduleRunnerHost {
       kind: entry.definition.kind,
       source: entry.definition.source,
       startedAt: run.startedAt,
-      durationMs,
+      duration,
       timedOut,
       error,
     });

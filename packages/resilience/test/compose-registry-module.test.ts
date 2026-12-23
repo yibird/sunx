@@ -43,9 +43,9 @@ describe("compose() & pipeline()", () => {
             return "degraded";
           },
         }),
-        retry({ name: "rt", maxAttempts: 3, baseDelayMs: 1, jitter: "none" }),
+        retry({ name: "rt", maxAttempts: 3, baseDelay: 1, jitter: "none" }),
         circuitBreaker({ name: "cb", failureThreshold: 5 }),
-        timeout({ name: "to", timeoutMs: 20 }),
+        timeout({ name: "to", timeout: 20 }),
       )
       .build();
 
@@ -120,7 +120,7 @@ describe("ResilienceRegistry & ResilienceModule", () => {
         },
       },
       policies: {
-        fastTimeout: (hooks) => timeout({ ...hooks, name: "fast", timeoutMs: 50 }),
+        fastTimeout: (hooks) => timeout({ ...hooks, name: "fast", timeout: 50 }),
       },
     });
 
@@ -131,11 +131,11 @@ describe("ResilienceRegistry & ResilienceModule", () => {
 
     // 便捷工厂方法均自动注入共享 hooks
     const bh = registry.bulkhead({ name: "bh", maxConcurrent: 2 });
-    const rl = registry.rateLimiter({ name: "rl", limit: 5, windowMs: 1000 });
+    const rl = registry.rateLimiter({ name: "rl", limit: 5, window: 1000 });
     const cb = registry.circuitBreaker({ name: "cb", failureThreshold: 2 });
-    const rt = registry.retry({ name: "rt", maxAttempts: 2, baseDelayMs: 1 });
+    const rt = registry.retry({ name: "rt", maxAttempts: 2, baseDelay: 1 });
     const fb = registry.fallback(() => "fb");
-    const hg = registry.hedge({ name: "hg", delayMs: 20 });
+    const hg = registry.hedge({ name: "hg", delay: 20 });
     const to = registry.timeout(50);
 
     registry.register("bundle", compose(fb, rt, cb, bh, rl, hg, to));
@@ -201,7 +201,7 @@ describe("ResilienceRegistry & ResilienceModule", () => {
       eventBus: hostileBus,
       observers: [hostileObserver, asyncHostileObserver],
     });
-    const isolatedHedge = isolatedReg.hedge({ delayMs: 5, maxHedges: 1 });
+    const isolatedHedge = isolatedReg.hedge({ delay: 5, maxHedges: 1 });
     expect(
       await isolatedHedge.execute(async ({ attempt }) => {
         if (attempt === 1) await Bun.sleep(30);
@@ -216,7 +216,7 @@ describe("ResilienceRegistry & ResilienceModule", () => {
     ).rejects.toThrow("trip");
     const isolatedRl = isolatedReg.rateLimiter({
       limit: 1,
-      windowMs: 1000,
+      window: 1000,
       failureMode: "fail-closed",
       store: {
         name: "bad",
@@ -308,7 +308,7 @@ describe("ResilienceRegistry & ResilienceModule", () => {
             inject: [LIMIT_TOKEN],
             useFactory: async (limit) => ({
               policies: {
-                api: (hooks) => rateLimiter({ ...hooks, name: "api", limit, windowMs: 1000 }),
+                api: (hooks) => rateLimiter({ ...hooks, name: "api", limit, window: 1000 }),
               },
             }),
           }),

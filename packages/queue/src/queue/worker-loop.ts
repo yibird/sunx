@@ -165,7 +165,7 @@ export async function handleJobDelivery(
     }
 
     const finishedAt = ctx.clock.now();
-    const durationMs = Math.max(0, Math.round(ctx.clock.monotonicNow() - startedMono));
+    const duration = Math.max(0, Math.round(ctx.clock.monotonicNow() - startedMono));
     await delivery.ack();
 
     ctx.telemetry.emit(QUEUE_EVENTS.JobCompleted, {
@@ -173,7 +173,7 @@ export async function handleJobDelivery(
       jobId: delivery.id,
       jobName: delivery.name,
       attempt: delivery.attempt,
-      durationMs,
+      duration,
       finishedAt,
     });
     if (ctx.telemetry.hasObservers) {
@@ -184,7 +184,7 @@ export async function handleJobDelivery(
         jobName: delivery.name,
         attempt: delivery.attempt,
         maxAttempts,
-        durationMs,
+        duration,
         timestamp: finishedAt,
       });
     }
@@ -197,7 +197,7 @@ export async function handleJobDelivery(
           jobId: delivery.id,
           jobName: delivery.name,
           attempt: delivery.attempt,
-          durationMs,
+          duration,
         },
       );
     }
@@ -208,7 +208,7 @@ export async function handleJobDelivery(
     }
 
     const now = ctx.clock.now();
-    const durationMs = Math.max(0, Math.round(ctx.clock.monotonicNow() - startedMono));
+    const duration = Math.max(0, Math.round(ctx.clock.monotonicNow() - startedMono));
 
     if (timedOut && timeout !== undefined) {
       ctx.telemetry.emit(QUEUE_EVENTS.JobTimedOut, {
@@ -227,7 +227,7 @@ export async function handleJobDelivery(
           jobName: delivery.name,
           attempt: delivery.attempt,
           maxAttempts,
-          durationMs,
+          duration,
           error,
           reason: errorReason(error),
           timestamp: now,
@@ -245,7 +245,7 @@ export async function handleJobDelivery(
     const willRetry = !unrecoverable && delivery.attempt < maxAttempts;
 
     if (willRetry) {
-      const delayMs = calculateBackoffDelay(delivery.attempt, backoff);
+      const delay = calculateBackoffDelay(delivery.attempt, backoff);
       const reason = errorReason(error);
       ctx.telemetry.emit(QUEUE_EVENTS.JobRetrying, {
         queue,
@@ -254,7 +254,7 @@ export async function handleJobDelivery(
         attempt: delivery.attempt,
         nextAttempt: delivery.attempt + 1,
         maxAttempts,
-        delayMs,
+        delay,
         reason,
         timestamp: now,
       });
@@ -266,8 +266,8 @@ export async function handleJobDelivery(
           jobName: delivery.name,
           attempt: delivery.attempt,
           maxAttempts,
-          delayMs,
-          durationMs,
+          delay,
+          duration,
           error,
           reason,
           timestamp: now,
@@ -275,33 +275,33 @@ export async function handleJobDelivery(
       }
       ctx.telemetry.logWarn(
         "queue.job.retrying",
-        `Job "${delivery.name}" (${delivery.id}) failed on attempt ${delivery.attempt}/${maxAttempts}; retrying in ${delayMs}ms.`,
+        `Job "${delivery.name}" (${delivery.id}) failed on attempt ${delivery.attempt}/${maxAttempts}; retrying in ${delay}ms.`,
         {
           queue,
           jobId: delivery.id,
           jobName: delivery.name,
           attempt: delivery.attempt,
           maxAttempts,
-          delayMs,
+          delay,
           reason,
         },
       );
 
-      let driverDelayMs = delayMs;
-      if (!ctx.driver.capabilities.nativeRetry && !ctx.driver.capabilities.delay && delayMs > 0) {
-        await waitInterruptible(ctx.clock, ctx.shutdownSignal, delayMs);
-        driverDelayMs = 0;
+      let driverDelay = delay;
+      if (!ctx.driver.capabilities.nativeRetry && !ctx.driver.capabilities.delay && delay > 0) {
+        await waitInterruptible(ctx.clock, ctx.shutdownSignal, delay);
+        driverDelay = 0;
       }
 
       await delivery.nack({
         requeue: true,
-        delayMs: driverDelayMs,
+        delay: driverDelay,
         reason,
         error,
         unrecoverable: false,
       });
     } else {
-      await settleTerminalFailure(ctx, delivery, error, durationMs, unrecoverable);
+      await settleTerminalFailure(ctx, delivery, error, duration, unrecoverable);
     }
   } finally {
     // 超时后物理执行可能仍在运行：必须等到它真正结束才从 inFlight 摘除并 resolveSettled。

@@ -47,7 +47,7 @@ test("rateLimit rejects invalid options at configuration time", () => {
   expect(() => rateLimit(null as never)).toThrow(HttpDefinitionError);
   expect(() => rateLimit({ limit: 10, typo: true } as never)).toThrow(/unknown option "typo"/i);
   expect(() => rateLimit({ limit: 0 })).toThrow(HttpDefinitionError);
-  expect(() => rateLimit({ limit: 10, windowMs: -1 })).toThrow(HttpDefinitionError);
+  expect(() => rateLimit({ limit: 10, window: -1 })).toThrow(HttpDefinitionError);
   expect(() => rateLimit({ limit: 10, maxEntries: 0 })).toThrow(HttpDefinitionError);
 });
 
@@ -55,7 +55,7 @@ test("rateLimit enforces window limits with standard headers, TooManyRequestsErr
   const app = await makeApp([
     rateLimit({
       limit: 2,
-      windowMs: 60,
+      window: 60,
       maxEntries: 2,
       skip: (ctx) => ctx.headers.get("x-bypass") === "1",
     }),
@@ -94,16 +94,16 @@ test("rateLimit enforces window limits with standard headers, TooManyRequestsErr
 
   const counts = new Map<string, number>();
   const customStore: RateLimitStore = {
-    async consume(key, windowMs) {
+    async consume(key, window) {
       const next = (counts.get(key) ?? 0) + 1;
       counts.set(key, next);
-      return { count: next, resetAt: Date.now() + windowMs };
+      return { count: next, resetAt: Date.now() + window };
     },
   };
   const appCustom = await makeApp([
     rateLimit({
       limit: 1,
-      windowMs: 5_000,
+      window: 5_000,
       store: customStore,
       keyGenerator: (ctx) => ctx.headers.get("x-api-key") ?? "anon",
       headers: false,
@@ -122,7 +122,7 @@ test("rateLimit enforces window limits with standard headers, TooManyRequestsErr
 
 test("MemoryRateLimitStore refreshes LRU order on hit and evicts least-recently-used key instead of global 429", async () => {
   const store = new MemoryRateLimitStore(2, 60_000);
-  const app = await makeApp([rateLimit({ limit: 2, windowMs: 60_000, store })]);
+  const app = await makeApp([rateLimit({ limit: 2, window: 60_000, store })]);
 
   expect((await app.inject({ path: "/api/hello", remoteAddress: "10.0.0.1" })).status).toBe(200);
   expect((await app.inject({ path: "/api/hello", remoteAddress: "10.0.0.2" })).status).toBe(200);

@@ -301,7 +301,7 @@ export class TypeOrmTransactionHost {
         dataSource: this.name,
         propagation: "nested",
         depth,
-        durationMs: Date.now() - startedAt,
+        duration: Date.now() - startedAt,
         timestamp: Date.now(),
       });
       return value;
@@ -310,7 +310,7 @@ export class TypeOrmTransactionHost {
         dataSource: this.name,
         propagation: "nested",
         depth,
-        durationMs: Date.now() - startedAt,
+        duration: Date.now() - startedAt,
         reason: rolledBackReason,
         timestamp: Date.now(),
       });
@@ -386,7 +386,7 @@ export class TypeOrmTransactionHost {
           dataSource: this.name,
           propagation,
           depth: 0,
-          durationMs: Date.now() - startedAt,
+          duration: Date.now() - startedAt,
           timestamp: Date.now(),
         });
 
@@ -401,7 +401,7 @@ export class TypeOrmTransactionHost {
           dataSource: this.name,
           propagation,
           depth: 0,
-          durationMs: Date.now() - startedAt,
+          duration: Date.now() - startedAt,
           reason: rolledBackReason,
           timestamp: Date.now(),
         });

@@ -113,7 +113,7 @@ test("CacheModule closes subscriptions and owned resources on app.init() rollbac
   let createdCache: Cache | undefined;
   const cacheModule = CacheModule.forRoot({
     namespace: "rollback-init",
-    local: { sweepIntervalMs: 50 },
+    local: { sweepInterval: 50 },
     remote: { store: remote },
     consistency: { notifier },
   });
@@ -150,7 +150,7 @@ test("CacheModule closes subscriptions and owned resources on app.start() rollba
   const remote = new TestStore();
   const cacheModule = CacheModule.forRoot({
     namespace: "rollback-start",
-    local: { sweepIntervalMs: 50 },
+    local: { sweepInterval: 50 },
     remote: { store: remote },
     consistency: { notifier },
   });

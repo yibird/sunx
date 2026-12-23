@@ -37,7 +37,7 @@ export interface CacheLocalOptions {
    */
   readonly defaultTtl?: number;
   /** 仅用于内部托管的 `MemoryStore` 定期清理间隔（毫秒）；默认 `0`（仅惰性清理），上限为 32 位定时器最大值。 */
-  readonly sweepIntervalMs?: number;
+  readonly sweepInterval?: number;
 }
 
 /** 远程 L2 缓存配置。 */
@@ -117,7 +117,7 @@ export interface NormalizedCacheOptions {
   readonly localStore: CacheStore | undefined;
   readonly ownsLocalStore: boolean;
   readonly localMaxEntries: number;
-  readonly localSweepIntervalMs: number;
+  readonly localSweepInterval: number;
   readonly localBackfillTtl: number;
   readonly remoteEnabled: boolean;
   readonly remoteStore: CacheStore | undefined;

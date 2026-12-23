@@ -17,7 +17,7 @@ function makeJob(queue: string, overrides: Partial<DriverJobEnvelope> = {}): Dri
     headers: overrides.headers ?? { "x-source": "bull-test" },
     attempt: overrides.attempt ?? 0,
     maxAttempts: overrides.maxAttempts ?? 3,
-    delayMs: overrides.delayMs ?? 0,
+    delay: overrides.delay ?? 0,
     createdAt: overrides.createdAt ?? 1_700_000_000_000,
     ...(overrides.priority === undefined ? {} : { priority: overrides.priority }),
     ...(overrides.backoff === undefined ? {} : { backoff: overrides.backoff }),
@@ -83,13 +83,13 @@ test("BullMQQueueDriver executes enqueue, batch, priority, delay, nativeRetry, u
   expect(d2).toEqual({ id: "dup", deduplicated: true });
 
   // 3. 延迟任务与原生重试任务
-  await driver.enqueue(makeJob("jobs", { id: "delayed", name: "delayed", delayMs: 80 }));
+  await driver.enqueue(makeJob("jobs", { id: "delayed", name: "delayed", delay: 80 }));
   await driver.enqueue(
     makeJob("jobs", {
       id: "flaky",
       name: "flaky",
       maxAttempts: 3,
-      backoff: { type: "fixed", delayMs: 50 },
+      backoff: { type: "fixed", delay: 50 },
     }),
   );
   await driver.enqueue(
@@ -215,7 +215,7 @@ test("BullMQQueueDriver wraps queue.add/addBulk errors into QueueDriverError and
   await sub.close();
 
   // 检查 delayed 状态映射与 addBulk 异常包装
-  const delayed = await driver.enqueue(makeJob("q1", { id: "del-state", delayMs: 5000 }));
+  const delayed = await driver.enqueue(makeJob("q1", { id: "del-state", delay: 5000 }));
   expect((await driver.getJob("q1", delayed.id))?.status).toBe("delayed");
   await driver.close();
 

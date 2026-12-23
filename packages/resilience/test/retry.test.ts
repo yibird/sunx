@@ -19,8 +19,8 @@ describe("calculateRetryDelay", () => {
       calculateRetryDelay({
         attempt: 3,
         backoff: "fixed",
-        baseDelayMs: 100,
-        maxDelayMs: 1000,
+        baseDelay: 100,
+        maxDelay: 1000,
         factor: 2,
         jitter: "none",
       }),
@@ -30,8 +30,8 @@ describe("calculateRetryDelay", () => {
       calculateRetryDelay({
         attempt: 3,
         backoff: "linear",
-        baseDelayMs: 100,
-        maxDelayMs: 1000,
+        baseDelay: 100,
+        maxDelay: 1000,
         factor: 2,
         jitter: "none",
       }),
@@ -41,8 +41,8 @@ describe("calculateRetryDelay", () => {
       calculateRetryDelay({
         attempt: 4,
         backoff: "exponential",
-        baseDelayMs: 100,
-        maxDelayMs: 500,
+        baseDelay: 100,
+        maxDelay: 500,
         factor: 2,
         jitter: "none",
       }),
@@ -52,8 +52,8 @@ describe("calculateRetryDelay", () => {
       calculateRetryDelay({
         attempt: 1,
         backoff: "fixed",
-        baseDelayMs: 100,
-        maxDelayMs: 1000,
+        baseDelay: 100,
+        maxDelay: 1000,
         factor: 2,
         jitter: "full",
         random: () => 0.5,
@@ -64,8 +64,8 @@ describe("calculateRetryDelay", () => {
       calculateRetryDelay({
         attempt: 1,
         backoff: "fixed",
-        baseDelayMs: 100,
-        maxDelayMs: 1000,
+        baseDelay: 100,
+        maxDelay: 1000,
         factor: 2,
         jitter: "equal",
         random: () => 0.5,
@@ -76,11 +76,11 @@ describe("calculateRetryDelay", () => {
       calculateRetryDelay({
         attempt: 2,
         backoff: "exponential",
-        baseDelayMs: 100,
-        maxDelayMs: 1000,
+        baseDelay: 100,
+        maxDelay: 1000,
         factor: 2,
         jitter: "decorrelated",
-        previousDelayMs: 200,
+        previousDelay: 200,
         random: () => 0.5,
       }),
     ).toBe(350);
@@ -91,7 +91,7 @@ describe("RetryBudget", () => {
   test("enforces retry ratio and minRetriesPerSecond floor with sliding buckets", () => {
     let now = 10_000;
     const budget = new RetryBudget({
-      ttlMs: 1000,
+      ttl: 1000,
       retryRatio: 0.2,
       minRetriesPerSecond: 1,
       bucketCount: 5,
@@ -133,7 +133,7 @@ describe("RetryPolicy", () => {
     const policy = retry({
       name: "fetch-user",
       maxAttempts: 3,
-      baseDelayMs: 1,
+      baseDelay: 1,
       jitter: "none",
       eventBus,
       onRetry: (info) => {
@@ -157,15 +157,15 @@ describe("RetryPolicy", () => {
   });
 
   test("does not retry non-retryable resilience errors or caller abort", async () => {
-    const policy = retry({ maxAttempts: 4, baseDelayMs: 1, jitter: "none" });
+    const policy = retry({ maxAttempts: 4, baseDelay: 1, jitter: "none" });
     const nonRetryable = [
-      new CircuitOpenError({ state: "open", retryAfterMs: 100, policyName: "cb" }),
+      new CircuitOpenError({ state: "open", retryAfter: 100, policyName: "cb" }),
       new BulkheadRejectedError({ maxConcurrent: 1, maxQueue: 0, policyName: "bh" }),
       new RateLimitExceededError({
         limit: 1,
         remaining: 0,
         resetAt: Date.now() + 100,
-        retryAfterMs: 100,
+        retryAfter: 100,
         key: "k",
         policyName: "rl",
       }),
@@ -185,7 +185,7 @@ describe("RetryPolicy", () => {
 
     // 退避等待期间收到 AbortSignal 立即中断
     const ac = new AbortController();
-    const slowRetry = retry({ maxAttempts: 3, baseDelayMs: 500, jitter: "none" });
+    const slowRetry = retry({ maxAttempts: 3, baseDelay: 500, jitter: "none" });
     const pending = slowRetry.execute(
       () => {
         setTimeout(() => ac.abort(new Error("stop waiting")), 10);
@@ -207,13 +207,13 @@ describe("RetryPolicy", () => {
     const delays: number[] = [];
     const policy = retry({
       maxAttempts: 3,
-      baseDelayMs: 100,
-      maxDelayMs: 50,
+      baseDelay: 100,
+      maxDelay: 50,
       jitter: "none",
       shouldRetryResult: (res) => (res as { status: number }).status === 503,
       retryAfter: () => 5,
       onRetry: (info) => {
-        delays.push(info.delayMs);
+        delays.push(info.delay);
       },
     });
 
@@ -225,11 +225,11 @@ describe("RetryPolicy", () => {
     expect(delays).toEqual([5, 5]);
 
     // RetryBudget 耗尽后阻止继续重试
-    const budget = new RetryBudget({ ttlMs: 1000, retryRatio: 0.1, minRetriesPerSecond: 0 });
+    const budget = new RetryBudget({ ttl: 1000, retryRatio: 0.1, minRetriesPerSecond: 0 });
     const budgeted = retry({
       name: "budgeted",
       maxAttempts: 3,
-      baseDelayMs: 1,
+      baseDelay: 1,
       jitter: "none",
       budget,
       eventBus,
@@ -248,7 +248,7 @@ describe("RetryPolicy", () => {
     // 结果重试时预算耗尽返回最后结果
     const resultBudgeted = retry({
       maxAttempts: 3,
-      baseDelayMs: 1,
+      baseDelay: 1,
       budget,
       shouldRetryResult: () => true,
     });

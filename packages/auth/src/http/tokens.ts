@@ -146,12 +146,12 @@ export function writeAuthCookie(
   cookies: HttpContext["cookies"],
   cfg: NormalizedCookieConfig,
   token: string,
-  maxAgeMs?: number,
+  ttl?: number,
 ): void {
   const cookieOpts: CookieOptions = {
     ...cfg.options,
-    ...(maxAgeMs !== undefined && cfg.options.maxAge === undefined
-      ? { maxAge: Math.max(1, Math.floor(maxAgeMs / 1000)) }
+    ...(ttl !== undefined && cfg.options.maxAge === undefined
+      ? { maxAge: Math.max(1, Math.floor(ttl / 1000)) }
       : {}),
   };
   if (cfg.secret !== undefined) {

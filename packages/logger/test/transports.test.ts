@@ -64,7 +64,7 @@ verifyLogTransportContract("StreamTransport (Web WritableStream)", () => {
 verifyLogTransportContract("FileTransport", async () => {
   const dir = await makeTempDir();
   const filePath = join(dir, "contract.log");
-  const transport = new FileTransport({ path: filePath, flushIntervalMs: 0 });
+  const transport = new FileTransport({ path: filePath, flushInterval: 0 });
   return {
     transport,
     readLines: async () => {
@@ -231,7 +231,7 @@ describe("FileTransport rotation, append safety, and maxFiles pruning", () => {
     expect(
       () => new FileTransport({ path: "a.log", highWaterMark: 100, maxBufferBytes: 50 }),
     ).toThrow(LoggerConfigurationError);
-    expect(() => new FileTransport({ path: "a.log", flushIntervalMs: -1 })).toThrow(
+    expect(() => new FileTransport({ path: "a.log", flushInterval: -1 })).toThrow(
       LoggerConfigurationError,
     );
     expect(() => new FileTransport({ path: "a.log", rotate: { maxFiles: 0 } })).toThrow(
@@ -246,12 +246,12 @@ describe("FileTransport rotation, append safety, and maxFiles pruning", () => {
     const dir = await makeTempDir();
     const filePath = join(dir, "sub", "app.log");
 
-    const t1 = new FileTransport({ path: filePath, flushIntervalMs: 0 });
+    const t1 = new FileTransport({ path: filePath, flushInterval: 0 });
     const l1 = createStructuredLogger({ transports: [t1] });
     l1.info("run-1");
     await l1.close();
 
-    const t2 = new FileTransport({ path: filePath, flushIntervalMs: 0 });
+    const t2 = new FileTransport({ path: filePath, flushInterval: 0 });
     const l2 = createStructuredLogger({ transports: [t2] });
     l2.info("run-2");
     await l2.close();
@@ -268,13 +268,13 @@ describe("FileTransport rotation, append safety, and maxFiles pruning", () => {
     const unrelatedFile = join(dir, "README.txt");
     await writeFile(unrelatedFile, "keep me", "utf8");
 
-    let clockMs = Date.UTC(2026, 11, 7, 10, 0, 0);
+    let clock = Date.UTC(2026, 11, 7, 10, 0, 0);
     const transport = new FileTransport({
       path: filePath,
-      flushIntervalMs: 0,
+      flushInterval: 0,
       now: () => {
-        clockMs += 10;
-        return clockMs;
+        clock += 10;
+        return clock;
       },
       rotate: {
         maxSize: "180b",
@@ -317,11 +317,11 @@ describe("FileTransport rotation, append safety, and maxFiles pruning", () => {
     const yesterday = new Date(Date.UTC(2026, 11, 6, 23, 50, 0));
     await utimes(filePath, yesterday, yesterday);
 
-    let nowMs = Date.UTC(2026, 11, 7, 8, 0, 0);
+    let now = Date.UTC(2026, 11, 7, 8, 0, 0);
     const transport = new FileTransport({
       path: filePath,
-      flushIntervalMs: 0,
-      now: () => nowMs,
+      flushInterval: 0,
+      now: () => now,
       rotate: { daily: true, timezone: "utc", maxFiles: 5 },
     });
     const logger = createStructuredLogger({ transports: [transport] });
@@ -331,7 +331,7 @@ describe("FileTransport rotation, append safety, and maxFiles pruning", () => {
     await logger.flush();
 
     // 跨过午夜到 2026-12-08。
-    nowMs = Date.UTC(2026, 11, 8, 0, 5, 0);
+    now = Date.UTC(2026, 11, 8, 0, 5, 0);
     logger.info("day-2");
     await logger.close();
 
@@ -353,7 +353,7 @@ describe("FileTransport rotation, append safety, and maxFiles pruning", () => {
       path: filePath,
       highWaterMark: 32,
       maxBufferBytes: 64,
-      flushIntervalMs: 0,
+      flushInterval: 0,
       onError: (err) => errors.push(err),
     });
 
@@ -365,14 +365,14 @@ describe("FileTransport rotation, append safety, and maxFiles pruning", () => {
     await logger.close();
   });
 
-  it("supports periodic flushIntervalMs, local timezone daily rotation, highWaterMark drain, and write failure reporting", async () => {
+  it("supports periodic flushInterval, local timezone daily rotation, highWaterMark drain, and write failure reporting", async () => {
     const dir = await makeTempDir();
     const localPath = join(dir, "local.log");
     let localNow = new Date(2026, 11, 7, 23, 59, 0).getTime();
     const localTransport = new FileTransport({
       path: localPath,
       highWaterMark: 32,
-      flushIntervalMs: 15,
+      flushInterval: 15,
       now: () => localNow,
       rotate: { daily: true, timezone: "local", maxSize: "100b", maxFiles: 3 },
       onError: () => {
@@ -394,7 +394,7 @@ describe("FileTransport rotation, append safety, and maxFiles pruning", () => {
     const ioErrors: unknown[] = [];
     const badFile = new FileTransport({
       path: dir,
-      flushIntervalMs: 0,
+      flushInterval: 0,
       onError: (err) => ioErrors.push(err),
     });
     const badLogger = createStructuredLogger({ transports: [badFile] });
@@ -409,7 +409,7 @@ describe("FileTransport rotation, append safety, and maxFiles pruning", () => {
     let nonDailyClockCalls = 0;
     const nonDailyTransport = new FileTransport({
       path: join(dir1, "fast.log"),
-      flushIntervalMs: 0,
+      flushInterval: 0,
       now: () => {
         nonDailyClockCalls++;
         return Date.UTC(2026, 11, 7, 12, 0, 0) + nonDailyClockCalls;
@@ -426,28 +426,28 @@ describe("FileTransport rotation, append safety, and maxFiles pruning", () => {
     // 2. daily 模式缓存午夜边界：同日多条写入不重复切分，跨过午夜精确归档，再跨一天继续精确归档。
     const dir2 = await makeTempDir();
     const dailyPath = join(dir2, "midnight.log");
-    let nowMs = Date.UTC(2026, 11, 7, 23, 59, 59, 500);
+    let now = Date.UTC(2026, 11, 7, 23, 59, 59, 500);
     const dailyTransport = new FileTransport({
       path: dailyPath,
-      flushIntervalMs: 0,
-      now: () => nowMs,
+      flushInterval: 0,
+      now: () => now,
       rotate: { daily: true, timezone: "utc", maxFiles: 5 },
     });
     const dailyLogger = createStructuredLogger({ transports: [dailyTransport] });
     dailyLogger.info("before-midnight-1");
-    nowMs = Date.UTC(2026, 11, 7, 23, 59, 59, 999);
+    now = Date.UTC(2026, 11, 7, 23, 59, 59, 999);
     dailyLogger.info("before-midnight-2");
     await dailyLogger.flush();
 
     // 恰好落在次日 00:00:00.000 边界。
-    nowMs = Date.UTC(2026, 11, 8, 0, 0, 0, 0);
+    now = Date.UTC(2026, 11, 8, 0, 0, 0, 0);
     dailyLogger.info("at-midnight");
-    nowMs = Date.UTC(2026, 11, 8, 12, 0, 0, 0);
+    now = Date.UTC(2026, 11, 8, 12, 0, 0, 0);
     dailyLogger.info("midday-day2");
     await dailyLogger.flush();
 
     // 再次跨到第 3 天。
-    nowMs = Date.UTC(2026, 11, 9, 0, 0, 1, 0);
+    now = Date.UTC(2026, 11, 9, 0, 0, 1, 0);
     dailyLogger.info("day-3");
     await dailyLogger.close();
 
@@ -473,7 +473,7 @@ describe("FileTransport rotation, append safety, and maxFiles pruning", () => {
 
     const seqTransport = new FileTransport({
       path: seqPath,
-      flushIntervalMs: 0,
+      flushInterval: 0,
       now: () => Date.UTC(2026, 11, 7, 15, 0, 0),
       rotate: { daily: true, maxSize: "80b", timezone: "utc" },
     });
@@ -494,7 +494,7 @@ describe("FileTransport rotation, append safety, and maxFiles pruning", () => {
     await utimes(emptyStalePath, oldDay, oldDay);
     const staleTransport = new FileTransport({
       path: emptyStalePath,
-      flushIntervalMs: 0,
+      flushInterval: 0,
       now: () => Date.UTC(2026, 11, 7, 10, 0, 0, 5),
       rotate: { daily: true, timezone: "utc" },
     });
@@ -508,7 +508,7 @@ describe("FileTransport rotation, append safety, and maxFiles pruning", () => {
     let localTs = new Date(2026, 11, 7, 10, 0, 0, 5).getTime();
     const localSizeTransport = new FileTransport({
       path: localSizePath,
-      flushIntervalMs: 0,
+      flushInterval: 0,
       now: () => {
         localTs += 1;
         return localTs;

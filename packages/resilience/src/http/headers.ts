@@ -21,7 +21,7 @@ export function defaultHttpRateLimitKey(ctx: HttpContext): string {
 }
 
 export function buildRateLimitHeaders(
-  decision: Pick<RateLimitDecision, "limit" | "remaining" | "resetAt" | "retryAfterMs">,
+  decision: Pick<RateLimitDecision, "limit" | "remaining" | "resetAt" | "retryAfter">,
   style: RateLimitHeaderStyle,
   includeRetryAfter: boolean,
   clock: ResilienceClock = systemResilienceClock,
@@ -42,7 +42,7 @@ export function buildRateLimitHeaders(
     headers.push(["x-ratelimit-reset", String(resetEpochSeconds)]);
   }
   if (includeRetryAfter) {
-    const retryAfterSec = Math.max(1, Math.ceil(decision.retryAfterMs / 1000));
+    const retryAfterSec = Math.max(1, Math.ceil(decision.retryAfter / 1000));
     headers.push(["retry-after", String(retryAfterSec)]);
   }
   return headers;

@@ -58,7 +58,7 @@ describe("@sunxjs/logger regressions", () => {
       path: targetPath,
       highWaterMark: 40,
       maxBufferBytes: 80,
-      flushIntervalMs: 0,
+      flushInterval: 0,
       onError: (err) => errors.push(err),
     });
 
@@ -87,7 +87,7 @@ describe("@sunxjs/logger regressions", () => {
       path: retryPath,
       highWaterMark: 1024,
       maxBufferBytes: 4096,
-      flushIntervalMs: 0,
+      flushInterval: 0,
       mkdir: false,
       onError: (err) => retryErrors.push(err),
     });
@@ -97,7 +97,7 @@ describe("@sunxjs/logger regressions", () => {
       path: badSubPath,
       highWaterMark: 1024,
       maxBufferBytes: 4096,
-      flushIntervalMs: 0,
+      flushInterval: 0,
       mkdir: false,
       onError: (err) => retryErrors.push(err),
     });
@@ -624,7 +624,7 @@ describe("@sunxjs/logger regressions", () => {
       path: logPath,
       highWaterMark: 4096,
       maxBufferBytes: 1024 * 1024,
-      flushIntervalMs: 0,
+      flushInterval: 0,
     });
     const entry = {
       timestamp: "2026-12-21T00:00:00.000Z",
@@ -1041,7 +1041,7 @@ describe("@sunxjs/logger regressions", () => {
       level: "info",
       timestamp: fixedTs,
       sanitize: { maxKeys: 2, maxStringLength: 8 },
-      transports: [new FileTransport({ path: filePath, flushIntervalMs: 0 })],
+      transports: [new FileTransport({ path: filePath, flushInterval: 0 })],
     });
     const tplTrunc = fileLogger.template("info", "trunc", ["s", "b", "c"] as const);
     tplTrunc("1234567890", 2, 3);

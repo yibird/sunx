@@ -6,8 +6,8 @@ import {
   type OnModuleDestroy,
 } from "@sunxjs/core";
 import {
-  assertDurationMs,
-  assertNonNegativeDurationMs,
+  assertDuration,
+  assertNonNegativeDuration,
   systemAuthClock,
   type AuthClock,
   type AuthMode,
@@ -66,9 +66,9 @@ export class AuthService<TSchema extends AuthSchema = AuthSchema>
   readonly #mode: AuthMode;
   readonly #store: AuthStore | undefined;
   readonly #ownsStore: boolean;
-  readonly #ttlMs: number;
-  readonly #activeTimeoutMs: number | undefined;
-  readonly #tombstoneTtlMs: number;
+  readonly #ttl: number;
+  readonly #activeTimeout: number | undefined;
+  readonly #tombstoneTtl: number;
 
   readonly #rbacCache: AuthRbacCache<TSchema>;
   readonly #clock: AuthClock;
@@ -83,19 +83,19 @@ export class AuthService<TSchema extends AuthSchema = AuthSchema>
     this.#auth = (options.auth ?? DEFAULT_AUTH) as AuthDefinition<TSchema>;
     this.#mode = options.mode ?? "stateful";
     this.#clock = options.clock ?? systemAuthClock;
-    this.#ttlMs = options.ttl === undefined ? DEFAULT_TTL_MS : assertDurationMs(options.ttl, "ttl");
-    this.#activeTimeoutMs =
+    this.#ttl = options.ttl === undefined ? DEFAULT_TTL_MS : assertDuration(options.ttl, "ttl");
+    this.#activeTimeout =
       options.activeTimeout === undefined
         ? undefined
-        : assertDurationMs(options.activeTimeout, "activeTimeout");
-    const renewThrottleMs =
+        : assertDuration(options.activeTimeout, "activeTimeout");
+    const renewThrottle =
       options.renewThrottle === undefined
         ? DEFAULT_RENEW_THROTTLE_MS
-        : assertNonNegativeDurationMs(options.renewThrottle, "renewThrottle");
-    this.#tombstoneTtlMs =
+        : assertNonNegativeDuration(options.renewThrottle, "renewThrottle");
+    this.#tombstoneTtl =
       options.tombstoneTtl === undefined
         ? DEFAULT_TOMBSTONE_TTL_MS
-        : assertNonNegativeDurationMs(options.tombstoneTtl, "tombstoneTtl");
+        : assertNonNegativeDuration(options.tombstoneTtl, "tombstoneTtl");
     const tokenByteLength = options.tokenByteLength ?? DEFAULT_TOKEN_BYTE_LENGTH;
     const tokenPrefix = options.tokenPrefix ?? "";
     const concurrencyPolicy = options.concurrency?.policy ?? "allow";
@@ -136,7 +136,7 @@ export class AuthService<TSchema extends AuthSchema = AuthSchema>
       options.permissionCache?.cache,
       options.permissionCache?.ttl === undefined
         ? DEFAULT_PERMISSION_CACHE_TTL_MS
-        : assertDurationMs(options.permissionCache.ttl, "permissionCache.ttl"),
+        : assertDuration(options.permissionCache.ttl, "permissionCache.ttl"),
       options.permissionCache?.keyPrefix ?? "sunx:auth:authz",
       (msg, ctx) => this.#telemetry.warn(msg, ctx),
     );
@@ -162,10 +162,10 @@ export class AuthService<TSchema extends AuthSchema = AuthSchema>
     this.#sessions = new SessionTokens<TSchema>({
       mode: this.#mode,
       store: this.#store,
-      ttlMs: this.#ttlMs,
-      activeTimeoutMs: this.#activeTimeoutMs,
-      renewThrottleMs,
-      tombstoneTtlMs: this.#tombstoneTtlMs,
+      ttl: this.#ttl,
+      activeTimeout: this.#activeTimeout,
+      renewThrottle,
+      tombstoneTtl: this.#tombstoneTtl,
       tokenByteLength,
       tokenPrefix,
       concurrencyPolicy,
@@ -189,12 +189,12 @@ export class AuthService<TSchema extends AuthSchema = AuthSchema>
     return this.#mode;
   }
 
-  get ttlMs(): number {
-    return this.#ttlMs;
+  get ttl(): number {
+    return this.#ttl;
   }
 
-  get activeTimeoutMs(): number | undefined {
-    return this.#activeTimeoutMs;
+  get activeTimeout(): number | undefined {
+    return this.#activeTimeout;
   }
 
   get closed(): boolean {
@@ -470,7 +470,7 @@ export class AuthService<TSchema extends AuthSchema = AuthSchema>
       ...existing,
       data: Object.freeze({ ...nextData }),
     });
-    const remainingPhysicalTtl = Math.max(1, existing.expiresAt - now + this.#tombstoneTtlMs);
+    const remainingPhysicalTtl = Math.max(1, existing.expiresAt - now + this.#tombstoneTtl);
     await this.#sessions.callStore("setSession", () =>
       store.setSession(updated, remainingPhysicalTtl),
     );

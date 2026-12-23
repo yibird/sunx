@@ -131,7 +131,7 @@ export class Cache<Value = JsonValue>
       if (normalized.localEnabled && resolvedLocal === undefined) {
         resolvedLocal = new MemoryStore({
           maxEntries: normalized.localMaxEntries,
-          sweepIntervalMs: normalized.localSweepIntervalMs,
+          sweepInterval: normalized.localSweepInterval,
         });
       }
       resolvedRemote = normalized.remoteStore;
@@ -200,7 +200,7 @@ export class Cache<Value = JsonValue>
     if (normalized.localEnabled && local === undefined) {
       local = new MemoryStore({
         maxEntries: normalized.localMaxEntries,
-        sweepIntervalMs: normalized.localSweepIntervalMs,
+        sweepInterval: normalized.localSweepInterval,
       });
     }
 

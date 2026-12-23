@@ -148,7 +148,7 @@ logOrderPaid("ord_123", 99.5, true);
 logOrderPaid("ord_124", undefined, false); // 传入 undefined 的位置参数会自动省略
 
 // 也支持纯字段名数组（通用类型）：
-const logHttpDone = orderLog.template("info", ["method", "route", "status", "durationMs"] as const, {
+const logHttpDone = orderLog.template("info", ["method", "route", "status", "duration"] as const, {
   event: "http.request.completed",
 });
 logHttpDone("GET /orders/42 200", "GET", "/orders/:id", 200, 1.42);

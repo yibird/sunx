@@ -24,7 +24,7 @@ export const INTERNAL_TRANSPORT_EOL = Symbol("sunx.logger.transportEol");
 /** @internal 传输器提供的同步零分支直写函数（已附带 EOL，保证同步返回且永不返回 Promise）。 */
 export const INTERNAL_SYNC_RAW_WRITER = Symbol("sunx.logger.syncRawWriter");
 
-let lastTimestampMs = -1;
+let lastTimestamp = -1;
 let lastTimestampIso = "";
 let cachedPrefixDebug = "";
 let cachedPrefixInfo = "";
@@ -47,8 +47,8 @@ function invalidateClock(): void {
 
 function refreshClock(): void {
   const now = Date.now();
-  if (now !== lastTimestampMs) {
-    lastTimestampMs = now;
+  if (now !== lastTimestamp) {
+    lastTimestamp = now;
     const iso = new Date(now).toISOString();
     lastTimestampIso = iso;
     const base = `{"timestamp":"${iso}","level":"`;

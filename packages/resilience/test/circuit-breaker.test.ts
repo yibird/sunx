@@ -29,7 +29,7 @@ describe("CircuitBreakerPolicy", () => {
     const cb = circuitBreaker({
       name: "payment",
       failureThreshold: 2,
-      openDurationMs: 500,
+      openDuration: 500,
       halfOpenMaxCalls: 1,
       halfOpenSuccessThreshold: 2,
       clock: { now: () => now },
@@ -66,12 +66,12 @@ describe("CircuitBreakerPolicy", () => {
     ).rejects.toThrow("fail-3");
     expect(cb.state).toBe("open");
 
-    // open 状态立即快速失败，携带剩余 retryAfterMs
+    // open 状态立即快速失败，携带剩余 retryAfter
     now += 200;
     await expect(cb.execute(() => "blocked")).rejects.toMatchObject({
       name: "CircuitOpenError",
       state: "open",
-      retryAfterMs: 300,
+      retryAfter: 300,
     });
 
     // 冷却期到达自动进入 half-open
@@ -111,7 +111,7 @@ describe("CircuitBreakerPolicy", () => {
     let now = 5000;
     const cb = circuitBreaker({
       failureThreshold: 1,
-      openDurationMs: 100,
+      openDuration: 100,
       halfOpenMaxCalls: 1,
       clock: { now: () => now },
       shouldTrip: (err) => !(err instanceof TypeError),
@@ -150,10 +150,10 @@ describe("CircuitBreakerPolicy", () => {
     const cb = circuitBreaker({
       name: "rate-cb",
       failureRateThreshold: 0.5,
-      windowMs: 1000,
+      window: 1000,
       bucketCount: 5,
       minimumCalls: 4,
-      openDurationMs: 500,
+      openDuration: 500,
       clock: { now: () => now },
       shouldTripResult: (res) => res === 500,
     });
@@ -172,11 +172,11 @@ describe("CircuitBreakerPolicy", () => {
     // 慢调用率熔断
     let slowNow = 20_000;
     const slowCb = circuitBreaker({
-      slowCallDurationMs: 100,
+      slowCallDuration: 100,
       slowCallRateThreshold: 0.5,
       minimumCalls: 2,
-      windowMs: 1000,
-      openDurationMs: 100,
+      window: 1000,
+      openDuration: 100,
       clock: { now: () => slowNow },
     });
 

@@ -8,10 +8,10 @@ export interface HealthOptions {
   readonly livenessPath?: string | false;
   readonly readinessPath?: string | false;
   readonly checks?: Readonly<Record<string, HealthCheckFn>>;
-  readonly timeoutMs?: number;
+  readonly timeout?: number;
 }
 
-const ALLOWED_KEYS = ["livenessPath", "readinessPath", "checks", "timeoutMs"] as const;
+const ALLOWED_KEYS = ["livenessPath", "readinessPath", "checks", "timeout"] as const;
 
 const HEALTH_HEADERS = Object.freeze({
   "content-type": "application/json; charset=utf-8",
@@ -31,7 +31,7 @@ function assertOptionKeys(options: unknown): void {
 
 async function runCheck(
   fn: HealthCheckFn,
-  timeoutMs: number,
+  timeout: number,
 ): Promise<{ readonly status: "ok" | "error"; readonly message?: string }> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -39,8 +39,8 @@ async function runCheck(
       Promise.resolve().then(() => fn()),
       new Promise<never>((_, rej) => {
         timer = setTimeout(
-          () => rej(new Error(`Health check timed out after ${timeoutMs}ms`)),
-          timeoutMs,
+          () => rej(new Error(`Health check timed out after ${timeout}ms`)),
+          timeout,
         );
         timer.unref?.();
       }),
@@ -61,9 +61,9 @@ async function runCheck(
  */
 export function health(options: HealthOptions = {}): HttpMiddleware {
   assertOptionKeys(options);
-  const timeoutMs = options.timeoutMs ?? 5_000;
-  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
-    throw new HttpDefinitionError("health timeoutMs must be a positive finite number.");
+  const timeout = options.timeout ?? 5_000;
+  if (!Number.isFinite(timeout) || timeout <= 0) {
+    throw new HttpDefinitionError("health timeout must be a positive finite number.");
   }
   const live =
     options.livenessPath === false ? false : normalizePath(options.livenessPath ?? "/livez");
@@ -94,7 +94,7 @@ export function health(options: HealthOptions = {}): HttpMiddleware {
         let healthy = true;
         if (checks.length > 0) {
           for (const [name, r] of await Promise.all(
-            checks.map(async ([n, fn]) => [n, await runCheck(fn, timeoutMs)] as const),
+            checks.map(async ([n, fn]) => [n, await runCheck(fn, timeout)] as const),
           )) {
             results[name] = r;
             if (r.status !== "ok") healthy = false;

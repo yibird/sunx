@@ -45,11 +45,11 @@ function isErrorOutcome(kind: QueueObservationKind): boolean {
 /**
  * 判断是否应记录延迟直方图 `queue.job.delay`：
  * - `retrying`：记录所有非负有限退避延迟（含 `0ms` 立即重试）；
- * - `enqueued`：仅记录 `delayMs > 0` 的延迟任务，避免大量非延迟入队的 `0` 稀释延迟分布。
+ * - `enqueued`：仅记录 `delay > 0` 的延迟任务，避免大量非延迟入队的 `0` 稀释延迟分布。
  */
-function shouldRecordDelay(kind: QueueObservationKind, delayMs: unknown): delayMs is number {
-  if (!isNonNegativeFinite(delayMs)) return false;
-  return kind === "retrying" || (kind === "enqueued" && delayMs > 0);
+function shouldRecordDelay(kind: QueueObservationKind, delay: unknown): delay is number {
+  if (!isNonNegativeFinite(delay)) return false;
+  return kind === "retrying" || (kind === "enqueued" && delay > 0);
 }
 
 /** 初始化期一次性冻结静态基础属性快照，避免热路径重复合并且隔离外部后续修改。 */
@@ -85,8 +85,8 @@ interface JobMetricInput {
   readonly kind: QueueObservationKind;
   readonly queue: unknown;
   readonly jobName: unknown;
-  readonly durationMs?: unknown;
-  readonly delayMs?: unknown;
+  readonly duration?: unknown;
+  readonly delay?: unknown;
   readonly error?: unknown;
 }
 
@@ -114,14 +114,14 @@ export function recordJobMetrics(
 
   safeTelemetry(() => telemetry.counter?.("queue.jobs", 1, attributes));
 
-  const durationMs = input.durationMs;
-  if (isNonNegativeFinite(durationMs)) {
-    safeTelemetry(() => telemetry.histogram?.("queue.job.duration", durationMs, attributes));
+  const duration = input.duration;
+  if (isNonNegativeFinite(duration)) {
+    safeTelemetry(() => telemetry.histogram?.("queue.job.duration", duration, attributes));
   }
 
-  const delayMs = input.delayMs;
-  if (shouldRecordDelay(input.kind, delayMs)) {
-    safeTelemetry(() => telemetry.histogram?.("queue.job.delay", delayMs, attributes));
+  const delay = input.delay;
+  if (shouldRecordDelay(input.kind, delay)) {
+    safeTelemetry(() => telemetry.histogram?.("queue.job.delay", delay, attributes));
   }
 
   if (isErrorOutcome(input.kind)) {

@@ -17,7 +17,7 @@ export interface HttpLogTemplates {
     route: string,
     path: string,
     status: number,
-    durationMs: number,
+    duration: number,
   ) => void;
   readonly completedInfo: (
     msg: string,
@@ -25,7 +25,7 @@ export interface HttpLogTemplates {
     route: string,
     path: string,
     status: number,
-    durationMs: number,
+    duration: number,
   ) => void;
   readonly completedWarn: (
     msg: string,
@@ -33,7 +33,7 @@ export interface HttpLogTemplates {
     route: string,
     path: string,
     status: number,
-    durationMs: number,
+    duration: number,
   ) => void;
   readonly completedError: (
     msg: string,
@@ -41,7 +41,7 @@ export interface HttpLogTemplates {
     route: string,
     path: string,
     status: number,
-    durationMs: number,
+    duration: number,
   ) => void;
   readonly failedWarn: (
     msg: string,
@@ -49,7 +49,7 @@ export interface HttpLogTemplates {
     route: string,
     path: string,
     status: number,
-    durationMs: number,
+    duration: number,
     errorCode?: string,
   ) => void;
   readonly failedError: (
@@ -58,7 +58,7 @@ export interface HttpLogTemplates {
     route: string,
     path: string,
     status: number,
-    durationMs: number,
+    duration: number,
     error?: unknown,
   ) => void;
   readonly abortedWarn: (
@@ -69,7 +69,7 @@ export interface HttpLogTemplates {
     status: number,
     aborted: boolean,
     timedOut: boolean,
-    durationMs: number,
+    duration: number,
   ) => void;
   readonly abortedError: (
     msg: string,
@@ -79,7 +79,7 @@ export interface HttpLogTemplates {
     status: number,
     aborted: boolean,
     timedOut: boolean,
-    durationMs: number,
+    duration: number,
     error?: unknown,
   ) => void;
 }
@@ -94,14 +94,14 @@ const HTTP_DONE_FIELDS = [
   ["route", "string"],
   ["path", "string"],
   ["status", "number"],
-  ["durationMs", "number"],
+  ["duration", "number"],
 ] as const;
 const HTTP_FAILED_WARN_FIELDS = [
   ["method", "string"],
   ["route", "string"],
   ["path", "string"],
   ["status", "number"],
-  ["durationMs", "number"],
+  ["duration", "number"],
   ["errorCode", "string"],
 ] as const;
 const HTTP_FAILED_ERROR_FIELDS = [
@@ -109,7 +109,7 @@ const HTTP_FAILED_ERROR_FIELDS = [
   ["route", "string"],
   ["path", "string"],
   ["status", "number"],
-  ["durationMs", "number"],
+  ["duration", "number"],
   "error",
 ] as const;
 const HTTP_ABORT_WARN_FIELDS = [
@@ -119,7 +119,7 @@ const HTTP_ABORT_WARN_FIELDS = [
   ["status", "number"],
   ["aborted", "boolean"],
   ["timedOut", "boolean"],
-  ["durationMs", "number"],
+  ["duration", "number"],
 ] as const;
 const HTTP_ABORT_ERROR_FIELDS = [
   ["method", "string"],
@@ -128,7 +128,7 @@ const HTTP_ABORT_ERROR_FIELDS = [
   ["status", "number"],
   ["aborted", "boolean"],
   ["timedOut", "boolean"],
-  ["durationMs", "number"],
+  ["duration", "number"],
   "error",
 ] as const;
 

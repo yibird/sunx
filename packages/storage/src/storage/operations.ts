@@ -294,7 +294,7 @@ export class StorageOperations {
       operation,
       driver: this.host.driver.name,
       outcome,
-      durationMs: Math.max(0, performance.now() - startedAt),
+      duration: Math.max(0, performance.now() - startedAt),
       ...(bytes === undefined ? {} : { bytes }),
       ...(error === undefined ? {} : { error }),
     });

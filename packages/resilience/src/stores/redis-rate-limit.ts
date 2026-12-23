@@ -54,17 +54,17 @@ export interface RedisRateLimitStoreOptions {
  * 原子平滑滑动窗口计数 Lua 脚本：
  * - KEYS[1] = Redis Hash Key
  * - ARGV[1] = now (ms)
- * - ARGV[2] = windowMs
+ * - ARGV[2] = window
  * - ARGV[3] = limit
  * - ARGV[4] = cost
- * 返回：`{ allowed (1|0), remaining, resetAt, retryAfterMs }`
+ * 返回：`{ allowed (1|0), remaining, resetAt, retryAfter }`
  */
 export const SLIDING_WINDOW_LUA = [
   "local now = tonumber(ARGV[1])",
-  "local windowMs = tonumber(ARGV[2])",
+  "local window = tonumber(ARGV[2])",
   "local limit = tonumber(ARGV[3])",
   "local cost = tonumber(ARGV[4])",
-  "local windowStart = math.floor(now / windowMs) * windowMs",
+  "local windowStart = math.floor(now / window) * window",
   "local elapsed = now - windowStart",
   "local data = redis.call('HMGET', KEYS[1], 'windowStart', 'prev', 'curr')",
   "local storedStart = tonumber(data[1])",
@@ -74,7 +74,7 @@ export const SLIDING_WINDOW_LUA = [
   "  prev = 0",
   "  curr = 0",
   "elseif storedStart ~= windowStart then",
-  "  if (windowStart - storedStart) == windowMs then",
+  "  if (windowStart - storedStart) == window then",
   "    prev = curr",
   "    curr = 0",
   "  else",
@@ -82,25 +82,25 @@ export const SLIDING_WINDOW_LUA = [
   "    curr = 0",
   "  end",
   "end",
-  "local weight = math.max(0, (windowMs - elapsed) / windowMs)",
+  "local weight = math.max(0, (window - elapsed) / window)",
   "local estimated = prev * weight + curr",
-  "local resetAt = windowStart + windowMs",
-  "local ttlMs = math.max(1, math.ceil(windowMs * 2))",
+  "local resetAt = windowStart + window",
+  "local ttl = math.max(1, math.ceil(window * 2))",
   "if estimated + cost <= limit then",
   "  curr = curr + cost",
   "  redis.call('HSET', KEYS[1], 'windowStart', tostring(windowStart), 'prev', tostring(prev), 'curr', tostring(curr))",
-  "  redis.call('PEXPIRE', KEYS[1], ttlMs)",
+  "  redis.call('PEXPIRE', KEYS[1], ttl)",
   "  local remaining = math.max(0, math.floor(limit - (estimated + cost)))",
   "  return {1, remaining, resetAt, 0}",
   "end",
   "local deficit = estimated + cost - limit",
-  "local retryAfterMs = math.ceil(windowMs - elapsed)",
+  "local retryAfter = math.ceil(window - elapsed)",
   "if prev > 0 and (curr + cost) <= limit then",
-  "  retryAfterMs = math.ceil((deficit / prev) * windowMs)",
+  "  retryAfter = math.ceil((deficit / prev) * window)",
   "end",
-  "if retryAfterMs < 1 then retryAfterMs = 1 end",
-  "if retryAfterMs > math.ceil(windowMs) then retryAfterMs = math.ceil(windowMs) end",
-  "return {0, 0, resetAt, retryAfterMs}",
+  "if retryAfter < 1 then retryAfter = 1 end",
+  "if retryAfter > math.ceil(window) then retryAfter = math.ceil(window) end",
+  "return {0, 0, resetAt, retryAfter}",
 ].join("\n");
 
 /**
@@ -110,15 +110,15 @@ export const SLIDING_WINDOW_LUA = [
  * - ARGV[2] = capacity
  * - ARGV[3] = tokensPerMs
  * - ARGV[4] = cost
- * - ARGV[5] = ttlMs
- * 返回：`{ allowed (1|0), remaining, resetAt, retryAfterMs }`
+ * - ARGV[5] = ttl
+ * 返回：`{ allowed (1|0), remaining, resetAt, retryAfter }`
  */
 export const TOKEN_BUCKET_LUA = [
   "local now = tonumber(ARGV[1])",
   "local capacity = tonumber(ARGV[2])",
   "local tokensPerMs = tonumber(ARGV[3])",
   "local cost = tonumber(ARGV[4])",
-  "local ttlMs = math.max(1, math.ceil(tonumber(ARGV[5])))",
+  "local ttl = math.max(1, math.ceil(tonumber(ARGV[5])))",
   "local data = redis.call('HMGET', KEYS[1], 'tokens', 'lastRefillAt')",
   "local tokens = tonumber(data[1])",
   "local lastRefillAt = tonumber(data[2])",
@@ -135,14 +135,14 @@ export const TOKEN_BUCKET_LUA = [
   "if tokens >= cost then",
   "  tokens = tokens - cost",
   "  redis.call('HSET', KEYS[1], 'tokens', tostring(tokens), 'lastRefillAt', tostring(lastRefillAt))",
-  "  redis.call('PEXPIRE', KEYS[1], ttlMs)",
+  "  redis.call('PEXPIRE', KEYS[1], ttl)",
   "  local remaining = math.max(0, math.floor(tokens))",
   "  local resetAt = now + math.ceil((capacity - tokens) / tokensPerMs)",
   "  return {1, remaining, resetAt, 0}",
   "end",
-  "local retryAfterMs = math.max(1, math.ceil((cost - tokens) / tokensPerMs))",
+  "local retryAfter = math.max(1, math.ceil((cost - tokens) / tokensPerMs))",
   "local resetAt = now + math.ceil((capacity - tokens) / tokensPerMs)",
-  "return {0, math.max(0, math.floor(tokens)), resetAt, retryAfterMs}",
+  "return {0, math.max(0, math.floor(tokens)), resetAt, retryAfter}",
 ].join("\n");
 
 function assertPrefix(value: unknown, label: string): string {
@@ -241,7 +241,7 @@ export class RedisRateLimitStore implements RateLimitStore {
   async consume(input: RateLimitConsumeInput): Promise<RateLimitDecision> {
     this.#assertOpen();
     const limit = assertPositiveFinite(input.limit, "limit");
-    const windowMs = assertPositiveFinite(input.windowMs, "windowMs");
+    const window = assertPositiveFinite(input.window, "window");
     const cost = assertPositiveFinite(input.cost, "cost");
     const now = this.#clock.now();
     const redisKey = this.formatKey(input.key);
@@ -251,20 +251,20 @@ export class RedisRateLimitStore implements RateLimitStore {
       if (input.algorithm === "token-bucket") {
         const ratePerSecond =
           input.refillPerSecond === undefined
-            ? limit / (windowMs / 1000)
+            ? limit / (window / 1000)
             : assertPositiveFinite(input.refillPerSecond, "refillPerSecond");
         const tokensPerMs = ratePerSecond / 1000;
-        const ttlMs = Math.ceil(limit / tokensPerMs) + windowMs;
+        const ttl = Math.ceil(limit / tokensPerMs) + window;
         reply = await this.#eval(
           TOKEN_BUCKET_LUA,
           [redisKey],
-          [String(now), String(limit), String(tokensPerMs), String(cost), String(ttlMs)],
+          [String(now), String(limit), String(tokensPerMs), String(cost), String(ttl)],
         );
       } else {
         reply = await this.#eval(
           SLIDING_WINDOW_LUA,
           [redisKey],
-          [String(now), String(windowMs), String(limit), String(cost)],
+          [String(now), String(window), String(limit), String(cost)],
         );
       }
 
@@ -275,11 +275,11 @@ export class RedisRateLimitStore implements RateLimitStore {
       const allowed = toNumber(reply[0]) === 1;
       const remaining = Math.max(0, toNumber(reply[1]));
       const resetAt = toNumber(reply[2]);
-      const retryAfterMs = Math.max(0, toNumber(reply[3]));
+      const retryAfter = Math.max(0, toNumber(reply[3]));
       if (
         !Number.isFinite(remaining) ||
         !Number.isFinite(resetAt) ||
-        !Number.isFinite(retryAfterMs)
+        !Number.isFinite(retryAfter)
       ) {
         throw new Error("Redis EVAL returned non-finite rate limit values.");
       }
@@ -289,7 +289,7 @@ export class RedisRateLimitStore implements RateLimitStore {
         limit,
         remaining,
         resetAt,
-        retryAfterMs,
+        retryAfter,
       });
     } catch (cause) {
       throw new ResilienceStoreError(

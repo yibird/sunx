@@ -12,7 +12,7 @@ export interface MemoryAuthStoreOptions {
   /** 内存会话条目容量上限（含未过期墓碑），默认 `100_000`。 */
   readonly maxEntries?: number;
   /** 后台定时清理间隔（毫秒）；默认 `0`（采用惰性过期 + 写入期轻量抽样清理，避免测试挂起定时器）。 */
-  readonly sweepIntervalMs?: number;
+  readonly sweepInterval?: number;
 }
 
 interface StoredEntry {
@@ -61,20 +61,20 @@ export class MemoryAuthStore implements AuthStore, Disposable, AsyncDisposable {
     if (!Number.isInteger(maxEntries) || maxEntries < 1) {
       throw new AuthConfigurationError("MemoryAuthStore maxEntries must be a positive integer.");
     }
-    const sweepIntervalMs = options.sweepIntervalMs ?? 0;
-    if (!Number.isInteger(sweepIntervalMs) || sweepIntervalMs < 0) {
+    const sweepInterval = options.sweepInterval ?? 0;
+    if (!Number.isInteger(sweepInterval) || sweepInterval < 0) {
       throw new AuthConfigurationError(
-        "MemoryAuthStore sweepIntervalMs must be a non-negative integer.",
+        "MemoryAuthStore sweepInterval must be a non-negative integer.",
       );
     }
 
     this.#clock = options.clock ?? systemAuthClock;
     this.#maxEntries = maxEntries;
 
-    if (sweepIntervalMs > 0) {
+    if (sweepInterval > 0) {
       this.#sweepTimer = setInterval(() => {
         if (!this.#closed) this.sweep();
-      }, sweepIntervalMs);
+      }, sweepInterval);
       this.#sweepTimer.unref?.();
     }
   }
@@ -100,9 +100,9 @@ export class MemoryAuthStore implements AuthStore, Disposable, AsyncDisposable {
     return entry.record;
   }
 
-  async setSession(record: AuthSessionRecord, ttlMs: number): Promise<void> {
+  async setSession(record: AuthSessionRecord, ttl: number): Promise<void> {
     this.#assertOpen();
-    if (!Number.isFinite(ttlMs) || ttlMs <= 0) {
+    if (!Number.isFinite(ttl) || ttl <= 0) {
       await this.deleteSession(record.realm, record.sessionId, record.subjectId);
       return;
     }
@@ -127,7 +127,7 @@ export class MemoryAuthStore implements AuthStore, Disposable, AsyncDisposable {
     const frozen = cloneFrozenRecord(record);
     this.#sessions.set(key, {
       record: frozen,
-      storeExpiresAt: now + ttlMs,
+      storeExpiresAt: now + ttl,
     });
 
     const subjKey = subjectCompositeKey(frozen.realm, frozen.subjectId);
@@ -157,10 +157,10 @@ export class MemoryAuthStore implements AuthStore, Disposable, AsyncDisposable {
       readonly expiresAt: number;
       readonly activeExpiresAt?: number;
     },
-    ttlMs: number,
+    ttl: number,
   ): Promise<boolean> {
     this.#assertOpen();
-    if (!Number.isFinite(ttlMs) || ttlMs <= 0) return false;
+    if (!Number.isFinite(ttl) || ttl <= 0) return false;
     const key = sessionCompositeKey(realm, sessionId);
     const entry = this.#sessions.get(key);
     if (!entry) return false;
@@ -185,7 +185,7 @@ export class MemoryAuthStore implements AuthStore, Disposable, AsyncDisposable {
     });
     this.#sessions.set(key, {
       record: updated,
-      storeExpiresAt: now + ttlMs,
+      storeExpiresAt: now + ttl,
     });
     return true;
   }

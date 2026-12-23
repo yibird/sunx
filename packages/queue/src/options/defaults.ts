@@ -11,13 +11,13 @@ export const DEFAULT_SHUTDOWN_TIMEOUT = 10_000;
 /** 默认固定退避（0ms 立即重试）。 */
 export const DEFAULT_BACKOFF: QueueBackoffOptions = Object.freeze({
   type: "fixed",
-  delayMs: 0,
+  delay: 0,
 });
 /** 共享冻结空 Headers，避免高频无头入队与消费时重复分配。 */
 export const EMPTY_HEADERS: Readonly<Record<string, string>> = Object.freeze({});
 export const EMPTY_PROCESSOR_OPTIONS: ProcessorOptions = Object.freeze({});
 export const DEFAULT_NORMALIZED_ENQUEUE_OPTIONS = Object.freeze({
-  delayMs: 0,
+  delay: 0,
   headers: EMPTY_HEADERS,
 });
 export const EMPTY_IMPORTS: readonly ModuleInput[] = Object.freeze([]);

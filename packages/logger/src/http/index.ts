@@ -235,7 +235,7 @@ export function httpLogging(
         const status = reason instanceof HttpError ? reason.status : timedOut ? 504 : 499;
         const level: ActiveLogLevel = status >= 500 ? "error" : "warn";
         if (!isBundleOutputEnabled(structuredHttpLog, level)) return;
-        const durationMs = Math.round(Math.max(0, performance.now() - startedAt) * 100) / 100;
+        const duration = Math.round(Math.max(0, performance.now() - startedAt) * 100) / 100;
         const msg = `${ctx.method} ${actualPath} ${timedOut ? "timed out" : "aborted"}`;
         if (!hasOptionalFields && templates !== undefined) {
           try {
@@ -248,7 +248,7 @@ export function httpLogging(
                 status,
                 true,
                 timedOut,
-                durationMs,
+                duration,
                 reason,
               );
             } else {
@@ -260,7 +260,7 @@ export function httpLogging(
                 status,
                 true,
                 timedOut,
-                durationMs,
+                duration,
               );
             }
           } catch {
@@ -276,7 +276,7 @@ export function httpLogging(
           status,
           aborted: true,
           timedOut,
-          durationMs,
+          duration,
         };
         if (hasOptionalFields) {
           appendOptionalHttpFields(abortFields, ctx, includeQuery, includeUserAgent, extraContext);
@@ -332,7 +332,7 @@ export function httpLogging(
                 ? (safeCall(() => levelForStatus(status)) ?? defaultLevelForStatus(status))
                 : defaultLevelForStatus(status);
             if (isBundleOutputEnabled(structuredHttpLog, level)) {
-              const durationMs = Math.round(Math.max(0, performance.now() - startedAt) * 100) / 100;
+              const duration = Math.round(Math.max(0, performance.now() - startedAt) * 100) / 100;
               const msg = `${ctx.method} ${actualPath} ${status}`;
               if (!hasOptionalFields && templates !== undefined) {
                 try {
@@ -343,7 +343,7 @@ export function httpLogging(
                       routeOf(ctx),
                       actualPath,
                       status,
-                      durationMs,
+                      duration,
                     );
                   } else if (level === "warn") {
                     templates.completedWarn(
@@ -352,7 +352,7 @@ export function httpLogging(
                       routeOf(ctx),
                       actualPath,
                       status,
-                      durationMs,
+                      duration,
                     );
                   } else if (level === "error") {
                     templates.completedError(
@@ -361,7 +361,7 @@ export function httpLogging(
                       routeOf(ctx),
                       actualPath,
                       status,
-                      durationMs,
+                      duration,
                     );
                   } else {
                     templates.completedDebug(
@@ -370,7 +370,7 @@ export function httpLogging(
                       routeOf(ctx),
                       actualPath,
                       status,
-                      durationMs,
+                      duration,
                     );
                   }
                 } catch {
@@ -383,7 +383,7 @@ export function httpLogging(
                   path: actualPath,
                   event: "http.request.completed",
                   status,
-                  durationMs,
+                  duration,
                 };
                 if (hasOptionalFields) {
                   appendOptionalHttpFields(
@@ -412,7 +412,7 @@ export function httpLogging(
                 ? (safeCall(() => levelForStatus(status)) ?? defaultLevelForStatus(status))
                 : defaultLevelForStatus(status);
             if (isBundleOutputEnabled(structuredHttpLog, level)) {
-              const durationMs = Math.round(Math.max(0, performance.now() - startedAt) * 100) / 100;
+              const duration = Math.round(Math.max(0, performance.now() - startedAt) * 100) / 100;
               const msg = `${ctx.method} ${actualPath} failed (${status})`;
               if (
                 !hasOptionalFields &&
@@ -427,7 +427,7 @@ export function httpLogging(
                       routeOf(ctx),
                       actualPath,
                       status,
-                      durationMs,
+                      duration,
                       error,
                     );
                   } else {
@@ -441,7 +441,7 @@ export function httpLogging(
                       routeOf(ctx),
                       actualPath,
                       status,
-                      durationMs,
+                      duration,
                       errorCode,
                     );
                   }
@@ -455,7 +455,7 @@ export function httpLogging(
                   path: actualPath,
                   event: "http.request.failed",
                   status,
-                  durationMs,
+                  duration,
                 };
                 if (hasOptionalFields) {
                   appendOptionalHttpFields(

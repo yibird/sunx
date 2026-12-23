@@ -66,14 +66,14 @@ export class MemoryRateLimitStore implements RateLimitStore {
   async consume(input: RateLimitConsumeInput): Promise<RateLimitDecision> {
     this.#assertOpen();
     const limit = assertPositiveFinite(input.limit, "limit");
-    const windowMs = assertPositiveFinite(input.windowMs, "windowMs");
+    const window = assertPositiveFinite(input.window, "window");
     const cost = assertPositiveFinite(input.cost, "cost");
     const now = this.#clock.now();
 
     if (input.algorithm === "token-bucket") {
-      return this.#consumeTokenBucket(input.key, limit, windowMs, cost, input.refillPerSecond, now);
+      return this.#consumeTokenBucket(input.key, limit, window, cost, input.refillPerSecond, now);
     }
-    return this.#consumeSlidingWindow(input.key, limit, windowMs, cost, now);
+    return this.#consumeSlidingWindow(input.key, limit, window, cost, now);
   }
 
   async reset(key: string): Promise<void> {
@@ -102,11 +102,11 @@ export class MemoryRateLimitStore implements RateLimitStore {
   #consumeSlidingWindow(
     key: string,
     limit: number,
-    windowMs: number,
+    window: number,
     cost: number,
     now: number,
   ): RateLimitDecision {
-    const windowStart = Math.floor(now / windowMs) * windowMs;
+    const windowStart = Math.floor(now / window) * window;
     const elapsed = now - windowStart;
     const existing = this.#entries.get(key);
 
@@ -115,7 +115,7 @@ export class MemoryRateLimitStore implements RateLimitStore {
       entry = existing;
       if (entry.windowStart !== windowStart) {
         const diff = windowStart - entry.windowStart;
-        if (diff === windowMs) {
+        if (diff === window) {
           entry.previousCount = entry.currentCount;
           entry.currentCount = 0;
         } else {
@@ -130,14 +130,14 @@ export class MemoryRateLimitStore implements RateLimitStore {
         windowStart,
         previousCount: 0,
         currentCount: 0,
-        expiresAt: windowStart + windowMs * 2,
+        expiresAt: windowStart + window * 2,
       };
     }
 
-    const weight = Math.max(0, (windowMs - elapsed) / windowMs);
+    const weight = Math.max(0, (window - elapsed) / window);
     const estimated = entry.previousCount * weight + entry.currentCount;
-    const resetAt = windowStart + windowMs;
-    entry.expiresAt = windowStart + windowMs * 2;
+    const resetAt = windowStart + window;
+    entry.expiresAt = windowStart + window * 2;
 
     if (estimated + cost <= limit) {
       entry.currentCount += cost;
@@ -148,43 +148,43 @@ export class MemoryRateLimitStore implements RateLimitStore {
         limit,
         remaining,
         resetAt,
-        retryAfterMs: 0,
+        retryAfter: 0,
       });
     }
 
     this.#touch(key, entry, now);
     const deficit = estimated + cost - limit;
-    let retryAfterMs: number;
+    let retryAfter: number;
     if (entry.previousCount > 0 && entry.currentCount + cost <= limit) {
-      retryAfterMs = Math.ceil((deficit / entry.previousCount) * windowMs);
+      retryAfter = Math.ceil((deficit / entry.previousCount) * window);
     } else {
-      retryAfterMs = Math.ceil(windowMs - elapsed);
+      retryAfter = Math.ceil(window - elapsed);
     }
-    retryAfterMs = Math.max(1, Math.min(Math.ceil(windowMs), retryAfterMs));
+    retryAfter = Math.max(1, Math.min(Math.ceil(window), retryAfter));
 
     return Object.freeze({
       allowed: false,
       limit,
       remaining: 0,
       resetAt,
-      retryAfterMs,
+      retryAfter,
     });
   }
 
   #consumeTokenBucket(
     key: string,
     capacity: number,
-    windowMs: number,
+    window: number,
     cost: number,
     refillPerSecond: number | undefined,
     now: number,
   ): RateLimitDecision {
     const ratePerSecond =
       refillPerSecond === undefined
-        ? capacity / (windowMs / 1000)
+        ? capacity / (window / 1000)
         : assertPositiveFinite(refillPerSecond, "refillPerSecond");
     const tokensPerMs = ratePerSecond / 1000;
-    const fullRefillMs = Math.ceil(capacity / tokensPerMs);
+    const fullRefill = Math.ceil(capacity / tokensPerMs);
     const existing = this.#entries.get(key);
 
     let entry: TokenBucketEntry;
@@ -200,11 +200,11 @@ export class MemoryRateLimitStore implements RateLimitStore {
         kind: "token-bucket",
         tokens: capacity,
         lastRefillAt: now,
-        expiresAt: now + fullRefillMs + windowMs,
+        expiresAt: now + fullRefill + window,
       };
     }
 
-    entry.expiresAt = now + fullRefillMs + windowMs;
+    entry.expiresAt = now + fullRefill + window;
 
     if (entry.tokens >= cost) {
       entry.tokens -= cost;
@@ -216,19 +216,19 @@ export class MemoryRateLimitStore implements RateLimitStore {
         limit: capacity,
         remaining,
         resetAt: now + msToFull,
-        retryAfterMs: 0,
+        retryAfter: 0,
       });
     }
 
     this.#touch(key, entry, now);
-    const retryAfterMs = Math.max(1, Math.ceil((cost - entry.tokens) / tokensPerMs));
+    const retryAfter = Math.max(1, Math.ceil((cost - entry.tokens) / tokensPerMs));
     const msToFull = Math.ceil((capacity - entry.tokens) / tokensPerMs);
     return Object.freeze({
       allowed: false,
       limit: capacity,
       remaining: Math.max(0, Math.floor(entry.tokens)),
       resetAt: now + msToFull,
-      retryAfterMs,
+      retryAfter,
     });
   }
 

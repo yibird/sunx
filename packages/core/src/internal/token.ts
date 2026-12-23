@@ -1,3 +1,4 @@
+// @sunxjs/transform-ignore
 import type { InjectionToken, ModuleInput } from "../contracts.ts";
 
 /** 集成包只检查 Token 形态，是否可构造由 Core 注册阶段校验。 */

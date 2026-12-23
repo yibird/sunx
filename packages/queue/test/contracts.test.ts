@@ -26,8 +26,8 @@ test("RedisQueueDriver (fake RedisQueueClient) passes verifyQueueDriverContract"
   const driver = new RedisQueueDriver({
     client,
     clock,
-    pollIntervalMs: 10,
-    claimIntervalMs: 500,
+    pollInterval: 10,
+    claimInterval: 500,
   });
   await verifyQueueDriverContract(driver, {
     advanceClock: (ms) => clock.advance(ms),

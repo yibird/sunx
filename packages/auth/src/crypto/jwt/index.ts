@@ -1,4 +1,4 @@
-import { assertDurationMs, systemAuthClock } from "../../contracts.ts";
+import { assertDuration, systemAuthClock } from "../../contracts.ts";
 import { AuthConfigurationError, AuthUnauthenticatedError } from "../../errors.ts";
 import type {
   JwtAlgorithm,
@@ -46,12 +46,12 @@ export async function signJwt(
 
   const claims: Record<string, unknown> = { ...payload, iat };
   if (options.expiresIn !== undefined) {
-    const ttlMs = assertDurationMs(options.expiresIn, "jwt.expiresIn");
-    claims.exp = iat + Math.ceil(ttlMs / 1000);
+    const ttl = assertDuration(options.expiresIn, "jwt.expiresIn");
+    claims.exp = iat + Math.ceil(ttl / 1000);
   }
   if (options.notBefore !== undefined) {
-    const nbfMs = assertDurationMs(options.notBefore, "jwt.notBefore");
-    claims.nbf = iat + Math.floor(nbfMs / 1000);
+    const nbf = assertDuration(options.notBefore, "jwt.notBefore");
+    claims.nbf = iat + Math.floor(nbf / 1000);
   }
   if (options.issuer !== undefined) claims.iss = options.issuer;
   if (options.audience !== undefined) claims.aud = options.audience;
@@ -101,12 +101,12 @@ export async function verifyJwt<TPayload extends JwtClaims = JwtClaims>(
 
   const realm = options.realm ?? "default";
   const maxLength = options.maxTokenLength ?? DEFAULT_MAX_TOKEN_LENGTH;
-  const clockToleranceMs = options.clockToleranceMs ?? 0;
-  if (!Number.isFinite(clockToleranceMs) || clockToleranceMs < 0) {
-    throw new AuthConfigurationError("jwt.clockToleranceMs must be a non-negative number.");
+  const clockTolerance = options.clockTolerance ?? 0;
+  if (!Number.isFinite(clockTolerance) || clockTolerance < 0) {
+    throw new AuthConfigurationError("jwt.clockTolerance must be a non-negative number.");
   }
-  const maxAgeMs =
-    options.maxAge === undefined ? undefined : assertDurationMs(options.maxAge, "jwt.maxAge");
+  const maxAge =
+    options.maxAge === undefined ? undefined : assertDuration(options.maxAge, "jwt.maxAge");
 
   const [encodedHeader, encodedPayload, encodedSig] = splitCompactJws(token, maxLength, realm);
 
@@ -170,7 +170,7 @@ export async function verifyJwt<TPayload extends JwtClaims = JwtClaims>(
 
   const clock = options.clock ?? systemAuthClock;
   const nowSec = clock.now() / 1000;
-  const toleranceSec = clockToleranceMs / 1000;
+  const toleranceSec = clockTolerance / 1000;
 
   if (payloadObj.exp !== undefined) {
     if (typeof payloadObj.exp !== "number" || !Number.isFinite(payloadObj.exp)) {
@@ -203,14 +203,14 @@ export async function verifyJwt<TPayload extends JwtClaims = JwtClaims>(
     }
   }
 
-  if (maxAgeMs !== undefined) {
+  if (maxAge !== undefined) {
     if (typeof payloadObj.iat !== "number" || !Number.isFinite(payloadObj.iat)) {
       throw new AuthUnauthenticatedError("invalid_token", {
         realm,
         message: "JWT iat claim is required when maxAge is configured.",
       });
     }
-    if (nowSec >= payloadObj.iat + maxAgeMs / 1000 + toleranceSec) {
+    if (nowSec >= payloadObj.iat + maxAge / 1000 + toleranceSec) {
       throw new AuthUnauthenticatedError("expired", {
         realm,
         sessionId: typeof payloadObj.jti === "string" ? payloadObj.jti : undefined,

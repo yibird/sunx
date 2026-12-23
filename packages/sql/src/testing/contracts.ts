@@ -33,10 +33,8 @@ export async function verifySqlManagerContract(
   assert(healthy.name === manager.name, "health check name must match manager.name");
   assert(healthy.status === "up", "health check must report status 'up' while open");
   assert(
-    typeof healthy.latencyMs === "number" &&
-      Number.isFinite(healthy.latencyMs) &&
-      healthy.latencyMs >= 0,
-    "health check latencyMs must be a non-negative finite number",
+    typeof healthy.latency === "number" && Number.isFinite(healthy.latency) && healthy.latency >= 0,
+    "health check latency must be a non-negative finite number",
   );
 
   // close 必须幂等

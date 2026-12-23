@@ -74,9 +74,9 @@ export function proxy(options: ProxyOptions): HttpMiddleware {
   if (rewrite !== undefined && typeof rewrite !== "function") {
     throw new HttpDefinitionError("proxy rewrite must be a function.");
   }
-  const timeoutMs = options.timeoutMs ?? 30_000;
-  if (typeof timeoutMs !== "number" || !Number.isFinite(timeoutMs) || timeoutMs < 0) {
-    throw new HttpDefinitionError("proxy timeoutMs must be a non-negative finite number.");
+  const timeout = options.timeout ?? 30_000;
+  if (typeof timeout !== "number" || !Number.isFinite(timeout) || timeout < 0) {
+    throw new HttpDefinitionError("proxy timeout must be a non-negative finite number.");
   }
   const xfwd = options.xfwd !== false;
   const trustProxyChain = options.trustProxyChain === true;
@@ -212,11 +212,11 @@ export function proxy(options: ProxyOptions): HttpMiddleware {
     const abortCtrl = new AbortController();
     let timedOut = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    if (timeoutMs > 0) {
+    if (timeout > 0) {
       timer = setTimeout(() => {
         timedOut = true;
         abortCtrl.abort(TIMEOUT_REASON);
-      }, timeoutMs);
+      }, timeout);
       timer.unref?.();
     }
     const offAbort = ctx.onAbort((reason) => {

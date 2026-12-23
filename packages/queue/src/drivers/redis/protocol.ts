@@ -93,7 +93,7 @@ export function toDriverJobRecord(stored: StoredRedisJob): DriverJobRecord {
     status: stored.status,
     attempt: stored.attempt,
     maxAttempts: stored.maxAttempts,
-    ...(stored.delayMs > 0 ? { delayMs: stored.delayMs } : {}),
+    ...(stored.delay > 0 ? { delay: stored.delay } : {}),
     createdAt: stored.createdAt,
     availableAt: stored.availableAt,
     ...(stored.startedAt === undefined ? {} : { startedAt: stored.startedAt }),

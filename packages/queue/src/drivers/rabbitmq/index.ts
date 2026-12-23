@@ -159,7 +159,7 @@ export class RabbitMQQueueDriver implements QueueDriver {
 
   async enqueue(job: DriverJobEnvelope): Promise<DriverEnqueueResult> {
     this.#assertOpen();
-    if (job.delayMs > 0 && !this.capabilities.delay) {
+    if (job.delay > 0 && !this.capabilities.delay) {
       throw new QueueCapabilityError(this.name, "delay", job.queue);
     }
     if (job.priority !== undefined && !this.capabilities.priority) {
@@ -187,7 +187,7 @@ export class RabbitMQQueueDriver implements QueueDriver {
     };
 
     try {
-      await this.#broker.publishWire(publisher, wire, job.delayMs);
+      await this.#broker.publishWire(publisher, wire, job.delay);
       return Object.freeze({ id: job.id, deduplicated: false });
     } catch (cause) {
       if (cause instanceof QueueCapabilityError) throw cause;
@@ -589,10 +589,10 @@ export class RabbitMQQueueDriver implements QueueDriver {
         const reason = options.reason ?? "Job failed";
 
         if (options.requeue) {
-          const delayMs = Math.max(0, options.delayMs ?? 0);
+          const delay = Math.max(0, options.delay ?? 0);
           const nextWire: WireEnvelope = { ...wire, attempt };
           // 先通过确认发布者重发递增后的信封，再返回 ACK 确认旧消息，确保重试次数准确且不丢消息
-          await this.#broker.publishWire(publisher, nextWire, delayMs);
+          await this.#broker.publishWire(publisher, nextWire, delay);
           status = this.#broker.consumerStatus.ACK;
           return;
         }

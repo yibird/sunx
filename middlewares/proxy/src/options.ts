@@ -27,7 +27,7 @@ export interface ProxyOptions {
   /** 自定义路径（可含查询串）重写函数，不允许改写协议或目标主机源。 */
   readonly rewrite?: (path: string, ctx: HttpContext) => string;
   /** 上游网关超时时间（毫秒，默认 `30_000`；超时返回 `504 Gateway Timeout`，设为 `0` 禁用代理层独立超时）。 */
-  readonly timeoutMs?: number;
+  readonly timeout?: number;
   /** 是否附加 `X-Forwarded-For` / `Proto` / `Host` / `Port`（及 `Prefix`）头（默认 `true`）。 */
   readonly xfwd?: boolean;
   /** 是否信任并追加客户端已携带的 `X-Forwarded-*` 链（默认 `false`，直接基于 `ctx.ip` 覆盖以防伪造）。 */
@@ -50,7 +50,7 @@ const ALLOWED_KEYS = [
   "prefix",
   "stripPrefix",
   "rewrite",
-  "timeoutMs",
+  "timeout",
   "xfwd",
   "trustProxyChain",
   "changeOrigin",

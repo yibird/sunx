@@ -63,7 +63,7 @@ export class CacheTelemetry {
     const observation: CacheObservation = Object.freeze({
       operation,
       outcome,
-      durationMs: Math.max(0, performance.now() - startedAt),
+      duration: Math.max(0, performance.now() - startedAt),
       ...(error === undefined ? {} : { error }),
     });
     for (let i = 0; i < observers.length; i++) {

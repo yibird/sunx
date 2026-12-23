@@ -52,36 +52,36 @@ test("queueTelemetry forwards all 7 observation kinds, durations, delays, and er
   const { telemetry, counters, histograms } = records();
   const observer = queueTelemetry(telemetry);
 
-  // enqueued: delayMs === 0 不写入延迟直方图；delayMs > 0 写入
-  observer.record(observation({ kind: "enqueued", delayMs: 0 }));
-  observer.record(observation({ kind: "enqueued", delayMs: 250 }));
-  observer.record(observation({ kind: "enqueued", delayMs: -10 }));
+  // enqueued: delay === 0 不写入延迟直方图；delay > 0 写入
+  observer.record(observation({ kind: "enqueued", delay: 0 }));
+  observer.record(observation({ kind: "enqueued", delay: 250 }));
+  observer.record(observation({ kind: "enqueued", delay: -10 }));
 
   // started
   observer.record(observation({ kind: "started" }));
 
-  // completed: 含合法 durationMs（含 0）与不应记录的 delayMs
-  observer.record(observation({ kind: "completed", durationMs: 14, delayMs: 999 }));
-  observer.record(observation({ kind: "completed", durationMs: 0 }));
+  // completed: 含合法 duration（含 0）与不应记录的 delay
+  observer.record(observation({ kind: "completed", duration: 14, delay: 999 }));
+  observer.record(observation({ kind: "completed", duration: 0 }));
 
   // retrying: 0ms 与正数延迟均写入延迟直方图，不计入 queue.errors
   observer.record(
-    observation({ kind: "retrying", delayMs: 0, durationMs: 6, error: new Error("temp") }),
+    observation({ kind: "retrying", delay: 0, duration: 6, error: new Error("temp") }),
   );
   observer.record(
-    observation({ kind: "retrying", delayMs: 500, durationMs: 7, error: new Error("temp2") }),
+    observation({ kind: "retrying", delay: 500, duration: 7, error: new Error("temp2") }),
   );
-  observer.record(observation({ kind: "retrying", delayMs: Number.NaN, durationMs: Number.NaN }));
+  observer.record(observation({ kind: "retrying", delay: Number.NaN, duration: Number.NaN }));
 
   // failed / deadLettered / timedOut: 均计入 queue.errors 并按需附带 error.type
   observer.record(
     observation({
       kind: "failed",
-      durationMs: 20,
+      duration: 20,
       error: new QueueDriverError("nack failed", { driver: "redis" }),
     }),
   );
-  observer.record(observation({ kind: "failed", durationMs: 10, error: new Error("plain") }));
+  observer.record(observation({ kind: "failed", duration: 10, error: new Error("plain") }));
   observer.record(
     observation({ kind: "deadLettered", error: new UnrecoverableJobError("bad payload") }),
   );
@@ -91,18 +91,18 @@ test("queueTelemetry forwards all 7 observation kinds, durations, delays, and er
   observer.record(
     observation({
       kind: "timedOut",
-      durationMs: 100,
+      duration: 100,
       error: new QueueTimeoutError("emails", "job-t1", 100),
     }),
   );
 
-  // 空 queue/jobName 降级为 <unknown>，非法 durationMs/delayMs 被过滤
+  // 空 queue/jobName 降级为 <unknown>，非法 duration/delay 被过滤
   observer.record(
     observation({
       kind: "completed",
       queue: "",
       jobName: "",
-      durationMs: -5,
+      duration: -5,
     }),
   );
   observer.record(
@@ -110,7 +110,7 @@ test("queueTelemetry forwards all 7 observation kinds, durations, delays, and er
       kind: "completed",
       queue: "inf-q",
       jobName: "inf-job",
-      durationMs: Number.POSITIVE_INFINITY,
+      duration: Number.POSITIVE_INFINITY,
     }),
   );
 
@@ -185,7 +185,7 @@ test("queueTelemetry forwards all 7 observation kinds, durations, delays, and er
     },
   });
 
-  // 延迟直方图：仅 enqueued(delayMs > 0) 与 retrying(delayMs >= 0)
+  // 延迟直方图：仅 enqueued(delay > 0) 与 retrying(delay >= 0)
   const delayHistograms = histograms.filter((h) => h.name === "queue.job.delay");
   expect(delayHistograms).toEqual([
     {
@@ -261,11 +261,11 @@ test("queueTelemetry supports QueueTelemetryOptions driver and custom attributes
   });
   mutableAttrs["queue.cluster"] = "mutated";
 
-  observer.record(observation({ kind: "completed", durationMs: 12 }));
+  observer.record(observation({ kind: "completed", duration: 12 }));
   observer.record(
     observation({
       kind: "timedOut",
-      durationMs: 50,
+      duration: 50,
       error: new QueueTimeoutError("emails", "job-1", 50),
     }),
   );
@@ -332,7 +332,7 @@ test("queueTelemetry supports QueueTelemetryOptions driver and custom attributes
 test("queueTelemetry supports partial Telemetry and isolates sync/async adapter failures", async () => {
   const noopObserver = queueTelemetry({});
   expect(() =>
-    noopObserver.record(observation({ kind: "timedOut", durationMs: 10, delayMs: 5 })),
+    noopObserver.record(observation({ kind: "timedOut", duration: 10, delay: 5 })),
   ).not.toThrow();
 
   const syncObserver = queueTelemetry({
@@ -344,10 +344,10 @@ test("queueTelemetry supports partial Telemetry and isolates sync/async adapter 
     },
   });
   expect(() =>
-    syncObserver.record(observation({ kind: "retrying", durationMs: 10, delayMs: 5 })),
+    syncObserver.record(observation({ kind: "retrying", duration: 10, delay: 5 })),
   ).not.toThrow();
   expect(() =>
-    syncObserver.record(observation({ kind: "failed", durationMs: 10, error: new Error("err") })),
+    syncObserver.record(observation({ kind: "failed", duration: 10, error: new Error("err") })),
   ).not.toThrow();
 
   const unhandled: unknown[] = [];
@@ -360,9 +360,9 @@ test("queueTelemetry supports partial Telemetry and isolates sync/async adapter 
       counter: (() => Promise.reject(new Error("async counter"))) as Telemetry["counter"],
       histogram: (() => Promise.reject(new Error("async histogram"))) as Telemetry["histogram"],
     });
-    asyncObserver.record(observation({ kind: "retrying", durationMs: 5, delayMs: 10 }));
+    asyncObserver.record(observation({ kind: "retrying", duration: 5, delay: 10 }));
     asyncObserver.record(
-      observation({ kind: "failed", durationMs: 8, error: new UnrecoverableJobError("x") }),
+      observation({ kind: "failed", duration: 8, error: new UnrecoverableJobError("x") }),
     );
     await Bun.sleep(10);
     expect(unhandled).toHaveLength(0);
@@ -380,7 +380,7 @@ test("queueEventsTelemetry records all 9 QUEUE_EVENTS, timeout fallback, worker 
     queue: "emails",
     jobId: "evt-job-1",
     jobName: "send",
-    delayMs: 0,
+    delay: 0,
     deduplicated: false,
     timestamp: 1,
   });
@@ -388,7 +388,7 @@ test("queueEventsTelemetry records all 9 QUEUE_EVENTS, timeout fallback, worker 
     queue: "emails",
     jobId: "evt-job-2",
     jobName: "send",
-    delayMs: 120,
+    delay: 120,
     deduplicated: false,
     timestamp: 2,
   });
@@ -405,7 +405,7 @@ test("queueEventsTelemetry records all 9 QUEUE_EVENTS, timeout fallback, worker 
     jobId: "evt-job-1",
     jobName: "send",
     attempt: 1,
-    durationMs: 18,
+    duration: 18,
     finishedAt: 21,
   });
   events.emit(QUEUE_EVENTS.JobRetrying, {
@@ -415,7 +415,7 @@ test("queueEventsTelemetry records all 9 QUEUE_EVENTS, timeout fallback, worker 
     attempt: 1,
     nextAttempt: 2,
     maxAttempts: 3,
-    delayMs: 50,
+    delay: 50,
     reason: "transient",
     timestamp: 22,
   });
@@ -425,7 +425,7 @@ test("queueEventsTelemetry records all 9 QUEUE_EVENTS, timeout fallback, worker 
     jobName: "send",
     attempt: 3,
     maxAttempts: 3,
-    durationMs: 25,
+    duration: 25,
     reason: "permanent",
     unrecoverable: false,
     finishedAt: 23,
@@ -439,7 +439,7 @@ test("queueEventsTelemetry records all 9 QUEUE_EVENTS, timeout fallback, worker 
     reason: "permanent",
     failedAt: 24,
   });
-  // JobTimedOut 缺失 durationMs 时回退到 timeout
+  // JobTimedOut 缺失 duration 时回退到 timeout
   events.emit(QUEUE_EVENTS.JobTimedOut, {
     queue: "emails",
     jobId: "evt-job-4",
@@ -448,13 +448,13 @@ test("queueEventsTelemetry records all 9 QUEUE_EVENTS, timeout fallback, worker 
     timeout: 75,
     timestamp: 25,
   });
-  // JobTimedOut 显式提供 durationMs 时优先使用 durationMs（同时支持可选 error.type）
+  // JobTimedOut 显式提供 duration 时优先使用 duration（同时支持可选 error.type）
   events.emit(QUEUE_EVENTS.JobTimedOut, {
     queue: "emails",
     jobId: "evt-job-5",
     jobName: "slow-explicit",
     attempt: 1,
-    durationMs: 82,
+    duration: 82,
     timeout: 75,
     error: new QueueTimeoutError("emails", "evt-job-5", 75),
     timestamp: 26,
@@ -517,7 +517,7 @@ test("queueEventsTelemetry records all 9 QUEUE_EVENTS, timeout fallback, worker 
     },
   });
 
-  // 耗时直方图包含 JobCompleted、JobFailed 以及 JobTimedOut 的 timeout 回退与显式 durationMs
+  // 耗时直方图包含 JobCompleted、JobFailed 以及 JobTimedOut 的 timeout 回退与显式 duration
   expect(histograms).toContainEqual({
     name: "queue.job.duration",
     value: 18,
@@ -596,7 +596,7 @@ test("queueEventsTelemetry records all 9 QUEUE_EVENTS, timeout fallback, worker 
     queue: "emails",
     jobId: "late",
     jobName: "send",
-    durationMs: 1,
+    duration: 1,
   });
   events.emit(QUEUE_EVENTS.WorkerStarted, {
     queue: "emails",
@@ -624,7 +624,7 @@ test("queueEventsTelemetry applies QueueTelemetryOptions driver and attributes p
     queue: "billing",
     jobId: "j1",
     jobName: "charge",
-    durationMs: 9,
+    duration: 9,
   });
   // 显式 options.driver 优先于事件负载的 driver，保持任务与 Worker 标签一致
   events.emit(QUEUE_EVENTS.WorkerStarted, {
@@ -679,7 +679,7 @@ test("queueEventsTelemetry unsubscribe is strictly idempotent and tolerates sync
   const events = createEventBus();
   const unsubNoop = queueEventsTelemetry(events, {});
   expect(() =>
-    events.emit(QUEUE_EVENTS.JobCompleted, { queue: "q", jobName: "j", durationMs: 3 }),
+    events.emit(QUEUE_EVENTS.JobCompleted, { queue: "q", jobName: "j", duration: 3 }),
   ).not.toThrow();
   expect(() =>
     events.emit(QUEUE_EVENTS.WorkerStarted, { queue: "q", driver: "memory" }),
@@ -695,7 +695,7 @@ test("queueEventsTelemetry unsubscribe is strictly idempotent and tolerates sync
     },
   });
   expect(() =>
-    events.emit(QUEUE_EVENTS.JobFailed, { queue: "q", jobName: "j", durationMs: 3 }),
+    events.emit(QUEUE_EVENTS.JobFailed, { queue: "q", jobName: "j", duration: 3 }),
   ).not.toThrow();
   expect(() =>
     events.emit(QUEUE_EVENTS.WorkerStopped, { queue: "q", driver: "memory" }),
@@ -712,7 +712,7 @@ test("queueEventsTelemetry unsubscribe is strictly idempotent and tolerates sync
       counter: (() => Promise.reject(new Error("async counter"))) as Telemetry["counter"],
       histogram: (() => Promise.reject(new Error("async histogram"))) as Telemetry["histogram"],
     });
-    events.emit(QUEUE_EVENTS.JobRetrying, { queue: "q", jobName: "j", delayMs: 10 });
+    events.emit(QUEUE_EVENTS.JobRetrying, { queue: "q", jobName: "j", delay: 10 });
     events.emit(QUEUE_EVENTS.WorkerStarted, { queue: "q", driver: "memory" });
     await Bun.sleep(10);
     expect(unhandled).toHaveLength(0);
@@ -774,7 +774,7 @@ test("queueTelemetry and queueEventsTelemetry integrate with real @sunxjs/core c
       {
         jobName: "send-retry",
         maxAttempts: 3,
-        backoff: { type: "fixed", delayMs: 5 },
+        backoff: { type: "fixed", delay: 5 },
       },
     );
     manager.registerWorker(
@@ -797,7 +797,7 @@ test("queueTelemetry and queueEventsTelemetry integrate with real @sunxjs/core c
 
     const queue = manager.queue<Record<string, unknown>>("notifications");
     const enqueuedIds: string[] = [];
-    enqueuedIds.push((await queue.enqueue("send-welcome", { user: "alice" }, { delayMs: 5 })).id);
+    enqueuedIds.push((await queue.enqueue("send-welcome", { user: "alice" }, { delay: 5 })).id);
     enqueuedIds.push((await queue.enqueue("send-retry", { user: "bob" })).id);
     enqueuedIds.push((await queue.enqueue("send-fatal", { user: "bad" })).id);
     enqueuedIds.push((await queue.enqueue("send-timeout", { user: "slow" })).id);

@@ -33,12 +33,12 @@ export class AuthTelemetry {
     error?: unknown,
   ): void {
     if (this.observers.length === 0) return;
-    const durationMs = Math.round(Math.max(0, performance.now() - startedAt) * 100) / 100;
+    const duration = Math.round(Math.max(0, performance.now() - startedAt) * 100) / 100;
     const observation: AuthObservation = Object.freeze({
       operation,
       outcome,
       realm: this.realm,
-      durationMs,
+      duration,
       ...(reason === undefined ? {} : { reason }),
       ...(error === undefined ? {} : { error }),
     });

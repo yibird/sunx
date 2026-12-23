@@ -16,7 +16,7 @@ export interface MemoryJobEntry {
   attempt: number;
   readonly maxAttempts: number;
   readonly priority?: number;
-  delayMs: number;
+  delay: number;
   readonly backoff?: DriverJobEnvelope["backoff"];
   readonly timeout?: number;
   readonly deduplicationKey?: string;
@@ -89,7 +89,7 @@ export function toJobRecord(entry: MemoryJobEntry): DriverJobRecord {
     attempt: entry.attempt,
     maxAttempts: entry.maxAttempts,
     ...(entry.priority === undefined ? {} : { priority: entry.priority }),
-    ...(entry.delayMs > 0 ? { delayMs: entry.delayMs } : {}),
+    ...(entry.delay > 0 ? { delay: entry.delay } : {}),
     createdAt: entry.createdAt,
     availableAt: entry.availableAt,
     ...(entry.startedAt === undefined ? {} : { startedAt: entry.startedAt }),

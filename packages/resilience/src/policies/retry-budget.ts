@@ -11,7 +11,7 @@ import {
 /** `RetryBudget` 配置选项（基于滑动窗口防止级联重试风暴）。 */
 export interface RetryBudgetOptions {
   /** 统计窗口时长（毫秒），默认 `10_000`。 */
-  readonly ttlMs?: number;
+  readonly ttl?: number;
   /** 允许重试次数占正常请求数的最大比例 `(0, 1]`，默认 `0.2`（20%）。 */
   readonly retryRatio?: number;
   /** 低流量兜底：每秒至少允许的重试次数，默认 `10`。 */
@@ -40,18 +40,17 @@ interface BudgetBucket {
  * 当下游全面雪崩时将额外重试流量控制在总请求的固定比例内，避免放大故障。
  */
 export class RetryBudget {
-  readonly #ttlMs: number;
+  readonly #ttl: number;
   readonly #retryRatio: number;
   readonly #minRetriesPerWindow: number;
   readonly #bucketCount: number;
-  readonly #bucketMs: number;
+  readonly #bucket: number;
   readonly #clock: ResilienceClock;
   readonly #buckets: BudgetBucket[];
 
   constructor(options: RetryBudgetOptions = {}) {
     assertObject(options, "RetryBudget options must be an object.");
-    this.#ttlMs =
-      options.ttlMs === undefined ? 10_000 : assertPositiveFinite(options.ttlMs, "ttlMs");
+    this.#ttl = options.ttl === undefined ? 10_000 : assertPositiveFinite(options.ttl, "ttl");
     this.#retryRatio =
       options.retryRatio === undefined ? 0.2 : assertUnitRate(options.retryRatio, "retryRatio");
     const minRetriesPerSecond =
@@ -66,8 +65,8 @@ export class RetryBudget {
       throw new ResilienceConfigurationError("RetryBudget bucketCount must be <= 60.");
     }
     this.#bucketCount = bucketCount;
-    this.#bucketMs = Math.max(1, this.#ttlMs / bucketCount);
-    this.#minRetriesPerWindow = Math.floor(minRetriesPerSecond * (this.#ttlMs / 1000));
+    this.#bucket = Math.max(1, this.#ttl / bucketCount);
+    this.#minRetriesPerWindow = Math.floor(minRetriesPerSecond * (this.#ttl / 1000));
     this.#clock = options.clock ?? systemResilienceClock;
     this.#buckets = Array.from({ length: bucketCount }, () => ({
       slot: -1,
@@ -95,7 +94,7 @@ export class RetryBudget {
 
   /** 读取当前窗口内的请求数、已用重试数与剩余预算快照。 */
   stats(): RetryBudgetStats {
-    const nowSlot = Math.floor(this.#clock.now() / this.#bucketMs);
+    const nowSlot = Math.floor(this.#clock.now() / this.#bucket);
     const oldestValidSlot = nowSlot - this.#bucketCount + 1;
     let requests = 0;
     let retries = 0;
@@ -127,7 +126,7 @@ export class RetryBudget {
   }
 
   #currentBucket(): BudgetBucket {
-    const slot = Math.floor(this.#clock.now() / this.#bucketMs);
+    const slot = Math.floor(this.#clock.now() / this.#bucket);
     const index = ((slot % this.#bucketCount) + this.#bucketCount) % this.#bucketCount;
     const bucket = this.#buckets[index]!;
     if (bucket.slot !== slot) {

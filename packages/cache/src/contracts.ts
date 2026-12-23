@@ -129,7 +129,7 @@ export type CacheOperationOutcome = "hit" | "miss" | "success" | "error";
 export interface CacheObservation {
   readonly operation: CacheOperation;
   readonly outcome: CacheOperationOutcome;
-  readonly durationMs: number;
+  readonly duration: number;
   readonly error?: unknown;
 }
 

@@ -25,7 +25,7 @@ export interface RpcCallCompletedEvent {
   readonly procedure: string;
   readonly kind: "query" | "mutation";
   readonly protocol: RpcProtocolKind;
-  readonly durationMs: number;
+  readonly duration: number;
   readonly timestamp: number;
 }
 
@@ -33,7 +33,7 @@ export interface RpcCallFailedEvent {
   readonly procedure: string;
   readonly kind: "query" | "mutation";
   readonly protocol: RpcProtocolKind;
-  readonly durationMs: number;
+  readonly duration: number;
   readonly rpcCode: RpcStatusCode;
   readonly timestamp: number;
 }
@@ -48,7 +48,7 @@ export interface RpcStreamCompletedEvent {
   readonly procedure: string;
   readonly protocol: RpcProtocolKind;
   readonly chunks: number;
-  readonly durationMs: number;
+  readonly duration: number;
   readonly timestamp: number;
 }
 
@@ -56,7 +56,7 @@ export interface RpcStreamFailedEvent {
   readonly procedure: string;
   readonly protocol: RpcProtocolKind;
   readonly chunks: number;
-  readonly durationMs: number;
+  readonly duration: number;
   readonly rpcCode: RpcStatusCode;
   readonly timestamp: number;
 }

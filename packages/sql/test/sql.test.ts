@@ -85,7 +85,7 @@ test("SqlModule.forRoot(url) registers native Bun.SQL, injects via Sql, and veri
   const health = await manager.check();
   expect(health.name).toBe("default");
   expect(health.status).toBe("up");
-  expect(health.latencyMs).toBeGreaterThanOrEqual(0);
+  expect(health.latency).toBeGreaterThanOrEqual(0);
   expect(health.error).toBeUndefined();
 
   await app.close();

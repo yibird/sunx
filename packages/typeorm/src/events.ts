@@ -22,7 +22,7 @@ export interface TypeOrmDataSourceInitializedEvent {
   readonly dataSource: string;
   readonly type: string;
   readonly attempts: number;
-  readonly durationMs: number;
+  readonly duration: number;
   readonly timestamp: number;
 }
 
@@ -31,7 +31,7 @@ export interface TypeOrmDataSourceRetryFailedEvent {
   readonly type: string;
   readonly attempt: number;
   readonly maxAttempts: number;
-  readonly retryDelayMs: number;
+  readonly retryDelay: number;
   readonly message: string;
   readonly timestamp: number;
 }
@@ -54,7 +54,7 @@ export interface TypeOrmTransactionCommittedEvent {
   readonly dataSource: string;
   readonly propagation: TransactionPropagation;
   readonly depth: number;
-  readonly durationMs: number;
+  readonly duration: number;
   readonly timestamp: number;
 }
 
@@ -62,7 +62,7 @@ export interface TypeOrmTransactionRolledBackEvent {
   readonly dataSource: string;
   readonly propagation: TransactionPropagation;
   readonly depth: number;
-  readonly durationMs: number;
+  readonly duration: number;
   readonly reason: "error" | "aborted";
   readonly timestamp: number;
 }

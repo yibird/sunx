@@ -69,9 +69,9 @@ export function rpcTelemetry(telemetry: Telemetry, options: RpcTelemetryOptions 
           safeTelemetry(() => telemetry.counter?.("rpc.server.errors", 1, attributes));
         }
 
-        if (isNonNegativeFinite(observation.durationMs)) {
+        if (isNonNegativeFinite(observation.duration)) {
           safeTelemetry(() =>
-            telemetry.histogram?.("rpc.server.duration", observation.durationMs, attributes),
+            telemetry.histogram?.("rpc.server.duration", observation.duration, attributes),
           );
         }
 

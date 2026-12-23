@@ -30,13 +30,13 @@ import {
 export type IdempotencyModuleOptions = IdempotencyServiceOptions &
   Omit<
     IdempotencyMiddlewareOptions,
-    | "ttlMs"
-    | "lockTtlMs"
-    | "renewIntervalMs"
+    | "ttl"
+    | "lockTtl"
+    | "renewInterval"
     | "mode"
     | "onConflict"
-    | "waitTimeoutMs"
-    | "pollIntervalMs"
+    | "waitTimeout"
+    | "pollInterval"
     | "failureMode"
     | "maxKeyLength"
     | "logger"
@@ -70,13 +70,13 @@ function extractHttpOptions(
     ...(config.keyPrefix === undefined ? {} : { keyPrefix: config.keyPrefix }),
     ...(config.scopeByRoute === undefined ? {} : { scopeByRoute: config.scopeByRoute }),
     ...(config.required === undefined ? {} : { required: config.required }),
-    ...(config.ttlMs === undefined ? {} : { ttlMs: config.ttlMs }),
-    ...(config.lockTtlMs === undefined ? {} : { lockTtlMs: config.lockTtlMs }),
-    ...(config.renewIntervalMs === undefined ? {} : { renewIntervalMs: config.renewIntervalMs }),
+    ...(config.ttl === undefined ? {} : { ttl: config.ttl }),
+    ...(config.lockTtl === undefined ? {} : { lockTtl: config.lockTtl }),
+    ...(config.renewInterval === undefined ? {} : { renewInterval: config.renewInterval }),
     ...(config.mode === undefined ? {} : { mode: config.mode }),
     ...(config.onConflict === undefined ? {} : { onConflict: config.onConflict }),
-    ...(config.waitTimeoutMs === undefined ? {} : { waitTimeoutMs: config.waitTimeoutMs }),
-    ...(config.pollIntervalMs === undefined ? {} : { pollIntervalMs: config.pollIntervalMs }),
+    ...(config.waitTimeout === undefined ? {} : { waitTimeout: config.waitTimeout }),
+    ...(config.pollInterval === undefined ? {} : { pollInterval: config.pollInterval }),
     ...(config.failureMode === undefined ? {} : { failureMode: config.failureMode }),
     ...(config.fingerprint === undefined ? {} : { fingerprint: config.fingerprint }),
     ...(config.shouldCacheStatus === undefined

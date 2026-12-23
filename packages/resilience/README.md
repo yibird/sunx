@@ -30,10 +30,10 @@ const resilienceModule = ResilienceModule.forRoot({
       pipeline("payment-api")
         .use(
           fallback({ ...hooks, handler: () => ({ status: "queued" }) }),
-          retry({ ...hooks, maxAttempts: 3, baseDelayMs: 100, jitter: "full" }),
-          circuitBreaker({ ...hooks, failureRateThreshold: 0.5, minimumCalls: 10, openDurationMs: 15_000 }),
+          retry({ ...hooks, maxAttempts: 3, baseDelay: 100, jitter: "full" }),
+          circuitBreaker({ ...hooks, failureRateThreshold: 0.5, minimumCalls: 10, openDuration: 15_000 }),
           bulkhead({ ...hooks, maxConcurrent: 20, maxQueue: 50 }),
-          timeout({ ...hooks, timeoutMs: 3_000 }),
+          timeout({ ...hooks, timeout: 3_000 }),
         )
         .build(),
   },
@@ -58,7 +58,7 @@ await app.init();
 
 ## HTTP 入站弹性保护（`@sunxjs/resilience/http`）
 
-`@sunxjs/http` 已内置全局与路由级超时配置（`HttpModule.forRoot({ timeout: 30_000 })` 与 `@Get("/slow", { timeoutMs: 5_000 })`）。`@sunxjs/resilience/http` 在此之上通过标准中间件与路由元数据提供限流、熔断、舱壁并发限制与装饰器级超时：
+`@sunxjs/http` 已内置全局与路由级超时配置（`HttpModule.forRoot({ timeout: 30_000 })` 与 `@Get("/slow", { timeout: 5_000 })`）。`@sunxjs/resilience/http` 在此之上通过标准中间件与路由元数据提供限流、熔断、舱壁并发限制与装饰器级超时：
 
 ```ts
 import { Controller, Get } from "@sunxjs/http";
@@ -67,9 +67,9 @@ import { Bulkhead, CircuitBreaker, httpResilience, RateLimit, Timeout } from "@s
 @Controller("/api")
 class ApiController {
   @Get("/search")
-  @RateLimit({ limit: 60, windowMs: 60_000 })
+  @RateLimit({ limit: 60, window: 60_000 })
   @Bulkhead({ maxConcurrent: 20, maxQueue: 10 })
-  @CircuitBreaker({ failureThreshold: 5, openDurationMs: 30_000 })
+  @CircuitBreaker({ failureThreshold: 5, openDuration: 30_000 })
   @Timeout(5_000)
   async search() {
     return { items: [] };
@@ -95,7 +95,7 @@ const limiter = rateLimiter({
   name: "api-global",
   algorithm: "sliding-window",
   limit: 100,
-  windowMs: 60_000,
+  window: 60_000,
   store,
   failureMode: "fail-open",
 });

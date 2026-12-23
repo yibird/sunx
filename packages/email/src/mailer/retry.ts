@@ -73,7 +73,7 @@ export async function executeWithRetry<T>(params: {
   readonly signal: AbortSignal | undefined;
 }): Promise<T> {
   const { transportName, retry, clock, log, operation, run, signal } = params;
-  const { maxAttempts, delayMs, maxDelayMs, jitter } = retry;
+  const { maxAttempts, delay, maxDelay, jitter } = retry;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     if (signal?.aborted) {
@@ -116,8 +116,8 @@ export async function executeWithRetry<T>(params: {
         throw normalizedError;
       }
 
-      const exponential = Math.min(maxDelayMs, delayMs * 2 ** (attempt - 1));
-      const waitMs =
+      const exponential = Math.min(maxDelay, delay * 2 ** (attempt - 1));
+      const wait =
         exponential === 0
           ? 0
           : jitter
@@ -130,11 +130,11 @@ export async function executeWithRetry<T>(params: {
         operation,
         attempt,
         maxAttempts,
-        delayMs: waitMs,
+        delay: wait,
       });
 
       try {
-        await clock.sleep(waitMs, signal);
+        await clock.sleep(wait, signal);
       } catch (abortCause) {
         throw new EmailTransportError(transportName, `Email ${operation} retry was aborted.`, {
           retryable: false,

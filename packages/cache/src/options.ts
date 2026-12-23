@@ -49,9 +49,9 @@ export function normalizeCacheOptions(options: CacheOptions<unknown> = {}): Norm
   if (localEnabled) {
     if (local?.store !== undefined) {
       assertStore(local.store, "local");
-      if (local.maxEntries !== undefined || local.sweepIntervalMs !== undefined) {
+      if (local.maxEntries !== undefined || local.sweepInterval !== undefined) {
         throw new CacheConfigurationError(
-          "local.maxEntries/sweepIntervalMs only apply to a Cache-created MemoryStore.",
+          "local.maxEntries/sweepInterval only apply to a Cache-created MemoryStore.",
         );
       }
     } else if (localOwnsOption !== undefined) {
@@ -62,7 +62,7 @@ export function normalizeCacheOptions(options: CacheOptions<unknown> = {}): Norm
     localOwnsOption !== undefined ||
     local?.defaultTtl !== undefined ||
     local?.maxEntries !== undefined ||
-    local?.sweepIntervalMs !== undefined
+    local?.sweepInterval !== undefined
   ) {
     throw new CacheConfigurationError(
       "local options cannot be provided when local.enabled is false.",
@@ -99,15 +99,15 @@ export function normalizeCacheOptions(options: CacheOptions<unknown> = {}): Norm
   const localBackfillTtl = consistencyTtl ?? localTtl ?? 30_000;
 
   const localMaxEntries = positiveInteger(local?.maxEntries, 10_000, "local.maxEntries");
-  const localSweepIntervalMs = local?.sweepIntervalMs ?? 0;
+  const localSweepInterval = local?.sweepInterval ?? 0;
   if (
-    typeof localSweepIntervalMs !== "number" ||
-    !Number.isFinite(localSweepIntervalMs) ||
-    localSweepIntervalMs < 0 ||
-    localSweepIntervalMs > MAX_SWEEP_INTERVAL_MS
+    typeof localSweepInterval !== "number" ||
+    !Number.isFinite(localSweepInterval) ||
+    localSweepInterval < 0 ||
+    localSweepInterval > MAX_SWEEP_INTERVAL_MS
   ) {
     throw new CacheConfigurationError(
-      `local.sweepIntervalMs must be a finite number between 0 and ${MAX_SWEEP_INTERVAL_MS}.`,
+      `local.sweepInterval must be a finite number between 0 and ${MAX_SWEEP_INTERVAL_MS}.`,
     );
   }
 
@@ -170,7 +170,7 @@ export function normalizeCacheOptions(options: CacheOptions<unknown> = {}): Norm
         : (localOwnsOption ?? false)
       : false,
     localMaxEntries,
-    localSweepIntervalMs,
+    localSweepInterval,
     localBackfillTtl,
     remoteEnabled,
     remoteStore: remote?.store,

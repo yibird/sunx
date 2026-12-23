@@ -35,7 +35,7 @@ export interface FileTransportOptions {
   /** 内存队列允许暂存的最大字节数（反压保护），默认 16 MiB；超出时丢弃新日志并回调 `onError`。 */
   readonly maxBufferBytes?: number;
   /** 定时刷盘间隔（毫秒），默认 `1000`；`0` 表示禁用定时刷盘（仍会在微任务合并/显式 `flush` 时刷盘）。 */
-  readonly flushIntervalMs?: number;
+  readonly flushInterval?: number;
   /** 日志轮转策略（支持按大小、按天、组合轮转及 `maxFiles` 自动清理）。 */
   readonly rotate?: FileRotateOptions;
   /** 目标目录不存在时自动递归创建，默认 `true`。 */

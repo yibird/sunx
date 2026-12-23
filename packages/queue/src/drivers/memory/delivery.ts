@@ -41,7 +41,7 @@ export class MemoryDelivery {
       this.host.clock.clearTimeout(state.nextTimer);
     }
 
-    const waitMs = Math.max(0, earliest - this.host.clock.now());
+    const wait = Math.max(0, earliest - this.host.clock.now());
     state.nextTimerAt = earliest;
     const handle = this.host.clock.setTimeout(() => {
       state.nextTimer = undefined;
@@ -49,7 +49,7 @@ export class MemoryDelivery {
       if (this.host.isClosed()) return;
       this.promoteDue(queue, state);
       this.dispatch(queue, state);
-    }, waitMs);
+    }, wait);
     handle.unref?.();
     state.nextTimer = handle;
   }
@@ -64,7 +64,7 @@ export class MemoryDelivery {
       if (next.availableAt > now) break;
       state.delayedHeap.pop();
       next.status = "waiting";
-      next.delayMs = 0;
+      next.delay = 0;
       state.readyHeap.push(next);
     }
     this.scheduleDelayed(queue, state);
@@ -162,12 +162,12 @@ export class MemoryDelivery {
         const reason = options.reason ?? "Job failed";
 
         if (options.requeue) {
-          const delayMs = Math.max(0, options.delayMs ?? 0);
+          const delay = Math.max(0, options.delay ?? 0);
           entry.failedReason = reason;
-          entry.delayMs = delayMs;
-          entry.availableAt = finishedAt + delayMs;
+          entry.delay = delay;
+          entry.availableAt = finishedAt + delay;
           entry.sequence = ++this.sequence;
-          if (delayMs > 0) {
+          if (delay > 0) {
             entry.status = "delayed";
             state.delayedHeap.push(entry);
             this.scheduleDelayed(queue, state);

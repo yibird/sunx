@@ -169,7 +169,7 @@ describe("@sunxjs/idempotency HTTP integration", () => {
       inject: [REDIS_CLIENT],
       useFactory: (redis) => ({
         store: new RedisIdempotencyStore({ client: redis, keyPrefix: "app:idem" }),
-        ttlMs: 60_000,
+        ttl: 60_000,
       }),
     });
 
@@ -387,7 +387,7 @@ describe("@sunxjs/idempotency HTTP integration", () => {
       }
 
       @Post("/slow-wait")
-      @Idempotent({ onConflict: "wait", waitTimeoutMs: 1_000, pollIntervalMs: 10 })
+      @Idempotent({ onConflict: "wait", waitTimeout: 1_000, pollInterval: 10 })
       async slowWait() {
         await Bun.sleep(40);
         return { waited: true, ts: Date.now() };
@@ -585,7 +585,7 @@ describe("@sunxjs/idempotency HTTP integration", () => {
     }
 
     const mod = defineModule({ providers: [FlakyCompleteController] });
-    const idempotency = IdempotencyModule.forRoot({ store: flakyStore, lockTtlMs: 60_000 });
+    const idempotency = IdempotencyModule.forRoot({ store: flakyStore, lockTtl: 60_000 });
     const http = HttpModule.forRoot({
       imports: [idempotency],
       middleware: [IdempotencyMiddleware],

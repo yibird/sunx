@@ -287,7 +287,7 @@ export class ResilienceRegistry implements OnApplicationShutdown, OnModuleDestro
 
   /** 便捷创建并自动绑定注册中心 `logger`/`eventBus`/`observers`/`clock` 的超时策略。 */
   timeout(options: number | TimeoutPolicyOptions): TimeoutPolicy {
-    const raw = typeof options === "number" ? { timeoutMs: options } : options;
+    const raw = typeof options === "number" ? { timeout: options } : options;
     return new TimeoutPolicy({ ...mergeRuntimeHooks(this.#hooks, raw), ...raw });
   }
 

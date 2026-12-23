@@ -87,12 +87,12 @@ export function cacheTelemetry(
 
         safeTelemetry(() => telemetry.counter?.("cache.operations", 1, attributes));
         if (
-          typeof observation.durationMs === "number" &&
-          Number.isFinite(observation.durationMs) &&
-          observation.durationMs >= 0
+          typeof observation.duration === "number" &&
+          Number.isFinite(observation.duration) &&
+          observation.duration >= 0
         ) {
           safeTelemetry(() =>
-            telemetry.histogram?.("cache.operation.duration", observation.durationMs, attributes),
+            telemetry.histogram?.("cache.operation.duration", observation.duration, attributes),
           );
         }
         if (observation.outcome === "error") {

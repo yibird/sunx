@@ -98,7 +98,7 @@ export interface ConnectServerOptions {
   /** 单次请求体字节上限，默认 4 MiB。 */
   readonly maxBodyBytes?: number;
   /** Unary 调用超时时间（毫秒），默认 0（不额外限时）。 */
-  readonly timeoutMs?: number;
+  readonly timeout?: number;
   /** 是否向外暴露未识别的内部错误消息，默认 `false`。 */
   readonly exposeInternalErrors?: boolean;
   /** 全局 RPC 拦截器（作用于内置 `services` 处理器）。 */
@@ -114,7 +114,7 @@ export interface ConnectServerOptions {
   /** 可选 `@sunxjs/core` ModuleRef（用于按需创建每请求 `ScopeContext`）。 */
   readonly moduleRef?: ModuleRef;
   /** 停机排空超时时间（毫秒），默认 `10_000`。 */
-  readonly shutdownTimeoutMs?: number;
+  readonly shutdownTimeout?: number;
 }
 
 export interface CompiledConnectMethod {

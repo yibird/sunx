@@ -76,16 +76,16 @@ export class TransactionFinishedError extends TypeOrmTransactionError {
 /** SQLite 单连接串行排队等待超过 `acquireTimeout` 时抛出。 */
 export class AcquireTimeoutError extends TypeOrmTransactionError {
   override readonly dataSource: string;
-  readonly timeoutMs: number;
+  readonly timeout: number;
 
-  constructor(dataSource: string, timeoutMs: number, message?: string) {
+  constructor(dataSource: string, timeout: number, message?: string) {
     super(
       message ??
-        `Timed out after ${timeoutMs}ms waiting to acquire the SQLite connection turn for DataSource "${dataSource}".`,
+        `Timed out after ${timeout}ms waiting to acquire the SQLite connection turn for DataSource "${dataSource}".`,
       { dataSource },
     );
     this.dataSource = dataSource;
-    this.timeoutMs = timeoutMs;
+    this.timeout = timeout;
     Object.defineProperty(this, ACQUIRE_TIMEOUT_BRAND, { value: true, enumerable: false });
   }
 }

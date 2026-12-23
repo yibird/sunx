@@ -180,7 +180,7 @@ export interface StorageObservation {
   readonly operation: StorageOperation;
   readonly driver: string;
   readonly outcome: StorageOperationOutcome;
-  readonly durationMs: number;
+  readonly duration: number;
   readonly bytes?: number;
   readonly error?: unknown;
 }

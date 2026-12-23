@@ -209,13 +209,13 @@ export class IdempotencyMiddleware implements HttpMiddleware {
       began = await this.#service.begin<SerializedHttpResponse>({
         key: storageKey,
         ...(fingerprint === undefined ? {} : { fingerprint }),
-        ...(opts.ttlMs === undefined ? {} : { ttlMs: opts.ttlMs }),
-        ...(opts.lockTtlMs === undefined ? {} : { lockTtlMs: opts.lockTtlMs }),
-        ...(opts.renewIntervalMs === undefined ? {} : { renewIntervalMs: opts.renewIntervalMs }),
+        ...(opts.ttl === undefined ? {} : { ttl: opts.ttl }),
+        ...(opts.lockTtl === undefined ? {} : { lockTtl: opts.lockTtl }),
+        ...(opts.renewInterval === undefined ? {} : { renewInterval: opts.renewInterval }),
         mode,
         ...(opts.onConflict === undefined ? {} : { onConflict: opts.onConflict }),
-        ...(opts.waitTimeoutMs === undefined ? {} : { waitTimeoutMs: opts.waitTimeoutMs }),
-        ...(opts.pollIntervalMs === undefined ? {} : { pollIntervalMs: opts.pollIntervalMs }),
+        ...(opts.waitTimeout === undefined ? {} : { waitTimeout: opts.waitTimeout }),
+        ...(opts.pollInterval === undefined ? {} : { pollInterval: opts.pollInterval }),
         ...(opts.failureMode === undefined ? {} : { failureMode: opts.failureMode }),
         ...(opts.onConflict === "wait" ? { signal: ctx.signal } : {}),
       });
@@ -291,7 +291,7 @@ export class IdempotencyMiddleware implements HttpMiddleware {
       }
 
       if (mode === "lock-only") {
-        await this.#completeOrReject(lock, undefined, opts.ttlMs, storageKey, retryAfterSeconds);
+        await this.#completeOrReject(lock, undefined, opts.ttl, storageKey, retryAfterSeconds);
         return exposeKeyHeader ? attachResponseHeaders(response, [[headerName, rawKey]]) : response;
       }
 
@@ -336,13 +336,13 @@ export class IdempotencyMiddleware implements HttpMiddleware {
       await this.#completeOrReject(
         lock,
         serializedResult.serialized,
-        opts.ttlMs,
+        opts.ttl,
         storageKey,
         retryAfterSeconds,
       );
       return exposeKeyHeader ? attachResponseHeaders(response, [[headerName, rawKey]]) : response;
     } catch (error) {
-      // 序列化/提交阶段抛错必须立即释放锁，否则该 Key 会被持有到 lockTtlMs（默认 30s），
+      // 序列化/提交阶段抛错必须立即释放锁，否则该 Key 会被持有到 lockTtl（默认 30s），
       // 期间所有重试都只能拿到 409。
       // 注意：若错误来自 complete()，句柄已结算（settled），release() 为空操作，
       // 锁会保留至 TTL —— 这是刻意的 fail-closed，避免客户端重试导致重复执行。
@@ -360,13 +360,13 @@ export class IdempotencyMiddleware implements HttpMiddleware {
   async #completeOrReject(
     lock: IdempotencyLockHandle<SerializedHttpResponse>,
     value: SerializedHttpResponse | undefined,
-    ttlMs: number | undefined,
+    ttl: number | undefined,
     storageKey: string,
     retryAfterSeconds: number,
   ): Promise<void> {
     let persisted: boolean;
     try {
-      persisted = await lock.complete(value, ttlMs);
+      persisted = await lock.complete(value, ttl);
     } catch (error) {
       // 存储异常（IdempotencyStoreError）统一映射为 503，绝不降级放行。
       mapIdempotencyErrorToHttp(error, retryAfterSeconds);

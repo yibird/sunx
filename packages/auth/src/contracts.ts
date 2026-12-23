@@ -13,7 +13,7 @@ export const systemAuthClock: AuthClock = Object.freeze({
 /**
  * 校验正整数毫秒时长（拒绝字符串、小数、0、负数与非有限数）。
  */
-export function assertDurationMs(input: unknown, label = "duration"): number {
+export function assertDuration(input: unknown, label = "duration"): number {
   if (
     typeof input !== "number" ||
     !Number.isFinite(input) ||
@@ -26,9 +26,9 @@ export function assertDurationMs(input: unknown, label = "duration"): number {
 }
 
 /** 校验允许 `0`（显式禁用）的非负整数毫秒时长。 */
-export function assertNonNegativeDurationMs(input: unknown, label = "duration"): number {
+export function assertNonNegativeDuration(input: unknown, label = "duration"): number {
   if (input === 0) return 0;
-  return assertDurationMs(input, label);
+  return assertDuration(input, label);
 }
 
 /** 强类型账号体系 Schema，用于约束 realm、主体 ID、角色、权限、设备与自定义会话载荷。 */
@@ -100,11 +100,11 @@ export interface AuthStore {
   /** 按 `(realm, sessionId)` 读取会话记录（含未过期的 tombstones）；不存在或已过物理 TTL 返回 `undefined`。 */
   getSession(realm: string, sessionId: string): Promise<AuthSessionRecord | undefined>;
   /**
-   * 写入或更新会话记录并设置物理过期时长 `ttlMs`（毫秒）。
+   * 写入或更新会话记录并设置物理过期时长 `ttl`（毫秒）。
    * - `record.status === "active"` 时维护主体活跃会话索引；
    * - 非 `"active"`（如 `"kicked"` / `"replaced"` 墓碑）时将其移出主体活跃会话索引。
    */
-  setSession(record: AuthSessionRecord, ttlMs: number): Promise<void>;
+  setSession(record: AuthSessionRecord, ttl: number): Promise<void>;
   /** 删除会话记录并清理主体活跃会话索引；删除前存在返回 `true`。 */
   deleteSession(realm: string, sessionId: string, subjectId?: string): Promise<boolean>;
   /**
@@ -123,7 +123,7 @@ export interface AuthStore {
       readonly expiresAt: number;
       readonly activeExpiresAt?: number;
     },
-    ttlMs: number,
+    ttl: number,
   ): Promise<boolean>;
   /** 可选释放底层连接或定时器资源。 */
   close?(): Promise<void>;
@@ -146,7 +146,7 @@ export interface AuthObservation {
   readonly operation: AuthOperationKind;
   readonly outcome: AuthObservationOutcome;
   readonly realm: string;
-  readonly durationMs: number;
+  readonly duration: number;
   readonly reason?: string;
   readonly error?: unknown;
 }

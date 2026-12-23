@@ -133,15 +133,15 @@ test("all telemetry bridges reuse frozen attribute object references for Prometh
 
   // 2. cacheTelemetry
   const cacheObs = cacheTelemetry(telemetry, { namespace: "u" });
-  cacheObs.onOperation!({ operation: "get", outcome: "hit", durationMs: 1 });
-  cacheObs.onOperation!({ operation: "get", outcome: "hit", durationMs: 2 });
+  cacheObs.onOperation!({ operation: "get", outcome: "hit", duration: 1 });
+  cacheObs.onOperation!({ operation: "get", outcome: "hit", duration: 2 });
   const cacheOps = counters.filter((c) => c.name === "cache.operations");
   expect(cacheOps[0]!.attributes).toBe(cacheOps[1]!.attributes);
 
   // 3. storageTelemetry
   const storageObs = storageTelemetry(telemetry, { disk: "s3" });
-  storageObs.onOperation!({ operation: "get", driver: "s3", outcome: "success", durationMs: 1 });
-  storageObs.onOperation!({ operation: "get", driver: "s3", outcome: "success", durationMs: 2 });
+  storageObs.onOperation!({ operation: "get", driver: "s3", outcome: "success", duration: 1 });
+  storageObs.onOperation!({ operation: "get", driver: "s3", outcome: "success", duration: 2 });
   const storageOps = counters.filter((c) => c.name === "storage.operations");
   expect(storageOps[0]!.attributes).toBe(storageOps[1]!.attributes);
 
@@ -182,13 +182,13 @@ test("all telemetry bridges reuse frozen attribute object references for Prometh
     operation: "send",
     transport: "smtp",
     outcome: "success",
-    durationMs: 1,
+    duration: 1,
   });
   emailObs.onOperation!({
     operation: "send",
     transport: "smtp",
     outcome: "success",
-    durationMs: 2,
+    duration: 2,
   });
   const emailOps = counters.filter((c) => c.name === "email.operations");
   expect(emailOps[0]!.attributes).toBe(emailOps[1]!.attributes);
@@ -200,22 +200,22 @@ test("all telemetry bridges reuse frozen attribute object references for Prometh
     kind: "query",
     protocol: "connect",
     outcome: "success",
-    durationMs: 1,
+    duration: 1,
   });
   rpcObs.onCall!({
     procedure: "orders.get",
     kind: "query",
     protocol: "connect",
     outcome: "success",
-    durationMs: 2,
+    duration: 2,
   });
   const rpcOps = counters.filter((c) => c.name === "rpc.server.calls");
   expect(rpcOps[0]!.attributes).toBe(rpcOps[1]!.attributes);
 
   // 7. scheduleTelemetry
   const stopSched = scheduleTelemetry(bus, telemetry);
-  bus.emit(SCHEDULE_EVENTS.ScheduleSucceeded, { id: "nightly", durationMs: 5 });
-  bus.emit(SCHEDULE_EVENTS.ScheduleSucceeded, { id: "nightly", durationMs: 6 });
+  bus.emit(SCHEDULE_EVENTS.ScheduleSucceeded, { id: "nightly", duration: 5 });
+  bus.emit(SCHEDULE_EVENTS.ScheduleSucceeded, { id: "nightly", duration: 6 });
   bus.emit(SCHEDULE_EVENTS.SchedulerStarted, {});
   bus.emit(SCHEDULE_EVENTS.SchedulerStarted, {});
   const schedRuns = counters.filter((c) => c.name === "schedule.runs");
@@ -234,7 +234,7 @@ test("authTelemetry, idempotencyTelemetry, and resilienceTelemetry strip high-ca
     operation: "verify",
     outcome: "denied",
     realm: "admin",
-    durationMs: 2,
+    duration: 2,
     reason: "expired",
     sessionId: "sess-secret-1",
     subject: "user-42",
@@ -244,7 +244,7 @@ test("authTelemetry, idempotencyTelemetry, and resilienceTelemetry strip high-ca
     operation: "login",
     outcome: "error",
     realm: "admin",
-    durationMs: 5,
+    duration: 5,
     error: new TypeError("boom"),
   });
   expect(counters.some((c) => c.name === "auth.denied")).toBe(true);
@@ -260,14 +260,14 @@ test("authTelemetry, idempotencyTelemetry, and resilienceTelemetry strip high-ca
     operation: "replay",
     store: "redis",
     key: "idem-secret-key-999",
-    durationMs: 1.5,
+    duration: 1.5,
     replayed: true,
   });
   idemObs.onOperation({
     operation: "store-error",
     store: "redis",
     key: "idem-secret-key-888",
-    durationMs: 3,
+    duration: 3,
     error: new RangeError("redis fail"),
   });
   expect(histograms.some((h) => h.name === "idempotency.operation.duration")).toBe(true);
@@ -284,7 +284,7 @@ test("authTelemetry, idempotencyTelemetry, and resilienceTelemetry strip high-ca
     policy: "payment-cb",
     kind: "circuit-breaker",
     outcome: "state-change",
-    durationMs: 0,
+    duration: 0,
     key: "tenant-secret-123",
     metadata: { from: "closed", to: "open" },
   });
@@ -292,7 +292,7 @@ test("authTelemetry, idempotencyTelemetry, and resilienceTelemetry strip high-ca
     policy: "db-pool",
     kind: "bulkhead",
     outcome: "rejected",
-    durationMs: 0,
+    duration: 0,
     key: "ip-10.0.0.1",
     metadata: { active: 4, queued: 10 },
   });

@@ -34,8 +34,8 @@ const QUEUE_OBS_FIELDS = [
   ["jobName", "string"],
   ["attempt", "number"],
   ["maxAttempts", "number"],
-  ["delayMs", "number"],
-  ["durationMs", "number"],
+  ["delay", "number"],
+  ["duration", "number"],
   ["reason", "string"],
 ] as const;
 
@@ -45,8 +45,8 @@ const QUEUE_OBS_ERROR_FIELDS = [
   ["jobName", "string"],
   ["attempt", "number"],
   ["maxAttempts", "number"],
-  ["delayMs", "number"],
-  ["durationMs", "number"],
+  ["delay", "number"],
+  ["duration", "number"],
   ["reason", "string"],
   "error",
 ] as const;
@@ -118,8 +118,8 @@ export function queueLoggingObserver(
                 observation.jobName,
                 observation.attempt,
                 observation.maxAttempts,
-                observation.delayMs,
-                observation.durationMs,
+                observation.delay,
+                observation.duration,
                 observation.reason,
               );
               break;
@@ -132,8 +132,8 @@ export function queueLoggingObserver(
                 observation.jobName,
                 observation.attempt,
                 observation.maxAttempts,
-                observation.delayMs,
-                observation.durationMs,
+                observation.delay,
+                observation.duration,
                 observation.reason,
               );
               break;
@@ -146,8 +146,8 @@ export function queueLoggingObserver(
                 observation.jobName,
                 observation.attempt,
                 observation.maxAttempts,
-                observation.delayMs,
-                observation.durationMs,
+                observation.delay,
+                observation.duration,
                 observation.reason,
               );
               break;
@@ -160,8 +160,8 @@ export function queueLoggingObserver(
                 observation.jobName,
                 observation.attempt,
                 observation.maxAttempts,
-                observation.delayMs,
-                observation.durationMs,
+                observation.delay,
+                observation.duration,
                 observation.reason,
               );
               break;
@@ -174,8 +174,8 @@ export function queueLoggingObserver(
                 observation.jobName,
                 observation.attempt,
                 observation.maxAttempts,
-                observation.delayMs,
-                observation.durationMs,
+                observation.delay,
+                observation.duration,
                 observation.reason,
                 observation.error,
               );
@@ -189,8 +189,8 @@ export function queueLoggingObserver(
                 observation.jobName,
                 observation.attempt,
                 observation.maxAttempts,
-                observation.delayMs,
-                observation.durationMs,
+                observation.delay,
+                observation.duration,
                 observation.reason,
                 observation.error,
               );
@@ -204,8 +204,8 @@ export function queueLoggingObserver(
                 observation.jobName,
                 observation.attempt,
                 observation.maxAttempts,
-                observation.delayMs,
-                observation.durationMs,
+                observation.delay,
+                observation.duration,
                 observation.reason,
                 observation.error,
               );
@@ -225,8 +225,8 @@ export function queueLoggingObserver(
       };
       if (observation.attempt !== undefined) fields.attempt = observation.attempt;
       if (observation.maxAttempts !== undefined) fields.maxAttempts = observation.maxAttempts;
-      if (observation.delayMs !== undefined) fields.delayMs = observation.delayMs;
-      if (observation.durationMs !== undefined) fields.durationMs = observation.durationMs;
+      if (observation.delay !== undefined) fields.delay = observation.delay;
+      if (observation.duration !== undefined) fields.duration = observation.duration;
       if (observation.reason !== undefined) fields.reason = observation.reason;
 
       try {

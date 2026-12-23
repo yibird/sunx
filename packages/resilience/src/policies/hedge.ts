@@ -22,7 +22,7 @@ import {
 export interface HedgeSpawnInfo {
   readonly policy: string;
   readonly hedgeIndex: number;
-  readonly delayMs: number;
+  readonly delay: number;
 }
 
 /** `hedge()` / `HedgePolicy` 配置选项（适用于幂等读操作的 P99 尾延迟优化）。 */
@@ -30,10 +30,10 @@ export interface HedgePolicyOptions extends ResilienceRuntimeHooks {
   /** 策略名称，默认 `"hedge"`。 */
   readonly name?: string;
   /** 发起下一次对冲尝试前的等待时间（毫秒，非负有限数）。 */
-  readonly delayMs: number;
+  readonly delay: number;
   /** 除主请求外最多发起的备份对冲次数（正整数），默认 `1`（总并发上限 `1 + maxHedges`）。 */
   readonly maxHedges?: number;
-  /** 可选错误判定：若主请求在 `delayMs` 前失败且返回 `true`（默认 `true`），立即发起下一次对冲。 */
+  /** 可选错误判定：若主请求在 `delay` 前失败且返回 `true`（默认 `true`），立即发起下一次对冲。 */
   readonly shouldHedgeError?: (error: unknown) => boolean;
   /** 每次发起备份对冲请求时触发的旁路回调。 */
   readonly onHedge?: (info: HedgeSpawnInfo) => void;
@@ -41,14 +41,14 @@ export interface HedgePolicyOptions extends ResilienceRuntimeHooks {
 
 /**
  * 对冲请求策略（Tail at Scale）：
- * 主请求超过 `delayMs` 未完成时并发拉起备份尝试，首个成功即返回并立即 `abort` 其余慢请求，
+ * 主请求超过 `delay` 未完成时并发拉起备份尝试，首个成功即返回并立即 `abort` 其余慢请求，
  * 显著降低幂等查询的 P99 长尾延迟。
  */
 export class HedgePolicy implements ResiliencePolicy {
   readonly name: string;
   readonly kind = "hedge" as const;
 
-  readonly #delayMs: number;
+  readonly #delay: number;
   readonly #maxHedges: number;
   readonly #shouldHedgeError: (error: unknown) => boolean;
   readonly #onHedge: ((info: HedgeSpawnInfo) => void) | undefined;
@@ -59,7 +59,7 @@ export class HedgePolicy implements ResiliencePolicy {
       throw new ResilienceConfigurationError("HedgePolicy options must be an object.");
     }
     this.name = assertPolicyName(options.name, "hedge");
-    this.#delayMs = assertNonNegativeFinite(options.delayMs, "delayMs");
+    this.#delay = assertNonNegativeFinite(options.delay, "delay");
     this.#maxHedges =
       options.maxHedges === undefined ? 1 : assertPositiveInteger(options.maxHedges, "maxHedges");
     this.#shouldHedgeError = options.shouldHedgeError ?? (() => true);
@@ -121,7 +121,7 @@ export class HedgePolicy implements ResiliencePolicy {
             kind: this.kind,
             outcome: "success",
             attempt: winnerIndex + 1,
-            durationMs: Math.max(0, this.#emitter.clock.now() - startedAt),
+            duration: Math.max(0, this.#emitter.clock.now() - startedAt),
             metadata: { launchedAttempts: launched },
           });
         }
@@ -140,7 +140,7 @@ export class HedgePolicy implements ResiliencePolicy {
             kind: this.kind,
             outcome: "failure",
             attempt: launched,
-            durationMs: Math.max(0, this.#emitter.clock.now() - startedAt),
+            duration: Math.max(0, this.#emitter.clock.now() - startedAt),
             error,
           });
         }
@@ -159,7 +159,7 @@ export class HedgePolicy implements ResiliencePolicy {
           nextTimer = undefined;
           if (settled || launched >= totalAttempts) return;
           launchAttempt(true);
-        }, this.#delayMs);
+        }, this.#delay);
         nextTimer.unref?.();
       };
 
@@ -172,7 +172,7 @@ export class HedgePolicy implements ResiliencePolicy {
           const info: HedgeSpawnInfo = Object.freeze({
             policy: this.name,
             hedgeIndex: attemptIndex,
-            delayMs: this.#delayMs,
+            delay: this.#delay,
           });
           if (this.#onHedge) {
             try {
@@ -194,7 +194,7 @@ export class HedgePolicy implements ResiliencePolicy {
                 event: RESILIENCE_EVENTS.HedgeSpawned,
                 policy: this.name,
                 hedgeIndex: attemptIndex,
-                delayMs: this.#delayMs,
+                delay: this.#delay,
               },
             );
           }
@@ -204,9 +204,9 @@ export class HedgePolicy implements ResiliencePolicy {
               kind: this.kind,
               outcome: "hedge",
               attempt: attemptIndex + 1,
-              durationMs: Math.max(0, this.#emitter.clock.now() - startedAt),
+              duration: Math.max(0, this.#emitter.clock.now() - startedAt),
               event: RESILIENCE_EVENTS.HedgeSpawned,
-              metadata: { hedgeIndex: attemptIndex, delayMs: this.#delayMs },
+              metadata: { hedgeIndex: attemptIndex, delay: this.#delay },
             });
           }
         }
@@ -266,7 +266,7 @@ export class HedgePolicy implements ResiliencePolicy {
       name: this.name,
       kind: this.kind,
       metrics: Object.freeze({
-        delayMs: this.#delayMs,
+        delay: this.#delay,
         maxHedges: this.#maxHedges,
       }),
     });

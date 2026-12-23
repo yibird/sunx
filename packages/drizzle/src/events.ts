@@ -20,7 +20,7 @@ export type DrizzleEventName = (typeof DRIZZLE_EVENTS)[keyof typeof DRIZZLE_EVEN
 export interface DrizzleDatabaseConnectedEvent {
   readonly connection: string;
   readonly dialect: string;
-  readonly durationMs: number;
+  readonly duration: number;
   readonly timestamp: number;
 }
 
@@ -41,7 +41,7 @@ export interface DrizzleTransactionCommittedEvent {
   readonly connection: string;
   readonly propagation: TransactionPropagation;
   readonly depth: number;
-  readonly durationMs: number;
+  readonly duration: number;
   readonly timestamp: number;
 }
 
@@ -49,7 +49,7 @@ export interface DrizzleTransactionRolledBackEvent {
   readonly connection: string;
   readonly propagation: TransactionPropagation;
   readonly depth: number;
-  readonly durationMs: number;
+  readonly duration: number;
   readonly reason: "error" | "aborted";
   readonly timestamp: number;
 }

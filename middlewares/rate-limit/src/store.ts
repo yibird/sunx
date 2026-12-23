@@ -7,7 +7,7 @@ export interface RateLimitConsumeResult {
 }
 
 export interface RateLimitStore {
-  consume(key: string, windowMs: number): RateLimitConsumeResult | Promise<RateLimitConsumeResult>;
+  consume(key: string, window: number): RateLimitConsumeResult | Promise<RateLimitConsumeResult>;
   dispose?(): void | Promise<void>;
 }
 
@@ -29,18 +29,18 @@ export class MemoryRateLimitStore implements RateLimitStore {
   readonly #interval: number;
   #timer: ReturnType<typeof setInterval> | undefined;
 
-  constructor(max = 10_000, windowMs = 60_000) {
+  constructor(max = 10_000, window = 60_000) {
     checkPosInt(max, "MemoryRateLimitStore maxEntries must be a positive integer.");
-    checkPosFinite(windowMs, "MemoryRateLimitStore windowMs must be a positive finite number.");
+    checkPosFinite(window, "MemoryRateLimitStore window must be a positive finite number.");
     this.#max = max;
-    this.#interval = Math.min(Math.max(windowMs, 1_000), 60_000);
+    this.#interval = Math.min(Math.max(window, 1_000), 60_000);
   }
 
   get size(): number {
     return this.#buckets.size;
   }
 
-  consume(key: string, windowMs: number): RateLimitConsumeResult {
+  consume(key: string, window: number): RateLimitConsumeResult {
     const now = Date.now();
     const cur = this.#buckets.get(key);
     if (cur && cur.resetAt > now) {
@@ -60,7 +60,7 @@ export class MemoryRateLimitStore implements RateLimitStore {
         if (oldest !== undefined) this.#buckets.delete(oldest);
       }
     }
-    const bucket = { count: 1, resetAt: now + windowMs };
+    const bucket = { count: 1, resetAt: now + window };
     this.#buckets.set(key, bucket);
     if (!this.#timer) {
       this.#timer = setInterval(() => {

@@ -129,7 +129,7 @@ const uninstall = scheduleTelemetry(app.events, telemetry);
 
 - **指标**：`schedule.runs`、`schedule.run.duration`（毫秒）、`scheduler.lifecycle`。
 - **属性**：`schedule.id`、`schedule.outcome`（`succeeded` / `failed` / `timedOut` / `skipped`）、`schedule.skip.reason`、`scheduler.action`（`started` / `stopping` / `stopped`）。
-- `ScheduleTimedOut` 优先使用 `durationMs`，缺失时自动回退到 `timeout`。
+- `ScheduleTimedOut` 优先使用 `duration`，缺失时自动回退到 `timeout`。
 
 ## Storage
 

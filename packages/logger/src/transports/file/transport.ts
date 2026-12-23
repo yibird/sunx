@@ -37,7 +37,7 @@ export class FileTransport implements LogTransport {
   readonly #eolLen: number;
   readonly #highWaterMark: number;
   readonly #maxBufferBytes: number;
-  readonly #flushIntervalMs: number;
+  readonly #flushInterval: number;
   readonly #maxSize: number | undefined;
   readonly #daily: boolean;
   readonly #useRope: boolean;
@@ -99,10 +99,10 @@ export class FileTransport implements LogTransport {
       );
     }
 
-    this.#flushIntervalMs = options.flushIntervalMs ?? 1000;
-    if (!Number.isInteger(this.#flushIntervalMs) || this.#flushIntervalMs < 0) {
+    this.#flushInterval = options.flushInterval ?? 1000;
+    if (!Number.isInteger(this.#flushInterval) || this.#flushInterval < 0) {
       throw new LoggerConfigurationError(
-        "FileTransport flushIntervalMs must be a non-negative integer.",
+        "FileTransport flushInterval must be a non-negative integer.",
       );
     }
 
@@ -131,12 +131,12 @@ export class FileTransport implements LogTransport {
     this.#now = options.now ?? Date.now;
     this.#onError = options.onError;
 
-    if (this.#flushIntervalMs > 0) {
+    if (this.#flushInterval > 0) {
       this.#flushTimer = setInterval(() => {
         if (this.#hasPending() && !this.#closing && !this.#closed) {
           this.#triggerDrain();
         }
-      }, this.#flushIntervalMs);
+      }, this.#flushInterval);
       // 定时器不阻塞进程正常退出。
       this.#flushTimer.unref?.();
     }
@@ -298,7 +298,7 @@ export class FileTransport implements LogTransport {
     }
 
     // 仅在启用按天轮转时于热路径采样时钟；纯按大小轮转延迟至实际轮转时再读取时间。
-    this.#queue.push({ data, bytes: data.byteLength, timestampMs: this.#daily ? this.#now() : 0 });
+    this.#queue.push({ data, bytes: data.byteLength, timestamp: this.#daily ? this.#now() : 0 });
     this.#queuedBytes += data.byteLength;
     this.#scheduleOrDrain();
   }
@@ -491,7 +491,7 @@ export class FileTransport implements LogTransport {
       let flushedIndex = 0;
 
       try {
-        await this.#file.ensureOpen(batch[0]!.timestampMs);
+        await this.#file.ensureOpen(batch[0]!.timestamp);
 
         // 轮转模式：合并相邻无需轮转的片段，触达大小或跨天边界时再切分。
         let pendingChunks: Uint8Array[] = [];
@@ -513,10 +513,10 @@ export class FileTransport implements LogTransport {
           if (
             this.#daily &&
             (this.#file.currentDateKey === undefined ||
-              chunk.timestampMs >= this.#file.nextDayBoundaryMs ||
-              chunk.timestampMs < this.#file.currentDayStartMs)
+              chunk.timestamp >= this.#file.nextDayBoundary ||
+              chunk.timestamp < this.#file.currentDayStart)
           ) {
-            nextDayWindow = computeDayWindow(chunk.timestampMs, this.#timezone);
+            nextDayWindow = computeDayWindow(chunk.timestamp, this.#timezone);
           }
 
           const needsDailyRotate =
@@ -532,13 +532,13 @@ export class FileTransport implements LogTransport {
 
           if (needsDailyRotate || needsSizeRotate) {
             await flushSegment(i);
-            const rotateNowMs = this.#daily ? chunk.timestampMs : this.#now();
+            const rotateNow = this.#daily ? chunk.timestamp : this.#now();
             const archiveDateKey =
-              this.#file.currentDateKey ?? formatDateKey(rotateNowMs, this.#timezone);
+              this.#file.currentDateKey ?? formatDateKey(rotateNow, this.#timezone);
             await this.#file.rotateActiveFile(
               needsDailyRotate ? "daily" : "size",
               archiveDateKey,
-              rotateNowMs,
+              rotateNow,
             );
             if (nextDayWindow !== undefined) {
               this.#file.applyDayWindow(nextDayWindow);

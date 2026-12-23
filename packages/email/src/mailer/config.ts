@@ -65,8 +65,8 @@ export interface MailerOptions<Templates extends EmailTemplateMap = EmailTemplat
 
 export interface NormalizedRetryConfig {
   readonly maxAttempts: number;
-  readonly delayMs: number;
-  readonly maxDelayMs: number;
+  readonly delay: number;
+  readonly maxDelay: number;
   readonly jitter: boolean;
 }
 

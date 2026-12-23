@@ -7,11 +7,11 @@ interface WindowBucket {
 
 /** 按时间桶统计当前滑动窗口内的调用结果。 */
 export class CircuitWindow {
-  readonly #bucketMs: number;
+  readonly #bucket: number;
   readonly #buckets: WindowBucket[];
 
-  constructor(windowMs: number, bucketCount: number) {
-    this.#bucketMs = Math.max(1, windowMs / bucketCount);
+  constructor(window: number, bucketCount: number) {
+    this.#bucket = Math.max(1, window / bucketCount);
     this.#buckets = Array.from({ length: bucketCount }, () => ({
       slot: -1,
       total: 0,
@@ -21,7 +21,7 @@ export class CircuitWindow {
   }
 
   record(now: number, failed: boolean, slow: boolean): void {
-    const slot = Math.floor(now / this.#bucketMs);
+    const slot = Math.floor(now / this.#bucket);
     const index = ((slot % this.#buckets.length) + this.#buckets.length) % this.#buckets.length;
     const bucket = this.#buckets[index]!;
     if (bucket.slot !== slot) {
@@ -36,7 +36,7 @@ export class CircuitWindow {
   }
 
   aggregate(now: number): { total: number; failed: number; slow: number } {
-    const nowSlot = Math.floor(now / this.#bucketMs);
+    const nowSlot = Math.floor(now / this.#bucket);
     const oldestValidSlot = nowSlot - this.#buckets.length + 1;
     let total = 0;
     let failed = 0;

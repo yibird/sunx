@@ -24,7 +24,7 @@ export interface WebhookEmailTransportOptions {
   /** 固定附加到每次请求的静态 HTTP 头（如鉴权 Token）。 */
   readonly headers?: Readonly<Record<string, string>>;
   /** 单次 HTTP 请求超时毫秒数，默认 `10000`。 */
-  readonly timeoutMs?: number;
+  readonly timeout?: number;
   /** 可选自定义 `fetch` 实现，默认使用 `globalThis.fetch`。 */
   readonly fetch?: WebhookFetchLike;
   /** 可选请求体签名钩子（例如计算 HMAC-SHA256 签名头）。 */
@@ -135,7 +135,7 @@ export class WebhookEmailTransport implements EmailTransport {
   readonly #url: string;
   readonly #method: "POST" | "PUT";
   readonly #baseHeaders: Readonly<Record<string, string>>;
-  readonly #timeoutMs: number;
+  readonly #timeout: number;
   readonly #fetch: WebhookFetchLike;
   readonly #sign: WebhookSignHook | undefined;
 
@@ -160,13 +160,13 @@ export class WebhookEmailTransport implements EmailTransport {
       throw new EmailConfigurationError("WebhookEmailTransport headers are invalid.", { cause });
     }
 
-    const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-    if (!Number.isInteger(timeoutMs) || timeoutMs <= 0) {
+    const timeout = options.timeout ?? DEFAULT_TIMEOUT_MS;
+    if (!Number.isInteger(timeout) || timeout <= 0) {
       throw new EmailConfigurationError(
-        "WebhookEmailTransport timeoutMs must be a positive integer.",
+        "WebhookEmailTransport timeout must be a positive integer.",
       );
     }
-    this.#timeoutMs = timeoutMs;
+    this.#timeout = timeout;
 
     if (options.fetch !== undefined) {
       if (typeof options.fetch !== "function") {
@@ -243,8 +243,8 @@ export class WebhookEmailTransport implements EmailTransport {
 
     const timer = setTimeout(() => {
       timedOut = true;
-      controller.abort(new Error(`Webhook request timed out after ${this.#timeoutMs}ms.`));
-    }, this.#timeoutMs);
+      controller.abort(new Error(`Webhook request timed out after ${this.#timeout}ms.`));
+    }, this.#timeout);
     timer.unref?.();
 
     let response: Response;
@@ -265,7 +265,7 @@ export class WebhookEmailTransport implements EmailTransport {
       if (timedOut) {
         throw new EmailTransportError(
           this.name,
-          `Webhook request timed out after ${this.#timeoutMs}ms.`,
+          `Webhook request timed out after ${this.#timeout}ms.`,
           { retryable: true, cause },
         );
       }

@@ -7,7 +7,7 @@
 以下子路径构成 `@sunxjs/queue` 的公开 API；`src/` 内部深路径不属于稳定契约：
 
 - `@sunxjs/queue`：核心运行时（`Queue`、`QueueManager`、`QueueModule`、`createQueueManager`、`@Processor`、`@Process`、`MemoryQueueDriver`、`JsonQueueSerializer`、`calculateBackoffDelay`、`SystemQueueClock`、`QUEUE_EVENTS` 与全部错误类，以及 `QueueInterceptor` / `QueueEnqueueInterceptorContext` 等契约类型）。零第三方依赖，且绝不从根入口导入 `redis` / `bullmq` / `rabbitmq`。
-- `@sunxjs/queue/redis`：`RedisQueueDriver`、`PROMOTE_DELAYED_LUA`、`START_JOB_LUA`、`ACK_JOB_LUA` 及 `RedisQueueClient` 契约（基于 Bun 1.4+ 原生 `Bun.RedisClient`，零第三方依赖；支持 `EVALSHA` 缓存与 `NOSCRIPT` 回退，及 `removeOnComplete` / `maxCompletedJobs` / `completedJobTtlMs` / `maxDeadLetters` 有界内存保护）。
+- `@sunxjs/queue/redis`：`RedisQueueDriver`、`PROMOTE_DELAYED_LUA`、`START_JOB_LUA`、`ACK_JOB_LUA` 及 `RedisQueueClient` 契约（基于 Bun 1.4+ 原生 `Bun.RedisClient`，零第三方依赖；支持 `EVALSHA` 缓存与 `NOSCRIPT` 回退，及 `removeOnComplete` / `maxCompletedJobs` / `completedJobTtl` / `maxDeadLetters` 有界内存保护）。
 - `@sunxjs/queue/bullmq`：`BullMQQueueDriver`（可选 peer `bullmq >=5.0.0`，支持注入实例/构造函数）。
 - `@sunxjs/queue/rabbitmq`：`RabbitMQQueueDriver`（可选 peer `rabbitmq-client >=4.0.0`，内置断线重连、Publisher Confirms 与每消费者独立 Channel，支持注入共享 `Connection` / 模块）。
 - `@sunxjs/queue/testing`：`verifyQueueDriverContract()` 通用驱动契约测试套件。
@@ -16,7 +16,7 @@
 
 每个 `QueueDriver` 必须暴露冻结的只读 `capabilities` 对象：
 
-- `delay`：为 `false` 时，传 `delayMs > 0` 立即抛出 `QueueCapabilityError`。
+- `delay`：为 `false` 时，传 `delay > 0` 立即抛出 `QueueCapabilityError`。
 - `priority`：为 `false` 时，传 `priority` 立即抛出 `QueueCapabilityError`。
 - `deduplication`：为 `false` 时，入队传自定义 `jobId` 立即抛出 `QueueCapabilityError`。
 - `jobLookup`：为 `false` 时，调用 `getJob()` / `removeJob()` 立即抛出 `QueueCapabilityError`。

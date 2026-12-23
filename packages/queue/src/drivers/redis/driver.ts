@@ -58,9 +58,9 @@ export class RedisQueueDriver implements QueueDriver {
   readonly #keys: RedisKeySpace;
   readonly #consumerGroup: string;
   readonly #consumerName: string;
-  readonly #pollIntervalMs: number;
+  readonly #pollInterval: number;
   readonly #promoteBatchSize: number;
-  readonly #defaultDeduplicationTtlMs: number;
+  readonly #defaultDeduplicationTtl: number;
   readonly #hasExplicitLogger: boolean;
   #logger: Logger;
   readonly #clock: QueueClock;
@@ -85,30 +85,30 @@ export class RedisQueueDriver implements QueueDriver {
       options.consumerName === undefined
         ? `worker-${crypto.randomUUID().slice(0, 8)}`
         : assertPrefix(options.consumerName, "consumerName");
-    this.#pollIntervalMs =
-      options.pollIntervalMs === undefined
+    this.#pollInterval =
+      options.pollInterval === undefined
         ? 50
-        : assertInteger(options.pollIntervalMs, 1, 60_000, "pollIntervalMs");
-    const claimIdleMs =
-      options.claimIdleMs === undefined
+        : assertInteger(options.pollInterval, 1, 60_000, "pollInterval");
+    const claimIdle =
+      options.claimIdle === undefined
         ? 30_000
-        : assertInteger(options.claimIdleMs, 1, 86_400_000, "claimIdleMs");
-    const claimIntervalMs =
-      options.claimIntervalMs === undefined
+        : assertInteger(options.claimIdle, 1, 86_400_000, "claimIdle");
+    const claimInterval =
+      options.claimInterval === undefined
         ? 5_000
-        : assertInteger(options.claimIntervalMs, 1, 86_400_000, "claimIntervalMs");
+        : assertInteger(options.claimInterval, 1, 86_400_000, "claimInterval");
     this.#promoteBatchSize =
       options.promoteBatchSize === undefined
         ? 100
         : assertInteger(options.promoteBatchSize, 1, 10_000, "promoteBatchSize");
-    this.#defaultDeduplicationTtlMs =
-      options.defaultDeduplicationTtlMs === undefined
+    this.#defaultDeduplicationTtl =
+      options.defaultDeduplicationTtl === undefined
         ? 86_400_000
         : assertInteger(
-            options.defaultDeduplicationTtlMs,
+            options.defaultDeduplicationTtl,
             1,
             2_147_483_647,
-            "defaultDeduplicationTtlMs",
+            "defaultDeduplicationTtl",
           );
     const removeOnComplete =
       options.removeOnComplete === undefined
@@ -118,22 +118,22 @@ export class RedisQueueDriver implements QueueDriver {
       options.maxCompletedJobs === undefined
         ? 10_000
         : assertInteger(options.maxCompletedJobs, 1, Number.MAX_SAFE_INTEGER, "maxCompletedJobs");
-    const completedJobTtlMs =
-      options.completedJobTtlMs === undefined
+    const completedJobTtl =
+      options.completedJobTtl === undefined
         ? 86_400_000
-        : assertInteger(options.completedJobTtlMs, 0, Number.MAX_SAFE_INTEGER, "completedJobTtlMs");
+        : assertInteger(options.completedJobTtl, 0, Number.MAX_SAFE_INTEGER, "completedJobTtl");
     const maxDeadLetters =
       options.maxDeadLetters === undefined
         ? 10_000
         : assertInteger(options.maxDeadLetters, 1, Number.MAX_SAFE_INTEGER, "maxDeadLetters");
-    const promoteIntervalMs =
-      options.promoteIntervalMs === undefined
+    const promoteInterval =
+      options.promoteInterval === undefined
         ? 100
-        : assertInteger(options.promoteIntervalMs, 1, 60_000, "promoteIntervalMs");
-    const pauseSyncIntervalMs =
-      options.pauseSyncIntervalMs === undefined
+        : assertInteger(options.promoteInterval, 1, 60_000, "promoteInterval");
+    const pauseSyncInterval =
+      options.pauseSyncInterval === undefined
         ? 1_000
-        : assertInteger(options.pauseSyncIntervalMs, 1, 60_000, "pauseSyncIntervalMs");
+        : assertInteger(options.pauseSyncInterval, 1, 60_000, "pauseSyncInterval");
     this.#hasExplicitLogger = options.logger !== undefined;
     if (options.logger !== undefined) {
       if (!isNonArrayObject(options.logger) || typeof options.logger.error !== "function") {
@@ -174,14 +174,14 @@ export class RedisQueueDriver implements QueueDriver {
       keys: this.#keys,
       consumerGroup: this.#consumerGroup,
       consumerName: this.#consumerName,
-      claimIdleMs,
-      claimIntervalMs,
+      claimIdle,
+      claimInterval,
       removeOnComplete,
       maxCompletedJobs,
-      completedJobTtlMs,
+      completedJobTtl,
       maxDeadLetters,
-      promoteIntervalMs,
-      pauseSyncIntervalMs,
+      promoteInterval,
+      pauseSyncInterval,
       getLogger: () => this.#logger,
       clock: this.#clock,
       isClosed: () => this.#closed,
@@ -217,10 +217,10 @@ export class RedisQueueDriver implements QueueDriver {
       this.#keys.delayed(job.queue),
       this.#keys.stream(job.queue),
     ];
-    const args = [job.id, raw, String(stored.availableAt), job.delayMs > 0 ? "1" : "0"];
+    const args = [job.id, raw, String(stored.availableAt), job.delay > 0 ? "1" : "0"];
     if (job.deduplicationKey !== undefined) {
       keys.push(this.#keys.dedup(job.queue, job.deduplicationKey));
-      args.push(String(job.deduplicationTtlMs ?? this.#defaultDeduplicationTtlMs));
+      args.push(String(job.deduplicationTtl ?? this.#defaultDeduplicationTtl));
     }
     const result = await this.#commands.evalScript(
       ENQUEUE_JOB_SCRIPT,
@@ -274,13 +274,13 @@ export class RedisQueueDriver implements QueueDriver {
           keys.push(dedupKey);
           dedupKeyIndex.set(dedupKey, dedupIdx);
         }
-        dedupTtl = job.deduplicationTtlMs ?? this.#defaultDeduplicationTtlMs;
+        dedupTtl = job.deduplicationTtl ?? this.#defaultDeduplicationTtl;
       }
       args.push(
         job.id,
         JSON.stringify(stored),
         String(stored.availableAt),
-        job.delayMs > 0 ? "1" : "0",
+        job.delay > 0 ? "1" : "0",
         String(dedupIdx),
         String(dedupTtl),
       );
@@ -331,7 +331,7 @@ export class RedisQueueDriver implements QueueDriver {
     const sub: RedisSubscriptionRuntime = {
       queue,
       concurrency: Math.max(1, options.concurrency),
-      pollIntervalMs: options.pollIntervalMs ?? this.#pollIntervalMs,
+      pollInterval: options.pollInterval ?? this.#pollInterval,
       handler,
       inFlight: 0,
       paused: false,
@@ -483,7 +483,7 @@ export class RedisQueueDriver implements QueueDriver {
       headers: record.headers,
       attempt: 0,
       maxAttempts: record.maxAttempts,
-      delayMs: 0,
+      delay: 0,
       ...(existing?.backoff === undefined ? {} : { backoff: existing.backoff }),
       ...(existing?.timeout === undefined ? {} : { timeout: existing.timeout }),
       ...(existing?.deduplicationKey === undefined
@@ -576,13 +576,13 @@ export class RedisQueueDriver implements QueueDriver {
       headers: job.headers,
       attempt: job.attempt,
       maxAttempts: job.maxAttempts,
-      delayMs: job.delayMs,
+      delay: job.delay,
       ...(job.backoff === undefined ? {} : { backoff: job.backoff }),
       ...(job.timeout === undefined ? {} : { timeout: job.timeout }),
       ...(job.deduplicationKey === undefined ? {} : { deduplicationKey: job.deduplicationKey }),
       createdAt: job.createdAt,
-      availableAt: now + Math.max(0, job.delayMs),
-      status: job.delayMs > 0 ? "delayed" : "waiting",
+      availableAt: now + Math.max(0, job.delay),
+      status: job.delay > 0 ? "delayed" : "waiting",
       ...(job.driverOptions === undefined ? {} : { driverOptions: job.driverOptions }),
     };
   }

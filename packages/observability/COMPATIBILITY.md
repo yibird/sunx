@@ -67,7 +67,7 @@
 - 通过 `SCHEDULE_EVENTS` 常量订阅 Core `EventBus` 事件；返回的取消订阅函数严格幂等。
 - 指标：
   - `schedule.runs`（Counter）：`schedule.id`（缺失或空字符串降级为 `"<unknown>"`）、`schedule.outcome`（`succeeded` / `failed` / `timedOut` / `skipped`）；`skipped` 事件负载携带非空字符串 `reason` 时附加 `schedule.skip.reason`。
-  - `schedule.run.duration`（Histogram，毫秒）：仅记录非负有限毫秒数；`ScheduleTimedOut` 优先使用 `durationMs`，缺失时回退到 `timeout`。
+  - `schedule.run.duration`（Histogram，毫秒）：仅记录非负有限毫秒数；`ScheduleTimedOut` 优先使用 `duration`，缺失时回退到 `timeout`。
   - `scheduler.lifecycle`（Counter）：`scheduler.action`（`started` / `stopping` / `stopped`）。
 
 ## Storage 桥接（`storageTelemetry`）
@@ -85,8 +85,8 @@
   - `queueEventsTelemetry(events, telemetry, options?)`：通过 `QUEUE_EVENTS` 常量订阅全部 9 类 Core `EventBus` 事件（含 Worker 生命周期），返回的取消订阅函数严格幂等。
 - 指标：
   - `queue.jobs`（Counter）：所有任务观测/事件均递增；属性包含 `queue.name`、`queue.job`（缺失或空字符串降级为 `"<unknown>"`）、`queue.outcome`（`enqueued` / `started` / `completed` / `retrying` / `failed` / `deadLettered` / `timedOut`）。
-  - `queue.job.duration`（Histogram，毫秒）：仅记录非负有限毫秒数；在 `queueEventsTelemetry` 中，`JobTimedOut` 优先使用 `durationMs`，缺失时回退到 `timeout`。
-  - `queue.job.delay`（Histogram，毫秒）：在 `retrying` 时记录所有非负有限退避毫秒数（含 `0`），在 `enqueued` 时仅记录正数 `delayMs > 0`（避免非延迟任务的 `0` 稀释延迟分布）。
+  - `queue.job.duration`（Histogram，毫秒）：仅记录非负有限毫秒数；在 `queueEventsTelemetry` 中，`JobTimedOut` 优先使用 `duration`，缺失时回退到 `timeout`。
+  - `queue.job.delay`（Histogram，毫秒）：在 `retrying` 时记录所有非负有限退避毫秒数（含 `0`），在 `enqueued` 时仅记录正数 `delay > 0`（避免非延迟任务的 `0` 稀释延迟分布）。
   - `queue.errors`（Counter）：在 `failed` / `deadLettered` / `timedOut` 时递增；错误对象携带异常类名时自动附加 `error.type`。
   - `queue.worker.lifecycle`（Counter，由 `queueEventsTelemetry` 记录）：属性包含 `queue.name`、`queue.worker.action`（`started` / `stopped`），按需附加 `queue.driver`（优先 `options.driver`，否则取事件负载中的非空 `driver`）。
 - 均支持可选 `QueueTelemetryOptions`（`driver` 映射为 `queue.driver`，空字符串忽略；自定义低基数 `attributes` 不会覆盖内置 `queue.*` 与 `error.type`），且绝不记录 `jobId` 或任务负载。

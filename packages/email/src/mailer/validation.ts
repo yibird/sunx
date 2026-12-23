@@ -79,8 +79,8 @@ export function normalizeRetryConfig(retry: EmailRetryOptions | undefined): Norm
   if (retry === undefined) {
     return Object.freeze({
       maxAttempts: DEFAULT_RETRY_MAX_ATTEMPTS,
-      delayMs: DEFAULT_RETRY_DELAY_MS,
-      maxDelayMs: DEFAULT_RETRY_MAX_DELAY_MS,
+      delay: DEFAULT_RETRY_DELAY_MS,
+      maxDelay: DEFAULT_RETRY_MAX_DELAY_MS,
       jitter: true,
     });
   }
@@ -93,16 +93,12 @@ export function normalizeRetryConfig(retry: EmailRetryOptions | undefined): Norm
     DEFAULT_RETRY_MAX_ATTEMPTS,
     "retry.maxAttempts",
   );
-  const delayMs = assertNonNegativeInteger(retry.delayMs, DEFAULT_RETRY_DELAY_MS, "retry.delayMs");
-  const defaultMaxDelay = Math.max(DEFAULT_RETRY_MAX_DELAY_MS, delayMs);
-  const maxDelayMs = assertNonNegativeInteger(
-    retry.maxDelayMs,
-    defaultMaxDelay,
-    "retry.maxDelayMs",
-  );
-  if (maxDelayMs < delayMs) {
+  const delay = assertNonNegativeInteger(retry.delay, DEFAULT_RETRY_DELAY_MS, "retry.delay");
+  const defaultMaxDelay = Math.max(DEFAULT_RETRY_MAX_DELAY_MS, delay);
+  const maxDelay = assertNonNegativeInteger(retry.maxDelay, defaultMaxDelay, "retry.maxDelay");
+  if (maxDelay < delay) {
     throw new EmailConfigurationError(
-      "retry.maxDelayMs must be greater than or equal to retry.delayMs.",
+      "retry.maxDelay must be greater than or equal to retry.delay.",
     );
   }
   const jitter = retry.jitter ?? true;
@@ -112,8 +108,8 @@ export function normalizeRetryConfig(retry: EmailRetryOptions | undefined): Norm
 
   return Object.freeze({
     maxAttempts,
-    delayMs,
-    maxDelayMs,
+    delay,
+    maxDelay,
     jitter,
   });
 }

@@ -38,7 +38,7 @@ export class DrizzleTransactionHost<TDb extends object = any> {
   readonly name: string;
   readonly db: TDb;
   readonly #sqliteClient: Database | undefined;
-  readonly #acquireTimeoutMs: number;
+  readonly #acquireTimeout: number;
   readonly #logger: Logger | undefined;
   readonly #eventBus: EventBus | undefined;
   readonly #als = new AsyncLocalStorage<TransactionStore>();
@@ -62,7 +62,7 @@ export class DrizzleTransactionHost<TDb extends object = any> {
       (isBunSqliteClient((db as { $client?: unknown }).$client)
         ? (db as { $client: Database }).$client
         : undefined);
-    this.#acquireTimeoutMs = options.acquireTimeout ?? Infinity;
+    this.#acquireTimeout = options.acquireTimeout ?? Infinity;
     this.#logger = options.logger;
     this.#eventBus = options.eventBus;
   }
@@ -245,7 +245,7 @@ export class DrizzleTransactionHost<TDb extends object = any> {
     const coordinator = getSqliteTurnCoordinator(client);
     return coordinator.runInTurn(
       this.name,
-      this.#acquireTimeoutMs,
+      this.#acquireTimeout,
       async () => {
         const startedAt = Date.now();
         let rolledBackReason: "error" | "aborted" = "error";
@@ -285,7 +285,7 @@ export class DrizzleTransactionHost<TDb extends object = any> {
             connection: this.name,
             propagation,
             depth: 0,
-            durationMs: Date.now() - startedAt,
+            duration: Date.now() - startedAt,
             timestamp: Date.now(),
           });
           if (localFrame.afterCommit.length > 0) {
@@ -304,14 +304,14 @@ export class DrizzleTransactionHost<TDb extends object = any> {
             connection: this.name,
             propagation,
             depth: 0,
-            durationMs: Date.now() - startedAt,
+            duration: Date.now() - startedAt,
             reason: rolledBackReason,
             timestamp: Date.now(),
           });
           throw error;
         }
       },
-      (connectionName, timeoutMs) => new AcquireTimeoutError(connectionName, timeoutMs),
+      (connectionName, timeout) => new AcquireTimeoutError(connectionName, timeout),
     );
   }
 
@@ -365,7 +365,7 @@ export class DrizzleTransactionHost<TDb extends object = any> {
         connection: this.name,
         propagation: "nested",
         depth,
-        durationMs: Date.now() - startedAt,
+        duration: Date.now() - startedAt,
         timestamp: Date.now(),
       });
       return result;
@@ -382,7 +382,7 @@ export class DrizzleTransactionHost<TDb extends object = any> {
         connection: this.name,
         propagation: "nested",
         depth,
-        durationMs: Date.now() - startedAt,
+        duration: Date.now() - startedAt,
         reason: rolledBackReason,
         timestamp: Date.now(),
       });
@@ -452,7 +452,7 @@ export class DrizzleTransactionHost<TDb extends object = any> {
         connection: this.name,
         propagation,
         depth: 0,
-        durationMs: Date.now() - startedAt,
+        duration: Date.now() - startedAt,
         timestamp: Date.now(),
       });
       if (localFrame && localFrame.afterCommit.length > 0) {
@@ -464,7 +464,7 @@ export class DrizzleTransactionHost<TDb extends object = any> {
         connection: this.name,
         propagation,
         depth: 0,
-        durationMs: Date.now() - startedAt,
+        duration: Date.now() - startedAt,
         reason: rolledBackReason,
         timestamp: Date.now(),
       });
@@ -533,7 +533,7 @@ export class DrizzleTransactionHost<TDb extends object = any> {
         connection: this.name,
         propagation: "nested",
         depth,
-        durationMs: Date.now() - startedAt,
+        duration: Date.now() - startedAt,
         timestamp: Date.now(),
       });
       return value;
@@ -542,7 +542,7 @@ export class DrizzleTransactionHost<TDb extends object = any> {
         connection: this.name,
         propagation: "nested",
         depth,
-        durationMs: Date.now() - startedAt,
+        duration: Date.now() - startedAt,
         reason: rolledBackReason,
         timestamp: Date.now(),
       });

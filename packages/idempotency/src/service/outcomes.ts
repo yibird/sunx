@@ -16,7 +16,7 @@ import {
   IdempotencyStoreError,
 } from "../errors.ts";
 import { IDEMPOTENCY_EVENTS } from "../events.ts";
-import { elapsedMs, safeReason } from "./options.ts";
+import { elapsed, safeReason } from "./options.ts";
 import type { IdempotencyBeginResult } from "./types.ts";
 
 interface IdempotencyOutcomesHost {
@@ -39,12 +39,12 @@ export class IdempotencyOutcomes {
     // 指纹校验必须 fail-closed：只要已存记录带指纹，本次请求就必须携带完全一致的指纹；
     // 「一方有指纹、另一方没有」同样视为不匹配，否则攻击者或缺陷客户端可用同一 Key 换 Body 重放。
     if (incomingFingerprint !== record.fingerprint) {
-      const durationMs = elapsedMs(startedAt);
+      const duration = elapsed(startedAt);
       this.logWarn("Idempotency request fingerprint mismatch", {
         event: IDEMPOTENCY_EVENTS.RecordMismatch,
         key,
         store: this.host.store.name,
-        durationMs,
+        duration,
       });
       this.emit(IDEMPOTENCY_EVENTS.RecordMismatch, {
         key,
@@ -55,7 +55,7 @@ export class IdempotencyOutcomes {
         operation: "mismatch",
         store: this.host.store.name,
         key,
-        durationMs,
+        duration,
         replayed: false,
       });
       throw new IdempotencyPayloadMismatchError(key);
@@ -73,26 +73,26 @@ export class IdempotencyOutcomes {
       this.recordConflict(key, "completed", "reject", startedAt);
       throw new IdempotencyConflictError(key, "completed");
     }
-    const durationMs = elapsedMs(startedAt);
+    const duration = elapsed(startedAt);
     this.logDebug("Idempotency record replayed", {
       event: IDEMPOTENCY_EVENTS.RecordReplayed,
       key,
       store: this.host.store.name,
       waited,
-      durationMs,
+      duration,
     });
     this.emit(IDEMPOTENCY_EVENTS.RecordReplayed, {
       key,
       store: this.host.store.name,
       waited,
-      durationMs,
+      duration,
       timestamp: this.host.clock.now(),
     });
     this.observe({
       operation: "replay",
       store: this.host.store.name,
       key,
-      durationMs,
+      duration,
       replayed: true,
     });
     return { status: "replayed", record, waited };
@@ -104,14 +104,14 @@ export class IdempotencyOutcomes {
     strategy: IdempotencyConflictStrategy,
     startedAt: number,
   ): void {
-    const durationMs = elapsedMs(startedAt);
+    const duration = elapsed(startedAt);
     this.logDebug("Idempotency conflict detected", {
       event: IDEMPOTENCY_EVENTS.RecordConflict,
       key,
       store: this.host.store.name,
       reason,
       strategy,
-      durationMs,
+      duration,
     });
     this.emit(IDEMPOTENCY_EVENTS.RecordConflict, {
       key,
@@ -124,7 +124,7 @@ export class IdempotencyOutcomes {
       operation: "conflict",
       store: this.host.store.name,
       key,
-      durationMs,
+      duration,
       replayed: false,
     });
   }
@@ -136,7 +136,7 @@ export class IdempotencyOutcomes {
     error: unknown,
     startedAt: number,
   ): IdempotencyBeginResult<never> {
-    const durationMs = elapsedMs(startedAt);
+    const duration = elapsed(startedAt);
     const wrapped =
       error instanceof IdempotencyStoreError
         ? error
@@ -154,7 +154,7 @@ export class IdempotencyOutcomes {
       operation,
       failureMode,
       reason: safeReason(error),
-      durationMs,
+      duration,
     });
     this.emit(IDEMPOTENCY_EVENTS.StoreFailed, {
       key,
@@ -168,7 +168,7 @@ export class IdempotencyOutcomes {
       operation: "store-error",
       store: this.host.store.name,
       key,
-      durationMs,
+      duration,
       error: wrapped,
     });
 

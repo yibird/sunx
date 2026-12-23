@@ -43,7 +43,7 @@ function scheduleAttributes(record: Record<string, unknown>, outcome: string): T
  * - 属性：`schedule.id`、`schedule.outcome`（`succeeded` / `failed` / `timedOut` / `skipped`）、
  *   `schedule.skip.reason`（仅 `skipped` 且负载含非空 `reason` 时附加）、
  *   `scheduler.action`（`started` / `stopping` / `stopped`）。
- * - `ScheduleTimedOut` 优先使用 `durationMs`，缺失时回退到 `timeout`，避免超时任务从耗时直方图丢失。
+ * - `ScheduleTimedOut` 优先使用 `duration`，缺失时回退到 `timeout`，避免超时任务从耗时直方图丢失。
  */
 export function scheduleTelemetry(events: EventBus, telemetry: Telemetry): () => void {
   const attrsCache = createBoundedCache<TelemetryAttributes>(512);
@@ -66,9 +66,7 @@ export function scheduleTelemetry(events: EventBus, telemetry: Telemetry): () =>
       safeTelemetry(() => telemetry.counter?.("schedule.runs", 1, attributes));
 
       const duration =
-        outcome === "timedOut" && record.durationMs === undefined
-          ? record.timeout
-          : record.durationMs;
+        outcome === "timedOut" && record.duration === undefined ? record.timeout : record.duration;
       if (isValidDuration(duration)) {
         safeTelemetry(() => telemetry.histogram?.("schedule.run.duration", duration, attributes));
       }

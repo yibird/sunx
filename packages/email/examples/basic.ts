@@ -51,7 +51,7 @@ const emailModule = EmailModule.forRoot({
   observer: {
     onOperation(obs) {
       console.log(
-        `[observer] ${obs.operation} transport=${obs.transport} outcome=${obs.outcome} recipients=${obs.recipientCount ?? 0} (${obs.durationMs.toFixed(2)}ms)`,
+        `[observer] ${obs.operation} transport=${obs.transport} outcome=${obs.outcome} recipients=${obs.recipientCount ?? 0} (${obs.duration.toFixed(2)}ms)`,
       );
     },
   },

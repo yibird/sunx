@@ -27,15 +27,15 @@ export class RotatingFile {
   #initialized = false;
   currentFileBytes = 0;
   currentDateKey: string | undefined;
-  currentDayStartMs = 0;
-  nextDayBoundaryMs = 0;
+  currentDayStart = 0;
+  nextDayBoundary = 0;
   #rotationSequence = 0;
   #sequenceInitialized = false;
 
   applyDayWindow(window: DayWindow): void {
     this.currentDateKey = window.dateKey;
-    this.currentDayStartMs = window.startMs;
-    this.nextDayBoundaryMs = window.nextBoundaryMs;
+    this.currentDayStart = window.start;
+    this.nextDayBoundary = window.nextBoundary;
   }
 
   async ensureOpenFd(): Promise<void> {
@@ -56,7 +56,7 @@ export class RotatingFile {
     }
   }
 
-  async ensureOpen(nowMs: number): Promise<void> {
+  async ensureOpen(now: number): Promise<void> {
     if (this.handle) return;
 
     // 无轮转模式跳过 stat() 与预 mkdir()：直接 open("a")，仅在目录不存在（ENOENT）时创建并重试。
@@ -90,11 +90,11 @@ export class RotatingFile {
         this.currentFileBytes = existing.size;
         if (this.host.daily) {
           const existingWindow = computeDayWindow(existing.mtimeMs, this.host.timezone);
-          const todayWindow = computeDayWindow(nowMs, this.host.timezone);
+          const todayWindow = computeDayWindow(now, this.host.timezone);
           this.applyDayWindow(existingWindow);
           // 进程启动时若存量活跃文件属于前一天，先归档再追加今日日志。
           if (existing.size > 0 && existingWindow.dateKey !== todayWindow.dateKey) {
-            await this.rotateActiveFile("daily", existingWindow.dateKey, nowMs);
+            await this.rotateActiveFile("daily", existingWindow.dateKey, now);
             this.applyDayWindow(todayWindow);
           } else if (existingWindow.dateKey !== todayWindow.dateKey) {
             this.applyDayWindow(todayWindow);
@@ -103,11 +103,11 @@ export class RotatingFile {
       } catch {
         this.currentFileBytes = 0;
         if (this.host.daily) {
-          this.applyDayWindow(computeDayWindow(nowMs, this.host.timezone));
+          this.applyDayWindow(computeDayWindow(now, this.host.timezone));
         }
       }
     } else if (this.host.daily && this.currentDateKey === undefined) {
-      this.applyDayWindow(computeDayWindow(nowMs, this.host.timezone));
+      this.applyDayWindow(computeDayWindow(now, this.host.timezone));
     }
 
     // 以追加模式打开（若启动跨天轮转已打开句柄则直接复用，防止句柄泄漏）。
@@ -135,12 +135,12 @@ export class RotatingFile {
   async rotateActiveFile(
     reason: "daily" | "size",
     dateKey: string,
-    timestampMs: number,
+    timestamp: number,
   ): Promise<void> {
     await this.closeHandle();
 
     if (await fileExists(this.host.filePath)) {
-      const archivePath = await this.#allocateArchivePath(reason, dateKey, timestampMs);
+      const archivePath = await this.#allocateArchivePath(reason, dateKey, timestamp);
       await rename(this.host.filePath, archivePath);
     }
 
@@ -179,7 +179,7 @@ export class RotatingFile {
   async #allocateArchivePath(
     reason: "daily" | "size",
     dateKey: string,
-    timestampMs: number,
+    timestamp: number,
   ): Promise<string> {
     if (reason === "daily") {
       const primary = join(
@@ -193,9 +193,7 @@ export class RotatingFile {
 
     await this.#initRotationSequence();
 
-    const prefix = this.host.daily
-      ? dateKey
-      : formatTimestampToken(timestampMs, this.host.timezone);
+    const prefix = this.host.daily ? dateKey : formatTimestampToken(timestamp, this.host.timezone);
     for (;;) {
       this.#rotationSequence++;
       const candidate = join(

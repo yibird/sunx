@@ -27,7 +27,7 @@ function records() {
 const observation = (value: Partial<CacheObservation>): CacheObservation => ({
   operation: "get",
   outcome: "hit",
-  durationMs: 3,
+  duration: 3,
   ...value,
 });
 
@@ -36,7 +36,7 @@ test("cacheTelemetry forwards operations, durations and error.type as metrics", 
   const observer = cacheTelemetry(telemetry);
 
   observer.onOperation!(observation({}));
-  observer.onOperation!(observation({ operation: "set", outcome: "success", durationMs: 5 }));
+  observer.onOperation!(observation({ operation: "set", outcome: "success", duration: 5 }));
 
   const plainError = new Error("boom");
   observer.onOperation!(observation({ operation: "get", outcome: "error", error: plainError }));
@@ -49,10 +49,10 @@ test("cacheTelemetry forwards operations, durations and error.type as metrics", 
   observer.onOperation!(observation({ operation: "del", outcome: "error", error: "raw-error" }));
 
   // 负数 / NaN / Infinity 耗时不记录到直方图
-  observer.onOperation!(observation({ operation: "has", outcome: "hit", durationMs: -1 }));
-  observer.onOperation!(observation({ operation: "has", outcome: "miss", durationMs: Number.NaN }));
+  observer.onOperation!(observation({ operation: "has", outcome: "hit", duration: -1 }));
+  observer.onOperation!(observation({ operation: "has", outcome: "miss", duration: Number.NaN }));
   observer.onOperation!(
-    observation({ operation: "has", outcome: "hit", durationMs: Number.POSITIVE_INFINITY }),
+    observation({ operation: "has", outcome: "hit", duration: Number.POSITIVE_INFINITY }),
   );
 
   expect(counters).toContainEqual({
@@ -105,12 +105,12 @@ test("cacheTelemetry supports CacheTelemetryOptions namespace and custom attribu
   // 初始化后的外部变更不会污染快照
   mutableAttrs["cache.tier"] = "mutated";
 
-  observer.onOperation!(observation({ operation: "get", outcome: "miss", durationMs: 2 }));
+  observer.onOperation!(observation({ operation: "get", outcome: "miss", duration: 2 }));
   observer.onOperation!(
     observation({
       operation: "set",
       outcome: "error",
-      durationMs: 4,
+      duration: 4,
       error: new CacheKeyError("invalid key"),
     }),
   );

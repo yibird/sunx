@@ -27,14 +27,14 @@ describe("MemoryRateLimitStore eviction & smoothing", () => {
       key: "k1",
       algorithm: "sliding-window",
       limit: 10,
-      windowMs: 1000,
+      window: 1000,
       cost: 1,
     });
     await store.consume({
       key: "k2",
       algorithm: "sliding-window",
       limit: 10,
-      windowMs: 1000,
+      window: 1000,
       cost: 1,
     });
     // 访问 k1 使其刷新为最新，插入 k3 应淘汰 k2
@@ -42,14 +42,14 @@ describe("MemoryRateLimitStore eviction & smoothing", () => {
       key: "k1",
       algorithm: "sliding-window",
       limit: 10,
-      windowMs: 1000,
+      window: 1000,
       cost: 1,
     });
     await store.consume({
       key: "k3",
       algorithm: "sliding-window",
       limit: 10,
-      windowMs: 1000,
+      window: 1000,
       cost: 1,
     });
     expect(store.size).toBe(2);
@@ -61,7 +61,7 @@ describe("MemoryRateLimitStore eviction & smoothing", () => {
       key: "smooth",
       algorithm: "sliding-window",
       limit: 10,
-      windowMs: 1000,
+      window: 1000,
       cost: 10,
     });
     expect(burst.allowed).toBe(true);
@@ -71,7 +71,7 @@ describe("MemoryRateLimitStore eviction & smoothing", () => {
       key: "smooth",
       algorithm: "sliding-window",
       limit: 10,
-      windowMs: 1000,
+      window: 1000,
       cost: 1,
     });
     expect(next1.allowed).toBe(true);
@@ -80,15 +80,15 @@ describe("MemoryRateLimitStore eviction & smoothing", () => {
       key: "smooth",
       algorithm: "sliding-window",
       limit: 10,
-      windowMs: 1000,
+      window: 1000,
       cost: 1,
     });
     expect(next2.allowed).toBe(false);
-    expect(next2.retryAfterMs).toBeGreaterThan(0);
+    expect(next2.retryAfter).toBeGreaterThan(0);
 
     store.close();
     await expect(
-      store.consume({ key: "x", algorithm: "sliding-window", limit: 1, windowMs: 1000, cost: 1 }),
+      store.consume({ key: "x", algorithm: "sliding-window", limit: 1, window: 1000, cost: 1 }),
     ).rejects.toBeInstanceOf(ResilienceClosedError);
   });
 });
@@ -105,14 +105,14 @@ describe("RateLimiterPolicy", () => {
     const limiter = rateLimiter({
       name: "login-limit",
       limit: 2,
-      windowMs: 1000,
+      window: 1000,
       clock: { now: () => now },
       eventBus,
     });
 
     expect(limiter.algorithm).toBe("sliding-window");
     expect(limiter.limit).toBe(2);
-    expect(limiter.windowMs).toBe(1000);
+    expect(limiter.window).toBe(1000);
     expect(limiter.ownsStore).toBe(true);
 
     expect(await limiter.execute(() => "ok-1", { key: "ip:1" })).toBe("ok-1");
@@ -133,15 +133,15 @@ describe("RateLimiterPolicy", () => {
     await expect(limiter.consume("ip:1")).rejects.toBeInstanceOf(ResilienceClosedError);
   });
 
-  test("wait mode delays smoothly until quota refills and respects maxWaitMs / AbortSignal", async () => {
+  test("wait mode delays smoothly until quota refills and respects maxWait / AbortSignal", async () => {
     const limiter = rateLimiter({
       name: "outbound-api",
       algorithm: "token-bucket",
       limit: 1,
-      windowMs: 50,
+      window: 50,
       refillPerSecond: 50, // 每 20ms 恢复 1 令牌
       mode: "wait",
-      maxWaitMs: 200,
+      maxWait: 200,
     });
 
     const first = await limiter.execute(() => "first");
@@ -151,14 +151,14 @@ describe("RateLimiterPolicy", () => {
     expect(second).toBe("second");
     expect(Date.now() - started).toBeGreaterThanOrEqual(10);
 
-    // 超过 maxWaitMs 时拒绝
+    // 超过 maxWait 时拒绝
     const tightWait = rateLimiter({
       algorithm: "token-bucket",
       limit: 1,
-      windowMs: 1000,
+      window: 1000,
       refillPerSecond: 1,
       mode: "wait",
-      maxWaitMs: 10,
+      maxWait: 10,
     });
     await tightWait.execute(() => "one");
     await expect(tightWait.execute(() => "two")).rejects.toBeInstanceOf(RateLimitExceededError);
@@ -180,7 +180,7 @@ describe("RateLimiterPolicy", () => {
     const failOpen = rateLimiter({
       store: brokenStore,
       limit: 5,
-      windowMs: 1000,
+      window: 1000,
       failureMode: "fail-open",
     });
     expect(failOpen.ownsStore).toBe(false);
@@ -192,7 +192,7 @@ describe("RateLimiterPolicy", () => {
       store: brokenStore,
       ownsStore: true,
       limit: 5,
-      windowMs: 1000,
+      window: 1000,
       failureMode: "fail-closed",
     });
     await expect(failClosed.execute(() => "no")).rejects.toBeInstanceOf(ResilienceStoreError);
@@ -202,14 +202,14 @@ describe("RateLimiterPolicy", () => {
 
   test("validates configuration", () => {
     expect(() => new RateLimiterPolicy(null as never)).toThrow(ResilienceConfigurationError);
-    expect(() => rateLimiter({ limit: 0, windowMs: 1000 })).toThrow(ResilienceConfigurationError);
-    expect(() => rateLimiter({ limit: 1, windowMs: 1000, algorithm: "leaky" as never })).toThrow(
+    expect(() => rateLimiter({ limit: 0, window: 1000 })).toThrow(ResilienceConfigurationError);
+    expect(() => rateLimiter({ limit: 1, window: 1000, algorithm: "leaky" as never })).toThrow(
       ResilienceConfigurationError,
     );
-    expect(() => rateLimiter({ limit: 1, windowMs: 1000, mode: "drop" as never })).toThrow(
+    expect(() => rateLimiter({ limit: 1, window: 1000, mode: "drop" as never })).toThrow(
       ResilienceConfigurationError,
     );
-    expect(() => rateLimiter({ limit: 1, windowMs: 1000, failureMode: "panic" as never })).toThrow(
+    expect(() => rateLimiter({ limit: 1, window: 1000, failureMode: "panic" as never })).toThrow(
       ResilienceConfigurationError,
     );
     expect(() => new MemoryRateLimitStore(null as never)).toThrow(ResilienceConfigurationError);

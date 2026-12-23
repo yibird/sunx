@@ -33,7 +33,7 @@ interface Waiter {
  */
 export class SqliteTurnCoordinator {
   readonly dataSourceName: string;
-  #timeoutMs: number;
+  #timeout: number;
   readonly #als = new AsyncLocalStorage<Turn>();
   readonly #queue: Waiter[] = [];
   #active: Turn | undefined;
@@ -41,17 +41,17 @@ export class SqliteTurnCoordinator {
   readonly #wrappedManagers = new WeakSet<object>();
   #patchedDataSource = false;
 
-  constructor(dataSourceName: string, timeoutMs: number = DEFAULT_SQLITE_ACQUIRE_TIMEOUT_MS) {
+  constructor(dataSourceName: string, timeout: number = DEFAULT_SQLITE_ACQUIRE_TIMEOUT_MS) {
     this.dataSourceName = dataSourceName;
-    this.#timeoutMs = timeoutMs;
+    this.#timeout = timeout;
   }
 
-  get timeoutMs(): number {
-    return this.#timeoutMs;
+  get timeout(): number {
+    return this.#timeout;
   }
 
-  setTimeoutMs(timeoutMs: number): void {
-    this.#timeoutMs = timeoutMs;
+  setTimeout(timeout: number): void {
+    this.#timeout = timeout;
   }
 
   /** 当前异步上下文是否正持有该协调器的作用域 turn。 */
@@ -239,12 +239,12 @@ export class SqliteTurnCoordinator {
         },
       };
 
-      if (Number.isFinite(this.#timeoutMs)) {
+      if (Number.isFinite(this.#timeout)) {
         waiter.timer = setTimeout(() => {
           const idx = this.#queue.indexOf(waiter);
           if (idx !== -1) this.#queue.splice(idx, 1);
-          reject(new AcquireTimeoutError(this.dataSourceName, this.#timeoutMs));
-        }, this.#timeoutMs);
+          reject(new AcquireTimeoutError(this.dataSourceName, this.#timeout));
+        }, this.#timeout);
         waiter.timer.unref?.();
       }
 
@@ -266,14 +266,14 @@ const coordinatorsByDataSource = new WeakMap<DataSource, SqliteTurnCoordinator>(
 export function getOrCreateSqliteCoordinator(
   dataSource: DataSource,
   name: string,
-  timeoutMs: number = DEFAULT_SQLITE_ACQUIRE_TIMEOUT_MS,
+  timeout: number = DEFAULT_SQLITE_ACQUIRE_TIMEOUT_MS,
 ): SqliteTurnCoordinator {
   let coordinator = coordinatorsByDataSource.get(dataSource);
   if (!coordinator) {
-    coordinator = new SqliteTurnCoordinator(name, timeoutMs);
+    coordinator = new SqliteTurnCoordinator(name, timeout);
     coordinatorsByDataSource.set(dataSource, coordinator);
   } else {
-    coordinator.setTimeoutMs(timeoutMs);
+    coordinator.setTimeout(timeout);
   }
   return coordinator;
 }

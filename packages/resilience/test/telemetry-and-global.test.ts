@@ -34,7 +34,7 @@ test("ResilienceRegistry exposes telemetry kind and propagates dynamically attac
 
   const registry = createResilienceRegistry({
     policies: {
-      fast: (hooks) => timeout({ ...hooks, name: "fast", timeoutMs: 50 }),
+      fast: (hooks) => timeout({ ...hooks, name: "fast", timeout: 50 }),
     },
   });
   let calls = 0;

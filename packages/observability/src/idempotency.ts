@@ -65,11 +65,11 @@ export function idempotencyTelemetry(
 
         safeTelemetry(() => telemetry.counter?.("idempotency.operations", 1, attributes));
 
-        if (isNonNegativeFinite(observation.durationMs)) {
+        if (isNonNegativeFinite(observation.duration)) {
           safeTelemetry(() =>
             telemetry.histogram?.(
               "idempotency.operation.duration",
-              observation.durationMs,
+              observation.duration,
               attributes,
             ),
           );

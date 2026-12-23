@@ -45,7 +45,7 @@ async function makeApp(middleware: readonly MiddlewareInput[]) {
 
 test("health rejects invalid options", () => {
   expect(() => health(null as never)).toThrow(HttpDefinitionError);
-  expect(() => health({ timeoutMs: 0 })).toThrow(HttpDefinitionError);
+  expect(() => health({ timeout: 0 })).toThrow(HttpDefinitionError);
   expect(() => health({ path: "/health" } as never)).toThrow(/unknown option "path"/i);
 });
 
@@ -58,7 +58,7 @@ test("health serves liveness/readiness probes with async checks, timeouts, HEAD,
     health({
       livenessPath: "/health/live",
       readinessPath: "/health/ready",
-      timeoutMs: 30,
+      timeout: 30,
       checks: {
         db: async () => dbHealthy,
         cache: () => {

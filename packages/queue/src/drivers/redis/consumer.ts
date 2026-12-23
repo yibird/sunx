@@ -30,14 +30,14 @@ interface RedisConsumerHost {
   readonly keys: RedisKeySpace;
   readonly consumerGroup: string;
   readonly consumerName: string;
-  readonly claimIdleMs: number;
-  readonly claimIntervalMs: number;
+  readonly claimIdle: number;
+  readonly claimInterval: number;
   readonly removeOnComplete: boolean;
   readonly maxCompletedJobs: number;
-  readonly completedJobTtlMs: number;
+  readonly completedJobTtl: number;
   readonly maxDeadLetters: number;
-  readonly promoteIntervalMs: number;
-  readonly pauseSyncIntervalMs: number;
+  readonly promoteInterval: number;
+  readonly pauseSyncInterval: number;
   readonly getLogger: () => Logger;
   readonly clock: QueueClock;
   readonly isClosed: () => boolean;
@@ -49,13 +49,13 @@ interface RedisConsumerHost {
 export class RedisConsumer {
   constructor(private readonly host: RedisConsumerHost) {}
 
-  schedulePoll(sub: RedisSubscriptionRuntime, delayMs: number): void {
+  schedulePoll(sub: RedisSubscriptionRuntime, delay: number): void {
     if (this.host.isClosed() || sub.closed) return;
     if (sub.timer !== undefined) this.host.clock.clearTimeout(sub.timer);
     const handle = this.host.clock.setTimeout(() => {
       sub.timer = undefined;
       void this.#pollOnce(sub);
-    }, delayMs);
+    }, delay);
     handle.unref?.();
     sub.timer = handle;
   }
@@ -63,7 +63,7 @@ export class RedisConsumer {
   async #isPaused(sub: RedisSubscriptionRuntime): Promise<boolean> {
     if (sub.paused) return true;
     const now = this.host.clock.now();
-    if (now - sub.lastPauseSyncAt >= this.host.pauseSyncIntervalMs) {
+    if (now - sub.lastPauseSyncAt >= this.host.pauseSyncInterval) {
       const raw = await this.host.commands.send(
         "HGET",
         [this.host.keys.stats(sub.queue), "paused"],
@@ -81,8 +81,8 @@ export class RedisConsumer {
       sub.fastPollStreak = 0;
       sub.errorStreak = Math.min(sub.errorStreak + 1, MAX_POLL_ERROR_STREAK);
       return Math.min(
-        sub.pollIntervalMs * 2 ** sub.errorStreak,
-        Math.max(MAX_POLL_ERROR_BACKOFF_MS, sub.pollIntervalMs),
+        sub.pollInterval * 2 ** sub.errorStreak,
+        Math.max(MAX_POLL_ERROR_BACKOFF_MS, sub.pollInterval),
       );
     }
     sub.errorStreak = 0;
@@ -95,7 +95,7 @@ export class RedisConsumer {
       return 0;
     }
     sub.fastPollStreak = 0;
-    return sub.pollIntervalMs;
+    return sub.pollInterval;
   }
 
   async #pollOnce(sub: RedisSubscriptionRuntime): Promise<void> {
@@ -108,13 +108,13 @@ export class RedisConsumer {
     try {
       if (!(await this.#isPaused(sub)) && sub.concurrency - sub.inFlight > 0) {
         const now = this.host.clock.now();
-        if (now - sub.lastPromoteAt >= this.host.promoteIntervalMs) {
+        if (now - sub.lastPromoteAt >= this.host.promoteInterval) {
           sub.lastPromoteAt = now;
           await this.host.promoteDelayed(sub.queue);
         }
 
         let remaining = sub.concurrency - sub.inFlight;
-        if (remaining > 0 && now - sub.lastClaimAt >= this.host.claimIntervalMs) {
+        if (remaining > 0 && now - sub.lastClaimAt >= this.host.claimInterval) {
           sub.lastClaimAt = now;
           const claimRaw = await this.host.commands.send(
             "XAUTOCLAIM",
@@ -122,7 +122,7 @@ export class RedisConsumer {
               this.host.keys.stream(sub.queue),
               this.host.consumerGroup,
               this.host.consumerName,
-              String(this.host.claimIdleMs),
+              String(this.host.claimIdle),
               sub.claimCursor,
               "COUNT",
               String(remaining),
@@ -271,7 +271,7 @@ export class RedisConsumer {
           heartbeatTimer = undefined;
         }
       };
-      const heartbeatIntervalMs = Math.max(1_000, Math.floor(this.host.claimIdleMs / 3));
+      const heartbeatInterval = Math.max(1_000, Math.floor(this.host.claimIdle / 3));
       const scheduleHeartbeat = (): void => {
         if (heartbeatStopped || settled || this.host.isClosed() || sub.closed) return;
         const handle = this.host.clock.setTimeout(() => {
@@ -302,7 +302,7 @@ export class RedisConsumer {
             .finally(() => {
               scheduleHeartbeat();
             });
-        }, heartbeatIntervalMs);
+        }, heartbeatInterval);
         handle.unref?.();
         heartbeatTimer = handle;
       };
@@ -348,7 +348,7 @@ export class RedisConsumer {
                 this.host.removeOnComplete ? "" : JSON.stringify(stored),
                 String(finishedAt),
                 String(this.host.maxCompletedJobs),
-                String(this.host.completedJobTtlMs),
+                String(this.host.completedJobTtl),
                 "completed",
                 lease,
               ],
@@ -362,11 +362,11 @@ export class RedisConsumer {
             const reason = options.reason ?? "Job failed";
 
             if (options.requeue) {
-              const delayMs = Math.max(0, options.delayMs ?? 0);
-              stored.delayMs = delayMs;
-              stored.availableAt = now + delayMs;
+              const delay = Math.max(0, options.delay ?? 0);
+              stored.delay = delay;
+              stored.availableAt = now + delay;
               stored.failedReason = reason;
-              stored.status = delayMs > 0 ? "delayed" : "waiting";
+              stored.status = delay > 0 ? "delayed" : "waiting";
               await this.host.commands.evalScript(
                 REQUEUE_JOB_SCRIPT,
                 [jobsKey, this.host.keys.delayed(queue), streamKey, statsKey],
@@ -374,7 +374,7 @@ export class RedisConsumer {
                   stored.id,
                   JSON.stringify(stored),
                   String(stored.availableAt),
-                  delayMs > 0 ? "1" : "0",
+                  delay > 0 ? "1" : "0",
                   this.host.consumerGroup,
                   entry.entryId,
                   lease,
@@ -411,7 +411,7 @@ export class RedisConsumer {
                   String(now),
                   JSON.stringify(dlqRecord),
                   String(this.host.maxCompletedJobs),
-                  String(this.host.completedJobTtlMs),
+                  String(this.host.completedJobTtl),
                   String(this.host.maxDeadLetters),
                   this.host.consumerGroup,
                   entry.entryId,
@@ -433,7 +433,7 @@ export class RedisConsumer {
                   JSON.stringify(stored),
                   String(now),
                   String(this.host.maxCompletedJobs),
-                  String(this.host.completedJobTtlMs),
+                  String(this.host.completedJobTtl),
                   "failed",
                   lease,
                 ],

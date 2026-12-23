@@ -87,9 +87,9 @@ export function emailTelemetry(
           safeTelemetry(() => telemetry.counter?.("email.errors", 1, attributes));
         }
 
-        if (isNonNegativeFinite(observation.durationMs)) {
+        if (isNonNegativeFinite(observation.duration)) {
           safeTelemetry(() =>
-            telemetry.histogram?.("email.duration", observation.durationMs, attributes),
+            telemetry.histogram?.("email.duration", observation.duration, attributes),
           );
         }
 

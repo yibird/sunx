@@ -348,7 +348,7 @@ test("managed retry with exponential backoff, UnrecoverableJobError straight to 
   @Processor("tasks", {
     concurrency: 2,
     maxAttempts: 3,
-    backoff: { type: "exponential", delayMs: 100 },
+    backoff: { type: "exponential", delay: 100 },
   })
   class TasksProcessor {
     @Process("flaky")
@@ -501,7 +501,7 @@ test("mode: 'producer' never starts workers, and capability mismatches throw Que
   expect(consumed).toBe(false);
 
   // 诚实能力报错校验
-  await expect(orders.enqueue("delayed", { id: "o2" }, { delayMs: 500 })).rejects.toThrow(
+  await expect(orders.enqueue("delayed", { id: "o2" }, { delay: 500 })).rejects.toThrow(
     QueueCapabilityError,
   );
   await expect(orders.enqueue("prio", { id: "o3" }, { priority: 1 })).rejects.toThrow(
@@ -703,7 +703,7 @@ test("QueueManager works end-to-end with BullMQ nativeRetry and RabbitMQ non-del
       bullAttempts.push(job.attempt);
       if (job.attempt === 1) throw new Error("first-fail");
     },
-    { maxAttempts: 3, backoff: { type: "fixed", delayMs: 40 } },
+    { maxAttempts: 3, backoff: { type: "fixed", delay: 40 } },
   );
 
   await bullMgr.start();
@@ -730,7 +730,7 @@ test("QueueManager works end-to-end with BullMQ nativeRetry and RabbitMQ non-del
       rabbitAttempts.push(job.attempt);
       if (job.attempt === 1) throw new Error("transient-amqp");
     },
-    { maxAttempts: 2, backoff: { type: "fixed", delayMs: 60 } },
+    { maxAttempts: 2, backoff: { type: "fixed", delay: 60 } },
   );
 
   await rabbitMgr.start();
@@ -945,11 +945,11 @@ test("covers queue facade validation, sequential batch fallback, driver error wr
   const q = mgr.queue<unknown>("valid");
   await expect(q.enqueue("a", {}, null as never)).rejects.toThrow(QueueDefinitionError);
   await expect(q.enqueue("a", {}, { jobId: "" })).rejects.toThrow(QueueDefinitionError);
-  await expect(q.enqueue("a", {}, { delayMs: -1 })).rejects.toThrow(QueueDefinitionError);
+  await expect(q.enqueue("a", {}, { delay: -1 })).rejects.toThrow(QueueDefinitionError);
   await expect(q.enqueue("a", {}, { priority: -1 })).rejects.toThrow(QueueDefinitionError);
   await expect(q.enqueue("a", {}, { maxAttempts: 0 })).rejects.toThrow(QueueDefinitionError);
   await expect(q.enqueue("a", {}, { timeout: 0 })).rejects.toThrow(QueueDefinitionError);
-  await expect(q.enqueue("a", {}, { deduplicationTtlMs: 0 })).rejects.toThrow(QueueDefinitionError);
+  await expect(q.enqueue("a", {}, { deduplicationTtl: 0 })).rejects.toThrow(QueueDefinitionError);
   await expect(q.enqueue("a", {}, { headers: "bad" as never })).rejects.toThrow(
     QueueDefinitionError,
   );

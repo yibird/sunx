@@ -37,7 +37,7 @@ export interface IdempotencyRecord<T = unknown> {
 export interface AcquireInput {
   readonly key: string;
   readonly lockToken: string;
-  readonly lockTtlMs: number;
+  readonly lockTtl: number;
   readonly fingerprint?: string;
 }
 
@@ -50,7 +50,7 @@ export type AcquireResult<T = unknown> =
 export interface CompleteInput<T = unknown> {
   readonly key: string;
   readonly lockToken: string;
-  readonly ttlMs: number;
+  readonly ttl: number;
   readonly value?: T;
   readonly fingerprint?: string;
   /** 可选：来自 `acquire()` 的原始创建时间戳，传入后 Redis 存储可跳过额外 `GET` 单次原子提交。 */
@@ -66,12 +66,12 @@ export interface IdempotencyStore {
   readonly name: string;
   /** 原子获取锁；若键不存在则写入 `processing` 记录并返回 `acquired: true`，否则返回已有记录。 */
   acquire<T = unknown>(input: AcquireInput): Promise<AcquireResult<T>>;
-  /** 仅当记录仍处于 `processing` 且 `lockToken` 匹配时，原子切换为 `completed` 并设置 `ttlMs`。 */
+  /** 仅当记录仍处于 `processing` 且 `lockToken` 匹配时，原子切换为 `completed` 并设置 `ttl`。 */
   complete<T = unknown>(input: CompleteInput<T>): Promise<boolean>;
   /** 仅当记录仍处于 `processing` 且 `lockToken` 匹配时，原子删除锁以允许安全重试。 */
   release(key: string, lockToken: string): Promise<boolean>;
-  /** 仅当记录仍处于 `processing` 且 `lockToken` 匹配时，原子续期 `lockTtlMs`。 */
-  extend(key: string, lockToken: string, lockTtlMs: number): Promise<boolean>;
+  /** 仅当记录仍处于 `processing` 且 `lockToken` 匹配时，原子续期 `lockTtl`。 */
+  extend(key: string, lockToken: string, lockTtl: number): Promise<boolean>;
   /** 读取当前未过期的记录快照（存在且未过期时返回，否则返回 `undefined`）。 */
   get<T = unknown>(key: string): Promise<IdempotencyRecord<T> | undefined>;
   /** 主动删除一条幂等记录（常用于运维人工重置或管理端清理）。 */
@@ -106,7 +106,7 @@ export interface IdempotencyObservation {
   readonly operation: IdempotencyOperationKind;
   readonly store: string;
   readonly key: string;
-  readonly durationMs: number;
+  readonly duration: number;
   readonly replayed?: boolean;
   readonly error?: unknown;
 }

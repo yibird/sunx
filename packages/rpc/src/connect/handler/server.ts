@@ -63,14 +63,14 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
   #externalInitPromise: Promise<Map<string, ConnectUniversalHandlerLike>> | undefined;
 
   readonly #maxBodyBytes: number;
-  readonly #timeoutMs: number;
+  readonly #timeout: number;
   readonly #exposeInternalErrors: boolean;
   readonly #interceptors: readonly RpcInterceptor[];
   readonly #observers: readonly RpcObserver[];
   readonly #logger: Logger | undefined;
   readonly #events: EventBus<RpcEventPayloadMap> | undefined;
   readonly #moduleRef: ModuleRef | undefined;
-  readonly #shutdownTimeoutMs: number;
+  readonly #shutdownTimeout: number;
 
   #state: "ready" | "draining" | "closed" = "ready";
   readonly #activeControllers = new Set<AbortController>();
@@ -135,7 +135,7 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
       throw new RpcConfigurationError("ConnectServer maxBodyBytes must be a positive integer.");
     }
     this.#maxBodyBytes = maxBodyBytes;
-    this.#timeoutMs = options.timeoutMs ?? 0;
+    this.#timeout = options.timeout ?? 0;
     this.#exposeInternalErrors = options.exposeInternalErrors === true;
 
     const observers: RpcObserver[] = [];
@@ -146,10 +146,10 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
     this.#logger = options.logger ? packageLogger(options.logger, "rpc") : undefined;
     this.#events = options.events as EventBus<RpcEventPayloadMap> | undefined;
     this.#moduleRef = options.moduleRef;
-    this.#shutdownTimeoutMs = options.shutdownTimeoutMs ?? DEFAULT_SHUTDOWN_TIMEOUT_MS;
+    this.#shutdownTimeout = options.shutdownTimeout ?? DEFAULT_SHUTDOWN_TIMEOUT_MS;
 
     this.#calls = new ConnectCalls({
-      timeoutMs: this.#timeoutMs,
+      timeout: this.#timeout,
       exposeInternalErrors: this.#exposeInternalErrors,
       observers: this.#observers,
       logger: this.#logger,
@@ -213,13 +213,13 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
     });
   };
 
-  async drain(timeoutMs = this.#shutdownTimeoutMs): Promise<void> {
+  async drain(timeout = this.#shutdownTimeout): Promise<void> {
     if (this.#state === "closed") return;
     this.#state = "draining";
     await drainActiveWork({
       activeControllers: this.#activeControllers,
       activeWork: this.#activeWork,
-      timeoutMs,
+      timeout,
       reason: new RpcClosedError("Connect RPC server is shutting down."),
     });
   }
@@ -364,7 +364,7 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
       ? "grpc-web"
       : "connect";
     const controller = new AbortController();
-    const cleanup = bindAbort(controller, getExternalSignal?.() ?? request.signal, this.#timeoutMs);
+    const cleanup = bindAbort(controller, getExternalSignal?.() ?? request.signal, this.#timeout);
     const work = handler({
       url: request.url,
       method: request.method,
@@ -375,14 +375,14 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
     this.#calls.trackActive(controller, work);
     try {
       const res = await work;
-      const durationMs = Math.max(0, performance.now() - startedAt);
+      const duration = Math.max(0, performance.now() - startedAt);
       if (this.#observers.length > 0) {
         this.#calls.notifyObservers({
           procedure,
           kind: "mutation",
           protocol,
           outcome: res.status >= 400 ? "error" : "success",
-          durationMs,
+          duration,
         });
       }
       return new Response(
@@ -396,14 +396,14 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
       const normalized = normalizeRpcError(error, {
         exposeInternalMessage: this.#exposeInternalErrors,
       });
-      const durationMs = Math.max(0, performance.now() - startedAt);
+      const duration = Math.max(0, performance.now() - startedAt);
       if (this.#observers.length > 0) {
         this.#calls.notifyObservers({
           procedure,
           kind: "mutation",
           protocol,
           outcome: "error",
-          durationMs,
+          duration,
           rpcCode: normalized.rpcCode,
           error: normalized,
         });

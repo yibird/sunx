@@ -141,7 +141,7 @@ test("ObservabilityModule auto-instruments settled singletons, deduplicates by s
                     policy: "pay",
                     kind: "timeout",
                     outcome: "success",
-                    durationMs: 1,
+                    duration: 1,
                   }),
                 );
                 return fn({ signal: new AbortController().signal, attempt: 1, policyName: "pay" });

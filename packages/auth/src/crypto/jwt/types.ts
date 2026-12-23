@@ -51,7 +51,7 @@ export interface JwtVerifyOptions {
   readonly audience?: string | readonly string[];
   readonly subject?: string;
   /** 允许的时钟偏差（毫秒），默认 `0`。 */
-  readonly clockToleranceMs?: number;
+  readonly clockTolerance?: number;
   /** 拒绝超大令牌的字符串长度上限，默认 `8192`。 */
   readonly maxTokenLength?: number;
   /** 基于 `iat` 的最大令牌存活时长（毫秒）。 */

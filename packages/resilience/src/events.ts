@@ -24,8 +24,8 @@ export type ResilienceEventName = (typeof RESILIENCE_EVENTS)[keyof typeof RESILI
 
 export interface ResilienceTimeoutEvent {
   readonly policy: string;
-  readonly timeoutMs: number;
-  readonly durationMs: number;
+  readonly timeout: number;
+  readonly duration: number;
   readonly strategy: "aggressive" | "cooperative";
 }
 
@@ -33,7 +33,7 @@ export interface ResilienceRetryAttemptedEvent {
   readonly policy: string;
   readonly attempt: number;
   readonly maxAttempts: number;
-  readonly delayMs: number;
+  readonly delay: number;
   readonly reason: "error" | "result";
 }
 
@@ -49,13 +49,13 @@ export interface ResilienceCircuitStateEvent {
   readonly to: CircuitState;
   readonly failureRate?: number;
   readonly totalCalls?: number;
-  readonly openDurationMs?: number;
+  readonly openDuration?: number;
 }
 
 export interface ResilienceCircuitRejectedEvent {
   readonly policy: string;
   readonly state: Exclude<CircuitState, "closed">;
-  readonly retryAfterMs: number;
+  readonly retryAfter: number;
 }
 
 export interface ResilienceBulkheadRejectedEvent {
@@ -72,19 +72,19 @@ export interface ResilienceRateLimitRejectedEvent {
   readonly key: string;
   readonly limit: number;
   readonly remaining: number;
-  readonly retryAfterMs: number;
+  readonly retryAfter: number;
   readonly resetAt: number;
 }
 
 export interface ResilienceFallbackTriggeredEvent {
   readonly policy: string;
-  readonly durationMs: number;
+  readonly duration: number;
 }
 
 export interface ResilienceHedgeSpawnedEvent {
   readonly policy: string;
   readonly hedgeIndex: number;
-  readonly delayMs: number;
+  readonly delay: number;
 }
 
 /** 供 Core `EventBus` 使用的强类型事件负载映射表。 */

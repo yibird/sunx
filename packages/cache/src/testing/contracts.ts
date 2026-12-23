@@ -8,10 +8,12 @@ import type { CacheInvalidationMessage, CacheNotifier, CacheStore } from "../con
 export interface CacheStoreContractOptions {
   /** 本次运行的物理 Key 前缀；默认随机生成，避免与共享后端中的真实数据冲突。 */
   readonly prefix?: string;
-  /** 是否验证 TTL 写入与过期；默认 `true`。不支持 TTL 的 Store 传 `false`（仍须保证无 TTL 时 `getTtl` 返回 `-1`）。 */
-  readonly ttl?: boolean;
-  /** TTL 过期验证使用的过期时长（毫秒）；默认 `20`。网络型后端（如 Redis）可适当调大以减少抖动。 */
-  readonly ttlMs?: number;
+  /**
+   * 是否验证 TTL 写入与过期，或指定验证使用的过期时长（毫秒）；默认 `20`。
+   * 传 `false` 跳过 TTL 过期验证（仍须保证无 TTL 时 `getTtl` 返回 `-1`）；传 `true` 使用默认 `20` 毫秒；
+   * 传正有限数字（如 `100`）可自定义网络型后端的 TTL 验证时长以减少抖动。
+   */
+  readonly ttl?: boolean | number;
   /** 是否验证可选 `keys()` 能力；默认在 Store 实现该方法时自动验证。 */
   readonly keys?: boolean;
   /** 是否调用并验证可选 `close()`；默认 `false`。启用时会先清理测试数据再关闭 Store。 */
@@ -25,7 +27,7 @@ export interface CacheNotifierContractOptions {
   /** 消息 `namespace`；默认随机生成合法命名空间（不含 `:`、`*`、`?` 与空白）。 */
   readonly namespace?: string;
   /** 等待消息与重连回调的超时上限（毫秒），默认 `2000`。 */
-  readonly timeoutMs?: number;
+  readonly timeout?: number;
   /** 提供时验证可选 `onReconnect`：调用该函数应触发已注册的重连回调。 */
   readonly reconnect?: () => void | Promise<void>;
   /** 是否调用并验证可选 `close()`；默认 `false`。 */
@@ -62,13 +64,23 @@ export async function verifyCacheStoreContract(
   const prefix = uniquePrefix(options.prefix);
   const sleep = options.sleep ?? defaultSleep;
   const keysEnabled = options.keys ?? typeof store.keys === "function";
-  const ttlEnabled = options.ttl ?? true;
-  const ttlMs = options.ttlMs ?? 20;
-  if (typeof ttlMs !== "number" || !Number.isFinite(ttlMs) || ttlMs <= 0) {
+  const ttlOption = options.ttl;
+  const ttlEnabled = ttlOption !== false;
+  let ttl = 20;
+  if (typeof ttlOption === "number") {
+    if (!Number.isFinite(ttlOption) || ttlOption <= 0) {
+      contractError(
+        KIND,
+        "options.ttl",
+        `expected a positive finite number, received ${String(ttlOption)}`,
+      );
+    }
+    ttl = ttlOption;
+  } else if (ttlOption !== undefined && typeof ttlOption !== "boolean") {
     contractError(
       KIND,
-      "options.ttlMs",
-      `expected a positive finite number, received ${String(ttlMs)}`,
+      "options.ttl",
+      `expected a boolean or positive finite number, received ${String(ttlOption)}`,
     );
   }
 
@@ -90,15 +102,15 @@ export async function verifyCacheStoreContract(
 
     if (ttlEnabled) {
       const expiring = `${prefix}expiring`;
-      await store.set(expiring, "value", { ttl: ttlMs });
+      await store.set(expiring, "value", { ttl });
       const remaining = await store.getTtl(expiring);
       assertTrue(
         KIND,
         "getTtl with ttl",
-        remaining > 0 && remaining <= ttlMs,
-        `expected 0 < ttl <= ${ttlMs}, received ${remaining}`,
+        remaining > 0 && remaining <= ttl,
+        `expected 0 < ttl <= ${ttl}, received ${remaining}`,
       );
-      await sleep(ttlMs * 3);
+      await sleep(ttl * 3);
       assertEqual(KIND, "expired get", await store.get(expiring), undefined);
       assertEqual(KIND, "expired has", await store.has(expiring), false);
       assertEqual(KIND, "expired getTtl", await store.getTtl(expiring), 0);
@@ -160,7 +172,7 @@ export async function verifyCacheNotifierContract(
   options: CacheNotifierContractOptions = {},
 ): Promise<void> {
   const KIND = "CacheNotifier";
-  const timeoutMs = options.timeoutMs ?? 2_000;
+  const timeout = options.timeout ?? 2_000;
   // 默认命名空间不含 `:` 等非法字符，符合 Cache namespace 约束。
   const namespace = options.namespace ?? `sunx-contract-${crypto.randomUUID()}`;
   const received: CacheInvalidationMessage[] = [];
@@ -169,13 +181,13 @@ export async function verifyCacheNotifierContract(
   });
 
   const waitFor = async (caseName: string, count: number): Promise<void> => {
-    const deadline = Date.now() + timeoutMs;
+    const deadline = Date.now() + timeout;
     while (received.length < count) {
       if (Date.now() >= deadline) {
         contractError(
           KIND,
           caseName,
-          `timed out after ${timeoutMs}ms waiting for ${count} message(s), received ${received.length}`,
+          `timed out after ${timeout}ms waiting for ${count} message(s), received ${received.length}`,
         );
       }
       await defaultSleep(5);
@@ -222,13 +234,13 @@ export async function verifyCacheNotifierContract(
       });
       try {
         await options.reconnect();
-        const deadline = Date.now() + timeoutMs;
+        const deadline = Date.now() + timeout;
         while (reconnected === 0) {
           if (Date.now() >= deadline) {
             contractError(
               KIND,
               "reconnect",
-              `timed out after ${timeoutMs}ms waiting for onReconnect handler`,
+              `timed out after ${timeout}ms waiting for onReconnect handler`,
             );
           }
           await defaultSleep(5);

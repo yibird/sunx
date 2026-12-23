@@ -37,7 +37,7 @@ export interface QueueDefaultsOptions {
   readonly concurrency?: number;
   /** 默认最大尝试次数（>= 1 整数），默认 1。 */
   readonly maxAttempts?: number;
-  /** 默认失败退避策略，默认 `{ type: "fixed", delayMs: 0 }`。 */
+  /** 默认失败退避策略，默认 `{ type: "fixed", delay: 0 }`。 */
   readonly backoff?: QueueBackoffOptions;
   /** 默认单次任务执行超时毫秒数（可选，不设表示无超时）。 */
   readonly timeout?: number;

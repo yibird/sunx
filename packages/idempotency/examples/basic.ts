@@ -30,7 +30,7 @@ let seq = 0;
 class PaymentsController {
   // 默认读取 Idempotency-Key 请求头，自动做请求指纹校验与 2xx 响应重放
   @Post("/")
-  @Idempotent({ ttlMs: 24 * 60 * 60 * 1000 })
+  @Idempotent({ ttl: 24 * 60 * 60 * 1000 })
   create(ctx: HttpContext) {
     seq += 1;
     return { paymentId: `pay_${seq}`, path: ctx.path };

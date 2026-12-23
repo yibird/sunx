@@ -80,7 +80,7 @@ test("MemoryStore lists live keys with Glob patterns", async () => {
 });
 
 test("MemoryStore sweep clears expired entries and close releases the timer", async () => {
-  const store = new MemoryStore({ sweepIntervalMs: 5, maxEntries: 10 });
+  const store = new MemoryStore({ sweepInterval: 5, maxEntries: 10 });
   await store.set("gone", "value", { ttl: 5 });
   await store.set("kept", "value");
   await Bun.sleep(30);
@@ -178,20 +178,18 @@ test("MemoryStore Glob matching supports newlines, surrogate pairs and resists R
   expect(performance.now() - startedAt).toBeLessThan(100);
 });
 
-test("MemoryStore validates sweepIntervalMs 32-bit timer upper bound", async () => {
-  expect(() => new MemoryStore({ sweepIntervalMs: 2_147_483_648 })).toThrow(
+test("MemoryStore validates sweepInterval 32-bit timer upper bound", async () => {
+  expect(() => new MemoryStore({ sweepInterval: 2_147_483_648 })).toThrow(CacheConfigurationError);
+  expect(() => new MemoryStore({ sweepInterval: Number.POSITIVE_INFINITY })).toThrow(
     CacheConfigurationError,
   );
-  expect(() => new MemoryStore({ sweepIntervalMs: Number.POSITIVE_INFINITY })).toThrow(
-    CacheConfigurationError,
-  );
-  const valid = new MemoryStore({ sweepIntervalMs: 2_147_483_647 });
+  const valid = new MemoryStore({ sweepInterval: 2_147_483_647 });
   await valid.close();
 });
 
 test("MemoryStore rejects invalid configuration and values", async () => {
   expect(() => new MemoryStore({ maxEntries: 0 })).toThrow(CacheConfigurationError);
-  expect(() => new MemoryStore({ sweepIntervalMs: -1 })).toThrow(CacheConfigurationError);
+  expect(() => new MemoryStore({ sweepInterval: -1 })).toThrow(CacheConfigurationError);
   const store = new MemoryStore();
   await expect(store.set("key", "value", { ttl: -1 })).rejects.toBeInstanceOf(
     CacheConfigurationError,
@@ -303,7 +301,7 @@ test("MemoryStore maintains #expirableCount accurately and bounds capacity sweep
   // 后台定时 sweep 在表内无 TTL 条目时直接跳过时钟读取。
   let sweepClockCalls = 0;
   const sweeping = new MemoryStore({
-    sweepIntervalMs: 5,
+    sweepInterval: 5,
     clock: () => {
       sweepClockCalls++;
       return 0;

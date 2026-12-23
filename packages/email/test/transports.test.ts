@@ -400,7 +400,7 @@ describe("ResendEmailTransport", () => {
     // Timeout -> retryable: true
     const slowTransport = new ResendEmailTransport({
       apiKey: "re_key",
-      timeoutMs: 25,
+      timeout: 25,
       fetch: (_input, init) =>
         new Promise((_resolve, reject) => {
           init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
@@ -418,7 +418,7 @@ describe("ResendEmailTransport", () => {
     const callerAbort = new AbortController();
     const abortTransport = new ResendEmailTransport({
       apiKey: "re_key",
-      timeoutMs: 5_000,
+      timeout: 5_000,
       fetch: (_input, init) =>
         new Promise((_resolve, reject) => {
           init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
@@ -479,7 +479,7 @@ describe("ResendEmailTransport", () => {
     expect(() => new ResendEmailTransport({ apiKey: "k", baseUrl: "not-a-url" })).toThrow(
       EmailConfigurationError,
     );
-    expect(() => new ResendEmailTransport({ apiKey: "k", timeoutMs: 0 })).toThrow(
+    expect(() => new ResendEmailTransport({ apiKey: "k", timeout: 0 })).toThrow(
       EmailConfigurationError,
     );
     expect(() => new ResendEmailTransport({ apiKey: "k", fetch: "no" as never })).toThrow(
@@ -724,7 +724,7 @@ describe("WebhookEmailTransport", () => {
     try {
       await new WebhookEmailTransport({
         url: "https://hooks.example.test/mail",
-        timeoutMs: 25,
+        timeout: 25,
         fetch: (_input, init) =>
           new Promise((_resolve, reject) => {
             init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
@@ -739,7 +739,7 @@ describe("WebhookEmailTransport", () => {
     const abortCtrl = new AbortController();
     const abortTransport = new WebhookEmailTransport({
       url: "https://hooks.example.test/mail",
-      timeoutMs: 5_000,
+      timeout: 5_000,
       fetch: (_input, init) =>
         new Promise((_resolve, reject) => {
           init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
@@ -770,7 +770,7 @@ describe("WebhookEmailTransport", () => {
     expect(
       () => new WebhookEmailTransport({ url: "https://a.test", headers: { "X-Bad": "a\r\nb" } }),
     ).toThrow(EmailConfigurationError);
-    expect(() => new WebhookEmailTransport({ url: "https://a.test", timeoutMs: -1 })).toThrow(
+    expect(() => new WebhookEmailTransport({ url: "https://a.test", timeout: -1 })).toThrow(
       EmailConfigurationError,
     );
     expect(() => new WebhookEmailTransport({ url: "https://a.test", fetch: 1 as never })).toThrow(

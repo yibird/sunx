@@ -53,7 +53,7 @@ class InvalidModule {}
 interface AppConfigValues {
   readonly http: {
     readonly port: number;
-    readonly timeoutMs: number;
+    readonly timeout: number;
   };
   readonly db: {
     readonly pool?: {
@@ -97,11 +97,11 @@ type InvalidInjected = Injected<number>;
 
 // 校验 Config<T> 编译期路径检查、values 直接访问、getOrThrow 收窄与 app.get(Config) 协变兼容。
 const typedCfg = new AppConfig({
-  http: { port: 3000, timeoutMs: 15_000 },
+  http: { port: 3000, timeout: 15_000 },
   db: { pool: { max: 10 } },
 });
 const portDirect: number = typedCfg.values.http.port;
-const timeoutByPath: number = typedCfg.get("http.timeoutMs");
+const timeoutByPath: number = typedCfg.get("http.timeout");
 const maxPool: number | undefined = typedCfg.get("db.pool.max");
 const redisUrl: string | undefined = typedCfg.get("redis.url");
 const requiredRedisUrl: string = typedCfg.getOrThrow("redis.url");

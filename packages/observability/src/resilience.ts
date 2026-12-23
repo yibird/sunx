@@ -88,11 +88,11 @@ export function resilienceTelemetry(
 
         safeTelemetry(() => telemetry.counter?.("resilience.operations", 1, attributes));
 
-        if (isNonNegativeFinite(observation.durationMs)) {
+        if (isNonNegativeFinite(observation.duration)) {
           safeTelemetry(() =>
             telemetry.histogram?.(
               "resilience.operation.duration",
-              observation.durationMs,
+              observation.duration,
               attributes,
             ),
           );

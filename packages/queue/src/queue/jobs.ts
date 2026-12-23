@@ -67,7 +67,7 @@ export class QueueJobs implements QueueBridge {
     }
 
     const deduplicated = result.deduplicated === true;
-    this.#recordEnqueued(queue, result.id, envelope.name, envelope.delayMs, deduplicated);
+    this.#recordEnqueued(queue, result.id, envelope.name, envelope.delay, deduplicated);
     return Object.freeze({ id: result.id, queue, name: envelope.name, deduplicated });
   }
 
@@ -101,7 +101,7 @@ export class QueueJobs implements QueueBridge {
     const jobs: EnqueuedJob[] = results.map((res, idx) => {
       const env = envelopes[idx]!;
       const deduplicated = res.deduplicated === true;
-      this.#recordEnqueued(queue, res.id, env.name, env.delayMs, deduplicated);
+      this.#recordEnqueued(queue, res.id, env.name, env.delay, deduplicated);
       return Object.freeze({ id: res.id, queue, name: env.name, deduplicated });
     });
 
@@ -128,7 +128,7 @@ export class QueueJobs implements QueueBridge {
       attempt: raw.attempt,
       maxAttempts: raw.maxAttempts,
       ...(raw.priority === undefined ? {} : { priority: raw.priority }),
-      ...(raw.delayMs === undefined ? {} : { delayMs: raw.delayMs }),
+      ...(raw.delay === undefined ? {} : { delay: raw.delay }),
       createdAt: raw.createdAt,
       availableAt: raw.availableAt,
       ...(raw.startedAt === undefined ? {} : { startedAt: raw.startedAt }),
@@ -237,7 +237,7 @@ export class QueueJobs implements QueueBridge {
     const jobName = assertJobName(name, "jobName");
     const normalized = normalizeEnqueueOptions(options);
 
-    if (normalized.delayMs > 0) this.#assertCapability("delay", queue);
+    if (normalized.delay > 0) this.#assertCapability("delay", queue);
     if (normalized.priority !== undefined) this.#assertCapability("priority", queue);
     if (normalized.jobId !== undefined) this.#assertCapability("deduplication", queue);
 
@@ -290,13 +290,13 @@ export class QueueJobs implements QueueBridge {
       attempt: 0,
       maxAttempts,
       ...(normalized.priority === undefined ? {} : { priority: normalized.priority }),
-      delayMs: normalized.delayMs,
+      delay: normalized.delay,
       backoff,
       ...(timeout === undefined ? {} : { timeout }),
       ...(normalized.jobId === undefined ? {} : { deduplicationKey: normalized.jobId }),
-      ...(normalized.deduplicationTtlMs === undefined
+      ...(normalized.deduplicationTtl === undefined
         ? {}
-        : { deduplicationTtlMs: normalized.deduplicationTtlMs }),
+        : { deduplicationTtl: normalized.deduplicationTtl }),
       createdAt: this.host.clock.now(),
       ...(normalized.driverOptions === undefined
         ? {}
@@ -308,7 +308,7 @@ export class QueueJobs implements QueueBridge {
     queue: string,
     jobId: string,
     jobName: string,
-    delayMs: number,
+    delay: number,
     deduplicated: boolean,
   ): void {
     const timestamp = this.host.clock.now();
@@ -316,7 +316,7 @@ export class QueueJobs implements QueueBridge {
       queue,
       jobId,
       jobName,
-      delayMs,
+      delay,
       deduplicated,
       timestamp,
     });
@@ -326,7 +326,7 @@ export class QueueJobs implements QueueBridge {
         queue,
         jobId,
         jobName,
-        delayMs,
+        delay,
         timestamp,
       });
     }
@@ -335,7 +335,7 @@ export class QueueJobs implements QueueBridge {
         queue,
         jobId,
         jobName,
-        delayMs,
+        delay,
         deduplicated,
       });
     }

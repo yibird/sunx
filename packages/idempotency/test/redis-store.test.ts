@@ -22,7 +22,7 @@ describe("RedisIdempotencyStore", () => {
     const acquired = await store.acquire({
       key: "order:1",
       lockToken: "tok-1",
-      lockTtlMs: 5_000,
+      lockTtl: 5_000,
     });
     expect(acquired.acquired).toBe(true);
     expect(sharedClient.keys()).toEqual(["billing:idem:order:1"]);
@@ -57,7 +57,7 @@ describe("RedisIdempotencyStore", () => {
     const acq = await store.acquire({
       key: "fast:1",
       lockToken: "tok-fast",
-      lockTtlMs: 5_000,
+      lockTtl: 5_000,
       fingerprint: "fp-fast",
     });
 
@@ -65,7 +65,7 @@ describe("RedisIdempotencyStore", () => {
     const ok = await store.complete({
       key: "fast:1",
       lockToken: "tok-fast",
-      ttlMs: 60_000,
+      ttl: 60_000,
       value: { status: 201 },
       fingerprint: "fp-fast",
       createdAt: acq.record.createdAt,
@@ -82,7 +82,7 @@ describe("RedisIdempotencyStore", () => {
 
     client.failNext(new Error("ECONNREFUSED"));
     try {
-      await store.acquire({ key: "k", lockToken: "t", lockTtlMs: 5_000 });
+      await store.acquire({ key: "k", lockToken: "t", lockTtl: 5_000 });
       expect.unreachable("should throw");
     } catch (err) {
       expect(err).toBeInstanceOf(IdempotencyStoreError);
@@ -106,7 +106,7 @@ describe("RedisIdempotencyStore", () => {
 
     client.failNext(new Error("READONLY"));
     await expect(
-      store.complete({ key: "k", lockToken: "t", ttlMs: 5_000, createdAt: 1 }),
+      store.complete({ key: "k", lockToken: "t", ttl: 5_000, createdAt: 1 }),
     ).rejects.toBeInstanceOf(IdempotencyStoreError);
 
     await store.close();

@@ -24,7 +24,7 @@
 - `SqlModule.forRoot()` 与 `SqlModule.forRootAsync()` 以 `SqlModule.manager(name)` 作为 `DynamicModule.rootToken`，同一应用内多个不同 `name` 的连接可共存，相同 `name` 的重复声明会触发 Core 冲突检测。
 - 默认 `verifyConnection: true`，在 `onModuleInit()` 阶段执行 `SELECT 1`，失败时抛出 `SqlConnectionError`。
 - 默认 `closeTimeout: 5`（单位：秒，与 Bun `sql.close({ timeout })` 一致）；`SqlManager.close()` 幂等，并实现 `onModuleDestroy()`、`dispose()` 与 `[Symbol.asyncDispose]()`。
-- `SqlManager.check()` 始终返回 `{ name, status, latencyMs, error? }`，不向外抛错。
+- `SqlManager.check()` 始终返回 `{ name, status, latency, error? }`，不向外抛错。
 
 ## 追踪、脱敏与日志
 

@@ -39,7 +39,7 @@ import {
   DEFAULT_POLL_INTERVAL_MS,
   DEFAULT_TTL_MS,
   DEFAULT_WAIT_TIMEOUT_MS,
-  elapsedMs,
+  elapsed,
   isRedisClient,
   resolveDefaultRenewInterval,
   sleepWithAbort,
@@ -67,13 +67,13 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
 
   readonly #store: IdempotencyStore;
   readonly #ownsStore: boolean;
-  readonly #ttlMs: number;
-  readonly #lockTtlMs: number;
-  readonly #renewIntervalMs: number | undefined;
+  readonly #ttl: number;
+  readonly #lockTtl: number;
+  readonly #renewInterval: number | undefined;
   readonly #mode: IdempotencyMode;
   readonly #onConflict: IdempotencyConflictStrategy;
-  readonly #waitTimeoutMs: number;
-  readonly #pollIntervalMs: number;
+  readonly #waitTimeout: number;
+  readonly #pollInterval: number;
   readonly #failureMode: IdempotencyFailureMode;
   readonly #maxKeyLength: number;
   readonly #logger: Logger | undefined;
@@ -106,13 +106,13 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
       this.#ownsStore = options.ownsStore ?? true;
     }
 
-    this.#ttlMs = options.ttlMs ?? DEFAULT_TTL_MS;
-    this.#lockTtlMs = options.lockTtlMs ?? DEFAULT_LOCK_TTL_MS;
-    this.#renewIntervalMs = options.renewIntervalMs;
+    this.#ttl = options.ttl ?? DEFAULT_TTL_MS;
+    this.#lockTtl = options.lockTtl ?? DEFAULT_LOCK_TTL_MS;
+    this.#renewInterval = options.renewInterval;
     this.#mode = options.mode ?? "replay";
     this.#onConflict = options.onConflict ?? "reject";
-    this.#waitTimeoutMs = options.waitTimeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS;
-    this.#pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
+    this.#waitTimeout = options.waitTimeout ?? DEFAULT_WAIT_TIMEOUT_MS;
+    this.#pollInterval = options.pollInterval ?? DEFAULT_POLL_INTERVAL_MS;
     this.#failureMode = options.failureMode ?? "fail-closed";
     this.#maxKeyLength = options.maxKeyLength ?? DEFAULT_MAX_KEY_LENGTH;
     this.#logger = options.logger ? packageLogger(options.logger, "idempotency") : undefined;
@@ -123,7 +123,7 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
     this.#lockHandleDeps = {
       store: this.#store,
       clock: this.#clock,
-      defaultTtlMs: this.#ttlMs,
+      defaultTtl: this.#ttl,
       activeTimers: this.#activeTimers,
       isClosed: () => this.#closed,
       notifyWaiters: (key) => this.#notifyWaiters(key),
@@ -211,7 +211,7 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
     const rawKey = this.#qualifyExecuteKey(options.key, options.keyPrefix);
     const key = normalizeIdempotencyKey(rawKey, this.#maxKeyLength);
     const mode = options.mode ?? this.#mode;
-    const ttlMs = options.ttlMs ?? this.#ttlMs;
+    const ttl = options.ttl ?? this.#ttl;
 
     const began = await this.begin<T>({ ...options, key, keyPrefix: undefined });
     if (began.status === "replayed") {
@@ -239,7 +239,7 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
 
     // 提交完成态失败必须显式抛出：处理器已经执行过，若记录未持久化却静默返回成功，
     // 调用方重试会再次执行 fn —— 正是幂等要防止的重复执行。
-    const persisted = await lock.complete(mode === "lock-only" ? undefined : value, ttlMs);
+    const persisted = await lock.complete(mode === "lock-only" ? undefined : value, ttl);
     if (!persisted) {
       throw new IdempotencyStoreError(
         this.#store.name,
@@ -258,27 +258,25 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
     this.#assertOpen();
     const rawKey = this.#qualifyExecuteKey(options.key, options.keyPrefix);
     const key = normalizeIdempotencyKey(rawKey, this.#maxKeyLength);
-    const lockTtlMs =
-      options.lockTtlMs === undefined
-        ? this.#lockTtlMs
-        : assertPositiveInt(options.lockTtlMs, "lockTtlMs");
-    const renewIntervalMs = resolveDefaultRenewInterval(
-      lockTtlMs,
-      options.renewIntervalMs ?? this.#renewIntervalMs,
+    const lockTtl =
+      options.lockTtl === undefined ? this.#lockTtl : assertPositiveInt(options.lockTtl, "lockTtl");
+    const renewInterval = resolveDefaultRenewInterval(
+      lockTtl,
+      options.renewInterval ?? this.#renewInterval,
     );
     const mode = options.mode === undefined ? this.#mode : assertMode(options.mode);
     const onConflict =
       options.onConflict === undefined
         ? this.#onConflict
         : assertConflictStrategy(options.onConflict);
-    const waitTimeoutMs =
-      options.waitTimeoutMs === undefined
-        ? this.#waitTimeoutMs
-        : assertPositiveInt(options.waitTimeoutMs, "waitTimeoutMs");
-    const pollIntervalMs =
-      options.pollIntervalMs === undefined
-        ? this.#pollIntervalMs
-        : assertPositiveInt(options.pollIntervalMs, "pollIntervalMs");
+    const waitTimeout =
+      options.waitTimeout === undefined
+        ? this.#waitTimeout
+        : assertPositiveInt(options.waitTimeout, "waitTimeout");
+    const pollInterval =
+      options.pollInterval === undefined
+        ? this.#pollInterval
+        : assertPositiveInt(options.pollInterval, "pollInterval");
     const failureMode =
       options.failureMode === undefined
         ? this.#failureMode
@@ -292,7 +290,7 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
       acquireResult = await this.#store.acquire<T>({
         key,
         lockToken,
-        lockTtlMs,
+        lockTtl,
         ...(options.fingerprint === undefined ? {} : { fingerprint: options.fingerprint }),
       });
     } catch (error) {
@@ -301,25 +299,25 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
 
     if (acquireResult.acquired) {
       this.#registerWaiter(key);
-      const durationMs = elapsedMs(startedAt);
+      const duration = elapsed(startedAt);
       this.#outcomes.logDebug("Idempotency lock acquired", {
         event: IDEMPOTENCY_EVENTS.RecordAcquired,
         key,
         store: this.#store.name,
-        lockTtlMs,
-        durationMs,
+        lockTtl,
+        duration,
       });
       this.#outcomes.emit(IDEMPOTENCY_EVENTS.RecordAcquired, {
         key,
         store: this.#store.name,
-        lockTtlMs,
+        lockTtl,
         timestamp: this.#clock.now(),
       });
       this.#outcomes.observe({
         operation: "acquire",
         store: this.#store.name,
         key,
-        durationMs,
+        duration,
         replayed: false,
       });
       return {
@@ -329,8 +327,8 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
           lockToken,
           acquireResult.record.createdAt,
           options.fingerprint,
-          lockTtlMs,
-          renewIntervalMs,
+          lockTtl,
+          renewInterval,
           startedAt,
         ),
       };
@@ -355,7 +353,7 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
     }
 
     // onConflict === "wait"：优先合并监听同进程锁持有者的完成/释放信号，跨节点则回退轮询。
-    const deadline = performance.now() + waitTimeoutMs;
+    const deadline = performance.now() + waitTimeout;
     while (performance.now() < deadline) {
       const remainingToDeadline = Math.max(1, Math.ceil(deadline - performance.now()));
       const localWaiter = this.#inFlightNotify.get(key);
@@ -363,7 +361,7 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
         if (localWaiter !== undefined) {
           await waitForSignalOrTimeout(localWaiter.promise, remainingToDeadline, options.signal);
         } else {
-          const remaining = Math.min(pollIntervalMs, remainingToDeadline);
+          const remaining = Math.min(pollInterval, remainingToDeadline);
           await sleepWithAbort(remaining, options.signal);
         }
       } catch (abortErr) {
@@ -390,7 +388,7 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
           retryAcquire = await this.#store.acquire<T>({
             key,
             lockToken,
-            lockTtlMs,
+            lockTtl,
             ...(options.fingerprint === undefined ? {} : { fingerprint: options.fingerprint }),
           });
         } catch (error) {
@@ -398,18 +396,18 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
         }
         if (retryAcquire.acquired) {
           this.#registerWaiter(key);
-          const durationMs = elapsedMs(startedAt);
+          const duration = elapsed(startedAt);
           this.#outcomes.emit(IDEMPOTENCY_EVENTS.RecordAcquired, {
             key,
             store: this.#store.name,
-            lockTtlMs,
+            lockTtl,
             timestamp: this.#clock.now(),
           });
           this.#outcomes.observe({
             operation: "acquire",
             store: this.#store.name,
             key,
-            durationMs,
+            duration,
             replayed: false,
           });
           return {
@@ -419,8 +417,8 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
               lockToken,
               retryAcquire.record.createdAt,
               options.fingerprint,
-              lockTtlMs,
-              renewIntervalMs,
+              lockTtl,
+              renewInterval,
               startedAt,
             ),
           };
@@ -438,7 +436,7 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
     throw new IdempotencyConflictError(
       key,
       "in-flight",
-      `Timed out waiting ${waitTimeoutMs}ms for in-flight idempotency key "${key}".`,
+      `Timed out waiting ${waitTimeout}ms for in-flight idempotency key "${key}".`,
     );
   }
 
@@ -521,8 +519,8 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
     lockToken: string,
     createdAt: number,
     fingerprint: string | undefined,
-    lockTtlMs: number,
-    renewIntervalMs: number,
+    lockTtl: number,
+    renewInterval: number,
     startedAt: number,
   ): IdempotencyLockHandle<T> {
     return createIdempotencyLockHandle<T>(
@@ -531,8 +529,8 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
       lockToken,
       createdAt,
       fingerprint,
-      lockTtlMs,
-      renewIntervalMs,
+      lockTtl,
+      renewInterval,
       startedAt,
     );
   }

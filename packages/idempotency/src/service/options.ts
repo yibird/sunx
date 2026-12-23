@@ -55,14 +55,11 @@ export function assertFailureMode(value: unknown): IdempotencyFailureMode {
   return value;
 }
 
-export function resolveDefaultRenewInterval(
-  lockTtlMs: number,
-  explicit: number | undefined,
-): number {
+export function resolveDefaultRenewInterval(lockTtl: number, explicit: number | undefined): number {
   if (explicit !== undefined) {
-    return assertNonNegativeInt(explicit, "renewIntervalMs");
+    return assertNonNegativeInt(explicit, "renewInterval");
   }
-  return lockTtlMs >= 3_000 ? Math.floor(lockTtlMs / 3) : 0;
+  return lockTtl >= 3_000 ? Math.floor(lockTtl / 3) : 0;
 }
 
 export function isIdempotencyStore(value: unknown): value is IdempotencyStore {
@@ -102,17 +99,16 @@ export function validateIdempotencyServiceOptions(options: unknown): void {
   if (options.ownsStore !== undefined && typeof options.ownsStore !== "boolean") {
     throw new IdempotencyConfigurationError("ownsStore must be a boolean.");
   }
-  if (options.ttlMs !== undefined) assertPositiveInt(options.ttlMs, "ttlMs");
-  if (options.lockTtlMs !== undefined) assertPositiveInt(options.lockTtlMs, "lockTtlMs");
-  if (options.renewIntervalMs !== undefined) {
-    assertNonNegativeInt(options.renewIntervalMs, "renewIntervalMs");
+  if (options.ttl !== undefined) assertPositiveInt(options.ttl, "ttl");
+  if (options.lockTtl !== undefined) assertPositiveInt(options.lockTtl, "lockTtl");
+  if (options.renewInterval !== undefined) {
+    assertNonNegativeInt(options.renewInterval, "renewInterval");
   }
   if (options.mode !== undefined) assertMode(options.mode);
   if (options.onConflict !== undefined) assertConflictStrategy(options.onConflict);
-  if (options.waitTimeoutMs !== undefined)
-    assertPositiveInt(options.waitTimeoutMs, "waitTimeoutMs");
-  if (options.pollIntervalMs !== undefined) {
-    assertPositiveInt(options.pollIntervalMs, "pollIntervalMs");
+  if (options.waitTimeout !== undefined) assertPositiveInt(options.waitTimeout, "waitTimeout");
+  if (options.pollInterval !== undefined) {
+    assertPositiveInt(options.pollInterval, "pollInterval");
   }
   if (options.failureMode !== undefined) assertFailureMode(options.failureMode);
   if (options.maxKeyLength !== undefined) assertPositiveInt(options.maxKeyLength, "maxKeyLength");
@@ -143,7 +139,7 @@ export function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> 
 
 export function waitForSignalOrTimeout(
   waiter: Promise<void>,
-  timeoutMs: number,
+  timeout: number,
   signal?: AbortSignal,
 ): Promise<void> {
   if (signal?.aborted) {
@@ -167,7 +163,7 @@ export function waitForSignalOrTimeout(
       cleanup();
       reject(signal?.reason ?? new Error("Aborted"));
     };
-    const timer = setTimeout(finishResolve, timeoutMs);
+    const timer = setTimeout(finishResolve, timeout);
     timer.unref?.();
     signal?.addEventListener("abort", onAbort, { once: true });
     waiter.then(finishResolve, finishResolve);
@@ -179,6 +175,6 @@ export function safeReason(error: unknown): string {
   return String(error);
 }
 
-export function elapsedMs(startedAt: number): number {
+export function elapsed(startedAt: number): number {
   return Math.round(Math.max(0, performance.now() - startedAt) * 100) / 100;
 }

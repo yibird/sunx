@@ -28,7 +28,7 @@ export interface MemoryIdempotencyStoreOptions {
   /** 最大估算内存占用字节数，默认 `64 MiB`。 */
   readonly maxBytes?: number;
   /** 后台过期清理扫描间隔（毫秒），默认 `60_000`；传 `0` 关闭定时扫描。 */
-  readonly sweepIntervalMs?: number;
+  readonly sweepInterval?: number;
   /** 可注入时钟，便于确定性 TTL 单元测试。 */
   readonly clock?: IdempotencyClock;
 }
@@ -167,18 +167,18 @@ export class MemoryIdempotencyStore implements IdempotencyStore {
       options.maxBytes === undefined
         ? DEFAULT_MAX_BYTES
         : assertPositiveInt(options.maxBytes, "maxBytes");
-    const sweepIntervalMs =
-      options.sweepIntervalMs === undefined
+    const sweepInterval =
+      options.sweepInterval === undefined
         ? DEFAULT_SWEEP_INTERVAL_MS
-        : assertNonNegativeInt(options.sweepIntervalMs, "sweepIntervalMs");
+        : assertNonNegativeInt(options.sweepInterval, "sweepInterval");
     this.#clock = options.clock ?? systemIdempotencyClock;
 
-    if (sweepIntervalMs > 0) {
+    if (sweepInterval > 0) {
       this.#sweepTimer = setInterval(() => {
         if (!this.#closed) {
           this.#sweepExpired(this.#clock.now());
         }
-      }, sweepIntervalMs);
+      }, sweepInterval);
       this.#sweepTimer.unref?.();
     }
   }
@@ -219,7 +219,7 @@ export class MemoryIdempotencyStore implements IdempotencyStore {
       ...(input.fingerprint === undefined ? {} : { fingerprint: input.fingerprint }),
       createdAt: now,
       updatedAt: now,
-      expiresAt: now + input.lockTtlMs,
+      expiresAt: now + input.lockTtl,
     };
     const entry: StoredEntry = { record: created, rawBodyBytes: undefined, bytes };
     this.#entries.set(input.key, entry);
@@ -269,7 +269,7 @@ export class MemoryIdempotencyStore implements IdempotencyStore {
       ...(storedValue === undefined ? {} : { value: storedValue as T }),
       createdAt: existing.record.createdAt,
       updatedAt: now,
-      expiresAt: now + input.ttlMs,
+      expiresAt: now + input.ttl,
     };
     this.#entries.delete(input.key);
     this.#usedBytes = Math.max(0, this.#usedBytes - existing.bytes);
@@ -293,7 +293,7 @@ export class MemoryIdempotencyStore implements IdempotencyStore {
     return this.#deleteEntry(key, existing);
   }
 
-  async extend(key: string, lockToken: string, lockTtlMs: number): Promise<boolean> {
+  async extend(key: string, lockToken: string, lockTtl: number): Promise<boolean> {
     this.#assertOpen();
     const now = this.#clock.now();
     const existing = this.#readActive(key, now);
@@ -307,7 +307,7 @@ export class MemoryIdempotencyStore implements IdempotencyStore {
     existing.record = {
       ...existing.record,
       updatedAt: now,
-      expiresAt: now + lockTtlMs,
+      expiresAt: now + lockTtl,
     };
     this.#entries.delete(key);
     this.#entries.set(key, existing);

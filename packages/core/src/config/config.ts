@@ -60,8 +60,8 @@ function readPath(values: object, path: string): unknown {
  * ```
  *
  * 读取方式：
- * - `config.values.http.timeoutMs` — 直接属性访问（任意嵌套深度，完整 IDE 自动补全）；
- * - `config.get("http.timeoutMs")` — 1~5 段编译期校验路径（非法路径直接报 TS 错误）；
+ * - `config.values.http.timeout` — 直接属性访问（任意嵌套深度，完整 IDE 自动补全）；
+ * - `config.get("http.timeout")` — 1~5 段编译期校验路径（非法路径直接报 TS 错误）；
  * - `config.getOrThrow("redis.url")` — 校验值非 `null`/`undefined` 并收窄返回类型，缺失时抛出 `ConfigError`；
  * - `config.select((v) => v.a.b.c.d.e.f)` / `config.selectOrThrow(...)` — 任意深度选择器读取。
  *

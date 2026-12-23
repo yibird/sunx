@@ -17,20 +17,20 @@ export class ResilienceConfigurationError extends ResilienceError {
   }
 }
 
-/** 执行超过 `timeoutMs` 时抛出。 */
+/** 执行超过 `timeout` 时抛出。 */
 export class ResilienceTimeoutError extends ResilienceError {
-  readonly timeoutMs: number;
+  readonly timeout: number;
   readonly policyName: string;
 
   constructor(
-    timeoutMs: number,
+    timeout: number,
     policyName = "timeout",
-    message = `Resilience policy "${policyName}" timed out after ${timeoutMs}ms.`,
+    message = `Resilience policy "${policyName}" timed out after ${timeout}ms.`,
     options?: ErrorOptions,
   ) {
     super(message, options);
     this.name = "ResilienceTimeoutError";
-    this.timeoutMs = timeoutMs;
+    this.timeout = timeout;
     this.policyName = policyName;
   }
 }
@@ -71,12 +71,12 @@ export class BulkheadRejectedError extends ResilienceError {
 /** 熔断器处于 `open`、`isolated` 或 `half-open` 并发探测满额时快速失败抛出。 */
 export class CircuitOpenError extends ResilienceError {
   readonly state: Exclude<CircuitState, "closed">;
-  readonly retryAfterMs: number;
+  readonly retryAfter: number;
   readonly policyName: string;
 
   constructor(options: {
     readonly state: Exclude<CircuitState, "closed">;
-    readonly retryAfterMs: number;
+    readonly retryAfter: number;
     readonly policyName: string;
     readonly message?: string;
     readonly cause?: unknown;
@@ -86,13 +86,13 @@ export class CircuitOpenError extends ResilienceError {
         ? `Circuit breaker "${options.policyName}" is manually isolated.`
         : options.state === "half-open"
           ? `Circuit breaker "${options.policyName}" is half-open and probe capacity is exhausted.`
-          : `Circuit breaker "${options.policyName}" is open; retry after ${options.retryAfterMs}ms.`;
+          : `Circuit breaker "${options.policyName}" is open; retry after ${options.retryAfter}ms.`;
     super(options.message ?? defaultMessage, {
       cause: options.cause,
     });
     this.name = "CircuitOpenError";
     this.state = options.state;
-    this.retryAfterMs = Math.max(0, options.retryAfterMs);
+    this.retryAfter = Math.max(0, options.retryAfter);
     this.policyName = options.policyName;
   }
 }
@@ -102,7 +102,7 @@ export class RateLimitExceededError extends ResilienceError {
   readonly limit: number;
   readonly remaining: number;
   readonly resetAt: number;
-  readonly retryAfterMs: number;
+  readonly retryAfter: number;
   readonly key: string;
   readonly policyName: string;
 
@@ -110,7 +110,7 @@ export class RateLimitExceededError extends ResilienceError {
     readonly limit: number;
     readonly remaining: number;
     readonly resetAt: number;
-    readonly retryAfterMs: number;
+    readonly retryAfter: number;
     readonly key: string;
     readonly policyName: string;
     readonly message?: string;
@@ -118,14 +118,14 @@ export class RateLimitExceededError extends ResilienceError {
   }) {
     super(
       options.message ??
-        `Rate limit exceeded for policy "${options.policyName}" (key="${options.key}", retryAfterMs=${options.retryAfterMs}).`,
+        `Rate limit exceeded for policy "${options.policyName}" (key="${options.key}", retryAfter=${options.retryAfter}).`,
       { cause: options.cause },
     );
     this.name = "RateLimitExceededError";
     this.limit = options.limit;
     this.remaining = Math.max(0, options.remaining);
     this.resetAt = options.resetAt;
-    this.retryAfterMs = Math.max(0, options.retryAfterMs);
+    this.retryAfter = Math.max(0, options.retryAfter);
     this.key = options.key;
     this.policyName = options.policyName;
   }

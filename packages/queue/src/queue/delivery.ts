@@ -10,9 +10,9 @@ import type { JobDeliveryContext } from "./worker-context.ts";
 export function waitInterruptible(
   clock: QueueClock,
   shutdownSignal: AbortSignal,
-  delayMs: number,
+  delay: number,
 ): Promise<void> {
-  if (delayMs <= 0 || shutdownSignal.aborted) {
+  if (delay <= 0 || shutdownSignal.aborted) {
     return Promise.resolve();
   }
   return new Promise<void>((resolve) => {
@@ -23,7 +23,7 @@ export function waitInterruptible(
     const timer = clock.setTimeout(() => {
       shutdownSignal.removeEventListener("abort", onAbort);
       resolve();
-    }, delayMs);
+    }, delay);
     timer.unref?.();
     shutdownSignal.addEventListener("abort", onAbort, { once: true });
   });
@@ -69,7 +69,7 @@ export async function settleTerminalFailure(
   ctx: JobDeliveryContext,
   delivery: DriverDelivery,
   error: unknown,
-  durationMs: number,
+  duration: number,
   unrecoverable: boolean,
 ): Promise<void> {
   const finishedAt = ctx.clock.now();
@@ -82,7 +82,7 @@ export async function settleTerminalFailure(
     jobName: delivery.name,
     attempt: delivery.attempt,
     maxAttempts: delivery.maxAttempts,
-    durationMs,
+    duration,
     reason,
     unrecoverable,
     finishedAt,
@@ -95,7 +95,7 @@ export async function settleTerminalFailure(
       jobName: delivery.name,
       attempt: delivery.attempt,
       maxAttempts: delivery.maxAttempts,
-      durationMs,
+      duration,
       error,
       reason,
       timestamp: finishedAt,
@@ -112,7 +112,7 @@ export async function settleTerminalFailure(
       attempt: delivery.attempt,
       maxAttempts: delivery.maxAttempts,
       unrecoverable,
-      durationMs,
+      duration,
     },
   );
 

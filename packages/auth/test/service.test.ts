@@ -388,7 +388,7 @@ describe("@sunxjs/auth core AuthService, RBAC, and DI", () => {
       const byToken = singleApp.get(userAuth.token);
       expect(Object.is(byClass, byToken)).toBe(true);
       expect(byClass.realm).toBe("user");
-      expect(byClass.ttlMs).toBe(2 * 60 * 60_000);
+      expect(byClass.ttl).toBe(2 * 60 * 60_000);
     } finally {
       await singleApp.close();
     }

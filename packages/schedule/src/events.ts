@@ -50,13 +50,13 @@ export interface ScheduleStartedEvent {
 export interface ScheduleSucceededEvent {
   readonly id: string;
   readonly runId: string;
-  readonly durationMs: number;
+  readonly duration: number;
 }
 
 export interface ScheduleFailedEvent {
   readonly id: string;
   readonly runId: string;
-  readonly durationMs: number;
+  readonly duration: number;
   readonly error: ScheduleErrorInfo;
 }
 

@@ -58,7 +58,7 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
   readonly #table: Map<string, CompiledRpcProcedure>;
   readonly #chains = new Map<string, readonly RpcInterceptor[]>();
   readonly #maxBodyBytes: number;
-  readonly #timeoutMs: number;
+  readonly #timeout: number;
   readonly #exposeInternalErrors: boolean;
   readonly #interceptors: readonly RpcInterceptor[];
   readonly #observers: RpcObserver[];
@@ -66,7 +66,7 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
   readonly #logger: Logger | undefined;
   readonly #events: EventBus<RpcEventPayloadMap> | undefined;
   readonly #moduleRef: ModuleRef | undefined;
-  readonly #shutdownTimeoutMs: number;
+  readonly #shutdownTimeout: number;
 
   #state: RpcServerState = "ready";
   readonly #activeControllers = new Set<AbortController>();
@@ -101,11 +101,11 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
     }
     this.#maxBodyBytes = maxBodyBytes;
 
-    const timeoutMs = options.timeoutMs ?? 0;
-    if (typeof timeoutMs !== "number" || !Number.isFinite(timeoutMs) || timeoutMs < 0) {
-      throw new RpcConfigurationError("RpcServer timeoutMs must be a non-negative finite number.");
+    const timeout = options.timeout ?? 0;
+    if (typeof timeout !== "number" || !Number.isFinite(timeout) || timeout < 0) {
+      throw new RpcConfigurationError("RpcServer timeout must be a non-negative finite number.");
     }
-    this.#timeoutMs = timeoutMs;
+    this.#timeout = timeout;
     this.#exposeInternalErrors = options.exposeInternalErrors === true;
 
     const interceptors = options.interceptors ?? [];
@@ -152,17 +152,17 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
     this.#events = options.events as EventBus<RpcEventPayloadMap> | undefined;
     this.#moduleRef = options.moduleRef;
 
-    const shutdownTimeoutMs = options.shutdownTimeoutMs ?? DEFAULT_SHUTDOWN_TIMEOUT_MS;
+    const shutdownTimeout = options.shutdownTimeout ?? DEFAULT_SHUTDOWN_TIMEOUT_MS;
     if (
-      typeof shutdownTimeoutMs !== "number" ||
-      !Number.isFinite(shutdownTimeoutMs) ||
-      shutdownTimeoutMs < 0
+      typeof shutdownTimeout !== "number" ||
+      !Number.isFinite(shutdownTimeout) ||
+      shutdownTimeout < 0
     ) {
       throw new RpcConfigurationError(
-        "RpcServer shutdownTimeoutMs must be a non-negative finite number.",
+        "RpcServer shutdownTimeout must be a non-negative finite number.",
       );
     }
-    this.#shutdownTimeoutMs = shutdownTimeoutMs;
+    this.#shutdownTimeout = shutdownTimeout;
 
     this.#calls = new RpcCalls({
       codec: this.codec,
@@ -284,7 +284,7 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
       headers,
     });
     const controller = new AbortController();
-    const cleanupSignal = bindAbort(controller, options.signal, this.#timeoutMs);
+    const cleanupSignal = bindAbort(controller, options.signal, this.#timeout);
     const responseHeaders = new Headers();
     let ownedScope: ScopeContext | undefined;
 
@@ -317,14 +317,14 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
     }
   }
 
-  /** 进入排空态：拒绝新请求，中止流信号并等待所有在途调用与流结束（受 `shutdownTimeoutMs` 保护）。 */
-  async drain(timeoutMs = this.#shutdownTimeoutMs): Promise<void> {
+  /** 进入排空态：拒绝新请求，中止流信号并等待所有在途调用与流结束（受 `shutdownTimeout` 保护）。 */
+  async drain(timeout = this.#shutdownTimeout): Promise<void> {
     if (this.#state === "closed") return;
     this.#state = "draining";
     await drainActiveWork({
       activeControllers: this.#activeControllers,
       activeWork: this.#activeWork,
-      timeoutMs,
+      timeout,
       reason: new RpcClosedError("RPC server is shutting down."),
     });
   }
@@ -427,7 +427,7 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
     const cleanupSignal = bindAbort(
       controller,
       getExternalSignal?.() ?? request.signal,
-      this.#timeoutMs,
+      this.#timeout,
     );
     let ownedScope: ScopeContext | undefined;
 
