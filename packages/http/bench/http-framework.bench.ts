@@ -1,5 +1,5 @@
 import { dlopen, FFIType, ptr } from "bun:ffi";
-import { statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { arch, cpus, platform, release, tmpdir, totalmem } from "node:os";
 import { join, resolve } from "node:path";
@@ -90,7 +90,79 @@ function detectCpuPinningPlan(): CpuPinningPlan {
     pinServer: () => {},
     pinClient: () => {},
   };
-  if (!PIN_CPU || process.platform !== "win32") return noopPlan;
+  if (!PIN_CPU) return noopPlan;
+
+  if (process.platform === "linux") {
+    const taskset = Bun.which("taskset");
+    if (!taskset) return noopPlan;
+    try {
+      const cpuinfo = readFileSync("/proc/cpuinfo", "utf8");
+      const coreMap = new Map<string, number[]>();
+      let currentCpu: number | undefined;
+      let currentPhys = "0";
+      let currentCore: string | undefined;
+      const flush = () => {
+        if (currentCpu === undefined) return;
+        const key = `${currentPhys}:${currentCore ?? currentCpu}`;
+        const list = coreMap.get(key) ?? [];
+        list.push(currentCpu);
+        coreMap.set(key, list);
+        currentCpu = undefined;
+        currentCore = undefined;
+      };
+      for (const line of cpuinfo.split("\n")) {
+        if (!line.trim()) {
+          flush();
+          continue;
+        }
+        const [rawKey, rawVal] = line.split(":");
+        if (!rawKey || rawVal === undefined) continue;
+        const key = rawKey.trim();
+        const val = rawVal.trim();
+        if (key === "processor") currentCpu = Number(val);
+        else if (key === "physical id") currentPhys = val;
+        else if (key === "core id") currentCore = val;
+      }
+      flush();
+      const cores = [...coreMap.values()];
+      if (cores.length < 2) return noopPlan;
+      const serverCoreCount = Math.max(1, Math.floor(cores.length / 3));
+      const serverLogicalCpus = cores.slice(0, serverCoreCount).flat();
+      const clientLogicalCpus = cores.slice(serverCoreCount).flat();
+      if (serverLogicalCpus.length === 0 || clientLogicalCpus.length === 0) return noopPlan;
+      let serverMask = 0n;
+      let clientMask = 0n;
+      for (const cpu of serverLogicalCpus) serverMask |= 1n << BigInt(cpu);
+      for (const cpu of clientLogicalCpus) clientMask |= 1n << BigInt(cpu);
+      const serverList = serverLogicalCpus.join(",");
+      const clientList = clientLogicalCpus.join(",");
+      const pinWithTaskset = (pid: number, list: string) => {
+        if (!Number.isInteger(pid) || pid <= 0) return;
+        Bun.spawnSync([taskset, "-pc", list, String(pid)], {
+          stdout: "ignore",
+          stderr: "ignore",
+        });
+      };
+      return {
+        enabled: true,
+        hybrid: false,
+        totalPhysicalCores: cores.length,
+        activePhysicalCores: cores.length,
+        serverMaskHex: `0x${serverMask.toString(16).padStart(4, "0")}`,
+        clientMaskHex: `0x${clientMask.toString(16).padStart(4, "0")}`,
+        serverLogicalCpus,
+        clientLogicalCpus,
+        priority: "normal",
+        ecoQosDisabled: false,
+        pinServer: (pid: number) => pinWithTaskset(pid, serverList),
+        pinClient: (pid: number) => pinWithTaskset(pid, clientList),
+      };
+    } catch {
+      return noopPlan;
+    }
+  }
+
+  if (process.platform !== "win32") return noopPlan;
 
   try {
     const kernel32 = dlopen("kernel32.dll", {
@@ -214,10 +286,13 @@ function detectCpuPinningPlan(): CpuPinningPlan {
 
 const cpuPinning = detectCpuPinningPlan();
 if (cpuPinning.enabled) {
+  const schedNote = cpuPinning.ecoQosDisabled
+    ? "priority=HIGH, EcoQoS=off"
+    : `priority=${cpuPinning.priority}, taskset`;
   console.log(
     `[CPU Pinning] ${cpuPinning.hybrid ? "Hybrid P-Core isolation" : "Physical core isolation"} active: ` +
       `server CPUs [${cpuPinning.serverLogicalCpus.join(",")}] (${cpuPinning.serverMaskHex}), ` +
-      `oha CPUs [${cpuPinning.clientLogicalCpus.join(",")}] (${cpuPinning.clientMaskHex}), priority=HIGH, EcoQoS=off`,
+      `oha CPUs [${cpuPinning.clientLogicalCpus.join(",")}] (${cpuPinning.clientMaskHex}), ${schedNote}`,
   );
 }
 
@@ -249,15 +324,38 @@ interface Workload {
   readonly body?: string;
 }
 
+// ~4 KiB 嵌套 JSON 载荷，用于测量较大 JSON 请求体反序列化 + 序列化回显开销。
+const LARGE_POST_BODY = JSON.stringify({
+  requestId: "req-bench-001",
+  tenant: "acme-corp",
+  meta: {
+    region: "ap-east-1",
+    version: 2,
+    flags: { dryRun: false, trace: true, priority: "high" },
+  },
+  items: Array.from({ length: 27 }, (_, index) => ({
+    id: index + 1,
+    sku: `SKU-${1000 + index}`,
+    title: `Benchmark Item #${index + 1}`,
+    qty: (index % 5) + 1,
+    price: Number((19.99 + index * 1.5).toFixed(2)),
+    tags: ["fast", "json", `tier-${index % 3}`],
+    attrs: { weight: 120 + index, fragile: index % 2 === 0 },
+  })),
+});
+
 const WORKLOADS: readonly Workload[] = [
+  { key: "hello", name: 'GET /hello ("hello")', method: "GET", path: "/hello" },
   { key: "json", name: "GET JSON", method: "GET", path: "/json" },
   { key: "params", name: "GET route params", method: "GET", path: "/users/123" },
+  { key: "post-hello", name: 'POST /hello ("hello")', method: "POST", path: "/hello" },
+  { key: "post-json", name: "POST JSON (no body)", method: "POST", path: "/json" },
   {
-    key: "post",
-    name: "POST JSON",
+    key: "post-json-large",
+    name: "POST /json/large (~4 KiB echo)",
     method: "POST",
-    path: "/echo",
-    body: JSON.stringify({ name: "bench" }),
+    path: "/json/large",
+    body: LARGE_POST_BODY,
   },
   { key: "middleware", name: "GET + 3 middleware", method: "GET", path: "/mw" },
 ];
@@ -330,9 +428,9 @@ for (const framework of frameworks) {
   if (framework.key === "nest") framework.version = await installedVersion("@nestjs/core");
 }
 
-const coreUrl = pathToFileURL(join(repoRoot, "packages/core/index.ts")).href;
-const httpUrl = pathToFileURL(join(repoRoot, "packages/http/index.ts")).href;
-const sunxPreload = join(repoRoot, "packages/transform/src/preload.ts").replace(/\\/g, "/");
+const coreUrl = pathToFileURL(join(repoRoot, "packages/core/dist/index.js")).href;
+const httpUrl = pathToFileURL(join(repoRoot, "packages/http/dist/index.js")).href;
+const sunxPreload = join(repoRoot, "packages/transform/dist/preload.js").replace(/\\/g, "/");
 
 await Bun.write(join(serversDir, "native.ts"), nativeServer());
 await Bun.write(join(serversDir, "sunx.ts"), sunxServer(coreUrl, httpUrl));
@@ -364,14 +462,40 @@ if (!Bun.env.BENCH_HYPER_DIR) {
 const hyperCorePkg = (await Bun.file(join(hyperDir, "packages/core/package.json")).json()) as {
   version: string;
 };
-const hyperShaProc = Bun.spawn(["git", "-C", hyperDir, "rev-parse", "--short", "HEAD"], {
-  stdout: "pipe",
-  stderr: "ignore",
-});
-const hyperSha = (
-  await new Response(hyperShaProc.stdout as ReadableStream<Uint8Array>).text()
-).trim();
-await hyperShaProc.exited;
+let hyperSha = "";
+if (Bun.which("git")) {
+  const hyperShaProc = Bun.spawn(["git", "-C", hyperDir, "rev-parse", "--short", "HEAD"], {
+    stdout: "pipe",
+    stderr: "ignore",
+  });
+  hyperSha = (await new Response(hyperShaProc.stdout as ReadableStream<Uint8Array>).text()).trim();
+  await hyperShaProc.exited;
+} else {
+  try {
+    const head = (await Bun.file(join(hyperDir, ".git/HEAD")).text()).trim();
+    if (head.startsWith("ref:")) {
+      const refPath = head.slice(4).trim();
+      const refFile = Bun.file(join(hyperDir, ".git", refPath));
+      if (await refFile.exists()) {
+        hyperSha = (await refFile.text()).trim().slice(0, 7);
+      } else {
+        const packed = await Bun.file(join(hyperDir, ".git/packed-refs")).text();
+        for (const line of packed.split("\n")) {
+          if (!line || line.startsWith("#") || line.startsWith("^")) continue;
+          const [sha, ref] = line.trim().split(/\s+/);
+          if (ref === refPath && sha) {
+            hyperSha = sha.slice(0, 7);
+            break;
+          }
+        }
+      }
+    } else if (/^[0-9a-f]{7,}$/i.test(head)) {
+      hyperSha = head.slice(0, 7);
+    }
+  } catch {
+    hyperSha = "";
+  }
+}
 const hyperFramework = frameworks.find((f) => f.key === "hyper");
 if (hyperFramework) {
   hyperFramework.version = hyperSha ? `${hyperCorePkg.version}@${hyperSha}` : hyperCorePkg.version;
@@ -392,7 +516,7 @@ if (AOT_MODE) {
   await mkdir(binDir, { recursive: true });
   const ext = process.platform === "win32" ? ".exe" : "";
   const { createTransformPlugin } = (await import(
-    pathToFileURL(join(repoRoot, "packages/transform/src/index.ts")).href
+    pathToFileURL(join(repoRoot, "packages/transform/dist/index.js")).href
   )) as { readonly createTransformPlugin: () => Bun.BunPlugin };
   const dunxTransformEntry = Bun.resolveSync("@dunx/transform", workDir);
   const dunxTransformMod = (await import(pathToFileURL(dunxTransformEntry).href)) as {
@@ -591,11 +715,20 @@ async function stopServer(server: RunningServer): Promise<void> {
 }
 
 async function validate(server: RunningServer): Promise<void> {
-  const expectations: Readonly<Record<string, { body: string; middleware?: boolean }>> = {
-    json: { body: JSON.stringify({ ok: true }) },
-    params: { body: JSON.stringify({ id: "123" }) },
-    post: { body: JSON.stringify({ name: "bench" }) },
-    middleware: { body: JSON.stringify({ ok: true, mw: 3 }), middleware: true },
+  const expectations: Readonly<
+    Record<string, { body: string; contentType: string; middleware?: boolean }>
+  > = {
+    hello: { body: "hello", contentType: "text/plain" },
+    json: { body: JSON.stringify({ ok: true }), contentType: "application/json" },
+    params: { body: JSON.stringify({ id: "123" }), contentType: "application/json" },
+    "post-hello": { body: "hello", contentType: "text/plain" },
+    "post-json": { body: JSON.stringify({ ok: true }), contentType: "application/json" },
+    "post-json-large": { body: LARGE_POST_BODY, contentType: "application/json" },
+    middleware: {
+      body: JSON.stringify({ ok: true, mw: 3 }),
+      contentType: "application/json",
+      middleware: true,
+    },
   };
   for (const workload of WORKLOADS) {
     const response = await fetch(server.url + workload.path, {
@@ -614,8 +747,10 @@ async function validate(server: RunningServer): Promise<void> {
         `${server.framework.label} ${workload.name} returned ${response.status} ${body}`,
       );
     }
-    if (!(response.headers.get("content-type") ?? "").includes("application/json")) {
-      throw new Error(`${server.framework.label} ${workload.name} did not return JSON.`);
+    if (!(response.headers.get("content-type") ?? "").includes(expected.contentType)) {
+      throw new Error(
+        `${server.framework.label} ${workload.name} did not return ${expected.contentType} (got ${response.headers.get("content-type")}).`,
+      );
     }
     if (expected.middleware) {
       for (const index of [1, 2, 3]) {
@@ -660,7 +795,10 @@ async function runOha(
     "-w",
   ];
   if (workload.method === "POST") {
-    args.push("-m", "POST", "-H", "content-type: application/json", "-d", workload.body!);
+    args.push("-m", "POST");
+    if (workload.body !== undefined) {
+      args.push("-H", "content-type: application/json", "-d", workload.body);
+    }
   }
   args.push(server.url + workload.path);
 
@@ -1042,7 +1180,7 @@ function renderMarkdown(meta: {
     `- 配置: ${meta.config.samples} samples × ${meta.config.durationSeconds}s, warmup ${meta.config.warmupSeconds}s, concurrency ${meta.config.concurrency.join("/")}${meta.config.heavySamples === undefined ? "" : `（c≥1000 使用 ${meta.config.heavySamples} 个采样）`}, ${meta.config.host}, ${meta.config.httpVersion}`,
     ...(cpuPinning.enabled
       ? [
-          `- CPU 绑核与调度控制: ${cpuPinning.hybrid ? "混合架构仅启用 P 核隔离" : "物理核隔离"}（Server CPUs=[${cpuPinning.serverLogicalCpus.join(",")}] ${cpuPinning.serverMaskHex}，oha CPUs=[${cpuPinning.clientLogicalCpus.join(",")}] ${cpuPinning.clientMaskHex}，Priority=HIGH，EcoQoS=Disabled）`,
+          `- CPU 绑核与调度控制: ${cpuPinning.hybrid ? "混合架构仅启用 P 核隔离" : "物理核隔离"}（Server CPUs=[${cpuPinning.serverLogicalCpus.join(",")}] ${cpuPinning.serverMaskHex}，oha CPUs=[${cpuPinning.clientLogicalCpus.join(",")}] ${cpuPinning.clientMaskHex}${cpuPinning.ecoQosDisabled ? "，Priority=HIGH，EcoQoS=Disabled" : "，taskset"}）`,
         ]
       : []),
     `- 启动到 READY（单次观测，不参与吞吐统计）: ${Object.entries(meta.startupMs)
@@ -1064,7 +1202,7 @@ function renderMarkdown(meta: {
     "| Framework | Startup | Shutdown | DI | Middleware | Default logging |",
     "|---|---|---|---|---|---|",
     "| Bun.serve | `Bun.serve({ routes, fetch })` | `server.stop(false)` on SIGTERM | 无 | 手工组合 3 层包装 | 无 |",
-    "| @sunxjs/http | `HttpFactory.create()` + `app.listen()` 构建原生与 Trie 路由表 | `app.close()` drain + stop | Core 模块/构造注入 | `HttpMiddleware`，Controller 级 3 层 | 应用 Logger 默认 silent；启动一条 info |",
+    "| @sunxjs/http | `HttpFactory.create()` + `app.listen()` 构建原生路由表（Trie 惰性编译） | `app.close()` drain + stop | Core 模块/构造注入 | `HttpMiddleware`，Controller 级 3 层 | 评测关闭 `logRoutes` 与 `logger` |",
     "| @dunx/http | `HttpFactory.create()` 编译 DI/路由，`listen(0)` | `app.shutdown()` | @dunx/core DI | `Middleware`，模块级 3 层 | 评测关闭 requestLogging/bootLogging |",
     "| NestJS (Express) | `NestFactory.create()` + `app.listen(0)` | `app.close()` | Nest 模块/Controller DI | `MiddlewareConsumer.apply`，仅 /mw 三层 | `logger: false` |",
     "| ElysiaJS 2 RC | `new Elysia()` 链式注册，`listen({ port, hostname })` | `app.stop()` | 无容器（插件/装饰器） | 路由级 `afterHandle` ×3，非 next 风格 | 无 |",
@@ -1118,12 +1256,12 @@ function renderMarkdown(meta: {
     "- 本机 loopback、HTTP/1.1 keep-alive、无 TLS、无压缩；请求/响应都是极小 JSON，不包含数据库或外部 I/O。结果只测量框架在该配置下的运行时开销，不能外推为整体框架性能。",
     "- 同机仅启动一个被测服务，每轮轮换框架顺序。在 Windows 混合大小核 CPU 上默认开启 P 核隔离绑核（服务端与 oha 分别绑定互不重叠的物理 P 核簇、禁用后台 EcoQoS 节流并启用 High 优先级），消除 P/E 核随机迁移抖动；可通过 BENCH_PIN_CPU=0 关闭。c=100/1000 时单个 oha 进程可能先于服务端饱和，吞吐绝对值同时受回环网络栈与负载生成器上限约束。",
     "- 内存为操作系统 RSS，包含 Bun 运行时、框架与已加载依赖的常驻集；Ready 在启动与响应校验后读取，Peak 使用 OS 峰值计数器（Windows PeakWorkingSet64 / Linux VmHWM，macOS 取观测最大值）。GC 时机与分配器策略会影响结果，不能外推为堆内存或生产容量。",
-    "- 校验所有响应的状态码、JSON 字节、Content-Type 及 /mw 的三个响应头。Nest 使用默认 Express 适配器解析请求体并序列化 Controller 返回的对象；其他处理器手工构造 JSON Response。结果包含相应适配器成本，不是单测路由器。",
+    "- 校验所有响应的状态码、文本/JSON 字节、Content-Type 及 /mw 的三个响应头。Nest 使用默认 Express 适配器解析请求体并序列化 Controller 返回的对象；其他处理器手工构造 Response。结果包含相应适配器成本，不是单测路由器。",
     "- Nest 使用 Bun 运行（非 Node.js），仅 /mw 通过三个设置响应头后调用 next() 的 Express 中间件，关闭 Nest 日志。",
     "- 中间件请求：native/sunx/dunx/Hono 都是 next 风格的三层包装；Elysia 2 的路由钩子不是 next 风格，等价实现是 3 个 route-local `afterHandle`（`beforeHandle` 留空），因此中间件成本的含义不同。",
     "- dunx 关闭了默认的 `requestLogging` 和 `bootLogging`（否则会包含日志/trace 开销），sunx 关闭请求超时计时器（`timeout: 0`）以匹配其他没有超时器的框架。Elysia 使用固定的 RC 版本，不代表稳定版。",
     "- Sunx、dunx 启动时包含 DI/模块初始化；Elysia 也有插件注册；Hono 和原生 Bun.serve 没有 DI。请求阶段不解析 Scoped 服务，因此 DI 只影响启动，不影响这些请求吞吐。",
-    "- 请求日志默认值不同：dunx 默认开启 request logging（本评测关闭），sunx 的应用 Logger 默认 silent 且只记录一条启动日志，Hono/Elysia/原生没有默认请求日志。",
+    "- 请求日志默认值不同：dunx 默认开启 request logging（本评测关闭），sunx 评测关闭 `logRoutes` 与 `logger`（与 dunx / Nest 一致），Hono/Elysia/Hyper/原生没有默认请求日志。",
     "- 中间件函数形态不同：Elysia 用 3 个路由级 `afterHandle` 表达同样的三个响应头，但不存在 next() 链；其成本含义不能与其他框架的 3 层包装逐指令比较。",
     "- 版本与机器绑定；升级 Bun/依赖、换操作系统、改变容器/CPU 限制或并发模型都会改变结果。",
   );
@@ -1148,11 +1286,12 @@ const server = Bun.serve({
   port: 0,
   hostname: "127.0.0.1",
   routes: {
-    "/json": { GET: () => json({ ok: true }) },
+    "/hello": { GET: () => new Response("hello"), POST: () => new Response("hello") },
+    "/json": { GET: () => json({ ok: true }), POST: () => json({ ok: true }) },
     "/users/:id": { GET: (request) => json({ id: (request as Request & { params: { id: string } }).params.id }) },
-    "/echo": { POST: async (request) => {
-      const body = await request.json() as { name: string };
-      return json({ name: body.name });
+    "/json/large": { POST: async (request) => {
+      const body = await request.json();
+      return json(body);
     } },
     "/mw": { GET: middlewareHandler },
   },
@@ -1182,16 +1321,25 @@ const json = (value: unknown, status = 200) => new Response(JSON.stringify(value
 
 @Controller("/")
 class BenchController {
+  @Get("/hello")
+  hello() { return new Response("hello"); }
+
+  @Post("/hello")
+  postHello() { return new Response("hello"); }
+
   @Get("/json")
   json() { return json({ ok: true }); }
+
+  @Post("/json")
+  postJson() { return json({ ok: true }); }
 
   @Get("/users/:id")
   user(ctx: HttpContext<{ id: string }>) { return json({ id: ctx.params.id }); }
 
-  @Post("/echo")
-  async echo(ctx: HttpContext) {
-    const body = await ctx.request.json() as { name: string };
-    return json({ name: body.name });
+  @Post("/json/large")
+  async jsonLarge(ctx: HttpContext) {
+    const body = await ctx.request.json();
+    return json(body);
   }
 }
 
@@ -1238,8 +1386,9 @@ const http = HttpModule.forRoot({
   ],
   server: { port: 0, hostname: "127.0.0.1" },
   timeout: 0,
+  logRoutes: false,
 });
-const app = await HttpFactory.create({ name: "Root", imports: [feature, http] });
+const app = await HttpFactory.create({ name: "Root", imports: [feature, http] }, { logger: false });
 const server = await app.listen();
 console.log("READY " + server.url);
 
@@ -1268,8 +1417,17 @@ const json = (value: unknown, status = 200) => new Response(JSON.stringify(value
 
 @Controller("/")
 class BenchController {
+  @Get("/hello")
+  hello() { return new Response("hello"); }
+
+  @Post("/hello")
+  postHello() { return new Response("hello"); }
+
   @Get("/json")
   json() { return json({ ok: true }); }
+
+  @Post("/json")
+  postJson() { return json({ ok: true }); }
 
   @Get("/users/:id")
   user(input: Input) {
@@ -1277,10 +1435,10 @@ class BenchController {
     return json({ id: params.id });
   }
 
-  @Post("/echo")
-  async echo(input: Input) {
-    const body = await input.req.json() as { name: string };
-    return json({ name: body.name });
+  @Post("/json/large")
+  async jsonLarge(input: Input) {
+    const body = await input.req.json();
+    return json(body);
   }
 }
 
@@ -1350,11 +1508,14 @@ const headers = { "content-type": "application/json" };
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers });
 
 const app = new Elysia()
+  .get("/hello", () => new Response("hello"))
+  .post("/hello", () => new Response("hello"))
   .get("/json", () => json({ ok: true }))
+  .post("/json", () => json({ ok: true }))
   .get("/users/:id", ({ params }) => json({ id: params.id }))
-  .post("/echo", async ({ request }) => {
-    const body = await request.json() as { name: string };
-    return json({ name: body.name });
+  .post("/json/large", async ({ request }) => {
+    const body = await request.json();
+    return json(body);
   })
   .get(
     "/mw",
@@ -1377,14 +1538,17 @@ process.on("SIGTERM", () => { app.stop(); process.exit(0); });
 
 function nestServer(): string {
   return `import "reflect-metadata";
-import { Body, Controller, Get, HttpCode, Module, Param, Post, RequestMethod } from "@nestjs/common";
+import { Body, Controller, Get, Header, HttpCode, Module, Param, Post, RequestMethod } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 
 @Controller()
 class BenchController {
+  @Get("hello") @Header("content-type", "text/plain; charset=utf-8") hello() { return "hello"; }
+  @Post("hello") @HttpCode(200) @Header("content-type", "text/plain; charset=utf-8") postHello() { return "hello"; }
   @Get("json") json() { return { ok: true }; }
+  @Post("json") @HttpCode(200) postJson() { return { ok: true }; }
   @Get("users/:id") user(@Param("id") id: string) { return { id }; }
-  @Post("echo") @HttpCode(200) echo(@Body() body: { name: string }) { return { name: body.name }; }
+  @Post("json/large") @HttpCode(200) jsonLarge(@Body() body: unknown) { return body; }
   @Get("mw") mw() { return { ok: true, mw: 3 }; }
 }
 
@@ -1418,11 +1582,14 @@ app.use("/mw", async (context, next) => { await next(); context.header("x-mw-1",
 app.use("/mw", async (context, next) => { await next(); context.header("x-mw-2", "1"); });
 app.use("/mw", async (context, next) => { await next(); context.header("x-mw-3", "1"); });
 
+app.get("/hello", () => new Response("hello"));
+app.post("/hello", () => new Response("hello"));
 app.get("/json", () => json({ ok: true }));
+app.post("/json", () => json({ ok: true }));
 app.get("/users/:id", (context) => json({ id: context.req.param("id") }));
-app.post("/echo", async (context) => {
-  const body = await context.req.json() as { name: string };
-  return json({ name: body.name });
+app.post("/json/large", async (context) => {
+  const body = await context.req.json();
+  return json(body);
 });
 app.get("/mw", () => json({ ok: true, mw: 3 }));
 
@@ -1447,9 +1614,12 @@ const mw = (index: number): Middleware => async ({ next }) => {
 };
 
 const app = new Hyper({ security: { headers: false, rejectMethodOverride: false } })
+  .get("/hello", () => new Response("hello"))
+  .post("/hello", () => new Response("hello"))
   .get("/json", () => json({ ok: true }))
+  .post("/json", () => json({ ok: true }))
   .get("/users/:id", ({ params }) => json({ id: params.id }))
-  .post("/echo", ({ body }) => json({ name: (body as { name: string }).name }))
+  .post("/json/large", ({ body }) => json(body))
   .get("/mw", { use: [mw(1), mw(2), mw(3)] }, () => json({ ok: true, mw: 3 }));
 
 app.listen({ port: 0, hostname: "127.0.0.1", development: false, banner: false });

@@ -4,9 +4,12 @@ import aotSnapshot from "./http-benchmark-aot.json";
 import "./benchmark-chart.css";
 
 const workloads = [
+  ["hello", "GET /hello"],
   ["json", "GET /json"],
   ["params", "GET /users/:id"],
-  ["post", "POST /echo"],
+  ["post-hello", "POST /hello"],
+  ["post-json", "POST /json"],
+  ["post-json-large", "POST /json/large"],
   ["middleware", "GET /mw"],
 ] as const;
 
@@ -96,6 +99,7 @@ interface BenchmarkSnapshot {
 }
 
 type Metric = "rps" | "ratio" | "p99";
+type WorkloadKey = (typeof workloads)[number][0];
 export type BenchmarkMode = "jit" | "aot";
 
 const fixed = (value: number | null | undefined, digits = 3) =>
@@ -139,6 +143,7 @@ export function BenchmarkChart({
   const [concurrency, setConcurrency] = useState<number>(
     levels.includes(50) ? 50 : (levels[0] ?? 10),
   );
+  const [workload, setWorkload] = useState<WorkloadKey>("json");
   const [metric, setMetric] = useState<Metric>("ratio");
   const metrics: Record<Metric, string> = {
     ratio: zh ? "相对原生 (%)" : "vs native (%)",
@@ -148,9 +153,9 @@ export function BenchmarkChart({
 
   const tabId = (c: number) => `${idPrefix}-tab-${c}`;
   const panelId = (c: number) => `${idPrefix}-panel-${c}`;
+  const workloadSelectId = `${idPrefix}-workload-select`;
   const concurrencyLabelId = `${idPrefix}-concurrency-label`;
   const metricLabelId = `${idPrefix}-metric-label`;
-  const memoryCaptionId = `${idPrefix}-memory-caption`;
   const artifactsCaptionId = `${idPrefix}-artifacts-caption`;
 
   const heavySamples = snapshot.config.heavySamples;
@@ -242,12 +247,46 @@ export function BenchmarkChart({
               · {snapshot.config.httpVersion}
               {snapshot.config.cpuPinning
                 ? zh
-                  ? ` · P 核隔离绑核（Server CPUs ${snapshot.config.cpuPinning.serverLogicalCpus.join(",")} / oha CPUs ${snapshot.config.cpuPinning.clientLogicalCpus.join(",")}）`
-                  : ` · P-core isolated (Server CPUs ${snapshot.config.cpuPinning.serverLogicalCpus.join(",")} / oha CPUs ${snapshot.config.cpuPinning.clientLogicalCpus.join(",")})`
+                  ? ` · ${snapshot.config.cpuPinning.hybrid ? "P 核隔离绑核" : "物理核隔离绑核"}（Server CPUs ${snapshot.config.cpuPinning.serverLogicalCpus.join(",")} / oha CPUs ${snapshot.config.cpuPinning.clientLogicalCpus.join(",")}）`
+                  : ` · ${snapshot.config.cpuPinning.hybrid ? "P-core isolated" : "Core-isolated"} (Server CPUs ${snapshot.config.cpuPinning.serverLogicalCpus.join(",")} / oha CPUs ${snapshot.config.cpuPinning.clientLogicalCpus.join(",")})`
                 : ""}
             </span>
           </li>
         </ul>
+        <div className="bench-controls__row">
+          <label className="bench-controls__label" htmlFor={workloadSelectId}>
+            {zh ? "测试项" : "Workload"}
+          </label>
+          <select
+            id={workloadSelectId}
+            className="bench-select"
+            value={workload}
+            onChange={(event) => setWorkload(event.target.value as WorkloadKey)}
+          >
+            {workloads.map(([key, label]) => (
+              <option key={key} value={key}>
+                {label}
+                {key === "hello" || key === "post-hello"
+                  ? zh
+                    ? '（返回 "hello"）'
+                    : ' (returns "hello")'
+                  : key === "post-json"
+                    ? zh
+                      ? "（返回 JSON）"
+                      : " (JSON response)"
+                    : key === "post-json-large"
+                      ? zh
+                        ? "（~4 KiB JSON 回显）"
+                        : " (~4 KiB JSON echo)"
+                      : key === "middleware"
+                        ? zh
+                          ? "（三层中间件）"
+                          : " (3 middleware)"
+                        : ""}
+              </option>
+            ))}
+          </select>
+        </div>
         <div className="bench-controls__row">
           <span className="bench-controls__label" id={concurrencyLabelId}>
             {zh ? "并发数" : "Concurrency"}
@@ -306,149 +345,146 @@ export function BenchmarkChart({
           aria-labelledby={tabId(c)}
           hidden={concurrency !== c}
         >
-          {workloads.map(([key, label]) => {
-            const rows = snapshot.summary
-              .filter((r) => r.workload === key && r.concurrency === c)
-              .slice()
-              .sort((a, b) => b.rps - a.rps);
-            const max = Math.max(...rows.map((r) => metricValue(r, metric)), 1);
-            const title = `${label}${key === "middleware" ? (zh ? "（三层中间件）" : " (3 middleware)") : ""} · c = ${c}`;
-            const captionId = `${idPrefix}-${key}-${c}-caption`;
-            return (
-              <section key={key}>
-                <h3>{title}</h3>
-                <figure className="bench-figure">
-                  <figcaption>
-                    {zh
-                      ? `柱高按「${metrics[metric]}」等比缩放${metric === "ratio" ? "，虚线 100% 为同模式下原生 Bun.serve" : ""}`
-                      : `Column height scales by "${metrics[metric]}"${metric === "ratio" ? "; dashed 100% line is native Bun.serve in the same mode" : ""}`}
-                  </figcaption>
-                  <div className="bench-chart-scroll">
-                    <div className="bench-chart">
-                      <div className="bench-chart__plot">
-                        {metric === "ratio" && max >= 100 && (
-                          <div
-                            className="bench-chart__refline"
-                            style={{ bottom: `${(100 / max) * 100}%` }}
-                            aria-hidden="true"
-                          >
-                            <span className="bench-chart__reflabel">100% · Bun.serve</span>
-                          </div>
-                        )}
-                        {rows.map((r) => {
-                          const heightPct = Math.max(2, (metricValue(r, metric) / max) * 100);
-                          const isSunx = r.framework === "sunx";
-                          return (
+          {workloads
+            .filter(([key]) => key === workload)
+            .map(([key, label]) => {
+              const rows = snapshot.summary
+                .filter((r) => r.workload === key && r.concurrency === c)
+                .slice()
+                .sort((a, b) => b.rps - a.rps);
+              const max = Math.max(...rows.map((r) => metricValue(r, metric)), 1);
+              const title = `${label}${key === "middleware" ? (zh ? "（三层中间件）" : " (3 middleware)") : ""} · c = ${c}`;
+              const captionId = `${idPrefix}-${key}-${c}-caption`;
+              return (
+                <section key={key}>
+                  <h3>{title}</h3>
+                  <figure className="bench-figure">
+                    <figcaption>
+                      {zh
+                        ? `柱高按「${metrics[metric]}」等比缩放${metric === "ratio" ? "，虚线 100% 为同模式下原生 Bun.serve" : ""}`
+                        : `Column height scales by "${metrics[metric]}"${metric === "ratio" ? "; dashed 100% line is native Bun.serve in the same mode" : ""}`}
+                    </figcaption>
+                    <div className="bench-chart-scroll">
+                      <div className="bench-chart">
+                        <div className="bench-chart__plot">
+                          {metric === "ratio" && max >= 100 && (
                             <div
-                              key={r.framework}
-                              className={`bench-chart__col${isSunx ? " bench-chart__col--sunx" : ""}`}
+                              className="bench-chart__refline"
+                              style={{ bottom: `${(100 / max) * 100}%` }}
+                              aria-hidden="true"
                             >
-                              <div
-                                className="bench-chart__meta-top"
-                                style={{ bottom: `calc(${heightPct}% + 6px)` }}
-                              >
-                                <span className="bench-chart__value">{metricText(r, metric)}</span>
-                                {metric !== "ratio" && (
-                                  <span className="bench-chart__subvalue">
-                                    {(r.relativeToNative * 100).toFixed(1)}%
-                                  </span>
-                                )}
-                              </div>
-                              <div
-                                className="bench-chart__bar"
-                                style={{
-                                  height: `${heightPct}%`,
-                                  background: colors[r.framework],
-                                }}
-                                aria-hidden="true"
-                              />
+                              <span className="bench-chart__reflabel">100% · Bun.serve</span>
                             </div>
+                          )}
+                          {rows.map((r) => {
+                            const heightPct = Math.max(2, (metricValue(r, metric) / max) * 100);
+                            const isSunx = r.framework === "sunx";
+                            return (
+                              <div
+                                key={r.framework}
+                                className={`bench-chart__col${isSunx ? " bench-chart__col--sunx" : ""}`}
+                              >
+                                <div
+                                  className="bench-chart__meta-top"
+                                  style={{ bottom: `calc(${heightPct}% + 6px)` }}
+                                >
+                                  <span className="bench-chart__value">
+                                    {metricText(r, metric)}
+                                  </span>
+                                  {metric !== "ratio" && (
+                                    <span className="bench-chart__subvalue">
+                                      {(r.relativeToNative * 100).toFixed(1)}%
+                                    </span>
+                                  )}
+                                </div>
+                                <div
+                                  className="bench-chart__bar"
+                                  style={{
+                                    height: `${heightPct}%`,
+                                    background: colors[r.framework],
+                                  }}
+                                  aria-hidden="true"
+                                />
+                              </div>
+                            );
+                          })}
+                        </div>
+                        <ol className="bench-chart__labels" role="list">
+                          {rows.map((r) => (
+                            <li
+                              key={r.framework}
+                              className={`bench-chart__label${r.framework === "sunx" ? " bench-chart__label--sunx" : ""}`}
+                            >
+                              {shortLabels.get(r.framework)}
+                              <span className="bench-chart__version">
+                                {versions.get(r.framework)}
+                              </span>
+                            </li>
+                          ))}
+                        </ol>
+                      </div>
+                    </div>
+                  </figure>
+                  <div
+                    className="bench-table-scroll"
+                    tabIndex={0}
+                    role="region"
+                    aria-labelledby={captionId}
+                  >
+                    <table className="bench-table">
+                      <caption id={captionId}>
+                        {modeBadge} · {zh ? "各框架中位数" : "Medians by framework"} ·{" "}
+                        {samplesFor(c)} × {snapshot.config.durationSeconds}s · {title}
+                        {memoryRows.length > 0 &&
+                          (zh
+                            ? " · 启动耗时、启动后与峰值 RSS 为每框架独立进程指标，与工作负载无关"
+                            : " · Startup, ready RSS, and peak RSS are per-framework process metrics, independent of workload")}
+                      </caption>
+                      <thead>
+                        <tr>
+                          {[
+                            zh ? "框架 / 版本" : "Framework / version",
+                            "req/s",
+                            metrics.ratio,
+                            "p50 ms",
+                            "p95 ms",
+                            "p99 ms",
+                            zh ? "启动后 RSS (MiB)" : "Ready RSS (MiB)",
+                            zh ? "峰值 RSS (MiB)" : "Peak RSS (MiB)",
+                            zh ? "首次启动 (ms)" : "Startup (ms)",
+                            zh ? "错误率" : "Errors",
+                          ].map((heading) => (
+                            <th key={heading} scope="col">
+                              {heading}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {rows.map((r) => {
+                          const m = memoryByFramework.get(r.framework);
+                          const bootMs = snapshot.startupMs?.[r.framework];
+                          return (
+                            <tr key={r.framework}>
+                              <th scope="row">{names.get(r.framework)}</th>
+                              <td>{formats.format(r.rps)}</td>
+                              <td>{(r.relativeToNative * 100).toFixed(1)}%</td>
+                              <td>{fixed(r.p50)}</td>
+                              <td>{fixed(r.p95)}</td>
+                              <td>{fixed(r.p99)}</td>
+                              <td>{m ? m.readyMiB.toFixed(1) : "n/a"}</td>
+                              <td>{m ? m.peakMiB.toFixed(1) : "n/a"}</td>
+                              <td>{bootMs == null ? "n/a" : bootMs.toFixed(0)}</td>
+                              <td>{(r.errorRate * 100).toFixed(3)}%</td>
+                            </tr>
                           );
                         })}
-                      </div>
-                      <ol className="bench-chart__labels" role="list">
-                        {rows.map((r) => (
-                          <li
-                            key={r.framework}
-                            className={`bench-chart__label${r.framework === "sunx" ? " bench-chart__label--sunx" : ""}`}
-                          >
-                            {shortLabels.get(r.framework)}
-                            <span className="bench-chart__version">
-                              {versions.get(r.framework)}
-                            </span>
-                          </li>
-                        ))}
-                      </ol>
-                    </div>
+                      </tbody>
+                    </table>
                   </div>
-                </figure>
-                <div
-                  className="bench-table-scroll"
-                  tabIndex={0}
-                  role="region"
-                  aria-labelledby={captionId}
-                >
-                  <table className="bench-table">
-                    <caption id={captionId}>
-                      {modeBadge} · {zh ? "各框架中位数" : "Medians by framework"} · {samplesFor(c)}{" "}
-                      × {snapshot.config.durationSeconds}s · {title}
-                      {memoryRows.length > 0 &&
-                        (zh
-                          ? " · 内存为每框架独立进程的峰值 RSS，与工作负载无关"
-                          : " · Memory is peak RSS of each framework's dedicated process, independent of workload")}
-                    </caption>
-                    <colgroup>
-                      <col style={{ width: "24%" }} />
-                      <col style={{ width: "8%" }} />
-                      <col style={{ width: "11%" }} />
-                      <col style={{ width: "9%" }} />
-                      <col style={{ width: "9%" }} />
-                      <col style={{ width: "9%" }} />
-                      <col style={{ width: "13%" }} />
-                      <col style={{ width: "9%" }} />
-                    </colgroup>
-                    <thead>
-                      <tr>
-                        {[
-                          zh ? "框架 / 版本" : "Framework / version",
-                          "req/s",
-                          metrics.ratio,
-                          "p50 ms",
-                          "p95 ms",
-                          "p99 ms",
-                          zh ? "峰值内存 (MiB)" : "Peak RSS (MiB)",
-                          zh ? "错误率" : "Errors",
-                        ].map((heading) => (
-                          <th key={heading} scope="col">
-                            {heading}
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {rows.map((r) => (
-                        <tr key={r.framework}>
-                          <th scope="row">{names.get(r.framework)}</th>
-                          <td>{formats.format(r.rps)}</td>
-                          <td>{(r.relativeToNative * 100).toFixed(1)}%</td>
-                          <td>{fixed(r.p50)}</td>
-                          <td>{fixed(r.p95)}</td>
-                          <td>{fixed(r.p99)}</td>
-                          <td>
-                            {(() => {
-                              const m = memoryByFramework.get(r.framework);
-                              return m ? m.peakMiB.toFixed(1) : "n/a";
-                            })()}
-                          </td>
-                          <td>{(r.errorRate * 100).toFixed(3)}%</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-            );
-          })}
+                </section>
+              );
+            })}
         </div>
       ))}
       {memoryRows.length > 0 && (
@@ -524,48 +560,6 @@ export function BenchmarkChart({
               );
             })()}
           </figure>
-          <div
-            className="bench-table-scroll"
-            tabIndex={0}
-            role="region"
-            aria-labelledby={memoryCaptionId}
-          >
-            <table className="bench-table">
-              <caption id={memoryCaptionId}>
-                {modeBadge} ·{" "}
-                {zh ? "各框架常驻内存与启动时间" : "Resident memory and startup time by framework"}
-              </caption>
-              <colgroup>
-                <col style={{ width: "40%" }} />
-                <col style={{ width: "20%" }} />
-                <col style={{ width: "20%" }} />
-                <col style={{ width: "20%" }} />
-              </colgroup>
-              <thead>
-                <tr>
-                  <th scope="col">{zh ? "框架 / 版本" : "Framework / version"}</th>
-                  <th scope="col">{zh ? "启动后 RSS（MiB）" : "Ready RSS (MiB)"}</th>
-                  <th scope="col">{zh ? "峰值 RSS（MiB）" : "Peak RSS (MiB)"}</th>
-                  <th scope="col">{zh ? "首次启动 READY（ms）" : "First Startup to READY (ms)"}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {[...memoryRows]
-                  .sort((a, b) => a.peakMiB - b.peakMiB)
-                  .map((row) => {
-                    const bootMs = snapshot.startupMs?.[row.framework];
-                    return (
-                      <tr key={row.framework}>
-                        <th scope="row">{names.get(row.framework)}</th>
-                        <td>{row.readyMiB.toFixed(1)}</td>
-                        <td>{row.peakMiB.toFixed(1)}</td>
-                        <td>{bootMs == null ? "n/a" : bootMs.toFixed(0)}</td>
-                      </tr>
-                    );
-                  })}
-              </tbody>
-            </table>
-          </div>
         </section>
       )}
       {mode === "aot" && aotArtifacts.length > 0 && (

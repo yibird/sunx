@@ -27,39 +27,45 @@ Sunx 的高性能与低内存占用并非来自牺牲可读性的黑魔法，而
 `@sunxjs/http` 在保留完整 DI、洋葱中间件、Standard Schema 校验与优雅停机的前提下，将核心源码收敛为 13 个高内聚模块，并通过一系列编译期与零分配热路径设计逼近原生 `Bun.serve`：
 
 - **Bun 原生路由表 + JS Segment Trie 双层路由**：启动时把“规范 ASCII 静态路径”与“同 Method 下不与其他动态路由重叠的 `:param` 路径”直接注册进 `Bun.serve({ routes })`，由 Bun 原生（Rust）路由器完成匹配与参数提取，请求不再经过 JS 的 `request.url` 读取、路径切分与匹配；重叠参数、`*` 通配、非 ASCII 路径以及 Method 不一致的请求（如 HEAD 走 GET 处理器）自动回落 `fetch` 与 JS 匹配器。JS 侧静态路由使用每 Method 独立的 `Map`，动态路由使用按 Method 分片的 Segment Trie（共享 `Int32Array` 段偏移缓冲、单子静态节点 `onlyKey` 直比），2,500 条动态路由下比线性扫描快 **111.5×–152.4×**。两层路由由 `native-routes.property.test.ts` 保证优先级、解码、HEAD 与排空行为和 `app.inject()` / `server.fetch()` 100% 一致。
-- **三层特化原生处理器与全深度池化中间件链**：启动期按路由特性编译 3 档专用原生处理器（Tier 1 零参快路由跳过 `RequestContext` 构造；Tier 2 快路由通过 `RouteContextTemplate.dynamicMethod` 消除原生 `GET` 的 `req.method` FFI 校验、零拷贝直读 Bun 原生 `req.params`，并将单异步栈帧 Body 校验器与惰性 `ctx.valid` / 同步响应校验路由一并纳入快路径；Tier 3 中间件路由对 `1..3` 层采用位掩码展开槽位、对 `4+` 层采用通用 `ChainNSlot` 预绑定闭包池，同步返回时在栈上直接释放槽位并完全绕过 `RequestTracker`）。对未实际挂起 I/O 的已就绪 `Promise` 在服务端边界通过 `Bun.peek()` 同步解包，默认同步 `ErrorFilter` 与 `400` 输入校验失败走免异常栈捕获的零 `Promise` 直出快路径；真实异步收尾采用池化 `.then()` 回调（`#settleFast` / `#settleChain`）避免高并发下钉住大量 `JSAsyncGenerator` 状态机。
-- **共享 `RouteContextTemplate` 与 `fastClose()`**：每条路由在启动期共享不可变模板对象（持有 `route`、`method`、`path`、`moduleRef`、`serverRef`、`trustedProxies`、`dynamicMethod`、`tracker`），请求期 `new RequestContext(req, tpl)` 仅分配紧凑槽位；`query`、`cookies`、`ip`、`state`、`scope` 与 `AbortController` 全部懒创建；未触碰任何惰性状态时 `fastClose()` 单分支完成关闭并跳过 Cookie/Scope/Abort 清理。
+- **三层特化原生处理器、零 `#private` FTL 逃逸分析与单槽融合中间件**：启动期按路由特性编译专用原生处理器（Tier 1 零参快路由直接 `rawHandler.call(controller)` 跳过 `RequestContext` 与包装闭包；Tier 2 快路由在编译期按同步函数与 `AsyncFunction` 拆分独立 `FunctionExecutable` 避免 JSC 内联缓存多态退化——同步路由内联 `ctx._bag === undefined` 零开销关闭，异步路由免 `try/catch` 与 `instanceof Response` 并通过每路由独立 `Tier2SettleSlot` 池内联递减追踪计数；Tier 3 无超时中间件路由将 `ChainSlot` 与 `AsyncSettleSlot` 融合为单个每路由 `FusedChainSlot`，对 `AsyncFunction` 中间件跳过冗余 `try/catch` 与 `Promise.resolve` 包装并直接调用控制器终端）。核心热路径类（`RequestContext`、`HandlerInput`、`HttpDispatcher`、`RequestTracker`、`RequestSettlement`）全部采用普通单态内联字段替代 ES `#private` 字段与私有品牌检查，并将可选 `params`/`remoteAddress` 迁入惰性 `ContextBag`，使 `RequestContext` 收缩至 6 个内联槽位并触发 JavaScriptCore FTL 标量替换（escape analysis）。
+- **共享 `RouteContextTemplate` 与单态 `_isTpl` 构造快路径**：每条路由在启动期共享不可变模板对象（持有 `route`、`method`、`path`、`moduleRef`、`serverRef`、`trustedProxies`、`dynamicMethod`、`tracker`），`RequestContext` 构造函数用 `_isTpl === true` 替代 `instanceof` 原型链遍历，且在原生路由构建期本地捕获 `RequestContext` 消除跨 ESM 模块活绑定解引用；未触碰任何惰性状态时内联完成关闭并跳过 Cookie/Scope/Abort 清理。
 - **三态惰性在途追踪 + 墙钟锚定 250ms 分桶超时轮**：在途异步请求通过 `RequestContext._trackIdx` 三态设计（`-2` 闲置 / `-1` 仅 O(1) 计数，**零数组写入与零 JSC 分代 GC 写屏障** / `>= 0` 仅在触碰 `scope`/`signal`/`onAbort` 时按需登记进 `#activeList`）兼顾精确 `activeRequests`/排空/中止语义与高并发零晋升开销；`< 1000ms` 超时使用精确 `.unref()` `setTimeout`，常见的 `>= 1000ms` 超时（默认 `30_000ms`）登记至以真实墙钟锚定的 250ms 分桶时间轮，取消为 O(1) 槽位池归还（带回调 token 防误杀），10,000 条在途请求下 `tick()` 维护较旧 `Set` 全扫提速 **468.5×**，多拍卡顿后单次 `tick()` 自动追赶。
 - **零常驻解析器开销与按需内置模块加载**：`@sunxjs/transform` 懒加载 `oxc-parser` 并为纯零参顶层类提供词法安全快路径，库源码标注 `// @sunxjs/transform-ignore`；`@sunxjs/core` 仅在调用 `loadConfig()` 时动态加载 `node:fs/promises` 与 `node:path`，大幅降低默认启动时间与 Ready/Peak RSS。
 - **被动式 `ctx.onAbort()`**：注册中止回调时**不会**主动创建 `AbortController`，仅在必要时挂载单一入站 `request.signal` 监听；最后一个回调取消且未访问 `ctx.signal` 时立即摘除监听。
 - **零克隆 `decodeBody()`**：输入校验解码请求体时默认直接消费 `request`，省去 `request.clone()` 带来的 2–3 倍内存拷贝；仅在路由显式开启 `preserveRawBody: true`（如 Webhook HMAC 验签场景）时才克隆请求体。
 - **不可变安全 `CookieJar.apply()`**：读取请求 Cookie 时按需惰性解析；无待写 Cookie 时零开销原样透传 `Response`；有待写 `Set-Cookie` 时始终基于新 `Headers` 构造新 `Response`，彻底杜绝共享/缓存 `Response` 实例跨请求泄漏 `Set-Cookie`。
 
-### `@sunxjs/http` 相对原生 `Bun.serve` 基准表现（Bun 1.5.0，P 核隔离绑核，非 AOT 与 AOT 独立实测）
+### `@sunxjs/http` 相对原生 `Bun.serve` 基准表现（WSL2 Linux 6.6，Bun 1.5.0，`taskset` 核隔离，非 AOT 与 AOT 独立实测）
 
-测试环境：**Bun 1.5.0** · **Intel Core i5-13400**（物理 P 核隔离：服务端 `CPUs 0–3` / `oha` `CPUs 4–11`，禁用后台 EcoQoS）· **oha 1.15.0** · 本机 loopback HTTP/1.1 keep-alive · 3 次采样 × 1.5s（预热 1s，同机交错轮换，并发 `10 / 32 / 50 / 100`，两套独立七框架运行各 112 单元均为 `0.000%` 错误率；完整七框架交互图表、分位延迟与编译产物数据见[框架基准测试对比](/reference/benchmarks)，非 AOT 与 AOT 分章独立呈现）：
+测试环境：**WSL2 Linux `6.6.87.2` x64** · **Bun 1.5.0** · **Intel Core i5-13400**（`taskset` 物理核隔离：服务端 `CPUs 0–3` / `oha` `CPUs 4–15`）· **oha 1.17.0** · 本机 loopback HTTP/1.1 keep-alive · 3 次采样 × 1.5s（预热 1s，同机交错轮换，7 类工作负载 × 4 并发 `10 / 32 / 50 / 100`，两套独立七框架运行各 196 单元均为 `0.000%` 错误率；完整七框架交互图表、分位延迟与编译产物数据见[框架基准测试对比](/reference/benchmarks)，非 AOT 与 AOT 分章独立呈现）：
 
 #### 1. 非 AOT 模式（JIT 运行时，`bun run`）
 
 | 工作负载 | `c = 10` | `c = 32` | `c = 50` | `c = 100` | 关键表现 |
 | --- | ---: | ---: | ---: | ---: | --- |
-| GET JSON | 19,446 req/s（97%） | 17,595 req/s（89%） | 16,732 req/s（85%） | 17,926 req/s（92%） | `c = 100` 的 `p99 7.149 ms` 优于 `Bun.serve`（`7.173 ms`） |
-| GET 路由参数（`/users/:id`） | 18,879 req/s（95%） | **26,685 req/s（111%）** | 19,013 req/s（99%） | **19,529 req/s（104%）** | `c = 32 / 100` 全榜第 1，`c = 100` 全榜最低 `p99 6.581 ms` |
-| POST JSON（`/echo`） | 18,459 req/s（90%） | 17,833 req/s（92%） | 18,194 req/s（96%） | **17,740 req/s（101%）** | `c = 50 / 100` 贴近并追平原生基线 |
-| GET + 3 层中间件（`/mw`） | 17,809 req/s（77%） | 17,797 req/s（95%） | 16,788 req/s（92%） | 17,673 req/s（79%） | `c = 32 / 50` 达 `95% / 92% native`，`c = 100` 优于 `Hono` / `Hyper` |
+| GET `/hello`（`"hello"`） | **69,874 req/s（102%）** | **91,494 req/s（113%）** | 93,296 req/s（98%） | **101,767 req/s（92%）** | `c = 10 / 32 / 100` 第 1，`c = 50` 第 2，突破 `101k` |
+| GET `/json` | **66,680 req/s（105%）** | **90,412 req/s（115%）** | **98,863 req/s（119%）** | **103,463 req/s（104%）** | **四档并发全部第 1**（`104%–119% native`，突破 `103k`） |
+| GET `/users/:id` | **62,479 req/s（105%）** | 80,834 req/s（95%） | **92,194 req/s（112%）** | 88,307 req/s（97%） | `c = 10 / 50` 第 1，`c = 32` 第 2，四档稳定 `95%–112% native` |
+| POST `/hello`（`"hello"`） | **68,504 req/s（104%）** | **86,106 req/s（98%）** | 91,405 req/s（99%） | 98,557 req/s（94%） | `c = 10 / 32` 第 1，`c = 50` 第 2，四档 `94%–104% native` |
+| POST `/json`（无体） | **63,704 req/s（98%）** | 80,721 req/s（94%） | 80,107 req/s（86%） | 84,745 req/s（92%） | `c = 10` 第 1、`c = 32` 第 2 |
+| POST `/json/large`（~4 KiB） | **27,496 req/s（100%）** | **28,591 req/s（99%）** | **29,488 req/s（103%）** | **28,544 req/s（102%）** | **四档并发全部第 1**（`99%–103% native`） |
+| GET `/mw`（3 层中间件） | **57,483 req/s（116%）** | **75,477 req/s（121%）** | 74,817 req/s（111%） | 78,402 req/s（130%） | `c = 10 / 32` 第 1、`c = 50 / 100` 第 2（`111%–130% native`） |
 
-> **非 AOT（JIT）内存（RSS，Ready / Peak）**：`@sunxjs/http` 为 **40.4 / 58.6 MiB**（启动到 READY `99 ms`；同期 `Bun.serve` `30.7 / 43.9`、`Hono 5.0.4` `33.4 / 55.5`、`Hyper 1.1.0@521954a` `33.5 / 51.5`、`ElysiaJS 2.0.0-rc.10` `36.9 / 53.7`、`@dunx/http 3.10.8` `40.5 / 54.6`、`NestJS (Express) 12.7.4` `62.4 / 122.8 MiB`）。
+> **非 AOT（JIT）综合表现与内存**：`@sunxjs/http` 28 单元平均吞吐 **`74,779 req/s`（原生 `103.8%`，全部 6 框架总榜第 1，18 项第 1 / 6 项第 2）**，启动耗时 **`41 ms`**；内存 **40.5 / 59.5 MiB**（比 `@dunx/http` `49.8 / 67.0 MiB` 低 `9.3 / 7.5 MiB`，峰值低于 `ElysiaJS` `61.7 MiB` 与 `Hyper` `63.3 MiB`）。
 
 #### 2. AOT 模式（`Bun.build({ compile: { aot: true, trim: true } })` 单文件原生二进制）
 
 | 工作负载 | `c = 10` | `c = 32` | `c = 50` | `c = 100` | 关键表现 |
 | --- | ---: | ---: | ---: | ---: | --- |
-| GET JSON | **19,266 req/s（101%）** | **18,959 req/s（101%）** | **18,722 req/s（101%）** | 16,777 req/s（94%） | `c = 10 / 32 / 50` 框架第 1，四个档位 p99 均为全框架最低 |
-| GET 路由参数（`/users/:id`） | 17,753 req/s（100%） | 21,506 req/s（102%） | **17,326 req/s（101%）** | **17,324 req/s（96%）** | `c = 50 / 100` 框架第 1，`c = 10` 并列第 1（最低 `p99 1.156 ms`） |
-| POST JSON（`/echo`） | **17,695 req/s（85%）** | **17,376 req/s（100%）** | **17,517 req/s（103%）** | **16,489 req/s（87%）** | **包揽 `c = 10 / 32 / 50 / 100` 全档位框架第 1**（全档位最低 p50） |
-| GET + 3 层中间件（`/mw`） | **18,541 req/s（93%）** | **18,537 req/s（101%）** | 16,413 req/s（93%） | 16,589 req/s（88%） | `c = 10 / 32` 框架第 1（最低 p50 / p99），`c = 50 / 100` 第 2 |
+| GET `/hello`（`"hello"`） | **67,686 req/s（100%）** | **84,518 req/s（99%）** | **99,639 req/s（108%）** | 93,433 req/s（95%） | `c = 10 / 32 / 50` 三档第 1，四档 `95%–108% native` |
+| GET `/json` | **63,199 req/s（100%）** | 79,834 req/s（96%） | **90,996 req/s（106%）** | **101,150 req/s（106%）** | `c = 10 / 50 / 100` 三档第 1，突破 `101k req/s` |
+| GET `/users/:id` | 61,026 req/s（96%） | 81,113 req/s（102%） | 83,838 req/s（93%） | 92,302 req/s（86%） | `c = 32 / 100` 均居第 2，`c = 100` 达 `92.3k` |
+| POST `/hello`（`"hello"`） | **63,249 req/s（98%）** | **84,450 req/s（104%）** | 90,221 req/s（90%） | 95,883 req/s（91%） | `c = 10 / 32` 第 1，`c = 50` 第 2 |
+| POST `/json`（无体） | **66,644 req/s（104%）** | **81,945 req/s（94%）** | **93,586 req/s（105%）** | 86,714 req/s（83%） | `c = 10 / 32 / 50` 三档第 1，`c = 100` 第 2 |
+| POST `/json/large`（~4 KiB） | 28,691 req/s（88%） | 28,274 req/s（77%） | 30,356 req/s（84%） | **35,035 req/s（99%）** | `c = 100` 全榜第 1（`99% native`） |
+| GET `/mw`（3 层中间件） | 54,602 req/s（97%） | 67,213 req/s（92%） | 69,169 req/s（90%） | 70,906 req/s（85%） | `c = 10` 第 2，大幅领先 `ElysiaJS` 与 `Hono` |
 
-> **AOT 内存（RSS，Ready / Peak）与构建产物**：`@sunxjs/http` 编译耗时 **`1,006 ms`**（体积 **`73.2 MiB`**），常驻内存降至 **19.1 / 30.3 MiB**（较 JIT 降低 **Ready −52.7% / Peak −48.3%**；同期 `Bun.serve` `12.8 / 25.0`、`Hono` `15.1 / 26.7`、`Hyper` `15.1 / 26.7`、`ElysiaJS` `17.9 / 29.3`、`@dunx/http` `18.8 / 29.9`、`NestJS` `35.5 / 50.2 MiB`）。
+> **AOT 内存（Linux VmRSS / VmHWM）与构建产物**：`@sunxjs/http` 编译耗时 **`838 ms`**（体积 **`57.2 MiB`**），启动 **`11 ms`**（与原生 `12 ms` 持平），常驻内存降至 **26.8 / 44.9 MiB**（较 JIT 降低 **Ready −33.8% / Peak −24.5%**，Ready 与体积均优于 `ElysiaJS` 与 `@dunx/http`）；28 单元平均吞吐 **`73,060 req/s`（原生 `95.3%`，全部 6 框架总榜第 1，12 项第 1 / 5 项第 2）**。
 
 :::info 基准公平性说明
 
@@ -92,7 +98,7 @@ Sunx 的高性能与低内存占用并非来自牺牲可读性的黑魔法，而
 - **`EVALSHA` 预编译 Lua 脚本**：启动期预计算 `PROMOTE_DELAYED_LUA`、`START_JOB_LUA`、`ACK_JOB_LUA` 的 SHA-1 摘要，运行期优先发送 `EVALSHA` 节省脚本正文带宽，遇到 `NOSCRIPT` 时自动无缝回退 `EVAL` 并重新缓存。
 - **单任务 2-RTT 原子执行周期**：
   1. 消费拉取后，**1 次 RTT** 通过 `START_JOB_LUA` 原子完成任务读取、递增 `attempt`、状态切换 `active`、写回 Hash 与累加活跃计数（或在任务已被移除时自动 `XACK` + `XDEL`）。
-  2. 执行完毕后，**1 次 RTT** 通过 `ACK_JOB_LUA` 原子完成终态写回（或 `removeOnComplete` 删除）、基于 ZSET 的 `completedJobTtlMs` / `maxCompletedJobs` 有界淘汰、统计计数更新与 `XACK` + `XDEL`。
+  2. 执行完毕后，**1 次 RTT** 通过 `ACK_JOB_LUA` 原子完成终态写回（或 `removeOnComplete` 删除）、基于 ZSET 的 `completedJobTtl` / `maxCompletedJobs` 有界淘汰、统计计数更新与 `XACK` + `XDEL`。
 
 ### `@sunxjs/storage`（`LocalStorageDriver`）
 
@@ -105,10 +111,10 @@ Sunx 的高性能与低内存占用并非来自牺牲可读性的黑魔法，而
 
 | 子系统 | 关键配置项 | 默认值 | 生产调优建议 |
 |---|---|---|---|
-| **HTTP 超时与请求限制** | `HttpModuleOptions.timeout`、`server.idleTimeout`、`server.maxRequestBodySize` | `timeout: 30_000`ms | 为上传/导出等长耗时路由单独设置路由级 `timeoutMs`，避免拉高全局阈值；显式设置 `maxRequestBodySize` 防御超大请求体攻击 |
+| **HTTP 超时与请求限制** | `HttpModuleOptions.timeout`、`server.idleTimeout`、`server.maxRequestBodySize` | `timeout: 30_000`ms | 为上传/导出等长耗时路由单独设置路由级 `timeout`，避免拉高全局阈值；显式设置 `maxRequestBodySize` 防御超大请求体攻击 |
 | **优雅停机预算层级** | `shutdown.drainDelay`、`shutdown.timeout`、`ApplicationOptions.closeTimeout` | `drainDelay: 0`、`shutdown.timeout: 10_000`ms | 必须满足 **`drainDelay + shutdown.timeout < closeTimeout < K8s terminationGracePeriodSeconds`**；K8s 环境建议 `drainDelay` 设 `3_000`–`5_000`ms 供负载均衡摘流 |
-| **内存缓存上限** | `MemoryStore` 的 `maxEntries`、`sweepIntervalMs`；多级缓存 `localBackfillTtl` | `maxEntries: 10_000`、`sweepIntervalMs: 0` | 按单条值平均体积估算 `maxEntries`；若缓存较大对象且短 TTL 为主，可开启 `sweepIntervalMs`（如 `60_000`ms）定期释放惰性过期内存 |
+| **内存缓存上限** | `MemoryStore` 的 `maxEntries`、`sweepInterval`；多级缓存 `localBackfillTtl` | `maxEntries: 10_000`、`sweepInterval: 0` | 按单条值平均体积估算 `maxEntries`；若缓存较大对象且短 TTL 为主，可开启 `sweepInterval`（如 `60_000`ms）定期释放惰性过期内存 |
 | **幂等与限流内存界** | `MemoryIdempotencyStore.maxEntries`、`MemoryRateLimitStore.maxKeys` | 均为 `10_000` | 多实例部署优先切换为 `@sunxjs/idempotency/redis` 与 `@sunxjs/resilience/redis`；单实例高流量场景结合内存配额合理设定上限，避免无限增长 |
-| **Redis 队列历史有界化** | `RedisQueueDriver` 的 `removeOnComplete`、`maxCompletedJobs`、`completedJobTtlMs`、`maxDeadLetters` | `removeOnComplete: false`、`maxCompletedJobs: 10_000`、`completedJobTtlMs: 86_400_000`、`maxDeadLetters: 10_000` | 无需事后通过 `getJob()` 查询已完成任务的高吞吐队列建议直接开启 `removeOnComplete: true`；需保留排查窗口时适当收紧 `maxCompletedJobs` 与 `completedJobTtlMs` |
+| **Redis 队列历史有界化** | `RedisQueueDriver` 的 `removeOnComplete`、`maxCompletedJobs`、`completedJobTtl`、`maxDeadLetters` | `removeOnComplete: false`、`maxCompletedJobs: 10_000`、`completedJobTtl: 86_400_000`、`maxDeadLetters: 10_000` | 无需事后通过 `getJob()` 查询已完成任务的高吞吐队列建议直接开启 `removeOnComplete: true`；需保留排查窗口时适当收紧 `maxCompletedJobs` 与 `completedJobTtl` |
 | **文件日志轮转与反压** | `FileTransport` 的 `rotate.maxSize`、`rotate.daily`、`rotate.maxFiles`、`highWaterMark`、`maxBufferBytes` | `highWaterMark: 64 KiB`、`maxBufferBytes: 16 MiB` | 容器直采 stdout 推荐仅用 `ConsoleTransport`；落盘部署务必同时配置 `maxSize`（如 `"50mb"`）、`daily: true` 与 `maxFiles`（如 `14`），并挂接 `onError` 监控反压丢弃 |
 | **Prometheus 基数保护** | `createPrometheusTelemetry({ maxSeries, histogramBuckets })` | `maxSeries` 不限制 | 生产环境强烈建议配置 `maxSeries`（如 `10_000`–`50_000`）防止高基数动态标签撑爆内存；对字节类指标（如 `storage.operation.bytes`）覆盖专用 `histogramBuckets` |

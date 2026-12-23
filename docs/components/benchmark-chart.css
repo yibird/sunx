@@ -74,6 +74,31 @@
   color: var(--rp-c-text-2, #4b5563);
 }
 
+.bench-select {
+  appearance: auto;
+  min-inline-size: 13rem;
+  max-inline-size: 100%;
+  padding: 0.34rem 0.7rem;
+  border: 1px solid var(--rp-c-divider-light, rgba(127, 127, 127, 0.28));
+  border-radius: 9px;
+  background: var(--rp-c-bg, #fff);
+  color: var(--rp-c-text-1, #111827);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 500;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.bench-select:hover {
+  border-color: var(--rp-c-divider, rgba(127, 127, 127, 0.45));
+}
+
+.bench-select:focus-visible {
+  outline: 2px solid var(--rp-c-brand, #2563eb);
+  outline-offset: 1px;
+}
+
 .bench-segmented {
   display: inline-flex;
   flex-wrap: wrap;
@@ -297,9 +322,9 @@ html.rp-dark .bench-chart__label--sunx {
 }
 
 .bench-table {
-  width: 100%;
-  min-width: 760px;
-  table-layout: fixed;
+  width: max-content;
+  min-width: 100%;
+  table-layout: auto;
   border-collapse: separate;
   border-spacing: 0;
   font-size: 0.855rem;
@@ -307,7 +332,8 @@ html.rp-dark .bench-chart__label--sunx {
 
 .bench-table th,
 .bench-table td {
-  padding: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  white-space: nowrap;
 }
 
 .bench-table thead th {
