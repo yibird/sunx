@@ -358,7 +358,7 @@ const http = HttpModule.forRoot({
     cors({ origin: "https://app.sunx.dev" }),
     health(),
     bodyLimit({ maxBytes: 1024 * 64 }),
-    rateLimit({ limit: 100, windowMs: 60_000 }),
+    rateLimit({ limit: 100, window: 60_000 }),
     msgpack(),
     compress({ threshold: 4096 }),
     etag(),
