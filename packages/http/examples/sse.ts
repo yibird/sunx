@@ -6,7 +6,7 @@ import { serveExample } from "./_shared.ts";
 class EventsController {
   @Sse("/ticks")
   ticks(ctx: HttpContext): SseStream {
-    const stream = new SseStream({ heartbeatMs: 5_000 });
+    const stream = new SseStream({ heartbeat: 5_000 });
     let tick = 0;
     const timer = setInterval(() => {
       tick++;

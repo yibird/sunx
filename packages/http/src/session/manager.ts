@@ -25,7 +25,7 @@ import {
 const ALLOWED_KEYS = [
   "secret",
   "name",
-  "ttlMs",
+  "ttl",
   "store",
   "maxEntries",
   "cookie",
@@ -45,6 +45,13 @@ function assertSessionOptionKeys(options: unknown): void {
     }
   }
 }
+
+const DEFAULT_COOKIE_OPTS: CookieOptions = Object.freeze({
+  path: "/",
+  httpOnly: true,
+  sameSite: "lax",
+  maxAge: Math.floor(DEFAULT_TTL_MS / 1_000),
+});
 
 const defaultGenId = (): string =>
   Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
@@ -66,7 +73,7 @@ export class SessionManager {
   readonly eager: boolean;
   readonly lifecycleHook: HttpMiddleware | undefined;
   readonly #name: string;
-  readonly #ttlMs: number;
+  readonly #ttl: number;
   readonly #maxEntries: number;
   readonly #secret: CookieSecret | undefined;
   readonly #cookieOpts: CookieOptions;
@@ -83,7 +90,7 @@ export class SessionManager {
       this.eager = false;
       this.lifecycleHook = undefined;
       this.#name = DEFAULT_COOKIE_NAME;
-      this.#ttlMs = DEFAULT_TTL_MS;
+      this.#ttl = DEFAULT_TTL_MS;
       this.#maxEntries = DEFAULT_MAX_ENTRIES;
       this.#secret = undefined;
       this.#cookieOpts = {};
@@ -95,17 +102,33 @@ export class SessionManager {
       return;
     }
 
-    const options: SessionOptions<object> = config === undefined || config === true ? {} : config;
-    if (config !== undefined && config !== true) {
-      assertSessionOptionKeys(options);
+    if (config === undefined || config === true) {
+      this.enabled = true;
+      this.eager = false;
+      this.lifecycleHook = undefined;
+      this.#name = DEFAULT_COOKIE_NAME;
+      this.#ttl = DEFAULT_TTL_MS;
+      this.#maxEntries = DEFAULT_MAX_ENTRIES;
+      this.#secret = undefined;
+      this.#cookieOpts = DEFAULT_COOKIE_OPTS;
+      this.#rolling = false;
+      this.#saveUninitialized = false;
+      this.#genId = undefined;
+      this.#skip = undefined;
+      this.#ownsDefaultStore = true;
+      this.#store = undefined;
+      return;
     }
+
+    const options: SessionOptions<object> = config;
+    assertSessionOptionKeys(options);
 
     const name = options.name ?? DEFAULT_COOKIE_NAME;
     if (typeof name !== "string" || !name.trim()) {
       throw new HttpDefinitionError("HttpModule.session name must be a non-empty string.");
     }
-    const ttlMs = options.ttlMs ?? DEFAULT_TTL_MS;
-    checkPosFinite(ttlMs, "HttpModule.session ttlMs must be a positive finite number.");
+    const ttl = options.ttl ?? DEFAULT_TTL_MS;
+    checkPosFinite(ttl, "HttpModule.session ttl must be a positive finite number.");
     const maxEntries = options.maxEntries ?? DEFAULT_MAX_ENTRIES;
     checkPosInt(maxEntries, "HttpModule.session maxEntries must be a positive integer.");
     if (options.secret !== undefined) normalizeCookieSecrets(options.secret, "Session");
@@ -124,13 +147,13 @@ export class SessionManager {
       ...userCookie,
     };
     if (!("maxAge" in userCookie) && !("expires" in userCookie)) {
-      cookieOpts.maxAge = Math.floor(ttlMs / 1_000);
+      cookieOpts.maxAge = Math.floor(ttl / 1_000);
     }
     assertCookieOptions(name, cookieOpts, "Session cookie");
 
     this.enabled = true;
     this.#name = name;
-    this.#ttlMs = ttlMs;
+    this.#ttl = ttl;
     this.#maxEntries = maxEntries;
     this.#secret = options.secret;
     this.#cookieOpts = cookieOpts;
@@ -231,18 +254,18 @@ export class SessionManager {
         const oldId = obsolete[i]!;
         if (oldId !== sess.id) void store.delete(oldId);
       }
-      void store.set(sess.id, snapshotSessionRecord(meta, Date.now() + this.#ttlMs), this.#ttlMs);
+      void store.set(sess.id, snapshotSessionRecord(meta, Date.now() + this.#ttl), this.#ttl);
       this.#writeCookie(ctx, sess.id);
       return;
     }
 
     const shouldTouch = !sess.isNew && (meta.touched || this.#rolling);
     if (shouldTouch) {
-      const expiresAt = Date.now() + this.#ttlMs;
+      const expiresAt = Date.now() + this.#ttl;
       if (store.touch) {
-        void store.touch(sess.id, expiresAt, this.#ttlMs);
+        void store.touch(sess.id, expiresAt, this.#ttl);
       } else {
-        void store.set(sess.id, snapshotSessionRecord(meta, expiresAt), this.#ttlMs);
+        void store.set(sess.id, snapshotSessionRecord(meta, expiresAt), this.#ttl);
       }
       this.#writeCookie(ctx, sess.id);
     }
@@ -269,18 +292,18 @@ export class SessionManager {
         const oldId = obsolete[i]!;
         if (oldId !== sess.id) await store.delete(oldId);
       }
-      await store.set(sess.id, snapshotSessionRecord(meta, Date.now() + this.#ttlMs), this.#ttlMs);
+      await store.set(sess.id, snapshotSessionRecord(meta, Date.now() + this.#ttl), this.#ttl);
       this.#writeCookie(ctx, sess.id);
       return;
     }
 
     const shouldTouch = !sess.isNew && (meta.touched || this.#rolling);
     if (shouldTouch) {
-      const expiresAt = Date.now() + this.#ttlMs;
+      const expiresAt = Date.now() + this.#ttl;
       if (store.touch) {
-        await store.touch(sess.id, expiresAt, this.#ttlMs);
+        await store.touch(sess.id, expiresAt, this.#ttl);
       } else {
-        await store.set(sess.id, snapshotSessionRecord(meta, expiresAt), this.#ttlMs);
+        await store.set(sess.id, snapshotSessionRecord(meta, expiresAt), this.#ttl);
       }
       this.#writeCookie(ctx, sess.id);
     }

@@ -100,12 +100,15 @@ export const defineRouteSchemas = <const S extends RouteSchemas>(schemas: S): S 
 
 export interface DiscoveredRoute {
   readonly info: RouteInfo;
+  readonly controller: object;
+  readonly rawHandler: (this: object, input?: unknown) => unknown | Promise<unknown>;
+  readonly elideThis: boolean;
   readonly handler: (input: unknown) => unknown | Promise<unknown>;
   readonly zeroArgHandler: (() => unknown | Promise<unknown>) | undefined;
   readonly schemas: RouteSchemas | undefined;
   readonly responseHeaders: Bun.HeadersInit | undefined;
   readonly sse: boolean;
-  readonly timeoutMs: number | undefined;
+  readonly timeout: number | undefined;
   readonly classMiddleware: readonly MiddlewareInput[];
   readonly methodMiddleware: readonly MiddlewareInput[];
 }

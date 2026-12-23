@@ -2,7 +2,8 @@
 import { HttpDefinitionError } from "../errors/index.ts";
 import type { RouteContext } from "../routing/types.ts";
 import type { HttpMethod } from "../types.ts";
-import { assertRouteSchemas, type RouteSchemas } from "../validation/index.ts";
+import { assertRouteSchemas } from "../validation/schema.ts";
+import type { RouteSchemas } from "../validation/types.ts";
 import { markRoute } from "./metadata.ts";
 
 export function registerRoute<H>(

@@ -723,7 +723,7 @@ describe("server compiler, native-routes, tracker, settlement, and websocket dom
 
     const baseCtx = makeRequestContext();
     const dummyRoute = {
-      timeoutMs: 25,
+      timeout: 25,
       preparedHeaders: undefined,
       status: undefined,
       defaultStatus: 200,
@@ -981,7 +981,7 @@ describe("server compiler, native-routes, tracker, settlement, and websocket dom
         throw new Error("filter-reject");
       }
 
-      @Get("/scope-fail", { timeoutMs: 0 })
+      @Get("/scope-fail", { timeout: 0 })
       async scopeFail(ctx: HttpContext) {
         await ctx.scope.resolve(FAIL_SCOPE_TOKEN);
         ctx.cookies.set("s", "1");
@@ -994,50 +994,50 @@ describe("server compiler, native-routes, tracker, settlement, and websocket dom
         return { ok: true };
       }
 
-      @Get("/untimed-async", { timeoutMs: 0 })
+      @Get("/untimed-async", { timeout: 0 })
       async untimedAsync() {
         await Bun.sleep(2);
         return { untimed: true };
       }
 
-      @Get("/untimed-async-throw", { timeoutMs: 0 })
+      @Get("/untimed-async-throw", { timeout: 0 })
       async untimedAsyncThrow() {
         await Bun.sleep(2);
         throw new Error("async-filter");
       }
 
-      @Get("/slow-timeout", { timeoutMs: 15 })
+      @Get("/slow-timeout", { timeout: 15 })
       async slowTimeout() {
         await Bun.sleep(45);
         return { late: true };
       }
 
       @Middleware(plainMwFn)
-      @Get("/slow-mw-timeout", { timeoutMs: 15 })
+      @Get("/slow-mw-timeout", { timeout: 15 })
       async slowMwTimeout() {
         await Bun.sleep(45);
         return { lateMw: true };
       }
 
-      @Get("/slow-err-timeout", { timeoutMs: 15 })
+      @Get("/slow-err-timeout", { timeout: 15 })
       async slowErrTimeout() {
         await Bun.sleep(45);
         throw new Error("late-boom");
       }
 
-      @Get("/fast-async-resp", { timeoutMs: 0 })
+      @Get("/fast-async-resp", { timeout: 0 })
       async fastAsyncResp() {
         await Bun.sleep(1);
         return new Response("direct-fast-res");
       }
 
-      @Get("/fast-async-bad-json", { timeoutMs: 0 })
+      @Get("/fast-async-bad-json", { timeout: 0 })
       async fastAsyncBadJson() {
         await Bun.sleep(1);
         return Symbol("bad-async") as unknown;
       }
 
-      @Get("/sync-scope-throw", { timeoutMs: 50 })
+      @Get("/sync-scope-throw", { timeout: 50 })
       syncScopeThrow(ctx: HttpContext) {
         void ctx.scope;
         ctx.cookies.set("err_c", "1");
@@ -1051,13 +1051,13 @@ describe("server compiler, native-routes, tracker, settlement, and websocket dom
       }
 
       @Middleware(syncCookieMw)
-      @Get("/mw-sync-cookie", { timeoutMs: 50 })
+      @Get("/mw-sync-cookie", { timeout: 50 })
       mwSyncCookie() {
         return { ok: true };
       }
 
       @Middleware(syncThrowMw)
-      @Get("/mw-sync-throw", { timeoutMs: 50 })
+      @Get("/mw-sync-throw", { timeout: 50 })
       mwSyncThrow() {
         return { ok: true };
       }
@@ -1069,18 +1069,18 @@ describe("server compiler, native-routes, tracker, settlement, and websocket dom
       }
 
       @Middleware(brokenAsyncMw)
-      @Get("/mw-broken-timed", { timeoutMs: 50 })
+      @Get("/mw-broken-timed", { timeout: 50 })
       mwBrokenTimed() {
         return { ok: true };
       }
 
       @Middleware(brokenAsyncMw)
-      @Get("/mw-broken-untimed", { timeoutMs: 0 })
+      @Get("/mw-broken-untimed", { timeout: 0 })
       mwBrokenUntimed() {
         return { ok: true };
       }
 
-      @Get("/hold-drain", { timeoutMs: 0 })
+      @Get("/hold-drain", { timeout: 0 })
       async holdDrain() {
         holdEntered();
         await holdGate;

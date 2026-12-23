@@ -54,7 +54,7 @@ export {
   OnPong,
   OnUpgrade,
   WebSocket,
-} from "./src/ws/index.ts";
+} from "./src/ws/decorator.ts";
 export type {
   GatewayEntry,
   GatewayInput,
@@ -62,10 +62,10 @@ export type {
   UpgradeContext,
   UpgradeDecision,
   UpgradeResult,
-} from "./src/ws/index.ts";
+} from "./src/ws/types.ts";
 
-export { Sse, SseStream } from "./src/sse/index.ts";
-export type { SseEvent, SseOptions } from "./src/sse/index.ts";
+export { Sse } from "./src/sse/decorator.ts";
+export { SseStream, type SseEvent, type SseOptions } from "./src/sse/stream.ts";
 
 export {
   defineController,
@@ -139,7 +139,7 @@ export {
   createSchemaAdapter,
   extractJsonSchema,
   registerJsonSchemaConverter,
-} from "./src/validation/index.ts";
+} from "./src/validation/schema.ts";
 export type {
   HttpSchema,
   HttpValidationIssue,

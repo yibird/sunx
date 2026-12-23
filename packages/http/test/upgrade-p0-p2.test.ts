@@ -374,7 +374,7 @@ test("P0.3 SseStream.from handles high-frequency events, sync close inside next(
       yield { id: String(i), data: i };
     }
   }
-  const highFreq = SseStream.from(manyEvents(), { heartbeatMs: 0 });
+  const highFreq = SseStream.from(manyEvents(), { heartbeat: 0 });
   const body = await highFreq.toResponse().text();
   expect(body).toContain("id: 0\ndata: 0\n\n");
   expect(body).toContain("id: 499\ndata: 499\n\n");
@@ -397,13 +397,13 @@ test("P0.3 SseStream.from handles high-frequency events, sync close inside next(
       };
     },
   };
-  const streamRef: SseStream = SseStream.from(syncClosingIterable, { heartbeatMs: 0 });
+  const streamRef: SseStream = SseStream.from(syncClosingIterable, { heartbeat: 0 });
   await Bun.sleep(15);
   expect(streamRef.closed).toBe(true);
   expect(returned).toBe(true);
 
   // 多次空注释心跳共用常量帧，输出内容严格完整。
-  const hb = new SseStream({ heartbeatMs: 0 });
+  const hb = new SseStream({ heartbeat: 0 });
   hb.comment();
   hb.comment();
   hb.close();

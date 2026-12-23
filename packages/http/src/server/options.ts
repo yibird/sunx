@@ -54,7 +54,7 @@ export function parseHttpServerOptions(options: HttpModuleOptions): ParsedHttpSe
       "allowDuringDrain",
     ]);
   }
-  const timeout = options.timeout ?? 30_000;
+  const timeout = options.timeout ?? 0;
   const shutdownTimeout = options.shutdown?.timeout ?? 10_000;
   const drainDelay = options.shutdown?.drainDelay ?? 0;
   if (!Number.isFinite(timeout) || timeout < 0)

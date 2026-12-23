@@ -10,7 +10,7 @@ export interface SseEvent {
 }
 
 export interface SseOptions {
-  readonly heartbeatMs?: number;
+  readonly heartbeat?: number;
   readonly maxQueueSize?: number;
   readonly onBackpressure?: "drop" | "error";
 }
@@ -65,7 +65,7 @@ function frameEvent(e: SseEvent): Uint8Array {
 export class SseStream {
   readonly #body: ReadableStream<Uint8Array>;
   #controller: ReadableStreamDefaultController<Uint8Array> | undefined;
-  readonly #heartbeatMs: number;
+  readonly #heartbeat: number;
   readonly #maxQueueSize: number | undefined;
   readonly #onBackpressure: "drop" | "error";
   #closed = false;
@@ -75,10 +75,10 @@ export class SseStream {
   #drained: (() => void) | undefined;
 
   constructor(options: SseOptions = {}) {
-    const hb = options.heartbeatMs ?? 15_000;
+    const hb = options.heartbeat ?? 15_000;
     if (!Number.isFinite(hb) || hb < 0 || hb > MAX_HB) {
       throw new HttpDefinitionError(
-        `SSE heartbeatMs must be a finite number between 0 and ${MAX_HB}.`,
+        `SSE heartbeat must be a finite number between 0 and ${MAX_HB}.`,
       );
     }
     const maxQueueSize = options.maxQueueSize;
@@ -89,7 +89,7 @@ export class SseStream {
     if (onBackpressure !== "drop" && onBackpressure !== "error") {
       throw new HttpDefinitionError('SSE onBackpressure must be "drop" or "error".');
     }
-    this.#heartbeatMs = hb;
+    this.#heartbeat = hb;
     this.#maxQueueSize = maxQueueSize;
     this.#onBackpressure = onBackpressure;
     this.#body = new ReadableStream<Uint8Array>(
@@ -293,13 +293,13 @@ export class SseStream {
   #finish(closeCtrl: boolean): void {
     if (this.#closed) return;
     this.#closed = true;
-    if (this.#heartbeatMs > 0) {
-      const bucket = heartbeatBuckets.get(this.#heartbeatMs);
+    if (this.#heartbeat > 0) {
+      const bucket = heartbeatBuckets.get(this.#heartbeat);
       if (bucket) {
         bucket.streams.delete(this);
         if (bucket.streams.size === 0) {
           clearInterval(bucket.timer);
-          heartbeatBuckets.delete(this.#heartbeatMs);
+          heartbeatBuckets.delete(this.#heartbeat);
         }
       }
     }

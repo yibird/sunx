@@ -59,49 +59,52 @@ interface TrackedWithSlot extends TrackedRequest {
  *    timeout callback throws mid-scan, preserving zero overhead on normal ticks.
  */
 export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
-  readonly #activeList: T[] = [];
-  #fallbackIdx: Map<T, number> | undefined;
-  #ring: Array<WheelSlot | undefined> | undefined;
-  #minEpoch: Float64Array | undefined;
-  readonly #now: () => number;
-  #count = 0;
-  #free: WheelSlot | undefined;
-  #freeSize = 0;
-  #pending = 0;
-  #gen = 0;
-  #idleTicks = 0;
-  #epoch = 0;
-  #baseTime = 0;
-  #ticker: ReturnType<typeof setInterval> | undefined;
-  #idlePromise: Promise<void> | undefined;
-  #idleResolve: (() => void) | undefined;
+  /** @internal Plain inline fields avoid ES `#private` brand checks on every async request. */
+  readonly _activeList: T[] = [];
+  _fallbackIdx: Map<T, number> | undefined;
+  _ring: Array<WheelSlot | undefined> | undefined;
+  _minEpoch: Float64Array | undefined;
+  readonly _now: () => number;
+  /** @internal */
+  _count = 0;
+  _free: WheelSlot | undefined;
+  _freeSize = 0;
+  _pending = 0;
+  _gen = 0;
+  _idleTicks = 0;
+  _epoch = 0;
+  _baseTime = 0;
+  _ticker: ReturnType<typeof setInterval> | undefined;
+  _idlePromise: Promise<void> | undefined;
+  /** @internal */
+  _idleResolve: (() => void) | undefined;
   draining = false;
   aborted = false;
   abortReason: unknown = undefined;
   disposed = false;
 
   constructor(nowFn: () => number = Date.now) {
-    this.#now = nowFn;
+    this._now = nowFn;
   }
 
   get size(): number {
-    return this.#count;
+    return this._count;
   }
 
   /** Zero-array, zero-write-barrier O(1) counter increment for live non-draining requests. */
   beginFast(req: T & { _trackIdx: number; readonly needsTracking?: boolean }): void {
     if (req._trackIdx >= -1) return;
     req._trackIdx = -1;
-    this.#count++;
+    this._count++;
     if (req.needsTracking) this.track(req);
   }
 
-  /** Lazily pins an already-counted `RequestContext` into `#activeList` when it touches scope/signal/onAbort. */
+  /** Lazily pins an already-counted `RequestContext` into `_activeList` when it touches scope/signal/onAbort. */
   track(req: T): void {
     const slot = req as TrackedWithSlot;
     if (slot._trackIdx !== -1 || this.disposed) return;
-    slot._trackIdx = this.#activeList.length;
-    this.#activeList.push(req);
+    slot._trackIdx = this._activeList.length;
+    this._activeList.push(req);
   }
 
   /** Registers an in-flight request; returns `false` if draining unless `allowDuringDrain` is true. */
@@ -111,16 +114,31 @@ export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
     if (typeof slot._trackIdx === "number") {
       if (slot._trackIdx >= -1) return true;
       slot._trackIdx = -1;
-      this.#count++;
+      this._count++;
       if (slot.needsTracking) this.track(req);
       return true;
     }
-    const map = (this.#fallbackIdx ??= new Map());
+    const map = (this._fallbackIdx ??= new Map());
     if (map.has(req)) return true;
-    map.set(req, this.#activeList.length);
-    this.#activeList.push(req);
-    this.#count++;
+    map.set(req, this._activeList.length);
+    this._activeList.push(req);
+    this._count++;
     return true;
+  }
+
+  /** Monomorphic fast-path finish for server-managed `RequestContext` instances. */
+  finishFast(slot: TrackedWithSlot & { _trackIdx: number }): void {
+    const idx = slot._trackIdx;
+    slot._trackIdx = -2;
+    const cs = slot._chainSlot;
+    if (cs !== undefined) {
+      slot._chainSlot = undefined;
+      cs.release();
+    }
+    if (idx < -1) return;
+    if (idx >= 0) this._removeAt(idx);
+    if (this._count > 0 && --this._count === 0 && this._idleResolve !== undefined)
+      this._resolveIdle();
   }
 
   /** Idempotently marks a request finished, releases any pooled middleware slot, and notifies waiters at 0. */
@@ -135,74 +153,74 @@ export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
         cs.release();
       }
       if (idx < -1) return;
-      if (idx >= 0) this.#removeAt(idx);
-      if (this.#count > 0 && --this.#count === 0 && this.#idleResolve !== undefined)
-        this.#resolveIdle();
+      if (idx >= 0) this._removeAt(idx);
+      if (this._count > 0 && --this._count === 0 && this._idleResolve !== undefined)
+        this._resolveIdle();
       return;
     }
-    const map = this.#fallbackIdx;
+    const map = this._fallbackIdx;
     const found = map?.get(req);
     if (found === undefined) return;
     map!.delete(req);
-    this.#removeAt(found);
-    if (this.#count > 0 && --this.#count === 0 && this.#idleResolve !== undefined)
-      this.#resolveIdle();
+    this._removeAt(found);
+    if (this._count > 0 && --this._count === 0 && this._idleResolve !== undefined)
+      this._resolveIdle();
   }
 
   /** Swap-remove in O(1) while keeping moved entries' `_trackIdx` / fallback map index in sync. */
-  #removeAt(idx: number): void {
-    const list = this.#activeList;
+  _removeAt(idx: number): void {
+    const list = this._activeList;
     const last = list.pop()!;
     if (idx < list.length) {
       list[idx] = last;
       const lastSlot = last as TrackedWithSlot;
       if (typeof lastSlot._trackIdx === "number") lastSlot._trackIdx = idx;
-      else this.#fallbackIdx?.set(last, idx);
+      else this._fallbackIdx?.set(last, idx);
     }
   }
 
   active(): readonly T[] {
-    return this.#activeList.slice();
+    return this._activeList.slice();
   }
 
   waitForIdle(): Promise<void> {
-    if (this.#count === 0) return Promise.resolve();
-    return (this.#idlePromise ??= new Promise((r) => {
-      this.#idleResolve = r;
+    if (this._count === 0) return Promise.resolve();
+    return (this._idlePromise ??= new Promise((r) => {
+      this._idleResolve = r;
     }));
   }
 
   abortAll(reason?: unknown): void {
     this.aborted = true;
     this.abortReason = reason;
-    const snap = this.#activeList.slice();
+    const snap = this._activeList.slice();
     for (let i = 0; i < snap.length; i++) snap[i]!.abort(reason);
   }
 
-  #allocSlot(): WheelSlot {
-    const slot = this.#free;
+  _allocSlot(): WheelSlot {
+    const slot = this._free;
     if (slot) {
-      this.#free = slot.free;
-      this.#freeSize--;
+      this._free = slot.free;
+      this._freeSize--;
       slot.free = undefined;
       return slot;
     }
     return new WheelSlotNode();
   }
 
-  #ensureWheelTicker(): void {
-    this.#idleTicks = 0;
-    this.#ring ??= new Array(RING_SIZE);
-    if (this.#minEpoch === undefined) {
+  _ensureWheelTicker(): void {
+    this._idleTicks = 0;
+    this._ring ??= new Array(RING_SIZE);
+    if (this._minEpoch === undefined) {
       const minEp = new Float64Array(RING_SIZE);
       minEp.fill(Number.POSITIVE_INFINITY);
-      this.#minEpoch = minEp;
+      this._minEpoch = minEp;
     }
-    if (this.#ticker === undefined) {
-      this.#baseTime = this.#now();
-      this.#epoch = 0;
-      this.#ticker = setInterval(() => this.tick(), TICK_MS);
-      this.#ticker.unref?.();
+    if (this._ticker === undefined) {
+      this._baseTime = this._now();
+      this._epoch = 0;
+      this._ticker = setInterval(() => this.tick(), TICK_MS);
+      this._ticker.unref?.();
     }
   }
 
@@ -211,20 +229,20 @@ export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
    * Eliminates per-request `onTimeout`, `cancel`, and `finishAfterTimeout` closures and `Map` churn.
    */
   acquireRequestTimeout(
-    timeoutMs: number,
+    timeout: number,
     host: (slot: WheelSlot) => void,
     ctx: unknown,
     resolve: (res: Response) => void,
   ): WheelSlot {
-    const entry = this.#allocSlot();
-    const gen = ++this.#gen;
+    const entry = this._allocSlot();
+    const gen = ++this._gen;
     entry.gen = gen;
     entry.state = 0;
     entry.onTimeout = undefined;
     entry.host = host;
     entry.ctx = ctx;
     entry.resolve = resolve;
-    if (timeoutMs < COARSE_MS) {
+    if (timeout < COARSE_MS) {
       entry.epoch = -1;
       const t = setTimeout(() => {
         if (entry.gen !== gen || entry.state !== 0) return;
@@ -233,18 +251,18 @@ export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
         const fn = entry.host;
         entry.host = undefined;
         fn?.(entry);
-      }, timeoutMs);
+      }, timeout);
       t.unref?.();
       entry.timer = t;
       return entry;
     }
-    this.#ensureWheelTicker();
+    this._ensureWheelTicker();
     entry.timer = undefined;
-    const deadline = this.#now() + timeoutMs;
+    const deadline = this._now() + timeout;
     entry.deadline = deadline;
-    this.#pending++;
-    const n = Math.ceil((deadline - this.#baseTime) / TICK_MS) - 1;
-    this.#placeFast(entry, n < this.#epoch ? this.#epoch : n);
+    this._pending++;
+    const n = Math.ceil((deadline - this._baseTime) / TICK_MS) - 1;
+    this._placeFast(entry, n < this._epoch ? this._epoch : n);
     return entry;
   }
 
@@ -256,29 +274,29 @@ export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
       clearTimeout(entry.timer);
       entry.timer = undefined;
     } else if (entry.epoch >= 0) {
-      this.#unlink(entry);
-      this.#pending--;
+      this._unlink(entry);
+      this._pending--;
     }
-    this.#release(entry);
+    this._release(entry);
   }
 
   /** Returns a timed-out (`state === 2`) request slot to the free pool once its late Promise settles. */
   releaseTimedOutSlot(entry: WheelSlot): void {
     if (this.disposed || entry.state !== 2) return;
     entry.state = 1;
-    this.#release(entry);
+    this._release(entry);
   }
 
   /** Schedules a generic timeout returning an idempotent cancellation function. */
-  scheduleTimeout(timeoutMs: number, onTimeout: () => void): () => void {
-    if (timeoutMs < COARSE_MS) {
+  scheduleTimeout(timeout: number, onTimeout: () => void): () => void {
+    if (timeout < COARSE_MS) {
       let active = true;
       const t = setTimeout(() => {
         if (active) {
           active = false;
           onTimeout();
         }
-      }, timeoutMs);
+      }, timeout);
       t.unref?.();
       return () => {
         if (active) {
@@ -287,35 +305,35 @@ export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
         }
       };
     }
-    this.#ensureWheelTicker();
-    const entry = this.#allocSlot();
-    const gen = ++this.#gen;
+    this._ensureWheelTicker();
+    const entry = this._allocSlot();
+    const gen = ++this._gen;
     entry.gen = gen;
     entry.state = 0;
-    entry.deadline = this.#now() + timeoutMs;
+    entry.deadline = this._now() + timeout;
     entry.onTimeout = onTimeout;
     entry.host = undefined;
     entry.ctx = undefined;
     entry.resolve = undefined;
     entry.timer = undefined;
-    this.#pending++;
-    this.#place(entry, this.#epochFor(entry.deadline));
+    this._pending++;
+    this._place(entry, this._epochFor(entry.deadline));
     return () => {
       if (entry.gen !== gen || entry.state !== 0) return;
       entry.state = 1;
       entry.onTimeout = undefined;
       if (entry.epoch >= 0) {
-        this.#unlink(entry);
-        this.#pending--;
-        this.#release(entry);
+        this._unlink(entry);
+        this._pending--;
+        this._release(entry);
       }
     };
   }
 
   /** Clears all tracked requests, cancels the wheel ticker, and releases pooled slots. */
   clear(): void {
-    for (let i = 0; i < this.#activeList.length; i++) {
-      const slot = this.#activeList[i] as TrackedWithSlot;
+    for (let i = 0; i < this._activeList.length; i++) {
+      const slot = this._activeList[i] as TrackedWithSlot;
       if (typeof slot._trackIdx === "number") slot._trackIdx = -2;
       if (slot._chainSlot !== undefined) {
         const cs = slot._chainSlot;
@@ -323,15 +341,15 @@ export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
         cs.release();
       }
     }
-    this.#activeList.length = 0;
-    this.#fallbackIdx?.clear();
-    this.#count = 0;
-    this.#ring?.fill(undefined);
-    this.#minEpoch?.fill(Number.POSITIVE_INFINITY);
-    this.#free = undefined;
-    this.#freeSize = this.#pending = this.#idleTicks = this.#epoch = 0;
-    this.#stopTicker();
-    this.#resolveIdle();
+    this._activeList.length = 0;
+    this._fallbackIdx?.clear();
+    this._count = 0;
+    this._ring?.fill(undefined);
+    this._minEpoch?.fill(Number.POSITIVE_INFINITY);
+    this._free = undefined;
+    this._freeSize = this._pending = this._idleTicks = this._epoch = 0;
+    this._stopTicker();
+    this._resolveIdle();
   }
 
   /**
@@ -339,37 +357,37 @@ export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
    * Handles event-loop stalls by catching up across `span` epochs (bounded to `RING_SIZE` buckets).
    */
   tick(): void {
-    const ring = this.#ring;
-    const minEp = this.#minEpoch;
-    const now = this.#now();
-    const targetEnd = Math.max(this.#epoch, Math.floor((now - this.#baseTime) / TICK_MS) - 1);
-    const startEpoch = this.#epoch;
-    this.#epoch = targetEnd + 1;
-    if (ring !== undefined && minEp !== undefined && this.#pending > 0) {
+    const ring = this._ring;
+    const minEp = this._minEpoch;
+    const now = this._now();
+    const targetEnd = Math.max(this._epoch, Math.floor((now - this._baseTime) / TICK_MS) - 1);
+    const startEpoch = this._epoch;
+    this._epoch = targetEnd + 1;
+    if (ring !== undefined && minEp !== undefined && this._pending > 0) {
       const span = targetEnd - startEpoch;
       if (span < RING_SIZE) {
         for (let e = startEpoch; e <= targetEnd; e++) {
           const idx = e & RING_MASK;
           if (minEp[idx]! <= e && ring[idx] !== undefined) {
-            this.#drainRingSlot(ring, minEp, idx, e, now);
+            this._drainRingSlot(ring, minEp, idx, e, now);
           }
         }
       } else {
         for (let idx = 0; idx < RING_SIZE; idx++) {
           if (minEp[idx]! <= targetEnd && ring[idx] !== undefined) {
-            this.#drainRingSlot(ring, minEp, idx, targetEnd, now);
+            this._drainRingSlot(ring, minEp, idx, targetEnd, now);
           }
         }
       }
     }
-    if (this.#pending !== 0) {
-      this.#idleTicks = 0;
+    if (this._pending !== 0) {
+      this._idleTicks = 0;
       return;
     }
-    if (++this.#idleTicks >= 4) this.#stopTicker();
+    if (++this._idleTicks >= 4) this._stopTicker();
   }
 
-  #drainRingSlot(
+  _drainRingSlot(
     ring: Array<WheelSlot | undefined>,
     minEp: Float64Array,
     idx: number,
@@ -388,9 +406,9 @@ export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
           cur = next;
           continue;
         }
-        this.#unlink(cur);
+        this._unlink(cur);
         if (cur.state !== 0) {
-          this.#release(cur);
+          this._release(cur);
           cur = next;
           continue;
         }
@@ -402,11 +420,11 @@ export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
           continue;
         }
         cur.state = 2;
-        this.#pending--;
+        this._pending--;
         const cb = cur.onTimeout;
         if (cb !== undefined) {
           cur.onTimeout = undefined;
-          this.#release(cur);
+          this._release(cur);
           cb();
         } else {
           const host = cur.host;
@@ -425,12 +443,12 @@ export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
         while (rem !== undefined) {
           const next = rem.next;
           if (rem.epoch <= maxEpoch) {
-            this.#unlink(rem);
+            this._unlink(rem);
             if (rem.state === 0) {
               rem.free = deferred;
               deferred = rem;
             } else {
-              this.#release(rem);
+              this._release(rem);
             }
           } else if (rem.epoch < nextMin) {
             nextMin = rem.epoch;
@@ -443,28 +461,28 @@ export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
         const next = deferred.free;
         deferred.free = undefined;
         if (deferred.state === 0) {
-          this.#place(deferred, this.#epochFor(deferred.deadline));
+          this._place(deferred, this._epochFor(deferred.deadline));
         } else {
-          this.#pending--;
-          this.#release(deferred);
+          this._pending--;
+          this._release(deferred);
         }
         deferred = next;
       }
     }
   }
 
-  #unlink(entry: WheelSlot): void {
+  _unlink(entry: WheelSlot): void {
     const epoch = entry.epoch;
     if (epoch < 0) return;
-    const ring = this.#ring;
+    const ring = this._ring;
     const idx = epoch & RING_MASK;
     const prev = entry.prev;
     const next = entry.next;
     if (prev !== undefined) prev.next = next;
     else if (ring !== undefined && ring[idx] === entry) {
       ring[idx] = next;
-      if (next === undefined && this.#minEpoch !== undefined) {
-        this.#minEpoch[idx] = Number.POSITIVE_INFINITY;
+      if (next === undefined && this._minEpoch !== undefined) {
+        this._minEpoch[idx] = Number.POSITIVE_INFINITY;
       }
     }
     if (next !== undefined) next.prev = prev;
@@ -473,7 +491,7 @@ export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
     entry.epoch = -1;
   }
 
-  #release(entry: WheelSlot): void {
+  _release(entry: WheelSlot): void {
     entry.prev = undefined;
     entry.next = undefined;
     entry.onTimeout = undefined;
@@ -483,15 +501,15 @@ export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
     entry.resolve = undefined;
     entry.timer = undefined;
     entry.epoch = -1;
-    if (this.#freeSize >= MAX_FREE) return;
-    entry.free = this.#free;
-    this.#free = entry;
-    this.#freeSize++;
+    if (this._freeSize >= MAX_FREE) return;
+    entry.free = this._free;
+    this._free = entry;
+    this._freeSize++;
   }
 
-  #placeFast(entry: WheelSlot, epoch: number): void {
-    const ring = this.#ring!;
-    const minEp = this.#minEpoch!;
+  _placeFast(entry: WheelSlot, epoch: number): void {
+    const ring = this._ring!;
+    const minEp = this._minEpoch!;
     entry.epoch = epoch;
     const idx = epoch & RING_MASK;
     if (epoch < minEp[idx]!) minEp[idx] = epoch;
@@ -502,13 +520,13 @@ export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
     ring[idx] = entry;
   }
 
-  #place(entry: WheelSlot, epoch: number): void {
-    const ring = (this.#ring ??= new Array(RING_SIZE));
-    let minEp = this.#minEpoch;
+  _place(entry: WheelSlot, epoch: number): void {
+    const ring = (this._ring ??= new Array(RING_SIZE));
+    let minEp = this._minEpoch;
     if (minEp === undefined) {
       minEp = new Float64Array(RING_SIZE);
       minEp.fill(Number.POSITIVE_INFINITY);
-      this.#minEpoch = minEp;
+      this._minEpoch = minEp;
     }
     entry.epoch = epoch;
     const idx = epoch & RING_MASK;
@@ -520,24 +538,25 @@ export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
     ring[idx] = entry;
   }
 
-  #epochFor(deadline: number): number {
-    const n = Math.ceil((deadline - this.#baseTime) / TICK_MS) - 1;
-    return n < this.#epoch ? this.#epoch : n;
+  _epochFor(deadline: number): number {
+    const n = Math.ceil((deadline - this._baseTime) / TICK_MS) - 1;
+    return n < this._epoch ? this._epoch : n;
   }
 
-  #stopTicker(): void {
-    if (this.#ticker !== undefined) {
-      clearInterval(this.#ticker);
-      this.#ticker = undefined;
+  _stopTicker(): void {
+    if (this._ticker !== undefined) {
+      clearInterval(this._ticker);
+      this._ticker = undefined;
     }
-    if (this.#pending === 0) {
-      this.#epoch = 0;
+    if (this._pending === 0) {
+      this._epoch = 0;
     }
   }
 
-  #resolveIdle(): void {
-    const r = this.#idleResolve;
-    this.#idleResolve = this.#idlePromise = undefined;
+  /** @internal */
+  _resolveIdle(): void {
+    const r = this._idleResolve;
+    this._idleResolve = this._idlePromise = undefined;
     r?.();
   }
 }

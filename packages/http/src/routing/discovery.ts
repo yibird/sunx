@@ -11,7 +11,7 @@ import {
 import { HttpDefinitionError } from "../errors/index.ts";
 import type { MiddlewareInput } from "../module.ts";
 import type { MetadataKey, ReadonlyMetadataMap, RouteInfo } from "../types.ts";
-import { assertRouteSchemas, inputJsonSchemaReport } from "../validation/index.ts";
+import { assertRouteSchemas, inputJsonSchemaReport } from "../validation/schema.ts";
 import { joinRoutePath, normalizePrefix } from "./path.ts";
 import type { DiscoverControllerOptions, DiscoveredRoute } from "./types.ts";
 
@@ -22,6 +22,7 @@ const ZERO_ARG_SIG = /^(?:async\s+)?(?:function(?:\s*\*)?\s*[\w$]*|\*?\s*[\w$]+)
 const COMPUTED_PREFIX = /^(?:async\s+)?\*?\s*\[/;
 const EMPTY_PARENS_PREFIX = /^\s*\(\s*\)/;
 const ARGUMENTS_RE = /\barguments\b/;
+const THIS_OR_DYNAMIC_RE = /\b(?:this|super|eval|with)\b/;
 
 function skipBalancedBracket(src: string, openIdx: number): number {
   let depth = 0;
@@ -60,6 +61,17 @@ export const canElideContext = (fn: Function): boolean => {
   return hasZeroArgSignature(src) && !ARGUMENTS_RE.test(src);
 };
 
+/**
+ * Sound static check: returns `true` only when a controller method's source is available and
+ * contains no `this`, `super`, `eval`, or `with` tokens, allowing strict-mode direct invocation
+ * (`rawFn(...)`) instead of `rawFn.call(controller, ...)`.
+ */
+export const canElideThis = (fn: Function): boolean => {
+  const src = String(Function.prototype.toString.call(fn));
+  if (src.includes("[native code]")) return false;
+  return !THIS_OR_DYNAMIC_RE.test(src);
+};
+
 export function discoverController(
   controller: object,
   options: DiscoverControllerOptions,
@@ -83,9 +95,12 @@ export function discoverController(
   }
   const classMeta = new Map<MetadataKey, unknown>();
   const classMwList: MiddlewareInput[] = [];
+  let controllerTimeout: number | undefined;
   for (const ctor of chain.reverse()) {
     for (const [k, v] of getClassMetadata(ctor)) classMeta.set(k, v);
     classMwList.push(...getClassMiddleware(ctor));
+    const cm = getControllerMetadata(ctor);
+    if (cm?.timeout !== undefined) controllerTimeout = cm.timeout;
   }
   const classMw = Object.freeze(classMwList);
   const prefix = options.prefix ? joinRoutePath(options.prefix, meta.prefix) : meta.prefix;
@@ -127,8 +142,17 @@ export function discoverController(
       }
       const metadata = new Map<MetadataKey, unknown>(classMeta);
       for (const [k, v] of getMethodMetadata(method)) metadata.set(k, v);
-      assertRouteSchemas(r.schemas);
-      const rep = inputJsonSchemaReport(r.schemas);
+      let rep:
+        | {
+            readonly jsonSchemas?: RouteInfo["jsonSchema"];
+            readonly missing:
+              readonly never[] | readonly import("../validation/types.ts").SchemaSource[];
+          }
+        | undefined;
+      if (r.schemas !== undefined) {
+        assertRouteSchemas(r.schemas);
+        rep = inputJsonSchemaReport(r.schemas);
+      }
       const info: RouteInfo = Object.freeze({
         method: r.method,
         path: joinRoutePath(prefix, r.path),
@@ -137,22 +161,27 @@ export function discoverController(
         module: options.moduleName,
         metadata: metadata as ReadonlyMetadataMap,
         sse: r.sse,
-        ...(rep.jsonSchemas === undefined ? {} : { jsonSchema: rep.jsonSchemas }),
-        ...(rep.missing.length === 0 ? {} : { jsonSchemaMissing: rep.missing }),
+        ...(rep?.jsonSchemas === undefined ? {} : { jsonSchema: rep.jsonSchemas }),
+        ...(rep === undefined || rep.missing.length === 0
+          ? {}
+          : { jsonSchemaMissing: rep.missing }),
         ...(r.schemas?.status === undefined ? {} : { status: r.schemas.status }),
         ...(r.schemas?.limits === undefined ? {} : { limits: r.schemas.limits }),
         ...(r.schemas?.response === undefined ? {} : { response: r.schemas.response }),
       });
       const fn = method as (this: object, input?: unknown) => unknown;
-      const bound = fn.bind(controller) as (input: unknown) => unknown;
+      const bound = (input: unknown) => fn.call(controller, input);
       discovered.push({
         info,
+        controller,
+        rawHandler: fn,
+        elideThis: canElideThis(method),
         handler: bound,
-        zeroArgHandler: canElideContext(method) ? (bound as unknown as () => unknown) : undefined,
+        zeroArgHandler: canElideContext(method) ? () => fn.call(controller) : undefined,
         schemas: r.schemas,
         responseHeaders: r.schemas?.responseHeaders,
         sse: r.sse,
-        timeoutMs: r.schemas?.timeoutMs,
+        timeout: r.schemas?.timeout ?? controllerTimeout,
         classMiddleware: classMw,
         methodMiddleware: getMethodMiddleware(method),
       });

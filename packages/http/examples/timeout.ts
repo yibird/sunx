@@ -13,7 +13,7 @@ class TimeoutController {
     return { completed: true, aborted: ctx.signal.aborted };
   }
 
-  @Get("/no-timeout", { timeoutMs: 0 })
+  @Get("/no-timeout", { timeout: 0 })
   async noTimeout(ctx: RouteContext) {
     await sleep(300);
     return { completed: true, aborted: ctx.signal.aborted };

@@ -1,15 +1,10 @@
 // @sunxjs/transform-ignore
 import { RequestContext, type PooledChainSlot } from "../context/request-context.ts";
 import type { HttpContext, HttpMiddleware, HttpNext } from "../types.ts";
-import {
-  callDirect,
-  callPromised,
-  NEXT_TWICE,
-  runUnpooled,
-  type MiddlewareHandler,
-} from "./unpooled.ts";
+import { NEXT_TWICE, runUnpooled, type MiddlewareHandler } from "./unpooled.ts";
 
 const MAX_CHAIN_POOL = 2_048;
+const AsyncFunction = (async () => {}).constructor;
 
 interface ChainPool {
   head: ChainSlot | undefined;
@@ -25,6 +20,15 @@ function compileStep(
   direct: boolean,
   index: number,
 ): MakeStep {
+  // Per ECMAScript §27.7.5.1, genuine AsyncFunctions never throw synchronously and always return a Promise.
+  if (handle.constructor === AsyncFunction) {
+    return (slot, downstream) =>
+      (() => {
+        if (slot.index >= index) return Promise.reject(new Error(NEXT_TWICE));
+        slot.index = index;
+        return handle.call(current, slot.ctx!, downstream) as Promise<Response>;
+      }) as HttpNext;
+  }
   return (slot, downstream) =>
     (() => {
       if (slot.index >= index) return Promise.reject(new Error(NEXT_TWICE));
@@ -50,15 +54,33 @@ class ChainSlot implements PooledChainSlot {
   constructor(
     pool: ChainPool,
     steps: readonly MakeStep[],
-    terminal: (ctx: HttpContext) => Response | Promise<Response>,
+    handler: MiddlewareHandler,
+    terminalDirect: boolean,
   ) {
     this.pool = pool;
     this.length = steps.length + 1;
-    let step = (() => {
-      if (this.index >= this.length) return Promise.reject(new Error(NEXT_TWICE));
-      this.index = this.length;
-      return terminal(this.ctx!);
-    }) as HttpNext;
+    let step = (
+      terminalDirect
+        ? () => {
+            if (this.index >= this.length) return Promise.reject(new Error(NEXT_TWICE));
+            this.index = this.length;
+            try {
+              return handler(this.ctx!);
+            } catch (err) {
+              return Promise.reject(err);
+            }
+          }
+        : () => {
+            if (this.index >= this.length) return Promise.reject(new Error(NEXT_TWICE));
+            this.index = this.length;
+            try {
+              const v = handler(this.ctx!);
+              return v instanceof Promise ? v : Promise.resolve(v);
+            } catch (err) {
+              return Promise.reject(err);
+            }
+          }
+    ) as HttpNext;
     for (let i = steps.length - 1; i >= 0; i--) step = steps[i]!(this, step);
     this.next = step;
   }
@@ -94,9 +116,32 @@ export function composeMiddleware(
   for (let i = 1; i < mw.length; i++) {
     steps.push(compileStep(mw[i]!, handles[i]!, sync[i - 1]!, i));
   }
-  const invoke = sync[mw.length - 1] ? callDirect : callPromised;
-  const terminal = (ctx: HttpContext) => invoke(handler, ctx);
+  const terminalDirect = sync[mw.length - 1] === true;
   const pool: ChainPool = { head: undefined, size: 0 };
+
+  if (handle.constructor === AsyncFunction) {
+    return (ctx) => {
+      if (
+        !(ctx instanceof RequestContext) ||
+        ctx._trackIdx === -2 ||
+        ctx._chainSlot !== undefined
+      ) {
+        return runUnpooled(mw, sync, handler, ctx);
+      }
+      let slot = pool.head;
+      if (slot !== undefined) {
+        pool.head = slot.free;
+        slot.free = undefined;
+        pool.size--;
+      } else {
+        slot = new ChainSlot(pool, steps, handler, terminalDirect);
+      }
+      slot.ctx = ctx;
+      slot.index = 0;
+      ctx._chainSlot = slot;
+      return handle.call(first, ctx, slot.next) as Promise<Response>;
+    };
+  }
 
   return (ctx) => {
     if (!(ctx instanceof RequestContext) || ctx._trackIdx === -2 || ctx._chainSlot !== undefined) {
@@ -108,7 +153,7 @@ export function composeMiddleware(
       slot.free = undefined;
       pool.size--;
     } else {
-      slot = new ChainSlot(pool, steps, terminal);
+      slot = new ChainSlot(pool, steps, handler, terminalDirect);
     }
     slot.ctx = ctx;
     slot.index = 0;

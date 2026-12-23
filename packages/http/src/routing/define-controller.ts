@@ -7,6 +7,7 @@ import type {
 } from "@sunxjs/core";
 import { isPromiseLike } from "@sunxjs/core/internal";
 import {
+  assertControllerTimeout,
   assertMwArray,
   compileFilterRules,
   EMPTY_RULES,
@@ -64,6 +65,7 @@ const DEFINE_CONTROLLER_KEYS = new Set([
   "middleware",
   "includes",
   "excludes",
+  "timeout",
   "metadata",
   "decorators",
 ]);
@@ -160,6 +162,7 @@ export function defineController(
   let ctrlMw: readonly MiddlewareInput[] | undefined;
   let includes: readonly CompiledFilterRule[] = EMPTY_RULES;
   let excludes: readonly CompiledFilterRule[] = EMPTY_RULES;
+  let ctrlTimeout: number | undefined;
   let ctrlMeta: readonly MetadataEntry[] = [];
   let ctrlDecorators: readonly ControllerClassDecorator[] = [];
   let setup: ((r: ControllerRouteBuilder, ...deps: unknown[]) => unknown) | undefined;
@@ -215,6 +218,7 @@ export function defineController(
     ctrlMw = opts.middleware;
     includes = compileFilterRules(opts.includes, "includes");
     excludes = compileFilterRules(opts.excludes, "excludes");
+    ctrlTimeout = assertControllerTimeout(opts.timeout);
     ctrlMeta = assertMetadataEntries(opts.metadata, "defineController()");
     ctrlDecorators = assertDecoratorList<ControllerClassDecorator>(
       opts.decorators,
@@ -288,7 +292,7 @@ export function defineController(
     configurable: true,
   });
 
-  markController(GeneratedController, prefix, excludes, includes);
+  markController(GeneratedController, prefix, excludes, includes, ctrlTimeout);
 
   if (ctrlDecorators.length > 0) {
     const classCtx = {

@@ -108,7 +108,7 @@ class ItemController {
 - `@Controller` 支持 `@Controller(prefix?)`、`@Controller({ prefix?, path?, middleware?, includes?, excludes? })` 与 `@Controller(prefix, { middleware?, includes?, excludes? })`：`includes` 与 `excludes` 支持按处理器方法名（如 `"remove"`）或以 `/` 开头的相对子路径（如 `"/debug"`）筛选端点（两者均未传或为 `[]` 时不做任何处理；同时非空时采用 `tsconfig.json` 模式：先按 `includes` 圈定候选集，再按 `excludes` 从中剔除，自动同步作用于路由表与 OpenAPI），并支持从基类 Controller 继承路由方法。
 - 支持 `@Get`、`@Post`、`@Put`、`@Patch`、`@Delete`、`@Head`、`@Options` 与 `@Sse`；前缀 `users` 与 `/users` 等价。
 - 返回值：`Response` 原样；对象 JSON；字符串 `text/plain`；`null`/`undefined` 204；`SseStream` 转为 SSE 响应。
-- 默认成功状态：POST 201，其它 200；在路由声明的 `status` 中覆盖，`timeoutMs` 覆盖全局超时，`responseHeaders` 覆盖响应头。
+- 默认成功状态：POST 201，其它 200；在路由声明的 `status` 中覆盖，`timeout` 覆盖全局超时，`responseHeaders` 覆盖响应头。
 - 除类 + 装饰器写法外，还支持函数式定义控制器 `defineController({ path, inject?, middleware?, includes?, excludes? }, (r, ...deps) => { r.get("/:id", (ctx) => ...); })`（或无依赖简写 `defineController("/items", (r) => ...)`），返回值可直接放入模块 `providers`，由 `HttpModule` 与 `OpenApiModule` 自动发现。
 
 ## 请求上下文与 Cookie
@@ -150,7 +150,7 @@ demo(ctx: RouteContext<"/demo/:id">) {
 - Cookie 在响应前统一合并为多条 `Set-Cookie`（优先原地写入，不可变头自动回退克隆）；成功、错误与 504 响应都会保留。
 - `setSigned` / `getSigned` 使用 HMAC-SHA256 绑定 `name=value`（防篡改与跨名搬运）并采用 `timingSafeEqual` 验签；传入密钥数组时第 1 个用于签名、全部参与验签，实现零停机密钥轮换。
 - `__Secure-`、`__Host-` 和 `SameSite=None` 的无效属性组合会在写入时抛 `HttpDefinitionError`。
-- **内置 Session（`input.session` / `ctx.session`）**：开箱即用惰性服务端会话（默认有界 `MemorySessionStore`，未访问 `session` 的路由零额外开销），可通过 `HttpModule.forRoot({ session: { secret, store, ttlMs, rolling, saveUninitialized } })` 配置自定义 `SessionStore`、签名密钥轮换、防固定攻击 `regenerate()`、一次性 Flash 消息与 `destroy()`；同时导出泛型辅助函数 `getSession<AppSession>(input)`。
+- **内置 Session（`input.session` / `ctx.session`）**：开箱即用惰性服务端会话（默认有界 `MemorySessionStore`，未访问 `session` 的路由零额外开销），可通过 `HttpModule.forRoot({ session: { secret, store, ttl, rolling, saveUninitialized } })` 配置自定义 `SessionStore`、签名密钥轮换、防固定攻击 `regenerate()`、一次性 Flash 消息与 `destroy()`；同时导出泛型辅助函数 `getSession<AppSession>(input)`。
 
 ## 中间件与按需安装生态
 
@@ -219,7 +219,7 @@ app.use(requestTimer);
 
 ## 输入校验
 
-路由声明直接作为装饰器的第二个参数：`params` / `query` / `headers` / `body` 是输入源，`status` / `responseHeaders` / `timeoutMs` 是响应设置。框架不包含验证器，也不强制安装；任何实现 Standard Schema v1 的库都可直接使用（Zod 4、Valibot、ArkType 已验证）。未声明的源不会被读取。
+路由声明直接作为装饰器的第二个参数：`params` / `query` / `headers` / `body` 是输入源，`status` / `responseHeaders` / `timeout` 是响应设置。框架不包含验证器，也不强制安装；任何实现 Standard Schema v1 的库都可直接使用（Zod 4、Valibot、ArkType 已验证）。未声明的源不会被读取。
 
 ```ts
 import { defineRouteSchemas, type RouteContext } from "@sunxjs/http";
@@ -249,7 +249,7 @@ find(ctx: RouteContext<typeof findUserSchema, "/users/:id">) {
 }
 ```
 
-- Schema 直接写在第二个参数，不再包一层 `{ schema: ... }`；`status`、`responseHeaders`、`timeoutMs` 与输入源放在同一个对象里。
+- Schema 直接写在第二个参数，不再包一层 `{ schema: ... }`；`status`、`responseHeaders`、`timeout` 与输入源放在同一个对象里。
 - `RouteContext<S, Path>` 把声明过的输入源提升为顶层字段：`params`、`query`、`headers`、`body`；未声明的源保持原始形式（`params` 来自路径模板、`query` 是 `URLSearchParams`、`headers` 是 `Headers`、没有 `body`）。
 - `defineRouteSchemas` 只用于保留字面量类型，运行时原样返回对象；直接内联对象也可以，但需要 `typeof` 时用变量更清晰。
 - 原始请求始终通过 `input.req` 读取。`body` 默认直接消费以减少内存拷贝；若处理器需再次读取原始请求体，在路由声明中传 `{ preserveRawBody: true }`。
@@ -353,7 +353,7 @@ HttpModule.forRoot({ onError: AppErrorFilter });
 ```ts
 @Sse("/events")
 events(): SseStream {
-  const stream = new SseStream({ heartbeatMs: 15_000 });
+  const stream = new SseStream({ heartbeat: 15_000 });
   stream.send({ id: "1", event: "tick", data: { tick: 1 } });
   return stream;
 }
@@ -408,7 +408,7 @@ class ChatGateway {
 ```ts
 const http = HttpModule.forRoot({
   modules: [feature],
-  timeout: 30_000,                       // 毫秒；默认 30000，0 关闭（>=1000ms 复用共享超时轮）
+  timeout: 30_000,                       // 毫秒；未配置时默认 0（无超时；>=1000ms 复用共享超时轮）
   shutdown: {
     drainDelay: 2_000,                            // 毫秒；先保持 503 让 LB 摘流
     timeout: 10_000,                              // 毫秒；在途请求/连接上限
@@ -457,7 +457,7 @@ HTTP 包不会替这些能力决定存储、传播或配置方式，避免形成
 
 ## 从旧 API 迁移
 
-- `@Get(path, { schema: {...} })` → `@Get(path, { ... })`；`status` / `timeoutMs` 同在第二个参数，响应头改名为 `responseHeaders`。
+- `@Get(path, { schema: {...} })` → `@Get(path, { ... })`；`status` / `timeout` 同在第二个参数，响应头改名为 `responseHeaders`。
 - `ctx.input.body` / `ctx.input.params` / `ctx.input.query` / `ctx.input.headers` → `input.body` / `input.params` / `input.query` / `input.headers`。
 - 原始值改读 `input.req`：路径参数 `input.req.params`，URLSearchParams `new URL(input.req.url).searchParams`，请求头 `input.req.headers`。
 - `HttpContext<P, I>` 不再有第二个泛型与 `input` 字段；中间件继续使用 `HttpContext`（原始值），处理器使用 `RouteContext<S, Path>`。

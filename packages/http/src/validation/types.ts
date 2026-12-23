@@ -105,7 +105,7 @@ export interface RouteSchemas<Path extends string = string> {
   readonly responseMode?: ResponseSchemaMode;
   readonly status?: HttpStatusCode | (number & {});
   readonly responseHeaders?: Bun.HeadersInit;
-  readonly timeoutMs?: number;
+  readonly timeout?: number;
   readonly preserveRawBody?: boolean;
   readonly limits?: MultipartLimits;
 }

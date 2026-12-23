@@ -49,15 +49,15 @@ const createApp = async (
 };
 
 describe("built-in HttpModule.session option validation", () => {
-  test("rejects unknown keys, invalid ttlMs, empty name, empty secret, and invalid cookies at startup", async () => {
+  test("rejects unknown keys, invalid ttl, empty name, empty secret, and invalid cookies at startup", async () => {
     const badConfigs: unknown[] = [
       null,
       123,
       { unknownKey: true },
       { name: "" },
       { name: "   " },
-      { ttlMs: 0 },
-      { ttlMs: Number.POSITIVE_INFINITY },
+      { ttl: 0 },
+      { ttl: Number.POSITIVE_INFINITY },
       { maxEntries: 0 },
       { secret: "" },
       { secret: [] },
@@ -163,7 +163,7 @@ describe("built-in session lifecycle and cookie behavior", () => {
     await using app = await createApp([InitController], {
       store,
       saveUninitialized: true,
-      ttlMs: 120_000,
+      ttl: 120_000,
     });
     const res = await app.inject({ url: "/init" });
     expect(res.status).toBe(200);
@@ -186,7 +186,7 @@ describe("built-in session lifecycle and cookie behavior", () => {
 
     await using app = await createApp([BrowserController], {
       cookie: { maxAge: undefined },
-      ttlMs: 60_000,
+      ttl: 60_000,
     });
     const res = await app.inject({ method: "POST", url: "/browser" });
     const setCookie = res.headers.getSetCookie()[0]!;
@@ -202,17 +202,17 @@ describe("built-in session lifecycle and cookie behavior", () => {
         calls.push(`get:${id}`);
         return backing.get(id);
       },
-      set(id, record, ttlMs) {
+      set(id, record, ttl) {
         calls.push(`set:${id}`);
-        backing.set(id, record, ttlMs);
+        backing.set(id, record, ttl);
       },
       delete(id) {
         calls.push(`del:${id}`);
         backing.delete(id);
       },
-      touch(id, expiresAt, ttlMs) {
+      touch(id, expiresAt, ttl) {
         calls.push(`touch:${id}`);
-        backing.touch(id, expiresAt, ttlMs);
+        backing.touch(id, expiresAt, ttl);
       },
     };
 
@@ -259,7 +259,7 @@ describe("built-in session lifecycle and cookie behavior", () => {
       }
     }
 
-    await using app = await createApp([CrudController], { store: spyStore, ttlMs: 60_000 });
+    await using app = await createApp([CrudController], { store: spyStore, ttl: 60_000 });
 
     const seedRes = await app.inject({ method: "POST", url: "/crud/seed" });
     expect(await seedRes.json()).toEqual({
@@ -327,7 +327,7 @@ describe("built-in session lifecycle and cookie behavior", () => {
     await using rollingApp = await createApp([CrudController], {
       store: rollingStore,
       rolling: true,
-      ttlMs: 30_000,
+      ttl: 30_000,
     });
     const rollingRes = await rollingApp.inject({ url: "/crud/read", headers: { cookie } });
     expect(rollingRes.status).toBe(200);

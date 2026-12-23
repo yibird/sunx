@@ -154,15 +154,13 @@ test("CookieJar.delete validates browser-accepted prefix/sameSite rules and keep
 // 2. SseStream 帧安全、背压防死锁、生成器回收、onClose 隔离、心跳校验
 // ---------------------------------------------------------------------------
 
-test("SseStream validates heartbeatMs and event framing fields against injection", async () => {
-  expect(() => new SseStream({ heartbeatMs: -1 })).toThrow(HttpDefinitionError);
-  expect(() => new SseStream({ heartbeatMs: Number.NaN })).toThrow(HttpDefinitionError);
-  expect(() => new SseStream({ heartbeatMs: Number.POSITIVE_INFINITY })).toThrow(
-    HttpDefinitionError,
-  );
-  expect(() => new SseStream({ heartbeatMs: 2_147_483_648 })).toThrow(HttpDefinitionError);
+test("SseStream validates heartbeat and event framing fields against injection", async () => {
+  expect(() => new SseStream({ heartbeat: -1 })).toThrow(HttpDefinitionError);
+  expect(() => new SseStream({ heartbeat: Number.NaN })).toThrow(HttpDefinitionError);
+  expect(() => new SseStream({ heartbeat: Number.POSITIVE_INFINITY })).toThrow(HttpDefinitionError);
+  expect(() => new SseStream({ heartbeat: 2_147_483_648 })).toThrow(HttpDefinitionError);
 
-  const stream = new SseStream({ heartbeatMs: 0 });
+  const stream = new SseStream({ heartbeat: 0 });
   stream.send({ id: "good", data: "ok" });
   expect(() => stream.send({ id: "bad\nid: injected", data: "x" })).toThrow(HttpDefinitionError);
   expect(() => stream.send({ id: "bad\rid", data: "x" })).toThrow(HttpDefinitionError);
@@ -191,7 +189,7 @@ test("SseStream validates heartbeatMs and event framing fields against injection
 });
 
 test("SseStream isolates throwing onClose callbacks so framework cleanup still executes", () => {
-  const stream = new SseStream({ heartbeatMs: 0 });
+  const stream = new SseStream({ heartbeat: 0 });
   let secondCalled = false;
   stream.onClose(() => {
     throw new Error("user callback boom");
@@ -216,7 +214,7 @@ test("SseStream.from unblocks backpressure and runs generator finally on close/c
       finalizedBackpressure = true;
     }
   }
-  const streamA = SseStream.from(backpressureGen(), { heartbeatMs: 0 });
+  const streamA = SseStream.from(backpressureGen(), { heartbeat: 0 });
   // 等第一个 yield 进入 #backpressure()
   await Bun.sleep(10);
   streamA.close();
@@ -238,7 +236,7 @@ test("SseStream.from unblocks backpressure and runs generator finally on close/c
       };
     },
   };
-  const streamB = SseStream.from(customIterable, { heartbeatMs: 0 });
+  const streamB = SseStream.from(customIterable, { heartbeat: 0 });
   const reader = streamB.toResponse().body!.getReader();
   await reader.read(); // 读掉初始注释
   await reader.cancel();

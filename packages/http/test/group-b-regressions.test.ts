@@ -245,7 +245,7 @@ test("discoverGateway walks prototype chain for inherited lifecycle handlers", (
 });
 
 test("SseStream enforces maxQueueSize backpressure in drop and error modes", async () => {
-  const dropStream = new SseStream({ heartbeatMs: 0, maxQueueSize: 2, onBackpressure: "drop" });
+  const dropStream = new SseStream({ heartbeat: 0, maxQueueSize: 2, onBackpressure: "drop" });
   dropStream.send({ data: "one" }); // queue now has initial comment + "one" => full (2)
   dropStream.send({ data: "dropped" });
   dropStream.close();
@@ -253,7 +253,7 @@ test("SseStream enforces maxQueueSize backpressure in drop and error modes", asy
   expect(droppedText).toContain("data: one");
   expect(droppedText).not.toContain("dropped");
 
-  const errStream = new SseStream({ heartbeatMs: 0, maxQueueSize: 1, onBackpressure: "error" });
+  const errStream = new SseStream({ heartbeat: 0, maxQueueSize: 1, onBackpressure: "error" });
   // Initial comment already fills queue of size 1
   expect(() => errStream.send({ data: "overflow" })).toThrow(/maxQueueSize/);
   errStream.close();

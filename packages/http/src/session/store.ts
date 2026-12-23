@@ -20,10 +20,10 @@ export interface SessionRecord<T extends object = SessionData> {
  */
 export interface SessionStore<T extends object = SessionData> {
   get(id: string): SessionRecord<T> | undefined | Promise<SessionRecord<T> | undefined>;
-  set(id: string, record: SessionRecord<T>, ttlMs: number): void | Promise<void>;
+  set(id: string, record: SessionRecord<T>, ttl: number): void | Promise<void>;
   delete(id: string): void | Promise<void>;
   /** Optional fast path used when only expiration slides forward without payload changes. */
-  touch?(id: string, expiresAt: number, ttlMs: number): void | Promise<void>;
+  touch?(id: string, expiresAt: number, ttl: number): void | Promise<void>;
   dispose?(): void | Promise<void>;
 }
 
@@ -31,7 +31,7 @@ export interface SessionStore<T extends object = SessionData> {
 export interface SessionOptions<T extends object = SessionData> {
   readonly secret?: CookieSecret;
   readonly name?: string;
-  readonly ttlMs?: number;
+  readonly ttl?: number;
   readonly store?: SessionStore<T>;
   readonly maxEntries?: number;
   readonly cookie?: CookieOptions;
@@ -64,14 +64,14 @@ export class MemorySessionStore<T extends object = SessionData> implements Sessi
   readonly #interval: number;
   #timer: ReturnType<typeof setInterval> | undefined;
 
-  constructor(maxEntries = DEFAULT_MAX_ENTRIES, sweepIntervalMs = DEFAULT_SWEEP_INTERVAL_MS) {
+  constructor(maxEntries = DEFAULT_MAX_ENTRIES, sweepInterval = DEFAULT_SWEEP_INTERVAL_MS) {
     checkPosInt(maxEntries, "MemorySessionStore maxEntries must be a positive integer.");
     checkPosFinite(
-      sweepIntervalMs,
-      "MemorySessionStore sweepIntervalMs must be a positive finite number.",
+      sweepInterval,
+      "MemorySessionStore sweepInterval must be a positive finite number.",
     );
     this.#max = maxEntries;
-    this.#interval = Math.min(Math.max(sweepIntervalMs, 1_000), DEFAULT_SWEEP_INTERVAL_MS);
+    this.#interval = Math.min(Math.max(sweepInterval, 1_000), DEFAULT_SWEEP_INTERVAL_MS);
   }
 
   get size(): number {
@@ -91,7 +91,7 @@ export class MemorySessionStore<T extends object = SessionData> implements Sessi
     return { data: structuredClone(rec.data), expiresAt: rec.expiresAt };
   }
 
-  set(id: string, record: SessionRecord<T>, _ttlMs: number): void {
+  set(id: string, record: SessionRecord<T>, _ttl: number): void {
     const now = Date.now();
     if (record.expiresAt <= now) {
       this.#records.delete(id);
@@ -128,7 +128,7 @@ export class MemorySessionStore<T extends object = SessionData> implements Sessi
     this.#maybeStopTimer();
   }
 
-  touch(id: string, expiresAt: number, _ttlMs: number): void {
+  touch(id: string, expiresAt: number, _ttl: number): void {
     const rec = this.#records.get(id);
     if (!rec) return;
     if (rec.expiresAt <= Date.now() || expiresAt <= Date.now()) {

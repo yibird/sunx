@@ -339,7 +339,7 @@ test("response helpers and every controller result shape", async () => {
 
     @Get("/stream")
     stream() {
-      const stream = new SseStream({ heartbeatMs: 0 });
+      const stream = new SseStream({ heartbeat: 0 });
       stream.send({ data: "shape" });
       stream.close();
       return stream;

@@ -31,20 +31,18 @@ import type {
   MiddlewareInput,
 } from "../module.ts";
 import { discoverController } from "../routing/discovery.ts";
-import { compileRouteMatcher, type CompiledRouteMatcher } from "../routing/matcher.ts";
 import { normalizePrefix } from "../routing/path.ts";
 import type { SessionManager } from "../session/index.ts";
 import type { SseStream } from "../sse/stream.ts";
 import type { HttpContext, HttpMiddleware, HttpMiddlewareFn, RouteInfo } from "../types.ts";
-import type { ResponseSchemaMode } from "../validation/index.ts";
+import type { ResponseSchemaMode } from "../validation/types.ts";
+import { getGatewayMetadata } from "../ws/decorator.ts";
+import type { GatewayEntry, GatewayRuntime, GatewaySocketData } from "../ws/types.ts";
 import {
-  discoverGateway,
-  getGatewayMetadata,
-  type GatewayEntry,
-  type GatewayRuntime,
-  type GatewaySocketData,
-} from "../ws/index.ts";
-import { buildRouteRuntime } from "./route-compiler.ts";
+  buildRouteRuntime,
+  loadValidationHelpers,
+  type LazyValidationHelpers,
+} from "./route-compiler.ts";
 import type { RequestTracker } from "./tracker.ts";
 import {
   AUTO_MIDDLEWARE,
@@ -93,7 +91,6 @@ export interface ServerCompileResult {
   readonly routes: readonly RouteInfo[];
   readonly runtimes: readonly RouteRuntime[];
   readonly gatewayRuntimes: readonly GatewayRuntime[];
-  readonly routeMatcher: CompiledRouteMatcher<RouteRuntime>;
 }
 
 /**
@@ -333,6 +330,7 @@ export async function compileHttpServer(deps: ServerCompileDeps): Promise<Server
   const runtimes: RouteRuntime[] = [];
   const routeKeys = new Map<string, RouteInfo>();
   const routeStruct = gatewayEntries.length ? new Set<string>() : undefined;
+  let validationHelpers: LazyValidationHelpers | undefined;
   for (const entry of controllers) {
     const ref = modRef(resolveMod(entry.controller, entry.module, "controller"));
     const ctrl = await ref.resolve(entry.controller);
@@ -374,24 +372,32 @@ export async function compileHttpServer(deps: ServerCompileDeps): Promise<Server
         if (!appliesToRoute(m, route.info.method, route.info.path)) matched ??= routeMw.slice(0, i);
         else matched?.push(m);
       }
-      runtimes.push(buildRouteRuntime(deps, ref, route, matched ?? routeMw, route.timeoutMs));
+      if (route.schemas !== undefined && validationHelpers === undefined) {
+        validationHelpers = await loadValidationHelpers();
+      }
+      runtimes.push(
+        buildRouteRuntime(deps, ref, route, matched ?? routeMw, route.timeout, validationHelpers),
+      );
     }
   }
 
   const gateways: GatewayRuntime[] = [];
-  const gwPaths = new Set<string>();
-  for (const entry of gatewayEntries) {
-    const ref = modRef(resolveMod(entry.gateway, entry.module, "gateway"));
-    const inst = await ref.resolve(entry.gateway);
-    if (!inst || typeof inst !== "object")
-      throw new HttpDefinitionError("Gateway must resolve to an object.");
-    const gw = discoverGateway(inst, tokenName(entry.gateway), ref, ref.name);
-    const sp = structuralPath(gw.path);
-    if (gwPaths.has(sp)) throw new HttpDefinitionError(`Gateway path collision: ${gw.path}.`);
-    if (routeStruct?.has(sp))
-      throw new HttpDefinitionError(`Gateway path ${gw.path} conflicts with an HTTP route.`);
-    gwPaths.add(sp);
-    gateways.push(gw);
+  if (gatewayEntries.length > 0) {
+    const { discoverGateway } = await import("../ws/discovery.ts");
+    const gwPaths = new Set<string>();
+    for (const entry of gatewayEntries) {
+      const ref = modRef(resolveMod(entry.gateway, entry.module, "gateway"));
+      const inst = await ref.resolve(entry.gateway);
+      if (!inst || typeof inst !== "object")
+        throw new HttpDefinitionError("Gateway must resolve to an object.");
+      const gw = discoverGateway(inst, tokenName(entry.gateway), ref, ref.name);
+      const sp = structuralPath(gw.path);
+      if (gwPaths.has(sp)) throw new HttpDefinitionError(`Gateway path collision: ${gw.path}.`);
+      if (routeStruct?.has(sp))
+        throw new HttpDefinitionError(`Gateway path ${gw.path} conflicts with an HTTP route.`);
+      gwPaths.add(sp);
+      gateways.push(gw);
+    }
   }
 
   let fb: ModuleRef | undefined;
@@ -417,6 +423,5 @@ export async function compileHttpServer(deps: ServerCompileDeps): Promise<Server
     routes: Object.freeze(runtimes.map((r) => r.info)),
     runtimes,
     gatewayRuntimes: gateways,
-    routeMatcher: compileRouteMatcher(runtimes),
   };
 }

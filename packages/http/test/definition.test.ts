@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { createLogger, defineModule, type ModuleRegistry } from "@sunxjs/core";
 import {
   Controller,
+  defineController,
   ErrorFilter,
   WebSocket,
   Get,
@@ -138,13 +139,13 @@ test("rejects middleware without handle and invalid route timeouts", async () =>
   expect(() => {
     @Controller("/bad-timeout")
     class BadTimeoutController {
-      @Get("/", { timeoutMs: -1 })
+      @Get("/", { timeout: -1 })
       index() {
         return "ok";
       }
     }
     return BadTimeoutController;
-  }).toThrow(/timeoutMs must be a non-negative finite number/);
+  }).toThrow(/timeout must be a non-negative finite number/);
 });
 
 test("rejects invalid gateways and gateway path conflicts", async () => {
@@ -272,13 +273,13 @@ test("validates HTTP server options before listening", () => {
 test("route timeouts override the global default, including disabling it", async () => {
   @Controller("/timeout")
   class TimeoutController {
-    @Get("/disabled", { timeoutMs: 0 })
+    @Get("/disabled", { timeout: 0 })
     async disabled() {
       await Bun.sleep(60);
       return "ok";
     }
 
-    @Get("/short", { timeoutMs: 10 })
+    @Get("/short", { timeout: 10 })
     async short() {
       await Bun.sleep(120);
       return "late";
@@ -290,7 +291,7 @@ test("route timeouts override the global default, including disabling it", async
       return "late";
     }
 
-    @Get("/cooperative", { timeoutMs: 15 })
+    @Get("/cooperative", { timeout: 15 })
     async cooperative(ctx: HttpContext) {
       // 一旦超时触发 ctx.abort()，处理器立刻同步返回 200；超时响应仍必须胜出返回 504。
       await new Promise<void>((resolve) => {
@@ -299,7 +300,7 @@ test("route timeouts override the global default, including disabling it", async
       return { won: "handler" };
     }
 
-    @Get("/hang", { timeoutMs: 15 })
+    @Get("/hang", { timeout: 15 })
     async hang() {
       await new Promise<void>(() => {});
       return "never";
@@ -323,6 +324,134 @@ test("route timeouts override the global default, including disabling it", async
   }
   // 超时后在 handler 真正 settle 前仍保留在 RequestTracker 中，防止提前释放 scope 或误报 drain 完成。
   expect(server.activeRequests).toBeGreaterThanOrEqual(1);
+});
+
+test("timeout precedence: route > controller (with inheritance & defineController) > global > no timeout", async () => {
+  expect(() => {
+    @Controller("/bad", { timeout: -1 })
+    class BadCtrl {
+      @Get("/")
+      ok() {
+        return "ok";
+      }
+    }
+    return BadCtrl;
+  }).toThrow(HttpDefinitionError);
+
+  expect(() =>
+    defineController({ prefix: "/bad-fn", timeout: Number.NaN }, (r) => {
+      r.get("/", () => "ok");
+    }),
+  ).toThrow(HttpDefinitionError);
+
+  @Controller("/parent", { timeout: 20 })
+  class BaseTimedController {
+    @Get("/inherited")
+    async inherited() {
+      await Bun.sleep(60);
+      return "late";
+    }
+  }
+
+  @Controller("/child")
+  class ChildInheritingController extends BaseTimedController {
+    @Get("/route-override", { timeout: 0 })
+    async routeOverride() {
+      await Bun.sleep(45);
+      return "ok-route-disabled";
+    }
+  }
+
+  @Controller("/ctrl-disable", { timeout: 0 })
+  class DisableController extends BaseTimedController {
+    @Get("/no-limit")
+    async noLimit() {
+      await Bun.sleep(45);
+      return "ok-ctrl-disabled";
+    }
+
+    @Get("/route-tight", { timeout: 15 })
+    async routeTight() {
+      await Bun.sleep(60);
+      return "late";
+    }
+  }
+
+  const FnTimedController = defineController({ prefix: "/fn-timed", timeout: 15 }, (r) => {
+    r.get("/slow", async () => {
+      await Bun.sleep(60);
+      return "late";
+    });
+    r.get("/override", { timeout: 0 }, async () => {
+      await Bun.sleep(45);
+      return "ok-fn-override";
+    });
+  });
+
+  @Controller("/plain")
+  class PlainController {
+    @Get("/slow")
+    async slow() {
+      await Bun.sleep(45);
+      return "ok-no-timeout";
+    }
+  }
+
+  localMetadata(ChildInheritingController);
+  localMetadata(DisableController);
+  localMetadata(PlainController);
+  const feature = defineModule({
+    name: "TimeoutPrecedence",
+    providers: [ChildInheritingController, DisableController, FnTimedController, PlainController],
+  });
+
+  // 1. With global timeout = 25ms:
+  const { server } = await startHttp({
+    feature,
+    controllers: [
+      { controller: ChildInheritingController, module: feature },
+      { controller: DisableController, module: feature },
+      { controller: FnTimedController, module: feature },
+      { controller: PlainController, module: feature },
+    ],
+    options: { timeout: 25, shutdown: { timeout: 50 } },
+  });
+
+  // Controller inherits parent timeout (20ms) -> 504
+  expect((await fetch(`${server.url!}/child/inherited`)).status).toBe(504);
+  // Route timeout: 0 overrides controller (20ms) & global (25ms) -> 200
+  expect(await (await fetch(`${server.url!}/child/route-override`)).text()).toBe(
+    "ok-route-disabled",
+  );
+  // Controller timeout: 0 overrides parent (20ms) & global (25ms) -> 200
+  expect(await (await fetch(`${server.url!}/ctrl-disable/no-limit`)).text()).toBe(
+    "ok-ctrl-disabled",
+  );
+  // Route timeout: 15 overrides controller (0) -> 504
+  expect((await fetch(`${server.url!}/ctrl-disable/route-tight`)).status).toBe(504);
+  // Functional controller timeout: 15 -> 504, route override: 0 -> 200
+  expect((await fetch(`${server.url!}/fn-timed/slow`)).status).toBe(504);
+  expect(await (await fetch(`${server.url!}/fn-timed/override`)).text()).toBe("ok-fn-override");
+  // Plain route falls back to global timeout (25ms) -> 504
+  expect((await fetch(`${server.url!}/plain/slow`)).status).toBe(504);
+
+  // 2. Without global timeout configured -> default is NO timeout (0):
+  const featureNoGlobal = defineModule({
+    name: "NoGlobalTimeout",
+    providers: [PlainController, FnTimedController],
+  });
+  const { server: noGlobalServer } = await startHttp({
+    feature: featureNoGlobal,
+    controllers: [
+      { controller: PlainController, module: featureNoGlobal },
+      { controller: FnTimedController, module: featureNoGlobal },
+    ],
+    options: { shutdown: { timeout: 50 } },
+  });
+  // No global, no controller, no route timeout -> succeeds with 200
+  expect(await (await fetch(`${noGlobalServer.url!}/plain/slow`)).text()).toBe("ok-no-timeout");
+  // Controller timeout still applies even when global timeout is omitted -> 504
+  expect((await fetch(`${noGlobalServer.url!}/fn-timed/slow`)).status).toBe(504);
 });
 
 test("default error mapping covers HttpError options, Response passthrough and unknown errors", async () => {
@@ -464,7 +593,7 @@ test("default status texts and HttpError argument validation", async () => {
 test("shutdown errors and default filter logging expose structured details", async () => {
   const shutdown = new HttpShutdownTimeoutError("graceful shutdown", 25);
   expect(shutdown.phase).toBe("graceful shutdown");
-  expect(shutdown.timeoutMs).toBe(25);
+  expect(shutdown.timeout).toBe(25);
   expect(shutdown.name).toBe("HttpShutdownTimeoutError");
   expect(shutdown.message).toContain("25ms");
 

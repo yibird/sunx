@@ -2,6 +2,7 @@
 import "../routing/discovery.ts";
 import { HttpDefinitionError } from "../errors/index.ts";
 import {
+  assertControllerTimeout,
   assertMwArray,
   compileFilterRules,
   markController,
@@ -57,6 +58,7 @@ export function Controller(
     opts = prefixOrOptions;
   }
   assertMwArray(opts?.middleware);
+  const timeout = assertControllerTimeout(opts?.timeout);
   const includes = compileFilterRules(opts?.includes, "includes");
   const excludes = compileFilterRules(opts?.excludes, "excludes");
   const mw = opts?.middleware;
@@ -64,7 +66,7 @@ export function Controller(
     target: T,
     _context?: ClassDecoratorContext,
   ): T => {
-    markController(target, prefix, excludes, includes);
+    markController(target, prefix, excludes, includes, timeout);
     if (mw?.length) unshiftClassMiddleware(target, mw);
     return target;
   };

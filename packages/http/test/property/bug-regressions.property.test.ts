@@ -604,7 +604,7 @@ test("SseStream.from unblocks on arbitrary early cancel, runs iterator.return(),
             finallyRan = true;
           }
         }
-        const stream = SseStream.from(gen(), { heartbeatMs: 0 });
+        const stream = SseStream.from(gen(), { heartbeat: 0 });
         stream.onClose(() => {
           throw new Error("boom in listener 1");
         });

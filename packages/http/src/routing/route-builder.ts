@@ -9,7 +9,8 @@ import { HttpDefinitionError } from "../errors/index.ts";
 import type { MiddlewareInput } from "../module.ts";
 import type { SseResult } from "../sse/stream.ts";
 import type { HttpMethod, MetadataKey, RouteResult } from "../types.ts";
-import { assertRouteSchemas, type RouteSchemas } from "../validation/index.ts";
+import { assertRouteSchemas } from "../validation/schema.ts";
+import type { RouteSchemas } from "../validation/types.ts";
 import type { RouteContext } from "./types.ts";
 
 const VALID_METHODS = new Set<string>(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
@@ -31,6 +32,7 @@ interface DefineControllerBaseOptions<D extends readonly ProviderDependency[] = 
   readonly middleware?: readonly MiddlewareInput[];
   readonly includes?: readonly ControllerIncludeRule[];
   readonly excludes?: readonly ControllerExcludeRule[];
+  readonly timeout?: number;
   readonly metadata?: readonly MetadataEntry[];
   readonly decorators?: readonly ControllerClassDecorator[];
 }

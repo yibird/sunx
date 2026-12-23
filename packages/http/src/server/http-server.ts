@@ -6,16 +6,18 @@ import { HttpDefinitionError, HttpShutdownTimeoutError } from "../errors/index.t
 import { extractPathname } from "../middleware/index.ts";
 import type { HttpModuleOptions, MiddlewareInput } from "../module.ts";
 import {
-  EMPTY_ROUTE_MATCHER,
+  compileRouteMatcher,
   lastMatchedParams,
   matchRouteFast,
   type CompiledRouteMatcher,
 } from "../routing/matcher.ts";
 import type { SessionManager } from "../session/index.ts";
-import { prepareSseResult, type SseStream, trackSseStream } from "../sse/index.ts";
+import { prepareSseResult, trackSseStream } from "../sse/runtime.ts";
+import type { SseStream } from "../sse/stream.ts";
 import type { HttpMethod, HttpMiddleware, RouteInfo } from "../types.ts";
-import type { ResponseSchemaMode } from "../validation/index.ts";
-import { WebSocketRuntime, type GatewayRuntime, type GatewaySocketData } from "../ws/index.ts";
+import type { ResponseSchemaMode } from "../validation/types.ts";
+import type { WebSocketRuntime } from "../ws/runtime.ts";
+import type { GatewayRuntime, GatewaySocketData } from "../ws/types.ts";
 import { compileHttpServer } from "./compiler.ts";
 import { HttpDispatcher } from "./dispatch.ts";
 import { nativeRoutes } from "./native-routes.ts";
@@ -73,7 +75,7 @@ export class HttpServer {
   #routes: readonly RouteInfo[] = [];
   #runtimes: readonly RouteRuntime[] = [];
   #gatewayRuntimes: readonly GatewayRuntime[] = [];
-  #routeMatcher: CompiledRouteMatcher<RouteRuntime> = EMPTY_ROUTE_MATCHER;
+  #routeMatcher: CompiledRouteMatcher<RouteRuntime> | undefined = undefined;
   #shutdown: Promise<void> | undefined;
   #url: string | undefined;
   #port: number | undefined;
@@ -238,18 +240,18 @@ export class HttpServer {
     remoteAddress?: string,
     knownMethod?: string,
   ): Response | Promise<Response> {
+    const matcher = (this.#routeMatcher ??= compileRouteMatcher(this.#runtimes));
     const path = extractPathname(request.url);
     let method = knownMethod ?? request.method;
-    let route = matchRouteFast(this.#routeMatcher, method, path);
+    let route = matchRouteFast(matcher, method, path);
     if (route === undefined) {
       const upper = method.toUpperCase();
       if (upper !== method) {
         method = upper;
-        route = matchRouteFast(this.#routeMatcher, method, path);
+        route = matchRouteFast(matcher, method, path);
       }
     }
-    if (route === undefined && method === "HEAD")
-      route = matchRouteFast(this.#routeMatcher, "GET", path);
+    if (route === undefined && method === "HEAD") route = matchRouteFast(matcher, "GET", path);
     if (route === undefined)
       return this.#dispatcher.handleUnmatched(
         request,
@@ -419,7 +421,7 @@ export class HttpServer {
     this.#routes = result.routes;
     this.#runtimes = result.runtimes;
     this.#gatewayRuntimes = result.gatewayRuntimes;
-    this.#routeMatcher = result.routeMatcher;
+    this.#routeMatcher = undefined;
   }
 
   #trackSse(
@@ -440,6 +442,7 @@ export class HttpServer {
       hasTable = true;
     }
     if (this.#gatewayRuntimes.length > 0) {
+      const { WebSocketRuntime } = await import("../ws/runtime.ts");
       this.#websocket = new WebSocketRuntime(
         {
           logger: this.#logger,
@@ -500,10 +503,10 @@ export class HttpServer {
   }
 
   async #drainInternal(): Promise<void> {
-    const timeoutMs = this.#shutdownTimeout;
-    const deadline = Date.now() + timeoutMs;
+    const timeout = this.#shutdownTimeout;
+    const deadline = Date.now() + timeout;
     if (this.#drainDelay > 0)
-      await new Promise((r) => setTimeout(r, Math.min(this.#drainDelay, timeoutMs)));
+      await new Promise((r) => setTimeout(r, Math.min(this.#drainDelay, timeout)));
     const server = this.#server;
     if (!server) {
       this.#state = "stopped";
@@ -525,7 +528,7 @@ export class HttpServer {
       if (!(await this.#waitUntil(this.#websocket.waitForCleanups(), deadline))) timedOut = true;
     }
     if (timedOut) {
-      const err = new HttpShutdownTimeoutError("graceful shutdown", timeoutMs);
+      const err = new HttpShutdownTimeoutError("graceful shutdown", timeout);
       this.#tracker.abortAll(err);
       await this.#forceStop(server);
       await this.#teardown(err, "server shutting down", false);

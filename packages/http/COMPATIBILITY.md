@@ -43,7 +43,7 @@
 
 ## 输入校验
 
-- 路由声明直接作为 `@Get`/`@Post`/... 的第二个参数（或单参数 `{ path, ... }`）：`{ path?, params?, query?, headers?, body?, response?, responseMode?, status?, responseHeaders?, timeoutMs?, preserveRawBody?, limits? }`。输入/输出源可以是 Standard Schema v1 兼容 schema，或 `createSchemaAdapter` 创建的 Adapter；装饰器执行时拒绝其他对象，并给出迁移错误提示。
+- 路由声明直接作为 `@Get`/`@Post`/... 的第二个参数（或单参数 `{ path, ... }`）：`{ path?, params?, query?, headers?, body?, response?, responseMode?, status?, responseHeaders?, timeout?, preserveRawBody?, limits? }`。输入/输出源可以是 Standard Schema v1 兼容 schema，或 `createSchemaAdapter` 创建的 Adapter；装饰器执行时拒绝其他对象，并给出迁移错误提示。
 - `response` 支持单 `HttpSchema`（作用于当前路由默认/显式 2xx 成功状态码）或状态码映射表 `{ 200: SchemaA, 201: SchemaB }`。运行期策略由 `HttpModuleOptions.responseMode`（全局默认 `"strip"`）与 `RouteSchemas.responseMode`（单路由覆盖）共同控制：`"strip"` 按提取的 JSON Schema 预编译单趟白名单序列化器，自动剥离未声明敏感字段并直出 JSON；`"validate"` 先执行完整运行期响应校验（失败抛 `500` 且 `expose: false`），再按白名单序列化；`"none"` 仅用于 OpenAPI 生成，运行期零介入。
 - 框架不包含验证器，也不依赖任何验证器包。Zod、Valibot、ArkType 等通过 Standard Schema 自动接入；用户自行安装。
 - 校验结果是处理器参数的顶层字段：`RouteContext<S, Path>` 的条件字段 `params` / `query` / `headers` / `body`。未声明的源保持原始形式（`params` 来自路径模板、`query` 是 `URLSearchParams`、`headers` 是 `Headers`、没有 `body`）；原始请求通过 `RouteContext.req` 读取。默认直接消费请求体，需保留原始体时启用 `preserveRawBody: true`；multipart 上传可通过 `limits` 约束 `maxFileSize` / `maxFiles` / `allowedMimeTypes`（超限返回 413/415）。中间件接收 `HttpContext`，始终看到校验前的原始值。
@@ -54,8 +54,9 @@
 
 ## 请求超时
 
-- `HttpModuleOptions.timeout`：全局接口超时，**单位毫秒**，默认 `30000`；`0` 关闭。
-- `RouteSchemas.timeoutMs`：按路由覆盖全局值；`0` 表示该路由不超时。
+- `HttpModuleOptions.timeout`：全局接口超时，**单位毫秒**，未配置时默认 `0`（无超时）。
+- `@Controller(..., { timeout })` / `defineController({ timeout }, ...)`：控制器级超时，作用于该控制器下所有路由；优先级高于全局超时。
+- `RouteSchemas.timeout`：按路由覆盖控制器/全局超时；`0` 表示该路由不超时（优先级：路由 > 控制器 > 全局 > 无超时）。
 - 超时返回 `504 { statusCode: 504, message: "Request timed out" }`，同时中止 `input.signal` / `ctx.signal`。SSE 路由与 WebSocket 连接不受请求超时影响。
 - 负数或非有限值在装饰器执行时抛 `HttpDefinitionError`。超时后处理器可能继续运行，但其响应会被丢弃；需要协作取消的处理器应监听 `input.signal`。
 - 实现上 `<1000ms` 使用精确 `setTimeout`，`>= 1000ms` 复用 250ms 共享超时轮（按 tick 分桶，deadline 不会被提前触发）；两条路径的 504 行为与取消语义一致，超时轮为空闲时会释放其定时器。
@@ -87,7 +88,7 @@
 ## SSE
 
 - `SseStream` 使用标准 `text/event-stream` 帧；`id` / `event` / `retry` / 多行 `data` 均有固定格式；构造时发送一条初始注释，空心跳帧复用常量 `Uint8Array`。
-- `heartbeatMs` 默认 `15000`，`0` 关闭；`close()` 幂等并中止 `signal`；`onClose` 在关闭时同步回调，已关闭时通过微任务回调。
+- `heartbeat` 默认 `15000`，`0` 关闭；`close()` 幂等并中止 `signal`；`onClose` 在关闭时同步回调，已关闭时通过微任务回调。
 - `SseStream.from(iterable)` 使用单槽位取消机制避免长连接 `Promise.race` 泄漏，在迭代结束、关闭或抛错时可靠清理；`@Sse` 处理器可返回 `SseStream`、`AsyncIterable` 或 `Response`。SSE 请求作用域延迟到流关闭时释放。
 
 ## WebSocket 端点

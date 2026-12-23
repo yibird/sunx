@@ -2,11 +2,7 @@
 import { peek } from "bun";
 import type { ModuleRef } from "@sunxjs/core";
 import { isThenableObject } from "@sunxjs/core/internal";
-import {
-  compileHandlerInputFactory,
-  createRouteContextTemplate,
-  type RequestContext,
-} from "../context/index.ts";
+import { createRouteContextTemplate, type RequestContext } from "../context/request-context.ts";
 import { defaultStatusFor, HttpDefinitionError } from "../errors/index.ts";
 import { composeMiddleware, usesBodyLimit, type MiddlewareHandler } from "../middleware/index.ts";
 import {
@@ -17,16 +13,33 @@ import {
 import type { DiscoveredRoute } from "../routing/types.ts";
 import { SseStream } from "../sse/stream.ts";
 import type { HttpContext, HttpMiddleware } from "../types.ts";
-import {
-  assertRouteSchemas,
-  compileBodyOnlyRouteInvoker,
-  compileResponseProcessor,
-  compileRouteValidator,
-  compileSyncInputRouteInvoker,
-  type RouteInput,
-} from "../validation/index.ts";
+import { assertRouteSchemas } from "../validation/schema.ts";
+import type { RouteInput } from "../validation/types.ts";
 import type { ServerCompileDeps } from "./compiler.ts";
 import { RouteRuntimeRecord, type RouteRuntime } from "./types.ts";
+
+export interface LazyValidationHelpers {
+  readonly compileHandlerInputFactory: typeof import("../context/handler-input.ts").compileHandlerInputFactory;
+  readonly compileBodyOnlyRouteInvoker: typeof import("../validation/route-validator.ts").compileBodyOnlyRouteInvoker;
+  readonly compileRouteValidator: typeof import("../validation/route-validator.ts").compileRouteValidator;
+  readonly compileSyncInputRouteInvoker: typeof import("../validation/route-validator.ts").compileSyncInputRouteInvoker;
+  readonly compileResponseProcessor: typeof import("../validation/response-serializer.ts").compileResponseProcessor;
+}
+
+export async function loadValidationHelpers(): Promise<LazyValidationHelpers> {
+  const [hi, rv, rs] = await Promise.all([
+    import("../context/handler-input.ts"),
+    import("../validation/route-validator.ts"),
+    import("../validation/response-serializer.ts"),
+  ]);
+  return {
+    compileHandlerInputFactory: hi.compileHandlerInputFactory,
+    compileBodyOnlyRouteInvoker: rv.compileBodyOnlyRouteInvoker,
+    compileRouteValidator: rv.compileRouteValidator,
+    compileSyncInputRouteInvoker: rv.compileSyncInputRouteInvoker,
+    compileResponseProcessor: rs.compileResponseProcessor,
+  };
+}
 
 /**
  * Compiles one discovered controller route into its monomorphic `RouteRuntimeRecord`.
@@ -44,13 +57,14 @@ export function buildRouteRuntime(
   moduleRef: ModuleRef,
   route: DiscoveredRoute,
   mw: readonly HttpMiddleware[],
-  timeoutMs: number | undefined,
+  routeTimeout: number | undefined,
+  validation?: LazyValidationHelpers,
 ): RouteRuntime {
-  const timeout = route.sse ? 0 : (timeoutMs ?? deps.timeout);
+  const timeout = route.sse ? 0 : (routeTimeout ?? deps.timeout);
   if (!Number.isFinite(timeout) || timeout < 0)
     throw new HttpDefinitionError("Route timeout must be a non-negative number.");
   const schemas = route.schemas;
-  assertRouteSchemas(schemas);
+  if (schemas !== undefined) assertRouteSchemas(schemas);
   const isSse = route.sse;
   const handlerFn = route.handler;
   const zeroArgFn = route.zeroArgHandler;
@@ -58,13 +72,16 @@ export function buildRouteRuntime(
   const defaultStatus = isSse ? 200 : defaultStatusFor(route.info.method);
   const preparedHeaders = prepareResponseHeaders(route.responseHeaders);
   const effectiveResponseMode = schemas?.responseMode ?? deps.responseMode;
-  const compiledResponse = compileResponseProcessor(
-    schemas?.response,
-    effectiveResponseMode,
-    status,
-    defaultStatus,
-    isSse,
-  );
+  const compiledResponse =
+    schemas?.response !== undefined && validation !== undefined
+      ? validation.compileResponseProcessor(
+          schemas.response,
+          effectiveResponseMode,
+          status,
+          defaultStatus,
+          isSse,
+        )
+      : undefined;
   const syncResponseSerializer = compiledResponse?.syncSerializer;
   const asyncResponseProcessor = compiledResponse?.processAndSerialize;
   const respUsesCtx = compiledResponse?.usesContext === true;
@@ -78,22 +95,32 @@ export function buildRouteRuntime(
     hasBodySchema && !hasParamsSchema && !hasQuerySchema && !hasHeadersSchema;
   const makeHandlerInput =
     hasInputSchema && !isBodyOnlySchema && (!fast || zeroArgFn === undefined)
-      ? compileHandlerInputFactory(hasParamsSchema, hasQuerySchema, hasHeadersSchema, hasBodySchema)
+      ? validation!.compileHandlerInputFactory(
+          hasParamsSchema,
+          hasQuerySchema,
+          hasHeadersSchema,
+          hasBodySchema,
+        )
       : undefined;
   const directValidationResponse =
     !isSse && deps.options.onError === undefined && deps.currentErrorFilter === undefined;
   const bodyOnlyInvoker =
     isBodyOnlySchema && schemas
-      ? compileBodyOnlyRouteInvoker(schemas, handlerFn, directValidationResponse)
+      ? validation!.compileBodyOnlyRouteInvoker(schemas, handlerFn, directValidationResponse)
       : undefined;
   const syncInputInvoker =
     schemas && zeroArgFn === undefined && makeHandlerInput !== undefined
-      ? compileSyncInputRouteInvoker(schemas, handlerFn, makeHandlerInput, directValidationResponse)
+      ? validation!.compileSyncInputRouteInvoker(
+          schemas,
+          handlerFn,
+          makeHandlerInput,
+          directValidationResponse,
+        )
       : undefined;
   // The specialized invokers already compile their validators, including async fallbacks.
   const compiledValidator =
     hasInputSchema && schemas && !bodyOnlyInvoker && !syncInputInvoker
-      ? compileRouteValidator(schemas)
+      ? validation!.compileRouteValidator(schemas)
       : undefined;
 
   const applyFastResponseValidation =
@@ -125,6 +152,8 @@ export function buildRouteRuntime(
             : applyFastResponseValidation(raw, ctx)
       : undefined;
 
+  const directZero =
+    fast && !hasInputSchema && zeroArgFn !== undefined && applyFastResponseValidation === undefined;
   let effectiveZeroArgFn = fast && !hasInputSchema ? zeroArgFn : undefined;
   if (effectiveZeroArgFn !== undefined && applyFastResponseValidation !== undefined) {
     if (respUsesCtx) {
@@ -141,6 +170,7 @@ export function buildRouteRuntime(
   }
 
   let effectiveInvoke: (input: HttpContext) => unknown = handlerFn;
+  const directInvoke = fast && !hasInputSchema && wrapFastResult === undefined;
   if (fast) {
     if (bodyOnlyInvoker !== undefined) {
       effectiveInvoke =
@@ -183,6 +213,10 @@ export function buildRouteRuntime(
   }
 
   let chain: MiddlewareHandler | undefined;
+  let terminal: MiddlewareHandler | undefined;
+  let terminalSlow: ((ctx: HttpContext, res: unknown) => Response | Promise<Response>) | undefined;
+  let directTerminal = false;
+  let terminalZeroArg = false;
   if (!fast) {
     const respond = (ctx: HttpContext, out: unknown): Response | Promise<Response> => {
       if (isSse) return deps.prepareSse(out, ctx as RequestContext, preparedHeaders?.raw);
@@ -232,49 +266,49 @@ export function buildRouteRuntime(
       );
     };
     if (!hasInputSchema && !isSse) {
+      terminalSlow = (ctx, res) =>
+        isThenableObject(res) ? settleThenableRespond(res, ctx) : finishRespond(ctx, res);
+      directTerminal = true;
+      terminalZeroArg = zeroArgFn !== undefined;
       if (zeroArgFn !== undefined) {
-        chain = composeMiddleware(mw, (ctx) => {
+        terminal = (ctx) => {
           try {
-            const res = zeroArgFn();
+            const res = route.rawHandler.call(route.controller);
             if (res instanceof Response) return res;
-            return isThenableObject(res)
-              ? settleThenableRespond(res, ctx)
-              : finishRespond(ctx, res);
+            return terminalSlow!(ctx, res);
           } catch (e) {
             return deps.mapError(e, ctx);
           }
-        });
+        };
       } else {
-        chain = composeMiddleware(mw, (ctx) => {
+        terminal = (ctx) => {
           try {
-            const res = handlerFn(ctx);
+            const res = route.rawHandler.call(route.controller, ctx);
             if (res instanceof Response) return res;
-            return isThenableObject(res)
-              ? settleThenableRespond(res, ctx)
-              : finishRespond(ctx, res);
+            return terminalSlow!(ctx, res);
           } catch (e) {
             return deps.mapError(e, ctx);
           }
-        });
+        };
       }
     } else if (bodyOnlyInvoker !== undefined) {
-      chain = composeMiddleware(mw, (ctx) => {
+      terminal = (ctx) => {
         try {
           const res = bodyOnlyInvoker(ctx as RequestContext);
           return settleThenableRespond(res, ctx);
         } catch (e) {
           return deps.mapError(e, ctx);
         }
-      });
+      };
     } else if (syncInputInvoker !== undefined) {
-      chain = composeMiddleware(mw, (ctx) => {
+      terminal = (ctx) => {
         try {
           const res = syncInputInvoker(ctx as RequestContext);
           return isThenableObject(res) ? settleThenableRespond(res, ctx) : finishRespond(ctx, res);
         } catch (e) {
           return deps.mapError(e, ctx);
         }
-      });
+      };
     } else {
       const mkInp = makeHandlerInput;
       const invokeAfterAsyncValidate = (
@@ -282,7 +316,7 @@ export function buildRouteRuntime(
         ctx: HttpContext,
       ): Promise<unknown> =>
         Promise.resolve(validated).then((inp) => handlerFn(mkInp!(ctx as RequestContext, inp)));
-      chain = composeMiddleware(mw, (ctx) => {
+      terminal = (ctx) => {
         try {
           let res: unknown;
           if (compiledValidator !== undefined) {
@@ -297,8 +331,9 @@ export function buildRouteRuntime(
         } catch (e) {
           return deps.mapError(e, ctx);
         }
-      });
+      };
     }
+    chain = composeMiddleware(mw, terminal);
   }
 
   const liveTpl = createRouteContextTemplate(
@@ -323,6 +358,16 @@ export function buildRouteRuntime(
     chain,
     effectiveInvoke,
     effectiveZeroArgFn,
+    route.rawHandler,
+    route.controller,
+    route.elideThis,
+    directInvoke,
+    directZero,
+    !fast && !isSse && mw.length > 0 ? mw : undefined,
+    !fast && !isSse && mw.length > 0 ? terminal : undefined,
+    directTerminal,
+    terminalZeroArg,
+    terminalSlow,
     fast,
     !fast && usesBodyLimit(mw),
     liveTpl,

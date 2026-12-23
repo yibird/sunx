@@ -52,6 +52,8 @@ class ContextBag {
   parsedBody: unknown = UNPARSED;
   rawBody: Uint8Array | undefined;
   ip: string | undefined | null = null;
+  params: Readonly<Record<string, string>> | undefined;
+  remoteAddress: string | undefined;
   query: URLSearchParams | undefined;
   cookies: CookieJar | undefined;
   state: Map<symbol, unknown> | undefined;
@@ -100,6 +102,8 @@ export interface LazyRequestTracker {
 }
 
 export class RouteContextTemplate {
+  /** @internal Monomorphic fast-check marker avoiding `instanceof` prototype walks on live requests. */
+  readonly _isTpl = true as const;
   readonly route: RouteInfo;
   readonly method: HttpMethod;
   readonly path: string;
@@ -198,15 +202,96 @@ function buildSlowTemplate(
   );
 }
 
+function lifecycleOf(ctx: RequestContext<unknown>): RequestLifecycle {
+  return ((ctx._bag ??= new ContextBag()).lifecycle ??= new RequestLifecycle());
+}
+
+function captureBodyLength(ctx: RequestContext<unknown>): number | undefined {
+  const { method, serverRef } = ctx._tpl;
+  if (method === "GET" || method === "HEAD" || serverRef === EMPTY_SERVER_REF) return;
+  const bag = (ctx._bag ??= new ContextBag());
+  bag.bodyLen = undefined;
+  if (!serverRef.current) return;
+  const h = ctx.request.headers;
+  const raw = h.get("content-length");
+  const len = raw === null ? undefined : parseContentLength(raw);
+  if (len !== undefined && !h.has("transfer-encoding") && !h.has("content-encoding")) {
+    return (bag.bodyLen = len);
+  }
+}
+
+function attachAbort(ctx: RequestContext<unknown>, bag: RequestLifecycle, inc: AbortSignal): void {
+  if (bag.abortListener || !inc) return;
+  const fn = (): void => {
+    bag.abortListener = undefined;
+    if (bag.aborted) return;
+    bag.aborted = true;
+    bag.reason = inc.reason;
+    if (bag.abort && !bag.abort.signal.aborted) bag.abort.abort(bag.reason);
+    notifyAbort(bag, inc.reason);
+  };
+  bag.abortListener = fn;
+  inc.addEventListener("abort", fn, { once: true });
+}
+
+function detachAbort(ctx: RequestContext<unknown>, bag: RequestLifecycle): void {
+  if (!bag.abortListener) return;
+  ctx.request.signal?.removeEventListener("abort", bag.abortListener);
+  bag.abortListener = undefined;
+}
+
+function initContextSlow(
+  ctx: RequestContext<unknown>,
+  routeOrTpl: RouteInfo | RouteContextTemplate,
+  moduleRefOrParams?: ModuleRef | Readonly<Record<string, string>>,
+  optionsOrRemote?: RequestContextOptions | string,
+  captureTransportLen?: boolean,
+): RouteContextTemplate {
+  if ((routeOrTpl as RouteContextTemplate)._isTpl === true) {
+    const tpl = routeOrTpl as RouteContextTemplate;
+    if (moduleRefOrParams !== undefined) {
+      (ctx._bag ??= new ContextBag()).params = moduleRefOrParams as Readonly<
+        Record<string, string>
+      >;
+    }
+    if (optionsOrRemote !== undefined) {
+      (ctx._bag ??= new ContextBag()).remoteAddress = optionsOrRemote as string;
+    }
+    if (captureTransportLen) {
+      (ctx as { _tpl: RouteContextTemplate })._tpl = tpl;
+      captureBodyLength(ctx);
+    }
+    return tpl;
+  }
+  const opts = optionsOrRemote as RequestContextOptions | undefined;
+  const tpl = buildSlowTemplate(
+    ctx.request,
+    routeOrTpl as RouteInfo,
+    moduleRefOrParams as ModuleRef | undefined,
+    opts,
+  );
+  if (opts !== undefined) {
+    if (opts.params !== undefined) (ctx._bag ??= new ContextBag()).params = opts.params;
+    if (opts.remoteAddress !== undefined)
+      (ctx._bag ??= new ContextBag()).remoteAddress = opts.remoteAddress;
+    if (opts.captureTransportBodyLength) {
+      (ctx as { _tpl: RouteContextTemplate })._tpl = tpl;
+      captureBodyLength(ctx);
+    }
+  }
+  return tpl;
+}
+
 export class RequestContext<P = Readonly<Record<string, string>>> implements HttpContext<P> {
   readonly request: BunRequest;
-  readonly #tpl: RouteContextTemplate;
-  readonly #params: Readonly<Record<string, string>> | undefined;
-  readonly #remoteAddress: string | undefined;
-  #bag: ContextBag | undefined = undefined;
-  #closed = false;
+  /** @internal Plain inline fields (no ES `#private`) so JSC FTL can scalar-replace short-lived contexts. */
+  readonly _tpl: RouteContextTemplate;
+  /** @internal Lazy bag holding optional overrides (`params`, `remoteAddress`), caches, and lifecycle state. */
+  _bag: ContextBag | undefined = undefined;
+  /** @internal */
+  _closed = false;
   /**
-   * Intrusive 4-state RequestTracker slot (fits in 8 inline JSC object slots — zero Butterfly alloc):
+   * Intrusive 4-state RequestTracker slot (fits in 6 inline JSC object slots — zero Butterfly alloc):
    *   -3 = server-managed untracked sync fast path (upgrades to -1 if async)
    *   -2 = unmanaged / finished
    *   -1 = counted in-flight, no resources registered (zero array / GC write barrier)
@@ -224,37 +309,36 @@ export class RequestContext<P = Readonly<Record<string, string>>> implements Htt
     captureTransportLen?: boolean,
   ) {
     this.request = request;
-    if (routeOrTpl instanceof RouteContextTemplate) {
-      this.#tpl = routeOrTpl;
-      this.#params = moduleRefOrParams as Readonly<Record<string, string>> | undefined;
-      this.#remoteAddress = optionsOrRemote as string | undefined;
-      if (captureTransportLen) this.#captureBodyLength();
+    if (
+      (routeOrTpl as RouteContextTemplate)._isTpl === true &&
+      moduleRefOrParams === undefined &&
+      optionsOrRemote === undefined &&
+      !captureTransportLen
+    ) {
+      this._tpl = routeOrTpl as RouteContextTemplate;
       return;
     }
-    const opts = optionsOrRemote as RequestContextOptions | undefined;
-    this.#tpl = buildSlowTemplate(
-      request,
-      routeOrTpl as RouteInfo,
-      moduleRefOrParams as ModuleRef | undefined,
-      opts,
+    this._tpl = initContextSlow(
+      this,
+      routeOrTpl,
+      moduleRefOrParams,
+      optionsOrRemote,
+      captureTransportLen,
     );
-    this.#params = opts?.params;
-    this.#remoteAddress = opts?.remoteAddress;
-    if (opts?.captureTransportBodyLength) this.#captureBodyLength();
   }
 
   get route(): RouteInfo {
-    return this.#tpl.route;
+    return this._tpl.route;
   }
   /** @internal */
   get [HTTP_MODULE_REF](): ModuleRef | undefined {
-    return this.#tpl.moduleRef;
+    return this._tpl.moduleRef;
   }
   get method(): HttpMethod {
-    return this.#tpl.dynamicMethod ? (this.request.method as HttpMethod) : this.#tpl.method;
+    return this._tpl.dynamicMethod ? (this.request.method as HttpMethod) : this._tpl.method;
   }
   get path(): string {
-    return this.#tpl.path;
+    return this._tpl.path;
   }
   get req(): BunRequest {
     return this.request;
@@ -266,37 +350,46 @@ export class RequestContext<P = Readonly<Record<string, string>>> implements Htt
     return this.request.headers;
   }
   get params(): P {
-    return (this.#params ??
+    const bag = this._bag;
+    if (bag === undefined) {
+      return ((this.request as BunRequest & { params?: P }).params ?? EMPTY_PARAMS) as P;
+    }
+    return (bag.params ??
       (this.request as BunRequest & { params?: P }).params ??
       EMPTY_PARAMS) as P;
   }
   get rawParams(): Readonly<Record<string, string>> {
-    return (this.#params ??
+    const bag = this._bag;
+    if (bag === undefined) {
+      return ((this.request as BunRequest & { params?: Readonly<Record<string, string>> }).params ??
+        EMPTY_PARAMS) as Readonly<Record<string, string>>;
+    }
+    return (bag.params ??
       (this.request as BunRequest & { params?: Readonly<Record<string, string>> }).params ??
       EMPTY_PARAMS) as Readonly<Record<string, string>>;
   }
   get transportBodyLength(): number | undefined {
-    const bag = this.#bag;
-    return bag && bag.bodyLen !== null ? bag.bodyLen : this.#captureBodyLength();
+    const bag = this._bag;
+    return bag !== undefined && bag.bodyLen !== null ? bag.bodyLen : captureBodyLength(this);
   }
   get hasParsedBody(): boolean {
-    return this.#bag !== undefined && this.#bag.parsedBody !== UNPARSED;
+    return this._bag !== undefined && this._bag.parsedBody !== UNPARSED;
   }
   get parsedBody(): unknown {
-    const value = this.#bag?.parsedBody;
+    const value = this._bag?.parsedBody;
     return value === UNPARSED ? undefined : value;
   }
   setParsedBody(value: unknown): void {
-    (this.#bag ??= new ContextBag()).parsedBody = value;
+    (this._bag ??= new ContextBag()).parsedBody = value;
   }
   get rawBody(): Uint8Array | undefined {
-    return this.#bag?.rawBody;
+    return this._bag?.rawBody;
   }
   setRawBody(bytes: Uint8Array): void {
-    (this.#bag ??= new ContextBag()).rawBody = bytes;
+    (this._bag ??= new ContextBag()).rawBody = bytes;
   }
   get query(): URLSearchParams {
-    return ((this.#bag ??= new ContextBag()).query ??= parseQuery(this.request.url));
+    return ((this._bag ??= new ContextBag()).query ??= parseQuery(this.request.url));
   }
   get searchParams(): URLSearchParams {
     return this.query;
@@ -305,61 +398,56 @@ export class RequestContext<P = Readonly<Record<string, string>>> implements Htt
     return EMPTY_VALID;
   }
   get cookies(): CookieJar {
-    return ((this.#bag ??= new ContextBag()).cookies ??= new CookieJar(this.request));
-  }
-  #lifecycle(): RequestLifecycle {
-    return ((this.#bag ??= new ContextBag()).lifecycle ??= new RequestLifecycle());
+    return ((this._bag ??= new ContextBag()).cookies ??= new CookieJar(this.request));
   }
   get session(): HttpSession {
-    const bag = this.#lifecycle();
-    return (bag.session ??= this.#tpl.sessionManager.resolveSync(this as unknown as HttpContext));
+    const bag = lifecycleOf(this);
+    return (bag.session ??= this._tpl.sessionManager.resolveSync(this as unknown as HttpContext));
   }
   /** @internal Attaches a preloaded session in eager/async `SessionStore` mode. */
   _attachSession(session: HttpSession, managedAsync: boolean): void {
-    const bag = this.#lifecycle();
+    const bag = lifecycleOf(this);
     bag.session = session;
     bag.sessionManagedAsync = managedAsync;
   }
   get state(): Map<symbol, unknown> {
-    return ((this.#bag ??= new ContextBag()).state ??= new Map());
+    return ((this._bag ??= new ContextBag()).state ??= new Map());
   }
   get<T>(key: StateKey<T>): T | undefined {
-    return this.#bag?.state?.get(key) as T | undefined;
+    return this._bag?.state?.get(key) as T | undefined;
   }
   has(key: StateKey<unknown>): boolean {
-    return this.#bag?.state?.has(key) ?? false;
+    return this._bag?.state?.has(key) ?? false;
   }
   set<T>(key: StateKey<T>, value: T): void {
     this.state.set(key, value);
   }
   delete(key: StateKey<unknown>): boolean {
-    return this.#bag?.state?.delete(key) ?? false;
+    return this._bag?.state?.delete(key) ?? false;
   }
   get deferred(): boolean {
-    return this.#bag?.lifecycle?.deferred === true;
+    return this._bag?.lifecycle?.deferred === true;
   }
   /** Standalone/unmatched contexts cannot register themselves on a later scope or signal access. */
   get needsTracking(): boolean {
-    return (
-      this.#bag?.lifecycle !== undefined || this._chainSlot !== undefined || !this.#tpl.tracker
-    );
+    return this._bag?.lifecycle !== undefined || !this._tpl.tracker;
   }
   deferDispose(): void {
-    this.#lifecycle().deferred = true;
+    lifecycleOf(this).deferred = true;
   }
   /** A read-only cookie jar needs no commit once the response has been serialized. */
   fastClose(): boolean {
-    const bag = this.#bag;
-    if (
-      bag !== undefined &&
-      (bag.lifecycle?.needsCleanup === true || bag.cookies?.hasPending === true)
-    )
-      return false;
-    this.#closed = true;
+    const bag = this._bag;
+    if (bag === undefined) {
+      this._closed = true;
+      return true;
+    }
+    if (bag.lifecycle?.needsCleanup === true || bag.cookies?.hasPending === true) return false;
+    this._closed = true;
     return true;
   }
   hasPendingCookies(): boolean {
-    const bag = this.#bag;
+    const bag = this._bag;
     const session = bag?.lifecycle?.session;
     return (
       bag?.cookies?.hasPending === true ||
@@ -368,11 +456,11 @@ export class RequestContext<P = Readonly<Record<string, string>>> implements Htt
     );
   }
   applyCookies(res: Response): Response {
-    const bag = this.#bag;
+    const bag = this._bag;
     const life = bag?.lifecycle;
     if (life?.session !== undefined && !life.sessionManagedAsync && !life.sessionCommitted) {
       life.sessionCommitted = true;
-      this.#tpl.sessionManager.commitSync(this as unknown as HttpContext, life.session);
+      this._tpl.sessionManager.commitSync(this as unknown as HttpContext, life.session);
     }
     return bag?.cookies ? bag.cookies.apply(res) : res;
   }
@@ -393,49 +481,49 @@ export class RequestContext<P = Readonly<Record<string, string>>> implements Htt
   }
 
   get ip(): string | undefined {
-    const bag = (this.#bag ??= new ContextBag());
+    const bag = (this._bag ??= new ContextBag());
     if (bag.ip !== null) return bag.ip;
     bag.ip = undefined;
     const direct =
-      this.#remoteAddress ?? this.#tpl.serverRef.current?.requestIP(this.request)?.address;
-    return (bag.ip = resolveClientIp(this.request, direct, this.#tpl.trustedProxies));
+      bag.remoteAddress ?? this._tpl.serverRef.current?.requestIP(this.request)?.address;
+    return (bag.ip = resolveClientIp(this.request, direct, this._tpl.trustedProxies));
   }
 
   get scope(): ScopeContext {
-    if (this.#closed || this.#tpl.tracker?.disposed) {
+    if (this._closed || this._tpl.tracker?.disposed) {
       throw new HttpDefinitionError(
         "Cannot access request DI scope after the request context has been disposed.",
       );
     }
-    const bag = this.#lifecycle();
+    const bag = lifecycleOf(this);
     if (bag.scope) return bag.scope;
-    const ref = this.#tpl.moduleRef;
+    const ref = this._tpl.moduleRef;
     if (!ref) throw new HttpDefinitionError("No module context is available for this request.");
     const scope = (bag.scope = ref.createScope("request"));
-    if (this._trackIdx === -1) this.#tpl.tracker?.track(this);
+    if (this._trackIdx === -1) this._tpl.tracker?.track(this);
     return scope;
   }
 
   get signal(): AbortSignal {
-    const bag = this.#lifecycle();
+    const bag = lifecycleOf(this);
     if (bag.signal) return bag.signal;
     const abort = (bag.abort ??= new AbortController());
     bag.signal = abort.signal;
-    const tracker = this.#tpl.tracker;
+    const tracker = this._tpl.tracker;
     if (!bag.aborted && tracker?.aborted) {
       bag.aborted = true;
       bag.reason = tracker.abortReason;
     }
     if (bag.aborted) {
       if (!abort.signal.aborted) abort.abort(bag.reason);
-    } else if (!this.#closed) {
+    } else if (!this._closed) {
       const inc = this.request.signal;
       if (inc?.aborted) {
         bag.aborted = true;
         bag.reason = inc.reason;
         abort.abort(inc.reason);
       } else {
-        this.#attachAbort(bag, inc);
+        attachAbort(this, bag, inc);
         if (this._trackIdx === -1) tracker?.track(this);
       }
     }
@@ -443,8 +531,8 @@ export class RequestContext<P = Readonly<Record<string, string>>> implements Htt
   }
 
   onAbort(listener: (reason?: unknown) => void): () => void {
-    const bag = this.#lifecycle();
-    const tracker = this.#tpl.tracker;
+    const bag = lifecycleOf(this);
+    const tracker = this._tpl.tracker;
     if (!bag.aborted && tracker?.aborted) {
       bag.aborted = true;
       bag.reason = tracker.abortReason;
@@ -462,7 +550,7 @@ export class RequestContext<P = Readonly<Record<string, string>>> implements Htt
       }
       return NOOP;
     }
-    if (this.#closed) return NOOP;
+    if (this._closed) return NOOP;
     if (bag.firstListener === undefined && !bag.listeners?.size) {
       bag.firstListener = listener;
     } else if (bag.firstListener !== listener) {
@@ -473,7 +561,7 @@ export class RequestContext<P = Readonly<Record<string, string>>> implements Htt
       }
       listeners.add(listener);
     }
-    this.#attachAbort(bag, inc);
+    attachAbort(this, bag, inc);
     if (this._trackIdx === -1) tracker?.track(this);
     let active = true;
     return () => {
@@ -482,14 +570,14 @@ export class RequestContext<P = Readonly<Record<string, string>>> implements Htt
       if (bag.firstListener === listener) bag.firstListener = undefined;
       else bag.listeners?.delete(listener);
       if (!bag.listeners?.size && bag.firstListener === undefined && !bag.signal) {
-        this.#detachAbort(bag);
+        detachAbort(this, bag);
       }
     };
   }
 
   abort(reason?: unknown): void {
-    const bag = this.#lifecycle();
-    this.#detachAbort(bag);
+    const bag = lifecycleOf(this);
+    detachAbort(this, bag);
     if (!bag.aborted) {
       bag.aborted = true;
       bag.reason = reason;
@@ -499,49 +587,15 @@ export class RequestContext<P = Readonly<Record<string, string>>> implements Htt
   }
 
   dispose(): Promise<void> | undefined {
-    if (this.#closed) return;
-    this.#closed = true;
-    const bag = this.#bag?.lifecycle;
+    if (this._closed) return;
+    this._closed = true;
+    const bag = this._bag?.lifecycle;
     if (!bag) return;
-    this.#detachAbort(bag);
+    detachAbort(this, bag);
     bag.firstListener = undefined;
     bag.listeners?.clear();
     const scope = bag.scope;
     bag.scope = undefined;
     return scope?.dispose();
-  }
-
-  #captureBodyLength(): number | undefined {
-    const { method, serverRef } = this.#tpl;
-    if (method === "GET" || method === "HEAD" || serverRef === EMPTY_SERVER_REF) return;
-    const bag = (this.#bag ??= new ContextBag());
-    bag.bodyLen = undefined;
-    if (!serverRef.current) return;
-    const h = this.request.headers;
-    const raw = h.get("content-length");
-    const len = raw === null ? undefined : parseContentLength(raw);
-    if (len !== undefined && !h.has("transfer-encoding") && !h.has("content-encoding")) {
-      return (bag.bodyLen = len);
-    }
-  }
-
-  #attachAbort(bag: RequestLifecycle, inc: AbortSignal): void {
-    if (bag.abortListener || !inc) return;
-    const fn = (): void => {
-      bag.abortListener = undefined;
-      if (bag.aborted) return;
-      bag.aborted = true;
-      bag.reason = inc.reason;
-      if (bag.abort && !bag.abort.signal.aborted) bag.abort.abort(inc.reason);
-      notifyAbort(bag, inc.reason);
-    };
-    bag.abortListener = fn;
-    inc.addEventListener("abort", fn, { once: true });
-  }
-
-  #detachAbort(bag: RequestLifecycle): void {
-    if (!bag.abortListener) return;
-    this.request.signal?.removeEventListener("abort", bag.abortListener);
-    bag.abortListener = undefined;
   }
 }

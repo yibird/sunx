@@ -111,11 +111,8 @@ export function assertRouteSchemas(schemas: RouteSchemas | undefined): void {
   ) {
     throw new HttpDefinitionError("Route status must be an integer between 200 and 599.");
   }
-  if (
-    schemas.timeoutMs !== undefined &&
-    (!Number.isFinite(schemas.timeoutMs) || schemas.timeoutMs < 0)
-  ) {
-    throw new HttpDefinitionError("Route timeoutMs must be a non-negative finite number.");
+  if (schemas.timeout !== undefined && (!Number.isFinite(schemas.timeout) || schemas.timeout < 0)) {
+    throw new HttpDefinitionError("Route timeout must be a non-negative finite number.");
   }
   if (schemas.preserveRawBody !== undefined && typeof schemas.preserveRawBody !== "boolean") {
     throw new HttpDefinitionError("Route preserveRawBody must be a boolean.");

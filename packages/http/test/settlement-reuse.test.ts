@@ -22,15 +22,15 @@ test("reused timed slots handle ordinary, middleware and asynchronously mapped f
     },
   };
   const controller = defineController((r) => {
-    r.get("/ok", { timeoutMs: 4000 }, async () => {
+    r.get("/ok", { timeout: 4000 }, async () => {
       await Promise.resolve();
       return "ok";
     });
-    r.get("/fail", { timeoutMs: 4000 }, async () => {
+    r.get("/fail", { timeout: 4000 }, async () => {
       await Promise.resolve();
       throw new Error("intentional");
     });
-    r.get("/chain", { timeoutMs: 500, middleware: [mw] }, async () => {
+    r.get("/chain", { timeout: 500, middleware: [mw] }, async () => {
       await Promise.resolve();
       return "chain";
     });

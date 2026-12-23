@@ -14,6 +14,7 @@ export interface ControllerMetadata {
   readonly prefix: string;
   readonly includes: readonly CompiledFilterRule[];
   readonly excludes: readonly CompiledFilterRule[];
+  readonly timeout: number | undefined;
 }
 
 export interface RouteMetadata {
@@ -32,6 +33,7 @@ export interface ControllerBaseOptions {
   readonly middleware?: readonly MiddlewareInput[];
   readonly includes?: readonly ControllerIncludeRule[];
   readonly excludes?: readonly ControllerExcludeRule[];
+  readonly timeout?: number;
 }
 
 export type ControllerOptions =
@@ -89,11 +91,13 @@ export function markController(
   prefix: string,
   excludes: readonly CompiledFilterRule[] = EMPTY_RULES,
   includes: readonly CompiledFilterRule[] = EMPTY_RULES,
+  timeout?: number,
 ): void {
   controllers.set(target, {
     prefix: normalizePrefix(prefix),
     includes: includes.length === 0 ? EMPTY_RULES : Object.freeze([...includes]),
     excludes: excludes.length === 0 ? EMPTY_RULES : Object.freeze([...excludes]),
+    timeout,
   });
   Object.defineProperty(target, DESCRIBE_CONTROLLER_METADATA, {
     value: describeMarkedController,
@@ -161,6 +165,14 @@ export const assertMwArray = (mw: unknown): void => {
   if (mw !== undefined && !Array.isArray(mw)) {
     throw new HttpDefinitionError("Controller middleware must be an array.");
   }
+};
+
+export const assertControllerTimeout = (timeout: unknown): number | undefined => {
+  if (timeout === undefined) return undefined;
+  if (typeof timeout !== "number" || !Number.isFinite(timeout) || timeout < 0) {
+    throw new HttpDefinitionError("Controller timeout must be a non-negative finite number.");
+  }
+  return timeout;
 };
 
 export function compileFilterRules(

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { SseStream, type SseEvent } from "../index.ts";
 
 test("frames events and comments, tracks the last event id and closes idempotently", async () => {
-  const stream = new SseStream({ heartbeatMs: 0 });
+  const stream = new SseStream({ heartbeat: 0 });
   expect(stream.closed).toBe(false);
   expect(stream.lastEventId).toBeUndefined();
   expect(stream.signal.aborted).toBe(false);
@@ -33,7 +33,7 @@ test("frames events and comments, tracks the last event id and closes idempotent
 });
 
 test("custom response headers override the SSE defaults", async () => {
-  const stream = new SseStream({ heartbeatMs: 0 });
+  const stream = new SseStream({ heartbeat: 0 });
   stream.comment("x");
   stream.close();
   const response = stream.toResponse({ "x-sse": "1", "content-type": "text/custom" });
@@ -43,7 +43,7 @@ test("custom response headers override the SSE defaults", async () => {
 });
 
 test("close callbacks honor unsubscription and run for late listeners", async () => {
-  const stream = new SseStream({ heartbeatMs: 0 });
+  const stream = new SseStream({ heartbeat: 0 });
   let calls = 0;
   const unsubscribe = stream.onClose(() => {
     calls++;
@@ -72,7 +72,7 @@ test("SseStream.from forwards async iterable events and closes the stream", asyn
     yield { id: "1", data: "one" };
     yield { event: "two", retry: 5, data: { two: 2 } };
   }
-  const stream = SseStream.from(events(), { heartbeatMs: 0 });
+  const stream = SseStream.from(events(), { heartbeat: 0 });
   const text = await stream.toResponse().text();
   expect(text).toContain("id: 1");
   expect(text).toContain("data: one");
@@ -88,14 +88,14 @@ test("SseStream.from closes the stream when the iterable fails", async () => {
     yield { data: "before" };
     throw new Error("source failed");
   }
-  const stream = SseStream.from(events(), { heartbeatMs: 0 });
+  const stream = SseStream.from(events(), { heartbeat: 0 });
   const text = await stream.toResponse().text();
   expect(text).toContain("data: before");
   expect(stream.closed).toBe(true);
 });
 
 test("heartbeat comments are emitted until the stream closes", async () => {
-  const stream = new SseStream({ heartbeatMs: 5 });
+  const stream = new SseStream({ heartbeat: 5 });
   const reader = stream.toResponse().body!.getReader();
   const decoder = new TextDecoder();
   let text = "";

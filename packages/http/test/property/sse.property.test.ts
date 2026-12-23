@@ -35,7 +35,7 @@ test("valid events encode to well-formed frames without header injection", async
       fc.nat({ max: 60_000 }),
       fc.stringMatching(/^[A-Za-z0-9 \r\n]{0,80}$/),
       async (id, event, retry, data) => {
-        const stream = new SseStream({ heartbeatMs: 0 });
+        const stream = new SseStream({ heartbeat: 0 });
         stream.send({ id, event, retry, data });
         const text = await readFrames(stream, (value) => value.includes("data:"));
         assertFrameLines(text);
@@ -56,7 +56,7 @@ test("invalid ids, events, and retry values throw without updating lastEventId",
       fc.constantFrom("\r", "\n", "\0"),
       fc.stringMatching(/^[A-Za-z0-9]{0,10}$/),
       (idControl, tail) => {
-        const stream = new SseStream({ heartbeatMs: 0 });
+        const stream = new SseStream({ heartbeat: 0 });
         stream.send({ id: "safe", data: "ok" });
         expect(() => stream.send({ id: `bad${idControl}${tail}`, data: "x" })).toThrow(
           HttpDefinitionError,
@@ -73,14 +73,14 @@ test("invalid ids, events, and retry values throw without updating lastEventId",
     { numRuns: NUM_RUNS },
   );
   for (const retry of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
-    const stream = new SseStream({ heartbeatMs: 0 });
+    const stream = new SseStream({ heartbeat: 0 });
     expect(() => stream.send({ retry, data: "x" })).toThrow(HttpDefinitionError);
     stream.close();
   }
 });
 
 test("close is idempotent and suppresses later sends", () => {
-  const stream = new SseStream({ heartbeatMs: 0 });
+  const stream = new SseStream({ heartbeat: 0 });
   let closes = 0;
   stream.onClose(() => closes++);
   stream.send({ id: "1", data: "one" });

@@ -50,11 +50,12 @@ export function defineContextProperty<T>(name: string, key: StateKey<T>): void {
 }
 
 export class HandlerInput implements HttpContext {
-  readonly #ctx: RequestContext;
-  readonly #params: unknown;
-  readonly #query: unknown;
-  readonly #headers: unknown;
-  #valid: Readonly<RouteInput> | undefined;
+  /** @internal Plain inline fields (no ES `#private`) for fast JSC slot access & allocation sinking. */
+  readonly _ctx: RequestContext;
+  readonly _params: unknown;
+  readonly _query: unknown;
+  readonly _headers: unknown;
+  _valid: Readonly<RouteInput> | undefined;
 
   json(v: unknown, i?: ResponseInit): Response {
     return json(v, i);
@@ -81,130 +82,130 @@ export class HandlerInput implements HttpContext {
     qRaw: unknown = UNSET,
     hRaw: unknown = UNSET,
   ) {
-    this.#ctx = ctx;
+    this._ctx = ctx;
     if (precompiled) {
-      this.#params = pRaw;
-      this.#query = qRaw;
-      this.#headers = hRaw;
-      this.#valid = input;
+      this._params = pRaw;
+      this._query = qRaw;
+      this._headers = hRaw;
+      this._valid = input;
       return;
     }
     if (input === undefined) {
-      this.#params = UNSET;
-      this.#query = UNSET;
-      this.#headers = UNSET;
-      this.#valid = undefined;
+      this._params = UNSET;
+      this._query = UNSET;
+      this._headers = UNSET;
+      this._valid = undefined;
       return;
     }
     const p = input.params;
     const q = input.query;
     const h = input.headers;
-    this.#params = p !== undefined || "params" in input ? p : UNSET;
-    this.#query = q !== undefined || "query" in input ? q : UNSET;
-    this.#headers = h !== undefined || "headers" in input ? h : UNSET;
-    this.#valid = input;
+    this._params = p !== undefined || "params" in input ? p : UNSET;
+    this._query = q !== undefined || "query" in input ? q : UNSET;
+    this._headers = h !== undefined || "headers" in input ? h : UNSET;
+    this._valid = input;
     if (checkBody && (input.body !== undefined || "body" in input)) {
       (this as { body?: unknown }).body = input.body;
     }
   }
   get valid(): Readonly<RouteInput> {
-    if (this.#valid !== undefined) return this.#valid;
+    if (this._valid !== undefined) return this._valid;
     const out: Record<string, unknown> = {};
-    if (this.#params !== UNSET) out.params = this.#params;
-    if (this.#query !== UNSET) out.query = this.#query;
-    if (this.#headers !== UNSET) out.headers = this.#headers;
+    if (this._params !== UNSET) out.params = this._params;
+    if (this._query !== UNSET) out.query = this._query;
+    if (this._headers !== UNSET) out.headers = this._headers;
     if (this instanceof HandlerBodyInput) out.body = this.body;
-    return (this.#valid = out as Readonly<RouteInput>);
+    return (this._valid = out as Readonly<RouteInput>);
   }
   get req(): BunRequest {
-    return this.#ctx.request;
+    return this._ctx.request;
   }
   get request(): BunRequest {
-    return this.#ctx.request;
+    return this._ctx.request;
   }
   get method(): HttpMethod {
-    return this.#ctx.method;
+    return this._ctx.method;
   }
   get path(): string {
-    return this.#ctx.path;
+    return this._ctx.path;
   }
   get route(): RouteInfo {
-    return this.#ctx.route;
+    return this._ctx.route;
   }
   /** @internal */
   get [HTTP_MODULE_REF](): ModuleRef | undefined {
-    return this.#ctx[HTTP_MODULE_REF];
+    return this._ctx[HTTP_MODULE_REF];
   }
   get params() {
-    return (this.#params === UNSET ? this.#ctx.params : this.#params) as Readonly<
+    return (this._params === UNSET ? this._ctx.params : this._params) as Readonly<
       Record<string, string>
     >;
   }
   get rawParams(): Readonly<Record<string, string>> {
-    return this.#ctx.rawParams;
+    return this._ctx.rawParams;
   }
   get query() {
-    return (this.#query === UNSET ? this.#ctx.query : this.#query) as URLSearchParams;
+    return (this._query === UNSET ? this._ctx.query : this._query) as URLSearchParams;
   }
   get searchParams(): URLSearchParams {
-    return this.#ctx.query;
+    return this._ctx.query;
   }
   get headers() {
-    return (this.#headers === UNSET ? this.#ctx.headers : this.#headers) as Headers;
+    return (this._headers === UNSET ? this._ctx.headers : this._headers) as Headers;
   }
   get requestHeaders(): Headers {
-    return this.#ctx.requestHeaders;
+    return this._ctx.requestHeaders;
   }
   get transportBodyLength(): number | undefined {
-    return this.#ctx.transportBodyLength;
+    return this._ctx.transportBodyLength;
   }
   get parsedBody(): unknown {
-    return this.#ctx.parsedBody;
+    return this._ctx.parsedBody;
   }
   setParsedBody(value: unknown): void {
-    this.#ctx.setParsedBody(value);
+    this._ctx.setParsedBody(value);
   }
   get rawBody(): Uint8Array | undefined {
-    return this.#ctx.rawBody;
+    return this._ctx.rawBody;
   }
   setRawBody(bytes: Uint8Array): void {
-    this.#ctx.setRawBody(bytes);
+    this._ctx.setRawBody(bytes);
   }
   get state() {
-    return this.#ctx.state;
+    return this._ctx.state;
   }
   get cookies() {
-    return this.#ctx.cookies;
+    return this._ctx.cookies;
   }
   get session(): HttpSession {
-    return this.#ctx.session;
+    return this._ctx.session;
   }
   get ip() {
-    return this.#ctx.ip;
+    return this._ctx.ip;
   }
   get scope() {
-    return this.#ctx.scope;
+    return this._ctx.scope;
   }
   get signal() {
-    return this.#ctx.signal;
+    return this._ctx.signal;
   }
   get<T>(k: StateKey<T>) {
-    return this.#ctx.get(k);
+    return this._ctx.get(k);
   }
   has(k: StateKey<unknown>) {
-    return this.#ctx.has(k);
+    return this._ctx.has(k);
   }
   set<T>(k: StateKey<T>, v: T) {
-    this.#ctx.set(k, v);
+    this._ctx.set(k, v);
   }
   delete(k: StateKey<unknown>) {
-    return this.#ctx.delete(k);
+    return this._ctx.delete(k);
   }
   onAbort(l: (r?: unknown) => void) {
-    return this.#ctx.onAbort(l);
+    return this._ctx.onAbort(l);
   }
   abort(r?: unknown) {
-    this.#ctx.abort(r);
+    this._ctx.abort(r);
   }
 }
 

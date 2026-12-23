@@ -46,7 +46,7 @@ let activeStream: SseStream | undefined;
 class StreamController {
   @Sse("/events")
   events(): SseStream {
-    const stream = new SseStream({ heartbeatMs: 0 });
+    const stream = new SseStream({ heartbeat: 0 });
     activeStream = stream;
     stream.send({ id: "1", event: "tick", data: { tick: 1 } });
     return stream;

@@ -28,16 +28,17 @@ function captureTimedResolve(resolve: (res: Response) => void): void {
  * lifecycle and hot-path dispatch table.
  */
 export class RequestSettlement {
-  readonly #logger: Logger;
-  readonly #tracker: RequestTracker<RequestContext>;
-  readonly #trackSse: (
+  /** @internal Plain inline fields avoid ES `#private` brand checks on hot async settlement. */
+  readonly _logger: Logger;
+  readonly _tracker: RequestTracker<RequestContext>;
+  readonly _trackSse: (
     stream: SseStream,
     ctx: RequestContext,
     headers: Bun.HeadersInit | undefined,
   ) => Response;
-  #errorFilter: ErrorFilter | undefined;
-  #freeSettle: AsyncSettleSlot | undefined = undefined;
-  #freeSettleSize = 0;
+  _errorFilter: ErrorFilter | undefined;
+  _freeSettle: AsyncSettleSlot | undefined = undefined;
+  _freeSettleSize = 0;
 
   constructor(
     logger: Logger,
@@ -48,23 +49,23 @@ export class RequestSettlement {
       headers: Bun.HeadersInit | undefined,
     ) => Response,
   ) {
-    this.#logger = logger;
-    this.#tracker = tracker;
-    this.#trackSse = trackSse;
+    this._logger = logger;
+    this._tracker = tracker;
+    this._trackSse = trackSse;
   }
 
   get errorFilter(): ErrorFilter | undefined {
-    return this.#errorFilter;
+    return this._errorFilter;
   }
 
   setErrorFilter(filter: ErrorFilter): void {
-    this.#errorFilter = filter;
+    this._errorFilter = filter;
   }
 
   logDispose = (p: Promise<void> | undefined): void => {
     if (p) {
       void p.catch((c) =>
-        this.#logger.error("HTTP request scope dispose failed", c, {
+        this._logger.error("HTTP request scope dispose failed", c, {
           event: "http.scope.disposeFailed",
         }),
       );
@@ -77,27 +78,27 @@ export class RequestSettlement {
     res: PromiseLike<unknown>,
     allow: boolean,
   ): Response | Promise<Response> {
-    if (!this.#tracker.begin(ctx, allow)) {
+    if (!this._tracker.begin(ctx, allow)) {
       void Promise.resolve(res).catch(() => undefined);
       if (!ctx.deferred) this.logDispose(ctx.dispose());
       return unavailable();
     }
     const p = res instanceof Promise ? res : Promise.resolve(res);
-    return route.timeoutMs > 0
-      ? this.fastWithTimeout(p, route, ctx, route.timeoutMs)
+    return route.timeout > 0
+      ? this.fastWithTimeout(p, route, ctx, route.timeout)
       : this.fast(p, route, ctx);
   }
 
   /** Uses pooled `.then()` callbacks to avoid per-request async frames and closures. */
   fast(res: Promise<unknown>, route: RouteRuntime, ctx: RequestContext): Promise<Response> {
-    const slot = this.#allocSettleSlot();
+    const slot = this._allocSettleSlot();
     slot.ctx = ctx;
     slot.route = route;
     return res.then(slot.onFastOk, slot.onErr);
   }
 
   chain(res: Promise<Response>, ctx: RequestContext): Promise<Response> {
-    const slot = this.#allocSettleSlot();
+    const slot = this._allocSettleSlot();
     slot.ctx = ctx;
     return res.then(slot.onChainOk, slot.onErr);
   }
@@ -106,19 +107,14 @@ export class RequestSettlement {
     res: Promise<unknown>,
     route: RouteRuntime,
     ctx: RequestContext,
-    timeoutMs: number,
+    timeout: number,
   ): Promise<Response> {
     const promise = new Promise<Response>(captureTimedResolve);
     const resolve = pendingTimedResolve!;
     pendingTimedResolve = undefined;
-    const slot = this.#tracker.acquireRequestTimeout(
-      timeoutMs,
-      this.#onRequestTimeout,
-      ctx,
-      resolve,
-    );
+    const slot = this._tracker.acquireRequestTimeout(timeout, this._onRequestTimeout, ctx, resolve);
     slot.route = route;
-    if (slot.onFastOk === undefined) this.#bindTimedSlotHandlers(slot);
+    if (slot.onFastOk === undefined) this._bindTimedSlotHandlers(slot);
     void res.then(slot.onFastOk!, slot.onErr!);
     return promise;
   }
@@ -126,40 +122,30 @@ export class RequestSettlement {
   chainWithTimeout(
     res: Promise<Response>,
     ctx: RequestContext,
-    timeoutMs: number,
+    timeout: number,
   ): Promise<Response> {
     const promise = new Promise<Response>(captureTimedResolve);
     const resolve = pendingTimedResolve!;
     pendingTimedResolve = undefined;
-    const slot = this.#tracker.acquireRequestTimeout(
-      timeoutMs,
-      this.#onRequestTimeout,
-      ctx,
-      resolve,
-    );
-    if (slot.onChainOk === undefined) this.#bindTimedSlotHandlers(slot);
+    const slot = this._tracker.acquireRequestTimeout(timeout, this._onRequestTimeout, ctx, resolve);
+    if (slot.onChainOk === undefined) this._bindTimedSlotHandlers(slot);
     void res.then(slot.onChainOk!, slot.onErr!);
     return promise;
   }
 
-  withTimeout(work: Promise<Response>, ctx: RequestContext, timeoutMs: number): Promise<Response> {
+  withTimeout(work: Promise<Response>, ctx: RequestContext, timeout: number): Promise<Response> {
     const promise = new Promise<Response>(captureTimedResolve);
     const resolve = pendingTimedResolve!;
     pendingTimedResolve = undefined;
-    const slot = this.#tracker.acquireRequestTimeout(
-      timeoutMs,
-      this.#onRequestTimeout,
-      ctx,
-      resolve,
-    );
-    if (slot.onErr === undefined) this.#bindTimedSlotHandlers(slot);
-    void work.then(this.#doneHandler(slot), slot.onErr!);
+    const slot = this._tracker.acquireRequestTimeout(timeout, this._onRequestTimeout, ctx, resolve);
+    if (slot.onErr === undefined) this._bindTimedSlotHandlers(slot);
+    void work.then(this._doneHandler(slot), slot.onErr!);
     return promise;
   }
 
-  #renderValue(route: RouteRuntime, ctx: RequestContext, value: unknown): Response {
+  _renderValue(route: RouteRuntime, ctx: RequestContext, value: unknown): Response {
     return value instanceof SseStream
-      ? this.#trackSse(value, ctx, route.preparedHeaders?.raw)
+      ? this._trackSse(value, ctx, route.preparedHeaders?.raw)
       : serializeBody(
           value,
           route.preparedHeaders,
@@ -177,9 +163,9 @@ export class RequestSettlement {
   ): Response | Promise<Response> {
     let res: Response;
     try {
-      res = this.#renderValue(route, ctx, value);
+      res = this._renderValue(route, ctx, value);
     } catch (err) {
-      return this.beginFail(ctx, route.timeoutMs, allow, err);
+      return this.beginFail(ctx, route.timeout, allow, err);
     }
     return this.finishResponse(route, ctx, res, allow);
   }
@@ -197,20 +183,52 @@ export class RequestSettlement {
       if (ctx.deferred) return response;
       const disposal = ctx.dispose();
       if (!disposal) return response;
-      return this.#awaitFinishSyncDispose(disposal, ctx, response, allow);
+      return this._awaitFinishSyncDispose(disposal, ctx, response, allow);
     } catch (err) {
-      return this.beginFail(ctx, route.timeoutMs, allow, err);
+      return this.beginFail(ctx, route.timeout, allow, err);
     }
   }
 
-  #finishAsync(
+  /** @internal Slow path for route-local Tier 2 pooled async settlement. */
+  _finishFastSlow(
+    route: RouteRuntime,
+    ctx: RequestContext,
+    val: unknown,
+  ): Response | Promise<Response> {
+    try {
+      return this._finishAsync(route, ctx, val);
+    } catch (err) {
+      return this.finishError(ctx, err);
+    }
+  }
+
+  /** @internal Slow path for route-local Tier 3 fused middleware settlement. */
+  _finishChainSlow(ctx: RequestContext, r: unknown): Response | Promise<Response> {
+    if (r instanceof Response) {
+      if (ctx.fastClose()) {
+        this._tracker.finishFast(ctx);
+        return r;
+      }
+      try {
+        return this.finalize(ctx, ctx.applyCookies(r));
+      } catch (err) {
+        return this.finishError(ctx, err);
+      }
+    }
+    return this.finishError(
+      ctx,
+      new HttpError(500, "HTTP middleware must return a Response.", { expose: false }),
+    );
+  }
+
+  _finishAsync(
     route: RouteRuntime,
     ctx: RequestContext,
     value: unknown,
   ): Response | Promise<Response> {
-    const res = value instanceof Response ? value : this.#renderValue(route, ctx, value);
+    const res = value instanceof Response ? value : this._renderValue(route, ctx, value);
     if (ctx.fastClose()) {
-      this.#tracker.finish(ctx);
+      this._tracker.finishFast(ctx);
       return res;
     }
     return this.finalize(ctx, ctx.applyCookies(res));
@@ -218,62 +236,62 @@ export class RequestSettlement {
 
   beginFail(
     ctx: RequestContext,
-    timeoutMs: number,
+    timeout: number,
     allow: boolean,
     err: unknown,
   ): Response | Promise<Response> {
-    if (this.#tracker.draining && !allow) {
+    if (this._tracker.draining && !allow) {
       if (!ctx.deferred) this.logDispose(ctx.dispose());
       return unavailable();
     }
     const mapped = this.mapError(err, ctx);
     if (mapped instanceof Response) {
-      const response = this.#safeCookies(ctx, mapped);
+      const response = this._safeCookies(ctx, mapped);
       if (ctx.fastClose()) return response;
       if (!ctx.deferred) {
         let disposal: Promise<void> | undefined;
         try {
           disposal = ctx.dispose();
         } catch (c) {
-          this.#logger.error("HTTP request scope dispose failed", c, {
+          this._logger.error("HTTP request scope dispose failed", c, {
             event: "http.scope.disposeFailed",
           });
           return response;
         }
         if (disposal !== undefined) {
-          const done = this.#awaitFinishSyncDispose(disposal, ctx, response, allow);
-          return timeoutMs > 0 ? this.withTimeout(done, ctx, timeoutMs) : done;
+          const done = this._awaitFinishSyncDispose(disposal, ctx, response, allow);
+          return timeout > 0 ? this.withTimeout(done, ctx, timeout) : done;
         }
       }
       return response;
     }
-    if (!this.#tracker.begin(ctx, allow)) {
+    if (!this._tracker.begin(ctx, allow)) {
       void mapped.catch(() => undefined);
       if (!ctx.deferred) this.logDispose(ctx.dispose());
       return unavailable();
     }
-    const work = this.#finishErrorAsync(ctx, mapped);
-    return timeoutMs > 0 ? this.withTimeout(work, ctx, timeoutMs) : work;
+    const work = this._finishErrorAsync(ctx, mapped);
+    return timeout > 0 ? this.withTimeout(work, ctx, timeout) : work;
   }
 
   finalize(ctx: RequestContext, response: Response): Response | Promise<Response> {
-    const cleanup = this.#completeAsync(ctx);
-    return cleanup !== undefined ? this.#awaitFinalize(cleanup, response) : response;
+    const cleanup = this._completeAsync(ctx);
+    return cleanup !== undefined ? this._awaitFinalize(cleanup, response) : response;
   }
 
   finishError(ctx: RequestContext, err: unknown): Response | Promise<Response> {
     const mapped = this.mapError(err, ctx);
     if (mapped instanceof Response) {
-      const response = this.#safeCookies(ctx, mapped);
-      const cleanup = this.#completeAsync(ctx);
-      return cleanup !== undefined ? this.#awaitFinalize(cleanup, response) : response;
+      const response = this._safeCookies(ctx, mapped);
+      const cleanup = this._completeAsync(ctx);
+      return cleanup !== undefined ? this._awaitFinalize(cleanup, response) : response;
     }
-    return this.#finishErrorAsync(ctx, mapped);
+    return this._finishErrorAsync(ctx, mapped);
   }
 
   mapError = (error: unknown, ctx: HttpContext): Response | Promise<Response> => {
     try {
-      const filter = (this.#errorFilter ??= new ErrorFilter(this.#logger));
+      const filter = (this._errorFilter ??= new ErrorFilter(this._logger));
       let res = filter.handleError(error, ctx);
       if (res instanceof Promise && peek.status(res) === "fulfilled") {
         res = peek(res) as Response;
@@ -281,142 +299,151 @@ export class RequestSettlement {
       if (res instanceof Response) return res;
       if (isThenableObject(res)) {
         return Promise.resolve(res).then(
-          (resolved) => this.#validateErrorResponse(resolved, ctx),
-          (err) => this.#onErrorFilterThrow(err, ctx),
+          (resolved) => this._validateErrorResponse(resolved, ctx),
+          (err) => this._onErrorFilterThrow(err, ctx),
         );
       }
-      return this.#validateErrorResponse(res, ctx);
+      return this._validateErrorResponse(res, ctx);
     } catch (err) {
-      return this.#onErrorFilterThrow(err, ctx);
+      return this._onErrorFilterThrow(err, ctx);
     }
   };
 
-  #allocSettleSlot(): AsyncSettleSlot {
-    const existing = this.#freeSettle;
+  _allocSettleSlot(): AsyncSettleSlot {
+    const existing = this._freeSettle;
     if (existing !== undefined) {
-      this.#freeSettle = existing.free;
-      this.#freeSettleSize--;
+      this._freeSettle = existing.free;
+      this._freeSettleSize--;
       existing.free = undefined;
       return existing;
     }
+    const tracker = this._tracker;
     const slot: AsyncSettleSlot = {
       ctx: undefined,
       route: undefined,
       free: undefined,
       onFastOk: (val: unknown): Response | Promise<Response> => {
         const ctx = slot.ctx as RequestContext;
+        if (val instanceof Response && ctx._bag === undefined) {
+          this._releaseSettleSlot(slot);
+          ctx._closed = true;
+          ctx._trackIdx = -2;
+          if (tracker._count > 0 && --tracker._count === 0 && tracker._idleResolve !== undefined)
+            tracker._resolveIdle();
+          return val;
+        }
         const route = slot.route!;
-        this.#releaseSettleSlot(slot);
+        this._releaseSettleSlot(slot);
         try {
-          return this.#finishAsync(route, ctx, val);
+          return this._finishAsync(route, ctx, val);
         } catch (err) {
           return this.finishError(ctx, err);
         }
       },
       onChainOk: (r: Response): Response | Promise<Response> => {
         const ctx = slot.ctx as RequestContext;
-        this.#releaseSettleSlot(slot);
-        if (!(r instanceof Response)) {
-          return this.finishError(
-            ctx,
-            new HttpError(500, "HTTP middleware must return a Response.", { expose: false }),
-          );
+        this._releaseSettleSlot(slot);
+        if (r instanceof Response) {
+          if (ctx.fastClose()) {
+            tracker.finishFast(ctx);
+            return r;
+          }
+          try {
+            return this.finalize(ctx, ctx.applyCookies(r));
+          } catch (err) {
+            return this.finishError(ctx, err);
+          }
         }
-        if (ctx.fastClose()) {
-          this.#tracker.finish(ctx);
-          return r;
-        }
-        try {
-          return this.finalize(ctx, ctx.applyCookies(r));
-        } catch (err) {
-          return this.finishError(ctx, err);
-        }
+        return this.finishError(
+          ctx,
+          new HttpError(500, "HTTP middleware must return a Response.", { expose: false }),
+        );
       },
       onErr: (err: unknown): Response | Promise<Response> => {
         const ctx = slot.ctx as RequestContext;
-        this.#releaseSettleSlot(slot);
+        this._releaseSettleSlot(slot);
         return this.finishError(ctx, err);
       },
     };
     return slot;
   }
 
-  #releaseSettleSlot(slot: AsyncSettleSlot): void {
+  _releaseSettleSlot(slot: AsyncSettleSlot): void {
     slot.ctx = undefined;
     slot.route = undefined;
-    if (this.#freeSettleSize < MAX_FREE) {
-      slot.free = this.#freeSettle;
-      this.#freeSettle = slot;
-      this.#freeSettleSize++;
+    if (this._freeSettleSize < MAX_FREE) {
+      slot.free = this._freeSettle;
+      this._freeSettle = slot;
+      this._freeSettleSize++;
     }
   }
 
-  #awaitFinishSyncDispose(
+  _awaitFinishSyncDispose(
     disposal: Promise<void>,
     ctx: RequestContext,
     response: Response,
     allow: boolean,
   ): Promise<Response> {
-    const tracked = this.#tracker.begin(ctx, allow);
+    const tracked = this._tracker.begin(ctx, allow);
     return disposal.then(
       () => {
-        if (tracked) this.#tracker.finish(ctx);
+        if (tracked) this._tracker.finish(ctx);
         return response;
       },
       (c) => {
-        this.#logger.error("HTTP request scope dispose failed", c, {
+        this._logger.error("HTTP request scope dispose failed", c, {
           event: "http.scope.disposeFailed",
         });
-        if (tracked) this.#tracker.finish(ctx);
+        if (tracked) this._tracker.finish(ctx);
         return response;
       },
     );
   }
 
-  #awaitFinalize(cleanup: Promise<void>, response: Response): Promise<Response> {
+  _awaitFinalize(cleanup: Promise<void>, response: Response): Promise<Response> {
     return cleanup.then(() => response);
   }
 
-  async #finishErrorAsync(ctx: RequestContext, mapped: Promise<Response>): Promise<Response> {
+  async _finishErrorAsync(ctx: RequestContext, mapped: Promise<Response>): Promise<Response> {
     try {
-      return this.#safeCookies(ctx, await mapped);
+      return this._safeCookies(ctx, await mapped);
     } finally {
-      const cleanup = this.#completeAsync(ctx);
+      const cleanup = this._completeAsync(ctx);
       if (cleanup) await cleanup;
     }
   }
 
-  #completeAsync(ctx: RequestContext): Promise<void> | undefined {
+  _completeAsync(ctx: RequestContext): Promise<void> | undefined {
     if (!ctx.deferred) {
       let disposal: Promise<void> | undefined;
       try {
         disposal = ctx.dispose();
       } catch (c) {
-        this.#logger.error("HTTP request scope dispose failed", c, {
+        this._logger.error("HTTP request scope dispose failed", c, {
           event: "http.scope.disposeFailed",
         });
-        this.#tracker.finish(ctx);
+        this._tracker.finish(ctx);
         return undefined;
       }
-      if (disposal !== undefined) return this.#awaitScopeDispose(disposal, ctx);
+      if (disposal !== undefined) return this._awaitScopeDispose(disposal, ctx);
     }
-    this.#tracker.finish(ctx);
+    this._tracker.finish(ctx);
     return undefined;
   }
 
-  #awaitScopeDispose(disposal: Promise<void>, ctx: RequestContext): Promise<void> {
+  _awaitScopeDispose(disposal: Promise<void>, ctx: RequestContext): Promise<void> {
     return disposal.then(
-      () => this.#tracker.finish(ctx),
+      () => this._tracker.finish(ctx),
       (c) => {
-        this.#logger.error("HTTP request scope dispose failed", c, {
+        this._logger.error("HTTP request scope dispose failed", c, {
           event: "http.scope.disposeFailed",
         });
-        this.#tracker.finish(ctx);
+        this._tracker.finish(ctx);
       },
     );
   }
 
-  readonly #onRequestTimeout = (slot: WheelSlot): void => {
+  readonly _onRequestTimeout = (slot: WheelSlot): void => {
     const ctx = slot.ctx as RequestContext | undefined;
     const resolve = slot.resolve;
     slot.resolve = undefined;
@@ -425,32 +452,32 @@ export class RequestSettlement {
     ctx.abort(err);
     const mapped = this.mapError(err, ctx);
     if (mapped instanceof Response) {
-      resolve(this.#safeCookies(ctx, mapped));
+      resolve(this._safeCookies(ctx, mapped));
       return;
     }
     void mapped.then((res) => {
-      resolve(this.#safeCookies(ctx, res));
+      resolve(this._safeCookies(ctx, res));
     });
   };
 
-  #settleTimedError(slot: WheelSlot, ctx: RequestContext, err: unknown): void {
+  _settleTimedError(slot: WheelSlot, ctx: RequestContext, err: unknown): void {
     const res = this.finishError(ctx, err);
     if (res instanceof Promise) {
-      void res.then(this.#doneHandler(slot));
+      void res.then(this._doneHandler(slot));
       return;
     }
     const resolve = slot.resolve!;
-    this.#tracker.cancelRequestTimeout(slot);
+    this._tracker.cancelRequestTimeout(slot);
     resolve(res);
   }
 
-  #finishAfterTimeout(ctx: RequestContext): void {
+  _finishAfterTimeout(ctx: RequestContext): void {
     if (!ctx.deferred) this.logDispose(ctx.dispose());
-    this.#tracker.finish(ctx);
+    this._tracker.finish(ctx);
   }
 
   /** Lazily binds reusable settlement handlers once per pooled `WheelSlot`. */
-  #bindTimedSlotHandlers(slot: WheelSlot): void {
+  _bindTimedSlotHandlers(slot: WheelSlot): void {
     slot.onFastOk = (val: unknown): void => {
       const ctx = slot.ctx as RequestContext | undefined;
       const route = slot.route as RouteRuntime | undefined;
@@ -458,25 +485,25 @@ export class RequestSettlement {
       if (slot.state === 0) {
         let finalized: Response | Promise<Response>;
         try {
-          finalized = this.#finishAsync(route, ctx, val);
+          finalized = this._finishAsync(route, ctx, val);
         } catch (err) {
-          this.#settleTimedError(slot, ctx, err);
+          this._settleTimedError(slot, ctx, err);
           return;
         }
         if (finalized instanceof Promise) {
-          void finalized.then(this.#doneHandler(slot), slot.onErr!);
+          void finalized.then(this._doneHandler(slot), slot.onErr!);
           return;
         }
         const resolve = slot.resolve!;
-        this.#tracker.cancelRequestTimeout(slot);
+        this._tracker.cancelRequestTimeout(slot);
         resolve(finalized);
         return;
       }
       if (slot.state === 2) {
         slot.ctx = undefined;
         slot.route = undefined;
-        this.#tracker.releaseTimedOutSlot(slot);
-        this.#finishAfterTimeout(ctx);
+        this._tracker.releaseTimedOutSlot(slot);
+        this._finishAfterTimeout(ctx);
       }
     };
     slot.onChainOk = (r: Response): void => {
@@ -484,7 +511,7 @@ export class RequestSettlement {
       if (!ctx) return;
       if (slot.state === 0) {
         if (!(r instanceof Response)) {
-          this.#settleTimedError(
+          this._settleTimedError(
             slot,
             ctx,
             new HttpError(500, "HTTP middleware must return a Response.", { expose: false }),
@@ -493,8 +520,8 @@ export class RequestSettlement {
         }
         if (ctx.fastClose()) {
           const resolve = slot.resolve!;
-          this.#tracker.cancelRequestTimeout(slot);
-          this.#tracker.finish(ctx);
+          this._tracker.cancelRequestTimeout(slot);
+          this._tracker.finish(ctx);
           resolve(r);
           return;
         }
@@ -502,63 +529,63 @@ export class RequestSettlement {
         try {
           finalized = this.finalize(ctx, ctx.applyCookies(r));
         } catch (err) {
-          this.#settleTimedError(slot, ctx, err);
+          this._settleTimedError(slot, ctx, err);
           return;
         }
         if (finalized instanceof Promise) {
-          void finalized.then(this.#doneHandler(slot), slot.onErr!);
+          void finalized.then(this._doneHandler(slot), slot.onErr!);
           return;
         }
         const resolve = slot.resolve!;
-        this.#tracker.cancelRequestTimeout(slot);
+        this._tracker.cancelRequestTimeout(slot);
         resolve(finalized);
         return;
       }
       if (slot.state === 2) {
         slot.ctx = undefined;
         slot.route = undefined;
-        this.#tracker.releaseTimedOutSlot(slot);
-        this.#finishAfterTimeout(ctx);
+        this._tracker.releaseTimedOutSlot(slot);
+        this._finishAfterTimeout(ctx);
       }
     };
     slot.onErr = (err: unknown): void => {
       const ctx = slot.ctx as RequestContext | undefined;
       if (!ctx) return;
       if (slot.state === 0) {
-        this.#settleTimedError(slot, ctx, err);
+        this._settleTimedError(slot, ctx, err);
         return;
       }
       if (slot.state === 2) {
         slot.ctx = undefined;
         slot.route = undefined;
-        this.#tracker.releaseTimedOutSlot(slot);
-        this.#finishAfterTimeout(ctx);
+        this._tracker.releaseTimedOutSlot(slot);
+        this._finishAfterTimeout(ctx);
       }
     };
   }
 
   // Ordinary successful requests never need a separate async cleanup continuation.
-  #doneHandler(slot: WheelSlot): (res: Response) => void {
+  _doneHandler(slot: WheelSlot): (res: Response) => void {
     return (slot.onDoneOk ??= (res: Response): void => {
       if (slot.state === 0) {
         const resolve = slot.resolve!;
-        this.#tracker.cancelRequestTimeout(slot);
+        this._tracker.cancelRequestTimeout(slot);
         resolve(res);
       } else if (slot.state === 2) {
         const ctx = slot.ctx as RequestContext | undefined;
         slot.ctx = undefined;
         slot.route = undefined;
-        this.#tracker.releaseTimedOutSlot(slot);
-        if (ctx) this.#finishAfterTimeout(ctx);
+        this._tracker.releaseTimedOutSlot(slot);
+        if (ctx) this._finishAfterTimeout(ctx);
       }
     });
   }
 
-  #safeCookies(ctx: RequestContext, res: Response): Response {
+  _safeCookies(ctx: RequestContext, res: Response): Response {
     try {
       return ctx.applyCookies(res);
     } catch (cause) {
-      this.#logger.error("Failed to apply cookies to error response", cause, {
+      this._logger.error("Failed to apply cookies to error response", cause, {
         event: "http.cookies.applyFailed",
         method: ctx.method,
         path: ctx.path,
@@ -567,9 +594,9 @@ export class RequestSettlement {
     }
   }
 
-  #validateErrorResponse(res: unknown, ctx: HttpContext): Response {
+  _validateErrorResponse(res: unknown, ctx: HttpContext): Response {
     if (res instanceof Response) return res;
-    this.#logger.error("HTTP error filter did not return a Response", undefined, {
+    this._logger.error("HTTP error filter did not return a Response", undefined, {
       event: "http.errorFilter.invalidResponse",
       method: ctx.method,
       path: ctx.path,
@@ -577,8 +604,8 @@ export class RequestSettlement {
     return fallback500();
   }
 
-  #onErrorFilterThrow(err: unknown, ctx: HttpContext): Response {
-    this.#logger.error("HTTP error filter failed", err, {
+  _onErrorFilterThrow(err: unknown, ctx: HttpContext): Response {
+    this._logger.error("HTTP error filter failed", err, {
       event: "http.errorFilter.failed",
       method: ctx.method,
       path: ctx.path,

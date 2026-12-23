@@ -112,9 +112,9 @@ export class HttpDefinitionError extends Error {
 export class HttpShutdownTimeoutError extends Error {
   constructor(
     readonly phase: string,
-    readonly timeoutMs: number,
+    readonly timeout: number,
   ) {
-    super(`HTTP ${phase} exceeded ${timeoutMs}ms; remaining connections were force-closed.`);
+    super(`HTTP ${phase} exceeded ${timeout}ms; remaining connections were force-closed.`);
     this.name = "HttpShutdownTimeoutError";
   }
 }
