@@ -1,6 +1,6 @@
 {
   "name": "@sunxjs/http-csrf",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "Zero-dependency Fetch Metadata, Origin/Referer, and double-submit cookie CSRF protection middleware for @sunxjs/http",
   "keywords": [
     "sunx",

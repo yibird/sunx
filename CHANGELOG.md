@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.0.3] - 2026-12-23
+
+### Added
+
+- Add 16 standalone HTTP middleware packages (`@sunxjs/http-basic-auth`, `@sunxjs/http-body-limit`, `@sunxjs/http-cache`, `@sunxjs/http-compress`, `@sunxjs/http-cors`, `@sunxjs/http-csrf`, `@sunxjs/http-etag`, `@sunxjs/http-health`, `@sunxjs/http-helmet`, `@sunxjs/http-ip-filter`, `@sunxjs/http-msgpack`, `@sunxjs/http-proxy`, `@sunxjs/http-rate-limit`, `@sunxjs/http-static`, `@sunxjs/http-timing`, `@sunxjs/http-webhook`), expanding the monorepo to 38 packages.
+- Add session middleware with pluggable store in `@sunxjs/http` and enhanced transports/sanitization in `@sunxjs/logger`.
+- Expand HTTP benchmark suite to 7 workloads (`GET /hello`, `GET /json`, `GET /users/:id`, `POST /hello`, `POST /json`, `POST /json/large`, `GET /mw`) with Hyper comparison and WSL2 Bun 1.5.0 JIT/AOT snapshots.
+
+### Changed
+
+- Optimize `@sunxjs/http` hot-path dispatch: remove ES `#private` fields on hot-path classes, shrink `RequestContext` to 6 inline slots with outlined cold initialization for JSC FTL scalar replacement, fuse native middleware pools, specialize `AsyncFunction` handlers/steps, and elide `this` binding for stateless route handlers.
+- Rename `Input` to `RouteContext`, standardize millisecond duration option fields across all packages and middlewares by dropping redundant `Ms` suffixes, and share internal helpers via `@sunxjs/core/internal`.
+- Rename CLI standard template directory from `modules` to `features` and reorganize documentation guides.
+
 ## [0.0.2] - 2026-12-21
 
 ### Added

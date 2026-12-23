@@ -1,6 +1,6 @@
 {
   "name": "@sunxjs/transform",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "Bun plugin for constructor injection in @sunxjs/core",
   "keywords": [
     "sunx",

@@ -1,6 +1,6 @@
 {
   "name": "@sunxjs/http-ip-filter",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "Zero-dependency nanosecond IPv4 (32-bit mask) and IPv6 (128-bit BigInt mask) IP/CIDR allow/deny middleware for @sunxjs/http with zero hot-path regexes",
   "keywords": [
     "sunx",

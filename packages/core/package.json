@@ -1,6 +1,6 @@
 {
   "name": "@sunxjs/core",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "Zero-reflection dependency injection, module boundaries, 12-Factor config, lifecycle, and event bus kernel for Bun",
   "keywords": [
     "sunx",

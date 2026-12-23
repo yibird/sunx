@@ -1,5 +1,11 @@
 # @sunxjs/core
 
+## 0.0.3
+
+### Patch Changes
+
+- 3c468c7: Share internal validation, async, and diagnostic helpers across Sunx packages through `@sunxjs/core/internal`. The application-facing exports stay unchanged.
+
 ## 0.0.2
 
 ### Patch Changes

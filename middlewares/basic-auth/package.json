@@ -1,6 +1,6 @@
 {
   "name": "@sunxjs/http-basic-auth",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "Zero-dependency HTTP Basic Authentication middleware with startup SHA-256 credential pre-hashing and constant-time timingSafeEqual verification against username enumeration",
   "keywords": [
     "sunx",

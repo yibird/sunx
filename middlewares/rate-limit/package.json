@@ -1,6 +1,6 @@
 {
   "name": "@sunxjs/http-rate-limit",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "Zero-dependency fixed-window HTTP rate limiting middleware with bounded LRU memory store and pluggable backends for @sunxjs/http",
   "keywords": [
     "sunx",

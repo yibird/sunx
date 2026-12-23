@@ -1,6 +1,6 @@
 {
   "name": "@sunxjs/http-body-limit",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "Zero-dependency request payload size limit middleware (Content-Length fast reject + bounded chunked stream scanning) for @sunxjs/http",
   "keywords": [
     "sunx",

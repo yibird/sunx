@@ -1,6 +1,6 @@
 {
   "name": "@sunxjs/http-webhook",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "Zero-dependency timingSafeEqual raw-byte webhook signature verification middleware with multi-secret rotation, replay window protection, and ctx.webhook for @sunxjs/http",
   "keywords": [
     "sunx",

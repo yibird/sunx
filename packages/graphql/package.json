@@ -1,6 +1,6 @@
 {
   "name": "@sunxjs/graphql",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "Production-ready GraphQL module for @sunxjs/core and @sunxjs/http on Bun: code-first & schema-first, TC39 Stage 3 decorators, DataLoader batching, complexity/depth/token limits, LRU document cache, PubSub, SSE & graphql-ws subscriptions",
   "keywords": [
     "sunx",

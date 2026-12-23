@@ -1,6 +1,6 @@
 {
   "name": "@sunxjs/http-etag",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "Zero-dependency RFC 9110 SHA-256 weak/strong ETag and If-None-Match 304 conditional response middleware for @sunxjs/http",
   "keywords": [
     "sunx",

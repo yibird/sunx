@@ -1,6 +1,6 @@
 {
   "name": "@sunxjs/http-cache",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "Zero-dependency HTTP response cache middleware with stale-while-revalidate (SWR), automatic weak ETag & 304 Not Modified, single-flight stampede protection, and native bun:sqlite persistence",
   "keywords": [
     "sunx",

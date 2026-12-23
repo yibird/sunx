@@ -1,6 +1,6 @@
 {
   "name": "@sunxjs/http-helmet",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "Zero-dependency HTTP security headers middleware (HSTS, CSP, Frame-Options, Referrer-Policy, COOP/CORP, Permissions-Policy) for @sunxjs/http",
   "keywords": [
     "sunx",

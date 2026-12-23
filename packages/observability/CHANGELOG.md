@@ -1,5 +1,23 @@
 # @sunxjs/observability
 
+## 0.0.3
+
+### Patch Changes
+
+- Updated dependencies [3c468c7]
+  - @sunxjs/core@0.0.3
+  - @sunxjs/auth@0.0.3
+  - @sunxjs/cache@0.0.3
+  - @sunxjs/email@0.0.3
+  - @sunxjs/http@0.0.3
+  - @sunxjs/idempotency@0.0.3
+  - @sunxjs/queue@0.0.3
+  - @sunxjs/resilience@0.0.3
+  - @sunxjs/rpc@0.0.3
+  - @sunxjs/schedule@0.0.3
+  - @sunxjs/sql@0.0.3
+  - @sunxjs/storage@0.0.3
+
 ## 0.0.2
 
 ### Patch Changes

@@ -1,6 +1,6 @@
 {
   "name": "@sunxjs/idempotency",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "Zero-dependency HTTP and programmatic idempotency for @sunxjs/core and @sunxjs/http with @Idempotent decorator, reusable Bun RedisClient store, fencing tokens, payload fingerprinting, and response replay",
   "keywords": [
     "sunx",
