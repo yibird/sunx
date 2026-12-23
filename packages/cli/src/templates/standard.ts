@@ -187,11 +187,11 @@ export function renderStandardGreetingFiles(transform: boolean): GeneratedFile[]
   ].join("\n");
 
   return [
-    { path: "src/modules/greetings/schemas.ts", content: schemas },
-    { path: "src/modules/greetings/repository.ts", content: repository },
-    { path: "src/modules/greetings/service.ts", content: service },
-    { path: "src/modules/greetings/controller.ts", content: controller },
-    { path: "src/modules/greetings/module.ts", content: moduleFile },
+    { path: "src/features/greetings/schemas.ts", content: schemas },
+    { path: "src/features/greetings/repository.ts", content: repository },
+    { path: "src/features/greetings/service.ts", content: service },
+    { path: "src/features/greetings/controller.ts", content: controller },
+    { path: "src/features/greetings/module.ts", content: moduleFile },
   ];
 }
 
@@ -200,7 +200,7 @@ export function renderStandardAppFiles(): GeneratedFile[] {
     'import { defineModule } from "@sunxjs/core";',
     'import { HttpModule } from "@sunxjs/http";',
     'import { jsonFormat, LoggerModule, prettyFormat } from "@sunxjs/logger";',
-    'import { GreetingsModule } from "./modules/greetings/module.ts";',
+    'import { GreetingsModule } from "./features/greetings/module.ts";',
     "",
     'const isProd = process.env.NODE_ENV === "production";',
     "",

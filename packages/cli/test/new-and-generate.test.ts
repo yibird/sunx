@@ -54,7 +54,7 @@ test("sunx new supports dry-run, scoped names, templates, --transform, --skip-te
       "@sunxjs/transform/preload",
     );
     expect(
-      readFileSync(join(root, "shop", "src/modules/greetings/service.ts"), "utf8"),
+      readFileSync(join(root, "shop", "src/features/greetings/service.ts"), "utf8"),
     ).not.toContain("@Injectable");
 
     // non-empty directory rejected
@@ -86,7 +86,7 @@ test("sunx generate creates Feature-First resource, registers in app.module.ts, 
     // dry-run mutates nothing
     const dry = captureIo(appDir);
     expect(await runCli(["g", "res", "orders", "--dry-run"], dry.io)).toBe(0);
-    expect(existsSync(join(appDir, "src/modules/orders"))).toBe(false);
+    expect(existsSync(join(appDir, "src/features/orders"))).toBe(false);
     expect(readFileSync(join(appDir, "src/app.module.ts"), "utf8")).not.toContain("OrdersModule");
 
     // real generate registers OrdersModule in src/app.module.ts
@@ -94,17 +94,17 @@ test("sunx generate creates Feature-First resource, registers in app.module.ts, 
     const res = await generateSchematic({ schematic: "resource", name: "orders" }, gen.io);
     expect(res.registeredIn).toBe("src/app.module.ts");
     for (const file of [
-      "src/modules/orders/schemas.ts",
-      "src/modules/orders/repository.ts",
-      "src/modules/orders/service.ts",
-      "src/modules/orders/controller.ts",
-      "src/modules/orders/module.ts",
+      "src/features/orders/schemas.ts",
+      "src/features/orders/repository.ts",
+      "src/features/orders/service.ts",
+      "src/features/orders/controller.ts",
+      "src/features/orders/module.ts",
       "test/orders.e2e.test.ts",
     ]) {
       expect(existsSync(join(appDir, file))).toBe(true);
     }
     const appModule = readFileSync(join(appDir, "src/app.module.ts"), "utf8");
-    expect(appModule).toContain('import { OrdersModule } from "./modules/orders/module.ts";');
+    expect(appModule).toContain('import { OrdersModule } from "./features/orders/module.ts";');
     expect(appModule).toContain("OrdersModule");
 
     // duplicate run refuses to overwrite
@@ -115,7 +115,7 @@ test("sunx generate creates Feature-First resource, registers in app.module.ts, 
     // --skip-import leaves app.module.ts untouched
     const beforeMod = readFileSync(join(appDir, "src/app.module.ts"), "utf8");
     expect(await runCli(["g", "module", "billing", "--skip-import"], captureIo(appDir).io)).toBe(0);
-    expect(existsSync(join(appDir, "src/modules/billing/module.ts"))).toBe(true);
+    expect(existsSync(join(appDir, "src/features/billing/module.ts"))).toBe(true);
     expect(readFileSync(join(appDir, "src/app.module.ts"), "utf8")).toBe(beforeMod);
   } finally {
     rmSync(root, { recursive: true, force: true });

@@ -67,7 +67,7 @@ export async function generateSchematic(
 
   const baseSubdir = options.path
     ? normalizePosix(options.path).replace(/^\/+|\/+$/g, "")
-    : join(config.sourceRoot, "modules");
+    : join(config.sourceRoot, "features");
   const targetBaseDir = resolve(
     projectRoot,
     baseSubdir,
