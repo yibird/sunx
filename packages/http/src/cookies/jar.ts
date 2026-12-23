@@ -77,56 +77,57 @@ interface SecondCookie {
 }
 
 export class CookieJar {
-  readonly #request: BunRequest;
+  /** @internal Plain inline fields (no ES `#private`) so short-lived jars can be scalar-replaced. */
+  readonly _request: BunRequest;
   // Snapshot on first access, even on a miss. Promote to a map on enumeration or a third name.
-  #incoming: string | SecondCookie | Map<string, string> | undefined;
-  #firstName: string | undefined;
-  #firstValue: string | undefined;
-  #pending: Map<string, string> | undefined;
+  _incoming: string | SecondCookie | Map<string, string> | undefined = undefined;
+  _firstName: string | undefined = undefined;
+  _firstValue: string | undefined = undefined;
+  _pending: Map<string, string> | undefined = undefined;
 
   constructor(request: BunRequest) {
-    this.#request = request;
+    this._request = request;
   }
-  #read(): Map<string, string> {
-    const incoming = this.#incoming;
+  _read(): Map<string, string> {
+    const incoming = this._incoming;
     if (incoming instanceof Map) return incoming;
     const parsed = new Map<string, string>();
     const header = typeof incoming === "string" ? incoming : incoming?.header;
-    readCookies(header ?? this.#request.headers.get("cookie") ?? "", parsed);
-    this.#firstName = this.#firstValue = undefined;
-    return (this.#incoming = parsed);
+    readCookies(header ?? this._request.headers.get("cookie") ?? "", parsed);
+    this._firstName = this._firstValue = undefined;
+    return (this._incoming = parsed);
   }
   get(name: string): string | undefined {
-    const incoming = this.#incoming;
+    const incoming = this._incoming;
     if (incoming === undefined) {
-      const header = (this.#incoming = this.#request.headers.get("cookie") ?? "");
-      this.#firstName = name;
-      return (this.#firstValue = findCookie(header, name));
+      const header = (this._incoming = this._request.headers.get("cookie") ?? "");
+      this._firstName = name;
+      return (this._firstValue = findCookie(header, name));
     }
     if (incoming instanceof Map) return incoming.get(name);
-    if (incoming === "" || name === this.#firstName) return this.#firstValue;
+    if (incoming === "" || name === this._firstName) return this._firstValue;
     if (typeof incoming === "string") {
       const value = findCookie(incoming, name);
-      this.#incoming = { header: incoming, name, value };
+      this._incoming = { header: incoming, name, value };
       return value;
     }
     if (name === incoming.name) return incoming.value;
-    return this.#read().get(name);
+    return this._read().get(name);
   }
   has(name: string): boolean {
     return this.get(name) !== undefined;
   }
   entries(): IterableIterator<[string, string]> {
-    return this.#read().entries();
+    return this._read().entries();
   }
   getAll(): Readonly<Record<string, string>> {
     const out = Object.create(null) as Record<string, string>;
-    for (const [k, v] of this.#read()) out[k] = v;
+    for (const [k, v] of this._read()) out[k] = v;
     return Object.freeze(out);
   }
   set(name: string, value: string, options: CookieOptions = {}): this {
     assertCookieOptions(name, options);
-    (this.#pending ??= new Map()).set(
+    (this._pending ??= new Map()).set(
       pendingKey(name, options),
       new Bun.Cookie(name, value, options).serialize(),
     );
@@ -142,23 +143,23 @@ export class CookieJar {
   }
   delete(name: string, options: CookieOptions = {}): this {
     assertCookieOptions(name, options);
-    (this.#pending ??= new Map()).set(
+    (this._pending ??= new Map()).set(
       pendingKey(name, options),
       new Bun.Cookie(name, "", { ...options, maxAge: 0, expires: new Date(0) }).serialize(),
     );
     return this;
   }
   get hasPending(): boolean {
-    return (this.#pending?.size ?? 0) > 0;
+    return (this._pending?.size ?? 0) > 0;
   }
   apply(response: Response): Response {
-    if (!this.#pending?.size) return response;
+    if (!this._pending?.size) return response;
     try {
-      for (const c of this.#pending.values()) response.headers.append("set-cookie", c);
+      for (const c of this._pending.values()) response.headers.append("set-cookie", c);
       return response;
     } catch {
       const headers = new Headers(response.headers);
-      for (const c of this.#pending.values()) headers.append("set-cookie", c);
+      for (const c of this._pending.values()) headers.append("set-cookie", c);
       return new Response(response.body, {
         status: response.status,
         statusText: response.statusText,

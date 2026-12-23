@@ -1,7 +1,13 @@
 // @sunxjs/transform-ignore
 import { RequestContext, type PooledChainSlot } from "../context/request-context.ts";
 import type { HttpContext, HttpMiddleware, HttpNext } from "../types.ts";
-import { NEXT_TWICE, runUnpooled, type MiddlewareHandler } from "./unpooled.ts";
+import {
+  canIgnoreNext,
+  IGNORE_NEXT,
+  NEXT_TWICE,
+  runUnpooled,
+  type MiddlewareHandler,
+} from "./unpooled.ts";
 
 const MAX_CHAIN_POOL = 2_048;
 const AsyncFunction = (async () => {}).constructor;
@@ -111,6 +117,18 @@ export function composeMiddleware(
   const first = mw[0]!;
   const handles = mw.map((m) => m.handle);
   const handle = handles[0]!;
+  if (canIgnoreNext(handle)) {
+    if (handle.constructor === AsyncFunction) {
+      return (ctx) => handle.call(first, ctx, IGNORE_NEXT) as Response | Promise<Response>;
+    }
+    return (ctx) => {
+      try {
+        return handle.call(first, ctx, IGNORE_NEXT) as Response | Promise<Response>;
+      } catch (err) {
+        return Promise.reject(err);
+      }
+    };
+  }
   const sync = mw.map((m) => m.sync === true);
   const steps: MakeStep[] = [];
   for (let i = 1; i < mw.length; i++) {

@@ -272,10 +272,14 @@ function buildLeafParams<T>(
     if (p0Idx === -1) return {};
     const i0 = p0Idx * 2;
     const v0 = decodeSeg(path.slice(offsets[i0]!, offsets[i0 + 1]!));
-    if (p1Idx === -1) return { [leaf.p0Name]: v0 };
+    // Plain property assignment avoids the runtime computed-key literal allocation path.
+    const params = {} as Record<string, string>;
+    params[leaf.p0Name] = v0;
+    if (p1Idx === -1) return params;
     const i1 = p1Idx * 2;
     const v1 = decodeSeg(path.slice(offsets[i1]!, offsets[i1 + 1]!));
-    return { [leaf.p0Name]: v0, [leaf.p1Name]: v1 };
+    params[leaf.p1Name] = v1;
+    return params;
   }
   const params = (nullProto ? Object.create(null) : {}) as Record<string, string>;
   if (p0Idx !== -1) {

@@ -271,15 +271,25 @@ export function buildRouteRuntime(
       directTerminal = true;
       terminalZeroArg = zeroArgFn !== undefined;
       if (zeroArgFn !== undefined) {
-        terminal = (ctx) => {
-          try {
-            const res = route.rawHandler.call(route.controller);
-            if (res instanceof Response) return res;
-            return terminalSlow!(ctx, res);
-          } catch (e) {
-            return deps.mapError(e, ctx);
-          }
-        };
+        terminal = route.elideThis
+          ? (ctx) => {
+              try {
+                const res = (route.rawHandler as () => unknown)();
+                if (res instanceof Response) return res;
+                return terminalSlow!(ctx, res);
+              } catch (e) {
+                return deps.mapError(e, ctx);
+              }
+            }
+          : (ctx) => {
+              try {
+                const res = route.rawHandler.call(route.controller);
+                if (res instanceof Response) return res;
+                return terminalSlow!(ctx, res);
+              } catch (e) {
+                return deps.mapError(e, ctx);
+              }
+            };
       } else {
         terminal = (ctx) => {
           try {

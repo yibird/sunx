@@ -76,6 +76,10 @@ export class HttpServer {
   #runtimes: readonly RouteRuntime[] = [];
   #gatewayRuntimes: readonly GatewayRuntime[] = [];
   #routeMatcher: CompiledRouteMatcher<RouteRuntime> | undefined = undefined;
+  #lastStaticUrl: string | undefined = undefined;
+  #lastStaticMethod: string | undefined = undefined;
+  #lastStaticPath: string | undefined = undefined;
+  #lastStaticRoute: RouteRuntime | undefined = undefined;
   #shutdown: Promise<void> | undefined;
   #url: string | undefined;
   #port: number | undefined;
@@ -241,17 +245,43 @@ export class HttpServer {
     knownMethod?: string,
   ): Response | Promise<Response> {
     const matcher = (this.#routeMatcher ??= compileRouteMatcher(this.#runtimes));
-    const path = extractPathname(request.url);
-    let method = knownMethod ?? request.method;
-    let route = matchRouteFast(matcher, method, path);
-    if (route === undefined) {
-      const upper = method.toUpperCase();
-      if (upper !== method) {
-        method = upper;
-        route = matchRouteFast(matcher, method, path);
+    const methodIn = knownMethod ?? request.method;
+    const url = request.url;
+    let method = methodIn;
+    let path: string;
+    let route: RouteRuntime | undefined;
+    let params: Record<string, string> | undefined;
+    if (
+      this.#lastStaticRoute !== undefined &&
+      url === this.#lastStaticUrl &&
+      methodIn === this.#lastStaticMethod
+    ) {
+      route = this.#lastStaticRoute;
+      path = this.#lastStaticPath!;
+      params = undefined;
+    } else {
+      path = extractPathname(url);
+      route = matchRouteFast(matcher, method, path);
+      let methodExact = true;
+      if (route === undefined) {
+        const upper = method.toUpperCase();
+        if (upper !== method) {
+          method = upper;
+          methodExact = false;
+          route = matchRouteFast(matcher, method, path);
+        }
+      }
+      if (route === undefined && method === "HEAD") route = matchRouteFast(matcher, "GET", path);
+      params = lastMatchedParams;
+      if (route !== undefined && methodExact && params === undefined) {
+        this.#lastStaticUrl = url;
+        this.#lastStaticMethod = methodIn;
+        this.#lastStaticPath = path;
+        this.#lastStaticRoute = route;
+      } else if (route === undefined || params !== undefined) {
+        this.#lastStaticRoute = undefined;
       }
     }
-    if (route === undefined && method === "HEAD") route = matchRouteFast(matcher, "GET", path);
     if (route === undefined)
       return this.#dispatcher.handleUnmatched(
         request,
@@ -260,10 +290,11 @@ export class HttpServer {
         server,
         remoteAddress,
       );
-    const params = lastMatchedParams;
+    let injectedParams = false;
     if (params !== undefined && (server === undefined || !("params" in request))) {
       try {
         (request as { params?: Record<string, string> }).params = params;
+        injectedParams = true;
       } catch {
         /* native-route requests expose a read-only `params`; ctx.params uses `params` */
       }
@@ -273,7 +304,9 @@ export class HttpServer {
       request,
       method as HttpMethod,
       path,
-      params,
+      // When `request.params` is readable, let RequestContext read it directly instead of
+      // allocating a ContextBag override for the same object.
+      injectedParams ? undefined : params,
       server,
       remoteAddress,
     );
@@ -422,6 +455,7 @@ export class HttpServer {
     this.#runtimes = result.runtimes;
     this.#gatewayRuntimes = result.gatewayRuntimes;
     this.#routeMatcher = undefined;
+    this.#lastStaticRoute = undefined;
   }
 
   #trackSse(

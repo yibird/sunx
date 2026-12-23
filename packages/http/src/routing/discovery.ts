@@ -171,13 +171,18 @@ export function discoverController(
       });
       const fn = method as (this: object, input?: unknown) => unknown;
       const bound = (input: unknown) => fn.call(controller, input);
+      const elideThis = canElideThis(method);
       discovered.push({
         info,
         controller,
         rawHandler: fn,
-        elideThis: canElideThis(method),
+        elideThis,
         handler: bound,
-        zeroArgHandler: canElideContext(method) ? () => fn.call(controller) : undefined,
+        zeroArgHandler: canElideContext(method)
+          ? elideThis
+            ? () => (fn as () => unknown)()
+            : () => fn.call(controller)
+          : undefined,
         schemas: r.schemas,
         responseHeaders: r.schemas?.responseHeaders,
         sse: r.sse,

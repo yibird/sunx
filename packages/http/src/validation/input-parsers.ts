@@ -22,13 +22,18 @@ function entriesToObj(entries: Iterable<readonly [string, unknown]>): Record<str
   return out;
 }
 
-function nextEscape(url: string, token: string, pos: number, end: number): number {
-  const index = url.indexOf(token, pos);
-  return index === -1 ? end : index;
-}
-
 function decodeField(raw: string, plus: boolean, pct: boolean): string {
-  const value = plus ? raw.replaceAll("+", " ") : raw;
+  let value = raw;
+  if (plus) {
+    // Single '+' (the common query case) avoids `replaceAll`'s regex/allocation path.
+    const first = value.indexOf("+");
+    if (first !== -1) {
+      value =
+        value.indexOf("+", first + 1) === -1
+          ? value.slice(0, first) + " " + value.slice(first + 1)
+          : value.replaceAll("+", " ");
+    }
+  }
   return pct ? decodeURIComponent(value) : value;
 }
 
@@ -40,12 +45,12 @@ export function parseQueryRecord(url: string): Record<string, unknown> {
   const end = h === -1 ? url.length : h;
   if (q + 1 >= end) return Object.create(null);
   const pct = url.indexOf("%", q + 1);
-  if (pct === -1 || pct >= end) return scanQuery(url, q + 1, end, end);
+  if (pct === -1 || pct >= end) return scanQuery(url, q + 1, end);
   // Do not allocate a partial record or throw on malformed escapes. The native parser also
   // strips a leading '?' and converts unpaired surrogates to U+FFFD.
   if (url.charCodeAt(q + 1) !== 63 && url.isWellFormed() && !/%(?![\da-fA-F]{2})/.test(url)) {
     try {
-      return scanQuery(url, q + 1, end, pct);
+      return scanQuery(url, q + 1, end);
     } catch (error) {
       if (!(error instanceof URIError)) throw error;
     }
@@ -53,31 +58,40 @@ export function parseQueryRecord(url: string): Record<string, unknown> {
   return entriesToObj(new URLSearchParams(url.slice(q + 1, end)));
 }
 
-function scanQuery(url: string, pos: number, end: number, pct: number): Record<string, unknown> {
+function scanQuery(url: string, start: number, end: number): Record<string, unknown> {
   const out = Object.create(null) as Record<string, unknown>;
-  // Cache the next '=' so runs of bare flags never rescan the same suffix.
-  let eq = url.indexOf("=", pos);
-  let plus = nextEscape(url, "+", pos, end);
-  while (pos <= end) {
-    let amp = url.indexOf("&", pos);
-    if (amp === -1 || amp > end) amp = end;
+  let pos = start;
+  while (pos < end) {
+    // Single pass over each field tracks delimiters and escape presence without repeated scans.
+    let amp = pos;
+    let eq = -1;
+    let keyPlus = false;
+    let keyPct = false;
+    let valPlus = false;
+    let valPct = false;
+    while (amp < end) {
+      const c = url.charCodeAt(amp);
+      if (c === 38) break;
+      if (c === 61 && eq === -1) eq = amp;
+      else if (c === 43) {
+        if (eq === -1) keyPlus = true;
+        else valPlus = true;
+      } else if (c === 37) {
+        if (eq === -1) keyPct = true;
+        else valPct = true;
+      }
+      amp++;
+    }
     if (amp > pos) {
-      if (eq !== -1 && eq < pos) eq = url.indexOf("=", pos);
-      const split = eq !== -1 && eq < amp ? eq : amp;
+      const split = eq === -1 ? amp : eq;
       let key = url.slice(pos, split);
+      if (keyPlus || keyPct) key = decodeField(key, keyPlus, keyPct);
       let value = split === amp ? "" : url.slice(split + 1, amp);
-      // Skip fields before the next escape. Advance each cursor only past a consumed field.
-      if (plus < split || pct < split) {
-        key = decodeField(key, plus < split, pct < split);
-        if (plus < split) plus = nextEscape(url, "+", split + 1, end);
-        if (pct < split) pct = nextEscape(url, "%", split + 1, end);
-      }
-      if (plus < amp || pct < amp) {
-        value = decodeField(value, plus < amp, pct < amp);
-        if (plus < amp) plus = nextEscape(url, "+", amp + 1, end);
-        if (pct < amp) pct = nextEscape(url, "%", amp + 1, end);
-      }
-      appendField(out, key, value);
+      if (valPlus || valPct) value = decodeField(value, valPlus, valPct);
+      const cur = out[key];
+      if (cur === undefined) out[key] = value;
+      else if (Array.isArray(cur)) cur.push(value);
+      else out[key] = [cur, value];
     }
     if (amp === end) break;
     pos = amp + 1;
