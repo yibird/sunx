@@ -17,7 +17,7 @@ title: 超时控制
 
 :::tip 简写形式
 
-不需要自定义名称或策略时，可直接传入毫秒数：`timeout(3_000)` 等价于 `timeout({ timeoutMs: 3_000 })`。
+不需要自定义名称或策略时，可直接传入毫秒数：`timeout(3_000)` 等价于 `timeout({ timeout: 3_000 })`。
 
 :::
 
@@ -30,10 +30,10 @@ import { ResilienceTimeoutError, timeout } from "@sunxjs/resilience";
 // 协作式超时：触发超时后等待内部清理逻辑完成后再抛错
 const dbTxTimeout = timeout({
   name: "order-tx-timeout",
-  timeoutMs: 80,
+  timeout: 80,
   strategy: "cooperative",
-  onTimeout: ({ policy, timeoutMs, durationMs }) => {
-    console.log(`[timeout] ${policy} exceeded ${timeoutMs}ms (actual=${durationMs}ms)`);
+  onTimeout: ({ policy, timeout, duration }) => {
+    console.log(`[timeout] ${policy} exceeded ${timeout}ms (actual=${duration}ms)`);
   },
 });
 
@@ -58,8 +58,8 @@ try {
   });
 } catch (err) {
   if (err instanceof ResilienceTimeoutError) {
-    console.log("Timed out cleanly:", { timeoutMs: err.timeoutMs, rolledBack });
-    // { timeoutMs: 80, rolledBack: true }
+    console.log("Timed out cleanly:", { timeout: err.timeout, rolledBack });
+    // { timeout: 80, rolledBack: true }
   }
 }
 ```

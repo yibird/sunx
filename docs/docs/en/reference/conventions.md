@@ -24,7 +24,7 @@ Each of the 13 error-bearing packages exports its own domain base error class an
 | `@sunxjs/logger` | `LoggerError` | `LoggerConfigurationError`, `LoggerTransportError`, `LoggerClosedError` |
 | `@sunxjs/cache` | `CacheError` | `CacheConfigurationError`, `CacheKeyError`, `CacheStoreError`, `CacheSerializationError`, `CacheNotifierError` |
 | `@sunxjs/schedule` | `ScheduleError` | `ScheduleConfigurationError`, `ScheduleDefinitionError`, `DuplicateScheduleError`, `ScheduleLimitError`, `ScheduleNotFoundError`, `ScheduleFinishedError`, `ScheduleStoppedError`, `ScheduleTimeoutError` |
-| `@sunxjs/http` | `HttpError` / `HttpDefinitionError` / `HttpShutdownTimeoutError` | `HttpError` (`status`, `expose`, `details`, optional business `code?: string`), status subclasses (`BadRequestError`, etc.), `HttpValidationError` (`issues`), `HttpDefinitionError`, `HttpShutdownTimeoutError` (`phase`/`timeoutMs`) |
+| `@sunxjs/http` | `HttpError` / `HttpDefinitionError` / `HttpShutdownTimeoutError` | `HttpError` (`status`, `expose`, `details`, optional business `code?: string`), status subclasses (`BadRequestError`, etc.), `HttpValidationError` (`issues`), `HttpDefinitionError`, `HttpShutdownTimeoutError` (`phase`/`timeout`) |
 | `@sunxjs/openapi` | `OpenApiError` | `OpenApiDefinitionError` |
 | `@sunxjs/storage` | `StorageError` | `StorageConfigurationError`, `StorageKeyError`, `StorageNotFoundError`, `StorageDriverError` (`operation`), `StorageCapabilityError`, `StorageSizeLimitError`, `StorageClosedError` |
 | `@sunxjs/queue` | `QueueError` | `QueueConfigurationError`, `QueueDefinitionError`, `QueueDriverError`, `QueueSerializationError`, `QueueCapabilityError`, `QueueTimeoutError`, `QueueNotFoundError`, `QueueStoppedError`, `DuplicateProcessorError`, `UnrecoverableJobError` |
@@ -161,7 +161,7 @@ Core diagnostic events are delivered via `createApp(root, { diagnostics })`. The
 | Constant Key | Event Name | Meaning |
 |---|---|---|
 | `TimeoutOccurred` | `resilience.timeout.occurred` | Execution hit timeout policy |
-| `RetryAttempted` | `resilience.retry.attempted` | Retry attempt scheduled (`delayMs`, `reason`) |
+| `RetryAttempted` | `resilience.retry.attempted` | Retry attempt scheduled (`delay`, `reason`) |
 | `RetryExhausted` | `resilience.retry.exhausted` | Retries exhausted or denied by `RetryBudget` |
 | `CircuitOpened` | `resilience.circuit.opened` | Circuit breaker tripped open |
 | `CircuitHalfOpened` | `resilience.circuit.halfOpened` | Circuit entered half-open probe state |
@@ -178,10 +178,10 @@ Core diagnostic events are delivered via `createApp(root, { diagnostics })`. The
 | Constant Key | Event Name | Meaning |
 |---|---|---|
 | `CallStarted` | `rpc.call.started` | Unary RPC call started (`procedure`, `kind`, `protocol`) |
-| `CallCompleted` | `rpc.call.completed` | Unary RPC call completed (`durationMs`) |
-| `CallFailed` | `rpc.call.failed` | Unary RPC call failed (`rpcCode`, `durationMs`) |
+| `CallCompleted` | `rpc.call.completed` | Unary RPC call completed (`duration`) |
+| `CallFailed` | `rpc.call.failed` | Unary RPC call failed (`rpcCode`, `duration`) |
 | `StreamStarted` | `rpc.stream.started` | Server streaming call opened |
-| `StreamCompleted` | `rpc.stream.completed` | Server streaming call completed (`chunks`, `durationMs`) |
+| `StreamCompleted` | `rpc.stream.completed` | Server streaming call completed (`chunks`, `duration`) |
 | `StreamFailed` | `rpc.stream.failed` | Server streaming call failed or aborted (`chunks`, `rpcCode`) |
 
 #### `@sunxjs/auth` (`AUTH_EVENTS`)
@@ -228,7 +228,7 @@ Core `Logger` is the single logging sink across the entire framework; **packages
 1. **Package-scoped logger**: Every integration package derives a child logger via `packageLogger(logger, "<package>")` to attach a stable `package` field (`"http"`, `"cache"`, `"queue"`, `"schedule"`, etc.). If a custom logger's `child()` throws, `packageLogger` safely falls back to the original instance.
 2. **Mandatory `event` field**: Every structured log call must explicitly include a dot-separated `event` identifier (typically matching the corresponding domain event or failed operation). Human-readable `message` copy may change; `event` must stay stable.
 3. **Pass errors as the 2nd argument**: Always call `logger.error(message, error, context)` with the raw error as the second parameter so stack traces and `cause` chains are preserved. Never pre-serialize errors into the context object.
-4. **Stable `camelCase` fields**: Context fields use concise, stable `camelCase` names (`schedule`, `runId`, `store`, `method`, `path`, `gateway`, `durationMs`, `status`, `queue`, `jobId`).
+4. **Stable `camelCase` fields**: Context fields use concise, stable `camelCase` names (`schedule`, `runId`, `store`, `method`, `path`, `gateway`, `duration`, `status`, `queue`, `jobId`).
 5. **Side-channel isolation**: Logging is strictly a side-channel. Any exception thrown by a logger or transport is isolated and must never change business outcomes or abort shutdown.
 6. **Level discipline**: Use `debug` for high-frequency happy paths, `warn` for recoverable degradation, and `error` for actionable failures. Libraries never mutate global log levels; applications control verbosity via `ApplicationOptions.logger` or `createStructuredLogger()`.
 
@@ -244,7 +244,7 @@ log.error('Schedule "nightly" failed.', error, {
   event: "schedule.runFailed",
   schedule: "nightly",
   runId: "01J9X4K8R2W7Y5M3N6P8Q0V1T2",
-  durationMs: 42,
+  duration: 42,
 });
 ```
 

@@ -8,7 +8,7 @@ In `@sunxjs/http`, Controllers support both **Class + Decorator (`@Controller`)*
 
 `@sunxjs/http` exports decorators for all standard HTTP verbs:
 
-- `@Controller(prefix?)` / `@Controller(options)` / `@Controller(prefix, options)`: Declares the controller path prefix, controller-level middleware, and excluded endpoints (see [`@Controller` Options & Excluding Endpoints](#controller-options--excluding-endpoints)).
+- `@Controller(prefix?)` / `@Controller(options)` / `@Controller(prefix, options)`: Declares the controller path prefix, controller-level middleware, controller-level timeout, and endpoint filtering rules (see [`@Controller` Options & Excluding Endpoints](#controller-options--excluding-endpoints)).
 - `@Get(path?, schemas?)`
 - `@Post(path?, schemas?)` (default success status `201`)
 - `@Put(path?, schemas?)`
@@ -82,6 +82,7 @@ export class UsersController {
 | `prefix` | `string` | `"/"` | Controller route prefix (e.g. `"/users"`, auto-normalized; cannot be combined with `path`) |
 | `path` | `string` | `undefined` | Alias for `prefix` matching `defineController({ path })` (cannot be combined with `prefix`) |
 | `middleware` | `readonly MiddlewareInput[]` | `undefined` | Controller-level middleware applied to all routes on this controller (equivalent to class-level `@Middleware(...)`) |
+| `timeout` | `number` | `undefined` | Controller-level request timeout in milliseconds (inherited along base classes); precedence: `route timeout > controller timeout > global timeout > no timeout (0)`, see [Request Timeouts](/en/web/timeouts) |
 | `includes` | `readonly ControllerIncludeRule[]` | `[]` | Endpoints to whitelist (no-op when `undefined` or `[]`); when non-empty, only matching routes enter the candidate set |
 | `excludes` | `readonly ControllerExcludeRule[]` | `[]` | Endpoints to exclude (no-op when `undefined` or `[]`); when combined with non-empty `includes`, follows `tsconfig.json` semantics (**`includes` selects candidate routes first, then `excludes` removes matching routes**). Filtered routes are neither registered as HTTP routes nor exposed by `@sunxjs/openapi` |
 
@@ -164,7 +165,7 @@ Route path composition follows deterministic rules:
 
 ### Functional Alternative: `defineController`
 
-If you prefer a functional style without classes or decorators, use `defineController()`. It injects dependencies via an `inject` tuple, infers `ctx.params` and validated schema types through the route builder `r` (`get`, `post`, `put`, `patch`, `delete`, `head`, `options`, `sse`, `route`), and supports controller-level and route-level `middleware`, `metadata`, `decorators`, `includes`, and `excludes`:
+If you prefer a functional style without classes or decorators, use `defineController()`. It injects dependencies via an `inject` tuple, infers `ctx.params` and validated schema types through the route builder `r` (`get`, `post`, `put`, `patch`, `delete`, `head`, `options`, `sse`, `route`), and supports controller-level and route-level `middleware`, `timeout`, `metadata`, `decorators`, `includes`, and `excludes`:
 
 ```ts
 import { defineController } from "@sunxjs/http";
@@ -287,6 +288,91 @@ Middleware receives the raw `HttpContext`, while route handlers receive `RouteCo
 | `abort(reason?)` | `void` | Programmatically aborts the request signal |
 | `json` / `text` / `html` / `redirect` / `noContent` | Response helpers | Shorthand constructors for standard Web `Response` objects |
 
+### `RouteContext` Generics & Type Safety
+
+`RouteContext<SOrPath, Path>` accepts either a path template literal or a `RouteSchemas` object (created with `defineRouteSchemas`) to provide exact compile-time typing for controller handlers:
+
+| Generic Form | `ctx.params` Type | `ctx.query` / `ctx.headers` Type | `ctx.body` Type | Notes |
+| --- | --- | --- | --- | --- |
+| `RouteContext` | `Readonly<Record<string, string>>` | `URLSearchParams` / `Headers` | Absent | Raw view; read request bodies via `await ctx.request.json()` |
+| `RouteContext<"/users/:userId/posts/:postId">` | `{ readonly userId: string; readonly postId: string }` | `URLSearchParams` / `Headers` | Absent | Compile-time path param inference (wildcards `*` map to `params["*"]`) with zero runtime schema overhead |
+| `RouteContext<typeof schema>` | `schema.params` output if declared; otherwise inferred from `schema.path` | Validated output for declared sources; raw `URLSearchParams` / `Headers` otherwise | Present when `schema.body` is declared | Also pairs with single-argument `@Get(schema)` when `schema.path` is set |
+| `RouteContext<typeof schema, "/users/:userId/posts">` | `schema.params` output if declared; otherwise inferred from the second type argument | Same as above | Same as above | Useful when the path lives on the decorator and only `query` / `body` are schema-validated |
+
+```ts
+import {
+  Controller,
+  defineRouteSchemas,
+  Get,
+  Post,
+  type RouteContext,
+} from "@sunxjs/http";
+import { z } from "zod";
+
+// Validate query only; keep params as strings inferred from the path literal
+const listPostsSchema = defineRouteSchemas({
+  query: z.object({
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().max(100).default(20),
+    tag: z.string().optional(),
+  }),
+});
+
+// Declaring path inside schemas enables single-argument @Post(createPostSchema)
+const createPostSchema = defineRouteSchemas({
+  path: "/users/:userId/posts",
+  params: z.object({ userId: z.string().uuid() }),
+  headers: z.object({ "x-idempotency-key": z.string().min(1).optional() }),
+  body: z.object({
+    title: z.string().min(1),
+    content: z.string().min(1),
+  }),
+});
+
+@Controller("/api")
+export class PostsController {
+  // 1. Path template generic only: zero runtime schema cost, exact params keys
+  @Get("/users/:userId/posts/:postId")
+  getPost(ctx: RouteContext<"/users/:userId/posts/:postId">) {
+    return {
+      userId: ctx.params.userId, // string
+      postId: ctx.params.postId, // string
+      format: ctx.query.get("format") ?? "json", // URLSearchParams
+    };
+  }
+
+  // 2. Schema + path literal generic: validated query combined with typed path params
+  @Get("/users/:userId/posts", listPostsSchema)
+  listPosts(ctx: RouteContext<typeof listPostsSchema, "/users/:userId/posts">) {
+    return {
+      userId: ctx.params.userId, // string
+      page: ctx.query.page, // number
+      limit: ctx.query.limit, // number
+      tag: ctx.query.tag, // string | undefined
+    };
+  }
+
+  // 3. Single-argument schema form: params / headers / body are all validated (400 on error)
+  @Post(createPostSchema)
+  createPost(ctx: RouteContext<typeof createPostSchema>) {
+    return {
+      userId: ctx.params.userId, // string (UUID)
+      idempotencyKey: ctx.headers["x-idempotency-key"], // string | undefined
+      title: ctx.body.title, // string
+      content: ctx.body.content, // string
+    };
+  }
+}
+```
+
+If you prefer not to write `RouteContext<...>` annotations at all, use functional `defineController`: calling `r.get("/:id", schema, (ctx) => ...)` infers the full `ctx` type automatically from the path literal and `schema`.
+
+:::info Why doesn't `RouteContext` accept raw TypeScript interfaces for `query` or `body`?
+
+Without a schema, `ctx.query` is a `URLSearchParams` instance at runtime, `ctx.headers` is a `Headers` instance, and the request body stream is never eagerly parsed. Allowing a compile-time-only type such as `RouteContext<{ query: { page: number } }>` would make static types contradict the runtime values (`ctx.query.page` would be `undefined`). Driving types through `defineRouteSchemas` (compatible with Zod, Valibot, ArkType, TypeBox, and `createSchemaAdapter`) guarantees **100% parity between static types and validated runtime data**. See [Validation & Schemas](/en/web/validation) for details.
+
+:::
+
 ### Client IP and `server.trustedProxies`
 
 By default, `ctx.ip` ignores `X-Forwarded-For` to prevent IP spoofing and returns the direct TCP peer address. When deployed behind reverse proxies (Nginx, Cloudflare, ALB, Envoy), configure `server.trustedProxies`:
@@ -333,7 +419,7 @@ async generateReport(ctx: RouteContext<"/reports/:id">) {
 
 ## Response Normalization and Helpers
 
-Handlers can return plain values, a `Response`, or call the response helpers on `input` / package exports (`json`, `text`, `html`, `redirect`, `noContent`).
+Handlers can return plain values, a `Response`, or call the response helpers on `ctx` / package exports (`json`, `text`, `html`, `redirect`, `noContent`).
 
 ### Return Value Normalization Rules
 
@@ -385,4 +471,4 @@ export class JobsController {
 
 ## Cookies & Signed Cookies
 
-`ctx.cookies` (`ctx.cookies` in handlers) provides lazy RFC 6265 parsing, browser prefix validation (`__Secure-`, `__Host-`, `SameSite=None`), HMAC-SHA256 signing with zero-downtime key rotation (`setSigned` / `getSigned`), and deferred `Set-Cookie` emission. See the dedicated [Cookies & Signed Cookies](/en/web/cookies) guide for the full API, rotation workflow, and CORS/CSRF security pairing.
+`ctx.cookies` provides lazy RFC 6265 parsing, browser prefix validation (`__Secure-`, `__Host-`, `SameSite=None`), HMAC-SHA256 signing with zero-downtime key rotation (`setSigned` / `getSigned`), and deferred `Set-Cookie` emission. See the dedicated [Cookies & Signed Cookies](/en/web/cookies) guide for the full API, rotation workflow, and CORS/CSRF security pairing.

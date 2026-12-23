@@ -8,7 +8,7 @@
 
 `@sunxjs/http` 提供完整的标准 HTTP 方法装饰器：
 
-- `@Controller(prefix?)` / `@Controller(options)` / `@Controller(prefix, options)`：声明控制器前缀、局部中间件与端点排除规则（详见下方 [`@Controller` 属性与端点排除](#controller-属性与端点排除)）。
+- `@Controller(prefix?)` / `@Controller(options)` / `@Controller(prefix, options)`：声明控制器前缀、局部中间件、控制器级超时时间与端点筛选规则（详见下方 [`@Controller` 属性与端点排除](#controller-属性与端点排除)）。
 - `@Get(path?, schemas?)`
 - `@Post(path?, schemas?)`（默认成功状态码 `201`）
 - `@Put(path?, schemas?)`
@@ -82,6 +82,7 @@ export class UsersController {
 | `prefix` | `string` | `"/"` | Controller 路由前缀（如 `"/users"`，自动归一化；不可与 `path` 同时指定） |
 | `path` | `string` | `undefined` | `prefix` 的等价别名，便于与 `defineController({ path })` 保持一致（不可与 `prefix` 同时指定） |
 | `middleware` | `readonly MiddlewareInput[]` | `undefined` | 仅作用于当前 Controller 全部路由的局部中间件，与类级 `@Middleware(...)` 等价，支持纯函数、实例对象与 DI Token |
+| `timeout` | `number` | `undefined` | 作用于当前 Controller 下全部路由的超时时间（单位毫秒，支持沿基类继承）；优先级：`路由 timeout > Controller timeout > 全局 timeout > 无超时（0）`，详见 [请求超时](/web/timeouts) |
 | `includes` | `readonly ControllerIncludeRule[]` | `[]` | 路由白名单列表（`undefined` 或 `[]` 时不做限制）；启用后仅匹配规则的端点进入候选集 |
 | `excludes` | `readonly ControllerExcludeRule[]` | `[]` | 需要排除的端点列表（`undefined` 或 `[]` 时不做限制）；与 `includes` 同时非空时参考 `tsconfig.json` 模式：**先按 `includes` 圈定候选路由，再按 `excludes` 从中剔除**。被过滤的端点既不会注册为 HTTP 路由，也不会出现在 `@sunxjs/openapi` 文档中 |
 
@@ -164,7 +165,7 @@ export class InternalController {
 
 ### 函数式写法：`defineController`
 
-如果偏好函数式风格、不想编写 `class` 与装饰器，可以使用 `defineController()`。它支持通过 `inject` 元组注入依赖，并利用路由构建器 `r`（`get` / `post` / `put` / `patch` / `delete` / `head` / `options` / `sse` / `route`）自动推导 `ctx.params` 与 Schema 输入类型，同时支持控制器级/单路由级 `middleware`、`metadata`、`decorators` 以及 `includes` / `excludes`：
+如果偏好函数式风格、不想编写 `class` 与装饰器，可以使用 `defineController()`。它支持通过 `inject` 元组注入依赖，并利用路由构建器 `r`（`get` / `post` / `put` / `patch` / `delete` / `head` / `options` / `sse` / `route`）自动推导 `ctx.params` 与 Schema 输入类型，同时支持控制器级/单路由级 `middleware`、`timeout`、`metadata`、`decorators` 以及 `includes` / `excludes`：
 
 ```ts
 import { defineController } from "@sunxjs/http";
@@ -287,6 +288,91 @@ HttpModule.forRoot({
 | `abort(reason?)` | `void` | 主动中止当前请求信号 |
 | `json` / `text` / `html` / `redirect` / `noContent` | 响应构造助手 | 快速生成标准 Web `Response` |
 
+### `RouteContext` 泛型与类型安全
+
+`RouteContext<SOrPath, Path>` 接受路径模板字面量或 `RouteSchemas`（由 `defineRouteSchemas` 构造），用于为控制器处理器提供精确的类型推导：
+
+| 泛型写法 | `ctx.params` 类型 | `ctx.query` / `ctx.headers` 类型 | `ctx.body` 类型 | 说明 |
+| --- | --- | --- | --- | --- |
+| `RouteContext` | `Readonly<Record<string, string>>` | `URLSearchParams` / `Headers` | 无 | 原始视图，需自行调用 `ctx.request.json()` |
+| `RouteContext<"/users/:userId/posts/:postId">` | `{ readonly userId: string; readonly postId: string }` | `URLSearchParams` / `Headers` | 无 | 纯编译期路径参数推导（通配符 `*` 推导为 `params["*"]`），零运行期校验开销 |
+| `RouteContext<typeof schema>` | 优先取 `schema.params`；否则从 `schema.path` 推导 | 声明对应字段时取校验输出类型，未声明保持原始类型 | 声明 `schema.body` 时存在 | 同时支持 `@Get(schema)` 单参数写法（当 `schema` 包含 `path`） |
+| `RouteContext<typeof schema, "/users/:userId/posts">` | 优先取 `schema.params`；否则从第二个泛型路径模板推导 | 同上 | 同上 | 当路径写在装饰器第一参数且仅校验 `query` / `body` 时使用 |
+
+```ts
+import {
+  Controller,
+  defineRouteSchemas,
+  Get,
+  Post,
+  type RouteContext,
+} from "@sunxjs/http";
+import { z } from "zod";
+
+// 仅校验 query，路径参数保持字符串并由路径模板推导
+const listPostsSchema = defineRouteSchemas({
+  query: z.object({
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().max(100).default(20),
+    tag: z.string().optional(),
+  }),
+});
+
+// 在 schema 中声明 path，可直接配合单参数 @Post(createPostSchema) 使用
+const createPostSchema = defineRouteSchemas({
+  path: "/users/:userId/posts",
+  params: z.object({ userId: z.string().uuid() }),
+  headers: z.object({ "x-idempotency-key": z.string().min(1).optional() }),
+  body: z.object({
+    title: z.string().min(1),
+    content: z.string().min(1),
+  }),
+});
+
+@Controller("/api")
+export class PostsController {
+  // 1. 仅使用路径模板泛型：零运行期 Schema 开销，params 具备精确字段提示
+  @Get("/users/:userId/posts/:postId")
+  getPost(ctx: RouteContext<"/users/:userId/posts/:postId">) {
+    return {
+      userId: ctx.params.userId, // string
+      postId: ctx.params.postId, // string
+      format: ctx.query.get("format") ?? "json", // URLSearchParams
+    };
+  }
+
+  // 2. Schema + 路径模板联合泛型：query 来自 Zod 校验，params.userId 来自路径模板
+  @Get("/users/:userId/posts", listPostsSchema)
+  listPosts(ctx: RouteContext<typeof listPostsSchema, "/users/:userId/posts">) {
+    return {
+      userId: ctx.params.userId, // string
+      page: ctx.query.page, // number
+      limit: ctx.query.limit, // number
+      tag: ctx.query.tag, // string | undefined
+    };
+  }
+
+  // 3. 单参数 Schema 写法：params / headers / body 全部强类型且运行期自动校验（失败返回 400）
+  @Post(createPostSchema)
+  createPost(ctx: RouteContext<typeof createPostSchema>) {
+    return {
+      userId: ctx.params.userId, // string (UUID)
+      idempotencyKey: ctx.headers["x-idempotency-key"], // string | undefined
+      title: ctx.body.title, // string
+      content: ctx.body.content, // string
+    };
+  }
+}
+```
+
+此外，如果你偏好完全免手写 `RouteContext<...>` 泛型注解，可以使用函数式 `defineController`：调用 `r.get("/:id", schema, (ctx) => ...)` 时，TypeScript 会自动从路径字面量与 `schema` 推导出完整的 `ctx` 类型。
+
+:::info 为什么 `RouteContext` 不接受纯 TypeScript 接口来约束 `query` / `body`？
+
+未绑定 Schema 时，运行期的 `ctx.query` 是 `URLSearchParams` 实例、`ctx.headers` 是 `Headers` 实例，且框架不会预先消费请求体流。如果允许 `RouteContext<{ query: { page: number } }>` 这样的纯编译期接口，类型系统就会与运行期对象产生背离（运行时访问 `ctx.query.page` 实际为 `undefined`）。通过 `defineRouteSchemas`（兼容 Zod / Valibot / ArkType / TypeBox 与 `createSchemaAdapter`）驱动类型推导，可以保证**编译期类型与运行期数据结构 100% 一致**。详见 [请求校验与 Schema](/web/validation)。
+
+:::
+
 ### 客户端 IP 与 `server.trustedProxies`
 
 `ctx.ip` 默认忽略 `X-Forwarded-For` 请求头以防止客户端伪造 IP，直接返回底层 TCP 对端地址。在反向代理（Nginx、Cloudflare、ALB、Envoy）之后部署时，通过 `server.trustedProxies` 精确声明信任边界：
@@ -386,4 +472,4 @@ export class JobsController {
 
 ## Cookie 读取、签名与安全校验
 
-`ctx.cookies`（处理器中为 `ctx.cookies`）提供 RFC 6265 懒解析、安全前缀校验（`__Secure-` / `__Host-` / `SameSite=None`）、HMAC-SHA256 签名与零停机密钥轮换（`setSigned` / `getSigned`）以及响应前延迟提交能力。完整 API、密钥轮换流程与 CORS/CSRF 组合最佳实践见独立章节 [Cookie 管理与签名](/web/cookies)。
+`ctx.cookies` 提供 RFC 6265 懒解析、安全前缀校验（`__Secure-` / `__Host-` / `SameSite=None`）、HMAC-SHA256 签名与零停机密钥轮换（`setSigned` / `getSigned`）以及响应前延迟提交能力。完整 API、密钥轮换流程与 CORS/CSRF 组合最佳实践见独立章节 [Cookie 管理与签名](/web/cookies)。

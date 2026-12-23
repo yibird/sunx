@@ -23,7 +23,7 @@ export const cacheModule = CacheModule.forRoot({
     enabled: true,
     maxEntries: 50_000,
     defaultTtl: 30_000, // L2 命中回填到 L1 的最大寿命上限：30 秒
-    sweepIntervalMs: 60_000,
+    sweepInterval: 60_000,
   },
   remote: {
     enabled: true,
@@ -62,7 +62,7 @@ export const cacheModule = CacheModule.forRoot({
 | `local.ownsStore` | `boolean` | `false`（自定义 Store） | 是否由 `Cache.close()` 关闭外部传入的 `local.store`（仅自定义 Store 时可设） |
 | `local.maxEntries` | `number` | `10_000` | 仅作用于自动创建的内部 `MemoryStore` 最大条目数 |
 | `local.defaultTtl` | `number` | `30_000` | 多级模式下 L2 命中回填 L1 的 TTL 上限（毫秒）；`0` 表示当 L2 永不过期时 L1 也永不过期 |
-| `local.sweepIntervalMs` | `number` | `0` | 仅作用于内部 `MemoryStore` 的后台定期清理间隔（毫秒，上限 `2,147,483,647`） |
+| `local.sweepInterval` | `number` | `0` | 仅作用于内部 `MemoryStore` 的后台定期清理间隔（毫秒，上限 `2,147,483,647`） |
 | `remote.enabled` | `boolean` | 推断自 `remote.store` | 是否启用远程 L2 缓存 |
 | `remote.store` | `CacheStore` | `undefined` | 远程 L2 `CacheStore` 实例；`remote.enabled` 为 `true` 时必填 |
 | `remote.ownsStore` | `boolean` | `false` | 是否由 `Cache.close()` 关闭外部传入的 `remote.store` |

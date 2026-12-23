@@ -20,13 +20,22 @@ bun add @sunxjs/http-webhook
 | `preset` | `"hmac" \| "standard" \| "stripe" \| "github"` | `"hmac"` | 签名协议预设 |
 | `algorithm` | `"sha256" \| "sha512"` | `"sha256"` | HMAC 哈希算法 |
 | `encoding` | `"hex" \| "base64" \| "base64url"` | `"standard"` 为 `"base64"`，其余 `"hex"` | 摘要编码格式 |
-| `signatureHeader` | `string` | 随预设 | 自定义签名请求头名 |
-| `timestampHeader` | `string \| false` | 随预设 | 自定义时间戳请求头名；传 `false` 禁用时间戳检查 |
-| `idHeader` | `string \| false` | 随预设 | 自定义投递/消息 ID 请求头名 |
+| `signatureHeader` | `string` | 随预设（见下表） | 自定义签名请求头名 |
+| `timestampHeader` | `string \| false` | 随预设（见下表） | 自定义时间戳请求头名；传 `false` 禁用时间戳检查 |
+| `idHeader` | `string \| false` | 随预设（见下表） | 自定义投递/消息 ID 请求头名 |
 | `toleranceSec` | `number` | `300` | 最大时间戳偏差秒数（传 `0` 跳过窗口判断） |
 | `maxBytes` | `number` | `5_242_880`（5 MiB） | 最大原始请求体字节数（正整数） |
 | `now` | `() => number` | `Date.now` | 可选时钟函数（毫秒），便于确定性单测 |
 | `skip` | `(ctx: HttpContext) => boolean` | `undefined` | 返回 `true` 时跳过验签 |
+
+#### 预设默认请求头
+
+| 预设 | `signatureHeader` | `timestampHeader` | `idHeader` |
+| --- | --- | --- | --- |
+| `"hmac"`（默认） | `x-webhook-signature` | `x-webhook-timestamp` | `x-webhook-id` |
+| `"standard"` | `webhook-signature` | `webhook-timestamp` | `webhook-id` |
+| `"stripe"` | `stripe-signature` | `false`（内置于签名头） | `false` |
+| `"github"` | `x-hub-signature-256` | `false` | `x-github-delivery` |
 
 ### 导出工具与上下文
 
@@ -53,12 +62,14 @@ export class BillingWebhookController {
   )
   @Post("/stripe")
   handleStripe(ctx: RouteContext) {
-    const wh = getWebhook(input)!;
+    const wh = getWebhook(ctx)!;
     const event = wh.json<{ id: string; type: string }>();
     return { ok: true, eventId: event.id, keyIndex: wh.matchedSecretIndex };
   }
 }
 ```
+
+验签通过后返回示例：`{ "ok": true, "eventId": "evt_123", "keyIndex": 0 }`（命中 `secret[0]`）；签名不匹配或超过 `toleranceSec` 时返回 HTTP `401`。
 
 ### 进阶：测试中使用 `signWebhookPayload()` 构造合法请求
 

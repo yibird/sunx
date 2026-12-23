@@ -21,8 +21,8 @@ Before configuring a limiter, understand how the three classic algorithms compar
 ## Key Options & Capabilities
 
 - **Exceed behavior (`mode`)**:
-  - `"reject"` (default): Immediately throws `RateLimitExceededError` (with `limit`, `remaining`, `resetAt`, `retryAfterMs`, and `key`).
-  - `"wait"`: Smoothly sleeps for `retryAfterMs` up to `maxWaitMs` (defaults to `windowMs`) while honoring `AbortSignal`, throwing `RateLimitExceededError` only if quota will not recover in time.
+  - `"reject"` (default): Immediately throws `RateLimitExceededError` (with `limit`, `remaining`, `resetAt`, `retryAfter`, and `key`).
+  - `"wait"`: Smoothly sleeps for `retryAfter` up to `maxWait` (defaults to `window`) while honoring `AbortSignal`, throwing `RateLimitExceededError` only if quota will not recover in time.
 - **Pluggable store with leak protection**: Defaults to an in-process `MemoryRateLimitStore` with bounded LRU eviction (`maxKeys: 10_000` by default) to prevent high-cardinality IP attacks from exhausting RAM. For multi-pod deployments, swap in [`RedisRateLimitStore`](./redis-rate-limit).
 - **Store failure handling (`failureMode`)**: Defaults to `"fail-open"` (logs a warning and admits traffic if Redis blips so core APIs stay up). Use `"fail-closed"` for strict billing/abuse gates to throw `ResilienceStoreError`.
 
@@ -37,7 +37,7 @@ const loginLimiter = rateLimiter({
   name: "login-limit",
   algorithm: "sliding-window",
   limit: 2,
-  windowMs: 60_000,
+  window: 60_000,
   mode: "reject",
 });
 
@@ -51,7 +51,7 @@ try {
     console.log("Rejected!", {
       error: err.name,              // "RateLimitExceededError"
       remaining: err.remaining,     // 0
-      retryAfterMs: err.retryAfterMs,
+      retryAfter: err.retryAfter,
     });
   }
 }
@@ -61,10 +61,10 @@ const llmLimiter = rateLimiter({
   name: "llm-tokens",
   algorithm: "token-bucket",
   limit: 10,             // burst capacity of 10 units
-  windowMs: 1_000,
+  window: 1_000,
   refillPerSecond: 10,   // smoothly refills 10 tokens/sec
   mode: "wait",          // wait up to 500ms for tokens to refill
-  maxWaitMs: 500,
+  maxWait: 500,
 });
 
 // First batch spends 6 tokens; second batch smoothly waits ~200ms and succeeds

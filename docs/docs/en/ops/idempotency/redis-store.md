@@ -29,21 +29,21 @@ t = 35s  Request A wakes up unaware its lock expired:
 `@sunxjs/idempotency` generates a unique UUIDv7 **`lockToken` (fencing token)** on every `begin()` and runs **4 atomic Lua scripts** inside Redis so token verification and state mutation happen as one indivisible operation:
 
 ```text
-1. ACQUIRE_LUA  ──▶ If absent, atomically writes { state: "processing", lockToken, fingerprint } + PX lockTtlMs;
+1. ACQUIRE_LUA  ──▶ If absent, atomically writes { state: "processing", lockToken, fingerprint } + PX lockTtl;
                     if present, returns the existing record verbatim (zero TOCTOU race)
-2. EXTEND_LUA   ──▶ Background heartbeat renews every lockTtlMs / 3 (default 10s);
+2. EXTEND_LUA   ──▶ Background heartbeat renews every lockTtl / 3 (default 10s);
                     extends PX only if state == "processing" && lockToken == ARGV[1]
-3. COMPLETE_LUA ──▶ Transitions to state = "completed" + PX ttlMs only if state == "processing" && lockToken == ARGV[1];
+3. COMPLETE_LUA ──▶ Transitions to state = "completed" + PX ttl only if state == "processing" && lockToken == ARGV[1];
                     stale Request A with old tok-A is rejected (returns 0)!
 4. RELEASE_LUA  ──▶ Atomically DELs only if state == "processing" && lockToken == ARGV[1];
                     stale Request A can never delete Request B's active lock!
 ```
 
-:::tip Background Heartbeat Renewal (`renewIntervalMs`)
+:::tip Background Heartbeat Renewal (`renewInterval`)
 
-When `lockTtlMs >= 3000`, `IdempotencyService` automatically starts a background heartbeat every `Math.floor(lockTtlMs / 3)` ms (10s for a 30s lock) calling `store.extend(key, lockToken, lockTtlMs)`:
+When `lockTtl >= 3000`, `IdempotencyService` automatically starts a background heartbeat every `Math.floor(lockTtl / 3)` ms (10s for a 30s lock) calling `store.extend(key, lockToken, lockTtl)`:
 
-- Customize via `renewIntervalMs` (or pass `0` to disable).
+- Customize via `renewInterval` (or pass `0` to disable).
 - Stops automatically if `store.extend()` returns `false` (lock lost or expired).
 - Uses `.unref?.()` timers and cleans up immediately on `complete()`, `release()`, or `close()`.
 
@@ -88,8 +88,8 @@ const redisModule = defineModule({
 // Option 1 (Concise): Pass shared client directly; ownsClient defaults to false
 const simpleIdempotencyModule = IdempotencyModule.forRoot({
   redis: sharedRedis,
-  ttlMs: 24 * 60 * 60 * 1000, // Keep completed responses for 24h
-  lockTtlMs: 30_000,          // 30s in-flight lock lease
+  ttl: 24 * 60 * 60 * 1000, // Keep completed responses for 24h
+  lockTtl: 30_000,          // 30s in-flight lock lease
 });
 
 // Option 2 (Recommended for DI): Inject shared Redis via forRootAsync with custom keyPrefix
@@ -102,9 +102,9 @@ const idempotencyModule = IdempotencyModule.forRootAsync({
       ownsClient: false,                   // Shared connection: never closed on store.close()
       keyPrefix: "myapp:prod:idempotency", // Isolate production keyspace
     }),
-    ttlMs: 24 * 60 * 60 * 1000,
-    lockTtlMs: 30_000,
-    renewIntervalMs: 10_000,               // Renew lock lease every 10s
+    ttl: 24 * 60 * 60 * 1000,
+    lockTtl: 30_000,
+    renewInterval: 10_000,               // Renew lock lease every 10s
     failureMode: "fail-closed",            // Prefer 503 over double-charging on Redis outage
   }),
 });

@@ -219,8 +219,8 @@ import { Injectable } from "@sunxjs/core";
 class TokenService {
   constructor(private readonly clock: TestClock) {}
 
-  issue(ttlMs: number) {
-    return { expiresAt: this.clock.now() + ttlMs };
+  issue(ttl: number) {
+    return { expiresAt: this.clock.now() + ttl };
   }
 
   isExpired(expiresAt: number) {
@@ -293,9 +293,9 @@ test("records and asserts EventBus emissions", async () => {
   app.eventsRecorder.expectEmitted("user.registered", (p) => p.email === "alice@example.com");
   app.eventsRecorder.expectNotEmitted("user.deleted");
 
-  // 对异步发出的事件，也可使用 waitFor(event, { timeoutMs?, predicate? })
+  // 对异步发出的事件，也可使用 waitFor(event, { timeout?, predicate? })
   const latest = await app.eventsRecorder.waitFor("user.registered", {
-    timeoutMs: 1_000,
+    timeout: 1_000,
     predicate: (p) => p.id === "u_1",
   });
   expect(latest.email).toBe("alice@example.com");

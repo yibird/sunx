@@ -4,13 +4,24 @@ title: 总览
 
 # 总览
 
-`@sunxjs/observability` 为 Sunx 全家桶提供**零第三方运行时依赖**的可观测性基础设施：一套极简的 `Telemetry` 契约、**7 大子系统**（HTTP、RPC、Cache、Storage、Queue、Schedule、Email）开箱即用的观测桥接器，以及内置的 **Prometheus 0.0.4 内存导出器** 与 **OpenTelemetry 适配器**。
+`@sunxjs/observability` 为 Sunx 全家桶提供**零第三方运行时依赖**的可观测性基础设施：一套极简的 `Telemetry` 契约、**11 大子系统**（HTTP、RPC、SQL、Auth、Cache、Storage、Queue、Schedule、Email、Idempotency、Resilience）开箱即用的观测桥接器，以及内置的 **Prometheus 0.0.4 内存导出器** 与 **OpenTelemetry 适配器**。
 
 它的设计原则非常克制：
 
 - **零核心污染**：不向 `@sunxjs/core` 注入任何指标或追踪代码；不使用 `@sunxjs/observability` 时，框架运行时零额外开销。
 - **零 SDK 强绑定**：业务代码只面向 `Telemetry` 接口，不锁定特定版本的 Prometheus 或 OpenTelemetry SDK。
 - **零隐私与防爆设计**：所有内置桥接默认遵守低基数与零 PII 约定，并通过旁路异常隔离保证监控故障绝不影响主业务。
+
+## 安装
+
+```bash
+bun add @sunxjs/core @sunxjs/observability
+```
+
+`@sunxjs/observability` 零第三方运行时依赖，直接内置：
+- **11 个子系统桥接**（`@sunxjs/observability/http`、`/rpc`、`/sql`、`/auth`、`/cache`、`/storage`、`/queue`、`/schedule`、`/email`、`/idempotency`、`/resilience`）
+- **Prometheus 0.0.4 内存导出器**（`@sunxjs/observability/prometheus`）
+- **OpenTelemetry 适配器**（`@sunxjs/observability/otel`，按需自行安装 `@opentelemetry/api`）
 
 ---
 
@@ -44,13 +55,13 @@ title: 总览
 | 异步队列 | `queue.job: "issue-receipt"` | `jobId: "0196e8c2-..."` | 查询彻底卡死 |
 | 邮件发送 | `email.template: "order-receipt"` | `to: "alice@example.com"` | 既打爆内存，又造成 **PII 隐私泄露** |
 
-`@sunxjs/observability` 的全部 7 大内置桥接严禁写入业务 Key、对象 Key、`jobId`、原始 URL 路径、邮箱地址或请求体；内置 Prometheus 导出器还提供 `maxSeries` 上限保护。
+`@sunxjs/observability` 的全部 11 大内置桥接严禁写入业务 Key、对象 Key、`jobId`、原始 URL 路径、邮箱地址或请求体；内置 Prometheus 导出器还提供 `maxSeries` 与 `maxSeriesPerMetric` 上限保护。
 
 ---
 
 ## 二、极简 `Telemetry` 契约与旁路故障隔离
 
-### 1. `Telemetry` 核心接口（仅 6 个可选方法）
+### 1. `Telemetry` 核心接口（仅 7 个可选方法）
 
 ```ts
 export type TelemetryAttributeValue = string | number | boolean | undefined;
@@ -74,6 +85,7 @@ export interface Telemetry {
   readonly extractContext?: (headers: Headers) => unknown;
   readonly injectContext?: (carrier: Headers | Record<string, string>) => void;
   counter?(name: string, value?: number, attributes?: TelemetryAttributes): void;
+  gauge?(name: string, value: number, attributes?: TelemetryAttributes): void;
   histogram?(name: string, value: number, attributes?: TelemetryAttributes): void;
 }
 ```
@@ -108,10 +120,10 @@ const telemetry = composeTelemetry(prometheus);
 class CheckoutService {
   constructor(private readonly telemetry: Telemetry) {}
 
-  completeCheckout(channel: "web" | "mobile", durationMs: number): void {
+  completeCheckout(channel: "web" | "mobile", duration: number): void {
     // 业务层自定义低基数指标，使用 safeTelemetry 保证零业务影响
     safeTelemetry(() => this.telemetry.counter?.("orders.checkout.completed", 1, { channel }));
-    safeTelemetry(() => this.telemetry.histogram?.("orders.checkout.duration", durationMs, { channel }));
+    safeTelemetry(() => this.telemetry.histogram?.("orders.checkout.duration", duration, { channel }));
   }
 }
 

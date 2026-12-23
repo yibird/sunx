@@ -1,5 +1,4 @@
 [
-  { "type": "file", "name": "overview", "label": "总览" },
   {
     "type": "dir",
     "name": "storage",

@@ -83,7 +83,7 @@ export const AppSmsModule = SmsModule.forRoot({
 ### 第 1 步：定义选项、类型化 Token 与客户端接口
 
 ```ts
-// src/modules/sms/sms.tokens.ts
+// src/features/sms/sms.tokens.ts
 import { createToken, type Disposable } from "@sunxjs/core";
 
 export interface SmsOptions {
@@ -109,7 +109,7 @@ export const SMS_CLIENT = createToken<SmsClient>("sms:client");
 把 `SMS_CLIENT` 的构造逻辑沉淀为单一 `provideFactory()`，避免在 `forRoot()` 与 `forRootAsync()` 里重复书写：
 
 ```ts
-// src/modules/sms/sms.client.ts
+// src/features/sms/sms.client.ts
 import { LOGGER, provideFactory, type Logger } from "@sunxjs/core";
 import { SMS_CLIENT, SMS_OPTIONS, type SmsClient, type SmsOptions } from "./sms.tokens.ts";
 
@@ -173,7 +173,7 @@ export interface AsyncModuleConfig<Options, D extends readonly ProviderDependenc
 完整模块实现如下：
 
 ```ts
-// src/modules/sms/sms.module.ts
+// src/features/sms/sms.module.ts
 import {
   defineModule,
   type AsyncModuleConfig,
@@ -233,7 +233,7 @@ export const SmsModule = {
 // src/app.module.ts
 import { Config, createApp, defineModule, Injectable } from "@sunxjs/core";
 import { z } from "zod";
-import { SMS_CLIENT, SmsModule, type SmsClient } from "./modules/sms/index.ts";
+import { SMS_CLIENT, SmsModule, type SmsClient } from "./features/sms/index.ts";
 
 const envSchema = z.object({
   sms: z.object({
@@ -273,9 +273,12 @@ const app = createApp(RootModule, {
   config: {
     schema: envSchema,
     as: AppConfig,
+    // 读取 APP_SMS__API_KEY / APP_SMS__SENDER_ID 并映射为 { sms: { apiKey, senderId } }
     env: {
-      SMS__API_KEY: "sms.apiKey",
-      SMS__SENDER_ID: "sms.senderId",
+      prefix: "APP_",
+      separator: "__",
+      lowercase: true,
+      coerce: true,
     },
   },
 });

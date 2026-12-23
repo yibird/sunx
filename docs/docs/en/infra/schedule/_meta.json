@@ -1,9 +1,11 @@
 [
-  "index",
-  { "type": "file", "name": "runtime-control", "label": "Dynamic Control, Overlap & Cancellation" },
+  { "type": "file", "name": "quick-start", "label": "Quick Start & Module Setup" },
+  { "type": "file", "name": "decorators", "label": "Decorators & Task Context" },
+  { "type": "file", "name": "runtime-control", "label": "Scheduler API & Dynamic Scheduling" },
+  { "type": "file", "name": "cancellation", "label": "Timeouts & Cancellation" },
   {
     "type": "file",
     "name": "extensions-and-patterns",
-    "label": "Extensions & Distributed Patterns"
+    "label": "Hooks, Events, Errors & Distributed Patterns"
   }
 ]

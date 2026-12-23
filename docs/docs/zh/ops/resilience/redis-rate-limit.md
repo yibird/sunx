@@ -25,7 +25,7 @@ title: Redis 分布式限流
 | `client` | `RedisRateLimitClient` | `undefined` | 复用外部共享的 `Bun.RedisClient` 或 `ioredis` 实例（生产推荐） |
 | `url` | `string` | `undefined` | 未传 `client` 时用于创建内部 `Bun.RedisClient` 的连接串 |
 | `ownsClient` | `boolean` | 传 `client` 时 `false`；传 `url` 时 `true` | 控制 `store.close()` 是否关闭底层 Redis 连接 |
-| `keyPrefix` | `string` | `"sunx:ratelimit"` | Redis 键命名空间前缀（最终键形如 `${keyPrefix}:${key}`） |
+| `keyPrefix` | `string` | `"sunx:resilience:ratelimit"` | Redis 键命名空间前缀（最终键形如 `${keyPrefix}:${key}`） |
 | `clock` | `ResilienceClock` | `systemResilienceClock` | 可注入时钟，便于确定性单元测试 |
 
 ---
@@ -49,7 +49,7 @@ export const clusterApiLimiter = rateLimiter({
   name: "cluster-api-limit",
   algorithm: "sliding-window", // 也支持 "token-bucket"
   limit: 120,
-  windowMs: 60_000,
+  window: 60_000,
   store: redisStore,
   ownsStore: false,            // 多个限流器共享同一个 redisStore 时设为 false，由应用统一关闭
   // Redis 抖动降级策略：

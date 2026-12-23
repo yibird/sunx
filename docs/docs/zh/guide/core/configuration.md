@@ -1,11 +1,11 @@
 # 配置管理
 
-生产环境最令人头疼的故障之一，就是“代码在本地一切正常，发到线上半小时后某个冷门接口触发时才发现少配了一个环境变量”；另一个常见痛点则是到处散落弱类型的 `config.get("http.timeoutMs", 15_000)`——键名拼错无法在编译期发现，默认值也要在多个业务文件里重复写。
+生产环境最令人头疼的故障之一，就是“代码在本地一切正常，发到线上半小时后某个冷门接口触发时才发现少配了一个环境变量”；另一个常见痛点则是到处散落弱类型的 `config.get("http.timeout", 15_000)`——键名拼错无法在编译期发现，默认值也要在多个业务文件里重复写。
 
 `@sunxjs/core` 内置了一套零第三方依赖的**强类型配置系统**：
 
 - **强类型 `Config<T>` 类**：既是运行时 DI Token，又是 TypeScript 类型；配合派生类 `class AppConfig extends Config<AppConfigValues> {}`，在构造函数注入和 `forRootAsync({ inject: [AppConfig] })` 中全程保持完整类型推导。
-- **零样板读取**：通过 `config.values.http.timeoutMs` 直接属性访问（任意嵌套深度），或使用编译期校验路径的 `config.get("http.timeoutMs")` / `config.getOrThrow("redis.url")`——拼错路径当场报 TypeScript 错误。
+- **零样板读取**：通过 `config.values.http.timeout` 直接属性访问（任意嵌套深度），或使用编译期校验路径的 `config.get("http.timeout")` / `config.getOrThrow("redis.url")`——拼错路径当场报 TypeScript 错误。
 - **随处可读、全局内置**：在 `createApp(..., { config })` 传入配置或 `as: AppConfig` 后，`Config` 与 `AppConfig` 自动作为内建 Token 对全部模块可见，无需在每个业务模块重复 `imports`。
 - **多环境叠加 + 启动期校验**：公共配置文件 → 环境专属文件（如 `config.production.json`）→ 环境变量（最高优先级）→ `schema` 校验与默认值补齐，缺键或类型错误在启动期直接拦截。
 
@@ -30,7 +30,7 @@ export const appConfigSchema = z.object({
       hostname: z.string().default("0.0.0.0"),
       port: z.coerce.number().int().min(1).max(65535).default(3000),
       prefix: z.string().default("/api/v1"),
-      timeoutMs: z.coerce.number().int().positive().default(15_000),
+      timeout: z.coerce.number().int().positive().default(15_000),
     })
     .default({}),
   database: z.object({
@@ -57,7 +57,7 @@ export class AppConfig extends Config<AppConfigValues> {}
 :::tip 为什么推荐声明 `class AppConfig extends Config<AppConfigValues> {}`？
 
 1. **直接适配 `@sunxjs/transform`**：普通非泛型类可直接写在构造函数 `constructor(private readonly config: AppConfig)` 中，无需 `@Injectable` 或 `Injected<typeof ...>` 包装。
-2. **`forRootAsync` 工厂完整保留类型**：`inject: [AppConfig]` 会把工厂参数精确推导为 `AppConfig`（而非泛化的 `Config<Record<string, unknown>>`），让 `config.values.http.timeoutMs` 与 `config.get("http.timeoutMs")` 享有完整自动补全与编译期检查。
+2. **`forRootAsync` 工厂完整保留类型**：`inject: [AppConfig]` 会把工厂参数精确推导为 `AppConfig`（而非泛化的 `Config<Record<string, unknown>>`），让 `config.values.http.timeout` 与 `config.get("http.timeout")` 享有完整自动补全与编译期检查。
 3. **兼容基础库**：当配置以 `as: AppConfig` 或 `new AppConfig(values)` 注册时，`@sunxjs/core` 会把**同一个实例**同时绑定到 `AppConfig` 和基类 `Config`，只认识基类 `Config` 的通用库也能无缝注入。
 
 :::
@@ -74,8 +74,8 @@ export class Config<T extends object = Record<string, unknown>> {
 }
 ```
 
-- **`config.values`**：完整的已校验配置对象，最适合直接属性访问（如 `config.values.http.timeoutMs`）、对象解构或访问超过 3 层的深层嵌套字段。
-- **`config.get(path)`**：支持顶层键与 2~3 段点分路径（如 `"http.port"`、`"database.pool.max"`）。路径和返回类型都在**编译期按 `T` 校验**——写错字段名（如 `config.get("http.timoutMs")`）会直接触发 TypeScript 编译错误；若顶层存在字面量含点键（如 `"a.b"`），优先读取该顶层键。内部严格使用 `Object.hasOwn()`，绝不沿原型链查找。
+- **`config.values`**：完整的已校验配置对象，最适合直接属性访问（如 `config.values.http.timeout`）、对象解构或访问超过 3 层的深层嵌套字段。
+- **`config.get(path)`**：支持顶层键与 2~3 段点分路径（如 `"http.port"`、`"database.pool.max"`）。路径和返回类型都在**编译期按 `T` 校验**——写错字段名（如 `config.get("http.timout")`）会直接触发 TypeScript 编译错误；若顶层存在字面量含点键（如 `"a.b"`），优先读取该顶层键。内部严格使用 `Object.hasOwn()`，绝不沿原型链查找。
 - **`config.getOrThrow(path)`**：用于校验声明为可选或可空的字段在运行时确实有值（将返回类型收窄为 `NonNullable<...>`）；仅当值为 `undefined` 或 `null` 时抛出 `ConfigError`，`false`、`0`、`""` 会原样保留。
 
 ```ts
@@ -86,7 +86,7 @@ export class MailClient {
 
   connect() {
     // 1. 直接属性访问（推荐，任意深度且零字符串开销）
-    const { hostname, port, timeoutMs } = this.config.values.http;
+    const { hostname, port, timeout } = this.config.values.http;
 
     // 2. 编译期校验的点分路径读取（返回 number）
     const maxPool = this.config.get("database.pool.max");
@@ -94,7 +94,7 @@ export class MailClient {
     // 3. 收窄可选字段为非空 string，未设置时抛出 ConfigError
     const redisUrl = this.config.getOrThrow("redis.url");
 
-    return { hostname, port, timeoutMs, maxPool, redisUrl };
+    return { hostname, port, timeout, maxPool, redisUrl };
   }
 }
 ```
@@ -108,7 +108,7 @@ import { AppConfig } from "./config.ts";
 const app = createApp(RootModule, {
   config: new AppConfig({
     app: { name: "test", env: "development" },
-    http: { hostname: "127.0.0.1", port: 3000, prefix: "/api", timeoutMs: 5_000 },
+    http: { hostname: "127.0.0.1", port: 3000, prefix: "/api", timeout: 5_000 },
     database: { url: "postgres://localhost/test", pool: { max: 5 } },
     redis: { url: undefined },
   }),
@@ -144,7 +144,7 @@ export default async ({ environment }: { environment: readonly string[] }) => ({
   app: { env: "production" },
   http: {
     port: 8080,
-    timeoutMs: 15_000,
+    timeout: 15_000,
   },
 });
 ```
@@ -267,7 +267,7 @@ export const RootModule = defineModule({
       inject: [AppConfig],
       useFactory: (config: AppConfig) => ({
         prefix: config.values.http.prefix,
-        timeout: config.values.http.timeoutMs,
+        timeout: config.values.http.timeout,
         server: {
           hostname: config.values.http.hostname,
           port: config.values.http.port,
@@ -337,4 +337,4 @@ await app.close();
 
 - 了解全框架唯一日志出口与子 Logger 上下文：[日志系统 (Logger)](/guide/core/logger)
 - 探索进程内事件解耦与依赖诊断：[事件总线 (EventBus)](/guide/core/event-bus) · [依赖诊断与错误体系](/guide/core/diagnostics)
-- 查看各功能模块的 `forRootAsync` 统一约定：[模块集成统一约定](/infra/overview)
+- 查看各功能模块的 `forRootAsync` 统一约定：[动态模块](/guide/core/dynamic-modules)

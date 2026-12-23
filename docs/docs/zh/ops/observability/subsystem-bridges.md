@@ -4,7 +4,15 @@ title: 子系统桥接
 
 # 子系统桥接
 
-`@sunxjs/observability` 为 Sunx 生态的 **7 大子系统** 提供了开箱即用的观测桥接器。所有桥接器均强制遵循**低基数**、**零 PII 隐私泄露**与**旁路故障隔离（`safeTelemetry`）**三条红线。
+`@sunxjs/observability` 为 Sunx 生态的 **11 大子系统** 提供了开箱即用的观测桥接器。所有桥接器均强制遵循**低基数**、**零 PII 隐私泄露**与**旁路故障隔离（`safeTelemetry`）**三条红线。
+
+## 安装
+
+所有桥接器均随主包按子路径导出，只需安装一次 `@sunxjs/observability`：
+
+```bash
+bun add @sunxjs/core @sunxjs/observability
+```
 
 ## 全局指标速查表
 
@@ -12,11 +20,15 @@ title: 子系统桥接
 |---|---|---|---|
 | **HTTP** | `httpTelemetry(telemetry, opts?)` | `http.server.requests`、`http.server.errors`、`http.server.duration`（ms）+ Server Span | `http.request.method`、`http.route`、`http.response.status_code`、`http.response.outcome` |
 | **RPC** | `rpcTelemetry(telemetry, opts?)` | `rpc.server.calls`、`rpc.server.errors`、`rpc.server.duration`（ms）、`rpc.server.stream.chunks` | `rpc.system`、`rpc.method`、`rpc.kind`、`rpc.outcome`、`rpc.status_code`、`error.type` |
+| **SQL** | `sqlTelemetry(telemetry, opts?)`（`@sunxjs/observability/sql`） | `sql.operations`、`sql.errors`、`sql.operation.duration`（ms）+ Span | `sql.adapter`、`sql.operation`、`sql.outcome`、`sql.command`、`sql.connection`、`error.type` |
+| **Auth** | `authTelemetry(telemetry, opts?)`（`@sunxjs/observability/auth`） | `auth.operations`、`auth.denied`、`auth.errors`、`auth.operation.duration`（ms） | `auth.realm`、`auth.operation`、`auth.outcome`、`auth.reason`、`error.type` |
 | **Cache** | `cacheTelemetry(telemetry, opts?)` | `cache.operations`、`cache.errors`、`cache.operation.duration`（ms） | `cache.operation`、`cache.outcome`、`cache.namespace`、`error.type` |
 | **Storage** | `storageTelemetry(telemetry, opts?)` | `storage.operations`、`storage.errors`、`storage.operation.duration`（ms）、`storage.operation.bytes`（bytes） | `storage.operation`、`storage.driver`、`storage.outcome`、`storage.disk`、`error.type` |
 | **Queue** | `queueTelemetry(...)` / `queueEventsTelemetry(...)` | `queue.jobs`、`queue.errors`、`queue.job.duration`（ms）、`queue.job.delay`（ms）、`queue.worker.lifecycle` | `queue.name`、`queue.job`、`queue.outcome`、`queue.driver`、`queue.worker.action`、`error.type` |
 | **Schedule** | `scheduleTelemetry(app.events, telemetry)` | `schedule.runs`、`schedule.run.duration`（ms）、`scheduler.lifecycle` | `schedule.id`、`schedule.outcome`、`schedule.skip.reason`、`scheduler.action` |
 | **Email** | `emailTelemetry(telemetry, opts?)` | `email.operations`、`email.errors`、`email.duration`（ms）、`email.recipients` | `email.operation`、`email.outcome`、`email.transport`、`email.template`、`error.type` |
+| **Idempotency** | `idempotencyTelemetry(telemetry, opts?)`（`@sunxjs/observability/idempotency`） | `idempotency.operations`、`idempotency.errors`、`idempotency.operation.duration`（ms） | `idempotency.operation`、`idempotency.store`、`idempotency.replayed`、`error.type` |
+| **Resilience** | `resilienceTelemetry(telemetry, opts?)`（`@sunxjs/observability/resilience`） | `resilience.operations`、`resilience.failures`、`resilience.rejections`、`resilience.operation.duration`（ms）、`resilience.circuit.state`、`resilience.bulkhead.active`、`resilience.bulkhead.queued` | `resilience.policy`、`resilience.kind`、`error.type` |
 
 ---
 
@@ -157,7 +169,7 @@ const uninstallQueueMetrics = queueEventsTelemetry(app.events, telemetry, {
 
 :::
 
-- **指标口径细节**：`queue.errors` 仅在 `failed` / `deadLettered` / `timedOut` 时递增（`retrying` 不算终态错误）；`queue.job.delay` 对 `enqueued` 仅记录 `delayMs > 0` 的延迟任务，防止大量即时入队的 `0ms` 稀释延迟分布；绝不记录 `jobId` 或任务负载。
+- **指标口径细节**：`queue.errors` 仅在 `failed` / `deadLettered` / `timedOut` 时递增（`retrying` 不算终态错误）；`queue.job.delay` 对 `enqueued` 仅记录 `delay > 0` 的延迟任务，防止大量即时入队的 `0ms` 稀释延迟分布；绝不记录 `jobId` 或任务负载。
 
 ---
 
@@ -171,7 +183,7 @@ import { scheduleTelemetry } from "@sunxjs/observability/schedule";
 const uninstallScheduleMetrics = scheduleTelemetry(app.events, telemetry);
 ```
 
-- **指标**：`schedule.runs`、`schedule.run.duration`（ms，`ScheduleTimedOut` 缺失 `durationMs` 时回退到 `timeout`）、`scheduler.lifecycle`。
+- **指标**：`schedule.runs`、`schedule.run.duration`（ms，`ScheduleTimedOut` 缺失 `duration` 时回退到 `timeout`）、`scheduler.lifecycle`。
 - **属性**：`schedule.id`（缺失降级为 `"<unknown>"`）、`schedule.outcome`（`succeeded` / `failed` / `timedOut` / `skipped`）、`schedule.skip.reason`、`scheduler.action`（`started` / `stopping` / `stopped`）。
 
 ---
@@ -202,8 +214,69 @@ const emailModule = EmailModule.forRoot({
 
 ---
 
+## 八、SQL 桥接（`@sunxjs/observability/sql`）
+
+```ts
+import { sqlTelemetry } from "@sunxjs/observability/sql";
+
+const observer = sqlTelemetry(telemetry, {
+  spanNamePrefix: "sql",
+  attributes: { service: "orders" },
+});
+```
+
+- **指标**：`sql.operations`、`sql.errors`、`sql.operation.duration`（ms）。
+- **低基数与安全**：绝不将 SQL 语句或绑定参数放入指标标签；脱敏后的 `statement` 仅写入追踪 Span 属性 `db.statement`。
+
+---
+
+## 九、Auth 桥接（`@sunxjs/observability/auth`）
+
+```ts
+import { authTelemetry } from "@sunxjs/observability/auth";
+
+const observer = authTelemetry(telemetry, {
+  attributes: { service: "orders" },
+});
+```
+
+- **指标**：`auth.operations`、`auth.denied`、`auth.errors`、`auth.operation.duration`（ms）。
+- **零隐私保证**：绝不记录 `sessionId`、`subjectId`、`subject` 或令牌明文。
+
+---
+
+## 十、Idempotency 桥接（`@sunxjs/observability/idempotency`）
+
+```ts
+import { idempotencyTelemetry } from "@sunxjs/observability/idempotency";
+
+const observer = idempotencyTelemetry(telemetry, {
+  attributes: { service: "orders" },
+});
+```
+
+- **指标**：`idempotency.operations`、`idempotency.errors`、`idempotency.operation.duration`（ms），并按低基数 `idempotency.replayed` 区分重放命中。
+- **低基数保证**：绝不将幂等键 `key` 写入指标标签。
+
+---
+
+## 十一、Resilience 桥接（`@sunxjs/observability/resilience`）
+
+```ts
+import { resilienceTelemetry } from "@sunxjs/observability/resilience";
+
+const observer = resilienceTelemetry(telemetry, {
+  attributes: { service: "orders" },
+});
+```
+
+- **Counter / Histogram**：`resilience.operations`、`resilience.failures`、`resilience.rejections`、`resilience.operation.duration`（ms）。
+- **Gauge（当后端实现 `gauge()` 时自动上报）**：`resilience.circuit.state`（`0=closed`、`1=half-open`、`2=open`、`3=isolated`）、`resilience.bulkhead.active`、`resilience.bulkhead.queued`。
+
+---
+
 ## 下一步
 
-- [Prometheus 指标](./prometheus) —— 将上述 7 大子系统的指标通过零依赖 `/metrics` 接口暴露给 Prometheus / Grafana。
+- [Prometheus 指标](./prometheus) —— 将上述 11 大子系统的指标通过零依赖 `/metrics` 接口暴露给 Prometheus / Grafana。
 - [OpenTelemetry 适配](./opentelemetry) —— 接入分布式追踪与 `@sunxjs/logger` 零分裂关联。
 - [自定义观测后端](./custom-backend) —— 编写 StatsD 或单测内存适配器。

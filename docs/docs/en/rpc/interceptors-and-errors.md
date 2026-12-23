@@ -81,7 +81,7 @@ If you already use `@sunxjs/auth`, skip hand-writing auth interceptors and use `
 | `RpcValidationError` | 400 / 500 | Input (400) or output (500) schema validation failure (`direction`, `issues`) |
 | `RpcCodecError` | 400 / 500 | Wire codec or Protobuf encode/decode failure |
 | `RpcPayloadTooLargeError` | 413 | Request body exceeded `maxBodyBytes` (`maxBytes`, `actualBytes`) |
-| `RpcTimeoutError` | 504 | Server or client call deadline exceeded (`timeoutMs`) |
+| `RpcTimeoutError` | 504 | Server or client call deadline exceeded (`timeout`) |
 | `RpcUnsupportedProtocolError` | 415 | Unsupported Content-Type, including native `application/grpc` (`contentType`) |
 | `RpcClosedError` | 503 | Server is draining or closed |
 | `RpcClientError` | 503 / 408 | Network failure, disconnect, or client abort (`procedure`) |

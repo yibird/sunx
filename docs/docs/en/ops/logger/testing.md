@@ -30,7 +30,7 @@ In high-QPS services, healthy `200 OK` access logs dominate storage costs. This 
 
 - **100%** of non-HTTP business and queue logs;
 - **100%** of `4xx`/`5xx` responses and `warn`/`error` entries;
-- **100%** of slow requests (`durationMs >= slowThresholdMs`, e.g., 500 ms);
+- **100%** of slow requests (`duration >= slowThreshold`, e.g., 500 ms);
 - **10%** of fast `2xx`/`3xx` `http.request.completed` entries, tagging kept records with `sampled: true` and `sampleRate` so downstream dashboards can extrapolate true request counts.
 
 ```ts
@@ -40,7 +40,7 @@ export interface AccessSamplerOptions {
   /** Sampling ratio (0–1) for fast 2xx/3xx access logs, default `0.1` (10%). */
   readonly sampleRate?: number;
   /** Latency threshold in ms above which requests are always kept, default `500`. */
-  readonly slowThresholdMs?: number;
+  readonly slowThreshold?: number;
   /** Injectable RNG for deterministic unit tests. */
   readonly random?: () => number;
 }
@@ -49,7 +49,7 @@ export function createHttpAccessSamplerFilter(
   options: AccessSamplerOptions = {},
 ): LogFilter {
   const sampleRate = options.sampleRate ?? 0.1;
-  const slowThresholdMs = options.slowThresholdMs ?? 500;
+  const slowThreshold = options.slowThreshold ?? 500;
   const random = options.random ?? Math.random;
 
   return (entry: LogEntry): LogEntry | undefined => {
@@ -59,10 +59,10 @@ export function createHttpAccessSamplerFilter(
     }
 
     const status = typeof entry.context.status === "number" ? entry.context.status : 200;
-    const durationMs = typeof entry.context.durationMs === "number" ? entry.context.durationMs : 0;
+    const duration = typeof entry.context.duration === "number" ? entry.context.duration : 0;
 
     // 2. Always keep 4xx/5xx, warn/error levels, and slow requests
-    if (status >= 400 || entry.level === "warn" || entry.level === "error" || durationMs >= slowThresholdMs) {
+    if (status >= 400 || entry.level === "warn" || entry.level === "error" || duration >= slowThreshold) {
       return entry;
     }
 
@@ -84,7 +84,7 @@ export function createHttpAccessSamplerFilter(
 }
 ```
 
-Attach it with `filters: [createHttpAccessSamplerFilter({ sampleRate: 0.1, slowThresholdMs: 500 })]`.
+Attach it with `filters: [createHttpAccessSamplerFilter({ sampleRate: 0.1, slowThreshold: 500 })]`.
 
 ---
 
@@ -121,28 +121,28 @@ describe("structured logging behavior", () => {
       filters: [
         createHttpAccessSamplerFilter({
           sampleRate: 0.1,
-          slowThresholdMs: 500,
+          slowThreshold: 500,
           random: () => rolls[idx++] ?? 0.99,
         }),
       ],
     });
 
     // Fast 200 #1 -> sampled in
-    logger.info("GET /items 200", { event: "http.request.completed", status: 200, durationMs: 12 });
+    logger.info("GET /items 200", { event: "http.request.completed", status: 200, duration: 12 });
     // Fast 200 #2 -> sampled out
-    logger.info("GET /items 200", { event: "http.request.completed", status: 200, durationMs: 15 });
+    logger.info("GET /items 200", { event: "http.request.completed", status: 200, duration: 15 });
     // Slow 200 -> always kept
-    logger.info("GET /report 200", { event: "http.request.completed", status: 200, durationMs: 820 });
+    logger.info("GET /report 200", { event: "http.request.completed", status: 200, duration: 820 });
     // 500 error -> always kept
     logger.error("POST /pay 500", new Error("db down"), {
       event: "http.request.completed",
       status: 500,
-      durationMs: 25,
+      duration: 25,
     });
 
     expect(memory.size).toBe(3);
     expect(memory.entries[0]!.context.sampled).toBe(true);
-    expect(memory.entries[1]!.context.durationMs).toBe(820);
+    expect(memory.entries[1]!.context.duration).toBe(820);
     expect(memory.entries[2]!.context.status).toBe(500);
   });
 });
@@ -169,7 +169,7 @@ verifyLogTransportContract("BatchHttpLogTransport", () => {
   const transport = new BatchHttpLogTransport({
     url: "https://collector.internal/v1/logs",
     batchSize: 2,
-    flushIntervalMs: 0, // disable timer in tests; flush()/close() drives delivery deterministically
+    flushInterval: 0, // disable timer in tests; flush()/close() drives delivery deterministically
     fetch: async (_input, init) => {
       const text = String(init?.body ?? "");
       for (const line of text.split("\n")) {

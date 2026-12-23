@@ -219,8 +219,8 @@ import { Injectable } from "@sunxjs/core";
 class TokenService {
   constructor(private readonly clock: TestClock) {}
 
-  issue(ttlMs: number) {
-    return { expiresAt: this.clock.now() + ttlMs };
+  issue(ttl: number) {
+    return { expiresAt: this.clock.now() + ttl };
   }
 
   isExpired(expiresAt: number) {
@@ -295,7 +295,7 @@ test("records and asserts EventBus emissions", async () => {
 
   // For async flows, await future or already-recorded events with waitFor()
   const latest = await app.eventsRecorder.waitFor("user.registered", {
-    timeoutMs: 1_000,
+    timeout: 1_000,
     predicate: (p) => p.id === "u_1",
   });
   expect(latest.email).toBe("alice@example.com");

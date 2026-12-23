@@ -98,7 +98,7 @@ export const CacheInfraModule = defineModule({
         createCache({
           namespace: "config",
           defaultTtl: 15_000,
-          local: { maxEntries: 500, sweepIntervalMs: 30_000 },
+          local: { maxEntries: 500, sweepInterval: 30_000 },
           logger,
         }),
     },
@@ -360,9 +360,9 @@ export interface TypedCacheOptions {
   /** 业务键前缀（如 "user"），自动拼接为 "user:<id>" */
   readonly prefix: string;
   /** 命中有效数据时的默认 TTL（毫秒） */
-  readonly ttlMs: number;
+  readonly ttl: number;
   /** 不存在的数据的空值哨兵缓存 TTL（毫秒），默认 10 秒，设为 0 关闭空值缓存 */
-  readonly negativeTtlMs?: number;
+  readonly negativeTtl?: number;
 }
 
 /**
@@ -371,14 +371,14 @@ export interface TypedCacheOptions {
 export class TypedCache<T> {
   readonly #cache: Cache;
   readonly #prefix: string;
-  readonly #ttlMs: number;
-  readonly #negativeTtlMs: number;
+  readonly #ttl: number;
+  readonly #negativeTtl: number;
 
   constructor(cache: Cache, options: TypedCacheOptions) {
     this.#cache = cache;
     this.#prefix = options.prefix;
-    this.#ttlMs = options.ttlMs;
-    this.#negativeTtlMs = options.negativeTtlMs ?? 10_000;
+    this.#ttl = options.ttl;
+    this.#negativeTtl = options.negativeTtl ?? 10_000;
   }
 
   #key(id: string): string {
@@ -402,24 +402,24 @@ export class TypedCache<T> {
         const entity = await loader(id);
         if (entity === undefined) {
           loadedMissing = true;
-          return this.#negativeTtlMs > 0 ? NEGATIVE_SENTINEL : undefined;
+          return this.#negativeTtl > 0 ? NEGATIVE_SENTINEL : undefined;
         }
         return entity;
       },
-      { ttl: this.#ttlMs },
+      { ttl: this.#ttl },
     );
 
     // 若写入了空值哨兵且希望比正常值更短过期，立刻缩紧其 TTL
-    if (loadedMissing && this.#negativeTtlMs > 0 && this.#negativeTtlMs < this.#ttlMs) {
-      await this.#cache.set(physicalKey, NEGATIVE_SENTINEL, { ttl: this.#negativeTtlMs });
+    if (loadedMissing && this.#negativeTtl > 0 && this.#negativeTtl < this.#ttl) {
+      await this.#cache.set(physicalKey, NEGATIVE_SENTINEL, { ttl: this.#negativeTtl });
     }
 
     if (result === undefined || isNegativeSentinel(result)) return undefined;
     return result;
   }
 
-  async set(id: string, value: T, ttlMs = this.#ttlMs): Promise<void> {
-    await this.#cache.set(this.#key(id), value, { ttl: ttlMs });
+  async set(id: string, value: T, ttl = this.#ttl): Promise<void> {
+    await this.#cache.set(this.#key(id), value, { ttl: ttl });
   }
 
   async invalidate(id: string): Promise<boolean> {
@@ -448,8 +448,8 @@ export class UserProfileCache extends TypedCache<UserProfile> {
   constructor(cache: Cache) {
     super(cache, {
       prefix: "user-profile",
-      ttlMs: 5 * 60_000,
-      negativeTtlMs: 10_000, // 不存在的用户缓存 10 秒空值哨兵，挡住刷库穿透
+      ttl: 5 * 60_000,
+      negativeTtl: 10_000, // 不存在的用户缓存 10 秒空值哨兵，挡住刷库穿透
     });
   }
 }

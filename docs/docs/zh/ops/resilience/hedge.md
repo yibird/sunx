@@ -10,7 +10,7 @@ title: 对冲请求
 
 这正是 Google 经典论文 *The Tail at Scale* 提出的长尾延迟优化策略：
 
-- 主请求发出后，若超过 `delayMs` 仍未返回（或提前遭遇满足 `shouldHedgeError` 的异常），立即并发拉起下一次备份尝试，最多额外发起 `maxHedges` 次（默认 `1`，总最大并发为 `1 + maxHedges`）。
+- 主请求发出后，若超过 `delay` 仍未返回（或提前遭遇满足 `shouldHedgeError` 的异常），立即并发拉起下一次备份尝试，最多额外发起 `maxHedges` 次（默认 `1`，总最大并发为 `1 + maxHedges`）。
 - **首个成功即立刻返回结果，并同步 `abort` 其余所有较慢的在途请求**，把 P99 尾延迟直接砍半甚至降低一个数量级。
 
 :::warning 严禁用于非幂等写操作！
@@ -27,10 +27,10 @@ import { hedge } from "@sunxjs/resilience";
 
 const catalogHedge = hedge({
   name: "catalog-read-hedge",
-  delayMs: 40,   // 主请求 40ms 还没回来就并发发起备份读
+  delay: 40,   // 主请求 40ms 还没回来就并发发起备份读
   maxHedges: 1,  // 总并发上限 = 1 + 1 = 2
-  onHedge: ({ hedgeIndex, delayMs }) => {
-    console.log(`[hedge] spawned backup #${hedgeIndex} after ${delayMs}ms`);
+  onHedge: ({ hedgeIndex, delay }) => {
+    console.log(`[hedge] spawned backup #${hedgeIndex} after ${delay}ms`);
   },
 });
 

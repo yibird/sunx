@@ -28,7 +28,7 @@ bun add @sunxjs/http-timing
 
 - `startTime(ctx, name, description?)`: 启动命名计时跨度。
 - `endTime(ctx, name): number | undefined`: 结束计时跨度并返回毫秒耗时。
-- `setMetric(ctx, name, description)` / `setMetric(ctx, name, durationMs?, description?)`: 直接写入一条自定义指标。
+- `setMetric(ctx, name, description)` / `setMetric(ctx, name, duration?, description?)`: 直接写入一条自定义指标。
 - `wrapTime<T>(ctx, name, fn, description?): T`: 包装同步/异步操作自动计时（同步返回时零 `Promise` 分配）。
 
 ## 具体例子
@@ -52,15 +52,24 @@ export const http = HttpModule.forRoot({
 export class OrdersController {
   @Get("/:id")
   async getOrder(ctx: RouteContext) {
-    setMetric(input, "cache", "MISS");
+    setMetric(ctx, "cache", "MISS");
 
-    startTime(input, "db", "Load Order");
+    startTime(ctx, "db", "Load Order");
     const order = await loadOrder(ctx.params.id);
-    endTime(input, "db");
+    endTime(ctx, "db");
 
-    return wrapTime(input, "serialize", () => ({ order }), "Serialize DTO");
+    return wrapTime(ctx, "serialize", () => ({ order }), "Serialize DTO");
   }
 }
+```
+
+典型响应头输出：
+
+```http
+HTTP/1.1 200 OK
+content-type: application/json
+timing-allow-origin: *
+server-timing: cache;desc="MISS", db;dur=12.4831;desc="Load Order", serialize;dur=0.0412;desc="Serialize DTO", total;dur=12.6904;desc="Total"
 ```
 
 ### 进阶：仅在调试请求或开发环境输出

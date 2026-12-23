@@ -70,8 +70,8 @@ export class NotificationsController {
 
   @Sse("/stream")
   stream(ctx: RouteContext): SseStream {
-    // Send a heartbeat comment every 15s by default; heartbeatMs: 0 disables it
-    const stream = new SseStream({ heartbeatMs: 15_000 });
+    // Send a heartbeat comment every 15s by default; heartbeat: 0 disables it
+    const stream = new SseStream({ heartbeat: 15_000 });
     const resumeFrom = ctx.headers.get("last-event-id");
 
     // Replay events missed while the client was disconnected
@@ -102,7 +102,7 @@ export class NotificationsController {
 | --- | --- |
 | **Frame validation** | `id` rejects `\r` / `\n` / `\0`; `event` rejects `\r` / `\n`; `retry` must be a non-negative integer. String `data` splits on `\r\n` / `\r` / `\n` into separate `data:` lines; other values are serialized with `JSON.stringify`. |
 | **Initial probe** | Construction immediately enqueues an empty comment frame `: \n\n` so reverse proxies can confirm the stream is established. |
-| **Heartbeat** | A reusable constant comment frame is sent every `15_000ms` by default; `heartbeatMs: 0` disables it. |
+| **Heartbeat** | A reusable constant comment frame is sent every `15_000ms` by default; `heartbeat: 0` disables it. |
 | **Backpressure** | `SseStream.from()` pauses pulling when `controller.desiredSize <= 0`. A single-slot cancel mechanism avoids the repeated `Promise.race` chains that leak on high-frequency long connections. |
 | **Cancellation** | Closing the stream releases backpressure and calls `iterator.return()` immediately, guaranteeing the generator's `finally` block runs. |
 | **`Last-Event-ID`** | Read on reconnect via `ctx.headers.get("last-event-id")`; the most recent successfully sent ID is available as `stream.lastEventId`. |

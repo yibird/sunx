@@ -58,7 +58,7 @@ await app.start();
 
 // 也支持直接传 URL 字符串：SqlModule.forRoot("postgres://user:pass@localhost:5432/app")
 const health = await app.get(SqlModule.manager()).check();
-console.log(health); // { name: "default", status: "up", latencyMs: ... }
+console.log(health); // { name: "default", status: "up", latency: ... }
 
 await app.close();
 ```
@@ -97,7 +97,7 @@ const traced = traceSql(new SQL("sqlite://:memory:"), {
   observer: {
     onOperation(obs) {
       // obs.statement 为脱敏后的 SQL 骨架（如 "SELECT * FROM users WHERE id = ?"），绝不包含参数值
-      console.log(obs.operation, obs.command, obs.statement, obs.durationMs);
+      console.log(obs.operation, obs.command, obs.statement, obs.duration);
     },
   },
 });

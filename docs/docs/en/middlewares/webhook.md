@@ -52,12 +52,14 @@ export class BillingWebhookController {
   )
   @Post("/stripe")
   handleStripe(ctx: RouteContext) {
-    const wh = getWebhook(input)!;
+    const wh = getWebhook(ctx)!;
     const event = wh.json<{ id: string; type: string }>();
     return { ok: true, eventId: event.id, keyIndex: wh.matchedSecretIndex };
   }
 }
 ```
+
+Example response on valid signature: `{ "ok": true, "eventId": "evt_123", "keyIndex": 0 }`; returns HTTP `401` on invalid signature or expired timestamp.
 
 ### Advanced: Sign Test Requests with `signWebhookPayload()`
 

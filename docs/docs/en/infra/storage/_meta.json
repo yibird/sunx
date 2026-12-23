@@ -1,5 +1,12 @@
 [
-  "index",
-  { "type": "file", "name": "production-guide", "label": "Streaming, Security & Multi-Disk" },
-  { "type": "file", "name": "custom-extensions", "label": "Custom Drivers & Extensions" }
+  { "type": "file", "name": "quick-start", "label": "Quick Start & Module Setup" },
+  { "type": "file", "name": "core-api", "label": "Core Classes & Object API" },
+  { "type": "file", "name": "drivers", "label": "Built-in Drivers" },
+  { "type": "file", "name": "production-guide", "label": "Multi-Disk & Production Guide" },
+  {
+    "type": "file",
+    "name": "custom-extensions",
+    "label": "Custom Drivers, Observability & Errors"
+  },
+  { "type": "file", "name": "testing", "label": "Contract Testing" }
 ]

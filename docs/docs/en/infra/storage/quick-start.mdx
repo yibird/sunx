@@ -1,0 +1,390 @@
+---
+title: Quick Start & Module Setup
+---
+
+import { StorageArchitectureFlow } from '../../../../components/flows/SunxFlows';
+
+# Quick Start & Module Setup
+
+## Installation
+
+```bash
+bun add @sunxjs/core @sunxjs/storage
+```
+
+Almost every backend deals with files and blobs: user avatars, exported reports, private contracts, and scratch artifacts. In practice, teams quickly hit the same friction — wanting in-memory or local disk storage in development, AWS S3 / Cloudflare R2 / MinIO / Alibaba OSS in production, separate public vs. private disks, path-traversal protection, streaming OOM guards, and clean shutdown.
+
+`@sunxjs/storage` separates cross-cutting storage governance from backend I/O across three clean layers:
+
+<StorageArchitectureFlow lang="en" />
+
+- **Orchestration Layer (`StorageModule` / `StorageManager`)**: Registers a single disk or multiple named disks (such as `public`, `private`, `scratch`) in DI, wires shared `Logger` and `StorageObserver` instances, and idempotently closes managed disks on shutdown.
+- **Facade Layer (`Storage`)**: The single interface application code talks to — handles key security validation, `prefix` / `scope()` sandboxing, streaming `maxObjectSize` enforcement, metadata freezing, error wrapping, and observability.
+- **Driver Layer (`StorageDriver`)**: Focuses purely on persisting and reading physical keys. Ships with `MemoryStorageDriver`, `LocalStorageDriver`, and `S3StorageDriver`, and stays trivial to extend.
+
+:::tip One Codebase Across Every Environment
+
+Application services depend only on `Storage` or `StorageManager`: use `MemoryStorageDriver` in unit tests, `LocalStorageDriver` on local dev or single-node servers, and `S3StorageDriver` in multi-replica production — without changing a single line of business logic.
+
+:::
+
+---
+
+## 1. Installation
+
+```bash
+bun add @sunxjs/core @sunxjs/storage
+```
+
+Requires Bun `>= 1.5.0`.
+
+---
+
+## 2. Standalone Usage (Without DI)
+
+For CLI tools, batch jobs, or unit tests, instantiate `Storage` or `StorageManager` directly via `createStorage()` / `createStorageManager()` and clean up automatically with `await using`:
+
+```ts
+import {
+  createStorage,
+  createStorageManager,
+  MemoryStorageDriver,
+} from "@sunxjs/storage";
+
+// 1. Standalone single disk (omitting driver creates and owns a MemoryStorageDriver)
+await using storage = createStorage({
+  driver: new MemoryStorageDriver({ maxBytes: 16 * 1024 * 1024 }),
+  prefix: "tenant-a",
+  ownsDriver: true,
+});
+
+await storage.putJson("invoices/2026-01.json", { total: 19900, currency: "USD" });
+const invoice = await storage.getJson<{ total: number; currency: string }>(
+  "invoices/2026-01.json",
+);
+console.log("Loaded invoice:", invoice);
+
+// 2. Standalone multi-disk manager (infers literal union type "public" | "private")
+await using manager = createStorageManager({
+  default: "public",
+  disks: {
+    public: { driver: new MemoryStorageDriver(), ownsDriver: true },
+    private: { driver: new MemoryStorageDriver(), ownsDriver: true },
+  },
+});
+
+console.log("Registered disks:", manager.names(), "Default:", manager.defaultName);
+await manager.disk("private").put("secrets/readme.txt", "top secret");
+```
+
+---
+
+## 3. DI Module Wiring: `StorageModule`
+
+In `@sunxjs/core` applications, register storage with `StorageModule.forRoot()` or `StorageModule.forRootAsync()`. Both export two DI tokens:
+
+| Exported Token | Description |
+| --- | --- |
+| `Storage` | Default disk instance (the sole disk in single-disk mode, or equivalent to `manager.default` in multi-disk mode) |
+| `StorageManager` | Multi-disk registry for selecting named disks (`manager.disk("private")`) |
+
+### 3.1 Synchronous Setup: `StorageModule.forRoot()`
+
+**Single-disk mode** (pass `StorageOptions` directly; omitting `driver` defaults to an internal `MemoryStorageDriver`):
+
+```ts
+import { LocalStorageDriver, StorageModule } from "@sunxjs/storage";
+
+export const storageModule = StorageModule.forRoot({
+  driver: new LocalStorageDriver({ root: "./data/uploads", cleanupEmptyDirs: true }),
+  prefix: "app",
+  maxObjectSize: 20 * 1024 * 1024, // 20 MiB per-object write limit
+  ownsDriver: true,
+});
+```
+
+**Multi-disk mode** (pass `StorageManagerOptions` with a named `disks` map):
+
+```ts
+import { LocalStorageDriver, S3StorageDriver, StorageModule } from "@sunxjs/storage";
+
+export const storageModule = StorageModule.forRoot({
+  default: "public",
+  disks: {
+    public: {
+      driver: new S3StorageDriver({
+        bucket: "my-public-assets",
+        region: "auto",
+        endpoint: process.env.R2_ENDPOINT,
+        accessKeyId: process.env.R2_ACCESS_KEY_ID,
+        secretAccessKey: process.env.R2_SECRET_ACCESS_KEY,
+        acl: "public-read",
+      }),
+      maxObjectSize: 10 * 1024 * 1024,
+    },
+    private: {
+      driver: new S3StorageDriver({
+        bucket: "my-private-docs",
+        region: "auto",
+        endpoint: process.env.R2_ENDPOINT,
+        accessKeyId: process.env.R2_ACCESS_KEY_ID,
+        secretAccessKey: process.env.R2_SECRET_ACCESS_KEY,
+      }),
+      defaultPresignExpiresInSeconds: 300, // 5-minute default presigned URL TTL
+    },
+    scratch: {
+      driver: new LocalStorageDriver({ root: "/tmp/sunx-scratch", cleanupEmptyDirs: true }),
+      ownsDriver: true,
+    },
+  },
+});
+```
+
+### 3.2 Asynchronous Setup: `StorageModule.forRootAsync()`
+
+In production, buckets and credentials usually come from a typed `AppConfig` or secret provider. `forRootAsync()` supports `imports` and `inject`, validates the resolved configuration immediately, and inherits the container's `LOGGER` automatically:
+
+```ts
+import { LocalStorageDriver, S3StorageDriver, StorageModule } from "@sunxjs/storage";
+import { AppConfig, configModule } from "./config.ts";
+
+export const storageModule = StorageModule.forRootAsync({
+  imports: [configModule],
+  inject: [AppConfig],
+  useFactory: (config: AppConfig) => ({
+    default: "public",
+    disks: {
+      public: {
+        driver: new S3StorageDriver({
+          bucket: config.values.s3.publicBucket,
+          endpoint: config.values.s3.endpoint,
+          accessKeyId: config.values.s3.accessKeyId,
+          secretAccessKey: config.values.s3.secretAccessKey,
+          skipExistenceCheckOnDelete: true,
+        }),
+        maxObjectSize: 10 * 1024 * 1024,
+      },
+      private: {
+        driver: new LocalStorageDriver({
+          root: config.values.storage.privateRoot,
+          cleanupEmptyDirs: true,
+        }),
+        ownsDriver: true,
+      },
+    },
+  }),
+});
+```
+
+### 3.3 Module Visibility & `global`
+
+:::info Explicit Imports by Default, Opt-In `global: true`
+
+- **Default (`global: false`)**: Keeps module boundaries explicit. Call `StorageModule.forRoot()` or `forRootAsync()` once in a shared file, then import that **same returned `DynamicModule` reference** into both the root module and any feature module injecting `Storage` or `StorageManager` (see [Modules & Dependency Injection](/en/guide/core/modules-and-di)).
+- **Controlled global mode (`global: true`)**: If storage is shared across nearly every feature module, opt in explicitly with `global: true`. Importing the module once in the root module makes `Storage` and `StorageManager` injectable everywhere.
+
+:::
+
+---
+
+## 4. Configuration Reference
+
+### `StorageOptions` (Single Disk or Individual Named Disk)
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `driver` | `StorageDriver` | Internal `MemoryStorageDriver` | Underlying storage driver instance |
+| `prefix` | `string` | `""` | Namespace prefix (e.g. `"app"` or `"tenants/acme"`); isolates all reads, writes, and listings |
+| `maxKeyLength` | `number` | `1024` | Max UTF-8 byte length for both logical keys and prefixed physical keys (positive integer) |
+| `maxObjectSize` | `number` | `undefined` (unlimited) | Max bytes allowed per write or copy; throws `StorageSizeLimitError` when exceeded |
+| `allowLeadingSlash` | `boolean` | `true` | Allows and strips a single leading `/` on keys and prefixes |
+| `defaultPresignExpiresInSeconds` | `number` | `900` | Default presigned URL TTL in seconds (15 minutes) |
+| `ownsDriver` | `boolean` | `true` if auto-created, `false` if passed in | Whether `Storage.close()` closes the underlying driver |
+| `observer` | `StorageObserver` | `undefined` | Single side-channel operation observer |
+| `observers` | `readonly StorageObserver[]` | `undefined` | Multiple observers (merged with `observer`, invoked in order, errors isolated) |
+| `logger` | `Logger` | Silent logger (inherits container `LOGGER` in DI) | Structured logger automatically scoped to `package: "storage"` |
+
+### `StorageManagerOptions<Disks>` (Multi-Disk Setup)
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `default` | `NoInfer<Disks>` | Auto-selected if 1 disk or `"default"` key exists; otherwise required | Name of the default disk, constrained to keys of `disks` |
+| `disks` | `Readonly<Record<Disks, StorageOptions \| Storage>>` | Required | Non-empty map of named disks (options objects or pre-built `Storage` instances) |
+| `observer` / `observers` | `StorageObserver` / `readonly StorageObserver[]` | `undefined` | Default observers inherited by disks that do not define their own |
+| `logger` | `Logger` | Silent logger (inherits container `LOGGER` in DI) | Default logger inherited by disks that do not override `logger` |
+
+### `StorageModuleOptions` & `StorageModuleAsyncOptions`
+
+- `StorageModule.forRoot(options)` accepts `(StorageOptions | StorageManagerOptions) & { readonly global?: boolean }`.
+- `StorageModule.forRootAsync(options)` accepts `{ imports?, inject?, useFactory, global? }`, validating outer options immediately and validating the resolved config once `useFactory` completes.
+
+---
+
+## 5. Complete Runnable Example: `AvatarStorageService`
+
+Run this self-contained script directly with `bun run` to see multi-disk switching (`public` vs. `private`), `scope(prefix)` user isolation, `put`, `putJson`, `get`, `getBytes`, `getJson`, `getText`, `stat`, `exists`, `copy`, `move`, `list`, `listAll`, `delete`, `deleteMany`, and graceful shutdown in action:
+
+```ts
+// avatar-storage-demo.ts — Run with: bun run avatar-storage-demo.ts
+import { createApp, createLogger, defineModule, Injectable } from "@sunxjs/core";
+import {
+  MemoryStorageDriver,
+  Storage,
+  StorageManager,
+  StorageModule,
+} from "@sunxjs/storage";
+
+interface AvatarProfile {
+  readonly userId: string;
+  readonly filename: string;
+  readonly updatedAt: string;
+}
+
+@Injectable(Storage, StorageManager)
+class AvatarStorageService {
+  constructor(
+    private readonly defaultDisk: Storage, // Same as manager.disk("public")
+    private readonly manager: StorageManager,
+  ) {}
+
+  /** Derive a zero-cost prefix sandbox for one user (cannot escape to other users) */
+  private userPublicScope(userId: string): Storage {
+    return this.defaultDisk.scope(`users/${userId}`);
+  }
+
+  /** Store avatar & JSON profile on the public disk, and audit log on the private disk */
+  async uploadAvatar(userId: string, pngBytes: Uint8Array, note: string) {
+    const userScope = this.userPublicScope(userId);
+    const privateDisk = this.manager.disk("private");
+
+    const imageMeta = await userScope.put("avatar.png", pngBytes, {
+      contentType: "image/png",
+      customMetadata: { owner: userId },
+    });
+
+    const profile: AvatarProfile = {
+      userId,
+      filename: "avatar.png",
+      updatedAt: new Date().toISOString(),
+    };
+    await userScope.putJson("profile.json", profile);
+
+    await privateDisk.put(`audit/${userId}/latest.txt`, note, {
+      contentType: "text/plain; charset=utf-8",
+    });
+
+    return imageMeta;
+  }
+
+  async inspectUser(userId: string) {
+    const userScope = this.userPublicScope(userId);
+    const privateDisk = this.manager.disk("private");
+
+    const hasAvatar = await userScope.exists("avatar.png");
+    const meta = await userScope.stat("avatar.png");
+
+    // Cancel unread streams promptly to release underlying resources
+    const streamObj = await userScope.get("avatar.png");
+    await streamObj?.body.cancel();
+
+    const bytes = await userScope.getBytes("avatar.png");
+    const profile = await userScope.getJson<AvatarProfile>("profile.json");
+    const auditNote = await privateDisk.getText(`audit/${userId}/latest.txt`);
+
+    return { hasAvatar, meta, byteLength: bytes?.byteLength ?? 0, profile, auditNote };
+  }
+
+  async rotateAndCleanup(userId: string) {
+    const userScope = this.userPublicScope(userId);
+
+    // Back up first, then archive (move deletes source only after copy succeeds)
+    await userScope.copy("avatar.png", "archive/avatar-v1.png");
+    await userScope.move("archive/avatar-v1.png", "archive/2026/avatar-v1.png");
+
+    // Fold subdirectories using delimiter "/"
+    const page = await userScope.list({ delimiter: "/", limit: 50 });
+
+    // Walk every page automatically with listAll()
+    const allKeys: string[] = [];
+    for await (const item of userScope.listAll()) {
+      allKeys.push(item.key);
+    }
+
+    // Single delete and deduplicated batch delete
+    const removedSingle = await userScope.delete("profile.json");
+    const removedBatch = await userScope.deleteMany([
+      "avatar.png",
+      "archive/2026/avatar-v1.png",
+      "non-existent.png", // Missing keys do not throw and are excluded from the count
+    ]);
+
+    return {
+      topLevelObjects: page.objects.map((o) => o.key),
+      subDirs: page.prefixes,
+      allKeys,
+      removedSingle,
+      removedBatch,
+    };
+  }
+}
+
+const storageModule = StorageModule.forRoot({
+  default: "public",
+  disks: {
+    public: {
+      driver: new MemoryStorageDriver({ maxBytes: 8 * 1024 * 1024 }),
+      prefix: "cdn",
+      ownsDriver: true,
+    },
+    private: {
+      driver: new MemoryStorageDriver({ maxBytes: 8 * 1024 * 1024 }),
+      prefix: "vault",
+      ownsDriver: true,
+    },
+  },
+});
+
+const avatarModule = defineModule({
+  name: "AvatarModule",
+  imports: [storageModule],
+  providers: [AvatarStorageService],
+  exports: [AvatarStorageService],
+});
+
+const app = createApp(
+  { name: "AvatarDemoApp", imports: [storageModule, avatarModule] },
+  { logger: createLogger({ level: "warn" }) },
+);
+
+try {
+  await app.init();
+  await app.start();
+
+  const service = app.get(AvatarStorageService);
+  const fakePng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+  const saved = await service.uploadAvatar("u-42", fakePng, "uploaded via web");
+  console.log("Uploaded (logical key):", saved.key, "size:", saved.size, "etag:", saved.etag);
+
+  const info = await service.inspectUser("u-42");
+  console.log("Inspect result:", {
+    hasAvatar: info.hasAvatar,
+    byteLength: info.byteLength,
+    profile: info.profile,
+    auditNote: info.auditNote,
+  });
+
+  const cleanup = await service.rotateAndCleanup("u-42");
+  console.log("List & cleanup:", cleanup);
+} finally {
+  await app.stop();
+  await app.close(); // Idempotently closes all managed disks
+}
+```
+
+---
+
+## Next Steps
+
+- Explore full signatures for `Storage`, `StorageManager`, and key/MIME helpers: **[Core Classes & Object API](/en/infra/storage/core-api)**.
+- Compare and tune `MemoryStorageDriver`, `LocalStorageDriver`, and `S3StorageDriver`: **[Built-in Drivers](/en/infra/storage/drivers)**.

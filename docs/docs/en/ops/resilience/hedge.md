@@ -6,11 +6,11 @@ title: Hedge
 
 `hedge` launches staggered backup requests and returns whichever resolves first while aborting slower attempts, cutting P99 tail latency on idempotent reads.
 
-**Analogy: Calling two cabs to the airport and taking whichever arrives first** — most of the time cab #1 arrives quickly, but if it hits a sudden traffic jam (tail latency), waiting a short `delayMs` and dispatching a backup cab lets you take whichever shows up first and immediately cancel the slower one.
+**Analogy: Calling two cabs to the airport and taking whichever arrives first** — most of the time cab #1 arrives quickly, but if it hits a sudden traffic jam (tail latency), waiting a short `delay` and dispatching a backup cab lets you take whichever shows up first and immediately cancel the slower one.
 
 Inspired by Google's *The Tail at Scale*:
 
-- If the primary attempt takes longer than `delayMs` (or fails early with an error matching `shouldHedgeError`), `hedge` launches up to `maxHedges` backup attempts concurrently (default `1`, total max concurrency = `1 + maxHedges`).
+- If the primary attempt takes longer than `delay` (or fails early with an error matching `shouldHedgeError`), `hedge` launches up to `maxHedges` backup attempts concurrently (default `1`, total max concurrency = `1 + maxHedges`).
 - **The first attempt to resolve wins immediately and aborts every slower in-flight attempt** via its per-attempt `context.signal`, dramatically shrinking P99 tail latency.
 
 :::warning Strictly for Safe, Idempotent Read Calls Only!
@@ -27,10 +27,10 @@ import { hedge } from "@sunxjs/resilience";
 
 const catalogHedge = hedge({
   name: "catalog-read-hedge",
-  delayMs: 40,   // launch a backup read if primary exceeds 40ms
+  delay: 40,   // launch a backup read if primary exceeds 40ms
   maxHedges: 1,  // max concurrent attempts = 1 + 1 = 2
-  onHedge: ({ hedgeIndex, delayMs }) => {
-    console.log(`[hedge] spawned backup #${hedgeIndex} after ${delayMs}ms`);
+  onHedge: ({ hedgeIndex, delay }) => {
+    console.log(`[hedge] spawned backup #${hedgeIndex} after ${delay}ms`);
   },
 });
 

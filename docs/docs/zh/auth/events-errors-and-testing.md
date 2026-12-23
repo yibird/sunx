@@ -64,7 +64,7 @@ export class SecurityAuditSubscriber {
 | `SessionReplaced` | `auth.session.replaced` | `realm`、`sessionId`、`subjectId`、`replacedBySessionId`、`timestamp` |
 | `SessionRenewed` | `auth.session.renewed` | `realm`、`sessionId`、`subjectId`、`lastActiveAt`、`activeExpiresAt?`、`timestamp` |
 | `TokenRejected` | `auth.token.rejected` | `realm`、`reason`、`sessionId?`、`timestamp` |
-| `AuthzDenied` | `auth.authz.denied` | `realm`、`subjectId`、`sessionId`、`reason`、`missingRoles?`、`missingPermissions?`、`policyName?` |
+| `AuthzDenied` | `auth.authz.denied` | `realm`、`subjectId`、`sessionId`、`reason`、`missingRoles?`、`missingPermissions?`、`policyName?`、`timestamp` |
 | `StoreFailed` | `auth.store.failed` | `realm`、`store`、`operation`、`message`、`timestamp` |
 
 ---

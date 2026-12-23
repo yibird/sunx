@@ -1,9 +1,12 @@
 [
-  "index",
-  { "type": "file", "name": "drivers-and-reliability", "label": "Drivers, Retries & DLQ" },
+  { "type": "file", "name": "quick-start", "label": "Quick Start & Module Setup" },
+  { "type": "file", "name": "producers-and-jobs", "label": "Producers, Typed Queues & Job API" },
+  { "type": "file", "name": "processors-and-workers", "label": "Processors, Decorators & Workers" },
+  { "type": "file", "name": "drivers-and-reliability", "label": "Built-in Drivers & Reliability" },
   {
     "type": "file",
     "name": "custom-extensions",
-    "label": "Custom Drivers, Interceptors & Contracts"
-  }
+    "label": "Interceptors, Events, Errors & Custom Drivers"
+  },
+  { "type": "file", "name": "testing", "label": "Contract Testing" }
 ]

@@ -18,7 +18,7 @@ title: Retry & Budget
 ## Key Options
 
 - `maxAttempts`: Total attempts **including the initial call** (default `3`).
-- `backoff`: `"fixed" | "linear" | "exponential"` (default `"exponential"`), with `baseDelayMs` (default `100`), `maxDelayMs` (default `30_000`), and `factor` (default `2`).
+- `backoff`: `"fixed" | "linear" | "exponential"` (default `"exponential"`), with `baseDelay` (default `100`), `maxDelay` (default `30_000`), and `factor` (default `2`).
 - `jitter`: `"none" | "full"` (default) `| "equal" | "decorrelated"`. The standalone helper `calculateRetryDelay()` is also exported.
 - `shouldRetry`: Automatically skips `CircuitOpenError`, `BulkheadRejectedError`, `RateLimitExceededError`, `ResilienceConfigurationError`, `ResilienceClosedError`, `ResiliencePolicyNotFoundError`, and `AbortError` by default so retries never hammer an already-tripped circuit or exhausted quota.
 - `shouldRetryResult` & `retryAfter`: Retry on returned values (such as HTTP `429` / `503` `Response` objects) without throwing, and honor server-provided `Retry-After` hints.
@@ -31,7 +31,7 @@ import { retry, RetryBudget } from "@sunxjs/resilience";
 
 // Allow retries up to 20% of normal requests over 10s (minimum floor: 10 retries/sec)
 const paymentRetryBudget = new RetryBudget({
-  ttlMs: 10_000,
+  ttl: 10_000,
   retryRatio: 0.2,
   minRetriesPerSecond: 10,
   bucketCount: 10,
@@ -41,8 +41,8 @@ const gatewayRetry = retry({
   name: "payment-retry",
   maxAttempts: 3,
   backoff: "exponential",
-  baseDelayMs: 50,
-  maxDelayMs: 2_000,
+  baseDelay: 50,
+  maxDelay: 2_000,
   factor: 2,
   jitter: "full",
   budget: paymentRetryBudget,
@@ -55,8 +55,8 @@ const gatewayRetry = retry({
     }
     return undefined;
   },
-  onRetry: ({ attempt, maxAttempts, delayMs, reason }) => {
-    console.log(`Retry #${attempt}/${maxAttempts} in ${delayMs}ms (reason=${reason})`);
+  onRetry: ({ attempt, maxAttempts, delay, reason }) => {
+    console.log(`Retry #${attempt}/${maxAttempts} in ${delay}ms (reason=${reason})`);
   },
 });
 

@@ -51,7 +51,7 @@ export const cacheModule = CacheModule.forRoot({
   defaultTtl: 60_000, // 未显式指定 ttl 时默认 60 秒过期
   local: {
     maxEntries: 20_000,
-    sweepIntervalMs: 60_000,
+    sweepInterval: 60_000,
   },
 });
 
@@ -231,12 +231,12 @@ class ProductCacheService {
   }
 
   /** 诊断辅助：检查单键是否存在及剩余 TTL（毫秒） */
-  async inspectKey(key: string): Promise<{ exists: boolean; ttlMs: number }> {
-    const [exists, ttlMs] = await Promise.all([
+  async inspectKey(key: string): Promise<{ exists: boolean; ttl: number }> {
+    const [exists, ttl] = await Promise.all([
       this.cache.has(key),
       this.cache.getTtl(key),
     ]);
-    return { exists, ttlMs };
+    return { exists, ttl };
   }
 }
 
@@ -321,26 +321,26 @@ import { MemoryStore } from "@sunxjs/cache";
 
 const localStore = new MemoryStore({
   maxEntries: 10_000, // 最大缓存条目数，默认 10,000
-  sweepIntervalMs: 0, // 后台定期清理间隔（毫秒）；默认 0（仅惰性清理），最大 2,147,483,647ms
+  sweepInterval: 0, // 后台定期清理间隔（毫秒）；默认 0（仅惰性清理），最大 2,147,483,647ms
   clock: () => performance.now(), // 可选：单调时钟，默认 performance.now（单元测试可注入虚拟时钟）
 });
 ```
 
-通过 `CacheOptions.local` 配置托管 `MemoryStore` 时，直接使用 `local.maxEntries` 与 `local.sweepIntervalMs` 即可：
+通过 `CacheOptions.local` 配置托管 `MemoryStore` 时，直接使用 `local.maxEntries` 与 `local.sweepInterval` 即可：
 
 ```ts
 const cacheModule = CacheModule.forRoot({
   namespace: "catalog",
   local: {
     maxEntries: 50_000,
-    sweepIntervalMs: 60_000, // 每 60 秒后台清理已过期条目（定时器自动 .unref()，不阻塞退出）
+    sweepInterval: 60_000, // 每 60 秒后台清理已过期条目（定时器自动 .unref()，不阻塞退出）
   },
 });
 ```
 
-:::info `local.maxEntries` 与 `local.sweepIntervalMs` 的生效范围
+:::info `local.maxEntries` 与 `local.sweepInterval` 的生效范围
 
-这两个配置项仅用于由 `Cache` 自动创建的默认 `MemoryStore`。如果你传入了自定义 `local.store`（哪怕也是自己 `new MemoryStore(...)`），请直接在该 Store 构造时配置容量与清理间隔，不要重复传递 `local.maxEntries` 或 `local.sweepIntervalMs`（否则初始化会抛出 `CacheConfigurationError`）。
+这两个配置项仅用于由 `Cache` 自动创建的默认 `MemoryStore`。如果你传入了自定义 `local.store`（哪怕也是自己 `new MemoryStore(...)`），请直接在该 Store 构造时配置容量与清理间隔，不要重复传递 `local.maxEntries` 或 `local.sweepInterval`（否则初始化会抛出 `CacheConfigurationError`）。
 
 :::
 

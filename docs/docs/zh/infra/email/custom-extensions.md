@@ -1,28 +1,27 @@
 ---
-title: 自定义传输器、钩子与契约测试
+title: 自定义传输器、观测与错误
 ---
 
-# 自定义传输器、钩子与契约测试
+# 自定义传输器、观测与错误
 
-除了内置的五大传输器，`@sunxjs/email` 把所有关键扩展面都设计成了极简、正交的接口契约：
+除 5 个内置传输器外，`@sunxjs/email` 将全部扩展点抽象为正交的 TypeScript 契约，并提供了结构化的 7 类 `EmailError` 错误体系：
 
 | 扩展契约 | 作用 | 典型场景 |
 |---|---|---|
-| `EmailTransport` | 底层邮件投递通道 | 对接 Postmark / SendGrid / AWS SES、封装主备故障转移（Failover）或灰度分流 |
-| `EmailBeforeSendHook` (`onBeforeSend`) | 发送前邮件头注入钩子 | 注入链路追踪头（`traceparent`/`X-Request-Id`）、租户标识或 `List-Unsubscribe` |
-| `EmailObserver` (`observer` / `observers[]`) | 零隐私旁路观测器 | 上报 Prometheus / OpenTelemetry 指标、失败告警与延迟直方图 |
-| `EmailClock` (`clock`) | 时钟与退避休眠抽象 | 在单测中 0 毫秒确定性验证指数退避与 `AbortSignal` 取消 |
-| `verifyEmailTransportContract` (`@sunxjs/email/testing`) | 官方契约测试套件 | 一行断言验证任意自定义 `EmailTransport` 是否完全符合规范 |
+| `EmailTransport` | 底层邮件投递通道 | 对接 Postmark / SendGrid / AWS SES、实现主备 Failover 或域名白名单拦截 |
+| `EmailBeforeSendHook` (`onBeforeSend`) | 发送前同步头注入钩子 | 注入链路追踪头（`traceparent` / `X-Request-Id`）、租户 ID、一键退订头 |
+| `EmailObserver` (`observer` / `observers[]`) | 零隐私旁路观测器 | 上报 Prometheus / OpenTelemetry 指标、失败告警与延迟统计 |
+| `EmailClock` (`clock`) | 时钟与退避休眠抽象 | 1 毫秒内确定性测试指数退避与 `AbortSignal` 取消 |
+| `verifyEmailTransportContract`（`@sunxjs/email/testing`） | 官方契约测试套件 | 自动验收自定义传输器是否满足全部协议约束 |
 
 ---
 
 ## 1. `EmailTransport` 契约与 `NormalizedEmailMessage` 保证
 
-实现自定义传输器只需要满足极简的 `EmailTransport` 接口：
-
 ```ts
 export interface EmailTransport {
   readonly name: string;
+  readonly maxBatchSize?: number;
   send(message: NormalizedEmailMessage): Promise<EmailSendResult>;
   sendBatch?(messages: readonly NormalizedEmailMessage[]): Promise<readonly EmailSendResult[]>;
   verify?(): Promise<void>;
@@ -30,31 +29,28 @@ export interface EmailTransport {
 }
 ```
 
-### `Mailer` 在调用你的传输器之前，已经替你做完了哪些工作？
+### `Mailer` 已经替你保证的不变量
 
-写过邮件适配器的人都知道，最繁琐的是各种边界校验。在 `@sunxjs/email` 中，传给 `transport.send(message)` 的 `NormalizedEmailMessage` 是**已经完全校验并深度冻结的不可变对象**，你可以直接信任以下不变量：
+传给 `transport.send(message)` 的 `NormalizedEmailMessage` 已经是深度校验并冻结的不可变对象：
 
-- `message.from` 必然存在且已校验（`NormalizedEmailAddress`）；
-- `message.to` 至少包含 1 个合法地址，`cc`、`bcc`、`replyTo` 均为冻结数组；
-- `overrideTo` 重定向已经执行完毕（如开启重定向，原始收件人已写入 `X-Sunx-Original-*` 头）；
-- `message.subject` 已去除首尾空白、非空且不含 `\r`/`\n`/`\0`；
-- `message.text` 与 `message.html` 至少有一个非空；
-- `message.attachments` 已通过 `maxAttachments` 与 `maxTotalAttachmentBytes` 校验，所有附件内容都是独立的 `Uint8Array`，`contentType` 已补全推断，`filename` 与 `cid` 已剔除控制字符；
-- `message.headers` 已完成默认头 → 模板头 → 消息头 → `overrideTo` 头 → `onBeforeSend` 的完整合并与 CRLF/NUL 校验；
-- `message.tags` 已去空白且安全校验完毕。
+- `from` 必然存在且已规范化；`to` 至少包含 1 个合法地址，`cc`、`bcc`、`replyTo` 均为冻结数组；
+- `overrideTo` 重定向已执行完毕，原始收件人已写入 `X-Sunx-Original-*`；
+- `subject` 非空且不含 `\r`/`\n`/`\0`；`text` 与 `html` 至少有一个非空；
+- `attachments` 已通过数量与总字节限额检查，内容均为独立 `Uint8Array`，`contentType` 已推断补全；
+- `headers` 已合并默认头、模板头、消息头、`overrideTo` 头与 `onBeforeSend` 头并通过安全校验；`tags` 已清洗完毕。
 
-### 自定义传输器的四条核心约束
+### 自定义传输器的四条核心规则
 
-1. **正确分类 `EmailTransportError` 的 `retryable`**：遇到网络错误、请求超时、HTTP `408`/`429`/`5xx` 或 SMTP `4xx` 临时错误时，抛出 `new EmailTransportError(this.name, msg, { retryable: true, statusCode, cause })`，让 `Mailer` 自动触发指数退避重试；遇到 `4xx` 鉴权/参数错误或调用方 `AbortSignal` 取消时，务必设置 `retryable: false`。
-2. **`EmailSendResult.transport` 必须等于 `this.name`**：并且 `accepted` 应包含已接收的收件人邮箱数组、`id` 为非空字符串。
-3. **可选能力规范**：不支持 `verify()` 时直接省略该方法（或显式抛出 `new EmailCapabilityError("verify", this.name)`）；不支持原生批量时省略 `sendBatch()`，`Mailer` 会自动顺序回退。
-4. **`close()` 必须幂等，且关闭后拒绝新请求**：若传输器持有连接池或后台句柄，多次调用 `close()` 不应报错，且关闭后再调用 `send()` / `verify()` 应抛出 `EmailClosedError`。在 `createMailer` / `EmailModule` 中如需交由 `Mailer` 托管关闭，请同时设置 `ownsTransport: true`。
+1. **准确标注 `EmailTransportError.retryable`**：网络故障、请求超时、HTTP `408`/`429`/`5xx`、SMTP `4xx` 设置 `retryable: true`；永久 `4xx` 错误与调用方 `AbortSignal` 取消设置 `retryable: false`。
+2. **`EmailSendResult.transport` 必须等于 `this.name`**：返回非空 `id` 与已接受收件人列表 `accepted`。
+3. **显式声明可选能力**：不支持 `verify()` 时直接省略（或抛出 `EmailCapabilityError`）；支持原生批量且存在单批上限时设置 `maxBatchSize`，让 `Mailer` 自动分片与逐片重试。
+4. **幂等 `close()` 与关闭后拒绝**：多次调用 `close()` 不应报错；关闭后再调用 `send()` / `verify()` 应抛出 `EmailClosedError`。
 
 ---
 
-## 2. 示例 1：实现第三方 HTTP API 传输器（`PostmarkEmailTransport`）
+## 2. 示例 1：第三方 HTTP 传输器（`PostmarkEmailTransport`）
 
-下面以 **Postmark HTTP API** 为例，编写一个可直接用于生产、零第三方依赖、完整支持 `send()`、原生批量 `sendBatch()`、`verify()`、`AbortSignal` 透传、超时控制与精准 `retryable` 分类的传输器（对接 SendGrid、Mailgun 或 AWS SES HTTP API 的写法完全一致）：
+下面实现一个零第三方依赖、支持 `send()`、`maxBatchSize = 500` 原生 `sendBatch()`、`verify()`、超时控制与 `AbortSignal` 的 Postmark 传输器（对接 SendGrid、Mailgun 或 AWS SES HTTP API 写法一致）：
 
 ```ts
 // postmark-transport.ts
@@ -67,23 +63,15 @@ import {
   type NormalizedEmailMessage,
 } from "@sunxjs/email";
 
-export type FetchLike = (
-  input: string | URL | Request,
-  init?: RequestInit,
-) => Promise<Response>;
+export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
 export interface PostmarkEmailTransportOptions {
-  /** Postmark Server API Token（必填）。 */
   readonly serverToken: string;
-  /** API 基地址，默认 `"https://api.postmarkapp.com"`。 */
   readonly baseUrl?: string;
-  /** Postmark Message Stream，默认 `"outbound"`。 */
   readonly messageStream?: string;
-  /** 单次请求超时毫秒数，默认 `10000`。 */
-  readonly timeoutMs?: number;
-  /** 可注入自定义 `fetch`，便于离线单元测试。 */
+  /** 单次请求超时毫秒数，默认 10000。 */
+  readonly timeout?: number;
   readonly fetch?: FetchLike;
-  /** 自定义传输器名称，默认 `"postmark"`。 */
   readonly name?: string;
 }
 
@@ -97,14 +85,13 @@ function formatAddress(addr: NormalizedEmailAddress): string {
 
 function collectRecipients(msg: NormalizedEmailMessage): readonly string[] {
   return Object.freeze([
-    ...msg.to.map((item) => item.address),
-    ...msg.cc.map((item) => item.address),
-    ...msg.bcc.map((item) => item.address),
+    ...msg.to.map((i) => i.address),
+    ...msg.cc.map((i) => i.address),
+    ...msg.bcc.map((i) => i.address),
   ]);
 }
 
 function encodeBase64(bytes: Uint8Array): string {
-  // 零拷贝编码子视图，避免对大附件产生整块 Buffer 复制
   return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64");
 }
 
@@ -114,10 +101,11 @@ function isRetryableStatus(status: number): boolean {
 
 export class PostmarkEmailTransport implements EmailTransport {
   readonly name: string;
+  readonly maxBatchSize = POSTMARK_BATCH_LIMIT;
   readonly #token: string;
   readonly #baseUrl: string;
   readonly #messageStream: string;
-  readonly #timeoutMs: number;
+  readonly #timeout: number;
   readonly #fetch: FetchLike;
 
   constructor(options: PostmarkEmailTransportOptions) {
@@ -128,18 +116,17 @@ export class PostmarkEmailTransport implements EmailTransport {
     this.#token = options.serverToken.trim();
     this.#baseUrl = (options.baseUrl ?? "https://api.postmarkapp.com").replace(/\/+$/, "");
     this.#messageStream = options.messageStream ?? "outbound";
-    this.#timeoutMs = options.timeoutMs ?? 10_000;
+    this.#timeout = options.timeout ?? 10_000;
     this.#fetch = options.fetch ?? globalThis.fetch.bind(globalThis);
   }
 
   async send(message: NormalizedEmailMessage): Promise<EmailSendResult> {
     const signals = message.signal ? [message.signal] : [];
-    const data = (await this.#request(
-      "POST",
-      "/email",
-      this.#toPostmarkPayload(message),
-      signals,
-    )) as { MessageID?: string; ErrorCode?: number; Message?: string };
+    const data = (await this.#request("POST", "/email", this.#toPayload(message), signals)) as {
+      MessageID?: string;
+      ErrorCode?: number;
+      Message?: string;
+    };
 
     if (!data?.MessageID || (data.ErrorCode !== undefined && data.ErrorCode !== 0)) {
       throw new EmailTransportError(
@@ -158,28 +145,24 @@ export class PostmarkEmailTransport implements EmailTransport {
   }
 
   async sendBatch(messages: readonly NormalizedEmailMessage[]): Promise<readonly EmailSendResult[]> {
-    if (messages.length === 0) {
-      return Object.freeze([]);
-    }
-
+    if (messages.length === 0) return Object.freeze([]);
     const results: EmailSendResult[] = [];
+
     for (let offset = 0; offset < messages.length; offset += POSTMARK_BATCH_LIMIT) {
       const chunk = messages.slice(offset, offset + POSTMARK_BATCH_LIMIT);
       const signals = [...new Set(chunk.flatMap((m) => (m.signal ? [m.signal] : [])))];
-
       const items = (await this.#request(
         "POST",
         "/email/batch",
-        chunk.map((m) => this.#toPostmarkPayload(m)),
+        chunk.map((m) => this.#toPayload(m)),
         signals,
       )) as Array<{ MessageID?: string; ErrorCode?: number; Message?: string }>;
 
       if (!Array.isArray(items) || items.length !== chunk.length) {
-        throw new EmailTransportError(
-          this.name,
-          "Postmark batch response length did not match request batch size.",
-          { retryable: false },
-        );
+        throw new EmailTransportError(this.name, "Postmark batch response length mismatch.", {
+          retryable: false,
+          results,
+        });
       }
 
       for (let i = 0; i < chunk.length; i++) {
@@ -188,7 +171,7 @@ export class PostmarkEmailTransport implements EmailTransport {
           throw new EmailTransportError(
             this.name,
             `Postmark batch item ${offset + i} failed: ${entry.Message ?? "missing MessageID"}`,
-            { retryable: false },
+            { retryable: false, results },
           );
         }
         results.push(
@@ -205,23 +188,23 @@ export class PostmarkEmailTransport implements EmailTransport {
     return Object.freeze(results);
   }
 
-  /** 通过 `GET /server` 校验 Server Token 与连通性。 */
   async verify(): Promise<void> {
     await this.#request("GET", "/server", undefined, []);
   }
 
-  #toPostmarkPayload(message: NormalizedEmailMessage): Record<string, unknown> {
+  #toPayload(message: NormalizedEmailMessage): Record<string, unknown> {
     const headers = Object.entries(message.headers).map(([Name, Value]) => ({ Name, Value }));
     if (message.idempotencyKey) {
       headers.push({ Name: "X-Idempotency-Key", Value: message.idempotencyKey });
     }
-
     return {
       From: formatAddress(message.from),
       To: message.to.map(formatAddress).join(", "),
       ...(message.cc.length > 0 ? { Cc: message.cc.map(formatAddress).join(", ") } : {}),
       ...(message.bcc.length > 0 ? { Bcc: message.bcc.map(formatAddress).join(", ") } : {}),
-      ...(message.replyTo.length > 0 ? { ReplyTo: message.replyTo.map(formatAddress).join(", ") } : {}),
+      ...(message.replyTo.length > 0
+        ? { ReplyTo: message.replyTo.map(formatAddress).join(", ") }
+        : {}),
       Subject: message.subject,
       ...(message.text !== undefined ? { TextBody: message.text } : {}),
       ...(message.html !== undefined ? { HtmlBody: message.html } : {}),
@@ -261,8 +244,8 @@ export class PostmarkEmailTransport implements EmailTransport {
     let timedOut = false;
     let callerAborted = false;
     let callerReason: unknown;
-
     const cleanups: Array<() => void> = [];
+
     for (const sig of signals) {
       const onAbort = () => {
         callerAborted = true;
@@ -275,8 +258,8 @@ export class PostmarkEmailTransport implements EmailTransport {
 
     const timer = setTimeout(() => {
       timedOut = true;
-      controller.abort(new Error(`Postmark API timed out after ${this.#timeoutMs}ms.`));
-    }, this.#timeoutMs);
+      controller.abort(new Error(`Postmark API timed out after ${this.#timeout}ms.`));
+    }, this.#timeout);
     timer.unref?.();
 
     let response: Response;
@@ -301,7 +284,7 @@ export class PostmarkEmailTransport implements EmailTransport {
       if (timedOut) {
         throw new EmailTransportError(
           this.name,
-          `Postmark API timed out after ${this.#timeoutMs}ms.`,
+          `Postmark API timed out after ${this.#timeout}ms.`,
           { retryable: true, cause },
         );
       }
@@ -319,10 +302,7 @@ export class PostmarkEmailTransport implements EmailTransport {
       throw new EmailTransportError(
         this.name,
         `Postmark API failed (${response.status}): ${detail.slice(0, 300)}`,
-        {
-          retryable: isRetryableStatus(response.status),
-          statusCode: response.status,
-        },
+        { retryable: isRetryableStatus(response.status), statusCode: response.status },
       );
     }
 
@@ -331,32 +311,11 @@ export class PostmarkEmailTransport implements EmailTransport {
 }
 ```
 
-挂载方式与内置传输器完全一致：
-
-```ts
-import { EmailModule } from "@sunxjs/email";
-import { PostmarkEmailTransport } from "./postmark-transport.ts";
-
-export const emailModule = EmailModule.forRoot({
-  from: { name: "Sunx", address: "no-reply@example.com" },
-  transport: new PostmarkEmailTransport({
-    serverToken: process.env.POSTMARK_SERVER_TOKEN!,
-    timeoutMs: 8_000,
-  }),
-  retry: { maxAttempts: 3, delayMs: 250, maxDelayMs: 2_000 },
-});
-```
-
 ---
 
-## 3. 示例 2：组合扩展 — 多通道主备故障转移传输器（`FailoverEmailTransport`）
+## 3. 示例 2：主备故障转移包装器（`FailoverEmailTransport`）
 
-由于所有传输器都遵循同一个 `EmailTransport` 契约，你可以像搭积木一样编写**装饰器 / 组合传输器**。下面实现一个生产常用的 `FailoverEmailTransport`：
-
-- 优先通过主通道发送（例如 `ResendEmailTransport`）；
-- 当主通道抛出**可重试错误或 429/5xx 故障**（且请求未被 `AbortSignal` 取消）时，自动无缝切换至备用通道（例如 `SmtpEmailTransport` 或 `WebhookEmailTransport`）；
-- 遇到 `4xx` 参数错误或鉴权配置错误时**绝不掩盖根因**，直接抛出；
-- `close()` 具备幂等性，且自动释放两个子通道。
+利用装饰器模式组合任意两个 `EmailTransport`（例如主通道 Resend、备通道 SMTP）：仅在主通道遇到可重试故障或 `429`/`5xx` 且请求未被取消时切换至备通道，绝不掩盖参数或鉴权错误：
 
 ```ts
 // failover-transport.ts — 运行命令：bun run failover-transport.ts
@@ -374,9 +333,7 @@ export interface FailoverEmailTransportOptions {
   readonly primary: EmailTransport;
   readonly fallback: EmailTransport;
   readonly name?: string;
-  /** 自定义是否触发故障转移的判定条件；默认对 retryable / 429 / 5xx 切换。 */
   readonly shouldFailover?: (error: unknown) => boolean;
-  /** 发生切换时的告警回调（不含收件人隐私信息）。 */
   readonly onFailover?: (info: {
     readonly from: string;
     readonly to: string;
@@ -385,13 +342,11 @@ export interface FailoverEmailTransportOptions {
 }
 
 function defaultShouldFailover(error: unknown): boolean {
-  if (error instanceof EmailTransportError) {
-    if (error.retryable) return true;
-    if (error.statusCode !== undefined && (error.statusCode === 429 || error.statusCode >= 500)) {
-      return true;
-    }
-  }
-  return false;
+  return (
+    error instanceof EmailTransportError &&
+    (error.retryable ||
+      (error.statusCode !== undefined && (error.statusCode === 429 || error.statusCode >= 500)))
+  );
 }
 
 export class FailoverEmailTransport implements EmailTransport {
@@ -403,7 +358,8 @@ export class FailoverEmailTransport implements EmailTransport {
   #closed = false;
 
   constructor(options: FailoverEmailTransportOptions) {
-    this.name = options.name?.trim() || `failover(${options.primary.name}->${options.fallback.name})`;
+    this.name =
+      options.name?.trim() || `failover(${options.primary.name}->${options.fallback.name})`;
     this.#primary = options.primary;
     this.#fallback = options.fallback;
     this.#shouldFailover = options.shouldFailover ?? defaultShouldFailover;
@@ -413,23 +369,23 @@ export class FailoverEmailTransport implements EmailTransport {
   async send(message: NormalizedEmailMessage): Promise<EmailSendResult> {
     this.#assertOpen();
     try {
-      const result = await this.#primary.send(message);
-      return this.#wrapResult(result);
+      return this.#wrapResult(await this.#primary.send(message));
     } catch (error) {
       if (message.signal?.aborted || !this.#shouldFailover(error)) {
         throw error;
       }
-      this.#notifyFailover(error);
-      const fallbackResult = await this.#fallback.send(message);
-      return this.#wrapResult(fallbackResult);
+      try {
+        this.#onFailover?.({ from: this.#primary.name, to: this.#fallback.name, error });
+      } catch {
+        // 隔离告警回调异常
+      }
+      return this.#wrapResult(await this.#fallback.send(message));
     }
   }
 
   async sendBatch(messages: readonly NormalizedEmailMessage[]): Promise<readonly EmailSendResult[]> {
     this.#assertOpen();
-    if (messages.length === 0) {
-      return Object.freeze([]);
-    }
+    if (messages.length === 0) return Object.freeze([]);
     const results: EmailSendResult[] = [];
     for (const message of messages) {
       results.push(await this.send(message));
@@ -439,7 +395,6 @@ export class FailoverEmailTransport implements EmailTransport {
 
   async verify(): Promise<void> {
     this.#assertOpen();
-    // 只要主通道或备用通道至少一个可用，即可通过健康校验
     try {
       if (typeof this.#primary.verify === "function") {
         await this.#primary.verify();
@@ -470,99 +425,63 @@ export class FailoverEmailTransport implements EmailTransport {
   }
 
   #wrapResult(result: EmailSendResult): EmailSendResult {
-    // 保持 EmailSendResult.transport === this.name，满足官方契约测试要求
     return Object.freeze({
       ...result,
       transport: this.name,
-      response: {
-        delegatedTransport: result.transport,
-        raw: result.response,
-      },
+      response: { delegatedTransport: result.transport, raw: result.response },
     });
-  }
-
-  #notifyFailover(error: unknown): void {
-    try {
-      this.#onFailover?.({
-        from: this.#primary.name,
-        to: this.#fallback.name,
-        error,
-      });
-    } catch {
-      // 隔离告警回调异常，不影响备用通道发信
-    }
   }
 }
 
-// --- 可直接运行的故障转移验证 ---
 if (import.meta.main) {
   const brokenPrimary: EmailTransport = {
     name: "resend-primary",
     async send() {
-      throw new EmailTransportError("resend-primary", "Upstream service unavailable", {
+      throw new EmailTransportError("resend-primary", "Upstream unavailable", {
         retryable: true,
         statusCode: 503,
       });
     },
   };
-
-  const smtpFallback = new MemoryEmailTransport({ name: "smtp-fallback" });
+  const fallback = new MemoryEmailTransport({ name: "smtp-fallback" });
 
   await using mailer = createMailer({
     from: "no-reply@example.com",
     ownsTransport: true,
     transport: new FailoverEmailTransport({
       primary: brokenPrimary,
-      fallback: smtpFallback,
-      onFailover: ({ from, to }) => console.warn(`[failover] ${from} 异常，已自动切换至 ${to}`),
+      fallback,
+      onFailover: ({ from, to }) => console.warn(`[failover] ${from} -> ${to}`),
     }),
   });
 
   const result = await mailer.send({
     to: "ops@example.com",
     subject: "告警通知",
-    text: "即使主通道返回 503，该邮件仍可通过备用通道准时送达。",
+    text: "主通道 503 时已自动切换至备用通道。",
   });
-
-  console.log("最终投递结果:", {
-    id: result.id,
-    transport: result.transport,
-    actualChannel: (result.response as { delegatedTransport: string }).delegatedTransport,
-    fallbackOutboxSize: smtpFallback.size,
-  });
+  console.log("投递结果:", result.id, "备通道收件数:", fallback.size);
 }
 ```
 
 ---
 
-## 4. 示例 3：自定义 `onBeforeSend` 钩子、`EmailObserver` 与 `EmailClock`
+## 4. 可观测性扩展：`onBeforeSend`、`EmailObserver` 与 `EmailClock`
 
-### 4.1 `onBeforeSend`：注入租户头、退订头与链路追踪
-
-`onBeforeSend` 在消息规范化完成后、发往底层传输器之前同步执行，接收 `{ headers, to, subject }`：
-
-- **自动安全兜底**：你向 `message.headers` 写入的任何新头，发送前都会再次经过 RFC 5322 头名校验与 CRLF/NUL 头注入检测（若注入非法字符立即抛出 `EmailValidationError`）。
-- **异常隔离**：钩子自身如果抛出运行时异常，会被 `Mailer` 捕获并记录告警，随后**回退为原始邮件头继续发信**，绝不因旁路逻辑故障阻断业务邮件。
-- **内置生态钩子**：可直接组合 [`@sunxjs/logger`](/ops/logger) 提供的 `emailTraceHook()`，从 `AsyncLocalStorage` 自动读取并注入 `traceparent` 与 `X-Request-Id`。
+### 4.1 `onBeforeSend`：组合链路追踪与业务头
 
 ```ts
-import { type EmailBeforeSendHook } from "@sunxjs/email";
+import type { EmailBeforeSendHook } from "@sunxjs/email";
 import { emailTraceHook } from "@sunxjs/logger";
 
 export function createTenantEmailHook(getTenantId: () => string | undefined): EmailBeforeSendHook {
   const traceHook = emailTraceHook();
-
   return (ctx) => {
-    // 1. 注入 W3C traceparent 与 X-Request-Id（不覆盖调用方显式指定的头）
-    traceHook(ctx);
-
-    // 2. 注入当前租户标识
+    traceHook(ctx); // 注入 W3C traceparent 与 X-Request-Id
     const tenantId = getTenantId();
     if (tenantId && !ctx.headers["X-Tenant-Id"]) {
       ctx.headers["X-Tenant-Id"] = tenantId;
     }
-
-    // 3. 为营销/订阅类邮件自动补齐 RFC 8058 一键退订头
     if (!ctx.headers["List-Unsubscribe"]) {
       ctx.headers["List-Unsubscribe"] = "<https://example.com/unsubscribe>";
       ctx.headers["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click";
@@ -571,23 +490,21 @@ export function createTenantEmailHook(getTenantId: () => string | undefined): Em
 }
 ```
 
-### 4.2 `EmailObserver`：零隐私指标采集（`observer` / `observers[]`）
+### 4.2 `EmailObserver`：零隐私指标上报（`observer` / `observers[]`）
 
-每次 `send`、`sendBatch`、`verify`、`close` 操作结束后，`Mailer` 会向 `observer` 与 `observers[]` 中的所有观测器分发一份冻结的 `EmailObservation`：
+每次 `send`、`sendBatch`、`verify`、`close` 完成后，`Mailer` 会分发冻结的 `EmailObservation`（**不包含任何收件人邮箱、主题或正文**）。观测器的同步抛错与异步拒绝均由 `Mailer` 独立隔离：
 
-```ts
-export interface EmailObservation {
-  readonly operation: "send" | "sendBatch" | "verify" | "close";
-  readonly transport: string;
-  readonly outcome: "success" | "error";
-  readonly durationMs: number;
-  readonly recipientCount?: number; // to + cc + bcc 总数，不含任何邮箱地址
-  readonly messageCount?: number;
-  readonly error?: unknown;
-}
-```
+| `EmailObservation` 字段 | 类型 | 说明 |
+|---|---|---|
+| `operation` | `"send" \| "sendBatch" \| "verify" \| "close"` | 执行的操作名称 |
+| `transport` | `string` | 底层传输器名称 |
+| `outcome` | `"success" \| "error"` | 成功或失败分类 |
+| `duration` | `number` | 操作总耗时（毫秒，基于 `clock.monotonicNow()`） |
+| `recipientCount` | `number \| undefined` | `to + cc + bcc` 总人数（不含邮箱地址） |
+| `messageCount` | `number \| undefined` | 涉及的邮件封数 |
+| `error` | `unknown` | 失败时捕获的错误对象 |
 
-观测快照**绝不暴露收件人邮箱、主题或正文**，天生符合零 PII 指标规范；观测器的同步抛错与异步拒绝均由 `Mailer` 独立隔离。除了使用 [`@sunxjs/observability`](/ops/observability) 内置的 `emailTelemetry(telemetry)`，你也可以快速编写自己的指标收集器：
+除直接使用 [`@sunxjs/observability`](/ops/observability) 自动桥接外，也可自定义指标收集器：
 
 ```ts
 import { EmailError, type EmailObserver } from "@sunxjs/email";
@@ -597,21 +514,19 @@ export function createMetricsObserver() {
     sentMessages: 0,
     sentRecipients: 0,
     errorsByType: new Map<string, number>(),
-    latenciesMs: [] as number[],
+    durations: [] as number[],
   };
 
   const observer: EmailObserver = {
     onOperation(obs) {
-      stats.latenciesMs.push(obs.durationMs);
-
+      stats.durations.push(obs.duration);
       if (obs.outcome === "success") {
         stats.sentMessages += obs.messageCount ?? 0;
         stats.sentRecipients += obs.recipientCount ?? 0;
         return;
       }
-
-      const errorType = obs.error instanceof EmailError ? obs.error.name : "UnknownError";
-      stats.errorsByType.set(errorType, (stats.errorsByType.get(errorType) ?? 0) + 1);
+      const key = obs.error instanceof EmailError ? obs.error.name : "UnknownError";
+      stats.errorsByType.set(key, (stats.errorsByType.get(key) ?? 0) + 1);
     },
   };
 
@@ -619,181 +534,29 @@ export function createMetricsObserver() {
 }
 ```
 
-### 4.3 `EmailClock`：1 毫秒内确定性验证重试退避与取消
+### 4.3 `EmailClock`：确定性重试测试
 
-真实定时器会让重试单测变慢且容易在 CI 上抖动。通过 `MailerOptions.clock` 注入伪造 `EmailClock`，你可以在不到 1 毫秒内精确断言每次退避延迟与 `AbortSignal` 取消行为：
-
-```ts
-// retry-clock.test.ts — 运行命令：bun test retry-clock.test.ts
-import { describe, expect, test } from "bun:test";
-import {
-  createMailer,
-  EmailTransportError,
-  type EmailClock,
-  type EmailTransport,
-} from "@sunxjs/email";
-
-function createFakeClock() {
-  let monotonic = 0;
-  const sleptMs: number[] = [];
-
-  const clock: EmailClock = {
-    now: () => 1_700_000_000_000 + monotonic,
-    monotonicNow: () => monotonic,
-    async sleep(ms: number, signal?: AbortSignal) {
-      if (signal?.aborted) {
-        throw signal.reason ?? new Error("Aborted");
-      }
-      sleptMs.push(ms);
-      monotonic += ms;
-    },
-  };
-
-  return { clock, sleptMs };
-}
-
-describe("确定性指数退避重试", () => {
-  test("按 200ms -> 400ms 精确退避并在第 3 次成功", async () => {
-    const { clock, sleptMs } = createFakeClock();
-    let attempts = 0;
-
-    const flakyTransport: EmailTransport = {
-      name: "flaky-http",
-      async send(message) {
-        attempts++;
-        if (attempts < 3) {
-          throw new EmailTransportError("flaky-http", "Rate limited", {
-            retryable: true,
-            statusCode: 429,
-          });
-        }
-        return {
-          id: "msg_ok_3",
-          transport: "flaky-http",
-          accepted: message.to.map((item) => item.address),
-        };
-      },
-    };
-
-    const mailer = createMailer({
-      from: "no-reply@example.com",
-      transport: flakyTransport,
-      clock,
-      retry: { maxAttempts: 3, delayMs: 200, maxDelayMs: 2_000, jitter: false },
-    });
-
-    const result = await mailer.send({
-      to: "user@example.com",
-      subject: "Retry demo",
-      text: "Hello",
-    });
-
-    expect(result.id).toBe("msg_ok_3");
-    expect(attempts).toBe(3);
-    expect(sleptMs).toEqual([200, 400]);
-  });
-});
-```
+通过 `MailerOptions.clock` 注入伪造时钟（实现 `now()`、`monotonicNow()`、`sleep(ms, signal)`），即可在不到 1 毫秒内确定性断言每次退避延迟与 `AbortSignal` 取消行为（见 [契约测试](/infra/email/testing) 中的单测示例）。
 
 ---
 
-## 5. 官方契约测试套件（`@sunxjs/email/testing`）
+## 5. 完整 7 类 `EmailError` 错误体系
 
-只要实现了自己的 `EmailTransport`，强烈建议在测试中直接接入 `@sunxjs/email/testing` 导出的 `verifyEmailTransportContract(transport, options)`。它不依赖特定测试框架，一次运行即可自动校验 **6 大核心维度**：
+调用方应使用 `instanceof` 与结构化属性分支处理，不要解析错误消息文本：
 
-1. **基础形态**：`name` 非空字符串、`send()` 可调用；
-2. **单封全字段发送**：`text` + `html` + 自定义 `headers` + `tags` + `idempotencyKey`，校验返回的 `id`、`transport === transport.name` 与 `accepted`；
-3. **多收件人场景**：`to` 数组 + `cc` + `bcc` + `replyTo`；
-4. **附件与内联图片**：UTF-8 文本附件 + 二进制 `cid:` 内联图片附件；
-5. **可选 `sendBatch()`**：空数组 `[]` 返回空数组，以及多封批量发送结果对齐；
-6. **可选 `verify()` 与幂等 `close()`**：`verify: undefined` 时自动探测（抛出 `EmailCapabilityError` 视为合规）；`close: true` 时连续两次调用 `close()` 验证幂等性。
-
-### `EmailTransportContractOptions` 选项
-
-| 选项 | 类型 | 默认值 | 说明 |
-|---|---|---|---|
-| `from` | `EmailAddressInput` | `{ name: "Sunx Contract", address: "sender@example.com" }` | 契约用例使用的发件人 |
-| `to` | `EmailAddressInput` | `"recipient@example.com"` | 契约用例使用的主收件人 |
-| `sendBatch` | `boolean` | `typeof transport.sendBatch === "function"` | 是否验证原生 `sendBatch()` |
-| `verify` | `boolean` | `undefined`（自动探测） | `true` 强制校验通过；`false` 跳过；省略时允许抛出 `EmailCapabilityError` |
-| `close` | `boolean` | `false` | 设为 `true` 时连续两次调用 `close()` 校验幂等性 |
-
-### 完整 `bun test` 契约测试示例
-
-下面用 `bun test` 同时对前文的 `PostmarkEmailTransport`（注入离线 Mock `fetch`）和 `FailoverEmailTransport` 执行官方契约校验：
-
-```ts
-// custom-transports.contract.test.ts — 运行命令：bun test custom-transports.contract.test.ts
-import { describe, test } from "bun:test";
-import { MemoryEmailTransport } from "@sunxjs/email";
-import { verifyEmailTransportContract } from "@sunxjs/email/testing";
-import { FailoverEmailTransport } from "./failover-transport.ts";
-import { PostmarkEmailTransport, type FetchLike } from "./postmark-transport.ts";
-
-function createMockPostmarkFetch(): FetchLike {
-  let seq = 0;
-  return async (input, init) => {
-    const url = String(input);
-
-    if (url.endsWith("/server")) {
-      return Response.json({ ID: 1, Name: "Sunx Test Server" });
-    }
-
-    if (url.endsWith("/email/batch")) {
-      const items = JSON.parse(String(init?.body ?? "[]")) as unknown[];
-      return Response.json(
-        items.map(() => ({
-          MessageID: `pm_batch_${++seq}`,
-          ErrorCode: 0,
-          Message: "OK",
-        })),
-      );
-    }
-
-    if (url.endsWith("/email")) {
-      return Response.json({
-        MessageID: `pm_single_${++seq}`,
-        ErrorCode: 0,
-        Message: "OK",
-      });
-    }
-
-    return new Response("Not Found", { status: 404 });
-  };
-}
-
-describe("自定义 EmailTransport 官方契约验证", () => {
-  test("PostmarkEmailTransport 满足完整发送、批量与 verify 契约", async () => {
-    const transport = new PostmarkEmailTransport({
-      serverToken: "pm-test-token",
-      fetch: createMockPostmarkFetch(),
-    });
-
-    await verifyEmailTransportContract(transport, {
-      sendBatch: true,
-      verify: true,
-      close: false,
-    });
-  });
-
-  test("FailoverEmailTransport 满足发送、批量、verify 与幂等 close 契约", async () => {
-    const transport = new FailoverEmailTransport({
-      primary: new MemoryEmailTransport({ name: "primary-mem" }),
-      fallback: new MemoryEmailTransport({ name: "fallback-mem" }),
-    });
-
-    await verifyEmailTransportContract(transport, {
-      sendBatch: true,
-      verify: true,
-      close: true,
-    });
-  });
-});
-```
+| 错误类 | 继承关系 | 附加属性 | 典型触发场景 | 建议处理策略 |
+|---|---|---|---|---|
+| `EmailError` | `Error` | `cause?` | 邮件模块全部错误的基类 | 兜底捕获子系统异常 |
+| `EmailConfigurationError` | `EmailError` | `cause?` | 配置项非法、默认地址/重试参数非法、或 SMTP 缺少可选 peer `nodemailer` | 启动期修复配置或安装依赖，绝不重试 |
+| `EmailValidationError` | `EmailError` | `cause?` | 地址非法、CRLF/NUL 注入、缺发件人/收件人/主题/正文、Base64 非法、附件超限 | 拦截非法输入；队列中转为 `UnrecoverableJobError` 直送 DLQ |
+| `EmailTransportError` | `EmailError` | `transport`、`retryable`、`statusCode?`、`results?`、`cause?` | HTTP/SMTP/自定义传输失败、超时或取消；批量中途失败时 `results` 保留已成功快照 | 仅 `retryable === true` 时重试；批量场景检查 `results` 防止重复补发 |
+| `EmailTemplateError` | `EmailError` | `template`、`cause?` | 模板未注册、渲染函数抛错、返回值非对象或 `subject` 非字符串 | 修复模板或入参，绝不盲目重试 |
+| `EmailClosedError` | `EmailError` | `cause?` | 在已关闭的 `Mailer` 或传输器上调用 `send` / `sendBatch` / `sendTemplate` / `registerTemplate` / `verify` | 调整停机顺序：先停入口与队列，再关闭 `Mailer` |
+| `EmailCapabilityError` | `EmailError` | `capability`、`transport`、`cause?` | 传输器未实现请求能力（如对 Resend / Webhook 调用 `verify()`） | 启动探针中捕获并按需跳过 |
 
 ---
 
-## 返回导航
+## 下一步
 
-- [架构与快速上手](./)
-- [模板系统、安全防护与异步削峰](./templates-and-safety)
+- [契约测试](/infra/email/testing) — 使用 `@sunxjs/email/testing` 一行跑通自定义传输器全维度验收。
+- 返回 [快速开始与模块配置](/infra/email/quick-start)。

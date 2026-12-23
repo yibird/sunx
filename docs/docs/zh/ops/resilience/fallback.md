@@ -38,8 +38,8 @@ const quoteFallback = fallback<FxQuote>({
     rate: 7.2,
     stale: true,
   }),
-  onFallback: ({ policy, durationMs }) => {
-    console.log(`[fallback] ${policy} served stale quote in ${durationMs}ms`);
+  onFallback: ({ policy, duration }) => {
+    console.log(`[fallback] ${policy} served stale quote in ${duration}ms`);
   },
 });
 

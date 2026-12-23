@@ -157,7 +157,7 @@ const { payload, header } = await verifyJwt<{ readonly role: string }>(token, {
   },
   issuer: "sunx-auth",
   audience: "api",
-  clockToleranceMs: 5_000,  // 允许最多 5 秒时钟偏差
+  clockTolerance: 5_000,  // 允许最多 5 秒时钟偏差
 });
 
 // 2. 非对称 Web Crypto（RS256 / ES256 / EdDSA）

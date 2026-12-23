@@ -14,7 +14,11 @@
 
 ```ts
 export interface DependencyGraphSnapshot {
-  readonly modules: readonly { readonly name: string; readonly imports: readonly string[] }[];
+  readonly modules: readonly {
+    readonly name: string;
+    readonly imports: readonly string[];
+    readonly global?: boolean;
+  }[];
   readonly providers: readonly {
     readonly token: string;
     readonly module: string;

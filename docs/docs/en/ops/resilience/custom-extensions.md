@@ -31,10 +31,10 @@ import {
 
 export interface SlowCallAlertOptions {
   readonly name?: string;
-  readonly thresholdMs: number;
+  readonly threshold: number;
   readonly onSlowCall: (info: {
     readonly policy: string;
-    readonly durationMs: number;
+    readonly duration: number;
     readonly attempt: number;
   }) => void;
 }
@@ -43,15 +43,15 @@ export class SlowCallAlertPolicy implements ResiliencePolicy {
   readonly name: string;
   readonly kind = "pipeline" as const;
 
-  readonly #thresholdMs: number;
+  readonly #threshold: number;
   readonly #onSlowCall: SlowCallAlertOptions["onSlowCall"];
   #totalCalls = 0;
   #slowCalls = 0;
-  #maxDurationMs = 0;
+  #maxDuration = 0;
 
   constructor(options: SlowCallAlertOptions) {
     this.name = options.name ?? "slow-call-alert";
-    this.#thresholdMs = options.thresholdMs;
+    this.#threshold = options.threshold;
     this.#onSlowCall = options.onSlowCall;
   }
 
@@ -69,13 +69,13 @@ export class SlowCallAlertPolicy implements ResiliencePolicy {
     try {
       return await fn(context);
     } finally {
-      const durationMs = Math.round(performance.now() - startedAt);
+      const duration = Math.round(performance.now() - startedAt);
       this.#totalCalls += 1;
-      if (durationMs > this.#maxDurationMs) this.#maxDurationMs = durationMs;
-      if (durationMs >= this.#thresholdMs) {
+      if (duration > this.#maxDuration) this.#maxDuration = duration;
+      if (duration >= this.#threshold) {
         this.#slowCalls += 1;
         try {
-          this.#onSlowCall({ policy: this.name, durationMs, attempt: context.attempt });
+          this.#onSlowCall({ policy: this.name, duration, attempt: context.attempt });
         } catch {
           // Isolate observer errors from the business call
         }
@@ -88,10 +88,10 @@ export class SlowCallAlertPolicy implements ResiliencePolicy {
       name: this.name,
       kind: this.kind,
       metrics: Object.freeze({
-        thresholdMs: this.#thresholdMs,
+        threshold: this.#threshold,
         totalCalls: this.#totalCalls,
         slowCalls: this.#slowCalls,
-        maxDurationMs: this.#maxDurationMs,
+        maxDuration: this.#maxDuration,
       }),
     });
   }
@@ -100,11 +100,11 @@ export class SlowCallAlertPolicy implements ResiliencePolicy {
 // Plug directly into a standard pipeline
 const catalogPipeline = pipeline("catalog-api")
   .use(
-    retry({ maxAttempts: 2, baseDelayMs: 20 }),
+    retry({ maxAttempts: 2, baseDelay: 20 }),
     new SlowCallAlertPolicy({
       name: "catalog-sla-watch",
-      thresholdMs: 50,
-      onSlowCall: ({ policy, durationMs }) => console.warn(`[SLA] ${policy} slow: ${durationMs}ms`),
+      threshold: 50,
+      onSlowCall: ({ policy, duration }) => console.warn(`[SLA] ${policy} slow: ${duration}ms`),
     }),
     timeout(500),
   )

@@ -200,7 +200,7 @@ const http = HttpModule.forRoot({
   session: {
     name: "__Host-sid",
     secret: [process.env.SESSION_SECRET_V2!, process.env.SESSION_SECRET_V1!],
-    ttlMs: 1000 * 60 * 60 * 24 * 7,
+    ttl: 1000 * 60 * 60 * 24 * 7,
     rolling: true,
     store: new MemorySessionStore<AppSession>(10_000),
     cookie: {
@@ -214,16 +214,16 @@ const http = HttpModule.forRoot({
 });
 ```
 
-Common `HttpModuleOptions.session` (`boolean | SessionOptions<T>`, enabled lazily by default; pass `false` to disable) fields (unknown keys, invalid `ttlMs`, empty `secret`, and browser-rejected cookie prefixes/attributes fail fast at startup with `HttpDefinitionError`):
+Common `HttpModuleOptions.session` (`boolean | SessionOptions<T>`, enabled lazily by default; pass `false` to disable) fields (unknown keys, invalid `ttl`, empty `secret`, and browser-rejected cookie prefixes/attributes fail fast at startup with `HttpDefinitionError`):
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `secret` | `CookieSecret` | `undefined` | Optional HMAC-SHA256 secret or rotation array `[V2, V1]`; tampered cookies are rejected **before** calling `store.get()` |
 | `name` | `string` | `"sid"` | Session cookie name (validates `__Secure-` / `__Host-` prefix rules) |
-| `ttlMs` | `number` | `86_400_000` (24h) | Server-side session lifetime in milliseconds |
+| `ttl` | `number` | `86_400_000` (24h) | Server-side session lifetime in milliseconds |
 | `store` | `SessionStore<T>` | `new MemorySessionStore(maxEntries)` | Pluggable persistence backend (sync or async) |
 | `maxEntries` | `number` | `10_000` | Maximum entries kept by the default `MemorySessionStore` |
-| `cookie` | `CookieOptions` | `{ path: "/", httpOnly: true, sameSite: "lax", maxAge: Math.floor(ttlMs / 1000) }` | Pass `cookie: { maxAge: undefined }` for a browser-session cookie |
+| `cookie` | `CookieOptions` | `{ path: "/", httpOnly: true, sameSite: "lax", maxAge: Math.floor(ttl / 1000) }` | Pass `cookie: { maxAge: undefined }` for a browser-session cookie |
 | `rolling` | `boolean` | `false` | Slide session TTL and re-emit `Set-Cookie` on every active request (uses `store.touch` when available) |
 | `saveUninitialized` | `boolean` | `false` | Persist and emit cookies for untouched new sessions |
 | `genId` | `(ctx: HttpContext) => string` | 256-bit `base64url` random ID | Custom session ID generator (must return a non-empty string) |
@@ -316,9 +316,9 @@ export class RedisSessionStore<T extends object = SessionData> implements Sessio
   constructor(
     private readonly redis: {
       get(key: string): Promise<string | null>;
-      set(key: string, value: string, mode: "PX", ttlMs: number): Promise<unknown>;
+      set(key: string, value: string, mode: "PX", ttl: number): Promise<unknown>;
       del(key: string): Promise<unknown>;
-      pexpire(key: string, ttlMs: number): Promise<unknown>;
+      pexpire(key: string, ttl: number): Promise<unknown>;
     },
     private readonly prefix = "sess:",
   ) {}
@@ -330,16 +330,16 @@ export class RedisSessionStore<T extends object = SessionData> implements Sessio
     return record.expiresAt > Date.now() ? record : undefined;
   }
 
-  async set(id: string, record: SessionRecord<T>, ttlMs: number): Promise<void> {
-    await this.redis.set(this.prefix + id, JSON.stringify(record), "PX", Math.ceil(ttlMs));
+  async set(id: string, record: SessionRecord<T>, ttl: number): Promise<void> {
+    await this.redis.set(this.prefix + id, JSON.stringify(record), "PX", Math.ceil(ttl));
   }
 
   async delete(id: string): Promise<void> {
     await this.redis.del(this.prefix + id);
   }
 
-  async touch(id: string, _expiresAt: number, ttlMs: number): Promise<void> {
-    await this.redis.pexpire(this.prefix + id, Math.ceil(ttlMs));
+  async touch(id: string, _expiresAt: number, ttl: number): Promise<void> {
+    await this.redis.pexpire(this.prefix + id, Math.ceil(ttl));
   }
 }
 ```

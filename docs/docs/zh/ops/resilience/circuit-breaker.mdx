@@ -16,8 +16,8 @@ import { CircuitBreakerFlow } from '../../../../components/flows/SunxFlows';
 
 - **触发跳闸的两种方式（可同时配置）**：
   - **连续失败计数**：`failureThreshold`（当未配置比率规则时默认 `5`）。
-  - **时间滑动窗口比率（`O(1)` 环形桶）**：配置 `failureRateThreshold`（如 `0.5` 表示 50% 失败）和/或 `slowCallDurationMs` + `slowCallRateThreshold`（把“不报错但极慢”的半死依赖也纳入熔断），由 `windowMs`（默认 `10_000`ms）、`bucketCount`（1–100，默认 `10`）和 `minimumCalls`（默认 `10`，防冷启动低样本误跳闸）共同控制。
-- **半开探测恢复**：打开持续 `openDurationMs`（默认 `30_000`ms）后自动转入 `half-open`，最多并发放行 `halfOpenMaxCalls`（默认 `1`）个探针请求；连续成功 `halfOpenSuccessThreshold`（默认 `1`）次复位为 `closed`，任意探针失败（或慢调用且启用了慢调用率规则）立即退回 `open` 重新冷却。
+  - **时间滑动窗口比率（`O(1)` 环形桶）**：配置 `failureRateThreshold`（如 `0.5` 表示 50% 失败）和/或 `slowCallDuration` + `slowCallRateThreshold`（把“不报错但极慢”的半死依赖也纳入熔断），由 `window`（默认 `10_000`ms）、`bucketCount`（1–100，默认 `10`）和 `minimumCalls`（默认 `10`，防冷启动低样本误跳闸）共同控制。
+- **半开探测恢复**：打开持续 `openDuration`（默认 `30_000`ms）后自动转入 `half-open`，最多并发放行 `halfOpenMaxCalls`（默认 `1`）个探针请求；连续成功 `halfOpenSuccessThreshold`（默认 `1`）次复位为 `closed`，任意探针失败（或慢调用且启用了慢调用率规则）立即退回 `open` 重新冷却。
 - **精准故障过滤**：通过 `shouldTrip(error)` 排除业务校验错误（如 HTTP 400），避免用户输错参数把支付通道熔断；还可通过 `shouldTripResult(result)` 将返回的 HTTP 5xx `Response` 计为故障。
 - **运维手控 API**：
   - `breaker.isolate()`：立即锁定为 `isolated` 拒绝所有流量（用于故障演练或紧急摘除依赖），不会因冷却到期自动恢复。
@@ -36,12 +36,12 @@ const paymentBreaker = circuitBreaker({
   name: "payment-breaker",
   failureThreshold: 3,          // 连续失败 3 次即跳闸
   failureRateThreshold: 0.5,    // 或 10s 窗口内满 10 次且失败率 >= 50% 跳闸
-  windowMs: 10_000,
+  window: 10_000,
   bucketCount: 10,
   minimumCalls: 10,
-  slowCallDurationMs: 2_000,
+  slowCallDuration: 2_000,
   slowCallRateThreshold: 0.8,
-  openDurationMs: 15_000,       // 熔断冷却 15 秒后进入 half-open 探测
+  openDuration: 15_000,       // 熔断冷却 15 秒后进入 half-open 探测
   halfOpenMaxCalls: 2,
   halfOpenSuccessThreshold: 2,
   // 业务参数错误不计入熔断故障
@@ -61,7 +61,7 @@ try {
   await paymentBreaker.execute(() => "never-reached");
 } catch (err) {
   if (err instanceof CircuitOpenError) {
-    console.log("Fast-failed:", { state: err.state, retryAfterMs: err.retryAfterMs });
+    console.log("Fast-failed:", { state: err.state, retryAfter: err.retryAfter });
   }
 }
 

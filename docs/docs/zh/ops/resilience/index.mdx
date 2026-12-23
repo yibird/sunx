@@ -104,30 +104,30 @@ const paymentPipeline = pipeline("payment-gateway")
     retry({
       name: "payment-retry",
       maxAttempts: 3,
-      baseDelayMs: 50,
+      baseDelay: 50,
       jitter: "full",
     }),
     circuitBreaker({
       name: "payment-breaker",
       failureRateThreshold: 0.5,
       minimumCalls: 10,
-      openDurationMs: 15_000,
+      openDuration: 15_000,
     }),
     bulkhead({
       name: "payment-bulkhead",
       maxConcurrent: 20,
       maxQueue: 50,
-      queueTimeoutMs: 1_000,
+      queueTimeout: 1_000,
     }),
     rateLimiter({
       name: "payment-quota",
       algorithm: "token-bucket",
       limit: 100,
-      windowMs: 60_000,
+      window: 60_000,
     }),
     timeout({
       name: "payment-timeout",
-      timeoutMs: 3_000,
+      timeout: 3_000,
     }),
   )
   .build();
@@ -149,7 +149,7 @@ console.log("Pipeline snapshot:", JSON.stringify(paymentPipeline.snapshot(), nul
 
 // 写法 2：轻量函数式组合（等价由外向内）
 const quickRead = compose(
-  retry({ maxAttempts: 2, baseDelayMs: 20 }),
+  retry({ maxAttempts: 2, baseDelay: 20 }),
   timeout(2_000),
 );
 
@@ -206,14 +206,14 @@ const resilienceModule = ResilienceModule.forRoot({
             ...hooks,
             name: "inventory-retry",
             maxAttempts: 3,
-            baseDelayMs: 20,
+            baseDelay: 20,
             jitter: "full",
           }),
           circuitBreaker({
             ...hooks,
             name: "inventory-cb",
             failureThreshold: 3,
-            openDurationMs: 5_000,
+            openDuration: 5_000,
           }),
           bulkhead({
             ...hooks,
@@ -224,7 +224,7 @@ const resilienceModule = ResilienceModule.forRoot({
           timeout({
             ...hooks,
             name: "inventory-timeout",
-            timeoutMs: 1_000,
+            timeout: 1_000,
           }),
         )
         .build(),
@@ -240,7 +240,7 @@ class InventoryService {
     events: EventBus<ResilienceEventPayloadMap>,
   ) {
     events.on(RESILIENCE_EVENTS.RetryAttempted, (e) => {
-      console.log(`[event] retry attempt ${e.attempt}/${e.maxAttempts} in ${e.delayMs}ms`);
+      console.log(`[event] retry attempt ${e.attempt}/${e.maxAttempts} in ${e.delay}ms`);
     });
   }
 
@@ -295,15 +295,15 @@ export const resilienceModule = ResilienceModule.forRootAsync({
       paymentGateway: (hooks) =>
         pipeline("payment-gateway")
           .use(
-            retry({ ...hooks, maxAttempts: 3, baseDelayMs: 100, jitter: "full" }),
+            retry({ ...hooks, maxAttempts: 3, baseDelay: 100, jitter: "full" }),
             circuitBreaker({
               ...hooks,
               failureRateThreshold: 0.5,
               minimumCalls: 10,
-              openDurationMs: 15_000,
+              openDuration: 15_000,
             }),
             bulkhead({ ...hooks, maxConcurrent: 20, maxQueue: 50 }),
-            timeout({ ...hooks, timeoutMs: config.values.payment.timeoutMs }),
+            timeout({ ...hooks, timeout: config.values.payment.timeout }),
           )
           .build(),
     },

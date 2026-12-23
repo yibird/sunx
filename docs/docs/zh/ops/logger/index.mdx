@@ -20,7 +20,7 @@ console.log("Order failed:", orderId, "user:", userId, err);
 
 本地调试看起来很方便，但一上生产、部署到多台容器后，痛点会立刻暴露出来：
 
-- **查日志靠猜正则**：自由拼接的字符串很难稳定提取 `orderId`、`durationMs` 或 `status`，不同同学写出来的格式五花八门。
+- **查日志靠猜正则**：自由拼接的字符串很难稳定提取 `orderId`、`duration` 或 `status`，不同同学写出来的格式五花八门。
 - **多行堆栈被日志采集器截断**：`Error.stack` 占十几行，Fluent Bit / Filebeat / Loki 很容易把一条报错拆成十几条支离破碎的日志。
 - **无法直接聚合与告警**：你想统计“过去 5 分钟哪个接口 5xx 最多”或“按 `traceId` 串起一次下单经过的所有服务”，纯文本几乎无从下手。
 
@@ -83,7 +83,7 @@ bun add @sunxjs/core @sunxjs/logger
 `jsonFormat()` 是默认格式化器，输出单行扁平 NDJSON，顶层保留字段固定排在最前面（`timestamp` → `level` → `message` → `event` → `package` → `traceId` → `spanId` → `requestId` → 业务字段 → 冲突隔离字段 → `error`），可以直接送进 Loki、Elasticsearch、ClickHouse 或 Datadog 建立索引：
 
 ```json
-{"timestamp":"2026-12-07T07:10:00.123Z","level":"info","message":"POST /api/v1/orders 201","event":"http.request.completed","package":"http","traceId":"4bf92f3577b34da6a3ce929d0e0e4736","spanId":"00f067aa0ba902b7","requestId":"0196e8c2-1b90-7a12-8c4a-9e0d3f771234","method":"POST","route":"/api/v1/orders","path":"/api/v1/orders","status":201,"durationMs":14.28}
+{"timestamp":"2026-12-07T07:10:00.123Z","level":"info","message":"POST /api/v1/orders 201","event":"http.request.completed","package":"http","traceId":"4bf92f3577b34da6a3ce929d0e0e4736","spanId":"00f067aa0ba902b7","requestId":"0196e8c2-1b90-7a12-8c4a-9e0d3f771234","method":"POST","route":"/api/v1/orders","path":"/api/v1/orders","status":201,"duration":14.28}
 ```
 
 底层序列化统一走 `safeJsonStringify()`，即使自定义的 `LogFilter` 在后期不小心往 `entry` 里塞了 `BigInt` 或循环引用，也不会抛出 `TypeError`。
@@ -93,7 +93,7 @@ bun add @sunxjs/core @sunxjs/logger
 本地跑服务时，盯着一整屏原始 JSON 很费眼。切换到 `prettyFormat()` 后，同一条日志会自动排成人类一眼可读的彩色行，出错时还会多行缩进展示完整 `cause` 链：
 
 ```text
-07:10:00.123 INFO  [http] [trace:4bf92f35] POST /api/v1/orders 201 event=http.request.completed requestId=0196e8c2-1b90-7a12-8c4a-9e0d3f771234 method=POST route=/api/v1/orders path=/api/v1/orders status=201 durationMs=14.28
+07:10:00.123 INFO  [http] [trace:4bf92f35] POST /api/v1/orders 201 event=http.request.completed requestId=0196e8c2-1b90-7a12-8c4a-9e0d3f771234 method=POST route=/api/v1/orders path=/api/v1/orders status=201 duration=14.28
 07:10:01.045 ERROR [orders] [trace:4bf92f35] Charge failed event=payment.failed orderId=ord_42
   Error [E_GATEWAY]: Upstream payment timeout
       at PaymentService.charge (src/payment.ts:48:15)

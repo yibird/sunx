@@ -44,7 +44,7 @@ my-app/
 ├── .gitignore
 ├── README.md
 ├── src/
-│   ├── modules/
+│   ├── features/
 │   │   └── greetings/
 │   │       ├── schemas.ts      # Zod 请求/响应 Schema
 │   │       ├── repository.ts   # 私有仓储层
@@ -62,10 +62,10 @@ my-app/
 
 生成的项目已将 `@sunxjs/cli` 写入 `devDependencies`，可以直接使用 `sunx`（或 `bunx sunx`）：
 
-### 代码生成：`sunx generate`（别名 `g`）
+### 代码生成
 
 ```bash
-sunx g resource orders       # 生成 src/modules/orders/{schemas,repository,service,controller,module}.ts 与 e2e 测试，并自动注册到 src/app.module.ts
+sunx g resource orders       # 生成 src/features/orders/{schemas,repository,service,controller,module}.ts 与 e2e 测试，并自动注册到 src/app.module.ts
 sunx g service billing       # 生成服务
 sunx g controller webhooks   # 生成控制器
 sunx g repository cache      # 生成仓储

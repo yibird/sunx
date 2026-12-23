@@ -16,8 +16,8 @@ Beyond the automatic 3-state loop (`closed` → `open` → `half-open` → `clos
 
 - **Two tripping modes (usable individually or together)**:
   - **Consecutive failures**: `failureThreshold` (defaults to `5` when no rate rule is configured).
-  - **Sliding-window ratios (`O(1)` ring buckets)**: Configure `failureRateThreshold` (e.g., `0.5` for 50%) and/or `slowCallDurationMs` + `slowCallRateThreshold` (catches "browned-out" slow dependencies), tuned via `windowMs` (default `10_000`ms), `bucketCount` (1–100, default `10`), and `minimumCalls` (default `10` to prevent cold-start false trips).
-- **Half-open recovery probing**: After `openDurationMs` (default `30_000`ms), transitions to `half-open` allowing up to `halfOpenMaxCalls` (default `1`) concurrent probes. Reaching `halfOpenSuccessThreshold` (default `1`) consecutive successes resets to `closed`; any failure (or slow probe when slow-call rules are enabled) immediately re-opens the circuit.
+  - **Sliding-window ratios (`O(1)` ring buckets)**: Configure `failureRateThreshold` (e.g., `0.5` for 50%) and/or `slowCallDuration` + `slowCallRateThreshold` (catches "browned-out" slow dependencies), tuned via `window` (default `10_000`ms), `bucketCount` (1–100, default `10`), and `minimumCalls` (default `10` to prevent cold-start false trips).
+- **Half-open recovery probing**: After `openDuration` (default `30_000`ms), transitions to `half-open` allowing up to `halfOpenMaxCalls` (default `1`) concurrent probes. Reaching `halfOpenSuccessThreshold` (default `1`) consecutive successes resets to `closed`; any failure (or slow probe when slow-call rules are enabled) immediately re-opens the circuit.
 - **Selective fault classification**: Use `shouldTrip(error)` to ignore business validation errors (like HTTP 400) so bad user input never trips a gateway breaker, and `shouldTripResult(result)` to count HTTP 5xx `Response` values as failures.
 - **Operator controls**:
   - `breaker.isolate()`: Locks the circuit in `"isolated"` until manually cleared (ideal for game-day drills or emergency shedding).
@@ -36,12 +36,12 @@ const paymentBreaker = circuitBreaker({
   name: "payment-breaker",
   failureThreshold: 3,          // trip after 3 consecutive failures
   failureRateThreshold: 0.5,    // or >= 50% failures over 10s (min 10 calls)
-  windowMs: 10_000,
+  window: 10_000,
   bucketCount: 10,
   minimumCalls: 10,
-  slowCallDurationMs: 2_000,
+  slowCallDuration: 2_000,
   slowCallRateThreshold: 0.8,
-  openDurationMs: 15_000,       // cool down 15s before entering half-open
+  openDuration: 15_000,       // cool down 15s before entering half-open
   halfOpenMaxCalls: 2,
   halfOpenSuccessThreshold: 2,
   // Never trip the breaker for client validation errors
@@ -61,7 +61,7 @@ try {
   await paymentBreaker.execute(() => "never-reached");
 } catch (err) {
   if (err instanceof CircuitOpenError) {
-    console.log("Fast-failed:", { state: err.state, retryAfterMs: err.retryAfterMs });
+    console.log("Fast-failed:", { state: err.state, retryAfter: err.retryAfter });
   }
 }
 

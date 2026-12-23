@@ -18,7 +18,7 @@ Apply any decorator at the `@Controller` class level or individual route method 
 | `@RateLimit(options)` | `RateLimiterOptions \| RateLimiterPolicy` | Attach a dedicated or shared rate limiter |
 | `@CircuitBreaker(options)` | `CircuitBreakerOptions \| CircuitBreakerPolicy` | Attach a circuit breaker |
 | `@Bulkhead(options)` | `BulkheadPolicyOptions \| BulkheadPolicy` | Limit concurrent executions and queue depth |
-| `@Timeout(options)` | `number \| TimeoutPolicyOptions \| TimeoutPolicy` | Enforce a resilience timeout (complementary to `@sunxjs/http`'s `timeoutMs`) |
+| `@Timeout(options)` | `number \| TimeoutPolicyOptions \| TimeoutPolicy` | Enforce a resilience timeout (complementary to `@sunxjs/http`'s `timeout`) |
 
 When global policies and multiple decorators coexist on one route, `httpResilience()` composes them from **outermost to innermost**:
 
@@ -55,7 +55,7 @@ Both default to `defaultHttpRateLimitKey(ctx)`: `${ctx.method}:${route}:${ip}` (
 | Resilience Error | HTTP Status | Headers Attached |
 |---|---|---|
 | `RateLimitExceededError` | `429 Too Many Requests` | `RateLimit-*` (per `headers`) + `Retry-After` |
-| `CircuitOpenError` | `503 Service Unavailable` | `Retry-After` (ceiling of `retryAfterMs`) |
+| `CircuitOpenError` | `503 Service Unavailable` | `Retry-After` (ceiling of `retryAfter`) |
 | `BulkheadRejectedError` | `503 Service Unavailable` | `Retry-After: 1` |
 | `ResilienceTimeoutError` | `504 Gateway Timeout` | — |
 | `ResilienceStoreError` / `ResilienceClosedError` | `503 Service Unavailable` (`expose: false`) | — |
@@ -91,8 +91,8 @@ const resilienceModule = ResilienceModule.forRoot({
     heavyReports: (hooks) =>
       pipeline("heavy-reports")
         .use(
-          bulkhead({ ...hooks, maxConcurrent: 4, maxQueue: 8, queueTimeoutMs: 2_000 }),
-          timeout({ ...hooks, timeoutMs: 10_000 }),
+          bulkhead({ ...hooks, maxConcurrent: 4, maxQueue: 8, queueTimeout: 2_000 }),
+          timeout({ ...hooks, timeout: 10_000 }),
         )
         .build(),
   },
@@ -102,8 +102,8 @@ const resilienceModule = ResilienceModule.forRoot({
 @Controller("/orders")
 export class OrdersController {
   @Post("/")
-  @RateLimit({ limit: 30, windowMs: 60_000 })                // Max 30 orders/min per key
-  @CircuitBreaker({ failureThreshold: 5, openDurationMs: 15_000 }) // Open for 15s after 5 failures
+  @RateLimit({ limit: 30, window: 60_000 })                // Max 30 orders/min per key
+  @CircuitBreaker({ failureThreshold: 5, openDuration: 15_000 }) // Open for 15s after 5 failures
   @Bulkhead({ maxConcurrent: 20, maxQueue: 10 })            // Cap 20 active + 10 queued
   @Timeout(5_000)                                           // 5s per-request timeout
   create() {
@@ -129,7 +129,7 @@ const globalLimiter = rateLimiter({
   name: "api-global",
   algorithm: "sliding-window",
   limit: 120,
-  windowMs: 60_000,
+  window: 60_000,
 });
 
 const app = await HttpFactory.create(AppModule);

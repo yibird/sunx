@@ -29,9 +29,9 @@ title: 编程式幂等与后台任务
 |---|---|---|---|
 | `key` | `string` | **必填** | 全局唯一幂等键（建议带业务域前缀，如 `worker:receipt:${orderId}`） |
 | `fingerprint` | `string` | `undefined` | 负载指纹；同 Key 不同指纹将抛出 `IdempotencyPayloadMismatchError` |
-| `ttlMs` | `number` | 服务默认值（24h） | 覆盖本次完成态结果保留时长 |
-| `lockTtlMs` | `number` | 服务默认值（30s） | 覆盖本次处理中锁租约时长 |
-| `renewIntervalMs` | `number` | `Math.floor(lockTtlMs / 3)` | 后台自动调用 `store.extend()` 的心跳间隔；`0` 表示关闭 |
+| `ttl` | `number` | 服务默认值（24h） | 覆盖本次完成态结果保留时长 |
+| `lockTtl` | `number` | 服务默认值（30s） | 覆盖本次处理中锁租约时长 |
+| `renewInterval` | `number` | `Math.floor(lockTtl / 3)` | 后台自动调用 `store.extend()` 的心跳间隔；`0` 表示关闭 |
 | `onConflict` | `"reject" \| "wait"` | `"reject"` | 遇到并发执行中的同 Key 请求时直接拒还是轮询等待 |
 | `signal` | `AbortSignal` | `undefined` | 联动队列停机 / 任务超时取消信号 |
 
@@ -39,7 +39,7 @@ title: 编程式幂等与后台任务
 
 ## 二、场景 A：在 `@sunxjs/queue` 消费者中防止重复发信 / 重复入账
 
-下面的 `@Processor` 将 `IdempotencyService` 注入后台任务处理器。长任务运行期间自动按 `renewIntervalMs` 续租，同时联动 `job.signal`；若中途抛错，锁会自动释放以便队列下次重试：
+下面的 `@Processor` 将 `IdempotencyService` 注入后台任务处理器。长任务运行期间自动按 `renewInterval` 续租，同时联动 `job.signal`；若中途抛错，锁会自动释放以便队列下次重试：
 
 ```ts
 import { Injectable } from "@sunxjs/core";
@@ -65,9 +65,9 @@ export class ReceiptProcessor {
         key: `worker:receipt:${job.data.orderId}`,
         // 校验关键业务参数指纹，防止不同金额复用同一单号
         fingerprint: `${job.data.email}:${job.data.amountCents}`,
-        ttlMs: 7 * 24 * 60 * 60 * 1000, // 7 天内不重复开具收据
-        lockTtlMs: 30_000,              // 处理中锁租约 30s
-        renewIntervalMs: 10_000,        // 长任务期间每 10s 自动调用 store.extend() 续租
+        ttl: 7 * 24 * 60 * 60 * 1000, // 7 天内不重复开具收据
+        lockTtl: 30_000,              // 处理中锁租约 30s
+        renewInterval: 10_000,        // 长任务期间每 10s 自动调用 store.extend() 续租
         signal: job.signal,             // 联动队列停机 / 任务超时取消信号
       },
       async () => {
@@ -103,8 +103,8 @@ interface StripeWebhookEvent {
 }
 
 const idempotency = createIdempotencyService({
-  ttlMs: 72 * 60 * 60 * 1000, // 覆盖 Stripe 最长 72 小时重试窗口
-  lockTtlMs: 30_000,          // 处理中锁租约 30s（默认每 10s 自动续租）
+  ttl: 72 * 60 * 60 * 1000, // 覆盖 Stripe 最长 72 小时重试窗口
+  lockTtl: 30_000,          // 处理中锁租约 30s（默认每 10s 自动续租）
 });
 
 let fulfillCount = 0;
@@ -157,7 +157,7 @@ try {
 const outcome = await idempotency.begin({
   key: `rpc:transfer:${requestId}`,
   fingerprint: payloadHash,
-  lockTtlMs: 30_000,
+  lockTtl: 30_000,
 });
 
 if (outcome.status === "replayed") {

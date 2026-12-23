@@ -23,7 +23,7 @@ export const cacheModule = CacheModule.forRoot({
     enabled: true,
     maxEntries: 50_000,
     defaultTtl: 30_000, // Cap L1 backfill TTL at 30s
-    sweepIntervalMs: 60_000,
+    sweepInterval: 60_000,
   },
   remote: {
     enabled: true,
@@ -62,7 +62,7 @@ export const cacheModule = CacheModule.forRoot({
 | `local.ownsStore` | `boolean` | `false` (custom store) | Whether `Cache.close()` closes an external `local.store` (valid only with custom store) |
 | `local.maxEntries` | `number` | `10_000` | Max entries for the auto-created `MemoryStore` only |
 | `local.defaultTtl` | `number` | `30_000` | Max L1 backfill TTL in ms on L2 hits (`0` allows infinite L1 when L2 has no expiry) |
-| `local.sweepIntervalMs` | `number` | `0` | Periodic sweep interval in ms for auto-created `MemoryStore` (max `2,147,483,647`) |
+| `local.sweepInterval` | `number` | `0` | Periodic sweep interval in ms for auto-created `MemoryStore` (max `2,147,483,647`) |
 | `remote.enabled` | `boolean` | Inferred from `remote.store` | Enables remote L2 caching |
 | `remote.store` | `CacheStore` | `undefined` | Remote L2 `CacheStore` instance (required when `remote.enabled` is `true`) |
 | `remote.ownsStore` | `boolean` | `false` | Whether `Cache.close()` closes an external `remote.store` |

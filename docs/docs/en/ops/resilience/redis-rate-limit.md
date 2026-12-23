@@ -49,7 +49,7 @@ export const clusterApiLimiter = rateLimiter({
   name: "cluster-api-limit",
   algorithm: "sliding-window", // Or "token-bucket"
   limit: 120,
-  windowMs: 60_000,
+  window: 60_000,
   store: redisStore,
   ownsStore: false,            // Keep false when multiple limiters share one store
   // Degradation strategy during Redis outages:

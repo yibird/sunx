@@ -58,7 +58,7 @@ await app.start();
 
 // Also accepts a URL string: SqlModule.forRoot("postgres://user:pass@localhost:5432/app")
 const health = await app.get(SqlModule.manager()).check();
-console.log(health); // { name: "default", status: "up", latencyMs: ... }
+console.log(health); // { name: "default", status: "up", latency: ... }
 
 await app.close();
 ```
@@ -97,7 +97,7 @@ const traced = traceSql(new SQL("sqlite://:memory:"), {
   observer: {
     onOperation(obs) {
       // obs.statement is sanitized (e.g. "SELECT * FROM users WHERE id = ?") with no bound values
-      console.log(obs.operation, obs.command, obs.statement, obs.durationMs);
+      console.log(obs.operation, obs.command, obs.statement, obs.duration);
     },
   },
 });

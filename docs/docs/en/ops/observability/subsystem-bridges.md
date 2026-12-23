@@ -4,7 +4,15 @@ title: Subsystem Bridges
 
 # Subsystem Bridges
 
-`@sunxjs/observability` provides ready-to-use bridges for **7 Sunx subsystems**. Every bridge enforces **low-cardinality labels**, **zero PII**, and **out-of-band fault isolation (`safeTelemetry`)**.
+`@sunxjs/observability` provides ready-to-use bridges for **11 Sunx subsystems**. Every bridge enforces **low-cardinality labels**, **zero PII**, and **out-of-band fault isolation (`safeTelemetry`)**.
+
+## Installation
+
+All bridges are exported as subpath entries of `@sunxjs/observability`:
+
+```bash
+bun add @sunxjs/core @sunxjs/observability
+```
 
 ## Metric Quick-Reference
 

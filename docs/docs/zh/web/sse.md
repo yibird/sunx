@@ -70,8 +70,8 @@ export class NotificationsController {
 
   @Sse("/stream")
   stream(ctx: RouteContext): SseStream {
-    // 默认每 15s 发送一次心跳注释帧；heartbeatMs: 0 关闭心跳
-    const stream = new SseStream({ heartbeatMs: 15_000 });
+    // 默认每 15s 发送一次心跳注释帧；heartbeat: 0 关闭心跳
+    const stream = new SseStream({ heartbeat: 15_000 });
     const resumeFrom = ctx.headers.get("last-event-id");
 
     // 重连时补发断线期间遗漏的事件
@@ -102,7 +102,7 @@ export class NotificationsController {
 | --- | --- |
 | **帧编码校验** | `id` 禁止 `\r` / `\n` / `\0`，`event` 禁止 `\r` / `\n`，`retry` 必须为非负整数；字符串 `data` 按 `\r\n` / `\r` / `\n` 拆分为多条 `data:`，其余值经 `JSON.stringify` 序列化 |
 | **首帧探测** | 构造时立即发送一条空注释帧 `: \n\n`，帮助反向代理尽早确认流已建立 |
-| **心跳** | 默认每 `15_000` ms 发送一次复用常量缓冲的注释帧；`heartbeatMs: 0` 关闭 |
+| **心跳** | 默认每 `15_000` ms 发送一次复用常量缓冲的注释帧；`heartbeat: 0` 关闭 |
 | **背压** | `SseStream.from()` 在 `controller.desiredSize <= 0` 时暂停拉取下一条事件；采用单槽位取消机制，避免长连接高频 `Promise.race` 泄漏 |
 | **取消传播** | 流关闭时立即解除背压并调用 `iterator.return()`，保证生成器 `finally` 块执行 |
 | **`Last-Event-ID`** | 客户端重连时通过 `ctx.headers.get("last-event-id")` 读取；服务端可通过 `stream.lastEventId` 查询最近一次成功发送的事件 ID |

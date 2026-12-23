@@ -106,7 +106,7 @@ const MAX_STREAM_BYTES = 100 * 1024 * 1024; // 100 MB
 
 @Controller("/uploads")
 export class StreamUploadController {
-  @Post("/raw", { timeoutMs: 120_000 })
+  @Post("/raw", { timeout: 120_000 })
   async uploadRaw(ctx: HttpContext) {
     const body = ctx.request.body;
     if (!body) {
@@ -179,7 +179,7 @@ With `maxObjectSize` configured on `@sunxjs/storage`, the stream is counted chun
 
 - **Never trust client filenames**: generate storage keys with `crypto.randomUUID()` and store the original name as metadata only; never concatenate `file.name` directly into a filesystem path.
 - **Validate size, count, and content**: `limits.allowedMimeTypes` checks the declared MIME header; for sensitive uploads, also inspect magic bytes before persisting.
-- **Tune timeouts and cancellation**: override the default `30_000` ms route timeout with `{ timeoutMs: 120_000 }` on large uploads and use `ctx.signal` / `ctx.onAbort()` to cancel writes and remove partial files (see [Cancellation & Timeouts](/en/web/cancellation)).
+- **Tune timeouts and cancellation**: when global or controller timeouts are enabled, override large upload routes with `{ timeout: 120_000 }` (or `{ timeout: 0 }`) and use `ctx.signal` / `ctx.onAbort()` to cancel writes and remove partial files (see [Request Cancellation](/en/web/cancellation) and [Request Timeouts](/en/web/timeouts)).
 
 ## Next Steps
 

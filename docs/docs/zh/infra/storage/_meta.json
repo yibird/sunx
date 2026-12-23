@@ -1,5 +1,8 @@
 [
-  "index",
-  { "type": "file", "name": "production-guide", "label": "流式传输、安全与多磁盘" },
-  { "type": "file", "name": "custom-extensions", "label": "自定义驱动与扩展开发" }
+  { "type": "file", "name": "quick-start", "label": "快速开始与模块配置" },
+  { "type": "file", "name": "core-api", "label": "核心类与对象操作 API" },
+  { "type": "file", "name": "drivers", "label": "内置存储驱动" },
+  { "type": "file", "name": "production-guide", "label": "多磁盘与生产实践" },
+  { "type": "file", "name": "custom-extensions", "label": "自定义驱动、可观测与错误" },
+  { "type": "file", "name": "testing", "label": "契约测试" }
 ]

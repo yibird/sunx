@@ -1,5 +1,8 @@
 [
-  "index",
-  { "type": "file", "name": "drivers-and-reliability", "label": "驱动选型、重试与死信队列" },
-  { "type": "file", "name": "custom-extensions", "label": "自定义驱动、拦截器与契约测试" }
+  { "type": "file", "name": "quick-start", "label": "快速开始与模块配置" },
+  { "type": "file", "name": "producers-and-jobs", "label": "入队、强类型队列与作业管理" },
+  { "type": "file", "name": "processors-and-workers", "label": "处理器装饰器与 Worker" },
+  { "type": "file", "name": "drivers-and-reliability", "label": "内置驱动与可靠性" },
+  { "type": "file", "name": "custom-extensions", "label": "拦截器、事件、错误与自定义驱动" },
+  { "type": "file", "name": "testing", "label": "契约测试" }
 ]

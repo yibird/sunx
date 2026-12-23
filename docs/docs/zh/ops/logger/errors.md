@@ -8,7 +8,7 @@ title: 错误体系
 
 | 错误类 | 附加属性 | 触发场景 |
 |---|---|---|
-| `LoggerConfigurationError` | `cause?` | 非法日志级别、空文件路径、非法 `highWaterMark` / `maxBufferBytes` / `flushIntervalMs` / `rotate.*` / `maxEntries`、非法 `collisionStrategy` / `collisionPrefix` / `mask` / `sanitize`，或 `LoggerModule.forRoot()` / `forRootAsync()` 配置错误 |
+| `LoggerConfigurationError` | `cause?` | 非法日志级别、空文件路径、非法 `highWaterMark` / `maxBufferBytes` / `flushInterval` / `rotate.*` / `maxEntries`、非法 `collisionStrategy` / `collisionPrefix` / `mask` / `sanitize`，或 `LoggerModule.forRoot()` / `forRootAsync()` 配置错误 |
 | `LoggerTransportError` | `cause?`, `transport?: string` | 传输器 I/O 写入、轮转、显式 `flush()` / `close()` 失败，或触发 `FileTransport` `maxBufferBytes` 反压丢弃 |
 | `LoggerClosedError` | `cause?` | 对已关闭传输器执行受限显式操作 |
 

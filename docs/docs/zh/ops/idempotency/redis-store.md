@@ -29,21 +29,21 @@ t = 35s  请求 A 醒来，浑然不知自己的锁已过期：
 `@sunxjs/idempotency` 为每次 `begin()` 分配全局唯一的 UUIDv7 **`lockToken`（栅栏令牌）**，并内置 **4 段原子 Lua 脚本**把「校验令牌 + 修改状态」合并为 Redis 单线程原子操作：
 
 ```text
-1. ACQUIRE_LUA  ──▶ 键不存在则原子写入 { state: "processing", lockToken, fingerprint } + PX lockTtlMs；
+1. ACQUIRE_LUA  ──▶ 键不存在则原子写入 { state: "processing", lockToken, fingerprint } + PX lockTtl；
                     键已存在则原样返回既有记录（零二次 GET 竞态）
-2. EXTEND_LUA   ──▶ 后台心跳每隔 lockTtlMs / 3（默认 10s）自动续租；
+2. EXTEND_LUA   ──▶ 后台心跳每隔 lockTtl / 3（默认 10s）自动续租；
                     仅当 state == "processing" 且 lockToken == ARGV[1] 才延长 PX，否则返回 0 并停心跳
-3. COMPLETE_LUA ──▶ 仅当 state == "processing" 且 lockToken == ARGV[1] 才切为 state = "completed" + PX ttlMs；
+3. COMPLETE_LUA ──▶ 仅当 state == "processing" 且 lockToken == ARGV[1] 才切为 state = "completed" + PX ttl；
                     迟到请求 A 持旧 tok-A 提交？Lua 比对失败当场返回 0 拒绝覆盖！
 4. RELEASE_LUA  ──▶ 仅当 state == "processing" 且 lockToken == ARGV[1] 才原子 DEL；
                     迟到请求 A 报错退出？绝不会误删请求 B 的活跃锁！
 ```
 
-:::tip 后台心跳自动续租（`renewIntervalMs`）
+:::tip 后台心跳自动续租（`renewInterval`）
 
-为了避免正常的慢接口（例如 45 秒的外部结算）误触发锁过期，`IdempotencyService` 在 `lockTtlMs >= 3000` 时会自动启动后台续租心跳，默认每 `Math.floor(lockTtlMs / 3)` 毫秒（30 秒租约对应每 10 秒）调用 `store.extend(key, lockToken, lockTtlMs)`：
+为了避免正常的慢接口（例如 45 秒的外部结算）误触发锁过期，`IdempotencyService` 在 `lockTtl >= 3000` 时会自动启动后台续租心跳，默认每 `Math.floor(lockTtl / 3)` 毫秒（30 秒租约对应每 10 秒）调用 `store.extend(key, lockToken, lockTtl)`：
 
-- 可通过 `renewIntervalMs` 调整续租间隔，传 `0` 显式关闭。
+- 可通过 `renewInterval` 调整续租间隔，传 `0` 显式关闭。
 - 一旦 `store.extend()` 返回 `false`（锁已被接管或过期），心跳立即自动停止。
 - 所有心跳定时器均调用 `.unref?.()`，并在 `complete()`、`release()` 或应用停机 `close()` 时清理，绝不阻塞进程退出。
 
@@ -90,8 +90,8 @@ const redisModule = defineModule({
 // 写法 1（简洁）：直接传入共享客户端，内部自动创建 RedisIdempotencyStore 且 ownsClient = false
 const simpleIdempotencyModule = IdempotencyModule.forRoot({
   redis: sharedRedis,
-  ttlMs: 24 * 60 * 60 * 1000, // 完成态结果保留 24 小时
-  lockTtlMs: 30_000,          // 处理中锁租约 30 秒
+  ttl: 24 * 60 * 60 * 1000, // 完成态结果保留 24 小时
+  lockTtl: 30_000,          // 处理中锁租约 30 秒
 });
 
 // 写法 2（推荐用于生产 DI 架构）：通过 forRootAsync 注入共享 Redis 并自定义 keyPrefix
@@ -104,9 +104,9 @@ const idempotencyModule = IdempotencyModule.forRootAsync({
       ownsClient: false,                   // 外部共享连接：停机时绝不误关
       keyPrefix: "myapp:prod:idempotency", // 隔离生产与预发环境键空间
     }),
-    ttlMs: 24 * 60 * 60 * 1000,
-    lockTtlMs: 30_000,
-    renewIntervalMs: 10_000,               // 每 10 秒后台心跳续租
+    ttl: 24 * 60 * 60 * 1000,
+    lockTtl: 30_000,
+    renewInterval: 10_000,               // 每 10 秒后台心跳续租
     failureMode: "fail-closed",            // 资金接口宁可 503 也不冒双扣风险
   }),
 });

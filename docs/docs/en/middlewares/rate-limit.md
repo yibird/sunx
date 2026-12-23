@@ -17,10 +17,10 @@ bun add @sunxjs/http-rate-limit
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `limit` | `number` (required) | — | Maximum requests per window (positive integer) |
-| `windowMs` | `number` | `60_000` | Window duration in milliseconds |
+| `window` | `number` | `60_000` | Window duration in milliseconds |
 | `keyGenerator` | `(ctx: HttpContext) => string \| Promise<string>` | `(ctx) => ctx.ip ?? "global"` | Key extractor (IP, user ID, API key, tenant) |
 | `skip` | `(ctx: HttpContext) => boolean \| Promise<boolean>` | `undefined` | Skip rate limiting when returning `true` |
-| `store` | `RateLimitStore` | `new MemoryRateLimitStore(maxEntries, windowMs)` | Custom backing store |
+| `store` | `RateLimitStore` | `new MemoryRateLimitStore(maxEntries, window)` | Custom backing store |
 | `maxEntries` | `number` | `10_000` | Maximum keys in the built-in memory store |
 | `headers` | `boolean` | `true` | Emit `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset` |
 | `message` | `string` | `"Too Many Requests"` | Message passed to `TooManyRequestsError` |
@@ -34,7 +34,7 @@ export interface RateLimitConsumeResult {
 }
 
 export interface RateLimitStore {
-  consume(key: string, windowMs: number): RateLimitConsumeResult | Promise<RateLimitConsumeResult>;
+  consume(key: string, window: number): RateLimitConsumeResult | Promise<RateLimitConsumeResult>;
   dispose?(): void | Promise<void>;
 }
 ```
@@ -51,7 +51,7 @@ export const http = HttpModule.forRoot({
   middleware: [
     rateLimit({
       limit: 120,
-      windowMs: 60_000,
+      window: 60_000,
       skip: (ctx) => ctx.path === "/livez" || ctx.path === "/readyz",
     }),
   ],
@@ -59,7 +59,7 @@ export const http = HttpModule.forRoot({
 
 @Controller("/auth")
 export class AuthController {
-  @Middleware(rateLimit({ limit: 5, windowMs: 60_000, message: "Too many login attempts" }))
+  @Middleware(rateLimit({ limit: 5, window: 60_000, message: "Too many login attempts" }))
   @Post("/login")
   login() {
     return { ok: true };
@@ -75,13 +75,13 @@ import { rateLimit, type RateLimitStore } from "@sunxjs/http-rate-limit";
 const redis = new Bun.RedisClient();
 
 const redisRateLimitStore: RateLimitStore = {
-  async consume(key, windowMs) {
+  async consume(key, window) {
     const bucketKey = `rl:${key}`;
     const count = Number(await redis.send("INCR", [bucketKey]));
     let ttl = Number(await redis.send("PTTL", [bucketKey]));
     if (count === 1 || ttl < 0) {
-      await redis.send("PEXPIRE", [bucketKey, String(Math.ceil(windowMs))]);
-      ttl = windowMs;
+      await redis.send("PEXPIRE", [bucketKey, String(Math.ceil(window))]);
+      ttl = window;
     }
     return { count, resetAt: Date.now() + ttl };
   },
@@ -92,7 +92,7 @@ const redisRateLimitStore: RateLimitStore = {
 
 export const apiRateLimit = rateLimit({
   limit: 300,
-  windowMs: 60_000,
+  window: 60_000,
   store: redisRateLimitStore,
   keyGenerator: (ctx) => ctx.headers.get("x-api-key") ?? ctx.ip ?? "anonymous",
 });

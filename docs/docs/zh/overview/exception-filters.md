@@ -213,4 +213,4 @@ export const AppModule = defineModule({
 2. **过滤器自身抛出异常**：框架记录 `event: "http.errorFilter.failed"`（包含原始 `method`、`path` 与异常对象），同样安全退回通用 `500` JSON，绝不会导致未处理拒绝或挂断进程。
 3. **`CookieJar` 变更仍然提交**：即使请求因异常、校验失败或超时终止，框架仍会通过 `#safeCookies` 把前置中间件已写入的 Cookie 变更（例如 `@sunxjs/auth/http` 在 401 时触发的 `clearOnUnauthorized` 删 Cookie 指令）提交到最终错误响应上；若 Cookie 写入本身抛错，则记录 `event: "http.cookies.applyFailed"` 并保留原响应。
 
-有关中间件与错误处理顺序、7 个内置生产中间件以及完整 `HttpStatus` 常量表，请参阅 [中间件、状态与错误处理](/web/middleware-and-errors)。
+有关中间件与错误处理顺序、16 个官方独立 HTTP 中间件包以及完整 `HttpStatus` 常量表，请参阅 [中间件、状态与错误处理](/web/middleware-and-errors)。

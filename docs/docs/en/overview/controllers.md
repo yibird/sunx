@@ -22,6 +22,8 @@ import { CatsService } from "./cats.service.ts";
 @Controller("/cats", {
   // Optional: middleware applied to every route on this controller
   middleware: [],
+  // Optional: controller-level request timeout in milliseconds (overridden by route timeout; 0 disables)
+  timeout: 10_000,
   // Optional: whitelist specific routes (no-op when undefined or [])
   includes: ["list", "/items"],
   // Optional: exclude specific routes (when combined with non-empty includes, filters out from the included set like tsconfig.json)
@@ -60,6 +62,7 @@ export class CatsController {
 | `prefix` | `string` | Route prefix; **mutually exclusive** with `path` (passing both throws `HttpDefinitionError`) |
 | `path` | `string` | Alias for `prefix`; **mutually exclusive** with `prefix` and disallowed in the second argument of `@Controller(prefix, options)` |
 | `middleware` | `readonly MiddlewareInput[]` | Middleware list attached to this controller; see [Middleware](/en/overview/middleware) |
+| `timeout` | `number` | Controller-level request timeout in milliseconds (non-negative finite number, inherited along base classes); precedence: `route timeout > controller timeout > global timeout > no timeout`, pass `0` to explicitly disable; see [Request Timeouts](/en/web/timeouts) |
 | `includes` | `readonly ControllerIncludeRule[]` | Route whitelist rules (no-op when `undefined` or `[]`) |
 | `excludes` | `readonly ControllerExcludeRule[]` | Route blacklist rules (no-op when `undefined` or `[]`; when both `includes` and `excludes` are non-empty, follows `tsconfig.json` semantics: `includes` selects candidates first, then `excludes` removes matching routes) |
 
@@ -100,7 +103,7 @@ import { Controller, Get, Post, type RouteContext } from "@sunxjs/http";
 
 @Controller("/cats")
 export class CatsController {
-  // The second type argument "/:id" infers ctx.params as { readonly id: string }
+  // Passing the path literal "/:id" infers ctx.params as { readonly id: string }
   @Get("/:id")
   findOne(ctx: RouteContext<"/:id">) {
     const id = ctx.params.id; // Type-safe path parameter
@@ -130,7 +133,63 @@ export class CatsController {
 | `ctx.ip` | `string \| undefined` | Resolved client IP; only trusts `X-Forwarded-For` when `server.trustedProxies` is configured |
 | `ctx.request` / `ctx.req` | `BunRequest` | Underlying native request for `.json()`, `.text()`, `.formData()`, or streaming |
 
-When you pass `schemas` (such as Zod or any Standard Schema v1 validator), `ctx.params`, `ctx.query`, `ctx.headers`, and `ctx.body` automatically narrow to the validated output types.
+### `RouteContext` Generics & Type Safety
+
+`RouteContext<SOrPath, Path>` supports three generic forms so you can choose between zero-overhead raw access and full compile-time + runtime type safety:
+
+| Form | `ctx.params` | `ctx.query` / `ctx.headers` | `ctx.body` | When to use |
+| --- | --- | --- | --- | --- |
+| `RouteContext` | `Readonly<Record<string, string>>` | `URLSearchParams` / `Headers` | Absent (read via `ctx.request`) | Simple endpoints without validation |
+| `RouteContext<"/:id">` | `{ readonly id: string }` | `URLSearchParams` / `Headers` | Absent | Typed path params with zero runtime schema overhead |
+| `RouteContext<typeof schema>` / `RouteContext<typeof schema, "/:id">` | Inferred from `schema.params` (or path literal if omitted) | Inferred from `schema.query` / `schema.headers` (raw if omitted) | Present when `schema.body` is declared | End-to-end typed & validated `params`, `query`, `headers`, and `body` |
+
+Combine `defineRouteSchemas` with any Standard Schema v1 validator (Zod, Valibot, ArkType, etc.) to get full type inference and automatic `400` validation errors:
+
+```ts
+import { Controller, defineRouteSchemas, Get, Post, type RouteContext } from "@sunxjs/http";
+import { z } from "zod";
+
+const listCatsSchema = defineRouteSchemas({
+  query: z.object({
+    page: z.coerce.number().int().min(1).default(1),
+    breed: z.string().optional(),
+  }),
+});
+
+const createCatSchema = defineRouteSchemas({
+  params: z.object({ ownerId: z.string().uuid() }),
+  body: z.object({ name: z.string().min(1), age: z.number().int().nonnegative() }),
+});
+
+@Controller("/owners")
+export class OwnerCatsController {
+  // Second type argument types unvalidated params.ownerId while query comes from the schema
+  @Get("/:ownerId/cats", listCatsSchema)
+  list(ctx: RouteContext<typeof listCatsSchema, "/:ownerId/cats">) {
+    const ownerId: string = ctx.params.ownerId;
+    const page: number = ctx.query.page;
+    const breed: string | undefined = ctx.query.breed;
+    return { ownerId, page, breed };
+  }
+
+  // Validates both params and body; invalid input returns 400 automatically
+  @Post("/:ownerId/cats", createCatSchema)
+  create(ctx: RouteContext<typeof createCatSchema>) {
+    return {
+      id: Bun.randomUUIDv7(),
+      ownerId: ctx.params.ownerId, // string (UUID)
+      name: ctx.body.name, // string
+      age: ctx.body.age, // number
+    };
+  }
+}
+```
+
+:::info Why aren't raw TypeScript interfaces (like `RouteContext<{ query: { page: number } }>`) accepted?
+
+TypeScript interfaces vanish at runtime: without a `query` or `body` schema, `ctx.query` is a live `URLSearchParams` instance and the request body stream is never automatically parsed. Accepting unvalidated type parameters would make static types disagree with runtime values. Sunx therefore requires `query`, `headers`, and `body` types to come from executable schemas. With functional [`defineController`](#functional-controllers-definecontroller), you don't even need to annotate `RouteContext<...>`—`ctx` is inferred automatically from the route path and schemas. See [Validation & Schemas](/en/web/validation) for full details.
+
+:::
 
 ## Response normalization and helpers
 
@@ -218,6 +277,7 @@ export const CatsController = defineController(
     path: "/cats",
     inject: [CatsService, LOGGER],
     middleware: [],
+    timeout: 10_000,
     excludes: ["debugDump"],
   },
   (r, catsService, logger) => {

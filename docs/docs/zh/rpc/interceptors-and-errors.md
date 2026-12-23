@@ -12,7 +12,7 @@
 |---|---|---|
 | `ctx.procedure` | `string` | 展平后的完整过程路径（如 `"users.getById"` 或 `"acme.user.v1.UserService/GetUser"`） |
 | `ctx.kind` | `"query" \| "mutation" \| "stream"` | 当前过程类型 |
-| `ctx.protocol` | `RpcProtocolKind` | 当前传输协议（`"ts-rpc"` / `"connect"` / `"grpc-web"`） |
+| `ctx.protocol` | `RpcProtocolKind` | 当前传输协议（`"sunx-rpc"` / `"connect"` / `"grpc-web"`） |
 | `ctx.request` | `Request` | 底层标准 Web `Request` 对象 |
 | `ctx.headers` | `Headers` | 入站请求头 |
 | `ctx.responseHeaders` | `Headers` | 出站响应头容器；拦截器或处理器写入的头会自动合并到最终 HTTP Response |
@@ -129,7 +129,7 @@ export const adminRouter = defineRpcRouter({
 | `RpcValidationError` | 400 / 500 | 入参 400 / 出参 500 校验失败（携带 `direction`、`issues`） |
 | `RpcCodecError` | 400 / 500 | JSON / 自定义 Codec / Protobuf 编解码失败 |
 | `RpcPayloadTooLargeError` | 413 | 请求体超过 `maxBodyBytes`（携带 `maxBytes`、`actualBytes`） |
-| `RpcTimeoutError` | 504 | 服务端或客户端超时（携带 `timeoutMs`） |
+| `RpcTimeoutError` | 504 | 服务端或客户端超时（携带 `timeout`） |
 | `RpcUnsupportedProtocolError` | 415 | 收到不支持的 Content-Type，含原生 `application/grpc`（携带 `contentType`） |
 | `RpcClosedError` | 503 | 服务端已进入停机排空或已关闭 |
 | `RpcClientError` | 503 / 408 | 客户端网络故障、超时或主动取消（携带 `procedure`） |

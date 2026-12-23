@@ -24,8 +24,8 @@ const rpcModule = RpcModule.forRoot({
   router: appRouter,             // 根路由树
   interceptors: [authInterceptor], // 全局洋葱拦截器（覆盖所有过程）
   maxBodyBytes: 1024 * 1024,     // 请求体上限，默认 1 MiB
-  timeoutMs: 15_000,             // 服务端 Unary 超时（毫秒），默认 0（不限）
-  shutdownTimeoutMs: 10_000,     // 优雅停机排空等待时长（毫秒）
+  timeout: 15_000,             // 服务端 Unary 超时（毫秒），默认 0（不限）
+  shutdownTimeout: 10_000,     // 优雅停机排空等待时长（毫秒）
   exposeInternalErrors: false,   // 生产环境务必保持 false，防止泄露未捕获异常栈
 });
 
@@ -63,7 +63,7 @@ const rpcModule = RpcModule.forRootAsync({
   inject: [UserService],         // 按位置注入到 useFactory 参数
   useFactory: (users: UserService) => ({
     prefix: "/rpc",
-    timeoutMs: 10_000,
+    timeout: 10_000,
     router: defineRpcRouter({
       users: defineRpcRouter({
         getById: defineProcedure
@@ -109,8 +109,8 @@ const user = await caller.users.getById.query({ id: "u-1" });
 | `interceptors` | `readonly RpcInterceptor[]` | `[]` | 全局洋葱拦截器，按数组顺序由外向内执行 |
 | `observer` / `observers` | `RpcObserver \| readonly RpcObserver[]` | `[]` | 旁路观测器（如 `@sunxjs/observability/rpc` 的 `rpcTelemetry()`），抛错自动隔离 |
 | `maxBodyBytes` | `number` | `1_048_576` (1 MiB) | 流式请求体字节上限，超限立即中断读取并抛出 `RpcPayloadTooLargeError`（`413 Payload Too Large`） |
-| `timeoutMs` | `number` | `0`（不限） | 单次 Unary 调用超时毫秒数；超时触发 `signal.abort` 并抛出 `RpcTimeoutError`（`504`） |
-| `shutdownTimeoutMs` | `number` | `10_000` | `close()` 时等待在途调用与流排空的最长毫秒数 |
+| `timeout` | `number` | `0`（不限） | 单次 Unary 调用超时毫秒数；超时触发 `signal.abort` 并抛出 `RpcTimeoutError`（`504`） |
+| `shutdownTimeout` | `number` | `10_000` | `close()` 时等待在途调用与流排空的最长毫秒数 |
 | `exposeInternalErrors` | `boolean` | `false` | 是否将未识别的 500 内部异常 `message` 透传给客户端（生产环境保持 `false`） |
 | `imports` | `readonly ModuleInput[]` | `[]` | 仅 `RpcModule`：`ctx.scope` 与 `forRootAsync` 可解析的依赖模块 |
 
@@ -137,7 +137,7 @@ export const rpc = createRpcClient<AppRouter>({
   }),
 
   // 客户端默认调用超时（毫秒）；单次调用可覆盖
-  timeoutMs: 8_000,
+  timeout: 8_000,
 
   // query 请求 URL 超过该字符长度时自动降级为 POST 发送，避免 414 URI Too Long（默认 2048）
   maxGetUrlLength: 2048,
@@ -152,12 +152,12 @@ export const rpc = createRpcClient<AppRouter>({
 每次调用最后一个参数可传单次覆盖选项：
 
 ```ts
-// 1. query 调用：可临时覆盖 headers、timeoutMs 或强制走 POST
+// 1. query 调用：可临时覆盖 headers、timeout 或强制走 POST
 const user = await rpc.users.getById.query(
   { id: "u-1" },
   {
     headers: { "x-trace-id": "trace-abc" },
-    timeoutMs: 3_000,
+    timeout: 3_000,
     method: "POST", // 显式指定 POST（例如避免敏感参数进入访问日志 URL）
   },
 );
@@ -165,7 +165,7 @@ const user = await rpc.users.getById.query(
 // 2. mutation 调用：始终走 POST
 const created = await rpc.users.create.mutation(
   { name: "Grace", email: "grace@sunx.dev" },
-  { timeoutMs: 10_000 },
+  { timeout: 10_000 },
 );
 
 // 3. stream 调用：通过 AbortController 随时主动断开服务端流
@@ -191,6 +191,8 @@ try {
 | `fetch` | `typeof globalThis.fetch` | `globalThis.fetch` | 底层 HTTP 传输函数 |
 | `codec` | `RpcCodec` | `JsonRpcCodec` | 与服务端配套的编解码器 |
 | `headers` | `HeadersInit \| (() => HeadersInit \| Promise<HeadersInit>)` | — | 静态或动态公共请求头 |
-| `timeoutMs` | `number` | `0`（不限） | 客户端默认单次调用超时毫秒数 |
+| `timeout` | `number` | `0`（不限） | 客户端默认单次调用超时毫秒数 |
 | `maxGetUrlLength` | `number` | `2048` | `query` 请求自动从 `GET` 切换为 `POST` 的 URL 长度阈值 |
-| `credentials` | `RequestCredentials` | — | 透传给 `fetch`（如浏览器跨域携带 Cookie 时设为 `"include"`） |
+| `queryMethod` | `"GET" \| "POST"` | `"GET"` | 默认查询请求 HTTP 方法（跨域携带自定义 `fetch({ credentials: "include" })` 可通过 `fetch` 选项包装） |
+| `onRequest` | `(info: RpcClientRequestInfo) => void` | — | 请求发起前回调（适合埋点与日志） |
+| `onResponse` | `(info: RpcClientResponseInfo) => void` | — | 响应返回后回调 |

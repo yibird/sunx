@@ -59,7 +59,7 @@ const logger = createStructuredLogger({
 
 `FileTransport` 专为高吞吐生产服务设计，内置四道生产级保护：
 
-1. **热路径零阻塞**：`write()` 只把格式化后的文本压入内存队列，通过 `queueMicrotask` 自动合并同一事件循环 tick 内的多次写入；队列字节数达到 `highWaterMark`（默认 64 KiB）或到达 `flushIntervalMs`（默认 `1000`ms，定时器已 `.unref()` 不会阻塞进程退出）时，由**单串行排空循环**安全落盘。
+1. **热路径零阻塞**：`write()` 只把格式化后的文本压入内存队列，通过 `queueMicrotask` 自动合并同一事件循环 tick 内的多次写入；队列字节数达到 `highWaterMark`（默认 64 KiB）或到达 `flushInterval`（默认 `1000`ms，定时器已 `.unref()` 不会阻塞进程退出）时，由**单串行排空循环**安全落盘。
 2. **反压保护（`maxBufferBytes`）**：如果磁盘突然变慢或挂起，内存队列不会无限膨胀导致 OOM。一旦缓冲超过 `maxBufferBytes`（默认 16 MiB，必须 `>= highWaterMark`），新日志会被主动丢弃，同时递增只读属性 `transport.droppedCount` 并向 `onError` 上报 `LoggerTransportError`。
 3. **追加写与 Windows 安全轮转**：以 `"a"` 模式打开活跃文件（重启进程不截断旧日志）；轮转前**先关闭活跃 `FileHandle` 再执行 `rename()`**，彻底规避 Windows 文件句柄锁定导致重命名失败的问题；首次按序号归档时自动扫描目录已有最大序号，避免重启后线性 `stat()` 探测。
 4. **灵活轮转与自动清理**：支持按大小（`maxSize` 支持字节整数或 `"512kb"` / `"50mb"` / `"1gb"`，也单独导出了 `parseByteSize()`）、按自然日（`daily: true` + `timezone: "local" | "utc"`，内部缓存当日毫秒边界避免逐行格式化日期）以及 `maxFiles` 按最旧优先自动删除过期归档。
@@ -74,7 +74,7 @@ const logger = createStructuredLogger({
 | `format` | `LogFormat` | 继承 Logger | 单端格式化器（文件落盘强烈建议使用 `jsonFormat()`） |
 | `highWaterMark` | `number` | `65536` (64 KiB) | 触发立即异步刷盘的缓冲字节阈值 |
 | `maxBufferBytes` | `number` | `16777216` (16 MiB) | 内存队列硬上限（反压保护），必须 `>= highWaterMark` |
-| `flushIntervalMs` | `number` | `1000` | 定时刷盘间隔（毫秒）；设 `0` 禁用定时器（仅靠 `highWaterMark` 与 `flush()`） |
+| `flushInterval` | `number` | `1000` | 定时刷盘间隔（毫秒）；设 `0` 禁用定时器（仅靠 `highWaterMark` 与 `flush()`） |
 | `mkdir` | `boolean` | `true` | 父目录不存在时是否自动递归创建 |
 | `rotate` | `FileRotateOptions` | `undefined`（不轮转） | 轮转配置对象，见下表 |
 | `onError` | `(error: unknown) => void` | `undefined` | 异步刷盘、轮转失败或反压丢弃时的回调 |
@@ -109,7 +109,7 @@ const appFile = new FileTransport({
   format: sharedJson,
   highWaterMark: 64 * 1024,          // 满 64 KiB 立即触发后台刷盘
   maxBufferBytes: 16 * 1024 * 1024,  // 超过 16 MiB 触发反压丢弃，保护进程不 OOM
-  flushIntervalMs: 1000,             // 最长延迟 1 秒落盘（定时器已 unref）
+  flushInterval: 1000,             // 最长延迟 1 秒落盘（定时器已 unref）
   mkdir: true,                       // 自动创建 ./logs 目录
   rotate: {
     maxSize: "50mb",                 // 也可传 parseByteSize("50mb") 得到的精确字节数

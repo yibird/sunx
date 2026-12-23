@@ -30,7 +30,7 @@ export type LogFilter = (entry: LogEntry) => LogEntry | undefined;
 
 - 所有**非 HTTP 访问日志**（业务日志、队列日志等）：**100% 保留**；
 - 所有 **4xx / 5xx** 或 **`warn` / `error`** 日志：**100% 保留**；
-- 所有耗时达到阈值（如 `durationMs >= 500`）的**慢请求**：**100% 保留**；
+- 所有耗时达到阈值（如 `duration >= 500`）的**慢请求**：**100% 保留**；
 - 其余快速 2xx / 3xx 的 `http.request.completed` 日志：仅按 **10%** 采样放行，并打上 `sampled: true` 标记方便下游按权重还原真实 QPS。
 
 ```ts
@@ -40,7 +40,7 @@ export interface AccessSamplerOptions {
   /** 快速 2xx/3xx 访问日志的采样率（0–1），默认 `0.1`（10%）。 */
   readonly sampleRate?: number;
   /** 慢请求阈值（毫秒），超过该耗时的请求 100% 保留，默认 `500`。 */
-  readonly slowThresholdMs?: number;
+  readonly slowThreshold?: number;
   /** 可注入随机源，便于单测做确定性断言。 */
   readonly random?: () => number;
 }
@@ -49,7 +49,7 @@ export function createHttpAccessSamplerFilter(
   options: AccessSamplerOptions = {},
 ): LogFilter {
   const sampleRate = options.sampleRate ?? 0.1;
-  const slowThresholdMs = options.slowThresholdMs ?? 500;
+  const slowThreshold = options.slowThreshold ?? 500;
   const random = options.random ?? Math.random;
 
   return (entry: LogEntry): LogEntry | undefined => {
@@ -59,10 +59,10 @@ export function createHttpAccessSamplerFilter(
     }
 
     const status = typeof entry.context.status === "number" ? entry.context.status : 200;
-    const durationMs = typeof entry.context.durationMs === "number" ? entry.context.durationMs : 0;
+    const duration = typeof entry.context.duration === "number" ? entry.context.duration : 0;
 
     // 2. 4xx/5xx、告警/错误级别、慢请求全部 100% 保留
-    if (status >= 400 || entry.level === "warn" || entry.level === "error" || durationMs >= slowThresholdMs) {
+    if (status >= 400 || entry.level === "warn" || entry.level === "error" || duration >= slowThreshold) {
       return entry;
     }
 
@@ -84,7 +84,7 @@ export function createHttpAccessSamplerFilter(
 }
 ```
 
-挂载方式只需要一行 `filters: [createHttpAccessSamplerFilter({ sampleRate: 0.1, slowThresholdMs: 500 })]`。
+挂载方式只需要一行 `filters: [createHttpAccessSamplerFilter({ sampleRate: 0.1, slowThreshold: 500 })]`。
 
 ---
 
@@ -121,28 +121,28 @@ describe("structured logging behavior", () => {
       filters: [
         createHttpAccessSamplerFilter({
           sampleRate: 0.1,
-          slowThresholdMs: 500,
+          slowThreshold: 500,
           random: () => rolls[idx++] ?? 0.99,
         }),
       ],
     });
 
     // 快速 200 #1 -> 命中采样保留
-    logger.info("GET /items 200", { event: "http.request.completed", status: 200, durationMs: 12 });
+    logger.info("GET /items 200", { event: "http.request.completed", status: 200, duration: 12 });
     // 快速 200 #2 -> 未命中采样丢弃
-    logger.info("GET /items 200", { event: "http.request.completed", status: 200, durationMs: 15 });
+    logger.info("GET /items 200", { event: "http.request.completed", status: 200, duration: 15 });
     // 慢 200 -> 100% 保留
-    logger.info("GET /report 200", { event: "http.request.completed", status: 200, durationMs: 820 });
+    logger.info("GET /report 200", { event: "http.request.completed", status: 200, duration: 820 });
     // 500 错误 -> 100% 保留
     logger.error("POST /pay 500", new Error("db down"), {
       event: "http.request.completed",
       status: 500,
-      durationMs: 25,
+      duration: 25,
     });
 
     expect(memory.size).toBe(3);
     expect(memory.entries[0]!.context.sampled).toBe(true);
-    expect(memory.entries[1]!.context.durationMs).toBe(820);
+    expect(memory.entries[1]!.context.duration).toBe(820);
     expect(memory.entries[2]!.context.status).toBe(500);
   });
 });
@@ -169,7 +169,7 @@ verifyLogTransportContract("BatchHttpLogTransport", () => {
   const transport = new BatchHttpLogTransport({
     url: "https://collector.internal/v1/logs",
     batchSize: 2,
-    flushIntervalMs: 0, // 测试中关闭后台定时器，由 flush()/close() 确定性触发
+    flushInterval: 0, // 测试中关闭后台定时器，由 flush()/close() 确定性触发
     fetch: async (_input, init) => {
       const text = String(init?.body ?? "");
       for (const line of text.split("\n")) {

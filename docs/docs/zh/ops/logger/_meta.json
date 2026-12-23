@@ -6,5 +6,6 @@
   { "type": "file", "name": "tracing-and-context", "label": "链路追踪与 ALS 上下文" },
   { "type": "file", "name": "custom-extensions", "label": "自定义传输器与格式化" },
   { "type": "file", "name": "errors", "label": "错误体系" },
-  { "type": "file", "name": "testing", "label": "契约测试" }
+  { "type": "file", "name": "testing", "label": "契约测试" },
+  { "type": "file", "name": "benchmarks", "label": "性能基准测试" }
 ]

@@ -24,7 +24,7 @@ Sunx 在全部 15 个包之间共享一套最小、稳定的跨包可观测性�
 | `@sunxjs/logger` | `LoggerError` | `LoggerConfigurationError`、`LoggerTransportError`、`LoggerClosedError` |
 | `@sunxjs/cache` | `CacheError` | `CacheConfigurationError`、`CacheKeyError`、`CacheStoreError`、`CacheSerializationError`、`CacheNotifierError` |
 | `@sunxjs/schedule` | `ScheduleError` | `ScheduleConfigurationError`、`ScheduleDefinitionError`、`DuplicateScheduleError`、`ScheduleLimitError`、`ScheduleNotFoundError`、`ScheduleFinishedError`、`ScheduleStoppedError`、`ScheduleTimeoutError` |
-| `@sunxjs/http` | `HttpError` / `HttpDefinitionError` / `HttpShutdownTimeoutError` | `HttpError`（`status`、`expose`、`details`、可选业务 `code?: string`）、`BadRequestError` 等状态码子类、`HttpValidationError`（`issues`）、`HttpDefinitionError`、`HttpShutdownTimeoutError`（`phase`/`timeoutMs`） |
+| `@sunxjs/http` | `HttpError` / `HttpDefinitionError` / `HttpShutdownTimeoutError` | `HttpError`（`status`、`expose`、`details`、可选业务 `code?: string`）、`BadRequestError` 等状态码子类、`HttpValidationError`（`issues`）、`HttpDefinitionError`、`HttpShutdownTimeoutError`（`phase`/`timeout`） |
 | `@sunxjs/openapi` | `OpenApiError` | `OpenApiDefinitionError` |
 | `@sunxjs/storage` | `StorageError` | `StorageConfigurationError`、`StorageKeyError`、`StorageNotFoundError`、`StorageDriverError`（`operation`）、`StorageCapabilityError`、`StorageSizeLimitError`、`StorageClosedError` |
 | `@sunxjs/queue` | `QueueError` | `QueueConfigurationError`、`QueueDefinitionError`、`QueueDriverError`、`QueueSerializationError`、`QueueCapabilityError`、`QueueTimeoutError`、`QueueNotFoundError`、`QueueStoppedError`、`DuplicateProcessorError`、`UnrecoverableJobError` |
@@ -161,7 +161,7 @@ Core 诊断事件通过 `createApp(root, { diagnostics })` 回调发送，**不�
 | 常量键 | 事件名 | 含义 |
 |---|---|---|
 | `TimeoutOccurred` | `resilience.timeout.occurred` | 执行触发超时保护 |
-| `RetryAttempted` | `resilience.retry.attempted` | 发起一次重试（含 `delayMs` 与 `reason`） |
+| `RetryAttempted` | `resilience.retry.attempted` | 发起一次重试（含 `delay` 与 `reason`） |
 | `RetryExhausted` | `resilience.retry.exhausted` | 重试次数耗尽或被 `RetryBudget` 拒绝 |
 | `CircuitOpened` | `resilience.circuit.opened` | 熔断器打开 |
 | `CircuitHalfOpened` | `resilience.circuit.halfOpened` | 熔断器进入半开试探状态 |
@@ -178,10 +178,10 @@ Core 诊断事件通过 `createApp(root, { diagnostics })` 回调发送，**不�
 | 常量键 | 事件名 | 含义 |
 |---|---|---|
 | `CallStarted` | `rpc.call.started` | Unary RPC 调用开始（含 `procedure`、`kind`、`protocol`） |
-| `CallCompleted` | `rpc.call.completed` | Unary RPC 调用成功完成（含 `durationMs`） |
-| `CallFailed` | `rpc.call.failed` | Unary RPC 调用失败（含 `rpcCode`、`durationMs`） |
+| `CallCompleted` | `rpc.call.completed` | Unary RPC 调用成功完成（含 `duration`） |
+| `CallFailed` | `rpc.call.failed` | Unary RPC 调用失败（含 `rpcCode`、`duration`） |
 | `StreamStarted` | `rpc.stream.started` | Server Streaming 推送流建立 |
-| `StreamCompleted` | `rpc.stream.completed` | Server Streaming 正常结束（含 `chunks`、`durationMs`） |
+| `StreamCompleted` | `rpc.stream.completed` | Server Streaming 正常结束（含 `chunks`、`duration`） |
 | `StreamFailed` | `rpc.stream.failed` | Server Streaming 异常中止（含 `chunks`、`rpcCode`） |
 
 #### `@sunxjs/auth`（`AUTH_EVENTS`）
@@ -228,7 +228,7 @@ export class AlertSubscriber {
 1. **包级子 Logger**：每个集成包统一通过 `packageLogger(logger, "<package>")` 派生携带稳定 `package` 字段的子 Logger（例如 `"http"`、`"cache"`、`"queue"`、`"schedule"`）。当用户自定义 Logger 的 `child()` 抛错时，`packageLogger` 会静默退回原实例。
 2. **必填稳定 `event` 字段**：每条结构化日志都必须显式传入点分隔的 `event` 字段（通常与对应事件名或失败操作一致）。人类可读的 `message` 文案可以优化，但 `event` 属于稳定契约，不得随意更改。
 3. **错误对象走第二参数**：记录异常必须调用 `logger.error(message, error, context)`，把原始错误对象放在第二个参数以完整保留堆栈与 `cause` 链，禁止把错误手工序列化后塞进 `context`。
-4. **稳定 `camelCase` 字段名**：上下文字段统一使用简洁稳定的 `camelCase` 命名，如 `schedule`、`runId`、`store`、`method`、`path`、`gateway`、`durationMs`、`status`、`queue`、`jobId`。
+4. **稳定 `camelCase` 字段名**：上下文字段统一使用简洁稳定的 `camelCase` 命名，如 `schedule`、`runId`、`store`、`method`、`path`、`gateway`、`duration`、`status`、`queue`、`jobId`。
 5. **旁路异常隔离**：日志属于纯旁路能力。无论底层传输器是否抛错、磁盘是否写满，日志失败都不得改变任何业务返回值或中断优雅关机流程。
 6. **级别与全局控制权**：高频正常路径默认 `debug`；可恢复降级用 `warn`；需要人工介入的故障用 `error`。库代码禁止自行修改全局日志级别，级别完全由应用通过 `ApplicationOptions.logger` 或 `createStructuredLogger()` 决定。
 
@@ -244,7 +244,7 @@ log.error('Schedule "nightly" failed.', error, {
   event: "schedule.runFailed",
   schedule: "nightly",
   runId: "01J9X4K8R2W7Y5M3N6P8Q0V1T2",
-  durationMs: 42,
+  duration: 42,
 });
 ```
 

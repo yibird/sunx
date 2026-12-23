@@ -1,11 +1,11 @@
 # Configuration
 
-Two classic configuration pain points in backend services are discovering a missing environment variable only after deploy, and scattering loosely-typed `config.get("http.timeoutMs", 15_000)` calls across business modules where typos go unnoticed and defaults are duplicated everywhere.
+Two classic configuration pain points in backend services are discovering a missing environment variable only after deploy, and scattering loosely-typed `config.get("http.timeout", 15_000)` calls across business modules where typos go unnoticed and defaults are duplicated everywhere.
 
 `@sunxjs/core` provides a zero-dependency, **strongly typed configuration system**:
 
 - **Typed `Config<T>` class**: Acts as both a runtime DI token and a TypeScript class. Subclassing `export class AppConfig extends Config<AppConfigValues> {}` preserves full static types across constructor injection and `forRootAsync({ inject: [AppConfig] })`.
-- **Ergonomic, typo-proof reads**: Access fields directly via `config.values.http.timeoutMs` (at any depth), or use compile-time-checked `config.get("http.timeoutMs")` / `config.getOrThrow("redis.url")` — misspelled paths fail at typecheck time.
+- **Ergonomic, typo-proof reads**: Access fields directly via `config.values.http.timeout` (at any depth), or use compile-time-checked `config.get("http.timeout")` / `config.getOrThrow("redis.url")` — misspelled paths fail at typecheck time.
 - **Globally visible out of the box**: Passing `{ config }` (or `as: AppConfig`) to `createApp()` binds both `Config` and `AppConfig` as built-in tokens visible to every module without extra imports.
 - **Multi-env layering & fail-fast validation**: Base files → environment overlays (`config.production.json`) → environment variables (highest priority) → `schema` validation & defaults before any service is constructed.
 
@@ -30,7 +30,7 @@ export const appConfigSchema = z.object({
       hostname: z.string().default("0.0.0.0"),
       port: z.coerce.number().int().min(1).max(65535).default(3000),
       prefix: z.string().default("/api/v1"),
-      timeoutMs: z.coerce.number().int().positive().default(15_000),
+      timeout: z.coerce.number().int().positive().default(15_000),
     })
     .default({}),
   database: z.object({
@@ -74,8 +74,8 @@ export class Config<T extends object = Record<string, unknown>> {
 }
 ```
 
-- **`config.values`**: The validated readonly object — ideal for direct property access (`config.values.http.timeoutMs`), destructuring, or paths deeper than 3 segments.
-- **`config.get(path)`**: Supports top-level keys and 2–3 segment dotted paths (`"http.port"`, `"database.pool.max"`). Both the path string and return type are **checked at compile time against `T`** (typos such as `config.get("http.timoutMs")` are TypeScript errors). Exact top-level keys containing dots (e.g. `"a.b"`) are matched before splitting. Lookup uses `Object.hasOwn()` strictly and never touches the prototype chain.
+- **`config.values`**: The validated readonly object — ideal for direct property access (`config.values.http.timeout`), destructuring, or paths deeper than 3 segments.
+- **`config.get(path)`**: Supports top-level keys and 2–3 segment dotted paths (`"http.port"`, `"database.pool.max"`). Both the path string and return type are **checked at compile time against `T`** (typos such as `config.get("http.timout")` are TypeScript errors). Exact top-level keys containing dots (e.g. `"a.b"`) are matched before splitting. Lookup uses `Object.hasOwn()` strictly and never touches the prototype chain.
 - **`config.getOrThrow(path)`**: Guards declared-but-optional/nullable values at runtime, narrowing the return type to `NonNullable<...>` and throwing `ConfigError` only when the value is `undefined` or `null` (`false`, `0`, and `""` are preserved).
 
 ```ts
@@ -86,7 +86,7 @@ export class MailClient {
 
   connect() {
     // 1. Direct property access (recommended — any depth, zero string parsing)
-    const { hostname, port, timeoutMs } = this.config.values.http;
+    const { hostname, port, timeout } = this.config.values.http;
 
     // 2. Compile-time checked dotted path (typed as number)
     const maxPool = this.config.get("database.pool.max");
@@ -94,7 +94,7 @@ export class MailClient {
     // 3. Narrow optional field to string; throws ConfigError if unset
     const redisUrl = this.config.getOrThrow("redis.url");
 
-    return { hostname, port, timeoutMs, maxPool, redisUrl };
+    return { hostname, port, timeout, maxPool, redisUrl };
   }
 }
 ```
@@ -108,7 +108,7 @@ import { AppConfig } from "./config.ts";
 const app = createApp(RootModule, {
   config: new AppConfig({
     app: { name: "test", env: "development" },
-    http: { hostname: "127.0.0.1", port: 3000, prefix: "/api", timeoutMs: 5_000 },
+    http: { hostname: "127.0.0.1", port: 3000, prefix: "/api", timeout: 5_000 },
     database: { url: "postgres://localhost/test", pool: { max: 5 } },
     redis: { url: undefined },
   }),
@@ -144,7 +144,7 @@ export default async ({ environment }: { environment: readonly string[] }) => ({
   app: { env: "production" },
   http: {
     port: 8080,
-    timeoutMs: 15_000,
+    timeout: 15_000,
   },
 });
 ```
@@ -265,7 +265,7 @@ export const RootModule = defineModule({
       inject: [AppConfig],
       useFactory: (config: AppConfig) => ({
         prefix: config.values.http.prefix,
-        timeout: config.values.http.timeoutMs,
+        timeout: config.values.http.timeout,
         server: {
           hostname: config.values.http.hostname,
           port: config.values.http.port,
@@ -335,4 +335,4 @@ await app.close();
 
 - Learn about the core logger contract and child loggers: [Logging (Logger)](/en/guide/core/logger)
 - Explore in-process events and graph diagnostics: [Event Bus (EventBus)](/en/guide/core/event-bus) · [Diagnostics & Error System](/en/guide/core/diagnostics)
-- Review shared `forRootAsync` conventions across infrastructure packages: [Infrastructure Overview](/en/infra/overview)
+- Review shared `forRootAsync` conventions across infrastructure packages: [Dynamic Modules](/en/guide/core/dynamic-modules)

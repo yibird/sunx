@@ -229,7 +229,7 @@ export const PaymentModule = defineModule({
 import { Injectable, LOGGER, type Injected, type Logger } from "@sunxjs/core";
 import { AppConfig } from "./config.ts";
 
-// 方式 A：@Injectable(...) 装饰器（无需 Transform，零参类也必须写 @Injectable()）
+// 方式 A：@Injectable(...) 装饰器（无需 Transform；零参类可省略 @Injectable()，显式标注仅用于表达意图）
 @Injectable(OrderRepository, LOGGER)
 export class OrderService {
   constructor(

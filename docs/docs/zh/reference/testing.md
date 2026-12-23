@@ -434,8 +434,8 @@ test("MyOssStorageDriver conforms to StorageDriver contract", async () => {
 
 test("MyRedisCacheStore conforms to CacheStore contract", async () => {
   const store = new MyRedisCacheStore({ url: "redis://127.0.0.1:6379" });
-  // 网络后端建议适当调大 ttlMs 以消除网络抖动
-  await verifyCacheStoreContract(store, { ttlMs: 120, close: true });
+  // 网络后端建议适当调大 ttl 以消除网络抖动
+  await verifyCacheStoreContract(store, { ttl: 120, close: true });
 });
 ```
 

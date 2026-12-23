@@ -2,8 +2,8 @@
 
 `@sunxjs/http` 在同一个客户端状态层中同时提供两种零第三方依赖的能力：
 
-- **Cookie（`ctx.cookies` / `ctx.cookies`）**：`@sunxjs/http` 内置 `CookieJar`，负责按 RFC 6265 懒解析请求 `Cookie`、浏览器安全前缀校验、HMAC-SHA256 签名与延迟合并响应 `Set-Cookie`。
-- **Session（`ctx.session` / `ctx.session` + `getSession<T>(ctx)`）**：与 `CookieJar` 同为 `@sunxjs/http` 核心内置能力（无需安装或挂载中间件），通过 `HttpModule.forRoot({ session })` 配置可插拔 `SessionStore`（默认惰性有界 `MemorySessionStore`，未访问 `session` 的请求零开销），支持签名 Cookie、密钥轮换、防会话固定攻击（`regenerate()`）、一次性 Flash 消息、滚动续期（`rolling`）以及异常路径提交。
+- **Cookie（`ctx.cookies`）**：`@sunxjs/http` 内置 `CookieJar`，负责按 RFC 6265 懒解析请求 `Cookie`、浏览器安全前缀校验、HMAC-SHA256 签名与延迟合并响应 `Set-Cookie`。
+- **Session（`ctx.session` + `getSession<T>(ctx)`）**：与 `CookieJar` 同为 `@sunxjs/http` 核心内置能力（无需安装或挂载中间件），通过 `HttpModule.forRoot({ session })` 配置可插拔 `SessionStore`（默认惰性有界 `MemorySessionStore`，未访问 `session` 的请求零开销），支持签名 Cookie、密钥轮换、防会话固定攻击（`regenerate()`）、一次性 Flash 消息、滚动续期（`rolling`）以及异常路径提交。
 
 | 维度 | Cookie / 签名 Cookie | 内置 Session（`ctx.session`） | `@sunxjs/auth` |
 | --- | --- | --- | --- |
@@ -200,7 +200,7 @@ const http = HttpModule.forRoot({
   session: {
     name: "__Host-sid",
     secret: [process.env.SESSION_SECRET_V2!, process.env.SESSION_SECRET_V1!],
-    ttlMs: 1000 * 60 * 60 * 24 * 7,
+    ttl: 1000 * 60 * 60 * 24 * 7,
     rolling: true,
     store: new MemorySessionStore<AppSession>(10_000),
     cookie: {
@@ -214,16 +214,16 @@ const http = HttpModule.forRoot({
 });
 ```
 
-`HttpModuleOptions.session`（支持 `boolean | SessionOptions<T>`，默认启用惰性 `MemorySessionStore`；传 `false` 可显式禁用）常用选项如下（启动期会对未知键、非法 `ttlMs`、空 `secret` 及浏览器拒绝的 Cookie 前缀/属性立即抛出 `HttpDefinitionError`）：
+`HttpModuleOptions.session`（支持 `boolean | SessionOptions<T>`，默认启用惰性 `MemorySessionStore`；传 `false` 可显式禁用）常用选项如下（启动期会对未知键、非法 `ttl`、空 `secret` 及浏览器拒绝的 Cookie 前缀/属性立即抛出 `HttpDefinitionError`）：
 
 | 选项 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
 | `secret` | `CookieSecret` | `undefined` | 可选 HMAC-SHA256 签名密钥或轮换数组 `[V2, V1]`；篡改的 Cookie 会在调用 `store.get()` **前**被直接拒绝 |
 | `name` | `string` | `"sid"` | 会话 Cookie 名称（支持 `__Secure-` / `__Host-` 前缀强校验） |
-| `ttlMs` | `number` | `86_400_000` (24h) | 服务端会话过期时间（毫秒） |
+| `ttl` | `number` | `86_400_000` (24h) | 服务端会话过期时间（毫秒） |
 | `store` | `SessionStore<T>` | `new MemorySessionStore(maxEntries)` | 可插拔存储后端，支持同步或异步实现 |
 | `maxEntries` | `number` | `10_000` | 默认 `MemorySessionStore` 的最大条目上限 |
-| `cookie` | `CookieOptions` | `{ path: "/", httpOnly: true, sameSite: "lax", maxAge: Math.floor(ttlMs / 1000) }` | 显式传入 `cookie: { maxAge: undefined }` 可生成浏览器会话级 Cookie（关闭浏览器即失效） |
+| `cookie` | `CookieOptions` | `{ path: "/", httpOnly: true, sameSite: "lax", maxAge: Math.floor(ttl / 1000) }` | 显式传入 `cookie: { maxAge: undefined }` 可生成浏览器会话级 Cookie（关闭浏览器即失效） |
 | `rolling` | `boolean` | `false` | 每次活跃请求自动滑动续期 TTL 并重新下发 `Set-Cookie`（优先调用 `store.touch`） |
 | `saveUninitialized` | `boolean` | `false` | 是否为未写入任何数据的空新会话落盘并下发 Cookie |
 | `genId` | `(ctx: HttpContext) => string` | 256-bit `base64url` 随机串 | 自定义会话 ID 生成函数（须返回非空字符串） |
@@ -316,9 +316,9 @@ export class RedisSessionStore<T extends object = SessionData> implements Sessio
   constructor(
     private readonly redis: {
       get(key: string): Promise<string | null>;
-      set(key: string, value: string, mode: "PX", ttlMs: number): Promise<unknown>;
+      set(key: string, value: string, mode: "PX", ttl: number): Promise<unknown>;
       del(key: string): Promise<unknown>;
-      pexpire(key: string, ttlMs: number): Promise<unknown>;
+      pexpire(key: string, ttl: number): Promise<unknown>;
     },
     private readonly prefix = "sess:",
   ) {}
@@ -330,16 +330,16 @@ export class RedisSessionStore<T extends object = SessionData> implements Sessio
     return record.expiresAt > Date.now() ? record : undefined;
   }
 
-  async set(id: string, record: SessionRecord<T>, ttlMs: number): Promise<void> {
-    await this.redis.set(this.prefix + id, JSON.stringify(record), "PX", Math.ceil(ttlMs));
+  async set(id: string, record: SessionRecord<T>, ttl: number): Promise<void> {
+    await this.redis.set(this.prefix + id, JSON.stringify(record), "PX", Math.ceil(ttl));
   }
 
   async delete(id: string): Promise<void> {
     await this.redis.del(this.prefix + id);
   }
 
-  async touch(id: string, _expiresAt: number, ttlMs: number): Promise<void> {
-    await this.redis.pexpire(this.prefix + id, Math.ceil(ttlMs));
+  async touch(id: string, _expiresAt: number, ttl: number): Promise<void> {
+    await this.redis.pexpire(this.prefix + id, Math.ceil(ttl));
   }
 }
 ```

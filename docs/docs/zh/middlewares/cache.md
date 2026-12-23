@@ -19,12 +19,32 @@ import { cache } from "@sunxjs/http-cache";
 export const http = HttpModule.forRoot({
   middleware: [
     cache({
-      ttlMs: 30_000, // 30 秒新鲜期（命中返回 X-Cache: HIT）
-      swrMs: 120_000, // 过期后 120 秒内立即秒回旧快照（X-Cache: STALE），同时后台单飞刷新
+      ttl: 30_000, // 30 秒新鲜期（命中返回 X-Cache: HIT）
+      swr: 120_000, // 过期后 120 秒内立即秒回旧快照（X-Cache: STALE），同时后台单飞刷新
       vary: ["accept-language"],
     }),
   ],
 });
+```
+
+首次回源与命中响应头示例：
+
+```http
+# 首次请求（冷缓存）
+HTTP/1.1 200 OK
+x-cache: MISS
+cache-control: public, max-age=30, stale-while-revalidate=120
+etag: W/"1a-9f86d081884c7d659a2feaa0c55ad015"
+
+# 30 秒内再次请求（同步命中）
+HTTP/1.1 200 OK
+x-cache: HIT
+etag: W/"1a-9f86d081884c7d659a2feaa0c55ad015"
+
+# 携带 If-None-Match 命中
+HTTP/1.1 304 Not Modified
+x-cache: HIT
+etag: W/"1a-9f86d081884c7d659a2feaa0c55ad015"
 ```
 
 ### 基于 `bun:sqlite` 的持久化缓存
@@ -43,8 +63,8 @@ const reportCacheStore = new SqliteResponseCacheStore({
 @Controller("/reports")
 @Middleware(
   cache({
-    ttlMs: 60_000,
-    swrMs: 300_000,
+    ttl: 60_000,
+    swr: 300_000,
     store: reportCacheStore,
   }),
 )
@@ -56,7 +76,7 @@ export class ReportsController {
 }
 ```
 
-也可以直接通过 `sqlite` 快捷选项传入数据库路径：`cache({ sqlite: "./data/http-cache.sqlite", ttlMs: 60_000 })`。
+也可以直接通过 `sqlite` 快捷选项传入数据库路径：`cache({ sqlite: "./data/http-cache.sqlite", ttl: 60_000 })`。
 
 ## 核心机制
 
@@ -65,12 +85,27 @@ export class ReportsController {
 3. **Single-Flight 防并发击穿**：冷启动或彻底过期（`now >= staleUntil`）时，同一缓存键上的 `N` 个并发请求自动归并为 **1 次**下游执行；若响应携带 `Set-Cookie`、`Cache-Control: private` / `no-store` 或流式体积超过 `maxBytes`，单飞协调器会自动降级隔离，杜绝跨用户隐私串号与响应体截断。
 4. **自动弱 ETag 与 `304` 协商**：上游未设置 `ETag` 时自动按 `W/"<hexLen>-<sha256>"` 生成弱校验器；命中 `If-None-Match`（支持弱比较与 `*`）时直接返回遵循 RFC 9110 §15.4.5 头保留规范的 `304 Not Modified`。
 
-## 配置项（`HttpCacheOptions`）
+## API
+
+### `cache(options?: HttpCacheOptions): HttpMiddleware`（别名：`httpCache`）
+
+### 导出存储类与契约
+
+- `MemoryResponseCacheStore`：内置 LRU 内存存储（支持 `maxEntries` 上限）。
+- `SqliteResponseCacheStore`：基于 `bun:sqlite` 的持久化存储，构造参数 `SqliteCacheStoreOptions`：
+  - `path?: string`（默认 `":memory:"`）
+  - `tableName?: string`（默认 `"sunx_http_cache"`）
+  - `maxEntries?: number`（默认 `1_000`）
+  - `wal?: boolean`（默认 `true`）
+  - `busyTimeout?: number`（默认 `5_000`）
+- `ResponseCacheStore`：自定义后端需实现的接口（`get` / `set` / `delete` 及可选 `clear` / `close`）。
+
+#### `HttpCacheOptions`
 
 | 选项 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
-| `ttlMs` | `number` | `60_000` | 默认新鲜期毫秒数（若开启 `respectCacheControl` 且响应含 `s-maxage` / `max-age`，以响应头为准） |
-| `swrMs` | `number` | `60_000` | 默认 `stale-while-revalidate` 宽限期毫秒数（设为 `0` 关闭过期秒回） |
+| `ttl` | `number` | `60_000` | 默认新鲜期毫秒数（若开启 `respectCacheControl` 且响应含 `s-maxage` / `max-age`，以响应头为准） |
+| `swr` | `number` | `60_000` | 默认 `stale-while-revalidate` 宽限期毫秒数（设为 `0` 关闭过期秒回） |
 | `maxBytes` | `number` | `5_242_880` | 单条响应允许缓存的最大字节数（默认 `5 MiB`，超出时零截断流式透传并标记 `BYPASS`） |
 | `maxEntries` | `number` | `1_000` | 默认内存或 `sqlite` 快捷存储的最大缓存条目数 |
 | `vary` | `readonly string[]` | `[]` | 额外拼入默认缓存键的请求头名列表（自动转小写） |

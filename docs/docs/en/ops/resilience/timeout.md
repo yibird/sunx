@@ -17,7 +17,7 @@ title: Timeout
 
 :::tip Shorthand Form
 
-When defaults suffice, pass a plain millisecond number: `timeout(3_000)` is equivalent to `timeout({ timeoutMs: 3_000 })`.
+When defaults suffice, pass a plain millisecond number: `timeout(3_000)` is equivalent to `timeout({ timeout: 3_000 })`.
 
 :::
 
@@ -30,10 +30,10 @@ import { ResilienceTimeoutError, timeout } from "@sunxjs/resilience";
 // Cooperative timeout: aborts signal and waits for rollback before throwing
 const dbTxTimeout = timeout({
   name: "order-tx-timeout",
-  timeoutMs: 80,
+  timeout: 80,
   strategy: "cooperative",
-  onTimeout: ({ policy, timeoutMs, durationMs }) => {
-    console.log(`[timeout] ${policy} exceeded ${timeoutMs}ms (actual=${durationMs}ms)`);
+  onTimeout: ({ policy, timeout, duration }) => {
+    console.log(`[timeout] ${policy} exceeded ${timeout}ms (actual=${duration}ms)`);
   },
 });
 
@@ -58,8 +58,8 @@ try {
   });
 } catch (err) {
   if (err instanceof ResilienceTimeoutError) {
-    console.log("Timed out cleanly:", { timeoutMs: err.timeoutMs, rolledBack });
-    // { timeoutMs: 80, rolledBack: true }
+    console.log("Timed out cleanly:", { timeout: err.timeout, rolledBack });
+    // { timeout: 80, rolledBack: true }
   }
 }
 ```

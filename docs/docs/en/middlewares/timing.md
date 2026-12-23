@@ -28,7 +28,7 @@ bun add @sunxjs/http-timing
 
 - `startTime(ctx, name, description?)`: Start a named span.
 - `endTime(ctx, name): number | undefined`: End a span and return elapsed ms.
-- `setMetric(ctx, name, description)` / `setMetric(ctx, name, durationMs?, description?)`: Record a custom metric.
+- `setMetric(ctx, name, description)` / `setMetric(ctx, name, duration?, description?)`: Record a custom metric.
 - `wrapTime<T>(ctx, name, fn, description?): T`: Time a sync or async operation (zero Promise allocation for sync functions).
 
 ## Examples
@@ -47,15 +47,24 @@ export const http = HttpModule.forRoot({
 export class OrdersController {
   @Get("/:id")
   async getOrder(ctx: RouteContext) {
-    setMetric(input, "cache", "MISS");
+    setMetric(ctx, "cache", "MISS");
 
-    startTime(input, "db", "Load Order");
+    startTime(ctx, "db", "Load Order");
     const order = await loadOrder(ctx.params.id);
-    endTime(input, "db");
+    endTime(ctx, "db");
 
-    return wrapTime(input, "serialize", () => ({ order }), "Serialize DTO");
+    return wrapTime(ctx, "serialize", () => ({ order }), "Serialize DTO");
   }
 }
+```
+
+Example response headers:
+
+```http
+HTTP/1.1 200 OK
+content-type: application/json
+timing-allow-origin: *
+server-timing: cache;desc="MISS", db;dur=12.4831;desc="Load Order", serialize;dur=0.0412;desc="Serialize DTO", total;dur=12.6904;desc="Total"
 ```
 
 ### Advanced: Enable Only in Development or Debug Requests

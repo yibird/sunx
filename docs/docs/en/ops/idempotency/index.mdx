@@ -82,7 +82,7 @@ let chargeCount = 0;
 @Controller("/payments")
 class PaymentsController {
   @Post("/")
-  @Idempotent({ ttlMs: 24 * 60 * 60 * 1000 })
+  @Idempotent({ ttl: 24 * 60 * 60 * 1000 })
   async charge(ctx: HttpContext) {
     const body = (await ctx.req.json()) as ChargeBody;
     chargeCount += 1;
@@ -102,7 +102,7 @@ class PaymentsController {
 
 // 1. Register IdempotencyModule (defaults to in-process MemoryIdempotencyStore when store/redis is omitted)
 const idempotencyModule = IdempotencyModule.forRoot({
-  ttlMs: 24 * 60 * 60 * 1000,
+  ttl: 24 * 60 * 60 * 1000,
 });
 
 const paymentsModule = defineModule({
@@ -171,7 +171,7 @@ import { Controller, Get, Post, type HttpContext } from "@sunxjs/http";
 import { Idempotent, SkipIdempotency } from "@sunxjs/idempotency";
 
 @Controller("/orders")
-@Idempotent({ keyPrefix: "orders", ttlMs: 24 * 60 * 60 * 1000 })
+@Idempotent({ keyPrefix: "orders", ttl: 24 * 60 * 60 * 1000 })
 export class OrdersController {
   // Inherits class defaults: reads Idempotency-Key, scoped as "orders:POST:/orders:<key>"
   @Post("/")
@@ -181,7 +181,7 @@ export class OrdersController {
 
   // Method-level fields override class defaults: wait for in-flight duplicate (ideal for double-clicks)
   @Post("/:orderId/confirm")
-  @Idempotent({ onConflict: "wait", waitTimeoutMs: 5_000, pollIntervalMs: 50 })
+  @Idempotent({ onConflict: "wait", waitTimeout: 5_000, pollInterval: 50 })
   confirm(ctx: HttpContext<{ orderId: string }>) {
     return { confirmed: true, orderId: ctx.params.orderId };
   }
@@ -302,7 +302,7 @@ onPartnerWebhook(ctx: HttpContext) {
 | Dimension | Option | Behavior & When to Choose |
 |---|---|---|
 | **In-flight conflict (`onConflict`)** | `"reject"` (default) | Immediately returns **`409 Conflict`** with `Retry-After` (default `1`s; set `retryAfterSeconds: 0` to omit). Best for high-throughput APIs and webhook senders with built-in backoff |
-| **In-flight conflict (`onConflict`)** | `"wait"` | Polls every `pollIntervalMs` (default `50`ms) up to `waitTimeoutMs` (default `5_000`ms), respecting `ctx.signal`. Replays the result as soon as request #1 finishes, or re-acquires the lock if request #1 fails; returns `409` on timeout. Ideal for double-click protection |
+| **In-flight conflict (`onConflict`)** | `"wait"` | Polls every `pollInterval` (default `50`ms) up to `waitTimeout` (default `5_000`ms), respecting `ctx.signal`. Replays the result as soon as request #1 finishes, or re-acquires the lock if request #1 fails; returns `409` on timeout. Ideal for double-click protection |
 | **Store failure (`failureMode`)** | `"fail-closed"` (default) | Rejects with `IdempotencyStoreError` (**`503 Service Unavailable`**) whenever Redis is unreachable rather than risking duplicate charges (essential for financial mutations) |
 | **Store failure (`failureMode`)** | `"fail-open"` | Logs a `warn` message, emits `idempotency.store.failed`, and allows the request to proceed when availability outweighs strict deduplication |
 

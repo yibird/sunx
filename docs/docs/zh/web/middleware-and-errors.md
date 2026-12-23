@@ -84,7 +84,7 @@ const http = HttpModule.forRoot({
 });
 ```
 
-## 全局中间件 vs Controller 局部中间件 vs 方法中间件
+## 三种中间件
 
 `@sunxjs/http` 的中间件按 **全局 → Controller（局部）→ 路由方法** 三个作用域在启动期一次性折叠为单条执行链：
 
@@ -106,7 +106,7 @@ const http = HttpModule.forRoot({
 | **Controller 局部中间件** | 仅当前控制器内的路由 | `@Controller(..., { middleware })`、类级 `@Middleware(...)`、`defineController(..., { middleware })`、`ControllerEntry.middleware` | 否 |
 | **方法中间件** | 仅单个路由方法 | 方法级 `@Middleware(...)` | 否 |
 
-### 全局中间件（Global Middleware）
+### 全局中间件
 
 全局中间件对整个 HTTP 应用生效，适合 `cors()`、`helmet()`、`health()`、统一计时、请求日志与全局限流等横切能力。**未匹配到路由的请求（如 `404` 和 `OPTIONS` 预检请求）同样会经过全局中间件管线。**
 
@@ -148,7 +148,7 @@ app.use(timingMiddleware, cors({ origin: "https://app.example.com" }));
 await app.listen(3000);
 ```
 
-### Controller 局部中间件（Controller Middleware）
+### Controller 中间件
 
 Controller 中间件仅对**当前控制器内的所有路由**生效，不会影响其他控制器或未匹配路由，适合模块/资源级的鉴权、角色校验、局部限流与请求体限制等场景。
 
@@ -170,7 +170,7 @@ export class BillingController {
     return [];
   }
 
-  @Middleware(requireAdmin, rateLimit({ limit: 10, windowMs: 60_000 }))
+  @Middleware(requireAdmin, rateLimit({ limit: 10, window: 60_000 }))
   @Post("/refund")
   refund(ctx: RouteContext) {
     // 执行顺序：全局中间件 -> requireAuth -> requireAdmin -> rateLimit -> refund
@@ -214,6 +214,54 @@ HttpModule.forRoot({
 （注意：`@Controller` 的 `excludes` 选项用于**排除整个端点不参与路由注册**，而不是仅跳过中间件；若只需对个别接口豁免中间件，请把该接口拆到独立控制器或改用方法级 `@Middleware` / `@SetMetadata` 标记跳过。）
 
 :::
+
+### 路由中间件
+
+路由中间件仅对**单个路由方法**生效，适合高成本或敏感接口（如退款、登录限流、大文件上传限制、单接口 Webhook 验签等）。
+
+支持以下两种声明方式：
+
+1. **方法级 `@Middleware(...middlewares)`**（支持堆叠）
+   在单个路由方法上直接挂载一个或多个中间件；单次传入时按参数**从左到右**执行，多个 `@Middleware` 堆叠时按代码**从上到下**的视觉顺序执行：
+
+```ts
+import { Controller, Get, Post, Middleware, type RouteContext } from "@sunxjs/http";
+import { bodyLimit } from "@sunxjs/http-body-limit";
+import { rateLimit } from "@sunxjs/http-rate-limit";
+
+@Controller("/auth")
+export class AuthController {
+  @Get("/public")
+  health() {
+    // 不经过任何路由级中间件
+    return { ok: true };
+  }
+
+  @Middleware(rateLimit({ limit: 5, window: 60_000 }))
+  @Middleware(bodyLimit({ maxBytes: 4 * 1024 }))
+  @Post("/login")
+  login(ctx: RouteContext) {
+    // 执行顺序：全局中间件 -> Controller 中间件 -> rateLimit -> bodyLimit -> login
+    return { token: "..." };
+  }
+}
+```
+
+2. **函数式 `defineController` 路由级 `{ middleware }`**
+   在 `r.get()`、`r.post()` 等路由注册方法的选项对象中传入 `middleware` 数组：
+
+```ts
+import { defineController } from "@sunxjs/http";
+import { rateLimit } from "@sunxjs/http-rate-limit";
+
+export const authController = defineController("/auth", (r) => {
+  r.post(
+    "/login",
+    { middleware: [rateLimit({ limit: 5, window: 60_000 })] },
+    () => ({ token: "..." }),
+  );
+});
+```
 
 ## 类型化状态键与路由元数据
 

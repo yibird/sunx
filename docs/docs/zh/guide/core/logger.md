@@ -5,7 +5,7 @@
 - **零依赖开箱即用**：内置基于 `console` 的 `createLogger()`，支持级别过滤、结构化上下文字段与零堆分配的快速路径。
 - **模块 / 包级上下文隔离**：通过 `logger.child(ctx)` 与 `packageLogger(logger, pkg)` 自动附着稳定的 `package` 与业务上下文。
 - **旁路绝对安全**：日志记录属于旁路观测能力，任何自定义 Logger 或 `child()` 抛出的异常都必须被隔离，绝不影响业务主流程。
-- **一键平滑升级生产日志**：在启动入口把 `createLogger()` 替换为 [`@sunxjs/logger`](/ops/logger) 的 `createStructuredLogger()`，全应用及全部 13 个 Sunx 包即刻获得扁平 JSON、敏感字段脱敏、文件轮转与 `AsyncLocalStorage` 全链路 `traceId` 关联，业务代码一行不改。
+- **一键平滑升级生产日志**：在启动入口把 `createLogger()` 替换为 [`@sunxjs/logger`](/ops/logger) 的 `createStructuredLogger()`，全应用及全部 22 个 Sunx 包即刻获得扁平 JSON、敏感字段脱敏、文件轮转与 `AsyncLocalStorage` 全链路 `traceId` 关联，业务代码一行不改。
 
 ## `LOGGER` Token 与 `Logger` 接口
 
@@ -141,15 +141,23 @@ Sunx 跨包约定要求每条结构化日志都附带稳定的点分 `event` 字
 
 ```ts
 import { HttpFactory } from "@sunxjs/http";
-import { createStructuredLogger, ConsoleTransport, FileTransport } from "@sunxjs/logger";
+import {
+  ConsoleTransport,
+  createStructuredLogger,
+  FileTransport,
+  jsonFormat,
+} from "@sunxjs/logger";
 import { RootModule } from "./app.module.ts";
 
 const logger = createStructuredLogger({
   level: "info",
-  service: "order-api",
+  base: { service: "order-api" },
   transports: [
-    new ConsoleTransport({ format: "json" }),
-    new FileTransport({ path: "./logs/app.log", maxSize: "50m", maxFiles: 10 }),
+    new ConsoleTransport({ format: jsonFormat() }),
+    new FileTransport({
+      path: "./logs/app.log",
+      rotate: { maxSize: "50mb", maxFiles: 10 },
+    }),
   ],
 });
 

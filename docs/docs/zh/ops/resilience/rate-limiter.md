@@ -21,8 +21,8 @@ title: 限流
 ## 关键配置与特性
 
 - **双超额模式（`mode`）**：
-  - `"reject"`（默认）：超额立即抛出 `RateLimitExceededError`（携带 `limit`、`remaining`、`resetAt`、`retryAfterMs`、`key`）。
-  - `"wait"`：在 `maxWaitMs`（默认等于 `windowMs`）内按 `retryAfterMs` 平滑等待配额恢复，并响应调用方 `AbortSignal`；超时仍不足则抛出 `RateLimitExceededError`。
+  - `"reject"`（默认）：超额立即抛出 `RateLimitExceededError`（携带 `limit`、`remaining`、`resetAt`、`retryAfter`、`key`）。
+  - `"wait"`：在 `maxWait`（默认等于 `window`）内按 `retryAfter` 平滑等待配额恢复，并响应调用方 `AbortSignal`；超时仍不足则抛出 `RateLimitExceededError`。
 - **可插拔存储与防内存泄漏**：默认自动创建进程内 `MemoryRateLimitStore`（自带 `maxKeys: 10_000` 有界 LRU 淘汰与过期清理，防止高基数攻击打爆内存）；多副本集群可无缝切换为 [`RedisRateLimitStore`](./redis-rate-limit)。
 - **存储故障降级（`failureMode`）**：默认 `"fail-open"`（Redis 短暂抖动时记告警并放行，保核心接口可用）；对强计费/风控场景可设为 `"fail-closed"`（存储失败抛出 `ResilienceStoreError`）。
 
@@ -37,7 +37,7 @@ const loginLimiter = rateLimiter({
   name: "login-limit",
   algorithm: "sliding-window",
   limit: 2,
-  windowMs: 60_000,
+  window: 60_000,
   mode: "reject",
 });
 
@@ -51,7 +51,7 @@ try {
     console.log("Rejected!", {
       error: err.name,              // "RateLimitExceededError"
       remaining: err.remaining,     // 0
-      retryAfterMs: err.retryAfterMs,
+      retryAfter: err.retryAfter,
     });
   }
 }
@@ -61,10 +61,10 @@ const llmLimiter = rateLimiter({
   name: "llm-tokens",
   algorithm: "token-bucket",
   limit: 10,             // 桶容量：最多瞬时突发 10 个单位
-  windowMs: 1_000,
+  window: 1_000,
   refillPerSecond: 10,   // 每秒匀速补充 10 个令牌
   mode: "wait",          // 配额不足时最多等待 500ms
-  maxWaitMs: 500,
+  maxWait: 500,
 });
 
 // 一次批量调用消耗 6 个令牌，下一次再消耗 6 个会自动平滑等待 ~200ms 后放行

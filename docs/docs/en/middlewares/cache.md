@@ -19,8 +19,8 @@ import { cache } from "@sunxjs/http-cache";
 export const http = HttpModule.forRoot({
   middleware: [
     cache({
-      ttlMs: 30_000, // Fresh for 30s (X-Cache: HIT)
-      swrMs: 120_000, // Serve stale immediately for 120s while refreshing in background (X-Cache: STALE)
+      ttl: 30_000, // Fresh for 30s (X-Cache: HIT)
+      swr: 120_000, // Serve stale immediately for 120s while refreshing in background (X-Cache: STALE)
       vary: ["accept-language"],
     }),
   ],
@@ -43,8 +43,8 @@ const reportCacheStore = new SqliteResponseCacheStore({
 @Controller("/reports")
 @Middleware(
   cache({
-    ttlMs: 60_000,
-    swrMs: 300_000,
+    ttl: 60_000,
+    swr: 300_000,
     store: reportCacheStore,
   }),
 )
@@ -56,7 +56,7 @@ export class ReportsController {
 }
 ```
 
-You can also pass a file path shorthand directly: `cache({ sqlite: "./data/http-cache.sqlite", ttlMs: 60_000 })`.
+You can also pass a file path shorthand directly: `cache({ sqlite: "./data/http-cache.sqlite", ttl: 60_000 })`.
 
 ## Architecture Highlights
 
@@ -69,8 +69,8 @@ You can also pass a file path shorthand directly: `cache({ sqlite: "./data/http-
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
-| `ttlMs` | `number` | `60_000` | Default freshness lifetime in ms (overridden by response `s-maxage` / `max-age` when `respectCacheControl` is enabled) |
-| `swrMs` | `number` | `60_000` | Default `stale-while-revalidate` grace window in ms (`0` disables serving stale) |
+| `ttl` | `number` | `60_000` | Default freshness lifetime in ms (overridden by response `s-maxage` / `max-age` when `respectCacheControl` is enabled) |
+| `swr` | `number` | `60_000` | Default `stale-while-revalidate` grace window in ms (`0` disables serving stale) |
 | `maxBytes` | `number` | `5_242_880` | Max cacheable response body size (`5 MiB`; larger streams pass through unbuffered with `BYPASS`) |
 | `maxEntries` | `number` | `1_000` | Max stored entries for the default memory or `sqlite` shorthand store |
 | `vary` | `readonly string[]` | `[]` | Request header names appended to the default cache key |

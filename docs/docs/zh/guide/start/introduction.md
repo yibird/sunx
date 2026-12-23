@@ -26,9 +26,9 @@ Sunx 彻底告别全局反射元数据表与 `emitDecoratorMetadata`。依赖关
 
 `@Module`、`@Injectable`、`@Controller`、`@Get`、`@Post`、`@Middleware`、`@Idempotent` 等全部基于 **TC39 Stage 3 标准装饰器** 实现。你不需要在 `tsconfig.json` 中开启历史遗留的 `experimentalDecorators` 或 `emitDecoratorMetadata`，天然兼容 Bun 与现代 TypeScript 工具链。
 
-### 3. 零 JS 路由器
+### 3. Bun 原生路由表 + Segment Trie 双层分发
 
-`@sunxjs/http` 不在 JavaScript 层再造一套正则/前缀树路由分发器，而是将所有 `@Controller` 与路由方法在启动期**直接编译到 Bun 原生 `Bun.serve` 静态路由表**之上，同时叠加类型安全的 Standard Schema 校验、中间件链、优雅排空与零端口 `app.inject()` 测试能力。
+`@sunxjs/http` 在启动期将规范静态路由与无重叠 `:param` 路由**直接注册到 Bun 原生 `Bun.serve({ routes })`**，由 Bun 原生路由器完成匹配；重叠参数、通配符、`HEAD` 回退及 `app.inject()` 则由内置的按 Method 分片 **Segment Trie**（`compileRouteMatcher`）无缝接管，同时叠加 Standard Schema 校验、洋葱中间件链与优雅排空。
 
 :::tip 性能不是口号，而是架构副产品
 
@@ -70,8 +70,11 @@ Sunx 将全部能力拆分为 **22 个职责单一、可按需组合的包**。�
 |---|---|---|---|
 | 微内核 | `@sunxjs/core` | 模块边界、编译期 DI、作用域、6 阶段生命周期、多环境配置、EventBus、诊断图 | [核心概念](/guide/core/concepts) |
 | 微内核 | `@sunxjs/transform` | 可选 OXC AST 插件：构造函数与 `Injected<typeof TOKEN>` 无侵入依赖提取 | [编译期无侵入 DI](/guide/core/transform) |
-| 接入层 | `@sunxjs/http` | 原生 `Bun.serve` 路由、Standard Schema 校验、中间件、CORS/限流/健康检查、SSE/WS、`app.inject()` | [HTTP 架构总览](/web/overview) |
+| 工具 | `@sunxjs/cli` | 零运行时依赖脚手架：创建项目、`generate`、`dev`、`build` / `--aot` | [CLI 脚手架](/guide/start/cli) |
+| 接入层 | `@sunxjs/http` | 原生 `Bun.serve` 路由 + Segment Trie、Standard Schema 校验、中间件、SSE/WS、`app.inject()` | [HTTP 架构总览](/web/overview) |
 | 接入层 | `@sunxjs/openapi` | 全应用自动发现路由与 Schema，生成 OpenAPI 3.1/3.2 文档与 Scalar/Swagger UI | [OpenAPI 文档](/openapi) |
+| 接入层 | `@sunxjs/auth` | 多 Realm 认证与鉴权、Session/Token/RBAC 守卫与权限缓存 | [认证与鉴权](/auth) |
+| 接入层 | `@sunxjs/rpc` | TypeScript RPC、Connect 与 gRPC-Web 统一过程与拦截器 | [RPC 远程调用](/rpc) |
 | 接入层 | `@sunxjs/graphql` | Code-First & Schema-First、TC39 Stage 3 装饰器、DataLoader、复杂度/深度限流、SSE & `graphql-ws` 订阅 | [GraphQL](/graphql) |
 | 数据 | `@sunxjs/sql` | 原生 `Bun.SQL`、启动校验、健康检查、命名多连接与 SQL 脱敏追踪 | [SQL](/data/sql) |
 | 数据 | `@sunxjs/drizzle` | Drizzle ORM 1.0、`bun-sql/*` & `bun-sqlite`、复用 `@sunxjs/sql`、`DrizzleTransactionHost`、`@Transactional()` | [Drizzle](/data/drizzle) |

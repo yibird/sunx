@@ -82,7 +82,7 @@ let chargeCount = 0;
 @Controller("/payments")
 class PaymentsController {
   @Post("/")
-  @Idempotent({ ttlMs: 24 * 60 * 60 * 1000 })
+  @Idempotent({ ttl: 24 * 60 * 60 * 1000 })
   async charge(ctx: HttpContext) {
     const body = (await ctx.req.json()) as ChargeBody;
     chargeCount += 1;
@@ -102,7 +102,7 @@ class PaymentsController {
 
 // 1. 注册幂等模块（省略 store / redis 时默认使用进程内 MemoryIdempotencyStore）
 const idempotencyModule = IdempotencyModule.forRoot({
-  ttlMs: 24 * 60 * 60 * 1000,
+  ttl: 24 * 60 * 60 * 1000,
 });
 
 const paymentsModule = defineModule({
@@ -171,7 +171,7 @@ import { Controller, Get, Post, type HttpContext } from "@sunxjs/http";
 import { Idempotent, SkipIdempotency } from "@sunxjs/idempotency";
 
 @Controller("/orders")
-@Idempotent({ keyPrefix: "orders", ttlMs: 24 * 60 * 60 * 1000 })
+@Idempotent({ keyPrefix: "orders", ttl: 24 * 60 * 60 * 1000 })
 export class OrdersController {
   // 继承类级配置：读取 Idempotency-Key，按 "orders:POST:/orders:<key>" 隔离
   @Post("/")
@@ -181,7 +181,7 @@ export class OrdersController {
 
   // 方法级按字段覆盖类级配置：改为并发等待重放（适合前端双击防抖）
   @Post("/:orderId/confirm")
-  @Idempotent({ onConflict: "wait", waitTimeoutMs: 5_000, pollIntervalMs: 50 })
+  @Idempotent({ onConflict: "wait", waitTimeout: 5_000, pollInterval: 50 })
   confirm(ctx: HttpContext<{ orderId: string }>) {
     return { confirmed: true, orderId: ctx.params.orderId };
   }
@@ -302,7 +302,7 @@ onPartnerWebhook(ctx: HttpContext) {
 | 维度 | 选项 | 行为与选型建议 |
 |---|---|---|
 | **并发冲突（`onConflict`）** | `"reject"`（默认） | 首个请求仍在处理时，并发重复请求立刻收到 **`409 Conflict`** + `Retry-After` 头（默认 `1` 秒，`retryAfterSeconds: 0` 可关闭）。适合高吞吐 API 与自带退避重试的 Webhook 投递方 |
-| **并发冲突（`onConflict`）** | `"wait"` | 按 `pollIntervalMs`（默认 `50`ms）轮询等待，最多等 `waitTimeoutMs`（默认 `5_000`ms）并响应 `ctx.signal` 中止；前序成功即**直接重放结果**，前序失败释放锁则尝试接管重跑；超时返 `409`。适合前端双击防抖 |
+| **并发冲突（`onConflict`）** | `"wait"` | 按 `pollInterval`（默认 `50`ms）轮询等待，最多等 `waitTimeout`（默认 `5_000`ms）并响应 `ctx.signal` 中止；前序成功即**直接重放结果**，前序失败释放锁则尝试接管重跑；超时返 `409`。适合前端双击防抖 |
 | **存储故障（`failureMode`）** | `"fail-closed"`（默认） | 当 Redis 宕机或超时时，宁可抛出 `IdempotencyStoreError` 并返回 **`503 Service Unavailable`** 也不放行，死守不重复扣款的底线（资金/交易类必选） |
 | **存储故障（`failureMode`）** | `"fail-open"` | 记录 `warn` 日志并触发 `idempotency.store.failed` 事件后放行执行，可用性优先于严格防重（适合非核心写接口） |
 

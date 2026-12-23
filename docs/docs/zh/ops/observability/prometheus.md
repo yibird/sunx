@@ -17,6 +17,9 @@ title: Prometheus 指标
 | `histogramBuckets` | `Record<string, readonly number[]>` | 按指标名（支持原始点分名或清洗后的下划线名）覆盖分桶，例如为 `storage.operation.bytes` 设置字节分桶 |
 | `defaultLabels` | `TelemetryAttributes` | 附加到所有导出时间序列的静态默认标签（如 `{ service: "orders-api", env: "prod" }`）；单次上报的同名标签优先级更高 |
 | `maxSeries` | `number`（可选） | **防基数爆炸保护**：当唯一标签组合总数达到上限时，静默丢弃新增序列（已有序列继续更新），防止高基数拖垮内存；省略或 `<= 0` 表示不限制 |
+| `maxSeriesPerMetric` | `number` | 默认 `2_000`；单个指标允许的唯一标签组合上限，防止单一指标吃光全局 `maxSeries` 配额 |
+| `prometheus.gauge(name, value, attrs?)` | 方法 | 记录瞬时水位值（可升可降，如连接数、队列积压） |
+| `prometheus.droppedSeriesCount` | `number` | 因超过 `maxSeries` 或 `maxSeriesPerMetric` 被丢弃的新序列累计数量（`reset()` 后归零） |
 | `prometheus.render()` | `() => string` | 按码点字典序确定性渲染 Prometheus 0.0.4 文本快照，适合测试断言或自定义响应 |
 | `prometheus.createHandler()` | `() => () => Response` | 返回开箱即用的 HTTP 处理器，固定附带 `Content-Type: text/plain; version=0.0.4; charset=utf-8`（`PROMETHEUS_CONTENT_TYPE`）与 `Cache-Control: no-store` |
 | `prometheus.reset()` | `() => void` | 清空注册表中全部已采集序列，并恢复 `maxSeries` 配额 |

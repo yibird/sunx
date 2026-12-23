@@ -22,6 +22,8 @@ import { CatsService } from "./cats.service.ts";
 @Controller("/cats", {
   // 可选：对当前控制器下的所有路由生效的中间件
   middleware: [],
+  // 可选：控制器级请求超时时间（毫秒，可被单路由 timeout 覆盖，0 表示不限超时）
+  timeout: 10_000,
   // 可选：白名单筛选路由（为空或 [] 时不限制）
   includes: ["list", "/items"],
   // 可选：排除特定路由（与 includes 同时非空时，从 includes 结果中二次剔除）
@@ -60,6 +62,7 @@ export class CatsController {
 | `prefix` | `string` | 路由前缀；与 `path` **互斥**，同时传入会在启动时抛出 `HttpDefinitionError` |
 | `path` | `string` | `prefix` 的别名；与 `prefix` **互斥**，在 `@Controller(prefix, options)` 第二参数中也不能再出现 |
 | `middleware` | `readonly MiddlewareInput[]` | 绑定到该控制器的中间件列表，详见 [中间件](/overview/middleware) |
+| `timeout` | `number` | 控制器级请求超时时间（单位：毫秒，非负有限数，支持沿基类继承）；优先级：`路由 timeout > Controller timeout > 全局 timeout > 无超时`，传 `0` 可显式关闭超时，详见 [请求超时](/web/timeouts) |
 | `includes` | `readonly ControllerIncludeRule[]` | 路由白名单规则（`undefined` 或 `[]` 视为未启用，不做过滤） |
 | `excludes` | `readonly ControllerExcludeRule[]` | 路由黑名单规则（`undefined` 或 `[]` 视为未启用；与 `includes` 同时非空时遵循 `tsconfig.json` 模式：先经 `includes` 圈定范围，再由 `excludes` 剔除） |
 
@@ -100,7 +103,7 @@ import { Controller, Get, Post, type RouteContext } from "@sunxjs/http";
 
 @Controller("/cats")
 export class CatsController {
-  // 第二个泛型参数 "/:id" 会自动推导 ctx.params 为 { readonly id: string }
+  // 传入路径模板字面量 "/:id"，自动推导 ctx.params 为 { readonly id: string }
   @Get("/:id")
   findOne(ctx: RouteContext<"/:id">) {
     const id = ctx.params.id; // 类型安全的路径参数
@@ -130,7 +133,63 @@ export class CatsController {
 | `ctx.ip` | `string \| undefined` | 解析后的客户端 IP；仅在配置 `server.trustedProxies` 时信任 `X-Forwarded-For` |
 | `ctx.request` / `ctx.req` | `BunRequest` | 底层原生请求对象，用于调用 `.json()`、`.text()`、`.formData()` 或流式读取 |
 
-若传入 `schemas`（如 Zod 等 Standard Schema v1 校验器），`ctx.params`、`ctx.query`、`ctx.headers` 与 `ctx.body` 会自动收窄为校验后的输出类型。
+### `RouteContext` 泛型与类型安全
+
+`RouteContext<SOrPath, Path>` 支持以下 3 种常用泛型形态，按需在「零运行期校验开销」与「编译期 + 运行期完整类型安全」之间切换：
+
+| 写法 | `ctx.params` | `ctx.query` / `ctx.headers` | `ctx.body` | 适用场景 |
+| --- | --- | --- | --- | --- |
+| `RouteContext` | `Readonly<Record<string, string>>` | `URLSearchParams` / `Headers` | 无（通过 `ctx.request` 手动读取） | 无需校验的简单端点 |
+| `RouteContext<"/:id">` | `{ readonly id: string }` | `URLSearchParams` / `Headers` | 无 | 仅需路径参数类型提示、零运行期 Schema 开销 |
+| `RouteContext<typeof schema>` / `RouteContext<typeof schema, "/:id">` | 按 `schema.params` 推导（未声明时按路径模板推导） | 按 `schema.query` / `schema.headers` 推导（未声明保持原始形态） | 仅声明 `schema.body` 时存在 | 同时获得 `params` / `query` / `headers` / `body` 类型推导与运行期自动校验 |
+
+配合 `defineRouteSchemas`（兼容 Zod、Valibot、ArkType 等任意 Standard Schema v1 校验器），可直接为 `params`、`query`、`headers`、`body` 提供端到端类型安全，校验失败时框架自动返回 `400`：
+
+```ts
+import { Controller, defineRouteSchemas, Get, Post, type RouteContext } from "@sunxjs/http";
+import { z } from "zod";
+
+const listCatsSchema = defineRouteSchemas({
+  query: z.object({
+    page: z.coerce.number().int().min(1).default(1),
+    breed: z.string().optional(),
+  }),
+});
+
+const createCatSchema = defineRouteSchemas({
+  params: z.object({ ownerId: z.string().uuid() }),
+  body: z.object({ name: z.string().min(1), age: z.number().int().nonnegative() }),
+});
+
+@Controller("/owners")
+export class OwnerCatsController {
+  // 第二个泛型参数推导未校验的 params.ownerId，同时 query 来自 schema 校验结果
+  @Get("/:ownerId/cats", listCatsSchema)
+  list(ctx: RouteContext<typeof listCatsSchema, "/:ownerId/cats">) {
+    const ownerId: string = ctx.params.ownerId;
+    const page: number = ctx.query.page;
+    const breed: string | undefined = ctx.query.breed;
+    return { ownerId, page, breed };
+  }
+
+  // 同时校验 params 与 body，校验失败自动返回 400
+  @Post("/:ownerId/cats", createCatSchema)
+  create(ctx: RouteContext<typeof createCatSchema>) {
+    return {
+      id: Bun.randomUUIDv7(),
+      ownerId: ctx.params.ownerId, // string (UUID)
+      name: ctx.body.name, // string
+      age: ctx.body.age, // number
+    };
+  }
+}
+```
+
+:::info 为什么不支持直接传入纯 TypeScript 接口（如 `RouteContext<{ query: { page: number } }>`）？
+
+TypeScript 接口在运行期会被完全擦除：未声明 `query` / `body` Schema 时，运行期 `ctx.query` 实际上是 `URLSearchParams` 实例，且框架不会主动读取请求体流。如果允许直接塞入纯类型接口，编译期类型就会与运行期真实值不一致。因此 Sunx 刻意要求 `query` / `headers` / `body` 的类型必须来源于真实运行的 Schema；使用函数式 [`defineController`](#函数式控制器definecontroller) 时，甚至连 `RouteContext<...>` 都无需手写，框架会自动根据路径与 Schema 推导 `ctx` 类型。完整校验用法见 [请求校验与 Schema](/web/validation)。
+
+:::
 
 ## 响应归一化与辅助函数
 
@@ -218,6 +277,7 @@ export const CatsController = defineController(
     path: "/cats",
     inject: [CatsService, LOGGER],
     middleware: [],
+    timeout: 10_000,
     excludes: ["debugDump"],
   },
   (r, catsService, logger) => {

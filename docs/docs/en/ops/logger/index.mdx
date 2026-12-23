@@ -20,7 +20,7 @@ console.log("Order failed:", orderId, "user:", userId, err);
 
 That looks fine on a single laptop, but once your service runs across multiple production containers, plain-text logs quickly break down:
 
-- **Brittle regex searches**: Free-form text makes extracting fields like `orderId`, `durationMs`, or `status` unreliable across teammates and services.
+- **Brittle regex searches**: Free-form text makes extracting fields like `orderId`, `duration`, or `status` unreliable across teammates and services.
 - **Broken multi-line stack traces**: A 15-line `Error.stack` often gets split by Fluent Bit, Filebeat, or Loki into 15 separate, disconnected log records.
 - **No direct aggregation or alerting**: Answering "which route returned the most 5xx responses in the last 5 minutes?" or "show every log line for this `traceId`" becomes painful with raw strings.
 
@@ -83,7 +83,7 @@ Logging is strictly a side-channel concern — **a logging failure must never cr
 `jsonFormat()` is the default formatter. It writes single-line flat NDJSON with top-level reserved keys in deterministic order (`timestamp`, `level`, `message`, `event`, `package`, `traceId`, `spanId`, `requestId`, business fields, isolated collision fields, `error`) — ready for direct indexing in Loki, Elasticsearch, ClickHouse, and Datadog:
 
 ```json
-{"timestamp":"2026-12-07T07:10:00.123Z","level":"info","message":"POST /api/v1/orders 201","event":"http.request.completed","package":"http","traceId":"4bf92f3577b34da6a3ce929d0e0e4736","spanId":"00f067aa0ba902b7","requestId":"0196e8c2-1b90-7a12-8c4a-9e0d3f771234","method":"POST","route":"/api/v1/orders","path":"/api/v1/orders","status":201,"durationMs":14.28}
+{"timestamp":"2026-12-07T07:10:00.123Z","level":"info","message":"POST /api/v1/orders 201","event":"http.request.completed","package":"http","traceId":"4bf92f3577b34da6a3ce929d0e0e4736","spanId":"00f067aa0ba902b7","requestId":"0196e8c2-1b90-7a12-8c4a-9e0d3f771234","method":"POST","route":"/api/v1/orders","path":"/api/v1/orders","status":201,"duration":14.28}
 ```
 
 Serialization uses `safeJsonStringify()`, so even if a custom `LogFilter` later injects a `BigInt` or circular reference, formatting will never throw a `TypeError`.
@@ -93,7 +93,7 @@ Serialization uses `safeJsonStringify()`, so even if a custom `LogFilter` later 
 Reading raw JSON lines during local development gets tiring fast. `prettyFormat()` renders the exact same `LogEntry` into compact, human-scannable terminal lines with indented multi-line error `cause` chains:
 
 ```text
-07:10:00.123 INFO  [http] [trace:4bf92f35] POST /api/v1/orders 201 event=http.request.completed requestId=0196e8c2-1b90-7a12-8c4a-9e0d3f771234 method=POST route=/api/v1/orders path=/api/v1/orders status=201 durationMs=14.28
+07:10:00.123 INFO  [http] [trace:4bf92f35] POST /api/v1/orders 201 event=http.request.completed requestId=0196e8c2-1b90-7a12-8c4a-9e0d3f771234 method=POST route=/api/v1/orders path=/api/v1/orders status=201 duration=14.28
 07:10:01.045 ERROR [orders] [trace:4bf92f35] Charge failed event=payment.failed orderId=ord_42
   Error [E_GATEWAY]: Upstream payment timeout
       at PaymentService.charge (src/payment.ts:48:15)

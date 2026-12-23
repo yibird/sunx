@@ -51,9 +51,9 @@ export class ReceiptProcessor {
         key: `worker:receipt:${job.data.orderId}`,
         // Detect conflicting payloads reusing the same orderId
         fingerprint: `${job.data.email}:${job.data.amountCents}`,
-        ttlMs: 7 * 24 * 60 * 60 * 1000, // Suppress duplicate receipts for 7 days
-        lockTtlMs: 30_000,              // 30s lock lease
-        renewIntervalMs: 10_000,        // Auto-extend every 10s for slow PDF generation
+        ttl: 7 * 24 * 60 * 60 * 1000, // Suppress duplicate receipts for 7 days
+        lockTtl: 30_000,              // 30s lock lease
+        renewInterval: 10_000,        // Auto-extend every 10s for slow PDF generation
         signal: job.signal,             // Propagate queue shutdown / timeout cancellation
       },
       async () => {
@@ -86,8 +86,8 @@ interface StripeWebhookEvent {
 }
 
 const idempotency = createIdempotencyService({
-  ttlMs: 72 * 60 * 60 * 1000, // Cover Stripe's 72-hour retry window
-  lockTtlMs: 30_000,
+  ttl: 72 * 60 * 60 * 1000, // Cover Stripe's 72-hour retry window
+  lockTtl: 30_000,
 });
 
 let fulfillCount = 0;
@@ -133,7 +133,7 @@ For custom RPC, WebSocket, or gRPC interceptors, call `begin()` to control commi
 const outcome = await idempotency.begin({
   key: `rpc:transfer:${requestId}`,
   fingerprint: payloadHash,
-  lockTtlMs: 30_000,
+  lockTtl: 30_000,
 });
 
 if (outcome.status === "replayed") return outcome.record.value;

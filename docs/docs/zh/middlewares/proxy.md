@@ -25,7 +25,7 @@ bun add @sunxjs/http-proxy
 | `prefix` | `string` | `"/"` | 仅代理匹配该路径前缀的请求 |
 | `stripPrefix` | `boolean` | `false` | 转发至上游前是否剥离 `prefix`（剥离时自动附加 `X-Forwarded-Prefix`） |
 | `rewrite` | `(path: string, ctx: HttpContext) => string` | `undefined` | 重写上游路径（可含查询串，禁止改变协议或目标源） |
-| `timeoutMs` | `number` | `30_000` | 上游超时时间（毫秒；超时抛出 `504 Gateway Timeout`，`0` 禁用） |
+| `timeout` | `number` | `30_000` | 上游超时时间（毫秒；超时抛出 `504 Gateway Timeout`，`0` 禁用） |
 | `xfwd` | `boolean` | `true` | 是否附加 `X-Forwarded-For` / `Proto` / `Host` / `Port` |
 | `trustProxyChain` | `boolean` | `false` | 是否信任并追加客户端传入的 `X-Forwarded-*` 链 |
 | `changeOrigin` | `boolean` | `true` | 是否将上游 `Host` 头替换为目标源主机 |
@@ -49,7 +49,7 @@ export const http = HttpModule.forRoot({
       prefix: "/api/orders",
       stripPrefix: true,
       target: "http://orders.internal:4002",
-      timeoutMs: 10_000,
+      timeout: 10_000,
       headers: {
         "x-internal-gateway": "sunx-edge",
       },
@@ -75,6 +75,6 @@ const tenantGateway = proxy({
     ctx.headers.get("x-region") === "eu"
       ? "http://tenant-eu.internal:5001"
       : "http://tenant-us.internal:5001",
-  timeoutMs: 5_000,
+  timeout: 5_000,
 });
 ```

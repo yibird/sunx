@@ -33,6 +33,17 @@ export class InternalMetricsController {
 }
 ```
 
+未认证或凭据错误时的响应示例：
+
+```http
+HTTP/1.1 401 Unauthorized
+www-authenticate: Basic realm="Prometheus Metrics", charset="UTF-8"
+cache-control: no-store
+content-type: application/json
+
+{"statusCode":401,"message":"Unauthorized"}
+```
+
 ### 保护预发布预览环境（多静态账号 + 探针豁免）
 
 ```ts
@@ -60,7 +71,15 @@ export const http = HttpModule.forRoot({
 3. **标准挑战头与防缓存**：未认证请求返回 `401 Unauthorized`，并附带 `WWW-Authenticate: Basic realm="...", charset="UTF-8"` 与 `Cache-Control: no-store`。
 4. **零 `Promise` 同步快速路径（`sync: true`）**：验证成功与拒绝全程同步执行，零 `Promise` 开销，并通过 `ctx.basicAuthUser`（及 `getBasicAuthUser(ctx)`）向下游暴露已认证用户名。
 
-## 配置项（`BasicAuthOptions`）
+## API
+
+### `basicAuth(options: BasicAuthOptions): HttpMiddleware`
+
+### `getBasicAuthUser(ctx: HttpContext): string | undefined`
+
+返回通过验证的用户名（等价于 `ctx.basicAuthUser`）。
+
+#### `BasicAuthOptions`
 
 | 选项 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |

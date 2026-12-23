@@ -412,7 +412,7 @@ const ProdModule = defineModule({
       useFactory: (config: AppConfig) => ({
         local: {
           maxEntries: config.values.cache.maxEntries,
-          defaultTtl: config.values.cache.defaultTtlMs,
+          defaultTtl: config.values.cache.defaultTtl,
         },
       }),
     }),

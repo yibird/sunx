@@ -17,7 +17,7 @@ bun add @sunxjs/http-cors
 | 选项 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
 | `origin` | `CorsOriginOption` | `"*"` | 允许来源；`credentials: true` 且 `origin: "*"` 时自动回显请求 `Origin` 并附加 `Vary: Origin` |
-| `methods` | `readonly string[] \| string` | `["GET", "HEAD", "PUT", "PATCH", "POST", "DELETE"]` | 预检响应 `Access-Control-Allow-Methods` |
+| `methods` | `readonly string[] \| string` | `"GET, HEAD, PUT, PATCH, POST, DELETE"`（也可传数组） | 预检响应 `Access-Control-Allow-Methods` |
 | `allowedHeaders` | `readonly string[] \| string` | 回显请求头 | 省略时自动回显 `Access-Control-Request-Headers` 并追加 `Vary` |
 | `exposedHeaders` | `readonly string[] \| string` | `undefined` | 响应头 `Access-Control-Expose-Headers` |
 | `credentials` | `boolean` | `false` | 是否下发 `Access-Control-Allow-Credentials: true` |
@@ -63,6 +63,18 @@ export const http = HttpModule.forRoot({
     }),
   ],
 });
+```
+
+预检请求（`OPTIONS` + `Origin: https://app.example.com`）响应示例：
+
+```http
+HTTP/1.1 204 No Content
+access-control-allow-origin: https://app.example.com
+access-control-allow-credentials: true
+access-control-allow-methods: GET, HEAD, PUT, PATCH, POST, DELETE
+access-control-expose-headers: x-request-id, ratelimit-remaining
+access-control-max-age: 86400
+vary: Origin
 ```
 
 ### 进阶：异步动态来源校验（按数据库/租户域名放行）

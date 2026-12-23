@@ -18,7 +18,7 @@ title: HTTP 装饰器与中间件
 | `@RateLimit(options)` | `RateLimiterOptions \| RateLimiterPolicy` | 为路由声明独立或共享的限流规则 |
 | `@CircuitBreaker(options)` | `CircuitBreakerOptions \| CircuitBreakerPolicy` | 为路由声明熔断器 |
 | `@Bulkhead(options)` | `BulkheadPolicyOptions \| BulkheadPolicy` | 为路由声明并发舱壁限制 |
-| `@Timeout(options)` | `number \| TimeoutPolicyOptions \| TimeoutPolicy` | 为路由声明弹性超时（与 `@sunxjs/http` 内置 `timeoutMs` 互补） |
+| `@Timeout(options)` | `number \| TimeoutPolicyOptions \| TimeoutPolicy` | 为路由声明弹性超时（与 `@sunxjs/http` 内置 `timeout` 互补） |
 
 当同一路由同时配置全局策略与多个装饰器时，`httpResilience()` 自动按**由外向内**固定顺序组合并缓存：
 
@@ -57,7 +57,7 @@ title: HTTP 装饰器与中间件
 | 弹性错误类 | HTTP 状态码 | 自动附加响应头 |
 |---|---|---|
 | `RateLimitExceededError` | `429 Too Many Requests` | `RateLimit-*`（按 `headers` 风格）+ `Retry-After` |
-| `CircuitOpenError` | `503 Service Unavailable` | `Retry-After`（按 `retryAfterMs` 向上取整秒） |
+| `CircuitOpenError` | `503 Service Unavailable` | `Retry-After`（按 `retryAfter` 向上取整秒） |
 | `BulkheadRejectedError` | `503 Service Unavailable` | `Retry-After: 1` |
 | `ResilienceTimeoutError` | `504 Gateway Timeout` | — |
 | `ResilienceStoreError` / `ResilienceClosedError` | `503 Service Unavailable`（`expose: false`） | — |
@@ -93,8 +93,8 @@ const resilienceModule = ResilienceModule.forRoot({
     heavyReports: (hooks) =>
       pipeline("heavy-reports")
         .use(
-          bulkhead({ ...hooks, maxConcurrent: 4, maxQueue: 8, queueTimeoutMs: 2_000 }),
-          timeout({ ...hooks, timeoutMs: 10_000 }),
+          bulkhead({ ...hooks, maxConcurrent: 4, maxQueue: 8, queueTimeout: 2_000 }),
+          timeout({ ...hooks, timeout: 10_000 }),
         )
         .build(),
   },
@@ -104,8 +104,8 @@ const resilienceModule = ResilienceModule.forRoot({
 @Controller("/orders")
 export class OrdersController {
   @Post("/")
-  @RateLimit({ limit: 30, windowMs: 60_000 })                // 每分钟最多 30 次下单
-  @CircuitBreaker({ failureThreshold: 5, openDurationMs: 15_000 }) // 连续失败 5 次熔断 15 秒
+  @RateLimit({ limit: 30, window: 60_000 })                // 每分钟最多 30 次下单
+  @CircuitBreaker({ failureThreshold: 5, openDuration: 15_000 }) // 连续失败 5 次熔断 15 秒
   @Bulkhead({ maxConcurrent: 20, maxQueue: 10 })            // 最多 20 并发 + 10 排队
   @Timeout(5_000)                                           // 单次请求 5 秒超时
   create() {
@@ -131,7 +131,7 @@ const globalLimiter = rateLimiter({
   name: "api-global",
   algorithm: "sliding-window",
   limit: 120,
-  windowMs: 60_000,
+  window: 60_000,
 });
 
 const app = await HttpFactory.create(AppModule);

@@ -57,7 +57,7 @@ throw new HttpError(HttpStatus.PAYMENT_REQUIRED, "Subscription expired", {
 - `HttpError` (plus 9 status subclasses): exposes `status`, `expose`, `details`, `headers`, and optional application-defined `code?: string`
 - `HttpValidationError`: extends `HttpError` (`status: 400`) with normalized `issues`
 - `HttpDefinitionError`: startup/definition errors (route collisions, invalid cookie prefixes, bad wiring)
-- `HttpShutdownTimeoutError`: HTTP drain timeout error (`phase`, `timeoutMs`)
+- `HttpShutdownTimeoutError`: HTTP drain timeout error (`phase`, `timeout`)
 
 See [Errors, Events & Logs](/en/reference/conventions) for the full cross-package map.
 

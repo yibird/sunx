@@ -1,31 +1,42 @@
 ---
-title: 流式传输、安全与多磁盘
+title: 多磁盘与生产实践
 ---
 
-# 流式传输、安全与多磁盘
+# 多磁盘与生产实践
 
-当你把对象存储推向生产环境，真正决定系统稳定性的往往不是 `put` / `get` 能否跑通，而是这五个问题：大文件会不会撑爆内存？恶意文件名和软链接会不会越权读到 `/etc/passwd`？怎么让浏览器直传 S3/R2 不压垮应用带宽？海量对象如何低开销分页？进程退出时如何优雅释放资源？
-
-这一章围绕这五个生产议题逐一展开。
+把对象存储推向生产环境，真正决定系统稳定性的往往不是基础的 `put` / `get`，而是这六个工程议题：多磁盘如何分层隔离？大文件如何端到端流式传输并支持 HTTP 206 Range 播放？如何靠 `maxObjectSize` 防止不可信上传流打爆内存？如何让浏览器预签名直传 S3/R2 解放应用带宽？百万级对象如何低开销分页？进程退出时如何按所有权优雅释放资源？
 
 ---
 
-## 1. 大文件流式传输与 HTTP 206 Range 读取
+## 1. 多磁盘分盘与租户沙箱架构
 
-### 端到端流式读写（零全量缓冲）
+生产应用通常按**公开性、成本与生命周期**拆分多个命名磁盘，并配合 `prefix` 与 `scope()` 实现租户级隔离：
 
-`Storage.put()` 原生接受 Web 标准 `ReadableStream<Uint8Array>`，`Storage.get()` 与 `Storage.getStream()` 原生返回 `ReadableStream<Uint8Array>`：
+| 磁盘名 | 推荐驱动 | 命名空间与限制 | 典型用途 |
+| --- | --- | --- | --- |
+| `public`（默认盘） | `S3StorageDriver`（R2 / OSS + CDN） | `acl: "public-read"`，`maxObjectSize: 10 MiB` | 用户头像、公开商品图、静态资源 |
+| `private` | `S3StorageDriver`（私有桶） | `defaultPresignExpiresInSeconds: 300` | 合同、发票、合规归档（仅通过短时效预签名访问） |
+| `scratch` | `LocalStorageDriver`（本地高速卷） | `cleanupEmptyDirs: true`，`ownsDriver: true` | 视频转码、报表拼接等短生命周期临时文件 |
 
-- **`LocalStorageDriver`**：通过 `Bun.file(tmpPath).writer()` 逐块流式落盘至临时文件再原子 `rename`；读取时直接返回 `Bun.file(path).stream()`。
-- **`S3StorageDriver`**：写入流时自动通过 `Bun.S3Client` 的 `file.writer()` 执行多片并发流式上传（`partSize` / `queueSize` / `retry` 可调），失败时显式中止分片上传；读取时直接返回 `file.stream()`。
+- **静态 `prefix`**：在 `StorageOptions` 中声明（如 `prefix: "reports"`），让多个业务域安全共享同一个存储桶。
+- **动态 `scope(subPrefix)`**：零开销派生租户或用户沙箱视图（如 `disk.scope(\`tenants/\${tenantId}\`)`），支持多层嵌套；读写、列举与预签名都被锁定在该子前缀内，返回元数据自动剥离前缀还原为逻辑 Key。
 
-### 半开区间 `Range` 字节分片读取
+---
 
-`get()`、`getOrThrow()`、`getBytes()`、`getText()`、`getStream()` 均支持 `options.range: { start, end? }`：
+## 2. 大文件流式读写与 HTTP 206 Range 播放
 
-- 语义与 `Blob.slice(start, end)` / `Uint8Array.subarray(start, end)` 完全一致：**`start` 包含（从 `0` 开始），`end` 不包含**；省略 `end` 表示一直读到文件末尾。
-- 当 `start >= object.size` 或 `start === end` 时，所有内置驱动（包括 `S3StorageDriver`）都会直接返回 **0 字节空流**，不会触发 S3 的 `416 InvalidRange` 错误；对于 0 字节对象也不会发起多余的 S3 GET 请求。
-- 参数非法（例如 `start < 0`、`end < start` 或非整数）会在触达驱动前抛出 `StorageConfigurationError`。
+### 端到端零全量缓冲
+
+- `Storage.put()` 直接接收 Web 标准 `ReadableStream<Uint8Array>`：`LocalStorageDriver` 逐块写入 `.sunx-tmp-<uuid>` 后原子 `rename`；`S3StorageDriver` 走 `file.writer()` 并发分片上传并在失败时显式中止分片。
+- `Storage.get()` 与 `Storage.getStream()` 直接返回 `ReadableStream<Uint8Array>`，可直接交给 `new Response(stream)` 流式响应客户端。
+
+### 半开区间 `Range` 字节切片
+
+`get()`、`getOrThrow()`、`getBytes()`、`getText()` 与 `getStream()` 均支持 `options.range: { start, end? }`：
+
+- **`start` 包含（从 `0` 开始），`end` 不包含**（与 `Blob.slice` 一致）；省略 `end` 读至末尾。
+- HTTP 请求头 `Range: bytes=0-99` 是**闭区间**，转换到 `StorageRange` 时需将末尾加一：`{ start: 0, end: 100 }`。
+- 当 `start >= size` 或 `start === end` 时，所有内置驱动均直接返回 0 字节空流，不会触发 S3 `416 InvalidRange`。
 
 ### 生产示例：HTTP 206 视频 / 大文件断点续传端点
 
@@ -42,6 +53,7 @@ export class MediaStreamController {
   @Get("/:key")
   async streamMedia(ctx: RouteContext<"/media/:key">) {
     const key = `videos/${ctx.params.key}`;
+    // 先调用 stat() 获取跨驱动一致的权威总字节大小（对 S3 尤为关键）
     const meta = await this.storage.stat(key);
     if (!meta) throw new NotFoundError("Media object not found.");
 
@@ -62,7 +74,7 @@ export class MediaStreamController {
       });
     }
 
-    // 解析标准 HTTP Range: bytes=<start>-<end?>（HTTP Range 是闭区间，需转为半开区间 end + 1）
+    // 解析标准 HTTP Range: bytes=<start>-<end?>
     const match = /^bytes=(\d+)-(\d*)$/.exec(rangeHeader.trim());
     if (!match || meta.size === 0) {
       return new Response(null, {
@@ -80,7 +92,7 @@ export class MediaStreamController {
       });
     }
 
-    // StorageRange 为半开区间 [start, inclusiveEnd + 1)
+    // HTTP 闭区间 [start, inclusiveEnd] -> StorageRange 半开区间 [start, inclusiveEnd + 1)
     const slice = await this.storage.getOrThrow(key, {
       range: { start, end: inclusiveEnd + 1 },
     });
@@ -102,23 +114,17 @@ export class MediaStreamController {
 
 ---
 
-## 2. 流式体积上限保护（`maxObjectSize` 防 OOM）
+## 3. 流式体积上限保护（`maxObjectSize`）与 Multipart 上传
 
-对不可信的用户上传流，仅靠 HTTP `Content-Length` 头部并不安全（分块传输 `Transfer-Encoding: chunked` 可能省略长度，或客户端可能伪造长度）。在 `StorageOptions` 中配置 `maxObjectSize` 后，门面会在每一处写入入口强制护航：
+对不可信上传流，仅靠 HTTP `Content-Length` 头并不安全（分块传输可能省略或伪造长度）。配置 `StorageOptions.maxObjectSize` 后，门面会在每条写入路径强制护航：
 
-- **已知大小负载**（`string`、`Uint8Array`、`ArrayBuffer`、`ArrayBufferView`、`Blob`）：在写入驱动前立即检查字节大小，超限直接抛出 `StorageSizeLimitError`。
-- **流式负载**（`ReadableStream<Uint8Array>`）：自动包裹一层逐块计数的透传流；一旦累计字节超过 `maxObjectSize`，**立即取消上游流**并抛出 `StorageSizeLimitError`，全程无需将文件缓冲进内存。
-- **`copy()` / `move()` 同样受保护**：原生 `copy()` 前会先 `stat()` 预检源对象大小；回退流式复制路径会同时预检源元数据并对复制流施加逐块计数保护。
-
-:::info 内存驱动的双重容量保护
-
-如果你在临时缓存盘或测试环境使用 `MemoryStorageDriver`，还可以额外配置驱动级的 `maxBytes`（总内存字节上限）与 `maxObjects`（最大对象数上限）；触发时同样抛出 `StorageSizeLimitError`。
-
-:::
+- **已知大小输入**（`string`、`Uint8Array`、`ArrayBuffer`、`ArrayBufferView`、`Blob`）：在调用底层驱动前即刻拦截并抛出 `StorageSizeLimitError`。
+- **流式输入**（`ReadableStream<Uint8Array>`）：自动包裹逐块计数的透传流；累计字节一旦超限，**立即取消上游流**并抛出 `StorageSizeLimitError`，全程无需将文件缓冲进内存。
+- **`copy()` 与 `move()` 同步受保护**：原生 `copy()` 前会先 `stat()` 预检源对象大小；回退流式复制路径同时预检元数据并对复制流逐块计数。
 
 ### 生产示例：`@sunxjs/http` Multipart 流式上传与下载
 
-结合 [`@sunxjs/http`](/web/validation) 的 `limits`（上传文件数、单文件体积与 MIME 白名单）和 `Storage` 的 `maxObjectSize` + `scope()`，可将上传的 `File.stream()` 直接流式写入存储驱动：
+结合 [`@sunxjs/http`](/web/validation) 的 `limits`（单文件大小与 MIME 白名单）与 `Storage` 的 `scope()` + `maxObjectSize`，直接将 `file.stream()` 流式写入存储驱动：
 
 ```ts
 import { Injectable } from "@sunxjs/core";
@@ -169,15 +175,16 @@ export class FileUploadController {
   async upload(ctx: RouteContext<typeof uploadSchema>) {
     const { tenantId } = ctx.params;
     const { file } = ctx.body;
-    const ext = file.name.includes(".") ? file.name.slice(file.name.lastIndexOf(".")).toLowerCase() : "";
+    const ext = file.name.includes(".")
+      ? file.name.slice(file.name.lastIndexOf(".")).toLowerCase()
+      : "";
     const objectKey = `${crypto.randomUUID()}${ext}`;
 
-    // 绑定租户沙箱视图，将 File.stream() 直接流式写入存储驱动
+    // 绑定租户沙箱视图，直接将 File.stream() 流式写入底层驱动
     const tenantDisk = this.uploads.scope(`tenants/${tenantId}`);
     try {
       const metadata = await tenantDisk.put(objectKey, file.stream(), {
         contentType: file.type || undefined,
-        customMetadata: { originalName: file.name },
       });
       return {
         key: metadata.key,
@@ -196,109 +203,32 @@ export class FileUploadController {
   @Get("/:key")
   async download(ctx: RouteContext<"/tenants/:tenantId/files/:key">) {
     const tenantDisk = this.uploads.scope(`tenants/${ctx.params.tenantId}`);
-    const obj = await tenantDisk.get(ctx.params.key);
-    if (!obj) throw new NotFoundError("File not found.");
+    const meta = await tenantDisk.stat(ctx.params.key);
+    if (!meta) throw new NotFoundError("File not found.");
 
+    const obj = await tenantDisk.getOrThrow(ctx.params.key);
     return new Response(obj.body, {
       headers: {
-        "Content-Type": obj.metadata.contentType ?? "application/octet-stream",
-        "Content-Length": String(obj.metadata.size),
-        ...(obj.metadata.etag ? { ETag: obj.metadata.etag } : {}),
+        "Content-Type": meta.contentType ?? "application/octet-stream",
+        "Content-Length": String(meta.size),
+        ...(meta.etag ? { ETag: meta.etag } : {}),
       },
     });
   }
 }
 ```
 
----
+:::tip 跨驱动自定义元数据提示
 
-## 3. `LocalStorageDriver` 安全与原子性保障
-
-本地磁盘存储最容易踩两类安全与一致性坑：**路径穿越 / 软链接逃逸**，以及**半写入脏文件被并发读者读到**。`LocalStorageDriver` 在驱动层内建了完整的纵深防御：
-
-### 配置项（`LocalStorageDriverOptions`）
-
-| 选项 | 类型 | 默认值 | 说明 |
-|---|---|---|---|
-| `root` | `string` | 必填 | 存储根目录（构造时自动 `path.resolve` 为绝对路径，可通过 `driver.root` 读取） |
-| `name` | `string` | `"local"` | 驱动标识名（用于观测指标与错误诊断） |
-| `cleanupEmptyDirs` | `boolean` | `false` | 删除对象后是否向上回收空父目录（严格停在 `root` 之内，绝不删除根目录） |
-| `ensureRoot` | `boolean` | `true` | 写入或复制前若根目录不存在，是否自动递归创建 |
-| `presign` | `(key, options?) => string \| Promise<string>` | `undefined` | 可选自定义签名 URL 回调（例如对接自建 HMAC 下载网关）；省略时调用 `presign()` 抛出 `StorageCapabilityError` |
-
-### 四大内建保障（无需额外开关，始终开启）
-
-1. **Key 语法校验 + 双重路径防护**：
-   - 门面与驱动首先通过 `normalizeStorageKey()` 拦截空字符串、`\0` 与 ASCII 控制字符（`0x00`–`0x1F` / `0x7F`）、反斜杠 `\`、Windows 盘符（`C:`）、UNC 路径（`//server/share`）、`.` / `..` 路径段、`//` 空段与末尾 `/`。
-   - `LocalStorageDriver` 随后执行词法 Containment 校验，并沿目录段逐级调用 `lstat()`；仅在遇到符号链接时调用 `realpath()` 检查真实目标是否仍在 `realRoot` 之内。
-   - **软链接逃逸与悬空软链接防护**：读写/查询/删除/复制遇到指向 `root` 外部的软链接或悬空软链接时，无条件拒绝并抛出 `StorageKeyError`；指向 `root` 内部的合法软链接可安全跟随，且 `list()` 内置目录环检测（`ancestors` 集合），越界或悬空软链接在 `list()` 阶段会被静默忽略，绝不泄露外部目录信息。
-2. **原子写入（临时文件 + `rename`）**：
-   - `put()` 与 `copy()` 先在真实父目录创建 `.sunx-tmp-<uuid>` 临时文件并写入完整内容（创建父目录后还会再次校验 `realpath` 防范并发软链替换），完成后原子 `rename()` 到目标路径；任何错误都会自动清理临时文件。
-   - `list()` 自动忽略所有 `.sunx-tmp-` 前缀文件，确保在途写入不会暴露给业务。
-3. **有序早停分页 `list()`**：
-   - 若 `prefix` 包含目录段，直接定位到最深静态目录，跳过无关上层扫描；目录内按严格字典序排序，结合游标跳过、`delimiter` 目录折叠（自动忽略空目录）与 `limit` 达标即停，无需全树 `stat()`。
-4. **零 sidecar 污染**：
-   - `contentType` 按扩展名推断，`etag` 基于 `size` 与 `mtimeMs` 以 O(1) 计算，绝不在用户目录中写入隐藏元数据 sidecar 文件。
-
----
-
-## 4. `S3StorageDriver` 生产配置、预签名直传与游标分页
-
-`S3StorageDriver` 基于 Bun 1.5+ 原生 `Bun.S3Client`（Rust 底层实现，零 AWS SDK 依赖），原生兼容 AWS S3、Cloudflare R2、MinIO、阿里云 OSS 与腾讯云 COS。
-
-### 常见云厂商配置示例
-
-```ts
-import { S3StorageDriver } from "@sunxjs/storage";
-
-// 1. Cloudflare R2（推荐生产调优参数）
-export const r2Driver = new S3StorageDriver({
-  name: "r2-uploads",
-  bucket: "app-uploads",
-  region: "auto",
-  endpoint: "https://<account-id>.r2.cloudflarestorage.com",
-  accessKeyId: process.env.R2_ACCESS_KEY_ID,
-  secretAccessKey: process.env.R2_SECRET_ACCESS_KEY,
-  partSize: 8 * 1024 * 1024,         // 流式分片上传单片大小（Bun 默认 5 MiB）
-  queueSize: 4,                       // 分片并发上传数（Bun 默认 5）
-  retry: 3,                           // 上传失败重试次数（Bun 默认 3）
-  skipExistenceCheckOnDelete: true,   // 跳过删除前 HEAD 检查，请求数减半
-});
-
-// 2. MinIO / 自建兼容网关（Path-style）
-export const minioDriver = new S3StorageDriver({
-  name: "minio-local",
-  bucket: "dev-assets",
-  region: "us-east-1",
-  endpoint: "http://127.0.0.1:9000",
-  accessKeyId: process.env.MINIO_ROOT_USER,
-  secretAccessKey: process.env.MINIO_ROOT_PASSWORD,
-  virtualHostedStyle: false,
-});
-
-// 3. 阿里云 OSS（Virtual-hosted style）
-export const ossDriver = new S3StorageDriver({
-  name: "aliyun-oss",
-  bucket: "my-prod-bucket",
-  region: "oss-cn-hangzhou",
-  endpoint: "https://oss-cn-hangzhou.aliyuncs.com",
-  accessKeyId: process.env.OSS_ACCESS_KEY_ID,
-  secretAccessKey: process.env.OSS_ACCESS_KEY_SECRET,
-  virtualHostedStyle: true,
-  storageClass: "STANDARD",
-});
-```
-
-:::tip 两个高频生产调优细节
-
-- **`skipExistenceCheckOnDelete` 权衡**：S3 协议对不存在的 Key 执行 `DELETE` 也会返回 `204`。默认 `skipExistenceCheckOnDelete: false` 会先发一次 `HEAD`（`exists()`）以准确返回对象删除前是否存在的布尔值；若批量清理场景不关心“原本是否存在”，设为 `true` 可将删除 RTT 与请求费用直接减半。
-- **共享 `Bun.S3Client` 或离线单测桩**：可通过 `options.client` 注入外部 `Bun.S3Client` 或实现 `S3ClientLike` 的离线 Mock，此时 `driver.ownsClient === false`，驱动关闭时不会干扰外部客户端。
+上面的上传示例省略了 `customMetadata`，因此同一份代码可以直接在 `MemoryStorageDriver`、`LocalStorageDriver` 与 `S3StorageDriver` 之间无缝切换；如果该磁盘固定使用 `LocalStorageDriver` 或 `MemoryStorageDriver`，也可以传入 `customMetadata: { originalName: file.name }`。
 
 :::
 
-### 预签名 URL 直传与限时下载（完整 `@sunxjs/http` Controller 示例）
+---
 
-对于数十 MB 以上的图片、视频或附件，最佳实践是让后端签发短时效预签名 URL，由浏览器/App **直接 `PUT` 到对象存储**，彻底解放应用服务器带宽与内存：
+## 4. 预签名 URL 直传与限时下载
+
+对于几十 MB 以上的视频、压缩包或高频用户上传，最佳实践是后端签发短时效预签名 URL，让客户端**直接 `PUT` 到 S3 / R2 / OSS**，彻底解放应用服务器带宽与内存：
 
 ```ts
 import { Injectable } from "@sunxjs/core";
@@ -332,17 +262,19 @@ export class DirectUploadController {
     this.uploads = storageManager.disk("uploads");
   }
 
-  /** 1. 签发 5 分钟有效的浏览器直传 PUT URL */
+  /** 1. 签发 5 分钟有效的客户端直传 PUT URL */
   @Post("/presign", presignUploadSchema)
   async createUploadUrl(ctx: RouteContext<typeof presignUploadSchema>) {
     const { filename, contentType } = ctx.body;
-    const ext = filename.includes(".") ? filename.slice(filename.lastIndexOf(".")).toLowerCase() : "";
+    const ext = filename.includes(".")
+      ? filename.slice(filename.lastIndexOf(".")).toLowerCase()
+      : "";
     const key = `direct/${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}${ext}`;
 
     const uploadUrl = await this.uploads.presign(key, {
       method: "PUT",
       expiresInSeconds: 300,
-      contentType, // 绑定 Content-Type，防止客户端篡改文件类型
+      contentType, // 绑定签名 Content-Type，防止上传阶段篡改 MIME 类型
     });
 
     return {
@@ -377,9 +309,11 @@ export class DirectUploadController {
 }
 ```
 
-### 游标分页与目录折叠（`list()` & `listAll()`）
+---
 
-所有内置驱动的 `list()` 均与 S3 `ListObjectsV2` 语义对齐：支持 `prefix`、`delimiter`、`limit`（默认 `1000`）与 `cursor`，且 `Storage` 门面会自动剥离当前实例的命名空间前缀：
+## 5. 海量对象游标分页与目录折叠
+
+所有内置驱动的 `list()` 均对齐 S3 `ListObjectsV2` 语义（严格 UTF-16 字典序、`prefix`、`delimiter`、`limit` 默认 `1000`、`cursor`），且 `Storage` 门面会自动剥离当前实例的命名空间前缀：
 
 ```ts
 // 方式 1：手动游标分页 + 按 "/" 折叠子目录
@@ -401,7 +335,7 @@ do {
   cursor = page.truncated ? page.cursor : undefined;
 } while (cursor);
 
-// 方式 2：使用 listAll() AsyncIterable 自动跨页扫描
+// 方式 2：使用 listAll() AsyncIterable 自动跨页扫描，适合后台归档与清理任务
 for await (const obj of storage.listAll({ prefix: "invoices/2026/", limit: 500 })) {
   console.log(obj.key, obj.etag);
 }
@@ -409,51 +343,27 @@ for await (const obj of storage.listAll({ prefix: "invoices/2026/", limit: 500 }
 
 ---
 
-## 5. 命名空间隔离、资源所有权与优雅停机
+## 6. 资源所有权与优雅停机
 
-### 静态 `prefix` 与动态 `scope(prefix)`
+`Storage` 与 `StorageManager` 均实现 `OnApplicationShutdown`、`OnModuleDestroy`、`Disposable` 与标准 `AsyncDisposable`，所有关闭方法均**幂等**：
 
-- **静态 `prefix`**：在 `StorageOptions` 中声明（例如 `prefix: "reports"`），适合按业务域隔离同一存储桶。
-- **动态 `scope(subPrefix)`**：零开销派生子视图（例如 `storage.scope(\`tenants/\${tenantId}\`)`），支持多层嵌套拼接；所有 `put` / `get` / `list` / `copy` / `move` / `delete` / `presign` 都被严格限制在子前缀边界内，返回给调用方的元数据 `key` 和 `list()` 结果均已自动剥离前缀。
-- **长度边界**：`maxKeyLength`（默认 `1024` UTF-8 字节）约束的是**拼接完整命名空间前缀后的物理 Key 总长度**；`allowLeadingSlash`（默认 `true`）允许自动去除单个前导 `/`。
-
-### 资源所有权与生命周期规则
-
-`Storage` 与 `StorageManager` 均实现了 `@sunxjs/core` 的 `OnApplicationShutdown`、`OnModuleDestroy`、`Disposable`（`dispose()`）以及标准 `AsyncDisposable`（`[Symbol.asyncDispose]()`），所有关闭入口均保持**幂等**：
-
-| 场景 | `ownsDriver` / 所有权规则 | 调用 `close()` 时的行为 |
-|---|---|---|
-| `createStorage()`（未传 `driver`） | 默认 `ownsDriver: true` | 关闭并释放内部自动创建的 `MemoryStorageDriver` |
-| `createStorage({ driver })`（传入外部驱动） | 默认 `ownsDriver: false` | 仅标记 `Storage` 为 `closed`，**不会**关闭外部驱动；如需托管关闭请显式设置 `ownsDriver: true` |
-| `storage.scope("tenants/t1")`（子视图） | 恒为 `ownsDriver: false` | 关闭子视图**只失效该子视图**，不影响根 `Storage` 或其他租户视图；反之，关闭根 `Storage` 会使所有子视图立即进入 `closed` 状态 |
-| `StorageManager` 配置表中的 `StorageOptions` 项 | 由管理器创建并拥有 | `manager.close()` 会依次关闭所有受管磁盘（若有多个磁盘关闭失败，合并抛出 `AggregateError`） |
-| `StorageManager` 配置表中直接传入已构造的 `Storage` 实例 | 外部拥有 | `manager.close()` **不代为关闭**该外部 `Storage` 实例 |
+| 创建方式 | 所有权规则 | 调用 `close()` 时的行为 |
+| --- | --- | --- |
+| `createStorage()`（未传 `driver`） | 默认 `ownsDriver: true` | 关闭内部自动创建的 `MemoryStorageDriver` |
+| `createStorage({ driver })`（传入外部驱动） | 默认 `ownsDriver: false` | 仅标记 `Storage` 为 `closed`，**不关闭**外部驱动；如需托管关闭请显式传 `ownsDriver: true` |
+| `storage.scope("tenants/t1")`（子视图） | 恒为 `ownsDriver: false` | 关闭子视图**只失效该子视图**，不影响父实例与兄弟视图；关闭根 `Storage` 则所有子视图立即进入 `closed` 状态 |
+| `StorageManager` 中的 `StorageOptions` 项 | 由管理器创建并拥有 | `manager.close()` 依次关闭所有受管磁盘；若多个磁盘关闭异常，汇总抛出 `AggregateError` |
+| `StorageManager` 中直接传入已构造的 `Storage` 实例 | 外部拥有 | `manager.close()` **不代为关闭**该外部 `Storage` 实例 |
 
 :::warning 关闭后保护
 
-对已关闭的 `Storage`、子视图或 `StorageManager`（例如调用 `manager.disk()` 或 `storage.get()`）继续发起任何操作，都会立即同步/异步抛出 `StorageClosedError`，避免停机阶段出现悬挂写入。
+对已关闭的 `Storage`、子视图或 `StorageManager`（例如调用 `manager.disk()`、`manager.default` 或 `storage.put()`）继续发起任何操作，都会立即抛出 `StorageClosedError`，避免停机排水阶段发生悬挂写入。
 
 :::
 
 ---
 
-## 6. 完整错误体系参考（`StorageError`）
-
-所有错误均继承自 `StorageError`。业务代码与全局 `ErrorFilter` 应按 `instanceof` 与附加字段分流，不要解析 `error.message` 文本：
-
-| 错误类 | 附加字段 | 典型触发场景 | 建议处理方式 |
-|---|---|---|---|
-| `StorageError` | `cause?` | 存储错误基类；`getJson()` 解析非法 JSON 时也会抛出此错误（`cause` 为 `SyntaxError`） | 兜底按 500 或数据损坏告警处理 |
-| `StorageConfigurationError` | `cause?` | 配置项、磁盘名、`StorageRange`、`list` 参数、`presign` 方法或驱动对象不合法 | 启动期快速失败（Fail-Fast）或修正调用参数 |
-| `StorageKeyError` | `cause?` | Key / 前缀为空、含控制字符 / `\` / `..` / 盘符 / UNC、超长，或触发本地软链接逃逸 | 视为非法用户输入，映射为 HTTP `400 Bad Request` |
-| `StorageNotFoundError` | `key` | `getOrThrow()`、`copy()` 或 `move()` 找不到源对象 | 映射为 HTTP `404 Not Found` |
-| `StorageDriverError` | `operation`、`driver`、`cause?` | 底层驱动 I/O 错误、磁盘满、S3 网络超时或权限异常 | 记录结构化日志（含 `cause`），结合重试/熔断或返回 `502`/`503` |
-| `StorageCapabilityError` | `capability`、`driver` | 调用了驱动不支持的能力（例如未配置 `presign` 的本地/内存/加密驱动） | 降级为服务端流式代理下载，或检查磁盘配置 |
-| `StorageSizeLimitError` | `maxBytes`、`actualBytes?` | 超出 `StorageOptions.maxObjectSize`，或 `MemoryStorageDriver` 的 `maxBytes` / `maxObjects` | 映射为 HTTP `413 Payload Too Large` 或 `400` |
-| `StorageClosedError` | `cause?` | 在已关闭的 `Storage`、子视图或 `StorageManager` 上执行操作 | 停机排水阶段返回 `503 Service Unavailable` |
-
----
-
 ## 下一步
 
-需要接入自建数据库/HTTP 存储后端、给任意驱动叠加透明加密装饰器，或者对接 Prometheus/OpenTelemetry 指标与契约测试？继续阅读 **[自定义驱动与扩展开发](./custom-extensions)**。
+- 需要从零开发自定义驱动、用装饰器给任意驱动叠加透明加密、接入自定义 `StorageObserver` 或查阅完整的 8 类 `StorageError` 体系：继续阅读 **[自定义驱动、可观测与错误](/infra/storage/custom-extensions)**。
+- 使用官方契约测试套件验收自定义驱动：阅读 **[契约测试](/infra/storage/testing)**。

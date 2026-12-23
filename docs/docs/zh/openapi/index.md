@@ -1,8 +1,8 @@
-# 快速开始与模块接入（@sunxjs/openapi）
+# 快速开始
 
 `@sunxjs/openapi` 直接从 `@sunxjs/http` 路由已声明的校验 Schema（Zod / Valibot / ArkType / TypeBox / 自定义 `SchemaAdapter`）生成 **OpenAPI 3.1 / 3.2** 规范文档，并提供可插拔的 Scalar / Swagger UI 页面渲染器与离线 CLI 工具。
 
-- **单一真相来源**：请求侧直接复用 `@sunxjs/http` 路由校验 Schema，零重复定义；响应侧只文档化默认状态码、自动 400 `ValidationError` 与显式 `@ApiResponse`，不额外侵入运行时响应序列化。
+- **单一真相来源**：请求侧直接复用 `@sunxjs/http` 路由校验 Schema，零重复定义；响应侧文档化默认状态码、`RouteInfo.response`（与运行时 `"strip"`/`"validate"` 序列化共用）、受保护路由自动生成的 `401`/`403`、自动 `400` `ValidationError` 以及显式 `@ApiResponse`（`@ApiResponse` 本身仅用于文档生成，不侵入运行时序列化）。
 - **标准 `DynamicModule` 接入**：`OpenApiModule.forRoot()` 与 `OpenApiModule.forRootAsync()` 直接返回 `@sunxjs/core` `DynamicModule`，直接放进根模块 `imports` 即可。
 
 ---

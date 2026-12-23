@@ -86,7 +86,7 @@ const rpcModule = RpcModule.forRoot({
   prefix: "/rpc",             // Mount prefix (e.g. /rpc/users.getById)
   router: appRouter,          // Root router tree
   maxBodyBytes: 1024 * 1024,  // Streaming body limit (default 1 MiB)
-  timeoutMs: 10_000,          // Per-call Unary timeout in ms (0 = unlimited)
+  timeout: 10_000,          // Per-call Unary timeout in ms (0 = unlimited)
 });
 
 const rootModule = defineModule({
@@ -116,7 +116,7 @@ import type { AppRouter } from "./router.ts";
 
 const rpc = createRpcClient<AppRouter>({
   baseUrl: "http://localhost:3000/rpc", // Matches server prefix
-  timeoutMs: 5_000,                     // Client-side per-call timeout
+  timeout: 5_000,                     // Client-side per-call timeout
   headers: () => ({
     // Evaluated per call to attach fresh credentials
     authorization: `Bearer ${getAccessToken()}`,

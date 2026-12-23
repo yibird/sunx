@@ -1,5 +1,8 @@
 [
-  "index",
-  { "type": "file", "name": "templates-and-safety", "label": "模板系统、安全防护与异步削峰" },
-  { "type": "file", "name": "custom-extensions", "label": "自定义传输器、钩子与契约测试" }
+  { "type": "file", "name": "quick-start", "label": "快速开始与模块配置" },
+  { "type": "file", "name": "mailer-and-messages", "label": "Mailer 核心 API 与消息发送" },
+  { "type": "file", "name": "transports", "label": "内置传输器" },
+  { "type": "file", "name": "templates-and-safety", "label": "模板与发送安全" },
+  { "type": "file", "name": "custom-extensions", "label": "自定义传输器、观测与错误" },
+  { "type": "file", "name": "testing", "label": "契约测试" }
 ]

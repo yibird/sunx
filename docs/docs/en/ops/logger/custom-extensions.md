@@ -30,7 +30,7 @@ export interface LogTransport {
 
 A production-ready transport should follow four rules:
 
-1. **Keep `write()` non-blocking**: Buffer lines in memory and send HTTP batches asynchronously once `batchSize` or `flushIntervalMs` is reached.
+1. **Keep `write()` non-blocking**: Buffer lines in memory and send HTTP batches asynchronously once `batchSize` or `flushInterval` is reached.
 2. **Enforce backpressure**: Cap buffered entries with `maxBufferSize` so a down collector drops excess logs instead of causing OOM.
 3. **Make `flush()` drain completely**: Graceful shutdown (`onApplicationShutdown`) awaits `logger.flush()`; wait for both in-flight requests and queued entries.
 4. **Make `close()` idempotent and ignore post-close writes**: Calling `close()` twice must never throw; clear background timers (which should call `.unref()`) and silently ignore subsequent `write()` calls.
@@ -68,7 +68,7 @@ export interface BatchHttpLogTransportOptions {
   /** Flush immediately once this many records accumulate, default `50`. */
   readonly batchSize?: number;
   /** Periodic flush interval in milliseconds, default `2000`; `0` disables the timer. */
-  readonly flushIntervalMs?: number;
+  readonly flushInterval?: number;
   /** Maximum buffered records before dropping new entries, default `5000`. */
   readonly maxBufferSize?: number;
   /** Injectable `fetch` implementation for offline tests. */
@@ -112,13 +112,13 @@ export class BatchHttpLogTransport implements LogTransport {
     this.#fetch = options.fetch ?? globalThis.fetch.bind(globalThis);
     this.#onError = options.onError;
 
-    const flushIntervalMs = options.flushIntervalMs ?? 2000;
-    if (flushIntervalMs > 0) {
+    const flushInterval = options.flushInterval ?? 2000;
+    if (flushInterval > 0) {
       this.#timer = setInterval(() => {
         if (this.#buffer.length > 0 && !this.#closed) {
           void this.flush().catch((err) => this.#onError?.(err));
         }
-      }, flushIntervalMs);
+      }, flushInterval);
       // Never block normal process exit
       this.#timer.unref?.();
     }

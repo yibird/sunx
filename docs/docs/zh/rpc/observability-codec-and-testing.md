@@ -49,9 +49,9 @@ import { RPC_EVENTS, type RpcCallFailedEvent } from "@sunxjs/rpc";
 export class RpcAuditSubscriber {
   constructor(events: EventBus) {
     events.on<RpcCallFailedEvent>(RPC_EVENTS.CallFailed, (evt) => {
-      // evt 是冻结对象：包含 procedure、kind、protocol、rpcCode、durationMs
+      // evt 是冻结对象：包含 procedure、kind、protocol、rpcCode、duration
       if (evt.rpcCode === "internal") {
-        alertOps(`[RPC 500] ${evt.procedure} failed in ${evt.durationMs}ms (${evt.rpcCode})`);
+        alertOps(`[RPC 500] ${evt.procedure} failed in ${evt.duration}ms (${evt.rpcCode})`);
       }
     });
   }
@@ -62,9 +62,9 @@ export class RpcAuditSubscriber {
 |---|---|---|
 | `CallStarted` | `rpc.call.started` | Unary 调用开始 |
 | `CallCompleted` | `rpc.call.completed` | Unary 调用成功完成 |
-| `CallFailed` | `rpc.call.failed` | Unary 调用失败（含 `rpcCode`、`durationMs`） |
+| `CallFailed` | `rpc.call.failed` | Unary 调用失败（含 `rpcCode`、`duration`） |
 | `StreamStarted` | `rpc.stream.started` | Server Streaming 推送流建立 |
-| `StreamCompleted` | `rpc.stream.completed` | Server Streaming 正常结束（含 `chunks`、`durationMs`） |
+| `StreamCompleted` | `rpc.stream.completed` | Server Streaming 正常结束（含 `chunks`、`duration`） |
 | `StreamFailed` | `rpc.stream.failed` | Server Streaming 异常中止（含 `chunks`、`rpcCode`） |
 
 ---

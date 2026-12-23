@@ -15,10 +15,10 @@ This chapter covers building a custom `IdempotencyStore` (with a zero-dependency
 | Member | Required Semantics |
 |---|---|
 | `readonly name: string` | Store identifier (e.g. `"sqlite"`, `"postgres"`) used in logs, errors, and observer tags |
-| `acquire(input)` | **Atomic lock**: if absent or expired, write `state: "processing"`, `lockToken`, `fingerprint`, `expiresAt = now + lockTtlMs`, return `{ acquired: true, record }`; otherwise return `{ acquired: false, record: existing }` |
-| `complete(input)` | **Fenced commit**: only if unexpired, `state === "processing"`, and `lockToken` matches, set `state: "completed"`, preserve existing `fingerprint` when omitted, write `value`, set `expiresAt = now + ttlMs`, return `true`; else `false` |
+| `acquire(input)` | **Atomic lock**: if absent or expired, write `state: "processing"`, `lockToken`, `fingerprint`, `expiresAt = now + lockTtl`, return `{ acquired: true, record }`; otherwise return `{ acquired: false, record: existing }` |
+| `complete(input)` | **Fenced commit**: only if unexpired, `state === "processing"`, and `lockToken` matches, set `state: "completed"`, preserve existing `fingerprint` when omitted, write `value`, set `expiresAt = now + ttl`, return `true`; else `false` |
 | `release(key, lockToken)` | **Fenced unlock**: delete only if unexpired, `state === "processing"`, and `lockToken` matches; return `true` else `false` |
-| `extend(key, lockToken, lockTtlMs)` | **Fenced renew**: extend `expiresAt = now + lockTtlMs` only if unexpired, `state === "processing"`, and `lockToken` matches; return `true` else `false` |
+| `extend(key, lockToken, lockTtl)` | **Fenced renew**: extend `expiresAt = now + lockTtl` only if unexpired, `state === "processing"`, and `lockToken` matches; return `true` else `false` |
 | `get(key)` | Return active unexpired record or `undefined` |
 | `delete(key)` | Delete an active record regardless of state (ops reset); return `true` if an unexpired record was deleted |
 | `close?()` | Idempotently close resources; subsequent operations must throw `IdempotencyClosedError` |
@@ -62,12 +62,12 @@ verifyIdempotencyStoreContract({
 
 | Constant | Event Name | Payload | Trigger |
 |---|---|---|---|
-| `RecordAcquired` | `idempotency.record.acquired` | `{ key, store, lockTtlMs, timestamp }` | Initial processing lock acquired |
-| `RecordReplayed` | `idempotency.record.replayed` | `{ key, store, waited, durationMs, timestamp }` | Cached completed record replayed |
-| `RecordCompleted` | `idempotency.record.completed` | `{ key, store, ttlMs, durationMs, timestamp }` | Record committed with matching `lockToken` |
+| `RecordAcquired` | `idempotency.record.acquired` | `{ key, store, lockTtl, timestamp }` | Initial processing lock acquired |
+| `RecordReplayed` | `idempotency.record.replayed` | `{ key, store, waited, duration, timestamp }` | Cached completed record replayed |
+| `RecordCompleted` | `idempotency.record.completed` | `{ key, store, ttl, duration, timestamp }` | Record committed with matching `lockToken` |
 | `RecordReleased` | `idempotency.record.released` | `{ key, store, reason, timestamp }` | Lock released on error, non-cacheable status, stream, or oversize body |
 | `RecordConflict` | `idempotency.record.conflict` | `{ key, store, reason, strategy, timestamp }` | In-flight conflict or `lock-only` duplicate |
 | `RecordMismatch` | `idempotency.record.mismatch` | `{ key, store, timestamp }` | Fingerprint mismatch before `422` rejection |
 | `StoreFailed` | `idempotency.store.failed` | `{ key, store, operation, failureMode, reason, timestamp }` | Store I/O failure (emitted in both `fail-closed` and `fail-open`) |
 
-You can also pass `observer: IdempotencyObserver` to `IdempotencyModule.forRoot()` to capture `{ operation, store, key, durationMs, replayed?, error? }` for Prometheus / OpenTelemetry with automatic fault isolation.
+You can also pass `observer: IdempotencyObserver` to `IdempotencyModule.forRoot()` to capture `{ operation, store, key, duration, replayed?, error? }` for Prometheus / OpenTelemetry with automatic fault isolation.

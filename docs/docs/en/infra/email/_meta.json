@@ -1,5 +1,12 @@
 [
-  "index",
-  { "type": "file", "name": "templates-and-safety", "label": "Templates, Safety & Async Queues" },
-  { "type": "file", "name": "custom-extensions", "label": "Custom Transports, Hooks & Contracts" }
+  { "type": "file", "name": "quick-start", "label": "Quick Start & Module Setup" },
+  { "type": "file", "name": "mailer-and-messages", "label": "Mailer API & Sending Messages" },
+  { "type": "file", "name": "transports", "label": "Built-in Transports" },
+  { "type": "file", "name": "templates-and-safety", "label": "Templates & Delivery Safety" },
+  {
+    "type": "file",
+    "name": "custom-extensions",
+    "label": "Custom Transports, Observability & Errors"
+  },
+  { "type": "file", "name": "testing", "label": "Contract Testing" }
 ]

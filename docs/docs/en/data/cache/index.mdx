@@ -51,7 +51,7 @@ export const cacheModule = CacheModule.forRoot({
   defaultTtl: 60_000, // 60s default TTL when callers omit { ttl }
   local: {
     maxEntries: 20_000,
-    sweepIntervalMs: 60_000,
+    sweepInterval: 60_000,
   },
 });
 
@@ -231,12 +231,12 @@ class ProductCacheService {
   }
 
   /** Diagnostic helper: inspect presence and remaining TTL in ms */
-  async inspectKey(key: string): Promise<{ exists: boolean; ttlMs: number }> {
-    const [exists, ttlMs] = await Promise.all([
+  async inspectKey(key: string): Promise<{ exists: boolean; ttl: number }> {
+    const [exists, ttl] = await Promise.all([
       this.cache.has(key),
       this.cache.getTtl(key),
     ]);
-    return { exists, ttlMs };
+    return { exists, ttl };
   }
 }
 
@@ -321,7 +321,7 @@ import { MemoryStore } from "@sunxjs/cache";
 
 const localStore = new MemoryStore({
   maxEntries: 10_000, // Max cached entries, default 10,000
-  sweepIntervalMs: 0, // Periodic background sweep interval in ms; default 0 (lazy only), max 2,147,483,647ms
+  sweepInterval: 0, // Periodic background sweep interval in ms; default 0 (lazy only), max 2,147,483,647ms
   clock: () => performance.now(), // Optional monotonic clock (inject a virtual clock in tests)
 });
 ```
@@ -333,14 +333,14 @@ const cacheModule = CacheModule.forRoot({
   namespace: "catalog",
   local: {
     maxEntries: 50_000,
-    sweepIntervalMs: 60_000, // Reclaim expired keys every 60s (timer calls .unref() automatically)
+    sweepInterval: 60_000, // Reclaim expired keys every 60s (timer calls .unref() automatically)
   },
 });
 ```
 
-:::info Scope of `local.maxEntries` and `local.sweepIntervalMs`
+:::info Scope of `local.maxEntries` and `local.sweepInterval`
 
-These two options apply exclusively to the auto-created internal `MemoryStore`. If you supply a custom `local.store` (even your own `new MemoryStore(...)`), configure capacity and sweep intervals directly on that store instance — passing `local.maxEntries` or `local.sweepIntervalMs` alongside `local.store` throws `CacheConfigurationError`.
+These two options apply exclusively to the auto-created internal `MemoryStore`. If you supply a custom `local.store` (even your own `new MemoryStore(...)`), configure capacity and sweep intervals directly on that store instance — passing `local.maxEntries` or `local.sweepInterval` alongside `local.store` throws `CacheConfigurationError`.
 
 :::
 

@@ -57,7 +57,7 @@ throw new HttpError(HttpStatus.PAYMENT_REQUIRED, "Subscription expired", {
 - `HttpError`（含 9 个状态码快捷子类）：携带 `status`、`expose`、`details`、`headers` 以及可选的业务自定义 `code?: string`
 - `HttpValidationError`：继承自 `HttpError`（`status: 400`），携带裁剪后的 `issues` 列表
 - `HttpDefinitionError`：路由冲突、非法 Cookie 安全前缀或模块装配定义错误
-- `HttpShutdownTimeoutError`：HTTP 排空超时错误（携带 `phase`、`timeoutMs`）
+- `HttpShutdownTimeoutError`：HTTP 排空超时错误（携带 `phase`、`timeout`）
 
 各包异常体系规范见 [错误、事件与日志契约](/reference/conventions)。
 
@@ -232,4 +232,4 @@ export const AppModule = defineModule({
 2. **过滤器自身抛出异常**：框架记录 `event: "http.errorFilter.failed"`（包含原始 `method`、`path` 与异常对象），同样安全退回通用 `500` JSON，绝不会导致未处理拒绝或挂断进程。
 3. **`CookieJar` 变更仍然提交**：即使请求因异常、校验失败或超时终止，框架仍会通过 `#safeCookies` 把前置中间件已写入的 Cookie 变更（例如 `@sunxjs/auth/http` 在 401 时触发的 `clearOnUnauthorized` 删 Cookie 指令）提交到最终错误响应上；若 Cookie 写入本身抛错，则记录 `event: "http.cookies.applyFailed"` 并保留原响应。
 
-有关中间件执行顺序、类型化状态键以及 7 个内置生产中间件，请参阅 [中间件](/web/middleware-and-errors)。
+有关中间件执行顺序、类型化状态键以及 16 个官方独立 HTTP 中间件包，请参阅 [中间件](/web/middleware-and-errors)。

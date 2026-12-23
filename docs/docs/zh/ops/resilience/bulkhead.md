@@ -12,7 +12,7 @@ title: 舱壁隔离
 
 - **`maxConcurrent`**：允许同时执行的最大并发数（必填正整数）。
 - **`maxQueue`**：并发槽位占满时最多排队的等待数，默认 `0`（即满载立即抛出 `BulkheadRejectedError`）。
-- **`queueTimeoutMs`**：可选排队等待超时；超时立即出队并抛出 `BulkheadRejectedError`（`reason: "queue-timeout"`）。
+- **`queueTimeout`**：可选排队等待超时；超时立即出队并抛出 `BulkheadRejectedError`（`reason: "queue-timeout"`）。
 - **无抢占与防泄漏保障**：槽位释放时直接交接给队首等待者（避免高并发下后来的请求插队）；排队期间如果调用方 `AbortSignal` 中止会立刻从队列移除，绝不占坑；`dispose()` 会干净拒绝所有排队等待者（`reason: "disposed"`）。
 
 ## 运行示例
@@ -25,7 +25,7 @@ const reportBulkhead = bulkhead({
   name: "report-export",
   maxConcurrent: 2,     // 最多同时跑 2 个报表任务
   maxQueue: 1,          // 额外最多允许 1 个请求排队
-  queueTimeoutMs: 500,  // 排队超过 500ms 自动放弃
+  queueTimeout: 500,  // 排队超过 500ms 自动放弃
 });
 
 const slowJob = (id: number) =>

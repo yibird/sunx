@@ -160,4 +160,4 @@ test("GET / returns Hello World!", async () => {
 - [控制器](/overview/controllers)：路由装饰器、输入读取、响应归一化与 `defineController`。
 - [提供者](/overview/providers)：三种依赖声明方式、类型化 Token 与四种 Provider 形态。
 - [模块](/overview/modules)：封装边界、`@Module` vs `defineModule` 与动态模块。
-- [中间件](/overview/middleware)：洋葱模型、4 种输入形态、类型安全状态与 7 个内建中间件。
+- [中间件](/overview/middleware)：洋葱模型、4 种输入形态、类型安全状态与 16 个官方独立中间件包。

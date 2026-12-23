@@ -178,7 +178,7 @@ const routeSchema = defineRouteSchemas({ params: EvenIdParams });
 | `params` | `InferSchemaOutput<S["params"]>` | `RouteParams<Path>`（各 `:param` 为 `string`） | `Record<string, string>` |
 | `query` | `InferSchemaOutput<S["query"]>` | `URLSearchParams` | `Object.create(null)` 对象：单值为 `string`，重复键为 `string[]` |
 | `headers` | `InferSchemaOutput<S["headers"]>` | `Headers` | `Object.create(null)` 对象：全部键为小写 `string` |
-| `body` | `InferSchemaOutput<S["body"]>` | 属性不存在（`"body" in input === false`） | 按 `Content-Type` 解码后的值 |
+| `body` | `InferSchemaOutput<S["body"]>` | 属性不存在（`"body" in ctx === false`） | 按 `Content-Type` 解码后的值 |
 
 :::tip 原型污染防护
 
@@ -200,7 +200,7 @@ const routeSchema = defineRouteSchemas({ params: EvenIdParams });
 | `responseMode` | `"strip" \| "validate" \| "none"` | 继承全局 `responseMode`（默认 `"strip"`） | 单路由响应 Schema 运行期策略覆盖 |
 | `status` | `number` | `POST` 201 / 其余 200 | 显式成功状态码（200–599） |
 | `responseHeaders` | `Bun.HeadersInit` | `undefined` | 静态响应头覆盖（仅作用于非 `Response` 返回值） |
-| `timeoutMs` | `number` | 继承全局 `timeout` | 单路由超时覆盖（毫秒），`0` 表示该路由不超时 |
+| `timeout` | `number` | 继承全局 `timeout` | 单路由超时覆盖（毫秒），`0` 表示该路由不超时 |
 | `preserveRawBody` | `boolean` | `false` | 校验 `body` 前克隆请求，允许处理器再次读取 `ctx.req` 原始体 |
 | `limits` | `MultipartLimits` | `undefined` | `multipart/form-data` 文件大小、数量与 MIME 白名单限制 |
 

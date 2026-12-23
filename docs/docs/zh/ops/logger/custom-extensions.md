@@ -68,7 +68,7 @@ export interface BatchHttpLogTransportOptions {
   /** 单批最大条数，达到后立即触发后台上报，默认 `50`。 */
   readonly batchSize?: number;
   /** 定时刷出间隔（毫秒），默认 `2000`；设 `0` 关闭定时刷出。 */
-  readonly flushIntervalMs?: number;
+  readonly flushInterval?: number;
   /** 内存队列最大条数（反压上限），默认 `5000`。 */
   readonly maxBufferSize?: number;
   /** 注入自定义 `fetch`，便于单元测试离线模拟。 */
@@ -112,13 +112,13 @@ export class BatchHttpLogTransport implements LogTransport {
     this.#fetch = options.fetch ?? globalThis.fetch.bind(globalThis);
     this.#onError = options.onError;
 
-    const flushIntervalMs = options.flushIntervalMs ?? 2000;
-    if (flushIntervalMs > 0) {
+    const flushInterval = options.flushInterval ?? 2000;
+    if (flushInterval > 0) {
       this.#timer = setInterval(() => {
         if (this.#buffer.length > 0 && !this.#closed) {
           void this.flush().catch((err) => this.#onError?.(err));
         }
-      }, flushIntervalMs);
+      }, flushInterval);
       // 不阻塞进程正常退出
       this.#timer.unref?.();
     }

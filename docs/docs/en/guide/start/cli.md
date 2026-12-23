@@ -44,7 +44,7 @@ my-app/
 ├── .gitignore
 ├── README.md
 ├── src/
-│   ├── modules/
+│   ├── features/
 │   │   └── greetings/
 │   │       ├── schemas.ts      # Zod request/response schemas
 │   │       ├── repository.ts   # Private repository
@@ -62,10 +62,10 @@ my-app/
 
 Generated projects include `@sunxjs/cli` in `devDependencies`, so you can run `sunx` (or `bunx sunx`) directly:
 
-### Generate Code: `sunx generate` (alias `g`)
+### Generate Code
 
 ```bash
-sunx g resource orders       # Creates src/modules/orders/{schemas,repository,service,controller,module}.ts + e2e test and registers OrdersModule in src/app.module.ts
+sunx g resource orders       # Creates src/features/orders/{schemas,repository,service,controller,module}.ts + e2e test and registers OrdersModule in src/app.module.ts
 sunx g service billing       # Generates a service
 sunx g controller webhooks   # Generates an HTTP controller
 sunx g repository cache      # Generates a repository

@@ -25,7 +25,7 @@ bun add @sunxjs/http-proxy
 | `prefix` | `string` | `"/"` | Only proxy requests matching this URL path prefix |
 | `stripPrefix` | `boolean` | `false` | Strip `prefix` before forwarding (emits `X-Forwarded-Prefix` when stripped) |
 | `rewrite` | `(path: string, ctx: HttpContext) => string` | `undefined` | Rewrite upstream path/query on the locked target origin |
-| `timeoutMs` | `number` | `30_000` | Upstream gateway timeout in milliseconds (`504 Gateway Timeout`; `0` disables) |
+| `timeout` | `number` | `30_000` | Upstream gateway timeout in milliseconds (`504 Gateway Timeout`; `0` disables) |
 | `xfwd` | `boolean` | `true` | Attach `X-Forwarded-For`, `Proto`, `Host`, and `Port` headers |
 | `trustProxyChain` | `boolean` | `false` | Append to incoming `X-Forwarded-*` chain instead of overwriting from `ctx.ip` |
 | `changeOrigin` | `boolean` | `true` | Replace upstream `Host` header with the target origin host |
@@ -49,7 +49,7 @@ export const http = HttpModule.forRoot({
       prefix: "/api/orders",
       stripPrefix: true,
       target: "http://orders.internal:4002",
-      timeoutMs: 10_000,
+      timeout: 10_000,
       headers: {
         "x-internal-gateway": "sunx-edge",
       },
@@ -74,6 +74,6 @@ const tenantGateway = proxy({
     ctx.headers.get("x-region") === "eu"
       ? "http://tenant-eu.internal:5001"
       : "http://tenant-us.internal:5001",
-  timeoutMs: 5_000,
+  timeout: 5_000,
 });
 ```

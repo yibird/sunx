@@ -200,7 +200,7 @@ Pass input schemas and route options directly in the decorator's second argument
 | `responseMode` | `"strip" \| "validate" \| "none"` | Global `responseMode` (`"strip"`) | Per-route runtime response schema strategy override |
 | `status` | `number` | `201` for `POST`, `200` otherwise | Explicit success status code (`200`–`599`) |
 | `responseHeaders` | `Bun.HeadersInit` | `undefined` | Static response headers (applied to non-`Response` returns) |
-| `timeoutMs` | `number` | Global `timeout` | Per-route timeout override in ms (`0` disables timeout) |
+| `timeout` | `number` | Global `timeout` | Per-route timeout override in ms (`0` disables timeout) |
 | `preserveRawBody` | `boolean` | `false` | Clones the request before decoding `body` so the handler can still read `ctx.req` |
 | `limits` | `MultipartLimits` | `undefined` | File size, count, and MIME allowlist limits for `multipart/form-data` |
 

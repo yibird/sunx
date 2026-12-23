@@ -1,40 +1,40 @@
 ---
-title: 自定义驱动与扩展开发
+title: 自定义驱动、可观测与错误
 ---
 
-# 自定义驱动与扩展开发
+# 自定义驱动、可观测与错误
 
-`@sunxjs/storage` 的扩展性来源于极简的 `StorageDriver` 契约——你只需要关心“如何把物理 Key 的字节存进去、读出来、删掉和列举”，而把安全校验、前缀沙箱、体积保护、流式复制回退、错误包装和监控埋点统统交给 `Storage` 门面。
+`@sunxjs/storage` 的扩展性源于极简正交的 `StorageDriver` 契约：底层驱动只需处理物理 Key 的存取、删除与列举，而 Key 安全校验、前缀沙箱、体积上限、元数据冻结、异常包装与操作观测全部由 `Storage` 门面统一完成。
 
-这一章通过 **4 个完整可运行的实战 Demo**，带你掌握从零写驱动、用装饰器扩展任意驱动、编写自定义观测器，以及用官方契约套件一键验收。
+本章覆盖 4 块核心扩展能力：
+1. 门面与 `StorageDriver` 职责边界
+2. 从零实现自定义驱动（`SqliteStorageDriver`）与透明加密装饰器（`EncryptedStorageDriver`）
+3. 旁路可观测模型（`StorageObserver` & `StorageObservation`）
+4. 完整 8 类 `StorageError` 错误体系与业务映射实践
 
 ---
 
-## 门面与驱动的职责边界
-
-在动笔写驱动之前，先看清 `Storage` 门面已经替你做了哪些事，避免重复造轮子：
+## 1. 门面与 `StorageDriver` 的职责边界
 
 | 职责 | 由 `Storage` 门面统一处理 | 由 `StorageDriver` 实现 |
-|---|---|---|
-| 关闭状态检查（`StorageClosedError`） | 自动拦截 | 仅需实现幂等的 `close?()`（如有连接/句柄） |
-| Key / 前缀安全校验与规范化 | 自动执行 `normalizeStorageKey` / `normalizeStoragePrefix` | 若驱动也可能被独立调用，可顺手调用同一组工具函数 |
-| 命名空间 `prefix` 与 `scope()` 隔离 | 自动拼接物理 Key，返回结果自动剥离前缀 | 只处理收到的物理 Key |
-| `maxObjectSize` 体积上限保护 | 已知大小预检 + 流式逐块计数并取消上游 | 无需关心（驱动级总容量配额除外） |
-| 元数据冻结（`Object.freeze`） | 自动确保返回给业务方的元数据只读不可变 | 返回 `StorageObjectMetadata` 即可 |
-| 异常包装与结构化日志 | 非 `StorageError` 自动包装为 `StorageDriverError` 并写日志 | 缺失对象返回 `undefined` / `false`；底层 I/O 错误直接抛出 |
-| 观测埋点（`StorageObserver`） | 自动记录耗时、字节数、结果分类，并隔离观测器异常 | 无需侵入埋点代码 |
-| 批量删除 `deleteMany` | 驱动未实现时自动去重并以并发 16 逐个调用 `delete()` | **可选**：后端支持原生批量删（如 SQL 事务）时实现 |
-| 对象复制 `copy` / 移动 `move` | 驱动未实现 `copy` 时自动走流式 `get` → `put` 回退；`move` 统一编排 | **可选**：后端支持服务端零拷贝时实现 |
+| --- | --- | --- |
+| 关闭状态检查（`StorageClosedError`） | 自动拦截 | 如持有句柄/连接，实现幂等的 `close?()` |
+| Key / 前缀安全校验与规范化 | 自动调用 `normalizeStorageKey` / `normalizeStoragePrefix` | 若驱动也可能被独立调用，复用同一组工具函数 |
+| `prefix` 与 `scope()` 沙箱隔离 | 自动拼接物理 Key，返回结果自动剥离前缀 | 只处理收到的物理 Key |
+| `maxObjectSize` 体积上限保护 | 已知大小预检 + 流式逐块计数并取消上游 + 复制检查 | 无需关心（驱动级配额除外） |
+| 元数据不可变（`Object.freeze`） | 自动冻结返回对象与 `customMetadata` | 返回 `StorageObjectMetadata` 即可 |
+| 异常包装与结构化日志 | 非 `StorageError` 自动包装为 `StorageDriverError` 并记录错误日志 | 缺失对象返回 `undefined` / `false`；I/O 失败直接抛出 |
+| 旁路观测（`StorageObserver`） | 自动统计耗时、字节数、结果分类并隔离观测器异常 | 零埋点侵入 |
+| 批量删除 `deleteMany` | 驱动未实现时自动去重并以并发 `16` 逐个调用 `delete()` | **可选**：后端支持原生批量/事务删除时实现 |
+| 对象复制 `copy` / 移动 `move` | 驱动未实现 `copy` 时自动走流式 `get → put` 回退；`move` 统一编排 | **可选**：后端支持服务端零拷贝时实现 |
 | 预签名 `presign` | 校验 `method` / `expiresInSeconds`；驱动未实现时抛出 `StorageCapabilityError` | **可选**：仅在后端支持预签名时实现 |
-| 核心读写（6 个必需方法） | 委托至底层驱动 | **必需**：`name`、`put`、`get`、`stat`、`exists`、`delete`、`list` |
+| 核心接口（`name` + 6 个必需方法） | 委托至底层驱动 | **必需**：`name`、`put`、`get`、`stat`、`exists`、`delete`、`list` |
 
 ---
 
-## 示例 1：从零实现自定义驱动（`SqliteStorageDriver`）
+## 2. 示例 1：从零实现 `SqliteStorageDriver`
 
-当你的单机或边缘应用希望把小文件、配置快照和业务数据放进同一个 SQLite 文件（方便单文件备份与事务一致性），可以利用 Bun 内置的 `bun:sqlite` 实现一个零外部依赖的 `SqliteStorageDriver`。
-
-下面是一份**完整可运行**且满足全部契约（含 `Range` 切片、`delimiter` 目录折叠、游标分页、事务批量删、原生 `copy` 与可选 `presign`）的实现：
+单机或边缘服务经常希望把小文件、配置快照和业务数据放进同一个 SQLite 文件中以便单文件备份和事务删除。下面基于 Bun 内置的 `bun:sqlite` 实现一份完整可运行的 `SqliteStorageDriver`（支持 `Range` 切片、`delimiter` 折叠、游标分页、事务批量删除、库内 `copy()` 与可选 `presign()`）：
 
 ```ts
 // sqlite-storage-driver.ts
@@ -96,7 +96,6 @@ async function readStorageData(data: StorageData): Promise<Uint8Array> {
   }
   if (data instanceof Blob) return new Uint8Array(await data.arrayBuffer());
 
-  // ReadableStream<Uint8Array>
   const reader = data.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -264,7 +263,7 @@ export class SqliteStorageDriver implements StorageDriver {
     return runBatch(uniqueKeys);
   }
 
-  /** 原生服务端复制：无需把字节流回应用层，直接库内复制 */
+  /** 原生库内复制：无需将字节流回应用层 */
   async copy(
     sourceKey: string,
     destinationKey: string,
@@ -277,7 +276,8 @@ export class SqliteStorageDriver implements StorageDriver {
       .get(src);
     if (!source) throw new StorageNotFoundError(src);
 
-    const contentType = options?.contentType ?? source.content_type ?? inferContentType(dst) ?? null;
+    const contentType =
+      options?.contentType ?? source.content_type ?? inferContentType(dst) ?? null;
     const customMetadataJson = options?.customMetadata
       ? JSON.stringify(options.customMetadata)
       : source.custom_metadata;
@@ -301,7 +301,7 @@ export class SqliteStorageDriver implements StorageDriver {
     });
   }
 
-  /** 支持 prefix、delimiter 折叠与游标分页的列举实现 */
+  /** 支持 prefix、delimiter 目录折叠与 base64url 游标分页 */
   async list(options?: StorageListOptions): Promise<StorageListResult> {
     const prefix = normalizeStoragePrefix(options?.prefix, { preserveTrailingSlash: true });
     const delimiter = options?.delimiter ?? "";
@@ -345,9 +345,10 @@ export class SqliteStorageDriver implements StorageDriver {
     const remaining = after === undefined ? entries : entries.filter((e) => e.sortKey > after);
     const truncated = remaining.length > limit;
     const page = truncated ? remaining.slice(0, limit) : remaining;
-    const nextCursor = truncated && page.length > 0
-      ? Buffer.from(page[page.length - 1]!.sortKey, "utf8").toString("base64url")
-      : undefined;
+    const nextCursor =
+      truncated && page.length > 0
+        ? Buffer.from(page[page.length - 1]!.sortKey, "utf8").toString("base64url")
+        : undefined;
 
     return Object.freeze({
       objects: Object.freeze(page.filter((e) => e.kind === "object").map((e) => e.meta)),
@@ -366,7 +367,7 @@ export class SqliteStorageDriver implements StorageDriver {
     return this.#presign(normalizedKey, options);
   }
 
-  /** 保持幂等：重复调用不会报错 */
+  /** 幂等关闭连接 */
   close(): void {
     if (this.#closed) return;
     this.#closed = true;
@@ -377,15 +378,15 @@ export class SqliteStorageDriver implements StorageDriver {
 
 ---
 
-## 示例 2：装饰器模式扩展任意驱动（透明 AES-GCM 加密）
+## 3. 示例 2：装饰器模式（透明 AES-256-GCM 加密驱动）
 
-因为 `StorageDriver` 契约极简且高度正交，你可以用**装饰器模式**包装任意底层驱动（`MemoryStorageDriver`、`LocalStorageDriver`、`S3StorageDriver` 或自定义的 `SqliteStorageDriver`），无侵入地叠加透明加密、压缩、配额控制或审计日志。
+借助装饰器模式，你可以无侵入地包装任意底层驱动（`MemoryStorageDriver`、`LocalStorageDriver`、`S3StorageDriver` 或 `SqliteStorageDriver`），统一叠加客户端加密、压缩或审计能力。
 
-下面的 `EncryptedStorageDriver` 使用标准 Web Crypto `AES-256-GCM`：
+下面的 `EncryptedStorageDriver` 采用 Web Crypto `AES-256-GCM`：
 
-- 每次写入生成独立的随机 12 字节 IV，密文格式为 `[4B 魔数 "SXE1"][12B IV][密文 + 16B GCM 认证标签]`（固定开销 32 字节）。
-- 将规范化后的物理 `key` 作为 AAD（Additional Authenticated Data）绑定进 GCM 认证标签，**防止攻击者把对象 A 的密文直接复制到对象 B 下绕过校验**。
-- 故意不实现 `copy()`，由 `Storage` 门面自动以 `get → put` 方式解密后用新 Key/新 IV 重新加密；故意对 `presign()` 抛出 `StorageCapabilityError`，避免直链把原始密文暴露给未解密客户端。
+- 每次写入生成独立 12 字节随机 IV，信封格式 `[4B 魔数 "SXE1"][12B IV][密文 + 16B GCM 标签]`（固定开销 32 字节）。
+- 将规范化物理 `key` 作为 AAD 绑定进 GCM 认证标签，防止密文被跨 Key 掉包重放。
+- 故意省略 `copy()` 让门面走 `get → put` 用新 Key / 新 IV 重新加密；故意对 `presign()` 抛出 `StorageCapabilityError` 避免直接暴露密文。
 
 ```ts
 // encrypted-storage-driver.ts
@@ -456,10 +457,6 @@ export class EncryptedStorageDriver implements StorageDriver {
   readonly #inner: StorageDriver;
   readonly #keyPromise: Promise<CryptoKey>;
 
-  /**
-   * @param inner 被包装的任意底层驱动
-   * @param rawSecret32Bytes 32 字节（256-bit）AES-GCM 主密钥
-   */
   constructor(inner: StorageDriver, rawSecret32Bytes: Uint8Array) {
     if (rawSecret32Bytes.byteLength !== 32) {
       throw new RangeError("AES-256-GCM key must be exactly 32 bytes.");
@@ -581,15 +578,12 @@ export class EncryptedStorageDriver implements StorageDriver {
 
   #toPlaintextMetadata(raw: StorageObjectMetadata, knownPlainSize?: number): StorageObjectMetadata {
     const size = knownPlainSize ?? Math.max(0, raw.size - ENVELOPE_OVERHEAD);
-    return Object.freeze({
-      ...raw,
-      size,
-    });
+    return Object.freeze({ ...raw, size });
   }
 }
 ```
 
-使用方式与其他驱动完全一致：
+直接套在任意驱动外部使用：
 
 ```ts
 import { createStorage, S3StorageDriver } from "@sunxjs/storage";
@@ -602,20 +596,35 @@ const encryptedS3 = new EncryptedStorageDriver(
 );
 
 const vault = createStorage({ driver: encryptedS3, ownsDriver: true });
-await vault.put("contracts/c-001.pdf", pdfBytes); // 落到 S3 时已自动 AES-256-GCM 加密
+await vault.put("contracts/c-001.pdf", pdfBytes); // 落盘到 S3 时已自动完成 AES-256-GCM 加密
 ```
 
 ---
 
-## 示例 3：自定义 `StorageObserver` 与键 / MIME 工具函数
+## 4. 旁路可观测（`StorageObserver`）
 
-### 自定义旁路观测器（`StorageObserver`）
+`Storage` 会在每次公共 API 调用结束后向 `observer` / `observers` 发出冻结的 `StorageObservation`。
 
-`Storage` 会在每次公共操作结束后向 `observer` / `observers` 发出只读 `StorageObservation`：
+### `StorageObservation` 字段参考
 
-- 字段包括：`operation`、`driver`、`outcome`（`"success" | "miss" | "error"`）、`durationMs`、`bytes?` 与 `error?`。
-- **刻意不包含原始业务 Key**，避免把用户 ID / 文件名打进指标标签导致监控基数爆炸或 PII 泄露。
-- 观测器内的同步抛错与异步拒绝都会被 `Storage` 严格隔离，绝不影响业务主流程。
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `operation` | `StorageOperation` | `"put" \| "get" \| "stat" \| "exists" \| "delete" \| "deleteMany" \| "copy" \| "move" \| "list" \| "presign" \| "close"` |
+| `driver` | `string` | 底层驱动名称（`driver.name`） |
+| `outcome` | `StorageOperationOutcome` | `"success"`（命中/成功）、`"miss"`（对象不存在或删除 0 项）、`"error"`（抛出异常） |
+| `duration` | `number` | 操作耗时（毫秒） |
+| `bytes` | `number \| undefined` | 本次操作涉及的对象字节数（如 `put` / `get` / `stat` / `copy` / `move`） |
+| `error` | `unknown` | `outcome === "error"` 时的异常对象 |
+
+:::info 隐私保护与故障隔离
+
+- `StorageObservation` **刻意不包含原始业务 Key**，既防止用户 ID / 文件名进入监控标签引发高基数爆炸，也避免 PII 信息泄露。
+- 观测器中的同步抛错与异步 Promise 拒绝均会被 `Storage` 严格吞并隔离，绝不会影响正常业务调用，也不会阻断同一列表中其他观测器执行。
+- 多个磁盘可在 `StorageManagerOptions` 顶层统一配置 `observer` / `observers`，未单独覆盖的磁盘自动继承；`scope()` 子视图与根实例共享观测器列表。
+
+:::
+
+### 自定义 `StorageObserver` 示例
 
 ```ts
 import {
@@ -625,14 +634,28 @@ import {
   type StorageObserver,
 } from "@sunxjs/storage";
 
+interface OpStats {
+  count: number;
+  misses: number;
+  errors: number;
+  bytes: number;
+  totalDuration: number; // 累计耗时（毫秒）
+}
+
 class LatencyAndThroughputObserver implements StorageObserver {
-  readonly stats = new Map<string, { count: number; misses: number; errors: number; bytes: number; totalMs: number }>();
+  readonly stats = new Map<string, OpStats>();
 
   onOperation(obs: StorageObservation): void {
     const key = `${obs.driver}:${obs.operation}`;
-    const entry = this.stats.get(key) ?? { count: 0, misses: 0, errors: 0, bytes: 0, totalMs: 0 };
+    const entry = this.stats.get(key) ?? {
+      count: 0,
+      misses: 0,
+      errors: 0,
+      bytes: 0,
+      totalDuration: 0,
+    };
     entry.count++;
-    entry.totalMs += obs.durationMs;
+    entry.totalDuration += obs.duration;
     if (obs.bytes !== undefined) entry.bytes += obs.bytes;
     if (obs.outcome === "miss") entry.misses++;
     if (obs.outcome === "error") entry.errors++;
@@ -641,122 +664,83 @@ class LatencyAndThroughputObserver implements StorageObserver {
 }
 
 const metricsObserver = new LatencyAndThroughputObserver();
-const storage = createStorage({
+await using storage = createStorage({
   driver: new MemoryStorageDriver(),
-  // 可与 @sunxjs/observability 的 storageTelemetry(telemetry, { disk: "uploads" }) 同时组合使用
+  // 可与 @sunxjs/observability 的 storageTelemetry(...) 同时组合放入 observers 数组
   observers: [metricsObserver],
   ownsDriver: true,
 });
 
-await storage.put("reports/q1.json", JSON.stringify({ revenue: 128000 }));
+await storage.putJson("reports/q1.json", { revenue: 128000 });
 await storage.get("reports/q1.json");
 await storage.get("reports/missing.json"); // outcome === "miss"
 
 console.log(Object.fromEntries(metricsObserver.stats));
-await storage.close();
 ```
 
-### 导出的键规范化与 MIME 推断工具
+---
 
-如果你正在开发自定义驱动、CDN 签名器或权限拦截器，可以直接复用 `@sunxjs/storage` 导出的 5 个纯函数，保证与内核规则 100% 一致：
+## 5. 完整错误体系（8 类 `StorageError`）
+
+`@sunxjs/storage` 所有公开异常均继承自 `StorageError`。请在业务代码或全局 `ErrorFilter` 中使用 `instanceof` 与强类型字段分流，**不要解析 `error.message` 文本**：
+
+```text
+StorageError (基类，含 cause?)
+├── StorageConfigurationError  (配置、磁盘名、Range、list/presign 参数或驱动对象非法)
+├── StorageKeyError            (Key/前缀语法非法、超长或本地软链接逃逸)
+├── StorageNotFoundError       (附加字段: key)
+├── StorageDriverError         (附加字段: operation, driver, cause?)
+├── StorageCapabilityError     (附加字段: capability, driver)
+├── StorageSizeLimitError      (附加字段: maxBytes, actualBytes?)
+└── StorageClosedError         (在已关闭的 Storage、子视图或 StorageManager 上调用)
+```
+
+| 错误类 | 附加只读字段 | 典型触发场景 | 推荐 HTTP / 业务处理 |
+| --- | --- | --- | --- |
+| `StorageError` | `cause?` | 所有存储错误的基类；`putJson()` 序列化失败或 `getJson()` 解析非法 JSON 时也会抛出此错误 | 兜底返回 `500` 或触发数据损坏告警 |
+| `StorageConfigurationError` | `cause?` | 配置项、磁盘名、`StorageRange`、`list` 参数、`presign` 方法、驱动接口或 `putJson(key, undefined)` 非法 | 启动期 Fail-Fast 或修正调用参数 |
+| `StorageKeyError` | `cause?` | Key / 前缀为空、含控制字符 / `\` / `..` / 盘符 / UNC / `//`、超长，或触发本地软链接逃逸 | 映射为 `400 Bad Request` |
+| `StorageNotFoundError` | `key: string` | `getOrThrow()`、`copy()` 或 `move()` 找不到源对象 | 映射为 `404 Not Found` |
+| `StorageDriverError` | `operation: StorageOperation`、`driver: string`、`cause?` | 底层驱动 I/O 异常、磁盘满、S3 网络超时或权限拒绝 | 记录结构化错误日志（含 `cause`），重试/熔断或返回 `502` / `503` |
+| `StorageCapabilityError` | `capability: string`、`driver: string` | 调用了驱动不支持的能力（如未配置 `presign`，或向 `S3StorageDriver` 传入非空 `customMetadata`） | 降级为服务端流式代理或调整磁盘配置 |
+| `StorageSizeLimitError` | `maxBytes: number`、`actualBytes?: number` | 超出 `StorageOptions.maxObjectSize`，或 `MemoryStorageDriver` 的 `maxBytes` / `maxObjects` | 映射为 `413 Payload Too Large` 或 `400` |
+| `StorageClosedError` | `cause?` | 在已关闭的 `Storage`、子视图或 `StorageManager` 上执行任何操作 | 停机排水阶段返回 `503 Service Unavailable` |
+
+### 示例：统一异常映射函数
 
 ```ts
 import {
-  inferContentType,
-  joinStorageKey,
-  normalizeStorageKey,
-  normalizeStoragePrefix,
-  stripStoragePrefix,
+  BadRequestError,
+  NotFoundError,
+  ServiceUnavailableError,
+} from "@sunxjs/http";
+import {
+  StorageClosedError,
+  StorageDriverError,
+  StorageKeyError,
+  StorageNotFoundError,
+  StorageSizeLimitError,
 } from "@sunxjs/storage";
 
-// 1. 规范化单个对象 Key（默认剥离单个前导 "/"，拦截 "..", "\\", 控制字符等）
-const key = normalizeStorageKey("/avatars/u-42.webp"); // "avatars/u-42.webp"
-
-// 2. 规范化命名空间前缀（list 场景可 preserveTrailingSlash: true 保留目录边界）
-const ns = normalizeStoragePrefix("/tenants/acme/"); // "tenants/acme"
-const listPrefix = normalizeStoragePrefix("logs/2026/", { preserveTrailingSlash: true }); // "logs/2026/"
-
-// 3. 安全拼接物理 Key（同时校验拼接后的总 UTF-8 字节长度 <= maxKeyLength）
-const physicalKey = joinStorageKey(ns, key); // "tenants/acme/avatars/u-42.webp"
-
-// 4. 还原逻辑 Key（不属于该前缀时安全返回 undefined）
-const logicalKey = stripStoragePrefix(physicalKey, ns); // "avatars/u-42.webp"
-const outside = stripStoragePrefix("tenants/other/avatars/u-42.webp", ns); // undefined
-
-// 5. 根据扩展名推断常见 MIME 类型（内置 37 种常见文本/图片/音视频/字体/压缩格式）
-console.log(inferContentType("docs/readme.md")); // "text/markdown; charset=utf-8"
-console.log(inferContentType("assets/logo.svg")); // "image/svg+xml"
-console.log(inferContentType("archive/raw")); // undefined
+export function rethrowAsHttpError(error: unknown): never {
+  if (error instanceof StorageKeyError) {
+    throw new BadRequestError("Invalid storage object key.");
+  }
+  if (error instanceof StorageSizeLimitError) {
+    throw new BadRequestError(`Object exceeds maximum size (${error.maxBytes} bytes).`);
+  }
+  if (error instanceof StorageNotFoundError) {
+    throw new NotFoundError(`Object "${error.key}" not found.`);
+  }
+  if (error instanceof StorageClosedError || error instanceof StorageDriverError) {
+    throw new ServiceUnavailableError("Storage backend temporarily unavailable.");
+  }
+  throw error;
+}
 ```
 
 ---
 
-## 示例 4：官方驱动契约测试套件（`@sunxjs/storage/testing`）
+## 下一步
 
-`@sunxjs/storage/testing` 导出的 `verifyStorageDriverContract()` 不绑定任何测试框架，直接验收一个 `StorageDriver` 的 **10 项核心契约**：
-
-1. 缺失对象语义（`get` / `stat` 返回 `undefined`，`exists` / `delete` 返回 `false`）
-2. 文本写入、元数据与覆盖写
-3. 0 字节空对象读写
-4. 二进制 `Uint8Array`、JSON 与 `ReadableStream<Uint8Array>` 读写
-5. `Range` 切片边界（中间区间、读至末尾、空区间 `start === end`、越界 `start >= size`）
-6. 可选原生 `copy()`（含缺失源对象报错）
-7. `list()` 前缀过滤、`delimiter: "/"` 目录折叠与多页游标分页
-8. `delete()` 幂等语义与可选原生 `deleteMany()` 删除计数
-9. 可选 `presign()`（自动探测：允许返回有效 URL 或诚实抛出 `StorageCapabilityError`）
-10. 可选 `close()`，并在 `finally` 中自动清理本次测试写入的临时对象
-
-```ts
-// storage-drivers.test.ts — 运行命令：bun test storage-drivers.test.ts
-import { describe, test } from "bun:test";
-import { MemoryStorageDriver } from "@sunxjs/storage";
-import { verifyStorageDriverContract } from "@sunxjs/storage/testing";
-import { SqliteStorageDriver } from "./sqlite-storage-driver.ts";
-import { EncryptedStorageDriver } from "./encrypted-storage-driver.ts";
-
-describe("自定义 StorageDriver 契约验证", () => {
-  test("SqliteStorageDriver（含原生 copy / deleteMany / 自定义 presign / close）", async () => {
-    const driver = new SqliteStorageDriver({
-      filename: ":memory:",
-      presign: (key, opts) =>
-        `https://files.example.internal/${key}?method=${opts?.method ?? "GET"}&ttl=${opts?.expiresInSeconds ?? 900}`,
-    });
-
-    await verifyStorageDriverContract(driver, {
-      prefix: "contract/sqlite",
-      presign: true,
-      copy: true,
-      deleteMany: true,
-      close: true,
-    });
-  });
-
-  test("EncryptedStorageDriver 包装 MemoryStorageDriver", async () => {
-    const secret = crypto.getRandomValues(new Uint8Array(32));
-    const driver = new EncryptedStorageDriver(new MemoryStorageDriver(), secret);
-
-    // presign 省略时自动探测：捕获 StorageCapabilityError 即判定合规
-    await verifyStorageDriverContract(driver, {
-      copy: false,
-      deleteMany: true,
-      close: true,
-    });
-  });
-});
-```
-
-:::tip 契约测试选项速查（`StorageDriverContractOptions`）
-
-- `prefix?`：测试隔离路径前缀，默认自动生成随机 `sunx-contract/<uuid>`，避免污染真实存储桶数据。
-- `presign?`：`true` 强制校验返回有效 URL；`false` 跳过；省略时自动探测（抛出 `StorageCapabilityError` 视为合规）。
-- `copy?` / `deleteMany?`：默认在驱动定义了对应方法时自动验证。
-- `close?`：默认 `false`；设为 `true` 时在套件末尾验证 `driver.close()`。
-
-:::
-
----
-
-## 返回导航
-
-- 回到 **[架构与快速上手](./)** 回顾三层设计与多磁盘接入。
-- 回到 **[流式传输、安全与多磁盘](./production-guide)** 查阅 HTTP 206 Range、S3 预签名与完整错误类参考。
+写完自定义驱动或装饰器后，立即用官方契约测试套件做 10 项全量合规验收：阅读 **[契约测试](/infra/storage/testing)**。

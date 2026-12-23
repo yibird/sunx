@@ -59,7 +59,7 @@ const logger = createStructuredLogger({
 
 `FileTransport` is engineered for high-throughput production services with four built-in safeguards:
 
-1. **Non-blocking hot path**: `write()` only pushes formatted text into an in-memory queue and coalesces multiple writes within the same event-loop tick via `queueMicrotask`. When the buffer reaches `highWaterMark` (default 64 KiB) or `flushIntervalMs` elapses (default `1000`ms, `.unref()`ed so it never blocks process exit), a **single serialized drain loop** writes safely to disk.
+1. **Non-blocking hot path**: `write()` only pushes formatted text into an in-memory queue and coalesces multiple writes within the same event-loop tick via `queueMicrotask`. When the buffer reaches `highWaterMark` (default 64 KiB) or `flushInterval` elapses (default `1000`ms, `.unref()`ed so it never blocks process exit), a **single serialized drain loop** writes safely to disk.
 2. **Backpressure guard (`maxBufferBytes`)**: If disk I/O stalls, the in-memory queue cannot grow unbounded and OOM the process. Once `maxBufferBytes` (default 16 MiB, must be `>= highWaterMark`) is exceeded, new entries are dropped, `transport.droppedCount` increments, and a `LoggerTransportError` is reported to `onError`.
 3. **Append mode & Windows-safe rotation**: Opens the active file in `"a"` mode so restarts never truncate existing logs. Before rotating, it **closes the active `FileHandle` prior to `rename()`**, eliminating Windows file-lock rename errors. On first indexed rotation, it scans existing archive indices once instead of probing linearly with `stat()`.
 4. **Size/daily rotation & retention cleanup**: Supports size limits (`maxSize` as integer bytes or `"512kb"` / `"50mb"` / `"1gb"`, plus exported `parseByteSize()`), daily boundaries (`daily: true` + `timezone: "local" | "utc"` with cached day-boundary timestamps), and `maxFiles` oldest-first archive pruning.
@@ -74,7 +74,7 @@ const logger = createStructuredLogger({
 | `format` | `LogFormat` | Inherits logger | Per-transport formatter (`jsonFormat()` strongly recommended for disk files) |
 | `highWaterMark` | `number` | `65536` (64 KiB) | Buffer byte threshold that triggers an immediate async flush |
 | `maxBufferBytes` | `number` | `16777216` (16 MiB) | Hard memory cap for backpressure; must be `>= highWaterMark` |
-| `flushIntervalMs` | `number` | `1000` | Periodic flush interval in ms; set `0` to disable the timer |
+| `flushInterval` | `number` | `1000` | Periodic flush interval in ms; set `0` to disable the timer |
 | `mkdir` | `boolean` | `true` | Automatically create parent directories recursively |
 | `rotate` | `FileRotateOptions` | `undefined` (no rotation) | Rotation settings (see below) |
 | `onError` | `(error: unknown) => void` | `undefined` | Callback for async write/rotation failures or backpressure drops |
@@ -109,7 +109,7 @@ const appFile = new FileTransport({
   format: sharedJson,
   highWaterMark: 64 * 1024,          // Flush immediately once buffer hits 64 KiB
   maxBufferBytes: 16 * 1024 * 1024,  // Drop new entries above 16 MiB to prevent OOM
-  flushIntervalMs: 1000,             // Flush at least every 1 second (timer is unref'd)
+  flushInterval: 1000,             // Flush at least every 1 second (timer is unref'd)
   mkdir: true,                       // Recursively create ./logs if missing
   rotate: {
     maxSize: "50mb",

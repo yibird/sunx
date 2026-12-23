@@ -17,10 +17,10 @@ bun add @sunxjs/http-rate-limit
 | 选项 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
 | `limit` | `number`（必填） | — | 单窗口内允许的最大请求数（正整数） |
-| `windowMs` | `number` | `60_000` | 窗口时长（正有限毫秒数） |
+| `window` | `number` | `60_000` | 窗口时长（正有限毫秒数） |
 | `keyGenerator` | `(ctx: HttpContext) => string \| Promise<string>` | `(ctx) => ctx.ip ?? "global"` | 限流维度键（如用户 ID、API Key、租户或 IP） |
 | `skip` | `(ctx: HttpContext) => boolean \| Promise<boolean>` | `undefined` | 返回 `true` 时跳过限流检查 |
-| `store` | `RateLimitStore` | `new MemoryRateLimitStore(maxEntries, windowMs)` | 自定义存储后端 |
+| `store` | `RateLimitStore` | `new MemoryRateLimitStore(maxEntries, window)` | 自定义存储后端 |
 | `maxEntries` | `number` | `10_000` | 默认内存存储的最大键数量（正整数） |
 | `headers` | `boolean` | `true` | 是否下发 `RateLimit-Limit` / `RateLimit-Remaining` / `RateLimit-Reset` |
 | `message` | `string` | `"Too Many Requests"` | 超限时抛出 `TooManyRequestsError` 的错误消息 |
@@ -34,12 +34,12 @@ export interface RateLimitConsumeResult {
 }
 
 export interface RateLimitStore {
-  consume(key: string, windowMs: number): RateLimitConsumeResult | Promise<RateLimitConsumeResult>;
+  consume(key: string, window: number): RateLimitConsumeResult | Promise<RateLimitConsumeResult>;
   dispose?(): void | Promise<void>;
 }
 ```
 
-`MemoryRateLimitStore` 构造签名：`new MemoryRateLimitStore(max = 10_000, windowMs = 60_000)`，提供只读 `size` 属性与 `dispose()` 方法。
+`MemoryRateLimitStore` 构造签名：`new MemoryRateLimitStore(max = 10_000, window = 60_000)`，提供只读 `size` 属性与 `dispose()` 方法。
 
 ## 具体例子
 
@@ -53,7 +53,7 @@ export const http = HttpModule.forRoot({
   middleware: [
     rateLimit({
       limit: 120,
-      windowMs: 60_000,
+      window: 60_000,
       skip: (ctx) => ctx.path === "/livez" || ctx.path === "/readyz",
     }),
   ],
@@ -61,7 +61,7 @@ export const http = HttpModule.forRoot({
 
 @Controller("/auth")
 export class AuthController {
-  @Middleware(rateLimit({ limit: 5, windowMs: 60_000, message: "登录尝试过于频繁，请稍后重试" }))
+  @Middleware(rateLimit({ limit: 5, window: 60_000, message: "登录尝试过于频繁，请稍后重试" }))
   @Post("/login")
   login() {
     return { ok: true };
@@ -77,13 +77,13 @@ import { rateLimit, type RateLimitStore } from "@sunxjs/http-rate-limit";
 const redis = new Bun.RedisClient();
 
 const redisRateLimitStore: RateLimitStore = {
-  async consume(key, windowMs) {
+  async consume(key, window) {
     const bucketKey = `rl:${key}`;
     const count = Number(await redis.send("INCR", [bucketKey]));
     let ttl = Number(await redis.send("PTTL", [bucketKey]));
     if (count === 1 || ttl < 0) {
-      await redis.send("PEXPIRE", [bucketKey, String(Math.ceil(windowMs))]);
-      ttl = windowMs;
+      await redis.send("PEXPIRE", [bucketKey, String(Math.ceil(window))]);
+      ttl = window;
     }
     return { count, resetAt: Date.now() + ttl };
   },
@@ -94,7 +94,7 @@ const redisRateLimitStore: RateLimitStore = {
 
 export const apiRateLimit = rateLimit({
   limit: 300,
-  windowMs: 60_000,
+  window: 60_000,
   store: redisRateLimitStore,
   keyGenerator: (ctx) => ctx.headers.get("x-api-key") ?? ctx.ip ?? "anonymous",
 });

@@ -3,7 +3,7 @@
 `@sunxjs/http-health` serves Kubernetes-friendly liveness and readiness probes on `GET` and `HEAD` with `Cache-Control: no-store`:
 
 - **`livenessPath` (default `"/livez"`)**: Always returns `200 {"status":"ok"}` and is automatically exempt during graceful drain via `drainExemptPaths`.
-- **`readinessPath` (default `"/readyz"`)**: Runs all `checks` concurrently bounded by `timeoutMs`; returns `200` when healthy, `503` with per-check details if any check fails or times out, and `503` during `draining` so load balancers stop routing traffic.
+- **`readinessPath` (default `"/readyz"`)**: Runs all `checks` concurrently bounded by `timeout`; returns `200` when healthy, `503` with per-check details if any check fails or times out, and `503` during `draining` so load balancers stop routing traffic.
 
 ## Installation
 
@@ -20,7 +20,7 @@ bun add @sunxjs/http-health
 | `livenessPath` | `string \| false` | `"/livez"` | Liveness probe path (`false` disables) |
 | `readinessPath` | `string \| false` | `"/readyz"` | Readiness probe path (`false` disables) |
 | `checks` | `Readonly<Record<string, HealthCheckFn>>` | `{}` | Concurrent dependency checks |
-| `timeoutMs` | `number` | `5_000` | Per-check timeout in milliseconds |
+| `timeout` | `number` | `5_000` | Per-check timeout in milliseconds |
 
 `HealthCheckFn`: `() => void | boolean | Promise<void | boolean>`.
 
@@ -48,7 +48,7 @@ export const http = HttpModule.forRoot({
     health({
       livenessPath: "/livez",
       readinessPath: "/readyz",
-      timeoutMs: 3_000,
+      timeout: 3_000,
       checks: {
         database: async () => await db.ping(),
         redis: async () => await redis.ping(),

@@ -170,7 +170,7 @@ export class BillingController {
     return [];
   }
 
-  @Middleware(requireAdmin, rateLimit({ limit: 10, windowMs: 60_000 }))
+  @Middleware(requireAdmin, rateLimit({ limit: 10, window: 60_000 }))
   @Post("/refund")
   refund(ctx: RouteContext) {
     // Runs: global middleware -> requireAuth -> requireAdmin -> rateLimit -> refund
@@ -214,6 +214,54 @@ When combined on the same controller, middleware executes outside-in in this exa
 (Note: `@Controller`'s `excludes` option **removes endpoints from route registration entirely**—it does not merely bypass middleware. To exempt a single route from a middleware, split it into another controller or use method-level `@Middleware` / `@SetMetadata` to opt out.)
 
 :::
+
+### Route (Method) Middleware
+
+Route middleware applies **only to a single route handler**, making it ideal for sensitive or expensive endpoints (e.g. login rate limits, refund guards, body size limits, or webhook signature verification).
+
+Two declaration styles are supported:
+
+1. **Method-level `@Middleware(...middlewares)`** (stackable)
+   Attach one or more middlewares directly to a route method. Arguments in a single call run **left-to-right**; stacked `@Middleware` decorators execute **top-to-bottom** in source order:
+
+```ts
+import { Controller, Get, Post, Middleware, type RouteContext } from "@sunxjs/http";
+import { bodyLimit } from "@sunxjs/http-body-limit";
+import { rateLimit } from "@sunxjs/http-rate-limit";
+
+@Controller("/auth")
+export class AuthController {
+  @Get("/public")
+  health() {
+    // Runs without any route-level middleware
+    return { ok: true };
+  }
+
+  @Middleware(rateLimit({ limit: 5, window: 60_000 }))
+  @Middleware(bodyLimit({ maxBytes: 4 * 1024 }))
+  @Post("/login")
+  login(ctx: RouteContext) {
+    // Runs: global middleware -> controller middleware -> rateLimit -> bodyLimit -> login
+    return { token: "..." };
+  }
+}
+```
+
+2. **Functional `defineController` route `{ middleware }` option**
+   Pass a `middleware` array in the options object of `r.get()`, `r.post()`, etc.:
+
+```ts
+import { defineController } from "@sunxjs/http";
+import { rateLimit } from "@sunxjs/http-rate-limit";
+
+export const authController = defineController("/auth", (r) => {
+  r.post(
+    "/login",
+    { middleware: [rateLimit({ limit: 5, window: 60_000 })] },
+    () => ({ token: "..." }),
+  );
+});
+```
 
 ## Typed State Keys and Route Metadata
 

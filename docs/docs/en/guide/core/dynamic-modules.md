@@ -273,9 +273,12 @@ const app = createApp(RootModule, {
   config: {
     schema: envSchema,
     as: AppConfig,
+    // Maps APP_SMS__API_KEY / APP_SMS__SENDER_ID -> { sms: { apiKey, senderId } }
     env: {
-      SMS__API_KEY: "sms.apiKey",
-      SMS__SENDER_ID: "sms.senderId",
+      prefix: "APP_",
+      separator: "__",
+      lowercase: true,
+      coerce: true,
     },
   },
 });

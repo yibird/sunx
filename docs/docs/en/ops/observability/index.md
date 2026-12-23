@@ -4,13 +4,21 @@ title: Overview
 
 # Overview
 
-`@sunxjs/observability` provides **zero-third-party-runtime-dependency** observability infrastructure across the Sunx ecosystem: a minimal `Telemetry` contract, ready-to-use bridges for **7 subsystems** (HTTP, RPC, Cache, Storage, Queue, Schedule, Email), plus a built-in **Prometheus 0.0.4 exporter** and **OpenTelemetry adapter**.
+`@sunxjs/observability` provides **zero-third-party-runtime-dependency** observability infrastructure across the Sunx ecosystem: a minimal `Telemetry` contract, ready-to-use bridges for **11 subsystems** (HTTP, RPC, SQL, Auth, Cache, Storage, Queue, Schedule, Email, Idempotency, Resilience), plus a built-in **Prometheus 0.0.4 exporter** and **OpenTelemetry adapter**.
 
 Its design principles are intentionally disciplined:
 
 - **Zero core pollution**: No metrics or tracing hooks are injected into `@sunxjs/core`; when unused, runtime overhead is zero.
 - **Zero SDK lock-in**: Application code targets the `Telemetry` interface rather than a specific Prometheus or OpenTelemetry SDK version.
 - **Low-cardinality & fail-safe**: Every built-in bridge enforces low-cardinality, zero-PII attributes and isolates telemetry failures via `safeTelemetry()`.
+
+## Installation
+
+```bash
+bun add @sunxjs/core @sunxjs/observability
+```
+
+All **11 subsystem bridges** (`@sunxjs/observability/http`, `/rpc`, `/sql`, `/auth`, `/cache`, `/storage`, `/queue`, `/schedule`, `/email`, `/idempotency`, `/resilience`), the **Prometheus 0.0.4 exporter** (`/prometheus`), and the **OpenTelemetry adapter** (`/otel`; install `@opentelemetry/api` when used) ship in this single zero-dependency package.
 
 ---
 
@@ -102,10 +110,10 @@ const telemetry = composeTelemetry(prometheus);
 class CheckoutService {
   constructor(private readonly telemetry: Telemetry) {}
 
-  completeCheckout(channel: "web" | "mobile", durationMs: number): void {
+  completeCheckout(channel: "web" | "mobile", duration: number): void {
     // Emit low-cardinality custom business metrics with fault isolation
     safeTelemetry(() => this.telemetry.counter?.("orders.checkout.completed", 1, { channel }));
-    safeTelemetry(() => this.telemetry.histogram?.("orders.checkout.duration", durationMs, { channel }));
+    safeTelemetry(() => this.telemetry.histogram?.("orders.checkout.duration", duration, { channel }));
   }
 }
 

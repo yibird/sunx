@@ -123,15 +123,15 @@ export const RootModule = defineModule({
       inject: [AppConfig],
       useFactory: (config: AppConfig) => ({
         prefix: config.values.http.prefix,
-        timeout: config.values.http.timeoutMs,
+        timeout: config.values.http.timeout,
         server: {
           hostname: config.values.http.hostname,
           port: config.values.http.port,
           trustedProxies: config.values.http.trustedProxies,
         },
         shutdown: {
-          drainDelay: config.values.http.drainDelayMs,
-          timeout: config.values.http.shutdownTimeoutMs,
+          drainDelay: config.values.http.drainDelay,
+          timeout: config.values.http.shutdownTimeout,
         },
       }),
     }),
@@ -220,7 +220,7 @@ try {
   const app = await buildApp({
     logger,
     config,
-    closeTimeout: config.values.app.closeTimeoutMs,
+    closeTimeout: config.values.app.closeTimeout,
   });
 
   // 4. Close the externally-owned logger only after app.close() completes

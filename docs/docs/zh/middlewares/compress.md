@@ -40,6 +40,15 @@ export const http = HttpModule.forRoot({
 });
 ```
 
+当响应体大于 `threshold`（默认 `1024` 字节）且客户端发送 `Accept-Encoding: zstd, gzip` 时，响应示例：
+
+```http
+HTTP/1.1 200 OK
+content-encoding: zstd
+vary: Accept-Encoding
+content-type: application/json
+```
+
 ### 进阶：自定义优先级、阈值与过滤策略
 
 ```ts

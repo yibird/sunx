@@ -3,7 +3,7 @@
 `@sunxjs/http-health` 是面向 Kubernetes / 容器编排的探针中间件，响应 `GET` 与 `HEAD` 请求并固定附加 `Cache-Control: no-store`：
 
 - **`livenessPath`（默认 `"/livez"`）**：始终返回 `200 {"status":"ok"}`，通过 `drainExemptPaths` 被 `HttpServer` 自动识别并在优雅排空（`draining`）期豁免，避免 kubelet 误杀容器。
-- **`readinessPath`（默认 `"/readyz"`）**：并发执行全部 `checks` 并受单项 `timeoutMs` 限制；全部通过返回 `200`，任一返回 `false`、抛错或超时返回 `503` 与明细；在 `draining` 期由排空门控直接返回 `503`，触发负载均衡迅速摘流。
+- **`readinessPath`（默认 `"/readyz"`）**：并发执行全部 `checks` 并受单项 `timeout` 限制；全部通过返回 `200`，任一返回 `false`、抛错或超时返回 `503` 与明细；在 `draining` 期由排空门控直接返回 `503`，触发负载均衡迅速摘流。
 
 ## 安装
 
@@ -20,7 +20,7 @@ bun add @sunxjs/http-health
 | `livenessPath` | `string \| false` | `"/livez"` | 存活探针路径；传 `false` 禁用 |
 | `readinessPath` | `string \| false` | `"/readyz"` | 就绪探针路径；传 `false` 禁用 |
 | `checks` | `Readonly<Record<string, HealthCheckFn>>` | `{}` | 并发执行的就绪检查集合 |
-| `timeoutMs` | `number` | `5_000` | 单项检查超时上限（正有限毫秒数） |
+| `timeout` | `number` | `5_000` | 单项检查超时上限（正有限毫秒数） |
 
 `HealthCheckFn` 签名：`() => void | boolean | Promise<void | boolean>`。
 
@@ -48,7 +48,7 @@ export const http = HttpModule.forRoot({
     health({
       livenessPath: "/livez",
       readinessPath: "/readyz",
-      timeoutMs: 3_000,
+      timeout: 3_000,
       checks: {
         database: async () => await db.ping(),
         redis: async () => await redis.ping(),

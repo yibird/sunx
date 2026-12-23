@@ -24,7 +24,7 @@ bun add @sunxjs/http-msgpack
 ### 导出编解码函数
 
 - `encodeMsgpack(value: unknown): Uint8Array`
-- `decodeMsgpack(bytes: Uint8Array, options?: MsgpackDecodeOptions): unknown`
+- `decodeMsgpack(bytes: Uint8Array, options?: MsgpackDecodeOptions): unknown`（`MsgpackDecodeOptions` 包含 `maxDepth?` 与 `maxCollectionLength?`）
 
 ## 具体例子
 
@@ -63,4 +63,6 @@ const res = await app.inject({
 
 const decoded = decodeMsgpack(new Uint8Array(await res.arrayBuffer()));
 console.log(decoded);
+// 示例输出：{ ok: true, received: { event: "metric.batch", values: [1, 2, 3, 4] } }
+// 若 Accept 不含 application/msgpack，中间件不会将响应体改写为 MessagePack
 ```

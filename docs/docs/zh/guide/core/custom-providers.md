@@ -24,7 +24,7 @@ import { createToken, defineModule } from "@sunxjs/core";
 
 export interface RetryPolicy {
   readonly maxAttempts: number;
-  readonly baseDelayMs: number;
+  readonly baseDelay: number;
 }
 
 export const RETRY_POLICY = createToken<RetryPolicy>("http:retry-policy");
@@ -37,7 +37,7 @@ export const ConfigValuesModule = defineModule({
     { provide: SERVICE_REGION, useValue: "us-east-1" },
     {
       provide: RETRY_POLICY,
-      useValue: Object.freeze({ maxAttempts: 3, baseDelayMs: 200 }),
+      useValue: Object.freeze({ maxAttempts: 3, baseDelay: 200 }),
     },
   ],
   exports: [SERVICE_REGION, RETRY_POLICY],

@@ -1,38 +1,43 @@
 ---
-title: Dynamic Control, Overlap & Cancellation
+title: Scheduler API & Dynamic Scheduling
 ---
 
-# Dynamic Control, Overlap & Cancellation
+# Scheduler API & Dynamic Scheduling
 
-Beyond static schedules declared with decorators at startup, real services often need to **add, pause, resume, manually trigger, or remove schedules at runtime** (for example, tenant-configurable report deliveries in a SaaS app) while protecting the process against overlapping slow runs and draining cleanly during shutdown.
+Beyond static schedules declared via decorators at startup, real services often need to **add, pause, resume, manually trigger, or remove schedules at runtime** (for example, tenant-configurable report plans in a SaaS product), inspect live execution stats, and bound overlapping runs. The core `Scheduler` class provides a single unified API for both decorated and dynamic entries.
 
-## Runtime Dynamic Management APIs
+## Complete `Scheduler` Class API Reference
 
-Inject `Scheduler` from the DI container (or obtain one from `createScheduler()`) to manage both decorated and dynamically registered schedules uniformly:
+Inject `Scheduler` from `@sunxjs/core` (or create one via `createScheduler()`):
 
 | Method / Property | Return Type | Key Semantics |
 |---|---|---|
 | `scheduler.state` | `SchedulerState` | Read-only lifecycle state: `"idle" \| "running" \| "stopping" \| "stopped"` |
-| `scheduler.add(definition, task)` | `ScheduleSnapshot` | Dynamically registers a `"cron"`, `"interval"`, or `"once"` schedule; arms immediately if `running` (rolls back on arm failure). Shorthand helpers `scheduler.cron(id, expr, task, opts?)`, `scheduler.interval(id, ms, task, opts?)`, and `scheduler.once(id, delay, task, opts?)` are also available |
-| `scheduler.get(id)` | `ScheduleSnapshot \| undefined` | Returns a frozen read-only snapshot; check existence via `scheduler.get(id) !== undefined` |
+| `scheduler.add(definition, task)` | `ScheduleSnapshot` | Dynamically registers a `"cron"`, `"interval"`, or `"once"` schedule; arms immediately if `running` (rolls back on arm failure) |
+| `scheduler.cron(id, expression, task, options?)` | `ScheduleSnapshot` | Shorthand for `add({ kind: "cron", id, expression, ...options }, task)` |
+| `scheduler.interval(id, milliseconds, task, options?)` | `ScheduleSnapshot` | Shorthand for `add({ kind: "interval", id, milliseconds, ...options }, task)` |
+| `scheduler.once(id, delay, task, options?)` | `ScheduleSnapshot` | Shorthand for `add({ kind: "once", id, delay, ...options }, task)` |
+| `scheduler.get(id)` | `ScheduleSnapshot \| undefined` | Returns a frozen read-only snapshot; check existence with `scheduler.get(id) !== undefined` |
 | `scheduler.list()` | `readonly ScheduleSnapshot[]` | Returns all frozen snapshots sorted lexicographically by `id` (never exposes task closures, timers, or `AbortController`s) |
 | `scheduler.pause(id, options?)` | `boolean` | Disarms future triggers; pass `{ abortRunning: true }` to abort active runs; returns `false` if unknown, stopped, or already-started/terminal `once` |
 | `scheduler.resume(id)` | `boolean` | Re-arms future triggers (rolls back `desiredArmed` on arm failure); returns `false` if unknown, stopped, or already-started/terminal `once` |
-| `scheduler.remove(id, options?)` | `boolean` | Deletes the entry and disarms future triggers; defaults to `{ abortRunning: false }` (in-flight runs stay tracked by `stop()` / `dispose()`) |
+| `scheduler.remove(id, options?)` | `boolean` | Removes the entry and disarms future triggers; defaults to `{ abortRunning: false }` (in-flight runs stay tracked by `stop()` / `dispose()`) |
 | `scheduler.trigger(id)` | `Promise<ScheduleRunResult>` | Runs once immediately without altering periodic cadence; works even while `paused`; task exceptions resolve to `status: "failed"` instead of rejecting |
 | `scheduler.start()` | `Promise<void>` | Runs preparation if needed and arms all enabled schedules (idempotent; rolls back partially armed handles on failure) |
-| `scheduler.stop(options?)` | `Promise<void>` | Disarms future ticks and drains in-flight runs up to timeout (idempotent; omitted options fall back to module `shutdown` defaults) |
-| `scheduler.close(options?)` | `Promise<void>` | Calls `stop(options)` to drain gracefully, then `dispose()` to release all entries and timeout timers; equivalent to `[Symbol.asyncDispose]()` |
+| `scheduler.stop(options?)` | `Promise<void>` | Disarms future triggers and drains in-flight runs up to timeout (idempotent; omitted fields fall back to module `shutdown` defaults) |
+| `scheduler.close(options?)` | `Promise<void>` | Runs `stop(options)` to drain gracefully, then `dispose()` to clear all entries and timeout timers; equivalent to `[Symbol.asyncDispose]()` |
 | `scheduler.dispose()` | `Promise<void>` | Idempotently disarms all handles, aborts active runs, clears timeout timers, and empties the registry |
 
-### Discriminated `ScheduleDefinition` Variants
+## Dynamic Registration (`add()` & Shorthands)
+
+Register schedules at runtime using either the discriminated `ScheduleDefinition` object with `scheduler.add()` or the concise `cron()`, `interval()`, and `once()` helpers:
 
 ```ts
-import { Scheduler } from "@sunxjs/schedule";
+import { CronExpression, Scheduler } from "@sunxjs/schedule";
 
 const scheduler = app.get(Scheduler);
 
-// 1. Dynamic Cron schedule (5-field expression or CronExpression constant + IANA timezone)
+// 1. Discriminated definition with add()
 scheduler.add(
   {
     id: "tenant:acme:digest",
@@ -48,37 +53,38 @@ scheduler.add(
   },
 );
 
-// 2. Dynamic fixed interval (1ms to 2,147,483,647ms)
-scheduler.add(
-  {
-    id: "probe:payment-gateway",
-    kind: "interval",
-    milliseconds: 30_000,
-    overlap: "allow",
-    maxConcurrent: 2,
+// 2. Shorthand helpers: cron() / interval() / once()
+scheduler.cron(
+  "metrics.hourly",
+  CronExpression.HOURLY,
+  async ({ signal }) => {
+    if (!signal.aborted) await flushHourlyMetrics();
   },
-  async ({ signal }) => probeGateway(signal),
+  { timezone: "UTC", timeout: 15_000 },
 );
 
-// 3. Dynamic one-shot delayed task (0ms to 2,147,483,647ms)
-scheduler.add(
-  {
-    id: "trial:reminder:u42",
-    kind: "once",
-    delay: 60_000,
-    autoRemove: true, // Remove from registry as soon as settled
-  },
+scheduler.interval(
+  "probe:payment-gateway",
+  30_000,
+  async ({ signal }) => probeGateway(signal),
+  { overlap: "allow", maxConcurrent: 2 },
+);
+
+scheduler.once(
+  "trial:reminder:u42",
+  60_000,
   async () => sendTrialReminder("u42"),
+  { autoRemove: true },
 );
 ```
 
-### Bounded `Once` Lifecycle, Eviction & `autoRemoveCompletedOnce`
+### Bounded `Once` Lifecycle & Memory-Leak Prevention
 
-Long-running servers that dynamically register thousands of one-shot tasks are protected by three layers of memory-leak prevention:
+Long-running services that dynamically register thousands of one-shot tasks are protected by three built-in safeguards:
 
-1. **Immediate closure release**: As soon as a `once` schedule enters a terminal state (`completed` or `failed`) and has no active runs remaining, its `task` closure reference is cleared so captured objects can be garbage-collected immediately.
-2. **Bounded FIFO eviction**: Terminal snapshots remain inspectable via `get()` / `list()` by default. When the registry hits `maxSchedules` (default `10_000`), the oldest completed dynamic `once` entries are evicted in FIFO completion order (emitting `schedule.removed`) to keep the registry bounded.
-3. **Immediate auto-removal**: Set `autoRemove: true` per task, or `autoRemoveCompletedOnce: true` at the module level (applies to dynamic `once` entries without an explicit `autoRemove` flag), to delete terminal entries immediately once idle.
+1. **Immediate closure release**: Once a `once` schedule enters a terminal state (`completed` or `failed`) and all active runs settle, its `task` closure reference is cleared so captured objects can be garbage-collected immediately.
+2. **Bounded FIFO eviction**: Terminal snapshots remain inspectable via `get()` / `list()` by default. When the registry hits `maxSchedules` (default `10_000`), the oldest completed dynamic `once` entries are evicted in FIFO completion order (emitting `schedule.removed`).
+3. **Immediate auto-removal**: Set `autoRemove: true` per task, or `autoRemoveCompletedOnce: true` at the module level (for dynamic `once` tasks without an explicit `autoRemove` flag), to delete terminal entries immediately once idle.
 
 :::info Calling `trigger()` on a Pending `Once` Task
 
@@ -86,9 +92,62 @@ Calling `scheduler.trigger(id)` on an unstarted `once` task **consumes its singl
 
 :::
 
+## Snapshots (`ScheduleSnapshot`), Stats & Run Results
+
+### Understanding `ScheduleStatus` vs. `ScheduleStats`
+
+- **`ScheduleStatus` reflects the entry's lifecycle stage — not whether a run is currently executing**:
+  - `"registered"`: registered while the scheduler is `idle`, or a `once` task that has started running and not yet settled;
+  - `"scheduled"`: scheduler is `running` and the entry's trigger handle is armed;
+  - `"paused"`: paused manually or registered with `enabled: false`;
+  - `"completed"` / `"failed"`: terminal states for `once` entries;
+  - `"stopped"`: scheduler is `stopping` or `stopped`.
+- **Checking active execution**: Always inspect `snapshot.stats.activeRuns > 0` (which may exceed `1` under `overlap: "allow"`).
+
+| `ScheduleStats` Field | Type | Description |
+|---|---|---|
+| `runs` | `number` | Number of runs that actually started (excludes skipped triggers) |
+| `succeeded` | `number` | Number of successful completions |
+| `failed` | `number` | Number of non-timeout failures |
+| `skipped` | `number` | Number of skipped triggers (overlap, max concurrency, wrapper, or lock) |
+| `timedOut` | `number` | Number of runs that exceeded `timeout` |
+| `activeRuns` | `number` | Runs whose underlying Promise has not physically settled yet (includes timed-out runs still settling) |
+| `lastStartedAt` | `number \| undefined` | Most recent run start timestamp (epoch ms) |
+| `lastFinishedAt` | `number \| undefined` | Most recent run completion/failure/timeout timestamp (epoch ms) |
+| `lastDuration` | `number \| undefined` | Most recent run duration in milliseconds (monotonic clock) |
+| `lastError` | `ScheduleErrorInfo \| undefined` | Most recent error summary `{ name, message, occurredAt }`; clears to `undefined` on the next success |
+| `nextRunAt` | `number \| undefined` | Best-effort next scheduled trigger timestamp (epoch ms); `undefined` when disarmed |
+
+### `ScheduleRunResult` Discriminated Union
+
+`await scheduler.trigger(id)` resolves to a frozen `ScheduleRunResult` discriminated by `status`:
+
+| `status` | Common Fields | Variant-Specific Fields |
+|---|---|---|
+| `"succeeded"` | `id`, `runId`, `trigger` (`"scheduled" \| "manual"`), `scheduledAt` | `startedAt`, `finishedAt`, `duration` (ms) |
+| `"failed"` / `"timed-out"` | Same as above | `startedAt`, `finishedAt`, `duration`, `error: ScheduleErrorInfo` |
+| `"skipped"` | Same as above | `skipReason: "overlap" \| "max-concurrency" \| "wrapper" \| "lock"` |
+
+## Overlap Policies & Bounded Concurrency
+
+When a new tick arrives while a previous run is still physically active, `@sunxjs/schedule` provides exactly two bounded, predictable policies:
+
+| Policy | Configuration | Effective Concurrency Cap | Behavior at Capacity | Metrics & Event |
+|---|---|---|---|---|
+| **Skip overlap (default)** | `overlap: "skip"` | Fixed at `1` (explicit `maxConcurrent > 1` throws `ScheduleDefinitionError`) | Drops the incoming tick; **never queues or backfills** | `stats.skipped++`, emits `schedule.skipped` (`reason: "overlap"`) |
+| **Bounded concurrency** | `overlap: "allow"` + `maxConcurrent: N` | Up to `N` concurrent runs (default `1`) | Drops incoming ticks once `N` runs are active | `stats.skipped++`, emits `schedule.skipped` (`reason: "max-concurrency"`) |
+
+During sustained overlap, `schedule.skipped` warning logs are automatically throttled to once per 60 seconds (reporting `suppressedCount` and `oldestRunAge`) so high-frequency tasks cannot flood logs.
+
+:::warning Why `@sunxjs/schedule` Intentionally Has No `"queue"` Policy
+
+Buffering overdue ticks in process memory turns a brief downstream slowdown into an unbounded memory spiral (OOM), and any queued backlog vanishes on process restart. Whenever every single trigger must be queued sequentially without loss, enqueue a durable job into [`@sunxjs/queue`](/en/infra/queue).
+
+:::
+
 ## Complete Example: SaaS Tenant Dynamic Schedule Controller
 
-This runnable example exposes `Scheduler` through an `@sunxjs/http` controller so SaaS tenants can create, list, pause, resume, manually test-run, and delete custom report schedules while inspecting frozen `ScheduleSnapshot` and `ScheduleStats` records.
+This runnable example exposes `Scheduler` via an `@sunxjs/http` controller so tenants can create, list, pause, resume, manually trigger, and delete custom report schedules — verified in-memory via `HttpFactory.create()` + `app.inject()` without binding a port:
 
 ```ts
 // demo-tenant-schedules.ts — Run: bun run demo-tenant-schedules.ts
@@ -118,7 +177,7 @@ interface CreateReportScheduleBody {
   readonly reportId: string;
   readonly expression: string;
   readonly timezone?: string;
-  readonly timeoutMs?: number;
+  readonly timeout?: number;
 }
 
 @Injectable()
@@ -138,22 +197,10 @@ function serializeSnapshot(snapshot: ScheduleSnapshot) {
   return {
     id: snapshot.definition.id,
     kind: snapshot.definition.kind,
-    status: snapshot.status, // "registered" | "scheduled" | "paused" | "completed" | "failed" | "stopped"
-    running: snapshot.stats.activeRuns > 0, // Always use stats.activeRuns > 0 to check active execution
+    status: snapshot.status,
+    running: snapshot.stats.activeRuns > 0,
     definition: snapshot.definition,
-    stats: {
-      runs: snapshot.stats.runs,
-      succeeded: snapshot.stats.succeeded,
-      failed: snapshot.stats.failed,
-      skipped: snapshot.stats.skipped,
-      timedOut: snapshot.stats.timedOut,
-      activeRuns: snapshot.stats.activeRuns,
-      lastStartedAt: snapshot.stats.lastStartedAt,
-      lastFinishedAt: snapshot.stats.lastFinishedAt,
-      lastDurationMs: snapshot.stats.lastDurationMs,
-      lastError: snapshot.stats.lastError,
-      nextRunAt: snapshot.stats.nextRunAt,
-    },
+    stats: snapshot.stats,
   };
 }
 
@@ -185,18 +232,17 @@ class TenantSchedulesController {
     const id = this.#scheduleId(tenantId, body.reportId);
 
     try {
-      const snapshot = this.scheduler.add(
-        {
-          id,
-          kind: "cron",
-          expression: body.expression,
-          timezone: body.timezone ?? "Asia/Shanghai",
-          overlap: "skip",
-          timeout: body.timeoutMs ?? 30_000,
-          description: `Tenant ${tenantId} report ${body.reportId}`,
-        },
+      const snapshot = this.scheduler.cron(
+        id,
+        body.expression,
         async ({ runId, signal }) => {
           await this.reports.generate(tenantId, body.reportId, runId, signal);
+        },
+        {
+          timezone: body.timezone ?? "Asia/Shanghai",
+          overlap: "skip",
+          timeout: body.timeout ?? 30_000,
+          description: `Tenant ${tenantId} report ${body.reportId}`,
         },
       );
       return serializeSnapshot(snapshot);
@@ -254,7 +300,7 @@ class TenantSchedulesController {
     if (!this.scheduler.remove(id, { abortRunning: true })) {
       throw new NotFoundError(`Schedule "${id}" does not exist.`);
     }
-    return null; // 204 No Content
+    return null;
   }
 }
 
@@ -278,10 +324,8 @@ const rootModule = defineModule({
   ],
 });
 
-// Exercise routes in-memory via HttpFactory.create + inject() without binding a port
 const app = await HttpFactory.create(rootModule);
 try {
-  // Zero-port verification: start Scheduler directly without listening on a TCP port
   await app.get(Scheduler).start();
 
   const created = await app.inject({
@@ -308,119 +352,7 @@ try {
 }
 ```
 
-### Understanding `ScheduleStatus` vs. `ScheduleStats`
-
-- **`ScheduleStatus` reflects the entry's lifecycle stage — not whether a run is currently executing**:
-  - `registered`: registered while the scheduler is `idle`, or a `once` task that has started running and not yet settled;
-  - `scheduled`: scheduler is `running` and the entry's trigger handle is armed;
-  - `paused`: paused manually or registered with `enabled: false`;
-  - `completed` / `failed`: terminal states for `once` entries;
-  - `stopped`: scheduler is `stopping` or `stopped`.
-- **Checking active execution**: Always read `snapshot.stats.activeRuns > 0` (which can exceed `1` under `overlap: "allow"`).
-- **Self-clearing `lastError`**: Holds `{ name, message, occurredAt }` for the latest failure or timeout and automatically clears back to `undefined` on the next successful run.
-
-## Overlap Policies & Concurrency Control
-
-When a new tick arrives while a previous run is still active, `@sunxjs/schedule` offers strictly two bounded, predictable policies:
-
-| Policy | Configuration | Effective Concurrency Cap | Behavior at Capacity | Metrics & Event |
-|---|---|---|---|---|
-| **Skip overlap (default)** | `overlap: "skip"` | Fixed at `1` (explicit `maxConcurrent > 1` throws `ScheduleDefinitionError`) | Drops the incoming tick; **never queues or backfills** | `stats.skipped++`, emits `schedule.skipped` (`reason: "overlap"`) |
-| **Bounded concurrency** | `overlap: "allow"` + `maxConcurrent: N` | Up to `N` concurrent runs (default `1`) | Drops incoming ticks once `N` runs are active | `stats.skipped++`, emits `schedule.skipped` (`reason: "max-concurrency"`) |
-
-:::warning Why `@sunxjs/schedule` Intentionally Has No `"queue"` Policy
-
-Buffering overdue ticks in process memory turns a brief downstream slowdown into an unbounded memory spiral (OOM), and any queued backlog vanishes if the process restarts. Whenever every single trigger must be queued sequentially without loss, enqueue a durable job into [`@sunxjs/queue`](/en/infra/queue) instead.
-
-:::
-
-## Timeouts & Cooperative Cancellation (`AbortSignal`)
-
-JavaScript cannot forcibly terminate an async function from the outside. `@sunxjs/schedule` provides a clean cooperative cancellation contract through `context.signal` (`AbortSignal`):
-
-### Exact Timeout Semantics
-
-When a run exceeds its configured `timeout` (ms):
-
-1. `context.signal` aborts with `new ScheduleTimeoutError(id, timeout)` as `signal.reason`.
-2. The scheduler **immediately** resolves the logical run outcome as `status: "timed-out"`, increments `stats.timedOut`, updates `stats.lastError`, emits `schedule.timedOut`, and invokes `onError`.
-3. If the schedule is `kind: "once"`, it transitions immediately to the `failed` terminal state.
-4. **Physical concurrency slot protection**: Until the underlying Promise physically settles, **the run remains counted in `stats.activeRuns` and continues occupying its concurrency slot**. Even if user code ignores `signal`, runaway tasks cannot stack up across ticks; once the underlying Promise finally settles, the slot is released and a `schedule.afterTimeoutSettled` debug log is written.
-
-### Distinguishing Cancellation Reasons & Propagating `signal`
-
-- **Timeout**: `ctx.signal.reason instanceof ScheduleTimeoutError`.
-- **Pause / Remove / Shutdown abort** (`abortRunning: true`): `ctx.signal.reason` is `DOMException("Schedule execution aborted.", "AbortError")`.
-
-```ts
-import { ScheduleTimeoutError, type ScheduleTaskContext } from "@sunxjs/schedule";
-
-async function syncInventoryBatch(ctx: ScheduleTaskContext): Promise<void> {
-  const pages = [1, 2, 3, 4, 5];
-
-  for (const page of pages) {
-    // 1. Check signal at work boundaries
-    if (ctx.signal.aborted) {
-      if (ctx.signal.reason instanceof ScheduleTimeoutError) {
-        console.warn(`[${ctx.id}] stopped early after timeout (${ctx.signal.reason.timeout}ms)`);
-      }
-      return;
-    }
-
-    // 2. Forward signal to AbortSignal-aware I/O (fetch, DB drivers, HTTP clients)
-    const res = await fetch(`https://inventory.internal/pages/${page}`, {
-      signal: ctx.signal,
-    });
-    if (!res.ok) throw new Error(`Upstream failed with ${res.status}`);
-    await applyInventoryPage(await res.json(), ctx.signal);
-  }
-}
-```
-
-## Graceful Shutdown Draining
-
-Calling `app.stop()`, `scheduler.stop(options?)`, or `scheduler.close(options?)` executes a deterministic draining sequence:
-
-```text
-1. Transition state to "stopping" and emit scheduler.stopping
-2. Disarm all Cron / Timer handles immediately (no further triggers can fire)
-3. Snapshot all scheduler-wide active runs (including in-flight runs whose entries were previously removed)
-4. If abortRunning === true (default), abort every active run's AbortController with AbortError
-5. Await physical settlement of all active runs up to shutdown.timeout (default 10_000ms)
-6. If any runs remain active after timeout, log scheduler.stopTimeout warning;
-   transition to "stopped", emit scheduler.stopped({ unfinished }), and clear task references
-7. close() / onModuleDestroy() then idempotently runs dispose() to clear timeout timers and registry state
-```
-
-```ts
-const scheduleModule = ScheduleModule.forRoot({
-  shutdown: {
-    timeout: 8_000,      // Keep smaller than @sunxjs/core's closeTimeout for clean headroom
-    abortRunning: true,  // Default true; set false to let active runs finish naturally up to timeout
-  },
-});
-
-// Override shutdown options on a specific stop() / close() call when needed
-await scheduler.stop({ timeout: 3_000, abortRunning: true });
-```
-
-## Complete Error Reference (`ScheduleError`)
-
-Every scheduler error extends `ScheduleError`. Branch on `instanceof` and typed fields rather than parsing error messages.
-
-| Error Class | Extra Fields | Typical Cause |
-|---|---|---|
-| `ScheduleError` | — | Base class for all `@sunxjs/schedule` errors |
-| `ScheduleConfigurationError` | — | Invalid `ScheduleModule.forRoot()`, `forRootAsync()`, `createScheduler()`, `stop()`, `pause()`, or `remove()` options |
-| `ScheduleDefinitionError` | — | Invalid Cron expression, IANA timezone, delay/interval range, ID, `maxConcurrent > 1` on `skip`/`once`, non-Singleton or empty provider, or module outside the app graph |
-| `DuplicateScheduleError` | `id: string` | Registering a schedule whose `id` is already taken |
-| `ScheduleLimitError` | `limit: number` | Registry hit `maxSchedules` with no evictable completed dynamic `once` entries |
-| `ScheduleNotFoundError` | `id: string` | `scheduler.trigger(id)` called with an unknown schedule ID |
-| `ScheduleFinishedError` | `id: string` | `scheduler.trigger(id)` called on a `once` task that already started or reached a terminal state |
-| `ScheduleStoppedError` | — | Calling `add()`, `trigger()`, `start()`, etc. while the scheduler is stopping, stopped, or disposed |
-| `ScheduleTimeoutError` | `id: string`, `timeout: number` | Passed as `AbortSignal.reason` and to `onError` when a run exceeds `timeout` |
-
 ## Next Steps
 
-- Return to [Architecture & Quick Start](./) for declarative decorators and discovery modes.
-- Continue to **[Extensions & Distributed Patterns](./extensions-and-patterns)** for composable `wrapExecution` hooks, `onError` alert routing, `SCHEDULE_EVENTS` metrics, and multi-replica HA patterns.
+- Learn timeout semantics, cooperative `AbortSignal` cancellation, and graceful shutdown draining: **[Timeouts & Cancellation](/en/infra/schedule/cancellation)**.
+- Wire `wrapExecution`, `ScheduleLock`, `onError`, `SCHEDULE_EVENTS`, all `ScheduleError` classes, and cluster HA patterns: **[Hooks, Events, Errors & Distributed Patterns](/en/infra/schedule/extensions-and-patterns)**.

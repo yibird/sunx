@@ -8,7 +8,7 @@ All `@sunxjs/logger` errors inherit from `LoggerError` and preserve the underlyi
 
 | Error Class | Extra Properties | When Thrown |
 |---|---|---|
-| `LoggerConfigurationError` | `cause?` | Invalid log level, empty file path, invalid `highWaterMark` / `maxBufferBytes` / `flushIntervalMs` / `rotate.*` / `maxEntries`, invalid `collisionStrategy` / `collisionPrefix` / `mask` / `sanitize`, or invalid `LoggerModule.forRoot()` / `forRootAsync()` options |
+| `LoggerConfigurationError` | `cause?` | Invalid log level, empty file path, invalid `highWaterMark` / `maxBufferBytes` / `flushInterval` / `rotate.*` / `maxEntries`, invalid `collisionStrategy` / `collisionPrefix` / `mask` / `sanitize`, or invalid `LoggerModule.forRoot()` / `forRootAsync()` options |
 | `LoggerTransportError` | `cause?`, `transport?: string` | Transport I/O write, rotation, explicit `flush()` / `close()` failure, or `FileTransport` `maxBufferBytes` backpressure drop |
 | `LoggerClosedError` | `cause?` | Restricted explicit operation attempted on a closed transport |
 

@@ -75,7 +75,7 @@ export class UploadController {
 :::info 多文件字段与 `limits` 校验时机
 
 - 当客户端对同一个表单键上传多个文件时，`ctx.body[field]` 会被折叠为数组；校验器会遍历 `FormData` 中的每一个 `Blob` 条目累计文件数并逐个检查 `maxFileSize` 与 `allowedMimeTypes`。
-- `limits` 参数必须合法（例如 `maxFileSize`、`maxFiles` 必须为正整数），非法配置会在控制器装饰期直接抛出 `HttpDefinitionError`。
+- `limits` 参数必须合法（`maxFileSize` 须为正整数 `> 0`，`maxFiles` 须为非负整数 `>= 0`），非法配置会在控制器装饰期直接抛出 `HttpDefinitionError`。
 - 默认情况下，校验层直接消费 `req` 以避免内存拷贝；如果处理器内还需要再次读取原始请求体，请在路由声明中显式添加 `preserveRawBody: true`。
 
 :::
@@ -106,7 +106,7 @@ const MAX_STREAM_BYTES = 100 * 1024 * 1024; // 100 MB
 
 @Controller("/uploads")
 export class StreamUploadController {
-  @Post("/raw", { timeoutMs: 120_000 })
+  @Post("/raw", { timeout: 120_000 })
   async uploadRaw(ctx: HttpContext) {
     const body = ctx.request.body;
     if (!body) {
@@ -179,7 +179,7 @@ const metadata = await tenantDisk.put(objectKey, file.stream(), {
 
 - **永远不要信任客户端文件名**：使用 `crypto.randomUUID()` 生成存储键名，原文件名仅存入数据库或对象元数据；切勿直接将 `file.name` 拼入磁盘路径，以防路径穿越。
 - **同时校验大小、数量与类型**：`limits.allowedMimeTypes` 仅校验请求头声明的 MIME，敏感场景应在落盘或入库前校验文件头魔数（Magic Bytes）。
-- **合理设置超时与取消**：大文件上传路由通过 `{ timeoutMs: 120_000 }` 覆盖全局默认超时（默认 `30_000` ms），并使用 `ctx.signal` / `ctx.onAbort()` 及时中止下游写入与清理临时文件（详见 [请求取消与超时](/web/cancellation)）。
+- **合理设置超时与取消**：若配置了全局或 Controller 超时，大文件上传路由可通过 `{ timeout: 120_000 }`（或 `{ timeout: 0 }`）单独覆盖，并使用 `ctx.signal` / `ctx.onAbort()` 及时中止下游写入与清理临时文件（详见 [请求取消](/web/cancellation) 与 [请求超时](/web/timeouts)）。
 
 ## 下一步
 

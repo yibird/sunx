@@ -24,7 +24,7 @@ const rpcModule = RpcModule.forRootAsync({
   useFactory: (users: UserService) => ({
     prefix: "/rpc",                // Mount prefix (default "/rpc")
     maxBodyBytes: 1024 * 1024,     // 1 MiB body limit
-    timeoutMs: 10_000,             // Unary timeout (ms)
+    timeout: 10_000,             // Unary timeout (ms)
     exposeInternalErrors: false,   // Never leak unexpected 500 messages in production
     router: defineRpcRouter({
       users: defineRpcRouter({
@@ -82,8 +82,8 @@ const user = await caller.users.getById.query({ id: "u-1" });
 | `interceptors` | `readonly RpcInterceptor[]` | `[]` | Global onion interceptors (outermost to innermost) |
 | `observer` / `observers` | `RpcObserver \| readonly RpcObserver[]` | `[]` | Side-channel telemetry hooks (errors isolated) |
 | `maxBodyBytes` | `number` | `1_048_576` (1 MiB) | Streaming request body byte limit (`RpcPayloadTooLargeError` / `413`) |
-| `timeoutMs` | `number` | `0` (unlimited) | Server-side Unary timeout (`RpcTimeoutError` / `504`) |
-| `shutdownTimeoutMs` | `number` | `10_000` | Graceful drain timeout on `close()` |
+| `timeout` | `number` | `0` (unlimited) | Server-side Unary timeout (`RpcTimeoutError` / `504`) |
+| `shutdownTimeout` | `number` | `10_000` | Graceful drain timeout on `close()` |
 | `exposeInternalErrors` | `boolean` | `false` | Expose unknown 500 error messages to clients |
 
 ---
@@ -99,12 +99,12 @@ import type { AppRouter } from "../server/router.ts";
 export const rpc = createRpcClient<AppRouter>({
   baseUrl: "https://api.example.com/rpc",
   headers: async () => ({ authorization: `Bearer ${await getToken()}` }),
-  timeoutMs: 8_000,
+  timeout: 8_000,
   maxGetUrlLength: 2048, // Auto-falls back to POST for long query payloads
 });
 
-// Per-call overrides (headers, timeoutMs, method, signal)
-const user = await rpc.users.getById.query({ id: "u-1" }, { method: "POST", timeoutMs: 3_000 });
+// Per-call overrides (headers, timeout, method, signal)
+const user = await rpc.users.getById.query({ id: "u-1" }, { method: "POST", timeout: 3_000 });
 
 // Cancelable server streaming
 const ac = new AbortController();

@@ -471,7 +471,7 @@ export interface CacheObservation {
     | "has" | "getTtl" | "keys" | "delByPattern"
     | "clear" | "close";
   readonly outcome: "hit" | "miss" | "success" | "error";
-  readonly durationMs: number;
+  readonly duration: number;
   readonly error?: unknown;
 }
 ```
@@ -485,7 +485,7 @@ export interface CacheObservation {
 import { CacheModule, type CacheObservation, type CacheObserver } from "@sunxjs/cache";
 import { cacheTelemetry } from "@sunxjs/observability";
 
-function createSlowLogObserver(thresholdMs: number): CacheObserver {
+function createSlowLogObserver(threshold: number): CacheObserver {
   let hits = 0;
   let misses = 0;
 
@@ -499,19 +499,19 @@ function createSlowLogObserver(thresholdMs: number): CacheObserver {
       if (obs.outcome === "error") {
         console.error("[cache:error]", {
           operation: obs.operation,
-          durationMs: Number(obs.durationMs.toFixed(2)),
+          duration: Number(obs.duration.toFixed(2)),
           error: obs.error,
         });
         return;
       }
 
-      if (obs.durationMs >= thresholdMs) {
+      if (obs.duration >= threshold) {
         const total = hits + misses;
         const hitRate = total > 0 ? ((hits / total) * 100).toFixed(1) : "n/a";
         console.warn("[cache:slow]", {
           operation: obs.operation,
           outcome: obs.outcome,
-          durationMs: Number(obs.durationMs.toFixed(2)),
+          duration: Number(obs.duration.toFixed(2)),
           localHitRatePct: hitRate,
         });
       }
@@ -543,8 +543,7 @@ export const cacheModule = CacheModule.forRoot({
 | 选项 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
 | `prefix` | `string` | 随机 `sunx-contract:<uuid>:` | 本次运行的物理 Key 前缀，避免污染共享后端的真实数据 |
-| `ttl` | `boolean` | `true` | 是否验证 TTL 写入与过期（不支持 TTL 的 Store 可设为 `false`，仍校验无 TTL 返回 `-1`） |
-| `ttlMs` | `number` | `20` | TTL 过期验证的等待基数（毫秒）；网络型后端（如 Redis）建议设为 `80`–`150` 以减少抖动 |
+| `ttl` | `boolean \| number` | `20` | `false` 跳过 TTL 过期校验（仍校验无 TTL 返回 `-1`）；`true` 使用 `20ms`；正数指定等待基数（毫秒，Redis 等网络后端建议 `80`–`150`） |
 | `keys` | `boolean` | 自动推断（是否实现 `keys()`） | 是否强制验证可选 `keys()` 能力 |
 | `close` | `boolean` | `false` | 是否先清理测试 Key 再验证可选 `close()` |
 | `sleep` | `(ms: number) => Promise<void>` | `setTimeout` | 自定义等待函数（单元测试中可注入虚拟时钟推进函数） |
@@ -556,7 +555,7 @@ export const cacheModule = CacheModule.forRoot({
 | 选项 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
 | `namespace` | `string` | 随机合法命名空间 | 测试消息使用的 `namespace`（不含 `:`、`*`、`?` 与空白） |
-| `timeoutMs` | `number` | `2_000` | 等待消息与重连回调的超时上限（毫秒） |
+| `timeout` | `number` | `2_000` | 等待消息与重连回调的超时上限（毫秒） |
 | `reconnect` | `() => void \| Promise<void>` | `undefined` | 提供时验证可选 `onReconnect()`：调用该函数应触发已注册的重连回调 |
 | `close` | `boolean` | `false` | 是否验证可选 `close()` |
 
@@ -586,8 +585,7 @@ describe("Redis cache adapters contract verification", () => {
   test("RedisCacheStore 满足完整 CacheStore 契约", async () => {
     const store = new RedisCacheStore({ client: redis, ownsClient: false });
     await verifyCacheStoreContract(store, {
-      ttl: true,
-      ttlMs: 100, // 针对网络往返放宽 TTL 验证窗口
+      ttl: 100, // 针对网络往返放宽 TTL 验证窗口
       keys: true,
       close: true, // ownsClient: false，安全验证 store.close() 不会关闭共享 client
     });
@@ -602,7 +600,7 @@ describe("Redis cache adapters contract verification", () => {
     });
 
     await verifyCacheNotifierContract(notifier, {
-      timeoutMs: 3_000,
+      timeout: 3_000,
       reconnect: () => notifier.emitReconnect(),
       close: true,
     });

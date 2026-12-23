@@ -12,7 +12,7 @@ Without concurrency isolation, a single sluggish "export PDF report" endpoint ca
 
 - **`maxConcurrent`**: Maximum simultaneous executions (required positive integer).
 - **`maxQueue`**: Maximum waiters queued when all slots are busy (defaults to `0` = immediate rejection).
-- **`queueTimeoutMs`**: Optional max time a request may wait in the queue before rejecting with `BulkheadRejectedError` (`reason: "queue-timeout"`).
+- **`queueTimeout`**: Optional max time a request may wait in the queue before rejecting with `BulkheadRejectedError` (`reason: "queue-timeout"`).
 - **Fairness & leak safety**: Released slots hand off directly to the head of the queue (no race steals); aborting the caller's `AbortSignal` removes a waiter immediately; `dispose()` rejects all queued waiters cleanly (`reason: "disposed"`).
 
 ## Runnable Example
@@ -25,7 +25,7 @@ const reportBulkhead = bulkhead({
   name: "report-export",
   maxConcurrent: 2,     // run at most 2 exports at once
   maxQueue: 1,          // allow at most 1 queued waiter
-  queueTimeoutMs: 500,  // reject if queued longer than 500ms
+  queueTimeout: 500,  // reject if queued longer than 500ms
 });
 
 const slowJob = (id: number) =>

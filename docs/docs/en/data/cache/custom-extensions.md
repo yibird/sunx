@@ -471,7 +471,7 @@ export interface CacheObservation {
     | "has" | "getTtl" | "keys" | "delByPattern"
     | "clear" | "close";
   readonly outcome: "hit" | "miss" | "success" | "error";
-  readonly durationMs: number;
+  readonly duration: number;
   readonly error?: unknown;
 }
 ```
@@ -485,7 +485,7 @@ export interface CacheObservation {
 import { CacheModule, type CacheObservation, type CacheObserver } from "@sunxjs/cache";
 import { cacheTelemetry } from "@sunxjs/observability";
 
-function createSlowLogObserver(thresholdMs: number): CacheObserver {
+function createSlowLogObserver(threshold: number): CacheObserver {
   let hits = 0;
   let misses = 0;
 
@@ -499,19 +499,19 @@ function createSlowLogObserver(thresholdMs: number): CacheObserver {
       if (obs.outcome === "error") {
         console.error("[cache:error]", {
           operation: obs.operation,
-          durationMs: Number(obs.durationMs.toFixed(2)),
+          duration: Number(obs.duration.toFixed(2)),
           error: obs.error,
         });
         return;
       }
 
-      if (obs.durationMs >= thresholdMs) {
+      if (obs.duration >= threshold) {
         const total = hits + misses;
         const hitRate = total > 0 ? ((hits / total) * 100).toFixed(1) : "n/a";
         console.warn("[cache:slow]", {
           operation: obs.operation,
           outcome: obs.outcome,
-          durationMs: Number(obs.durationMs.toFixed(2)),
+          duration: Number(obs.duration.toFixed(2)),
           localHitRatePct: hitRate,
         });
       }
@@ -543,8 +543,7 @@ Verifies missing-key behavior, CRUD round-trips, `getTtl() === -1` for persisten
 | Option | Type | Default | Description |
 |---|---|---|---|
 | `prefix` | `string` | Random `sunx-contract:<uuid>:` | Physical key prefix for test isolation on shared backends |
-| `ttl` | `boolean` | `true` | Verifies TTL writes and expiry (`false` skips expiry test while still verifying `-1` for non-expiring keys) |
-| `ttlMs` | `number` | `20` | Base expiration window in ms; use `80`–`150` for networked stores like Redis to avoid jitter |
+| `ttl` | `boolean \| number` | `20` | `false` skips TTL expiry checks (still verifies `-1` for non-expiring keys); `true` uses `20ms`; positive number sets custom ms (use `80`–`150` for Redis) |
 | `keys` | `boolean` | Auto (`typeof store.keys === "function"`) | Explicitly enables/disables optional `keys()` verification |
 | `close` | `boolean` | `false` | Cleans up test keys and then verifies optional `close()` |
 | `sleep` | `(ms: number) => Promise<void>` | `setTimeout` | Custom wait helper (inject a virtual clock advance function in unit tests) |
@@ -556,7 +555,7 @@ Verifies publish/subscribe delivery, intact `id`/`namespace`/`keys` fields, post
 | Option | Type | Default | Description |
 |---|---|---|---|
 | `namespace` | `string` | Random valid namespace | Namespace used on contract test messages (no `:`, `*`, `?`, or whitespace) |
-| `timeoutMs` | `number` | `2_000` | Max wait in ms for message delivery and reconnect callbacks |
+| `timeout` | `number` | `2_000` | Max wait in ms for message delivery and reconnect callbacks |
 | `reconnect` | `() => void \| Promise<void>` | `undefined` | When provided, invokes this hook to verify optional `onReconnect()` delivery |
 | `close` | `boolean` | `false` | Verifies optional `close()` |
 
@@ -586,8 +585,7 @@ describe("Redis cache adapters contract verification", () => {
   test("RedisCacheStore satisfies CacheStore contract", async () => {
     const store = new RedisCacheStore({ client: redis, ownsClient: false });
     await verifyCacheStoreContract(store, {
-      ttl: true,
-      ttlMs: 100, // Give networked Redis a comfortable margin
+      ttl: 100, // Give networked Redis a comfortable margin
       keys: true,
       close: true, // ownsClient: false keeps shared RedisClient open for subsequent tests
     });
@@ -602,7 +600,7 @@ describe("Redis cache adapters contract verification", () => {
     });
 
     await verifyCacheNotifierContract(notifier, {
-      timeoutMs: 3_000,
+      timeout: 3_000,
       reconnect: () => notifier.emitReconnect(),
       close: true,
     });

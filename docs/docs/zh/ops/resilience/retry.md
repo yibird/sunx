@@ -18,7 +18,7 @@ title: 重试与重试预算
 ## 核心选项一览
 
 - `maxAttempts`：总尝试次数（**包含首次调用**），默认 `3`。
-- `backoff`：`"fixed" | "linear" | "exponential"`（默认 `"exponential"`），配合 `baseDelayMs`（默认 `100`）、`maxDelayMs`（默认 `30_000`）、`factor`（默认 `2`）。
+- `backoff`：`"fixed" | "linear" | "exponential"`（默认 `"exponential"`），配合 `baseDelay`（默认 `100`）、`maxDelay`（默认 `30_000`）、`factor`（默认 `2`）。
 - `jitter`：`"none" | "full"`（默认）`| "equal" | "decorrelated"`。也导出了纯函数 `calculateRetryDelay()` 方便单测或复用。
 - `shouldRetry`：默认已自动排除 `CircuitOpenError`、`BulkheadRejectedError`、`RateLimitExceededError`、`ResilienceConfigurationError`、`ResilienceClosedError`、`ResiliencePolicyNotFoundError` 与 `AbortError`，绝不会对已熔断或已限流的服务空转重试。
 - `shouldRetryResult` & `retryAfter`：即使函数没抛异常（例如 `fetch` 返回了 `429` / `503` `Response`），也可按返回值触发重试，并优先尊重服务端返回的 `Retry-After` 响应头！
@@ -31,7 +31,7 @@ import { retry, RetryBudget } from "@sunxjs/resilience";
 
 // 10 秒滑动窗口内，重试流量最多占正常请求的 20%（低流量时每秒至少保留 10 次保底重试）
 const paymentRetryBudget = new RetryBudget({
-  ttlMs: 10_000,
+  ttl: 10_000,
   retryRatio: 0.2,
   minRetriesPerSecond: 10,
   bucketCount: 10,
@@ -41,8 +41,8 @@ const gatewayRetry = retry({
   name: "payment-retry",
   maxAttempts: 3,
   backoff: "exponential",
-  baseDelayMs: 50,
-  maxDelayMs: 2_000,
+  baseDelay: 50,
+  maxDelay: 2_000,
   factor: 2,
   jitter: "full",
   budget: paymentRetryBudget,
@@ -55,8 +55,8 @@ const gatewayRetry = retry({
     }
     return undefined;
   },
-  onRetry: ({ attempt, maxAttempts, delayMs, reason }) => {
-    console.log(`Retry #${attempt}/${maxAttempts} in ${delayMs}ms (reason=${reason})`);
+  onRetry: ({ attempt, maxAttempts, delay, reason }) => {
+    console.log(`Retry #${attempt}/${maxAttempts} in ${delay}ms (reason=${reason})`);
   },
 });
 

@@ -108,7 +108,7 @@ export class OrdersController {
 
 ```ts
 import { defineModule } from "@sunxjs/core";
-import { ErrorFilter, HttpFactory, HttpModule } from "@sunxjs/http";
+import { HttpFactory, HttpModule } from "@sunxjs/http";
 import { AuthModule } from "@sunxjs/auth";
 import { HttpAuthModule } from "@sunxjs/auth/http";
 import { userAuth, userHttp } from "./auth.ts";

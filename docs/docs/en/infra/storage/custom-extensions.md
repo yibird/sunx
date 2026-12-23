@@ -1,40 +1,40 @@
 ---
-title: Custom Drivers & Extensions
+title: Custom Drivers, Observability & Errors
 ---
 
-# Custom Drivers & Extensions
+# Custom Drivers, Observability & Errors
 
-`@sunxjs/storage` stays easy to extend because its `StorageDriver` contract is intentionally minimal: a driver only persists, reads, deletes, and lists physical keys, while the `Storage` facade takes care of key validation, namespace sandboxing, streaming size caps, copy/batch-delete fallbacks, error wrapping, and telemetry.
+`@sunxjs/storage` stays easy to extend because its `StorageDriver` contract is intentionally minimal: drivers only store, read, delete, and list physical keys, while the `Storage` facade centrally handles key validation, prefix sandboxing, streaming size limits, metadata freezing, error wrapping, and observability.
 
-This chapter walks through **4 complete runnable demos**: building a driver from scratch, decorating any existing driver with transparent AES-GCM encryption, writing custom observers and key utilities, and validating drivers with the official contract test suite.
+This chapter covers four extension pillars:
+1. Facade vs. `StorageDriver` responsibility boundaries
+2. Writing a custom driver (`SqliteStorageDriver`) and a transparent encryption decorator (`EncryptedStorageDriver`)
+3. Side-channel observability (`StorageObserver` & `StorageObservation`)
+4. Complete 8-class `StorageError` hierarchy and HTTP error mapping
 
 ---
 
-## Facade vs. Driver Responsibilities
-
-Before writing a driver, check what the `Storage` facade already handles for you:
+## 1. Facade vs. `StorageDriver` Responsibilities
 
 | Concern | Handled by `Storage` Facade | Implemented by `StorageDriver` |
-|---|---|---|
-| Closed-state checks (`StorageClosedError`) | Enforced automatically | Only implement idempotent `close?()` if holding resources |
-| Key & prefix validation | Calls `normalizeStorageKey` / `normalizeStoragePrefix` | Optionally call the same helpers if the driver is also used standalone |
-| Namespace `prefix` & `scope()` | Translates logical ↔ physical keys and strips prefixes on return | Operates purely on physical keys |
+| --- | --- | --- |
+| Closed-state checks (`StorageClosedError`) | Enforced automatically | Implement idempotent `close?()` only if holding handles/connections |
+| Key & prefix validation | Calls `normalizeStorageKey` / `normalizeStoragePrefix` | Optionally reuse the same helpers if the driver may be called directly |
+| `prefix` & `scope()` sandboxing | Translates logical ↔ physical keys and strips prefixes on return | Operates purely on physical keys |
 | `maxObjectSize` guard | Known-size precheck + chunk-counting stream wrapper + copy check | Not needed (except driver-wide quotas) |
-| Metadata immutability | Freezes returned `StorageObjectMetadata` & `customMetadata` | Return `StorageObjectMetadata` |
-| Error wrapping & logging | Wraps non-`StorageError` throws into `StorageDriverError` and logs | Return `undefined`/`false` on misses; throw raw I/O errors |
-| Telemetry (`StorageObserver`) | Records timing, bytes, outcome (`success`/`miss`/`error`), isolates errors | No instrumentation boilerplate |
+| Metadata immutability (`Object.freeze`) | Freezes returned metadata and `customMetadata` | Return `StorageObjectMetadata` |
+| Error wrapping & structured logging | Wraps non-`StorageError` throws into `StorageDriverError` and logs | Return `undefined` / `false` on misses; throw raw I/O errors |
+| Telemetry (`StorageObserver`) | Records timing, bytes, outcome (`success`/`miss`/`error`), isolates errors | Zero instrumentation boilerplate |
 | Batch `deleteMany` | Deduplicates keys & falls back to bounded concurrency (`16`) `delete()` | **Optional**: implement when backend supports native batch/transactional delete |
-| `copy` & `move` | Falls back to streaming `get` → `put` for `copy`; orchestrates `move` safely | **Optional**: implement `copy?()` for server-side zero-copy |
-| `presign` | Validates `method` & `expiresInSeconds`; throws `StorageCapabilityError` if absent | **Optional**: implement only if backend supports presigned URLs |
-| Core I/O (6 required methods) | Delegates to driver | **Required**: `name`, `put`, `get`, `stat`, `exists`, `delete`, `list` |
+| `copy` & `move` | Falls back to streaming `get → put` for `copy`; orchestrates `move` safely | **Optional**: implement `copy?()` for server-side zero-copy |
+| `presign` | Validates `method` & `expiresInSeconds`; throws `StorageCapabilityError` if absent | **Optional**: implement only when backend supports presigned URLs |
+| Core interface (`name` + 6 methods) | Delegates to driver | **Required**: `name`, `put`, `get`, `stat`, `exists`, `delete`, `list` |
 
 ---
 
-## Example 1: Implementing a Custom Driver (`SqliteStorageDriver`)
+## 2. Example 1: Writing `SqliteStorageDriver` from Scratch
 
-For single-node or edge apps that want small assets and config blobs stored inside the same SQLite database (single-file backups, transactional deletes), you can build a zero-dependency `SqliteStorageDriver` directly on Bun's built-in `bun:sqlite`.
-
-Below is a **complete, runnable** driver implementing `Range` reads, `delimiter` folder folding, cursor pagination, transactional `deleteMany()`, native `copy()`, optional `presign()` (throwing `StorageCapabilityError` when omitted), and idempotent `close()`:
+Single-node or edge apps often benefit from storing small assets and snapshots inside the same SQLite database for single-file backups and transactional deletes. Below is a complete, runnable `SqliteStorageDriver` built on Bun's built-in `bun:sqlite` supporting `Range` slicing, `delimiter` folding, cursor pagination, transactional `deleteMany()`, native `copy()`, and optional `presign()`:
 
 ```ts
 // sqlite-storage-driver.ts
@@ -96,7 +96,6 @@ async function readStorageData(data: StorageData): Promise<Uint8Array> {
   }
   if (data instanceof Blob) return new Uint8Array(await data.arrayBuffer());
 
-  // ReadableStream<Uint8Array>
   const reader = data.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -249,7 +248,7 @@ export class SqliteStorageDriver implements StorageDriver {
     return result.changes > 0;
   }
 
-  /** Native transactional batch delete returning the exact number of deleted objects */
+  /** Native transactional batch delete returning the exact deleted count */
   async deleteMany(keys: readonly string[]): Promise<number> {
     if (keys.length === 0) return 0;
     const uniqueKeys = Array.from(new Set(keys.map((k) => normalizeStorageKey(k))));
@@ -277,7 +276,8 @@ export class SqliteStorageDriver implements StorageDriver {
       .get(src);
     if (!source) throw new StorageNotFoundError(src);
 
-    const contentType = options?.contentType ?? source.content_type ?? inferContentType(dst) ?? null;
+    const contentType =
+      options?.contentType ?? source.content_type ?? inferContentType(dst) ?? null;
     const customMetadataJson = options?.customMetadata
       ? JSON.stringify(options.customMetadata)
       : source.custom_metadata;
@@ -345,9 +345,10 @@ export class SqliteStorageDriver implements StorageDriver {
     const remaining = after === undefined ? entries : entries.filter((e) => e.sortKey > after);
     const truncated = remaining.length > limit;
     const page = truncated ? remaining.slice(0, limit) : remaining;
-    const nextCursor = truncated && page.length > 0
-      ? Buffer.from(page[page.length - 1]!.sortKey, "utf8").toString("base64url")
-      : undefined;
+    const nextCursor =
+      truncated && page.length > 0
+        ? Buffer.from(page[page.length - 1]!.sortKey, "utf8").toString("base64url")
+        : undefined;
 
     return Object.freeze({
       objects: Object.freeze(page.filter((e) => e.kind === "object").map((e) => e.meta)),
@@ -377,15 +378,15 @@ export class SqliteStorageDriver implements StorageDriver {
 
 ---
 
-## Example 2: Decorator Pattern — Transparent AES-GCM Encryption (`EncryptedStorageDriver`)
+## 3. Example 2: Decorator Pattern — Transparent AES-256-GCM Encryption
 
-Because `StorageDriver` is tiny and orthogonal, you can wrap **any** driver (`MemoryStorageDriver`, `LocalStorageDriver`, `S3StorageDriver`, or `SqliteStorageDriver`) in a decorator to layer on client-side encryption, compression, tenant quotas, or auditing without modifying the underlying driver.
+Wrap **any** `StorageDriver` (`MemoryStorageDriver`, `LocalStorageDriver`, `S3StorageDriver`, or `SqliteStorageDriver`) with a decorator to layer on client-side encryption, compression, or auditing without touching the underlying driver.
 
-`EncryptedStorageDriver` below uses standard Web Crypto `AES-256-GCM`:
+`EncryptedStorageDriver` uses Web Crypto `AES-256-GCM`:
 
-- Generates a fresh 12-byte random IV per write, using the envelope `[4B magic "SXE1"][12B IV][ciphertext + 16B GCM auth tag]` (32-byte fixed overhead).
-- Binds the normalized physical `key` as GCM `additionalData` (AAD), preventing ciphertext-swapping attacks across keys.
-- Intentionally omits `copy()` so the `Storage` facade falls back to `get → put`, re-encrypting under the destination key with a fresh IV and new AAD; intentionally throws `StorageCapabilityError` on `presign()` so raw ciphertext is never exposed via direct URLs.
+- Generates a fresh 12-byte random IV per write using the envelope `[4B magic "SXE1"][12B IV][ciphertext + 16B GCM tag]` (32-byte fixed overhead).
+- Binds the normalized physical `key` as GCM `additionalData` (AAD), preventing ciphertext swapping across keys.
+- Intentionally omits `copy()` so the `Storage` facade re-encrypts via `get → put` with a new IV and destination AAD, and throws `StorageCapabilityError` on `presign()` so raw ciphertext is never exposed over direct URLs.
 
 ```ts
 // encrypted-storage-driver.ts
@@ -456,10 +457,6 @@ export class EncryptedStorageDriver implements StorageDriver {
   readonly #inner: StorageDriver;
   readonly #keyPromise: Promise<CryptoKey>;
 
-  /**
-   * @param inner Any underlying StorageDriver to wrap
-   * @param rawSecret32Bytes 32-byte (256-bit) AES-GCM master key
-   */
   constructor(inner: StorageDriver, rawSecret32Bytes: Uint8Array) {
     if (rawSecret32Bytes.byteLength !== 32) {
       throw new RangeError("AES-256-GCM key must be exactly 32 bytes.");
@@ -581,15 +578,12 @@ export class EncryptedStorageDriver implements StorageDriver {
 
   #toPlaintextMetadata(raw: StorageObjectMetadata, knownPlainSize?: number): StorageObjectMetadata {
     const size = knownPlainSize ?? Math.max(0, raw.size - ENVELOPE_OVERHEAD);
-    return Object.freeze({
-      ...raw,
-      size,
-    });
+    return Object.freeze({ ...raw, size });
   }
 }
 ```
 
-Drop it right into `createStorage()` or `StorageModule.forRoot()`:
+Use it identically to any built-in driver:
 
 ```ts
 import { createStorage, S3StorageDriver } from "@sunxjs/storage";
@@ -602,20 +596,35 @@ const encryptedS3 = new EncryptedStorageDriver(
 );
 
 const vault = createStorage({ driver: encryptedS3, ownsDriver: true });
-await vault.put("contracts/c-001.pdf", pdfBytes); // Stored as AES-256-GCM ciphertext in S3
+await vault.put("contracts/c-001.pdf", pdfBytes); // Persisted to S3 as AES-256-GCM ciphertext
 ```
 
 ---
 
-## Example 3: Custom `StorageObserver` & Key / MIME Utilities
+## 4. Observability (`StorageObserver` & `StorageObservation`)
 
-### Custom Side-Channel Observer (`StorageObserver`)
+After every public operation, `Storage` emits a frozen `StorageObservation` to configured `observer` / `observers`.
 
-After every public operation, `Storage` emits a frozen `StorageObservation` to `observer` / `observers`:
+### `StorageObservation` Fields
 
-- Fields: `operation`, `driver`, `outcome` (`"success" | "miss" | "error"`), `durationMs`, `bytes?`, and `error?`.
-- **Deliberately omits the raw business key** to avoid high-cardinality metric explosions and PII leakage.
-- Both synchronous throws and async rejections inside observers are isolated by `Storage` and never break business calls.
+| Field | Type | Description |
+| --- | --- | --- |
+| `operation` | `StorageOperation` | `"put" \| "get" \| "stat" \| "exists" \| "delete" \| "deleteMany" \| "copy" \| "move" \| "list" \| "presign" \| "close"` |
+| `driver` | `string` | Underlying driver name (`driver.name`) |
+| `outcome` | `StorageOperationOutcome` | `"success"`, `"miss"` (not found or 0 deleted), or `"error"` |
+| `duration` | `number` | Operation elapsed duration in milliseconds |
+| `bytes` | `number \| undefined` | Byte count transferred or inspected (e.g. `put`, `get`, `stat`, `copy`, `move`) |
+| `error` | `unknown` | Thrown error when `outcome === "error"` |
+
+:::info Privacy & Fault Isolation
+
+- `StorageObservation` **deliberately omits raw object keys**, preventing high-cardinality label explosions and PII leaks in metrics/traces.
+- Both synchronous throws and async rejections inside observers are strictly isolated so telemetry bugs never fail storage operations or block sibling observers.
+- Observers configured at the top level of `StorageManagerOptions` are inherited automatically by disks that do not override them; `scope()` views share their root's observer list.
+
+:::
+
+### Custom `StorageObserver` Example
 
 ```ts
 import {
@@ -625,14 +634,28 @@ import {
   type StorageObserver,
 } from "@sunxjs/storage";
 
+interface OpStats {
+  count: number;
+  misses: number;
+  errors: number;
+  bytes: number;
+  totalDuration: number; // Cumulative duration in milliseconds
+}
+
 class LatencyAndThroughputObserver implements StorageObserver {
-  readonly stats = new Map<string, { count: number; misses: number; errors: number; bytes: number; totalMs: number }>();
+  readonly stats = new Map<string, OpStats>();
 
   onOperation(obs: StorageObservation): void {
     const key = `${obs.driver}:${obs.operation}`;
-    const entry = this.stats.get(key) ?? { count: 0, misses: 0, errors: 0, bytes: 0, totalMs: 0 };
+    const entry = this.stats.get(key) ?? {
+      count: 0,
+      misses: 0,
+      errors: 0,
+      bytes: 0,
+      totalDuration: 0,
+    };
     entry.count++;
-    entry.totalMs += obs.durationMs;
+    entry.totalDuration += obs.duration;
     if (obs.bytes !== undefined) entry.bytes += obs.bytes;
     if (obs.outcome === "miss") entry.misses++;
     if (obs.outcome === "error") entry.errors++;
@@ -641,122 +664,83 @@ class LatencyAndThroughputObserver implements StorageObserver {
 }
 
 const metricsObserver = new LatencyAndThroughputObserver();
-const storage = createStorage({
+await using storage = createStorage({
   driver: new MemoryStorageDriver(),
-  // Can be combined alongside storageTelemetry(telemetry, { disk: "uploads" }) from @sunxjs/observability
+  // Can be combined alongside storageTelemetry(...) from @sunxjs/observability
   observers: [metricsObserver],
   ownsDriver: true,
 });
 
-await storage.put("reports/q1.json", JSON.stringify({ revenue: 128000 }));
+await storage.putJson("reports/q1.json", { revenue: 128000 });
 await storage.get("reports/q1.json");
 await storage.get("reports/missing.json"); // outcome === "miss"
 
 console.log(Object.fromEntries(metricsObserver.stats));
-await storage.close();
 ```
 
-### Exported Key Normalization & MIME Helpers
+---
 
-When writing custom drivers, CDN signers, or access guards, reuse the five pure helper functions exported from `@sunxjs/storage` so your key rules match the facade identically:
+## 5. Complete Error Hierarchy (All 8 `StorageError` Classes)
+
+All public errors extend `StorageError`. Branch using `instanceof` and typed properties — **never parse `error.message`**:
+
+```text
+StorageError (base class, cause?)
+├── StorageConfigurationError  (invalid options, disk name, Range, list/presign args, or driver)
+├── StorageKeyError            (invalid/overlong key or prefix, or local symlink escape)
+├── StorageNotFoundError       (extra field: key)
+├── StorageDriverError         (extra fields: operation, driver, cause?)
+├── StorageCapabilityError     (extra fields: capability, driver)
+├── StorageSizeLimitError      (extra fields: maxBytes, actualBytes?)
+└── StorageClosedError         (operating on a closed Storage, scoped view, or StorageManager)
+```
+
+| Error Class | Extra Readonly Fields | Typical Trigger | Recommended Handling |
+| --- | --- | --- | --- |
+| `StorageError` | `cause?` | Base storage error; also thrown on `putJson()` serialization failure or `getJson()` invalid JSON (`cause: SyntaxError`) | Fallback `500` or alert on corrupt payload |
+| `StorageConfigurationError` | `cause?` | Invalid config, disk name, `StorageRange`, `list` args, `presign` method, driver shape, or `putJson(key, undefined)` | Fail fast at startup or fix caller input |
+| `StorageKeyError` | `cause?` | Empty key/prefix, control chars / `\` / `..` / drive prefix / UNC / `//`, overlong key, or local symlink escape | Map to HTTP `400 Bad Request` |
+| `StorageNotFoundError` | `key: string` | Missing object in `getOrThrow()`, `copy()`, or `move()` | Map to HTTP `404 Not Found` |
+| `StorageDriverError` | `operation: StorageOperation`, `driver: string`, `cause?` | Underlying driver I/O error, disk full, S3 network timeout, or permission error | Log structured error with `cause`; retry/circuit-break or return `502` / `503` |
+| `StorageCapabilityError` | `capability: string`, `driver: string` | Unsupported capability (e.g. unconfigured `presign()`, or non-empty `customMetadata` on `S3StorageDriver`) | Fall back to server-proxied streaming or adjust disk config |
+| `StorageSizeLimitError` | `maxBytes: number`, `actualBytes?: number` | Exceeds `StorageOptions.maxObjectSize` or `MemoryStorageDriver` `maxBytes` / `maxObjects` | Map to HTTP `413 Payload Too Large` or `400` |
+| `StorageClosedError` | `cause?` | Calling any method on a closed `Storage`, scoped view, or `StorageManager` | Return `503 Service Unavailable` during shutdown drain |
+
+### Example: Centralized HTTP Error Mapper
 
 ```ts
 import {
-  inferContentType,
-  joinStorageKey,
-  normalizeStorageKey,
-  normalizeStoragePrefix,
-  stripStoragePrefix,
+  BadRequestError,
+  NotFoundError,
+  ServiceUnavailableError,
+} from "@sunxjs/http";
+import {
+  StorageClosedError,
+  StorageDriverError,
+  StorageKeyError,
+  StorageNotFoundError,
+  StorageSizeLimitError,
 } from "@sunxjs/storage";
 
-// 1. Normalize a single object key (strips one leading "/" by default; blocks "..", "\\", control chars)
-const key = normalizeStorageKey("/avatars/u-42.webp"); // "avatars/u-42.webp"
-
-// 2. Normalize a namespace prefix (set preserveTrailingSlash: true for list() directory boundaries)
-const ns = normalizeStoragePrefix("/tenants/acme/"); // "tenants/acme"
-const listPrefix = normalizeStoragePrefix("logs/2026/", { preserveTrailingSlash: true }); // "logs/2026/"
-
-// 3. Safely join prefix + logical key (enforcing combined UTF-8 byte length <= maxKeyLength)
-const physicalKey = joinStorageKey(ns, key); // "tenants/acme/avatars/u-42.webp"
-
-// 4. Strip namespace prefix back to logical key (returns undefined if outside namespace)
-const logicalKey = stripStoragePrefix(physicalKey, ns); // "avatars/u-42.webp"
-const outside = stripStoragePrefix("tenants/other/avatars/u-42.webp", ns); // undefined
-
-// 5. Infer MIME type from file extension (37 built-in text/image/audio/video/font/archive extensions)
-console.log(inferContentType("docs/readme.md")); // "text/markdown; charset=utf-8"
-console.log(inferContentType("assets/logo.svg")); // "image/svg+xml"
-console.log(inferContentType("archive/raw")); // undefined
+export function rethrowAsHttpError(error: unknown): never {
+  if (error instanceof StorageKeyError) {
+    throw new BadRequestError("Invalid storage object key.");
+  }
+  if (error instanceof StorageSizeLimitError) {
+    throw new BadRequestError(`Object exceeds maximum size (${error.maxBytes} bytes).`);
+  }
+  if (error instanceof StorageNotFoundError) {
+    throw new NotFoundError(`Object "${error.key}" not found.`);
+  }
+  if (error instanceof StorageClosedError || error instanceof StorageDriverError) {
+    throw new ServiceUnavailableError("Storage backend temporarily unavailable.");
+  }
+  throw error;
+}
 ```
 
 ---
 
-## Example 4: Official Driver Contract Test Suite (`@sunxjs/storage/testing`)
+## Next Steps
 
-`verifyStorageDriverContract()` from `@sunxjs/storage/testing` is test-runner agnostic and verifies **10 core contract areas** for any `StorageDriver`:
-
-1. Missing-object semantics (`get` / `stat` return `undefined`, `exists` / `delete` return `false`)
-2. Text write, metadata, and overwrite behavior
-3. 0-byte empty object write/read/stat
-4. Binary `Uint8Array`, JSON, and `ReadableStream<Uint8Array>` round-trips
-5. `Range` edge cases (middle slice, read-to-EOF, empty `start === end`, past-EOF `start >= size`)
-6. Optional native `copy()` (including throwing on missing source)
-7. `list()` prefix filtering, `delimiter: "/"` folder folding, and multi-page cursor pagination
-8. Idempotent `delete()` and optional native `deleteMany()` deleted count
-9. Optional `presign()` (auto-probing accepts either a non-empty URL or `StorageCapabilityError`)
-10. Optional `close()`, plus automatic cleanup of all created test keys in `finally`
-
-```ts
-// storage-drivers.test.ts — Run with: bun test storage-drivers.test.ts
-import { describe, test } from "bun:test";
-import { MemoryStorageDriver } from "@sunxjs/storage";
-import { verifyStorageDriverContract } from "@sunxjs/storage/testing";
-import { SqliteStorageDriver } from "./sqlite-storage-driver.ts";
-import { EncryptedStorageDriver } from "./encrypted-storage-driver.ts";
-
-describe("Custom StorageDriver Contract Compliance", () => {
-  test("SqliteStorageDriver (native copy, deleteMany, custom presign, close)", async () => {
-    const driver = new SqliteStorageDriver({
-      filename: ":memory:",
-      presign: (key, opts) =>
-        `https://files.example.internal/${key}?method=${opts?.method ?? "GET"}&ttl=${opts?.expiresInSeconds ?? 900}`,
-    });
-
-    await verifyStorageDriverContract(driver, {
-      prefix: "contract/sqlite",
-      presign: true,
-      copy: true,
-      deleteMany: true,
-      close: true,
-    });
-  });
-
-  test("EncryptedStorageDriver wrapping MemoryStorageDriver", async () => {
-    const secret = crypto.getRandomValues(new Uint8Array(32));
-    const driver = new EncryptedStorageDriver(new MemoryStorageDriver(), secret);
-
-    // Omitting presign auto-probes: catching StorageCapabilityError passes compliance
-    await verifyStorageDriverContract(driver, {
-      copy: false,
-      deleteMany: true,
-      close: true,
-    });
-  });
-});
-```
-
-:::tip Contract Suite Options (`StorageDriverContractOptions`)
-
-- `prefix?`: isolated key prefix for the run (defaults to a random `sunx-contract/<uuid>` so real buckets stay clean).
-- `presign?`: `true` requires a non-empty URL; `false` skips; omitting auto-probes and accepts `StorageCapabilityError`.
-- `copy?` / `deleteMany?`: enabled automatically when the driver implements the corresponding method.
-- `close?`: defaults to `false`; set to `true` to verify `driver.close()` at the end of the suite.
-
-:::
-
----
-
-## Navigation
-
-- Back to **[Architecture & Quick Start](./)** for the three-layer architecture and multi-disk wiring.
-- Back to **[Streaming, Security & Multi-Disk](./production-guide)** for HTTP 206 Range streaming, S3 presigned URLs, and the error reference.
+Validate your custom drivers and decorators against all 10 core contracts in one line: **[Contract Testing](/en/infra/storage/testing)**.

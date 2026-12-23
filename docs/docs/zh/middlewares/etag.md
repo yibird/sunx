@@ -32,6 +32,19 @@ export const http = HttpModule.forRoot({
 });
 ```
 
+条件协商响应示例：
+
+```http
+# 首次 GET
+HTTP/1.1 200 OK
+etag: W/"13-4b825dc642cb6eb9a060e54bf8d69288"
+content-type: application/json
+
+# 再次 GET 并携带 If-None-Match: W/"13-4b825dc642cb6eb9a060e54bf8d69288"
+HTTP/1.1 304 Not Modified
+etag: W/"13-4b825dc642cb6eb9a060e54bf8d69288"
+```
+
 ### 进阶：自定义强 ETag 与字节上限
 
 ```ts

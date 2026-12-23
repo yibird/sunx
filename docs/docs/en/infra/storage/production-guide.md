@@ -1,31 +1,42 @@
 ---
-title: Streaming, Security & Multi-Disk
+title: Multi-Disk & Production Guide
 ---
 
-# Streaming, Security & Multi-Disk
+# Multi-Disk & Production Guide
 
-In production, reliability rarely comes down to basic `put` and `get` calls — it comes down to five real-world concerns: keeping large files from OOMing the server, blocking path traversal and symlink escapes, offloading large uploads directly to S3/R2 via presigned URLs, paginating millions of objects cheaply, and shutting down cleanly without dangling handles.
-
-This chapter walks through all five.
+In production, storage reliability rarely comes down to basic `put` and `get` calls — it comes down to six engineering concerns: partitioning public/private/scratch disks cleanly, streaming large files with HTTP 206 Range support without OOMs, enforcing streaming upload caps with `maxObjectSize`, offloading uploads directly to S3/R2 via presigned URLs, paginating millions of keys cheaply, and shutting down cleanly with clear resource ownership.
 
 ---
 
-## 1. Large-File Streaming & HTTP 206 Range Reads
+## 1. Multi-Disk Architecture & Tenant Sandboxing
 
-### End-to-End Streaming Without Full Buffering
+Production services typically separate disks by visibility, retention, and storage tier, then layer `prefix` and dynamic `scope()` on top for multi-tenant isolation:
 
-`Storage.put()` accepts standard Web `ReadableStream<Uint8Array>` payloads, and `Storage.get()` / `Storage.getStream()` return `ReadableStream<Uint8Array>`:
+| Disk Name | Recommended Driver | Scope & Limits | Typical Usage |
+| --- | --- | --- | --- |
+| `public` (default) | `S3StorageDriver` (R2 / OSS + CDN) | `acl: "public-read"`, `maxObjectSize: 10 MiB` | Avatars, product images, public static assets |
+| `private` | `S3StorageDriver` (private bucket) | `defaultPresignExpiresInSeconds: 300` | Contracts, invoices, compliance archives (short-lived presigned access only) |
+| `scratch` | `LocalStorageDriver` (fast local volume) | `cleanupEmptyDirs: true`, `ownsDriver: true` | Video transcoding, report assembly, short-lived temp files |
 
-- **`LocalStorageDriver`**: streams chunks through `Bun.file(tmpPath).writer()` into a sibling temp file and atomically renames it into place; reads stream directly via `Bun.file(path).stream()`.
-- **`S3StorageDriver`**: streams uploads through `Bun.S3Client`'s `file.writer()` multipart uploader (`partSize`, `queueSize`, and `retry` are configurable) and explicitly aborts multipart uploads on error; reads stream directly via `file.stream()`.
+- **Static `prefix`**: Set in `StorageOptions` (e.g. `prefix: "reports"`) so multiple domains safely share one bucket.
+- **Dynamic `scope(subPrefix)`**: Derives a zero-cost per-tenant or per-user sandbox (e.g. `disk.scope(\`tenants/\${tenantId}\`)`) with arbitrary nesting; all operations stay strictly inside that boundary and returned metadata strips the prefix back to logical keys.
+
+---
+
+## 2. Large-File Streaming & HTTP 206 Range Playback
+
+### End-to-End Streaming Without Buffering
+
+- `Storage.put()` accepts standard Web `ReadableStream<Uint8Array>`: `LocalStorageDriver` streams chunks to `.sunx-tmp-<uuid>` and atomically renames; `S3StorageDriver` streams multipart chunks through `file.writer()` and aborts on failure.
+- `Storage.get()` and `Storage.getStream()` return `ReadableStream<Uint8Array>`, ready to pass directly into `new Response(stream)`.
 
 ### Half-Open `Range` Partial Reads
 
 `get()`, `getOrThrow()`, `getBytes()`, `getText()`, and `getStream()` all accept `options.range: { start, end? }`:
 
-- Semantics match `Blob.slice(start, end)` and `Uint8Array.subarray(start, end)`: **`start` is inclusive (0-based), `end` is exclusive**; omitting `end` reads to EOF.
-- When `start >= object.size` or `start === end`, all built-in drivers (including `S3StorageDriver`) return a **0-byte empty stream** directly instead of triggering S3 `416 InvalidRange`. Reading a 0-byte object on S3 also skips issuing an unnecessary GET request.
-- Invalid ranges (negative `start`, `end < start`, or non-integers) fail fast with `StorageConfigurationError` before touching any driver.
+- **`start` is 0-based inclusive, `end` is exclusive** (matching `Blob.slice`); omitting `end` reads to EOF.
+- Standard HTTP `Range: bytes=0-99` is **inclusive**, so convert to `{ start: 0, end: 100 }` (`inclusiveEnd + 1`).
+- When `start >= size` or `start === end`, every built-in driver returns a 0-byte empty stream directly instead of triggering S3 `416 InvalidRange`.
 
 ### Production Example: HTTP 206 Video / Resumable Download Controller
 
@@ -42,6 +53,7 @@ export class MediaStreamController {
   @Get("/:key")
   async streamMedia(ctx: RouteContext<"/media/:key">) {
     const key = `videos/${ctx.params.key}`;
+    // Call stat() first to get the authoritative total size across all drivers (including S3)
     const meta = await this.storage.stat(key);
     if (!meta) throw new NotFoundError("Media object not found.");
 
@@ -62,7 +74,7 @@ export class MediaStreamController {
       });
     }
 
-    // Parse standard HTTP Range: bytes=<start>-<end?> (inclusive -> half-open end + 1)
+    // Parse standard HTTP Range: bytes=<start>-<end?>
     const match = /^bytes=(\d+)-(\d*)$/.exec(rangeHeader.trim());
     if (!match || meta.size === 0) {
       return new Response(null, {
@@ -80,7 +92,7 @@ export class MediaStreamController {
       });
     }
 
-    // StorageRange is half-open [start, inclusiveEnd + 1)
+    // HTTP inclusive [start, inclusiveEnd] -> StorageRange half-open [start, inclusiveEnd + 1)
     const slice = await this.storage.getOrThrow(key, {
       range: { start, end: inclusiveEnd + 1 },
     });
@@ -102,23 +114,17 @@ export class MediaStreamController {
 
 ---
 
-## 2. Streaming Size Enforcement (`maxObjectSize` OOM Guard)
+## 3. Streaming Size Guard (`maxObjectSize`) & Multipart Uploads
 
-Relying solely on the HTTP `Content-Length` header is unsafe for untrusted uploads (`Transfer-Encoding: chunked` omits it, and clients can spoof it). Configuring `maxObjectSize` in `StorageOptions` protects every write path inside the facade:
+HTTP `Content-Length` alone cannot be trusted for untrusted uploads (`Transfer-Encoding: chunked` omits it, and clients can spoof it). Setting `StorageOptions.maxObjectSize` guards every write path inside the facade:
 
-- **Known-size payloads** (`string`, `Uint8Array`, `ArrayBuffer`, `ArrayBufferView`, `Blob`): rejected immediately before the driver is called with `StorageSizeLimitError`.
-- **Streaming payloads** (`ReadableStream<Uint8Array>`): wrapped in a chunk-counting pass-through stream. The moment cumulative bytes exceed `maxObjectSize`, the facade **cancels the upstream stream immediately** and throws `StorageSizeLimitError` without buffering the file in memory.
-- **`copy()` & `move()` are guarded too**: native `copy()` pre-checks source size via `stat()`, and fallback streaming copy both pre-checks metadata and enforces the chunk-counting stream guard.
+- **Known-size payloads** (`string`, `Uint8Array`, `ArrayBuffer`, `ArrayBufferView`, `Blob`): rejected immediately with `StorageSizeLimitError` before calling the driver.
+- **Streaming payloads** (`ReadableStream<Uint8Array>`): wrapped in a chunk-counting pass-through stream that **cancels the upstream stream immediately** and throws `StorageSizeLimitError` the instant cumulative bytes exceed the limit — without buffering in memory.
+- **`copy()` & `move()`**: native `copy()` pre-checks source size via `stat()`; streaming fallback copy enforces both pre-check and chunk-counting stream guard.
 
-:::info Memory Driver Capacity Guards
+### Production Example: `@sunxjs/http` Multipart Streaming Upload & Download
 
-When using `MemoryStorageDriver` for tests or bounded scratch storage, you can additionally cap total memory with `maxBytes` and entry count with `maxObjects`; exceeding either throws `StorageSizeLimitError`.
-
-:::
-
-### Production Example: `@sunxjs/http` Multipart Upload Streaming to Storage
-
-Combine [`@sunxjs/http`](/en/web/validation) `limits` (file count, max file size, MIME allowlist) with `Storage`'s streaming `maxObjectSize` and `scope()` to stream uploaded `File` payloads straight to storage:
+Combine [`@sunxjs/http`](/en/web/validation) `limits` (file count, max size, MIME allowlist) with `Storage`'s `scope()` and `maxObjectSize` to stream uploaded `File` payloads straight into storage:
 
 ```ts
 import { Injectable } from "@sunxjs/core";
@@ -169,15 +175,16 @@ export class FileUploadController {
   async upload(ctx: RouteContext<typeof uploadSchema>) {
     const { tenantId } = ctx.params;
     const { file } = ctx.body;
-    const ext = file.name.includes(".") ? file.name.slice(file.name.lastIndexOf(".")).toLowerCase() : "";
+    const ext = file.name.includes(".")
+      ? file.name.slice(file.name.lastIndexOf(".")).toLowerCase()
+      : "";
     const objectKey = `${crypto.randomUUID()}${ext}`;
 
-    // Sandbox to tenant prefix and stream File.stream() directly to the driver
+    // Sandbox to tenant prefix and stream File.stream() directly into the driver
     const tenantDisk = this.uploads.scope(`tenants/${tenantId}`);
     try {
       const metadata = await tenantDisk.put(objectKey, file.stream(), {
         contentType: file.type || undefined,
-        customMetadata: { originalName: file.name },
       });
       return {
         key: metadata.key,
@@ -196,108 +203,32 @@ export class FileUploadController {
   @Get("/:key")
   async download(ctx: RouteContext<"/tenants/:tenantId/files/:key">) {
     const tenantDisk = this.uploads.scope(`tenants/${ctx.params.tenantId}`);
-    const obj = await tenantDisk.get(ctx.params.key);
-    if (!obj) throw new NotFoundError("File not found.");
+    const meta = await tenantDisk.stat(ctx.params.key);
+    if (!meta) throw new NotFoundError("File not found.");
 
+    const obj = await tenantDisk.getOrThrow(ctx.params.key);
     return new Response(obj.body, {
       headers: {
-        "Content-Type": obj.metadata.contentType ?? "application/octet-stream",
-        "Content-Length": String(obj.metadata.size),
-        ...(obj.metadata.etag ? { ETag: obj.metadata.etag } : {}),
+        "Content-Type": meta.contentType ?? "application/octet-stream",
+        "Content-Length": String(meta.size),
+        ...(meta.etag ? { ETag: meta.etag } : {}),
       },
     });
   }
 }
 ```
 
----
+:::tip Cross-Driver Custom Metadata Note
 
-## 3. `LocalStorageDriver` Security & Atomicity Guarantees
-
-Filesystem storage has two notorious failure modes: **path traversal / symlink escape** and **concurrent readers seeing half-written files**. `LocalStorageDriver` defends against both by default:
-
-### Options (`LocalStorageDriverOptions`)
-
-| Option | Type | Default | Description |
-|---|---|---|---|
-| `root` | `string` | Required | Storage root directory (resolved to an absolute path via `path.resolve`; readable via `driver.root`) |
-| `name` | `string` | `"local"` | Driver identifier used in diagnostics and telemetry |
-| `cleanupEmptyDirs` | `boolean` | `false` | Prunes empty parent directories after deleting a file (strictly stops inside `root`; never deletes `root`) |
-| `ensureRoot` | `boolean` | `true` | Automatically creates `root` recursively before writes/copies if it does not yet exist |
-| `presign` | `(key, options?) => string \| Promise<string>` | `undefined` | Optional custom presigned URL callback (e.g., HMAC download gateway); omitting throws `StorageCapabilityError` |
-
-### Four Always-On Protections (No Opt-In Flag Needed)
-
-1. **Key Syntax Validation + Two-Layer Containment**:
-   - `normalizeStorageKey()` rejects empty strings, NUL bytes `\0`, ASCII control characters (`0x00`–`0x1F` / `0x7F`), backslashes `\`, Windows drive prefixes (`C:`), UNC paths (`//server/share`), `.` / `..` segments, empty `//` segments, and trailing `/`.
-   - `LocalStorageDriver` then performs lexical containment checks and walks segments with `lstat()`, calling `realpath()` only when a symlink is encountered to confirm its target remains strictly inside `realRoot`.
-   - **Symlink escape & broken symlink protection**: any read, write, stat, delete, or copy traversing a broken symlink or a symlink pointing outside `root` is unconditionally rejected with `StorageKeyError`. Symlinks pointing *inside* `root` are safely followed, and `list()` guards against symlink directory cycles while silently skipping escaping or broken symlinks so external files are never exposed.
-2. **Atomic Writes (Temp File + `rename`)**:
-   - `put()` and `copy()` write to a sibling `.sunx-tmp-<uuid>` temporary file (re-validating the parent directory's `realpath` against concurrent symlink swaps), then atomically `rename()` into place. Temporary files are always cleaned up on failure and automatically ignored by `list()`.
-3. **Sorted Early-Stop `list()`**:
-   - Jumps directly to the deepest static prefix directory, sorts directory entries strictly in UTF-16 lexicographic order, skips keys before `cursor`, folds subdirectories when `delimiter` is set (ignoring empty folders), and halts as soon as `limit` is reached — avoiding full-tree `stat()` scans.
-4. **Zero Sidecar Pollution**:
-   - Infers `contentType` from extension and computes an O(1) `etag` from `size` and `mtimeMs` without writing hidden metadata files into your data directory.
-
----
-
-## 4. `S3StorageDriver` Production Setup, Presigned URLs & Pagination
-
-`S3StorageDriver` wraps Bun 1.4+'s native `Bun.S3Client` (zero AWS SDK dependency) and works out of the box with AWS S3, Cloudflare R2, MinIO, Alibaba OSS, and Tencent COS.
-
-### Provider Configurations
-
-```ts
-import { S3StorageDriver } from "@sunxjs/storage";
-
-// 1. Cloudflare R2 (production-tuned multipart & delete settings)
-export const r2Driver = new S3StorageDriver({
-  name: "r2-uploads",
-  bucket: "app-uploads",
-  region: "auto",
-  endpoint: "https://<account-id>.r2.cloudflarestorage.com",
-  accessKeyId: process.env.R2_ACCESS_KEY_ID,
-  secretAccessKey: process.env.R2_SECRET_ACCESS_KEY,
-  partSize: 8 * 1024 * 1024,         // Multipart chunk size (Bun default: 5 MiB)
-  queueSize: 4,                       // Concurrent multipart parts (Bun default: 5)
-  retry: 3,                           // Upload retry attempts (Bun default: 3)
-  skipExistenceCheckOnDelete: true,   // Skip pre-DELETE HEAD check (halves delete requests)
-});
-
-// 2. MinIO / Self-hosted S3 gateway (path-style)
-export const minioDriver = new S3StorageDriver({
-  name: "minio-local",
-  bucket: "dev-assets",
-  region: "us-east-1",
-  endpoint: "http://127.0.0.1:9000",
-  accessKeyId: process.env.MINIO_ROOT_USER,
-  secretAccessKey: process.env.MINIO_ROOT_PASSWORD,
-  virtualHostedStyle: false,
-});
-
-// 3. Alibaba OSS (virtual-hosted style)
-export const ossDriver = new S3StorageDriver({
-  name: "aliyun-oss",
-  bucket: "my-prod-bucket",
-  region: "oss-cn-hangzhou",
-  endpoint: "https://oss-cn-hangzhou.aliyuncs.com",
-  accessKeyId: process.env.OSS_ACCESS_KEY_ID,
-  secretAccessKey: process.env.OSS_ACCESS_KEY_SECRET,
-  virtualHostedStyle: true,
-  storageClass: "STANDARD",
-});
-```
-
-:::tip Two High-Leverage Production Details
-
-- **`skipExistenceCheckOnDelete` trade-off**: Because S3 `DELETE` returns `204` even for missing keys, the default `skipExistenceCheckOnDelete: false` performs a `HEAD` (`exists()`) first so `delete()` accurately reports whether the key existed. In bulk cleanup jobs where that boolean isn't needed, set `skipExistenceCheckOnDelete: true` to halve delete request count and latency.
-- **Shared `Bun.S3Client` or offline test mocks**: pass an existing `Bun.S3Client` or `S3ClientLike` mock via `options.client`. `driver.ownsClient` becomes `false` and `close()` leaves the external client untouched.
+The example above omits `customMetadata` so the exact same controller works across `MemoryStorageDriver`, `LocalStorageDriver`, and `S3StorageDriver`. If a disk exclusively uses `LocalStorageDriver` or `MemoryStorageDriver`, you can also attach `customMetadata: { originalName: file.name }`.
 
 :::
 
-### Presigned URLs for Direct Browser Upload & Timed Download (`@sunxjs/http` Controller)
+---
 
-For large images, videos, or user attachments, issue short-lived presigned URLs so browsers upload directly to S3/R2 via `PUT` without consuming your API servers' bandwidth:
+## 4. Presigned URLs for Direct Upload & Timed Download
+
+For large media files or high-volume uploads, issue short-lived presigned URLs so clients **`PUT` directly to S3 / R2 / OSS** without burning API server bandwidth or memory:
 
 ```ts
 import { Injectable } from "@sunxjs/core";
@@ -335,13 +266,15 @@ export class DirectUploadController {
   @Post("/presign", presignUploadSchema)
   async createUploadUrl(ctx: RouteContext<typeof presignUploadSchema>) {
     const { filename, contentType } = ctx.body;
-    const ext = filename.includes(".") ? filename.slice(filename.lastIndexOf(".")).toLowerCase() : "";
+    const ext = filename.includes(".")
+      ? filename.slice(filename.lastIndexOf(".")).toLowerCase()
+      : "";
     const key = `direct/${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}${ext}`;
 
     const uploadUrl = await this.uploads.presign(key, {
       method: "PUT",
       expiresInSeconds: 300,
-      contentType, // Locks the signed Content-Type header
+      contentType, // Binds Content-Type into the signature to prevent MIME tampering
     });
 
     return {
@@ -376,9 +309,11 @@ export class DirectUploadController {
 }
 ```
 
-### Cursor Pagination & Prefix Folding (`list()` & `listAll()`)
+---
 
-Every built-in driver aligns `list()` with S3 `ListObjectsV2` (`prefix`, `delimiter`, `limit` defaulting to `1000`, and `cursor`), and the `Storage` facade automatically strips the active namespace prefix from returned keys and prefixes:
+## 5. Cursor Pagination & Prefix Folding
+
+Every built-in driver aligns `list()` with S3 `ListObjectsV2` (strict UTF-16 lexicographic ordering, `prefix`, `delimiter`, `limit` defaulting to `1000`, and `cursor`), and the `Storage` facade strips the active namespace prefix automatically:
 
 ```ts
 // Option 1: Manual cursor pagination with "/" folder folding
@@ -400,7 +335,7 @@ do {
   cursor = page.truncated ? page.cursor : undefined;
 } while (cursor);
 
-// Option 2: Walk every page automatically with listAll()
+// Option 2: Walk every page automatically with listAll() for archival or cleanup jobs
 for await (const obj of storage.listAll({ prefix: "invoices/2026/", limit: 500 })) {
   console.log(obj.key, obj.etag);
 }
@@ -408,51 +343,27 @@ for await (const obj of storage.listAll({ prefix: "invoices/2026/", limit: 500 }
 
 ---
 
-## 5. Namespace Isolation, Ownership & Graceful Shutdown
+## 6. Resource Ownership & Graceful Shutdown
 
-### Static `prefix` vs. Dynamic `scope(prefix)`
+Both `Storage` and `StorageManager` implement `OnApplicationShutdown`, `OnModuleDestroy`, `Disposable`, and standard `AsyncDisposable`. Every close entry point is **idempotent**:
 
-- **Static `prefix`**: configured on `StorageOptions` (e.g. `prefix: "reports"`) to partition a shared bucket by domain.
-- **Dynamic `scope(subPrefix)`**: creates a zero-cost sandboxed view (e.g. `storage.scope(\`tenants/\${tenantId}\`)`) that can be nested arbitrarily. All `put`, `get`, `list`, `copy`, `move`, `delete`, and `presign` calls stay strictly inside that prefix, while returned metadata and `list()` results strip the prefix back to logical keys.
-- **Key length & leading slash**: `maxKeyLength` (default `1024` UTF-8 bytes) bounds the full physical key including prefixes; `allowLeadingSlash` (default `true`) strips a single leading `/`.
-
-### Ownership & Lifecycle Rules
-
-Both `Storage` and `StorageManager` implement `@sunxjs/core`'s `OnApplicationShutdown`, `OnModuleDestroy`, `Disposable` (`dispose()`), and standard `AsyncDisposable` (`[Symbol.asyncDispose]()`). Every close entry point is **idempotent**:
-
-| Scenario | Ownership Rule | Behavior on `close()` |
-|---|---|---|
+| Creation Pattern | Ownership Rule | Behavior on `close()` |
+| --- | --- | --- |
 | `createStorage()` (no `driver` passed) | Defaults to `ownsDriver: true` | Closes the internally created `MemoryStorageDriver` |
-| `createStorage({ driver })` (external driver) | Defaults to `ownsDriver: false` | Marks `Storage` as `closed` **without** closing the external driver; pass `ownsDriver: true` to hand over ownership |
-| `storage.scope("tenants/t1")` (scoped view) | Always `ownsDriver: false` | Closing a child view closes **only that view** without touching the root `Storage` or sibling views; closing the root `Storage` immediately closes all child views |
-| `StorageManager` disk defined via `StorageOptions` | Owned by the manager | `manager.close()` closes every managed disk (collecting multiple errors into an `AggregateError`) |
-| `StorageManager` disk passed as a pre-built `Storage` | Externally owned | `manager.close()` leaves externally constructed `Storage` instances untouched |
+| `createStorage({ driver })` (external driver) | Defaults to `ownsDriver: false` | Marks `Storage` as `closed` **without** closing the external driver; pass `ownsDriver: true` to hand over lifecycle management |
+| `storage.scope("tenants/t1")` (scoped view) | Always `ownsDriver: false` | Closing a child view invalidates **only that view**; closing the root `Storage` immediately closes all child views |
+| `StorageManager` disk defined via `StorageOptions` | Owned by the manager | `manager.close()` closes every managed disk (collecting multiple errors into `AggregateError`) |
+| `StorageManager` disk passed as a pre-built `Storage` | Externally owned | `manager.close()` leaves external `Storage` instances untouched |
 
 :::warning Post-Close Guard
 
-Calling any method on a closed `Storage`, scoped view, or `StorageManager` (such as `manager.disk()` or `storage.get()`) immediately throws `StorageClosedError`, preventing stray writes during shutdown drain.
+Calling any method on a closed `Storage`, scoped view, or `StorageManager` (including `manager.disk()`, `manager.default`, or `storage.put()`) immediately throws `StorageClosedError`, preventing stray writes during shutdown drain.
 
 :::
 
 ---
 
-## 6. Complete Error Reference (`StorageError`)
-
-All errors extend `StorageError`. Branch on `instanceof` and typed fields rather than parsing `error.message`:
-
-| Error Class | Extra Fields | Typical Cause | Recommended Handling |
-|---|---|---|---|
-| `StorageError` | `cause?` | Base storage error; also thrown when `getJson()` encounters invalid JSON (`cause: SyntaxError`) | Fallback 500 or alert on corrupt payload |
-| `StorageConfigurationError` | `cause?` | Invalid options, disk name, `StorageRange`, `list` params, `presign` method, or driver object | Fail fast at startup or fix caller arguments |
-| `StorageKeyError` | `cause?` | Empty key/prefix, control chars / `\` / `..` / drive prefix / UNC, overlong key, or local symlink escape | Treat as invalid user input (`400 Bad Request`) |
-| `StorageNotFoundError` | `key` | Missing object in `getOrThrow()`, `copy()`, or `move()` | Map to HTTP `404 Not Found` |
-| `StorageDriverError` | `operation`, `driver`, `cause?` | Underlying driver I/O error, disk full, S3 network timeout, or auth error | Log structured error with `cause`; retry/circuit-break or return `502`/`503` |
-| `StorageCapabilityError` | `capability`, `driver` | Unsupported driver capability (e.g., `presign()` on unconfigured local/memory/encrypted driver) | Fall back to server-proxied streaming or review disk config |
-| `StorageSizeLimitError` | `maxBytes`, `actualBytes?` | Exceeds `StorageOptions.maxObjectSize` or `MemoryStorageDriver` `maxBytes` / `maxObjects` | Map to HTTP `413 Payload Too Large` or `400` |
-| `StorageClosedError` | `cause?` | Operating on a closed `Storage`, scoped view, or `StorageManager` | Return `503 Service Unavailable` during shutdown drain |
-
----
-
 ## Next Steps
 
-Need a custom database/HTTP storage driver, a decorator adding transparent encryption to any driver, custom telemetry observers, or driver contract tests? Continue to **[Custom Drivers & Extensions](./custom-extensions)**.
+- Build custom storage drivers, add transparent encryption via decorators, attach custom `StorageObserver`s, and review all 8 `StorageError` classes: **[Custom Drivers, Observability & Errors](/en/infra/storage/custom-extensions)**.
+- Verify custom drivers with the official contract suite: **[Contract Testing](/en/infra/storage/testing)**.
