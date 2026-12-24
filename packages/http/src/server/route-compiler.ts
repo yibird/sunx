@@ -3,7 +3,7 @@ import { peek } from "bun";
 import type { ModuleRef } from "@sunxjs/core";
 import { isPromise, isThenableObject } from "@sunxjs/core/internal";
 import { createRouteContextTemplate, type RequestContext } from "../context/request-context.ts";
-import { defaultStatusFor, HttpDefinitionError } from "../errors/index.ts";
+import { defaultStatusFor } from "../errors/index.ts";
 import { composeMiddleware, usesBodyLimit, type MiddlewareHandler } from "../middleware/index.ts";
 import {
   buildSerializedJsonResponse,
@@ -13,7 +13,6 @@ import {
 import type { DiscoveredRoute } from "../routing/types.ts";
 import { SseStream } from "../sse/stream.ts";
 import type { HttpContext, HttpMiddleware } from "../types.ts";
-import { assertRouteSchemas } from "../validation/schema.ts";
 import type { RouteInput } from "../validation/types.ts";
 import type { ServerCompileDeps } from "./compiler.ts";
 import { RouteRuntimeRecord, type RouteRuntime } from "./types.ts";
@@ -61,10 +60,7 @@ export function buildRouteRuntime(
   validation?: LazyValidationHelpers,
 ): RouteRuntime {
   const timeout = route.sse ? 0 : (routeTimeout ?? deps.timeout);
-  if (!Number.isFinite(timeout) || timeout < 0)
-    throw new HttpDefinitionError("Route timeout must be a non-negative number.");
   const schemas = route.schemas;
-  if (schemas !== undefined) assertRouteSchemas(schemas);
   const isSse = route.sse;
   const handlerFn = route.handler;
   const zeroArgFn = route.zeroArgHandler;
@@ -302,14 +298,7 @@ export function buildRouteRuntime(
         };
       }
     } else if (bodyOnlyInvoker !== undefined) {
-      terminal = (ctx) => {
-        try {
-          const res = bodyOnlyInvoker(ctx as RequestContext);
-          return settleThenableRespond(res, ctx);
-        } catch (e) {
-          return deps.mapError(e, ctx);
-        }
-      };
+      terminal = (ctx) => settleThenableRespond(bodyOnlyInvoker(ctx as RequestContext), ctx);
     } else if (syncInputInvoker !== undefined) {
       terminal = (ctx) => {
         try {
@@ -373,8 +362,8 @@ export function buildRouteRuntime(
     route.elideThis,
     directInvoke,
     directZero,
-    !fast && !isSse && mw.length > 0 ? mw : undefined,
-    !fast && !isSse && mw.length > 0 ? terminal : undefined,
+    !fast && !isSse ? mw : undefined,
+    !fast && !isSse ? terminal : undefined,
     directTerminal,
     terminalZeroArg,
     terminalSlow,

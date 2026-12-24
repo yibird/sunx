@@ -248,20 +248,25 @@ export async function decodeBody(
     if (ct === "application/x-www-form-urlencoded")
       return entriesToObj(new URLSearchParams(SHARED_UTF8_DECODER.decode(bytes)));
     if (ct !== "multipart/form-data") return SHARED_UTF8_DECODER.decode(bytes);
-  } else {
-    const cl = req.headers.get("content-length");
-    if (cl !== null && cl.trim() === "0" && !req.headers.has("transfer-encoding")) return undefined;
+    let fd: unknown;
+    try {
+      fd = await new Response(bytes as Uint8Array<ArrayBuffer>, {
+        headers: req.headers,
+      }).formData();
+    } catch {
+      throw new BodyDecodeError("Invalid request body: malformed form data.");
+    }
+    const entries = fd as Iterable<readonly [string, unknown]>;
+    if (limits !== undefined) enforceMultipartLimits(entries, limits);
+    return entriesToObj(entries);
   }
-  const src = bytes === undefined && preserveRaw === true ? req.clone() : req;
+  const cl = req.headers.get("content-length");
+  if (cl !== null && cl.trim() === "0" && !req.headers.has("transfer-encoding")) return undefined;
+  const src = preserveRaw === true ? req.clone() : req;
   if (ct === "application/x-www-form-urlencoded" || ct === "multipart/form-data") {
     let fd: unknown;
     try {
-      fd =
-        bytes === undefined
-          ? await src.formData()
-          : await new Response(bytes as Uint8Array<ArrayBuffer>, {
-              headers: req.headers,
-            }).formData();
+      fd = await src.formData();
     } catch {
       throw new BodyDecodeError("Invalid request body: malformed form data.");
     }
@@ -271,13 +276,11 @@ export async function decodeBody(
     return entriesToObj(entries);
   }
   if (ct === "application/octet-stream") {
-    let ab: ArrayBuffer;
     try {
-      ab = await src.arrayBuffer();
+      return await src.bytes();
     } catch {
       throw new BodyDecodeError("Invalid request body: unable to read binary payload.");
     }
-    return new Uint8Array(ab);
   }
   try {
     return await src.text();

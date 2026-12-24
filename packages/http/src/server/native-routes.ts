@@ -22,7 +22,7 @@ const segsOf = (p: string) => (p === "/" ? [] : p.slice(1).split("/"));
 
 function isNativeStaticPath(path: string): boolean {
   if (path === "/") return true;
-  if (path.charCodeAt(0) !== 47 || path.endsWith("/")) return false;
+  if (path.endsWith("/")) return false;
   for (let i = 1; i < path.length; i++) {
     const c = path.charCodeAt(i);
     if (c === 47) {
@@ -79,7 +79,6 @@ interface ParsedNativeCandidate<R> {
   readonly segs: readonly string[];
   readonly eligible: boolean;
   readonly dynamic: boolean;
-  readonly tail: boolean;
 }
 
 interface IndexedFixedBucket<R> {
@@ -172,12 +171,7 @@ export function nativeRoutes<R extends { readonly info: RouteInfo }>(runtimes: r
     const method = route.info.method;
     const canon = canonicalRoutePath(path);
     // Only JS-only or dynamic paths participate in overlap checks. Keep those fully parsed.
-    if (
-      canon === path &&
-      !path.includes(":") &&
-      isNativeStaticPath(path) &&
-      NATIVE_METHODS.has(method)
-    ) {
+    if (canon === path && isNativeStaticPath(path) && NATIVE_METHODS.has(method)) {
       parsed[i] = {
         route,
         path,
@@ -185,7 +179,6 @@ export function nativeRoutes<R extends { readonly info: RouteInfo }>(runtimes: r
         segs: EMPTY_SEGMENTS,
         eligible: true,
         dynamic: false,
-        tail: false,
       };
       continue;
     }
@@ -206,7 +199,6 @@ export function nativeRoutes<R extends { readonly info: RouteInfo }>(runtimes: r
       segs,
       eligible,
       dynamic,
-      tail,
     };
     parsed[i] = entry;
     if (dynamic || !eligible) {

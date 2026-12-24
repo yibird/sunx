@@ -57,7 +57,7 @@ function hasZeroArgSignature(src: string): boolean {
 export const canElideContext = (fn: Function): boolean => {
   if (Object.getOwnPropertyDescriptor(fn, ELIDE_CONTEXT_METADATA)?.value === true) return true;
   if (fn.length !== 0) return false;
-  const src = String(Function.prototype.toString.call(fn));
+  const src = Function.prototype.toString.call(fn);
   if (src.includes("[native code]")) return false;
   return hasZeroArgSignature(src) && !ARGUMENTS_RE.test(src);
 };
@@ -68,7 +68,7 @@ export const canElideContext = (fn: Function): boolean => {
  * (`rawFn(...)`) instead of `rawFn.call(controller, ...)`.
  */
 export const canElideThis = (fn: Function): boolean => {
-  const src = String(Function.prototype.toString.call(fn));
+  const src = Function.prototype.toString.call(fn);
   if (src.includes("[native code]")) return false;
   return !THIS_OR_DYNAMIC_RE.test(src);
 };

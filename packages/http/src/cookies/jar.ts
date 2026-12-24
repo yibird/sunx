@@ -9,6 +9,8 @@ import {
 import { signCookie, verifyCookie } from "./signing.ts";
 import { isMap, isString } from "@sunxjs/core/internal";
 
+const EPOCH = new Date(0);
+
 function decodeValue(header: string, start: number, end: number): string {
   let value = header.slice(start, end).trim();
   if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) value = value.slice(1, -1);
@@ -128,10 +130,7 @@ export class CookieJar {
   }
   set(name: string, value: string, options: CookieOptions = {}): this {
     assertCookieOptions(name, options);
-    (this._pending ??= new Map()).set(
-      pendingKey(name, options),
-      new Bun.Cookie(name, value, options).serialize(),
-    );
+    this._setTrusted(name, value, options);
     return this;
   }
   setSigned(name: string, value: string, secret: CookieSecret, options: CookieOptions = {}): this {
@@ -144,11 +143,30 @@ export class CookieJar {
   }
   delete(name: string, options: CookieOptions = {}): this {
     assertCookieOptions(name, options);
+    this._deleteTrusted(name, options);
+    return this;
+  }
+  /** @internal Fast path for pre-validated cookie options (e.g. `SessionManager`). */
+  _setTrusted(name: string, value: string, options: CookieOptions): void {
     (this._pending ??= new Map()).set(
       pendingKey(name, options),
-      new Bun.Cookie(name, "", { ...options, maxAge: 0, expires: new Date(0) }).serialize(),
+      new Bun.Cookie(name, value, options).serialize(),
     );
-    return this;
+  }
+  /** @internal Fast path for pre-validated signed cookie writes (e.g. `SessionManager`). */
+  _setSignedTrusted(name: string, value: string, secret: string, options: CookieOptions): void {
+    this._setTrusted(name, signCookie(name, value, secret), options);
+  }
+  /** @internal Fast path for pre-normalized cookie secrets (e.g. `SessionManager`). */
+  _getSignedTrusted(name: string, keys: readonly string[]): string | undefined {
+    return verifyCookie(name, this.get(name), keys);
+  }
+  /** @internal Fast path for pre-validated cookie deletion (e.g. `SessionManager`). */
+  _deleteTrusted(name: string, options: CookieOptions): void {
+    (this._pending ??= new Map()).set(
+      pendingKey(name, options),
+      new Bun.Cookie(name, "", { ...options, maxAge: 0, expires: EPOCH }).serialize(),
+    );
   }
   get hasPending(): boolean {
     return (this._pending?.size ?? 0) > 0;

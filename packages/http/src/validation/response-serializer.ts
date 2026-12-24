@@ -336,11 +336,7 @@ function compileValueEncoder(
   if (rawType === "null") return encodeJsonNull;
 
   if (rawType === "array") {
-    if (
-      isJsonSchemaObject(schema.items) &&
-      !isArray(schema.items) &&
-      schema.prefixItems === undefined
-    ) {
+    if (isJsonSchemaObject(schema.items) && schema.prefixItems === undefined) {
       const encodeItem = compileValueEncoder(schema.items, root, depth + 1, seenRefs);
       return (raw: unknown): string | undefined => {
         const val = unwrapToJson(raw);
@@ -573,7 +569,7 @@ export function compileResponseProcessor(
 
   if (isStandardSchema(responseSpec) || isSchemaAdapter(responseSpec)) {
     const targetStatus = explicitStatus ?? defaultStatus;
-    if (targetStatus >= 200 && targetStatus !== 204 && targetStatus !== 304) {
+    if (targetStatus >= 200) {
       registerStatus(targetStatus, responseSpec);
     }
   } else {
@@ -594,12 +590,6 @@ export function compileResponseProcessor(
     singleEntry = first[1];
   }
 
-  const lookup =
-    singleEntry !== undefined
-      ? (status: number): CompiledStatusEntry | undefined =>
-          status === singleStatus ? singleEntry : undefined
-      : (status: number): CompiledStatusEntry | undefined => entries.get(status);
-
   if (!needsRuntimeValidation) {
     const syncSerializer: SyncResponseSerializer =
       singleEntry !== undefined
@@ -610,6 +600,12 @@ export function compileResponseProcessor(
           };
     return { syncSerializer, processAndSerialize: undefined };
   }
+
+  const lookup =
+    singleEntry !== undefined
+      ? (status: number): CompiledStatusEntry | undefined =>
+          status === singleStatus ? singleEntry : undefined
+      : (status: number): CompiledStatusEntry | undefined => entries.get(status);
 
   const settleValidatedResponse = (
     res: PromiseLike<unknown>,

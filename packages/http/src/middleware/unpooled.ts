@@ -39,25 +39,8 @@ export function canIgnoreNext(handle: Function): boolean {
   if (/\\u/.test(body)) return false;
   if (/\b(?:arguments|eval|with)\b/.test(body)) return false;
   if (nextName === undefined) return true;
-  const escaped = nextName.replace(/\$/g, "\\$");
+  const escaped = RegExp.escape(nextName);
   return !new RegExp(`(^|[^A-Za-z0-9_$])${escaped}(?![A-Za-z0-9_$])`).test(body);
-}
-
-export function callPromised(fn: MiddlewareHandler, ctx: HttpContext): Promise<Response> {
-  try {
-    const v = fn(ctx);
-    return v instanceof Promise ? v : Promise.resolve(v);
-  } catch (err) {
-    return Promise.reject(err);
-  }
-}
-
-export function callDirect(fn: MiddlewareHandler, ctx: HttpContext): Response | Promise<Response> {
-  try {
-    return fn(ctx);
-  } catch (err) {
-    return Promise.reject(err);
-  }
 }
 
 /** Standalone and nested chains do not own a tracker slot. */

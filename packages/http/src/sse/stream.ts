@@ -128,7 +128,7 @@ export class SseStream {
     const it = events[Symbol.asyncIterator]();
     let returned = false,
       completed = false;
-    let cancelWait: (() => void) | undefined;
+    const closeGate = Promise.withResolvers<typeof CLOSED>();
     const stopIt = () => {
       if (returned || completed) return;
       returned = true;
@@ -139,9 +139,7 @@ export class SseStream {
       }
     };
     const off = stream.onClose(() => {
-      const c = cancelWait;
-      cancelWait = undefined;
-      c?.();
+      closeGate.resolve(CLOSED);
       stopIt();
     });
     void (async () => {
@@ -149,38 +147,13 @@ export class SseStream {
         while (!stream.#closed) {
           const nextP = it.next();
           if (stream.#closed) {
-            nextP.catch(() => undefined);
+            silenceRejection(nextP);
             stopIt();
             break;
           }
-          const step = await new Promise<IteratorResult<SseEvent> | typeof CLOSED>(
-            (resolve, reject) => {
-              let done = false;
-              cancelWait = () => {
-                if (!done) {
-                  done = true;
-                  resolve(CLOSED);
-                }
-              };
-              nextP.then(
-                (r) => {
-                  if (!done) {
-                    done = true;
-                    cancelWait = undefined;
-                    resolve(r);
-                  }
-                },
-                (e) => {
-                  if (!done) {
-                    done = true;
-                    cancelWait = undefined;
-                    reject(e);
-                  }
-                },
-              );
-            },
-          );
+          const step = await Promise.race([nextP, closeGate.promise]);
           if (step === CLOSED || stream.#closed) {
+            silenceRejection(nextP);
             stopIt();
             break;
           }
@@ -194,15 +167,14 @@ export class SseStream {
             break;
           }
           if ((stream.#controller?.desiredSize ?? 0) <= 0) {
-            await new Promise<void>((r) => {
-              stream.#drained = r;
-            });
+            const { promise, resolve } = Promise.withResolvers<void>();
+            stream.#drained = resolve;
+            await promise;
           }
         }
       } catch {
         stopIt();
       } finally {
-        cancelWait = undefined;
         off();
         stream.close();
       }
@@ -266,9 +238,19 @@ export class SseStream {
     if (this.#closed) return;
     if (this.#maxQueueSize !== undefined && (this.#controller?.desiredSize ?? 1) <= 0) return;
     try {
-      this.#write(EMPTY_COMMENT);
+      this.#enqueue(EMPTY_COMMENT);
     } catch {
-      this.close();
+      /* #enqueue already invoked #finish(false) */
+    }
+  }
+
+  #enqueue(chunk: Uint8Array): void {
+    try {
+      this.#controller?.enqueue(chunk);
+    } catch (cause) {
+      this.#finish(false);
+      if (isError(cause)) throw new HttpDefinitionError("SSE stream failed to enqueue.", { cause });
+      throw cause;
     }
   }
 
@@ -279,13 +261,7 @@ export class SseStream {
       }
       return;
     }
-    try {
-      this.#controller?.enqueue(chunk);
-    } catch (cause) {
-      this.#finish(false);
-      if (isError(cause)) throw new HttpDefinitionError("SSE stream failed to enqueue.", { cause });
-      throw cause;
-    }
+    this.#enqueue(chunk);
   }
 
   #finish(closeCtrl: boolean): void {

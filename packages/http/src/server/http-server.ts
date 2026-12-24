@@ -482,7 +482,7 @@ export class HttpServer {
         {
           logger: this.#logger,
           trustedProxies: this.#trustedProxies,
-          isAcceptingUpgrades: () => this.#state === "listening" && !this.#tracker.draining,
+          isAcceptingUpgrades: () => this.#state === "listening",
         },
         this.#gatewayRuntimes,
       );

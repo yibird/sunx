@@ -1,22 +1,30 @@
 // @sunxjs/transform-ignore
 let cachedTse: ((a: Uint8Array, b: Uint8Array) => boolean) | undefined;
 function safeEqual(a: Uint8Array, b: Uint8Array): boolean {
-  if (a.byteLength !== b.byteLength) return false;
   cachedTse ??= (require("node:crypto") as typeof import("node:crypto")).timingSafeEqual;
   return cachedTse(a, b);
 }
 
-const cookieMac = (name: string, value: string, secret: string): Uint8Array =>
-  new Bun.CryptoHasher("sha256", secret).update(name).update("=").update(value).digest();
+const verifyMacScratch = new Uint8Array(32);
 
 function decodeMac(input: string): Uint8Array | undefined {
-  if (!/^[A-Za-z0-9_-]+$/.test(input)) return undefined;
-  const buf = Buffer.from(input, "base64url");
-  return buf.length === 32 && buf.toString("base64url") === input ? buf : undefined;
+  if (input.length !== 43) return undefined;
+  try {
+    return Uint8Array.fromBase64(`${input}=`, {
+      alphabet: "base64url",
+      lastChunkHandling: "strict",
+    });
+  } catch {
+    return undefined;
+  }
 }
 
 export function signCookie(name: string, value: string, secret: string): string {
-  const mac = Buffer.from(cookieMac(name, value, secret)).toString("base64url");
+  const mac = new Bun.CryptoHasher("sha256", secret)
+    .update(name)
+    .update("=")
+    .update(value)
+    .digest("base64url");
   return `s:${value}.${mac}`;
 }
 
@@ -31,6 +39,13 @@ export function verifyCookie(
   const value = raw.slice(2, dot);
   const mac = decodeMac(raw.slice(dot + 1));
   if (!mac) return undefined;
-  for (const key of secrets) if (safeEqual(cookieMac(name, value, key), mac)) return value;
+  for (const key of secrets) {
+    new Bun.CryptoHasher("sha256", key)
+      .update(name)
+      .update("=")
+      .update(value)
+      .digest(verifyMacScratch);
+    if (safeEqual(verifyMacScratch, mac)) return value;
+  }
   return undefined;
 }

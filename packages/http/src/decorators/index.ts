@@ -5,7 +5,6 @@ export {
   assertMwArray,
   compileFilterRules,
   createMetadataKey,
-  EMPTY_META,
   EMPTY_MW,
   EMPTY_RULES,
   getClassMetadata,

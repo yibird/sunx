@@ -32,7 +32,7 @@ export function registerRoute<H>(
 
 export function resolveDecoratorArgs(
   label: string,
-  pathOrSchemas: string | RouteSchemas = "/",
+  pathOrSchemas: string | RouteSchemas,
   maybeSchemas?: RouteSchemas,
 ): { readonly path: string; readonly schemas: RouteSchemas | undefined } {
   if (isString(pathOrSchemas)) {

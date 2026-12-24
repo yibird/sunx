@@ -15,7 +15,6 @@ export type {
 export { canElideContext, discoverController, ELIDE_CONTEXT_METADATA } from "./discovery.ts";
 export {
   compileRouteMatcher,
-  EMPTY_ROUTE_MATCHER,
   lastMatchedParams,
   matchCompiledRoute,
   matchRouteFast,

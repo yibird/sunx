@@ -68,7 +68,7 @@ export function Controller(
     _context?: ClassDecoratorContext,
   ): T => {
     markController(target, prefix, excludes, includes, timeout);
-    if (mw?.length) unshiftClassMiddleware(target, mw);
+    if (mw !== undefined) unshiftClassMiddleware(target, mw);
     return target;
   };
 }

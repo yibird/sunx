@@ -220,7 +220,7 @@ function captureBodyLength(ctx: RequestContext<unknown>): number | undefined {
   }
 }
 
-function attachAbort(ctx: RequestContext<unknown>, bag: RequestLifecycle, inc: AbortSignal): void {
+function attachAbort(bag: RequestLifecycle, inc: AbortSignal): void {
   if (bag.abortListener || !inc) return;
   const fn = (): void => {
     bag.abortListener = undefined;
@@ -507,7 +507,7 @@ export class RequestContext<P = Readonly<Record<string, string>>> implements Htt
   get signal(): AbortSignal {
     const bag = lifecycleOf(this);
     if (bag.signal) return bag.signal;
-    const abort = (bag.abort ??= new AbortController());
+    const abort = (bag.abort = new AbortController());
     bag.signal = abort.signal;
     const tracker = this._tpl.tracker;
     if (!bag.aborted && tracker?.aborted) {
@@ -515,7 +515,7 @@ export class RequestContext<P = Readonly<Record<string, string>>> implements Htt
       bag.reason = tracker.abortReason;
     }
     if (bag.aborted) {
-      if (!abort.signal.aborted) abort.abort(bag.reason);
+      abort.abort(bag.reason);
     } else if (!this._closed) {
       const inc = this.request.signal;
       if (inc?.aborted) {
@@ -523,7 +523,7 @@ export class RequestContext<P = Readonly<Record<string, string>>> implements Htt
         bag.reason = inc.reason;
         abort.abort(inc.reason);
       } else {
-        attachAbort(this, bag, inc);
+        attachAbort(bag, inc);
         if (this._trackIdx === -1) tracker?.track(this);
       }
     }
@@ -561,7 +561,7 @@ export class RequestContext<P = Readonly<Record<string, string>>> implements Htt
       }
       listeners.add(listener);
     }
-    attachAbort(this, bag, inc);
+    attachAbort(bag, inc);
     if (this._trackIdx === -1) tracker?.track(this);
     let active = true;
     return () => {

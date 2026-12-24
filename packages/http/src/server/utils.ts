@@ -1,12 +1,6 @@
 // @sunxjs/transform-ignore
 import type { InjectionToken } from "@sunxjs/core";
-import {
-  formatTokenName,
-  isArray,
-  isArrayBuffer,
-  isString,
-  isUint8Array,
-} from "@sunxjs/core/internal";
+import { formatTokenName, isArray, isArrayBuffer, isString } from "@sunxjs/core/internal";
 import { HttpDefinitionError } from "../errors/index.ts";
 import type { HttpMethod, RouteInfo } from "../types.ts";
 import { EMPTY_META, type InjectRequestOptions } from "./types.ts";
@@ -57,7 +51,6 @@ export const checkPort = (p: number) => {
 
 const isBodyInit = (v: unknown): v is Bun.BodyInit =>
   isString(v) ||
-  isUint8Array(v) ||
   isArrayBuffer(v) ||
   ArrayBuffer.isView(v) ||
   v instanceof FormData ||

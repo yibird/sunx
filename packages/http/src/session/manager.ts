@@ -1,10 +1,9 @@
 // @sunxjs/transform-ignore
-import { isArray, isBoolean, isFunc, isString, isThenableObject } from "@sunxjs/core/internal";
+import { isArray, isFunc, isString, isThenableObject } from "@sunxjs/core/internal";
 import {
   assertCookieOptions,
   normalizeCookieSecrets,
   type CookieOptions,
-  type CookieSecret,
 } from "../cookies/index.ts";
 import { HttpDefinitionError } from "../errors/index.ts";
 import type { HttpContext, HttpMiddleware, HttpNext } from "../types.ts";
@@ -53,8 +52,10 @@ const DEFAULT_COOKIE_OPTS: CookieOptions = Object.freeze({
   maxAge: Math.floor(DEFAULT_TTL_MS / 1_000),
 });
 
+const idRandomScratch = new Uint8Array(32);
+
 const defaultGenId = (): string =>
-  Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
+  crypto.getRandomValues(idRandomScratch).toBase64({ alphabet: "base64url", omitPadding: true });
 
 /** @internal Hook surface implemented by `RequestContext` for eager/async session attachment. */
 export interface SessionCarrier extends HttpContext {
@@ -75,13 +76,12 @@ export class SessionManager {
   readonly #name: string;
   readonly #ttl: number;
   readonly #maxEntries: number;
-  readonly #secret: CookieSecret | undefined;
+  readonly #secrets: readonly string[] | undefined;
   readonly #cookieOpts: CookieOptions;
   readonly #rolling: boolean;
   readonly #saveUninitialized: boolean;
   readonly #genId: ((ctx: HttpContext) => string) | undefined;
   readonly #skip: ((ctx: HttpContext) => boolean | Promise<boolean>) | undefined;
-  readonly #ownsDefaultStore: boolean;
   #store: SessionStore<object> | undefined;
 
   constructor(config?: boolean | SessionOptions<object>) {
@@ -92,13 +92,12 @@ export class SessionManager {
       this.#name = DEFAULT_COOKIE_NAME;
       this.#ttl = DEFAULT_TTL_MS;
       this.#maxEntries = DEFAULT_MAX_ENTRIES;
-      this.#secret = undefined;
+      this.#secrets = undefined;
       this.#cookieOpts = {};
       this.#rolling = false;
       this.#saveUninitialized = false;
       this.#genId = undefined;
       this.#skip = undefined;
-      this.#ownsDefaultStore = false;
       return;
     }
 
@@ -109,13 +108,12 @@ export class SessionManager {
       this.#name = DEFAULT_COOKIE_NAME;
       this.#ttl = DEFAULT_TTL_MS;
       this.#maxEntries = DEFAULT_MAX_ENTRIES;
-      this.#secret = undefined;
+      this.#secrets = undefined;
       this.#cookieOpts = DEFAULT_COOKIE_OPTS;
       this.#rolling = false;
       this.#saveUninitialized = false;
       this.#genId = undefined;
       this.#skip = undefined;
-      this.#ownsDefaultStore = true;
       this.#store = undefined;
       return;
     }
@@ -131,7 +129,8 @@ export class SessionManager {
     checkPosFinite(ttl, "HttpModule.session ttl must be a positive finite number.");
     const maxEntries = options.maxEntries ?? DEFAULT_MAX_ENTRIES;
     checkPosInt(maxEntries, "HttpModule.session maxEntries must be a positive integer.");
-    if (options.secret !== undefined) normalizeCookieSecrets(options.secret, "Session");
+    const secrets =
+      options.secret !== undefined ? normalizeCookieSecrets(options.secret, "Session") : undefined;
     if (options.genId !== undefined && !isFunc(options.genId)) {
       throw new HttpDefinitionError("HttpModule.session genId must be a function.");
     }
@@ -155,13 +154,12 @@ export class SessionManager {
     this.#name = name;
     this.#ttl = ttl;
     this.#maxEntries = maxEntries;
-    this.#secret = options.secret;
+    this.#secrets = secrets;
     this.#cookieOpts = cookieOpts;
     this.#rolling = options.rolling === true;
     this.#saveUninitialized = options.saveUninitialized === true;
     this.#genId = options.genId;
     this.#skip = options.skip;
-    this.#ownsDefaultStore = options.store === undefined;
     this.#store = options.store;
 
     this.eager =
@@ -194,17 +192,21 @@ export class SessionManager {
   }
 
   #readIncomingId(ctx: HttpContext): string | undefined {
-    return this.#secret !== undefined
-      ? ctx.cookies.getSigned(this.#name, this.#secret)
+    return this.#secrets !== undefined
+      ? ctx.cookies._getSignedTrusted(this.#name, this.#secrets)
       : ctx.cookies.get(this.#name);
   }
 
   #writeCookie(ctx: HttpContext, id: string): void {
-    if (this.#secret !== undefined) {
-      ctx.cookies.setSigned(this.#name, id, this.#secret, this.#cookieOpts);
+    if (this.#secrets !== undefined) {
+      ctx.cookies._setSignedTrusted(this.#name, id, this.#secrets[0]!, this.#cookieOpts);
     } else {
-      ctx.cookies.set(this.#name, id, this.#cookieOpts);
+      ctx.cookies._setTrusted(this.#name, id, this.#cookieOpts);
     }
+  }
+
+  #deleteCookie(ctx: HttpContext): void {
+    ctx.cookies._deleteTrusted(this.#name, this.#cookieOpts);
   }
 
   /** Lazily resolves a session synchronously (used in default zero-overhead `MemorySessionStore` mode). */
@@ -243,7 +245,7 @@ export class SessionManager {
       for (let i = 0; i < obsolete.length; i++) {
         void store.delete(obsolete[i]!);
       }
-      ctx.cookies.delete(this.#name, this.#cookieOpts);
+      this.#deleteCookie(ctx);
       return;
     }
 
@@ -281,7 +283,7 @@ export class SessionManager {
       for (let i = 0; i < obsolete.length; i++) {
         await store.delete(obsolete[i]!);
       }
-      ctx.cookies.delete(this.#name, this.#cookieOpts);
+      this.#deleteCookie(ctx);
       return;
     }
 
@@ -349,9 +351,8 @@ export class SessionManager {
   }
 
   dispose(): Promise<void> | undefined {
-    if (!this.#store) return undefined;
-    if (!this.#ownsDefaultStore && !isFunc(this.#store.dispose)) return undefined;
-    const out = this.#store.dispose?.();
+    if (!this.#store || !isFunc(this.#store.dispose)) return undefined;
+    const out = this.#store.dispose();
     return isThenableObject(out) ? Promise.resolve(out) : undefined;
   }
 }
@@ -360,8 +361,5 @@ export class SessionManager {
 export const DEFAULT_STANDALONE_SESSION_MANAGER = new SessionManager();
 
 export function createSessionManager(config?: boolean | SessionOptions<object>): SessionManager {
-  if (config !== undefined && !isBoolean(config) && typeof config !== "object") {
-    throw new HttpDefinitionError("HttpModule.session options must be a boolean or object.");
-  }
   return new SessionManager(config);
 }

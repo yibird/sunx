@@ -317,7 +317,7 @@ export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
     entry.resolve = undefined;
     entry.timer = undefined;
     this._pending++;
-    this._place(entry, this._epochFor(entry.deadline));
+    this._placeFast(entry, this._epochFor(entry.deadline));
     return () => {
       if (entry.gen !== gen || entry.state !== 0) return;
       entry.state = 1;
@@ -461,7 +461,7 @@ export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
         const next = deferred.free;
         deferred.free = undefined;
         if (deferred.state === 0) {
-          this._place(deferred, this._epochFor(deferred.deadline));
+          this._placeFast(deferred, this._epochFor(deferred.deadline));
         } else {
           this._pending--;
           this._release(deferred);
@@ -510,24 +510,6 @@ export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
   _placeFast(entry: WheelSlot, epoch: number): void {
     const ring = this._ring!;
     const minEp = this._minEpoch!;
-    entry.epoch = epoch;
-    const idx = epoch & RING_MASK;
-    if (epoch < minEp[idx]!) minEp[idx] = epoch;
-    const head = ring[idx];
-    entry.prev = undefined;
-    entry.next = head;
-    if (head !== undefined) head.prev = entry;
-    ring[idx] = entry;
-  }
-
-  _place(entry: WheelSlot, epoch: number): void {
-    const ring = (this._ring ??= new Array(RING_SIZE));
-    let minEp = this._minEpoch;
-    if (minEp === undefined) {
-      minEp = new Float64Array(RING_SIZE);
-      minEp.fill(Number.POSITIVE_INFINITY);
-      this._minEpoch = minEp;
-    }
     entry.epoch = epoch;
     const idx = epoch & RING_MASK;
     if (epoch < minEp[idx]!) minEp[idx] = epoch;

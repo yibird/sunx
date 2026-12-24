@@ -43,11 +43,6 @@ export interface CompiledRouteMatcher<T> {
   readonly dynamicByMethod: Record<string, TrieNode<T>>;
 }
 
-export const EMPTY_ROUTE_MATCHER: CompiledRouteMatcher<never> = Object.freeze({
-  staticByMethod: Object.freeze(Object.create(null)),
-  dynamicByMethod: Object.freeze(Object.create(null)),
-});
-
 const mkNode = <T>(): TrieNode<T> => ({
   onlyKey: undefined,
   onlyChild: undefined,
@@ -115,7 +110,7 @@ export function compileRouteMatcher<T extends Routable>(
       (staticByMethod[method] ??= new Map()).set(path, { route });
       continue;
     }
-    const segs = path === "/" ? [] : path.slice(1).split("/");
+    const segs = path.slice(1).split("/");
     const tail = segs[segs.length - 1] === "*";
     const limit = tail ? segs.length - 1 : segs.length;
     let node = (dynamicByMethod[method] ??= mkNode<T>());
@@ -324,15 +319,11 @@ export function matchRouteFast<T>(
   const root = matcher.dynamicByMethod[method];
   if (root === undefined) return undefined;
   if (path === "/") {
-    const leaf = root.leaf ?? root.tailLeaf;
+    const leaf = root.tailLeaf;
     if (leaf === undefined) return undefined;
-    if (leaf.tailStart !== -1) {
-      const p = Object.create(null) as Record<string, string>;
-      p["*"] = "";
-      lastMatchedParams = p;
-    } else {
-      lastMatchedParams = {};
-    }
+    const p = Object.create(null) as Record<string, string>;
+    p["*"] = "";
+    lastMatchedParams = p;
     return leaf.route;
   }
   const leaf = searchTrieLazy(root, path, path.length, 1, 0);
@@ -351,14 +342,11 @@ export function matchCompiledRoute<T>(
   const root = matcher.dynamicByMethod[method];
   if (root === undefined) return undefined;
   if (path === "/") {
-    const leaf = root.leaf ?? root.tailLeaf;
+    const leaf = root.tailLeaf;
     if (leaf === undefined) return undefined;
-    if (leaf.tailStart !== -1) {
-      const p = Object.create(null) as Record<string, string>;
-      p["*"] = "";
-      return { route: leaf.route, params: p };
-    }
-    return { route: leaf.route, params: {} };
+    const p = Object.create(null) as Record<string, string>;
+    p["*"] = "";
+    return { route: leaf.route, params: p };
   }
   const leaf = searchTrieLazy(root, path, path.length, 1, 0);
   if (leaf === undefined) return undefined;

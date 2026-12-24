@@ -54,7 +54,7 @@ const routeValidators = new WeakMap<
 
 export const EMPTY_MW: readonly MiddlewareInput[] = Object.freeze([]);
 export const EMPTY_RULES: readonly CompiledFilterRule[] = Object.freeze([]);
-export const EMPTY_META = new Map<MetadataKey, unknown>();
+const EMPTY_META = new Map<MetadataKey, unknown>();
 export const DESCRIBE_CONTROLLER_METADATA = Symbol.for("sunx:http:describe-controller");
 
 let controllerDescriber:
@@ -90,8 +90,8 @@ export function validateRouteMiddleware(
 export function markController(
   target: Function,
   prefix: string,
-  excludes: readonly CompiledFilterRule[] = EMPTY_RULES,
-  includes: readonly CompiledFilterRule[] = EMPTY_RULES,
+  excludes: readonly CompiledFilterRule[],
+  includes: readonly CompiledFilterRule[],
   timeout?: number,
 ): void {
   controllers.set(target, {

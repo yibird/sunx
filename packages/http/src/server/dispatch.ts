@@ -12,6 +12,7 @@ import { HttpError, notFound, unavailable } from "../errors/index.ts";
 import { extractPathname, type MiddlewareHandler } from "../middleware/index.ts";
 import { canIgnoreNext, IGNORE_NEXT, NEXT_TWICE } from "../middleware/unpooled.ts";
 import type { HttpModuleOptions } from "../module.ts";
+import { canElideThis } from "../routing/discovery.ts";
 import { normalizePrefix } from "../routing/path.ts";
 import { serializeBody } from "../routing/response.ts";
 import type { SessionManager } from "../session/index.ts";
@@ -132,16 +133,7 @@ function createTier2SettlePool(
           tracker._resolveIdle();
         return val;
       }
-      let slot = pool.head;
-      if (slot !== undefined) {
-        pool.head = slot.free;
-        slot.free = undefined;
-        pool.size--;
-      } else {
-        slot = pool.create();
-      }
-      slot.ctx = ctx;
-      return slot.onOk(val);
+      return settle._finishFastSlow(route, ctx, val);
     }
     let slot = pool.head;
     if (slot !== undefined) {
@@ -173,13 +165,35 @@ function compileFusedStep(
   direct: boolean,
   index: number,
 ): MakeFusedStep {
+  const noThis = canElideThis(handle);
   // Per ECMAScript §27.7.5.1, genuine AsyncFunctions never throw synchronously and always return a Promise.
   if (handle.constructor === AsyncFunction) {
+    if (noThis) {
+      return (slot, downstream) =>
+        (() => {
+          if (slot.index >= index) return Promise.reject(new Error(NEXT_TWICE));
+          slot.index = index;
+          return handle(slot.ctx!, downstream) as Promise<Response>;
+        }) as HttpNext;
+    }
     return (slot, downstream) =>
       (() => {
         if (slot.index >= index) return Promise.reject(new Error(NEXT_TWICE));
         slot.index = index;
         return handle.call(current, slot.ctx!, downstream) as Promise<Response>;
+      }) as HttpNext;
+  }
+  if (noThis) {
+    return (slot, downstream) =>
+      (() => {
+        if (slot.index >= index) return Promise.reject(new Error(NEXT_TWICE));
+        slot.index = index;
+        try {
+          const out = handle(slot.ctx!, downstream);
+          return direct || out instanceof Promise ? out : Promise.resolve(out);
+        } catch (err) {
+          return Promise.reject(err);
+        }
       }) as HttpNext;
   }
   return (slot, downstream) =>
@@ -215,6 +229,7 @@ function buildFusedNativeMiddlewareHandler(
   const h0 = handles[0]!;
   const h0Async = h0.constructor === AsyncFunction;
   const h0MaySettleSync = h0Async && !containsAwait(h0);
+  const h0ElideThis = canElideThis(h0);
   const sync = mw.map((m) => m.sync === true);
   const terminalDirect = sync[len - 1] === true;
   const steps: MakeFusedStep[] = [];
@@ -346,21 +361,13 @@ function buildFusedNativeMiddlewareHandler(
           ? () => {
               if (slot.index >= len) return Promise.reject(new Error(NEXT_TWICE));
               slot.index = len;
-              try {
-                return terminal(slot.ctx!);
-              } catch (err) {
-                return Promise.reject(err);
-              }
+              return terminal(slot.ctx!);
             }
           : () => {
               if (slot.index >= len) return Promise.reject(new Error(NEXT_TWICE));
               slot.index = len;
-              try {
-                const v = terminal(slot.ctx!);
-                return v instanceof Promise ? v : Promise.resolve(v);
-              } catch (err) {
-                return Promise.reject(err);
-              }
+              const v = terminal(slot.ctx!);
+              return v instanceof Promise ? v : Promise.resolve(v);
             }
       ) as HttpNext;
     }
@@ -396,7 +403,31 @@ function buildFusedNativeMiddlewareHandler(
         }
         slot.ctx = ctx;
         slot.index = 0;
-        const out = h0.call(first, ctx, slot.next) as Promise<Response>;
+        const out = (
+          h0ElideThis ? h0(ctx, slot.next) : h0.call(first, ctx, slot.next)
+        ) as Promise<Response>;
+        if (h0MaySettleSync && peek.status(out) === "fulfilled")
+          return slot.onOk(peek(out) as Response);
+        return out.then(slot.onOk, slot.onErr);
+      };
+    }
+    if (h0ElideThis) {
+      return (req, srv) => {
+        if (dispatcher.draining) return onDrain(req, srv);
+        const ctx = new Ctx(req, liveTpl);
+        ctx._trackIdx = -1;
+        tracker._count++;
+        let slot = poolHead;
+        if (slot !== undefined) {
+          poolHead = slot.free;
+          slot.free = undefined;
+          poolSize--;
+        } else {
+          slot = createSlot();
+        }
+        slot.ctx = ctx;
+        slot.index = 0;
+        const out = h0(ctx, slot.next) as Promise<Response>;
         if (h0MaySettleSync && peek.status(out) === "fulfilled")
           return slot.onOk(peek(out) as Response);
         return out.then(slot.onOk, slot.onErr);
@@ -439,7 +470,7 @@ function buildFusedNativeMiddlewareHandler(
     slot.ctx = ctx;
     slot.index = 0;
     try {
-      let out = h0.call(first, ctx, slot.next);
+      let out = h0ElideThis ? h0(ctx, slot.next) : h0.call(first, ctx, slot.next);
       if (out instanceof Response) {
         releaseSlot(slot);
         if (ctx._bag === undefined && ctx._chainSlot === undefined) {
@@ -490,6 +521,7 @@ function buildIgnoreNextNativeMiddlewareHandler(
   const h0 = first.handle;
   const h0Async = h0.constructor === AsyncFunction;
   const h0MaySettleSync = h0Async && !containsAwait(h0);
+  const h0ElideThis = canElideThis(h0);
   const liveTpl = route.liveTpl;
   const Ctx = RequestContext;
   const capBody = route.captureBodyLength;
@@ -512,7 +544,9 @@ function buildIgnoreNextNativeMiddlewareHandler(
         : new Ctx(req, liveTpl);
       ctx._trackIdx = -1;
       tracker._count++;
-      const out = h0.call(first, ctx, IGNORE_NEXT) as Promise<Response>;
+      const out = (
+        h0ElideThis ? h0(ctx, IGNORE_NEXT) : h0.call(first, ctx, IGNORE_NEXT)
+      ) as Promise<Response>;
       if (h0MaySettleSync && peek.status(out) === "fulfilled") {
         const val = peek(out);
         if (val instanceof Response && ctx._bag === undefined && ctx._chainSlot === undefined) {
@@ -533,7 +567,7 @@ function buildIgnoreNextNativeMiddlewareHandler(
     const ctx = capBody ? new Ctx(req, liveTpl, undefined, undefined, true) : new Ctx(req, liveTpl);
     ctx._trackIdx = -3;
     try {
-      let out: unknown = h0.call(first, ctx, IGNORE_NEXT);
+      let out: unknown = h0ElideThis ? h0(ctx, IGNORE_NEXT) : h0.call(first, ctx, IGNORE_NEXT);
       if (out instanceof Response) {
         if (ctx._bag === undefined && ctx._chainSlot === undefined) {
           ctx._closed = true;
@@ -912,7 +946,7 @@ export class HttpDispatcher {
     }
 
     // Tier 3: untimed middleware route — short-circuit or single-slot fused runner (e.g. GET /mw).
-    if (route.middlewares !== undefined && route.middlewares.length > 0 && timeout === 0) {
+    if (route.middlewares !== undefined && timeout === 0) {
       if (canIgnoreNext(route.middlewares[0]!.handle)) {
         return buildIgnoreNextNativeMiddlewareHandler(this, route, method, settle, tracker);
       }
@@ -1083,7 +1117,6 @@ export class HttpDispatcher {
     timeout: number,
     allow: boolean,
   ): Response | Promise<Response> {
-    if (this._tracker.draining && !allow) return unavailable();
     try {
       let res = chain(ctx);
       if (res instanceof Promise && peek.status(res) === "fulfilled") {
@@ -1115,7 +1148,7 @@ export class HttpDispatcher {
         res = Promise.resolve(res);
       }
       if (!this._tracker.begin(ctx, allow)) {
-        void Promise.resolve(res).catch(() => undefined);
+        void res.catch(() => undefined);
         if (ctx._chainSlot !== undefined) {
           const cs = ctx._chainSlot;
           ctx._chainSlot = undefined;
@@ -1220,7 +1253,6 @@ export class HttpDispatcher {
   _allowedDuringDrain(req: Request, method: HttpMethod, path: string): boolean {
     if (
       this.drainAllowedPaths !== undefined &&
-      this.drainAllowedPaths.size > 0 &&
       (method === "GET" || method === "HEAD") &&
       this.drainAllowedPaths.has(normalizePrefix(path))
     )

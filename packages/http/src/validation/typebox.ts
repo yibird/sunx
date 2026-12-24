@@ -12,7 +12,7 @@ function pointerPath(path: string): readonly SchemaPathSegment[] | undefined {
     .slice(1)
     .split("/")
     .map((part) => {
-      const key = part.replace(/~1/g, "/").replace(/~0/g, "~");
+      const key = part.replaceAll("~1", "/").replaceAll("~0", "~");
       if (/^(0|[1-9]\d*)$/.test(key)) {
         const numeric = Number(key);
         if (Number.isSafeInteger(numeric)) return numeric;
@@ -67,7 +67,9 @@ export function typebox<const T extends TSchema>(schema: T) {
       }
       if (compiled.Check(prepared)) {
         try {
-          return { value: compiled.Decode(prepared) as StaticDecode<T> };
+          return {
+            value: (hasTransform ? compiled.Decode(prepared) : prepared) as StaticDecode<T>,
+          };
         } catch (cause) {
           return {
             issues: [{ message: isError(cause) ? cause.message : "Invalid TypeBox value" }],
