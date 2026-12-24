@@ -64,6 +64,7 @@ export type {
   UpgradeResult,
 } from "./src/ws/types.ts";
 
+export { ManagedStream } from "./src/managed-stream.ts";
 export { Sse } from "./src/sse/decorator.ts";
 export { SseStream, type SseEvent, type SseOptions } from "./src/sse/stream.ts";
 

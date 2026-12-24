@@ -1,6 +1,6 @@
 // @sunxjs/transform-ignore
 import type { BunRequest, Server } from "bun";
-import type { Logger, ModuleInput, ModuleRegistry } from "@sunxjs/core";
+import type { ApplicationLifecycle, Logger, ModuleInput, ModuleRegistry } from "@sunxjs/core";
 import type { CompiledTrustedProxies, RequestContext } from "../context/index.ts";
 import { HttpDefinitionError, HttpShutdownTimeoutError } from "../errors/index.ts";
 import { extractPathname } from "../middleware/index.ts";
@@ -12,8 +12,7 @@ import {
   type CompiledRouteMatcher,
 } from "../routing/matcher.ts";
 import type { SessionManager } from "../session/index.ts";
-import { prepareSseResult, trackSseStream } from "../sse/runtime.ts";
-import type { SseStream } from "../sse/stream.ts";
+import { StreamRegistry, type TrackedStream } from "../sse/runtime.ts";
 import type { HttpMethod, HttpMiddleware, RouteInfo } from "../types.ts";
 import type { ResponseSchemaMode } from "../validation/types.ts";
 import type { WebSocketRuntime } from "../ws/runtime.ts";
@@ -63,7 +62,7 @@ export class HttpServer {
   readonly #settle: RequestSettlement;
   readonly #dispatcher: HttpDispatcher;
   #websocket: WebSocketRuntime | undefined;
-  #streams: Map<SseStream, RequestContext> | undefined;
+  #streams: StreamRegistry | undefined;
   readonly #extraMiddleware: MiddlewareInput[] = [];
   readonly #telemetryMiddleware: HttpMiddleware[] = [];
   #telemetrySources: Set<unknown> | undefined;
@@ -83,6 +82,7 @@ export class HttpServer {
   #lastStaticPath: string | undefined = undefined;
   #lastStaticRoute: RouteRuntime | undefined = undefined;
   #shutdown: Promise<void> | undefined;
+  #disposal: Promise<void> | undefined;
   #url: string | undefined;
   #port: number | undefined;
   #requestedPort: number;
@@ -94,6 +94,7 @@ export class HttpServer {
     modules: ModuleRegistry,
     logger: Logger,
     ownerModule?: ModuleInput,
+    private readonly lifecycle?: ApplicationLifecycle,
   ) {
     const parsed = parseHttpServerOptions(options);
     this.#options = options;
@@ -111,7 +112,7 @@ export class HttpServer {
     this.#shutdownTimeout = parsed.shutdownTimeout;
     this.#sessionManager = parsed.sessionManager;
     this.#settle = new RequestSettlement(logger, this.#tracker, (stream, ctx, headers) =>
-      this.#trackSse(stream, ctx, headers),
+      this.#trackStream(stream, ctx, headers),
     );
     this.#dispatcher = new HttpDispatcher(
       options,
@@ -236,6 +237,8 @@ export class HttpServer {
 
   async #fetchSlow(input: Request | string | InjectRequestOptions): Promise<Response> {
     await this.#ensureCompiled();
+    if (this.#state === "stopped")
+      throw new HttpDefinitionError('Cannot handle request in state "stopped".');
     const { request, remoteAddress } = toInjectRequest(input);
     const res = await this.#dispatch(request as BunRequest, undefined, remoteAddress);
     if (request.method.toUpperCase() !== "HEAD" || !res.body) return res;
@@ -339,6 +342,24 @@ export class HttpServer {
     this.#banner = enabled;
   }
 
+  onApplicationBootstrap(): void {
+    if (!this.lifecycle) return;
+    // The listener may bind before other providers finish their asynchronous Ready hooks.
+    this.#dispatcher.gated = true;
+    this.lifecycle.onReady(() => {
+      if (this.#state !== "starting" || this.#drainRequested) return;
+      this.#state = "listening";
+      this.#dispatcher.gated = false;
+    });
+    this.lifecycle.signal.addEventListener(
+      "abort",
+      () => {
+        this.#dispatcher.gated = true;
+      },
+      { once: true },
+    );
+  }
+
   async onApplicationReady(): Promise<void> {
     if (this.#state !== "idle")
       throw new HttpDefinitionError(`Cannot start HTTP server in state "${this.#state}".`);
@@ -351,8 +372,7 @@ export class HttpServer {
     this.#starting = settled;
     try {
       await startP;
-      this.#state = this.#drainRequested ? "draining" : "listening";
-      this.#dispatcher.draining = this.#drainRequested;
+      if (!this.#dispatcher.gated) this.#state = "listening";
     } catch (cause) {
       this.#state = "stopped";
       throw cause;
@@ -362,33 +382,59 @@ export class HttpServer {
   }
 
   onApplicationShutdown(): Promise<void> {
-    return this.drain();
+    return this.#beginDrain();
   }
   [Symbol.asyncDispose](): Promise<void> {
     return this.dispose();
   }
 
-  async dispose(): Promise<void> {
-    if (this.#shutdown) await this.#shutdown.catch(() => undefined);
-    else if (this.#starting) await this.#starting;
+  dispose(): Promise<void> {
+    return (this.#disposal ??= this.#dispose());
+  }
+
+  async #dispose(): Promise<void> {
+    const errors: unknown[] = [];
+    // A previous shutdown hook reports its own drain failure to Core.
+    const pending = this.#shutdown;
+    try {
+      await (pending ?? this.#beginDrain());
+    } catch (cause) {
+      if (!pending) errors.push(cause);
+    }
     const server = this.#server;
-    this.#server = this.#serverRef.current = undefined;
     if (server) await this.#forceStop(server);
-    await this.#teardown(new Error("HTTP server disposed"), "server disposed", true);
+    try {
+      await this.#teardown(new Error("HTTP server disposed"), "server disposed", true);
+    } catch (cause) {
+      errors.push(cause);
+    }
+    // The session store belongs to the application, not to the transport drain.
+    try {
+      await this.#sessionManager.dispose();
+    } catch (cause) {
+      errors.push(cause);
+    }
+    if (errors.length) throw new AggregateError(errors, "Errors while disposing HTTP resources.");
   }
 
   drain(): Promise<void> {
+    // An explicit drain of an unused server is a no-op; shutdown is always terminal.
+    if (this.#state === "idle" && !this.#tracker.size && !this.#streams?.busy)
+      return Promise.resolve();
+    return this.#beginDrain();
+  }
+
+  #beginDrain(): Promise<void> {
     if (this.#shutdown) return this.#shutdown;
-    if (this.#state === "idle" || this.#state === "stopped") return Promise.resolve();
+    if (this.#state === "stopped") return Promise.resolve();
     this.#drainRequested = true;
-    this.#dispatcher.draining = true;
+    this.#dispatcher.gated = true;
     this.#tracker.draining = true;
     this.#state = "draining";
-    const pendingStart = this.#starting;
-    return (this.#shutdown = (async () => {
-      if (pendingStart) await pendingStart;
-      await this.#drainInternal();
-    })());
+    // Publish the shared promise before a stream close callback can re-enter drain/dispose.
+    return (this.#shutdown = (this.#starting ?? Promise.resolve()).then(() =>
+      this.#drainInternal(),
+    ));
   }
 
   async #teardown(
@@ -396,25 +442,21 @@ export class HttpServer {
     socketReason: string,
     includePendingCleanups: boolean,
   ): Promise<void> {
-    if (this.#streams?.size) {
-      for (const [stream, ctx] of [...this.#streams]) {
-        ctx.abort(reason);
-        stream.close();
-      }
-      this.#streams.clear();
-    }
+    if (this.#tracker.disposed) return;
+    this.#streams?.closeAll(reason);
     const contexts = this.#tracker.active();
     this.#tracker.disposed = true;
     this.#tracker.clear();
-    await Promise.allSettled([
+    const results = await Promise.allSettled([
       this.#websocket?.dispose(socketReason, includePendingCleanups),
-      ...contexts.map((c) => Promise.resolve(c.dispose())),
-      Promise.resolve(this.#sessionManager.dispose()),
+      ...contexts.map(async (c) => c.dispose()),
     ]);
     this.#websocket = undefined;
     this.#server = this.#serverRef.current = this.#url = this.#port = undefined;
-    this.#dispatcher.draining = false;
+    this.#dispatcher.gated = false;
     this.#state = "stopped";
+    const errors = results.flatMap((r) => (r.status === "rejected" ? [r.reason] : []));
+    if (errors.length) throw new AggregateError(errors, "HTTP context cleanup failed.");
   }
 
   #ensureCompiled(): Promise<void> {
@@ -449,15 +491,7 @@ export class HttpServer {
       sessionManager: this.#sessionManager,
       currentErrorFilter: this.#settle.errorFilter,
       mapError: this.#settle.mapError,
-      prepareSse: (res, ctx, headers) =>
-        prepareSseResult(
-          res,
-          ctx,
-          () => (this.#streams ??= new Map<SseStream, RequestContext>()),
-          this.#settle.logDispose,
-          headers,
-        ),
-      trackSse: (stream, ctx, headers) => this.#trackSse(stream, ctx, headers),
+      trackStream: this.#settle._trackStream,
     });
     this.#settle.setErrorFilter(result.errorFilter);
     this.#dispatcher.drainAllowedPaths = result.drainAllowedPaths;
@@ -471,13 +505,12 @@ export class HttpServer {
     this.#lastStaticRoute = undefined;
   }
 
-  #trackSse(
-    stream: SseStream,
+  #trackStream(
+    stream: TrackedStream,
     ctx: RequestContext,
     headers: Bun.HeadersInit | undefined,
   ): Response {
-    const streams = (this.#streams ??= new Map<SseStream, RequestContext>());
-    return trackSseStream(stream, ctx, streams, this.#settle.logDispose, headers);
+    return (this.#streams ??= new StreamRegistry(this.#logger)).track(stream, ctx, headers);
   }
 
   async #start(): Promise<void> {
@@ -495,7 +528,7 @@ export class HttpServer {
         {
           logger: this.#logger,
           trustedProxies: this.#trustedProxies,
-          isAcceptingUpgrades: () => this.#state === "listening",
+          isAcceptingUpgrades: () => this.#state === "listening" && !this.#dispatcher.gated,
         },
         this.#gatewayRuntimes,
       );
@@ -542,6 +575,14 @@ export class HttpServer {
         });
       }
     }
+    if (this.#dispatcher.gated && this.lifecycle) {
+      this.lifecycle.onReady(() => {
+        if (this.#state === "listening") this.#announceListening(startedAt);
+      });
+    } else if (!this.#drainRequested) this.#announceListening(startedAt);
+  }
+
+  #announceListening(startedAt: number): void {
     this.#logger.info(`Sunx HTTP server listening on ${this.#url}`, {
       event: "http.server.listening",
       url: this.#url,
@@ -577,36 +618,36 @@ export class HttpServer {
   async #drainInternal(): Promise<void> {
     const timeout = this.#shutdownTimeout;
     const deadline = Date.now() + timeout;
-    if (this.#drainDelay > 0)
-      await new Promise((r) => setTimeout(r, Math.min(this.#drainDelay, timeout)));
     const server = this.#server;
-    if (!server) {
-      this.#state = "stopped";
-      return;
-    }
+    if (server && this.#drainDelay > 0)
+      await new Promise((r) => setTimeout(r, Math.min(this.#drainDelay, timeout)));
     let timedOut = false;
-    const stopping = server.stop(false);
+    const stopping = server?.stop(false);
     if (this.#tracker.size > 0 && !(await this.#waitUntil(this.#tracker.waitForIdle(), deadline)))
       timedOut = true;
-    if (this.#streams?.size) {
-      for (const [s, c] of [...this.#streams]) {
-        c.abort(new Error("HTTP server shutting down"));
-        s.close();
-      }
+    this.#streams?.closeAll(new Error("HTTP server shutting down"));
+    if (!timedOut && this.#streams?.busy) {
+      timedOut = !(await this.#waitUntil(this.#streams.waitForCleanups(), deadline));
     }
     this.#websocket?.closeAll("server shutting down");
-    if (!(await this.#waitUntil(stopping, deadline))) timedOut = true;
+    if (stopping && !(await this.#waitUntil(stopping, deadline))) timedOut = true;
     if (!timedOut && this.#websocket) {
       if (!(await this.#waitUntil(this.#websocket.waitForCleanups(), deadline))) timedOut = true;
     }
     if (timedOut) {
       const err = new HttpShutdownTimeoutError("graceful shutdown", timeout);
       this.#tracker.abortAll(err);
-      await this.#forceStop(server);
-      await this.#teardown(err, "server shutting down", false);
+      if (server) await this.#forceStop(server);
+      try {
+        await this.#teardown(err, "server shutting down", false);
+      } catch (cause) {
+        this.#logger.error("HTTP cleanup after shutdown timeout failed", cause, {
+          event: "http.server.cleanupFailed",
+        });
+      }
       throw err;
     }
-    this.#server = this.#url = this.#port = undefined;
+    this.#server = this.#serverRef.current = this.#url = this.#port = undefined;
     this.#state = "stopped";
   }
 
@@ -632,13 +673,10 @@ export class HttpServer {
   #waitUntil(p: Promise<unknown>, deadline: number): Promise<boolean> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     return Promise.race<boolean>([
-      p.then(
-        () => true,
-        () => true,
-      ),
+      p.then(() => true),
       new Promise<boolean>((r) => {
+        // In inject-only apps this deadline may be the last live event-loop handle.
         timer = setTimeout(() => r(false), Math.max(0, deadline - Date.now()));
-        timer.unref?.();
       }),
     ]).finally(() => {
       if (timer !== undefined) clearTimeout(timer);

@@ -11,8 +11,8 @@ Errors raised inside a route execution chain are handled in three steps:
 1. **Pass-through `Response`**: If the thrown value is already a standard Web `Response`, the default `ErrorFilter` returns it as is.
 2. **Structured `HttpError`**: If the error is an `HttpError` (including the 9 status subclasses and `HttpValidationError`):
    - When `expose === false`, the injected `Logger` records the original error with `event: "http.error.hidden"`, and the client only receives the standard HTTP reason phrase (such as `"Internal Server Error"`) so stack traces and internal details never leak;
-   - Otherwise, the filter returns JSON `{ statusCode, message, details? }` and merges `error.headers`;
-   - If constructed with `super(logger, { includeCode: true })` and `error.code !== undefined`, the custom `code` field is included in the JSON payload.
+   - Only exposed errors include the original message and optional `details`. For these errors, `includeCode: true` also includes `code` when defined;
+   - Both modes merge `error.headers`, so only set headers intended for clients.
 3. **Unknown errors**: Any other thrown value (such as a plain `Error` or non-object value) is logged with `event: "http.error.unhandled"` and converted to a generic `500 Internal Server Error` JSON response.
 
 ```ts
@@ -35,7 +35,7 @@ throw new HttpError(HttpStatus.PAYMENT_REQUIRED, "Subscription expired", {
 | `code` | `string \| undefined` | `undefined` | Custom domain error code (included in JSON when `ErrorFilterOptions.includeCode` is `true`) |
 | `details` | `unknown` | `undefined` | Structured error details serialized verbatim as `details` |
 | `headers` | `Bun.HeadersInit \| undefined` | `undefined` | Extra HTTP headers merged onto the error response (auto-adds `application/json; charset=utf-8` when absent) |
-| `expose` | `boolean` | `true` (`false` for `InternalServerError`) | Whether to expose `message` to clients; `false` hides the message and logs the error |
+| `expose` | `boolean` | `true` (`false` for `InternalServerError`) | When `false`, log the error and return only `statusCode` and the standard `message`, without `details` or `code` |
 | `cause` | `unknown` | `undefined` | Underlying error passed to the standard `Error` constructor |
 
 :::info Valid status code range

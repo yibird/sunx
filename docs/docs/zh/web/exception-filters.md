@@ -11,8 +11,8 @@ HTTP 应用中所有未捕获的异常——无论来自路由处理器、输入
 1. **原样透传 `Response`**：如果抛出的是标准 Web `Response` 实例，默认 `ErrorFilter` 直接原样返回。
 2. **结构化 `HttpError`**：如果是 `HttpError`（含 9 个状态码快捷子类与 `HttpValidationError`）：
    - 当 `expose === false` 时，通过注入的 `Logger` 以 `event: "http.error.hidden"` 记录原始异常，客户端仅收到标准状态文本（如 `"Internal Server Error"`），避免泄露内部堆栈或数据库细节；
-   - 否则返回 JSON `{ statusCode, message, details? }`，并自动合并 `error.headers`；
-   - 若构造 `super(logger, { includeCode: true })` 且 `error.code !== undefined`，同步输出业务错误码字段 `code`。
+   - 仅当 `expose === true` 时返回原始消息和可选 `details`；此时若开启 `includeCode: true`，还会输出已设置的业务错误码 `code`；
+   - 两种模式都合并 `error.headers`，因此响应头只应包含可公开的信息。
 3. **未知异常兜底**：其他任意抛出值（如普通 `Error` 或非对象值）均以 `event: "http.error.unhandled"` 记录日志，并返回通用 `500 Internal Server Error` JSON。
 
 ```ts
@@ -35,7 +35,7 @@ throw new HttpError(HttpStatus.PAYMENT_REQUIRED, "Subscription expired", {
 | `code` | `string \| undefined` | `undefined` | 业务自定义错误码（开启 `ErrorFilterOptions.includeCode` 后写入 JSON） |
 | `details` | `unknown` | `undefined` | 附带给客户端的结构化错误详情（原样序列化为 `details`） |
 | `headers` | `Bun.HeadersInit \| undefined` | `undefined` | 附加到错误响应的 HTTP 响应头（默认自动补 `application/json; charset=utf-8`） |
-| `expose` | `boolean` | `true`（`InternalServerError` 为 `false`） | 是否向客户端暴露 `message`；为 `false` 时隐藏原文并记录日志 |
+| `expose` | `boolean` | `true`（`InternalServerError` 为 `false`） | 为 `false` 时记录原始异常，响应体只含 `statusCode` 和标准 `message`，不输出 `details` 或 `code` |
 | `cause` | `unknown` | `undefined` | 底层原因异常，传递给标准 `Error` 构造函数 |
 
 :::info 状态码合法范围

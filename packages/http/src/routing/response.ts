@@ -1,6 +1,6 @@
 // @sunxjs/transform-ignore
 import { HttpError } from "../errors/index.ts";
-import { SseStream } from "../sse/stream.ts";
+import { isTrackedStream } from "../sse/runtime.ts";
 import type { RouteResult } from "../types.ts";
 import type { SyncResponseSerializer } from "../validation/index.ts";
 
@@ -115,7 +115,7 @@ export function normalizeResult(
   if (result instanceof Response) return result;
   const prepared = isPrepared(responseHeaders) ? responseHeaders : undefined;
   const raw = prepared ? undefined : (responseHeaders as Bun.HeadersInit | undefined);
-  if (result instanceof SseStream) return result.toResponse(prepared ? prepared.raw : raw);
+  if (isTrackedStream(result)) return result.toResponse(prepared ? prepared.raw : raw);
   return serializeBody(result, prepared, explicitStatus, defaultStatus, responseSerializer, raw);
 }
 

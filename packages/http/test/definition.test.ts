@@ -500,7 +500,6 @@ test("default error mapping covers HttpError options, Response passthrough and u
   expect(await hidden.json()).toEqual({
     statusCode: 403,
     message: "Forbidden",
-    details: { why: "policy" },
   });
 
   const passthrough = await fetch(`${server.url!}/errors/response`);

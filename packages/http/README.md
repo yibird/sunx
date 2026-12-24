@@ -71,7 +71,7 @@ console.log(server.url);          // http://localhost:3000/
 ```
 
 - `HttpFactory.create()` 返回 `HttpApp`，它本身就是 Core `Application`，额外提供 `use(...)`、`inject(...)`、`publish(...)`、`listen(port?)`、`enableShutdownHooks()`、`drain()`、`server`、`[Symbol.asyncDispose]()` 与幂等 `close()`。
-- `listen()` 返回 `HttpServer` 实例（附加 `server.app` 与幂等 `server.close()`）；重复调用返回同一实例。启动成功后默认通过 Logger 打印所有已注册的 HTTP / SSE / WebSocket 路由及 `Sunx HTTP server listening on <url>`（可通过 `HttpModule.forRoot({ logRoutes: false })` 或 `HttpFactory.create(root, { logRoutes: false })` 关闭路由打印；传 `logger: false` 可关闭默认控制台输出）。端口优先级：`listen(port)` > `HttpFactory.create({ port })` > `HttpModule` 的 `server.port`。`server.reusePort` 可透传给 `Bun.serve` 开启多进程端口复用。
+- `listen()` 返回 `HttpServer` 实例（附加 `server.app` 与幂等 `server.close()`）；并发启动或监听期间重复调用相同端口会复用同一实例。排空中、停止后或应用关闭中不能重新监听；需要重启时请新建应用。启动成功后默认通过 Logger 打印所有已注册的 HTTP / SSE / WebSocket 路由及 `Sunx HTTP server listening on <url>`（可通过 `HttpModule.forRoot({ logRoutes: false })` 或 `HttpFactory.create(root, { logRoutes: false })` 关闭路由打印；传 `logger: false` 可关闭默认控制台输出）。端口优先级：`listen(port)` > `HttpFactory.create({ port })` > `HttpModule` 的 `server.port`。`server.reusePort` 可透传给 `Bun.serve` 开启多进程端口复用。
 - Controller 的声明模块必须进入依赖图（根模块导入，或写进 `HttpModuleOptions.imports`）。Controller 不需要导出给其他模块。
 - `HttpModule.forRoot({ prefix: "/api/v1" })` 可为所有已发现的 HTTP 路由自动拼接全局前缀；无端口单元测试直接调用 `app.inject("/api/v1/users")` 或 `server.fetch(request)`，懒编译路由且不占用 TCP 端口。
 
@@ -107,7 +107,7 @@ class ItemController {
 - 支持 `@Get`、`@Post`、`@Put`、`@Patch`、`@Delete`、`@Head`、`@Options` 与 `@Sse`；前缀 `users` 与 `/users` 等价。
 - 返回值：`Response` 原样；对象 JSON；字符串 `text/plain`；`null`/`undefined` 204；`SseStream` 转为 SSE 响应。
 - 默认成功状态：POST 201，其它 200；在路由声明的 `status` 中覆盖，`timeout` 覆盖全局超时，`responseHeaders` 覆盖响应头。
-- 除类 + 装饰器写法外，还支持函数式定义控制器 `defineController({ path, inject?, middleware?, includes?, excludes? }, (r, ...deps) => { r.get("/:id", (ctx) => ...); })`（或无依赖简写 `defineController("/items", (r) => ...)`），返回值可直接放入模块 `providers`，由 `HttpModule` 与 `OpenApiModule` 自动发现。
+- 除类 + 装饰器写法外，还支持函数式定义控制器 `defineController({ path, inject?, middleware?, includes?, excludes? }, (r, ...deps) => { r.get("/:id", (ctx) => ...); })`（或无依赖简写 `defineController("/items", (r) => ...)`），返回值可直接放入模块 `providers`，由 `HttpModule` 与 `OpenApiModule` 自动发现。带 `inject` 时 setup 在声明和实例化时各执行一次，必须同步且保持路由数量、顺序、方法、规范化路径、SSE 类型和显式名称一致；请在 Handler 内使用依赖，不要用注入值决定注册哪些路由。
 
 ## 请求上下文与 Cookie
 
@@ -322,7 +322,7 @@ throw new HttpError(HttpStatus.NOT_FOUND, "User not found");
 return ctx.json({ id }, { status: HttpStatus.CREATED });
 ```
 
-- `HttpError` 状态必须是 400–599；`expose: false` 只输出标准状态文本，`headers` 合并进响应。另提供快捷子类：`BadRequestError` (400)、`UnauthorizedError` (401)、`ForbiddenError` (403)、`NotFoundError` (404)、`ConflictError` (409)、`UnprocessableEntityError` (422)、`TooManyRequestsError` (429)、`InternalServerError` (500，默认 `expose: false`)、`ServiceUnavailableError` (503)。
+- `HttpError` 状态必须是 400–599；`expose: false` 的响应体仅含 `statusCode` 和标准 `message`，即使 `includeCode: true` 也不会输出 `code` 或 `details`。显式 `headers` 仍合并进响应，请只设置可公开的值。另提供快捷子类：`BadRequestError` (400)、`UnauthorizedError` (401)、`ForbiddenError` (403)、`NotFoundError` (404)、`ConflictError` (409)、`UnprocessableEntityError` (422)、`TooManyRequestsError` (429)、`InternalServerError` (500，默认 `expose: false`)、`ServiceUnavailableError` (503)。
 - `HttpError` 可通过 `options.code` 传入可选的业务自定义代码。默认错误响应保持 `statusCode`/`message`/`details` 形状；传 `new ErrorFilter({ includeCode: true })` 可在 `HttpError` 显式设置了 `code` 时在 JSON 错误体中输出 `code` 字段。
 - 抛出 `Response` 会直接透传；未知错误记录日志并返回通用 500。HTTP 日志统一带 `package: "http"` 和稳定 `event`（如 `http.error.unhandled`、`http.scope.disposeFailed`）。
 - 错误处理只有一个扩展点：继承 `ErrorFilter` 并重写 `handleError(error, ctx)`，可以拿到原始错误对象和请求上下文：
@@ -420,12 +420,13 @@ app.enableShutdownHooks({
 });
 ```
 
-- `onApplicationReady` 阶段开始监听：所有业务 `onApplicationBootstrap` 成功后才会接收流量。`HttpApp.listen()` 返回的 `HttpServer` 已处于 listening。
+- `onApplicationReady` 阶段可先绑定端口，但所有异步 Ready 钩子完成前仍处于 `starting`，HTTP、SSE、WS 升级均返回 503。以 `await app.listen()` 成功为就绪依据；启动前仍可无端口 `inject()`。
 - 请求超时返回 504，处理器和中间件可通过 `ctx.signal` 响应取消；SSE 与 WebSocket 不受请求超时影响。
 - `app.stop()` 进入 drain：新请求默认 503（声明了 `drainExemptPaths` 的中间件路径，如 `@sunxjs/http-health` 的 liveness 路径，以及 `shutdown.allowDuringDrain` 返回 `true` 的请求自动豁免），在途请求完成后关闭服务器、SSE 与 WebSocket。
 - `HttpServer` 与 `HttpApp` 均实现 `[Symbol.asyncDispose]()`，支持 `await using` 语法。
 - 关闭超时以 `HttpShutdownTimeoutError` 报告并强制断开；Core 的 `closeTimeout` 是外层总时限。
-- `HttpServer.state`：`idle → starting → listening → draining → stopped`；停止后 `url`/`port` 清空。
+- `HttpServer.state`：`idle → starting → listening → draining → stopped`；停止后 `url`/`port` 清空。`drain()` 只排空传输，不销毁应用；未监听且没有在途请求或 SSE 时显式调用它是空操作。`app.close()` 才是最终关闭入口，即使从未监听，也会等待在途 `inject()` / `server.fetch()`，超时则中止并上报。关闭后不再安装进程信号监听器。
+- HTTP Server 在最终销毁阶段调用其 `SessionStore.dispose()` 一次，不在排空超时时重复关闭。同步和异步销毁失败均通过关闭 Promise 上报；共享外部客户端时请指定唯一所有者，避免再由其他 Provider 重复销毁。
 
 ## 基准
 

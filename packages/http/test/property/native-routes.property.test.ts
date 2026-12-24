@@ -3,6 +3,9 @@ import { defineModule } from "@sunxjs/core";
 import * as fc from "fast-check";
 import { Controller, Get, Head, HttpServer, Post, type HttpContext } from "../../index.ts";
 import { nativeRoutes } from "../../src/server/index.ts";
+import { HttpDispatcher } from "../../src/server/dispatch.ts";
+import { HttpFactory, HttpModule, defineController, type HttpMiddleware } from "../../index.ts";
+import { z } from "zod";
 import { closeApps, localMetadata, startHttp } from "../support.ts";
 
 afterEach(closeApps);
@@ -153,6 +156,114 @@ test("native Bun route table and the JS matcher agree on precedence, decoding, H
     }),
     { numRuns: 120 },
   );
+});
+
+test("native, fallback and inject preserve middleware, validation and settlement semantics", async () => {
+  const trace: string[] = [];
+  const mw: HttpMiddleware = {
+    async handle(ctx, next) {
+      trace.push("before");
+      await ctx.scope.resolve("lease");
+      ctx.cookies.set("first", "1");
+      ctx.cookies.set("second", "2");
+      try {
+        if (ctx.query.has("skip")) return new Response("early", { status: 202 });
+        return await next();
+      } finally {
+        trace.push("after");
+      }
+    },
+  };
+  const ctrl = defineController((r) => {
+    for (const prefix of ["/native", "/fallback"]) {
+      const suffix = prefix === "/native" ? "/:id" : "/*";
+      r.get(prefix + "/chain" + suffix, { middleware: [mw] }, (ctx) => {
+        trace.push("handler");
+        const params: Readonly<Record<string, string>> = ctx.params;
+        return params.id ?? params["*"];
+      });
+      r.get(
+        prefix + "/validate" + suffix,
+        { middleware: [mw], query: z.object({ q: z.string() }) },
+        () => {
+          trace.push("handler");
+          return "unexpected";
+        },
+      );
+      r.get(prefix + "/timeout" + suffix, { middleware: [mw], timeout: 25 }, async (ctx) => {
+        trace.push("handler");
+        await new Promise<void>((resolve) => ctx.onAbort(() => resolve()));
+        return "late";
+      });
+    }
+  });
+  await using app = await HttpFactory.create({
+    providers: [
+      ctrl,
+      {
+        provide: "lease",
+        scope: "scoped",
+        useFactory: () => ({
+          dispose() {
+            trace.push("dispose");
+          },
+        }),
+      },
+    ],
+    imports: [HttpModule.forRoot({ server: { hostname: "127.0.0.1", port: 0 } })],
+  });
+  // Count invocations, not compiled candidates. Restore both methods even on failed assertions.
+  const proto = HttpDispatcher.prototype;
+  const build = proto.buildNativeHandler,
+    handle = proto.handleRoute;
+  try {
+    proto.buildNativeHandler = function (route, method) {
+      const run = build.call(this, route, method);
+      return (req, srv) => {
+        trace.push("native");
+        return run(req, srv);
+      };
+    };
+    proto.handleRoute = function (...args) {
+      trace.push(args[5] ? "fallback" : "inject");
+      return handle.apply(this, args);
+    };
+    const server = await app.listen();
+    for (const entry of ["native", "fallback", "inject"]) {
+      for (const [path, status, body, called] of [
+        ["chain/a%252Fb", 200, "a%2Fb", true],
+        ["chain/1?skip=1", 202, "early", false],
+        ["validate/1", 400, "Request validation failed", false],
+        ["timeout/1", 504, "Request timed out", true],
+      ] as const) {
+        trace.length = 0;
+        const url = `/${entry === "inject" ? "native" : entry}/${path}`;
+        const res =
+          entry === "inject" ? await app.inject(url) : await fetch(new URL(url, server.url));
+        expect(res.status, url).toBe(status);
+        const text = await res.text();
+        expect(status >= 400 ? JSON.parse(text).message : text, url).toBe(body);
+        expect(
+          res.headers
+            .getSetCookie()
+            .map((c) => c.split(";")[0])
+            .sort(),
+        ).toEqual(["first=1", "second=2"]);
+        await Bun.sleep(0);
+        expect(trace, url).toEqual([
+          entry,
+          "before",
+          ...(called ? ["handler"] : []),
+          "after",
+          "dispose",
+        ]);
+        expect(server.activeRequests).toBe(0);
+      }
+    }
+  } finally {
+    proto.buildNativeHandler = build;
+    proto.handleRoute = handle;
+  }
 });
 
 @Controller("/d")

@@ -15,6 +15,12 @@ Server-Sent Events (SSE) is a one-way server-to-client event stream. `@sunxjs/ht
 2. **`SseStream`**: Manual control over pushes, heartbeats, comment frames, and close callbacks.
 3. **`Response`**: Full manual response control; the handler owns the stream format.
 
+## Stream ownership and errors
+
+`SseStream` and wrapped iterators respond to request cancellation. To keep the request scope alive for a regular HTTP byte stream, return `new ManagedStream(source, init)` with a `ReadableStream<Uint8Array>` and optional `ResponseInit`. It reads on demand and cleans up on EOF, cancellation or failure. Create a fresh stream per request and consume or cancel the body even in injected tests. A raw `Response` still passes through unchanged; its producer owns cleanup.
+
+A committed HTTP status cannot be rewritten. The framework logs `http.stream.producerFailed` for producer failures and `http.stream.cleanupFailed` for failed cancellation cleanup. Normal disconnects are not producer failures. Drain closes managed streams and waits for cleanup within `shutdown.timeout`. Pass `ctx.signal` to cancellable downstream operations.
+
 ## Pattern 1: Async generator
 
 The generator produces one event frame per `yield`. When the client disconnects, the stream is closed, or the server drains, the framework calls `iterator.return()` to terminate the generator.

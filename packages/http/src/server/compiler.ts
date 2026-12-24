@@ -41,7 +41,7 @@ import type {
 import { discoverController } from "../routing/discovery.ts";
 import { normalizePrefix } from "../routing/path.ts";
 import type { SessionManager } from "../session/index.ts";
-import type { SseStream } from "../sse/stream.ts";
+import type { TrackedStream } from "../sse/runtime.ts";
 import type { HttpContext, HttpMiddleware, HttpMiddlewareFn, RouteInfo } from "../types.ts";
 import type { ResponseSchemaMode } from "../validation/types.ts";
 import { getGatewayMetadata } from "../ws/decorator.ts";
@@ -77,13 +77,8 @@ export interface ServerCompileDeps {
   readonly sessionManager: SessionManager;
   readonly currentErrorFilter: ErrorFilter | undefined;
   readonly mapError: (error: unknown, ctx: HttpContext) => Response | Promise<Response>;
-  readonly prepareSse: (
-    res: unknown,
-    ctx: RequestContext,
-    headers: Bun.HeadersInit | undefined,
-  ) => Response;
-  readonly trackSse: (
-    stream: SseStream,
+  readonly trackStream: (
+    stream: TrackedStream,
     ctx: RequestContext,
     headers: Bun.HeadersInit | undefined,
   ) => Response;

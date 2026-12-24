@@ -5,9 +5,13 @@ import {
   defineModule,
   type Application,
   type ProviderLike,
+  type Logger,
 } from "@sunxjs/core";
 import {
   Controller,
+  defineController,
+  ManagedStream,
+  HttpFactory,
   WebSocket as WebSocketEndpoint,
   HttpModule,
   HttpServer,
@@ -530,4 +534,255 @@ test("gateway handles non-WS HTTP 400, binary frames, sync handler errors, drain
   await closeSocket(badWs);
   await wsClosed.promise;
   await Bun.sleep(15);
+});
+
+function streamFixture() {
+  const events: unknown[] = [];
+  const logger: Logger = {
+    level: "error",
+    debug() {},
+    info() {},
+    warn() {},
+    error(_message, cause, data) {
+      events.push([data?.event, data?.kind, cause]);
+    },
+    child() {
+      return logger;
+    },
+  };
+  const releases: string[] = [];
+  const lease = {
+    provide: "stream-lease",
+    scope: "scoped" as const,
+    useFactory: () => ({
+      dispose() {
+        releases.push("dispose");
+      },
+    }),
+  };
+  const start = (ctrl: ReturnType<typeof defineController>, timeout = 1000) =>
+    HttpFactory.create(
+      {
+        providers: [lease, ctrl],
+        imports: [
+          HttpModule.forRoot({ server: { hostname: "127.0.0.1", port: 0 }, shutdown: { timeout } }),
+        ],
+      },
+      { logger, banner: false },
+    );
+  return { start, events, releases };
+}
+
+test("managed byte streams pull on demand and keep the scope through EOF", async () => {
+  const { start, releases, events } = streamFixture();
+  let pulls = 0;
+  const ctrl = defineController((r) => {
+    r.get("/bytes", async (ctx) => {
+      await ctx.scope.resolve("stream-lease");
+      return new ManagedStream(
+        new ReadableStream<Uint8Array>(
+          {
+            pull(c) {
+              expect(releases).toEqual([]);
+              if (++pulls === 1) c.enqueue(new Uint8Array([65]));
+              else c.close();
+            },
+          },
+          { highWaterMark: 0 },
+        ),
+        { status: 202, headers: { "x-bytes": "on" } },
+      );
+    });
+  });
+  await using app = await start(ctrl);
+  const res = await app.inject("/bytes");
+  expect(res.status).toBe(202);
+  expect(res.headers.get("x-bytes")).toBe("on");
+  expect(pulls).toBe(0);
+  expect(releases).toEqual([]);
+  expect(await res.text()).toBe("A");
+  await app.close();
+  expect(pulls).toBe(2);
+  expect(releases).toEqual(["dispose"]);
+  expect(events).toEqual([]);
+});
+
+for (const kind of ["sse", "bytes"]) {
+  test(`${kind} producer error is logged once and releases scope`, async () => {
+    const { start, releases, events } = streamFixture();
+    const failure = new Error("producer stopped");
+    const ctrl = defineController((r) => {
+      if (kind === "sse")
+        r.sse("/", async function* (ctx) {
+          await ctx.scope.resolve("stream-lease");
+          yield { data: "first" };
+          throw failure;
+        });
+      else
+        r.get("/", async (ctx) => {
+          await ctx.scope.resolve("stream-lease");
+          return new ManagedStream(
+            new ReadableStream<Uint8Array>({
+              pull() {
+                throw failure;
+              },
+            }),
+          );
+        });
+    });
+    await using app = await start(ctrl);
+    const res = await app.inject("/");
+    expect(res.status).toBe(200);
+    if (kind === "sse") expect(await res.text()).toContain("data: first");
+    else await expect(res.text()).rejects.toThrow("producer stopped");
+    await app.close();
+    expect(events).toEqual([["http.stream.producerFailed", kind, failure]]);
+    expect(releases).toEqual(["dispose"]);
+  });
+  test(`${kind} abort without reader cancellation closes the producer once`, async () => {
+    const { start, releases, events } = streamFixture();
+    let closed = 0;
+    const ctrl = defineController((r) => {
+      r.get("/", async (ctx) => {
+        await ctx.scope.resolve("stream-lease");
+        if (kind === "sse") {
+          const s = new SseStream({ heartbeat: 0 });
+          s.onClose(() => closed++);
+          return s;
+        }
+        return new ManagedStream(
+          new ReadableStream<Uint8Array>({
+            cancel() {
+              closed++;
+            },
+          }),
+        );
+      });
+    });
+    await using app = await start(ctrl);
+    const ac = new AbortController();
+    const res = await app.inject(new Request("http://localhost/", { signal: ac.signal }));
+    ac.abort();
+    expect(closed).toBe(1);
+    await res.body?.cancel();
+    await app.close();
+    expect(closed).toBe(1);
+    expect(releases).toEqual(["dispose"]);
+    expect(events).toEqual([]);
+  });
+}
+
+test("late managed stream after a 504 is cancelled rather than abandoned", async () => {
+  const { start, releases, events } = streamFixture();
+  const resume = Promise.withResolvers<void>();
+  const ctrl = defineController((r) => {
+    r.get("/late", { timeout: 20 }, async (ctx) => {
+      await ctx.scope.resolve("stream-lease");
+      await resume.promise;
+      return new ManagedStream(
+        new ReadableStream<Uint8Array>({
+          cancel() {
+            releases.push("cancel");
+          },
+        }),
+      );
+    });
+  });
+  await using app = await start(ctrl);
+  const result = await app.inject("/late");
+  resume.resolve();
+  expect(result.status).toBe(504);
+  await app.close();
+  expect(releases).toEqual(["cancel", "dispose"]);
+  expect(events).toEqual([]);
+});
+
+test("a stalled stream cancellation cannot hold drain beyond the shutdown deadline", async () => {
+  const { start, releases } = streamFixture();
+  const resume = Promise.withResolvers<void>();
+  const ctrl = defineController((r) => {
+    r.get("/hang", async (ctx) => {
+      await ctx.scope.resolve("stream-lease");
+      return new ManagedStream(new ReadableStream<Uint8Array>({ cancel: () => resume.promise }));
+    });
+  });
+  const app = await start(ctrl, 30);
+  try {
+    await app.inject("/hang");
+    await expect(app.close()).rejects.toBeInstanceOf(AggregateError);
+    expect(app.server.state).toBe("stopped");
+  } finally {
+    resume.resolve();
+    await app.close().catch(() => undefined);
+  }
+  expect(releases).toEqual(["dispose"]);
+});
+
+test("TCP managed stream forwards a client disconnect to cancel and logs a cleanup failure", async () => {
+  const { start, releases, events } = streamFixture();
+  const cancelled = Promise.withResolvers<void>();
+  const failure = new Error("cancel cleanup");
+  const ctrl = defineController((r) => {
+    r.get("/bytes", { middleware: [async (_ctx, next) => await next()] }, async (ctx) => {
+      await ctx.scope.resolve("stream-lease");
+      return new ManagedStream(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new Uint8Array(65536));
+          },
+          async cancel() {
+            cancelled.resolve();
+            throw failure;
+          },
+        }),
+      );
+    });
+  });
+  await using app = await start(ctrl);
+  const s = await app.listen();
+  const ac = new AbortController();
+  const res = await fetch(new URL("/bytes", s.url!), {
+    signal: AbortSignal.any([ac.signal, AbortSignal.timeout(1500)]),
+  });
+  const reader = res.body!.getReader();
+  expect((await reader.read()).done).toBe(false);
+  ac.abort();
+  await reader.cancel().catch(() => undefined);
+  await cancelled.promise;
+  await app.close();
+  expect(releases).toEqual(["dispose"]);
+  expect(events).toEqual([["http.stream.cleanupFailed", "bytes", failure]]);
+});
+
+test("drain waits for cancellation of unread managed streams before releasing their scope", async () => {
+  const { start, releases, events } = streamFixture();
+  const entered = Promise.withResolvers<void>(),
+    resume = Promise.withResolvers<void>();
+  const ctrl = defineController((r) => {
+    r.get("/", async (ctx) => {
+      await ctx.scope.resolve("stream-lease");
+      return new ManagedStream(
+        new ReadableStream<Uint8Array>({
+          async cancel() {
+            entered.resolve();
+            await resume.promise;
+            releases.push("cancel");
+          },
+        }),
+      );
+    });
+  });
+  await using app = await start(ctrl);
+  await app.inject("/");
+  const draining = app.drain();
+  try {
+    await entered.promise;
+    expect(app.server.draining).toBe(true);
+    expect(releases).toEqual([]);
+  } finally {
+    resume.resolve();
+    await draining;
+  }
+  expect(releases).toEqual(["cancel", "dispose"]);
+  expect(events).toEqual([]);
 });

@@ -1,55 +1,79 @@
 // @sunxjs/transform-ignore
-import { HttpError } from "../errors/index.ts";
-import { SseStream, type SseEvent } from "./stream.ts";
+import type { Logger } from "@sunxjs/core";
 import { isFunc, isObject } from "@sunxjs/core/internal";
+import { HttpError } from "../errors/http-error.ts";
+import { ManagedStream } from "../managed-stream.ts";
+import { SseStream, type SseEvent } from "./stream.ts";
+import type { RequestContext } from "../context/request-context.ts";
 
-export interface SseTrackableContext {
-  readonly signal: AbortSignal;
-  deferDispose(): void;
-  abort(reason?: unknown): void;
-  dispose(): Promise<void> | undefined;
-}
+export type TrackedStream = ManagedStream | SseStream;
+export const isTrackedStream = (v: unknown): v is TrackedStream =>
+  v instanceof SseStream || v instanceof ManagedStream;
 
-const isAsyncIterable = (v: unknown): v is AsyncIterable<SseEvent> =>
-  isObject(v) && isFunc((v as { [Symbol.asyncIterator]?: unknown })[Symbol.asyncIterator]);
-
-/**
- * Registers an active `SseStream` on the server's stream map, defers request DI scope disposal
- * until the SSE connection closes, and builds the `text/event-stream` `Response`.
- */
-export function trackSseStream<C extends SseTrackableContext>(
-  stream: SseStream,
-  ctx: C,
-  streams: Map<SseStream, C>,
-  logDispose: (p: Promise<void> | undefined) => void,
-  headers: Bun.HeadersInit | undefined,
-): Response {
-  ctx.deferDispose();
-  streams.set(stream, ctx);
-  stream.onClose(() => {
-    streams.delete(stream);
-    if (!ctx.signal.aborted) ctx.abort(new Error("SSE stream closed"));
-    logDispose(ctx.dispose());
-  });
-  return stream.toResponse(headers);
-}
-
-/**
- * Normalizes an `@Sse` / `r.sse` route return value (`SseStream`, `AsyncIterable<SseEvent>`, or
- * raw `Response`) into a tracked SSE `Response`.
- */
-export function prepareSseResult<C extends SseTrackableContext>(
-  res: unknown,
-  ctx: C,
-  ensureStreams: () => Map<SseStream, C>,
-  logDispose: (p: Promise<void> | undefined) => void,
-  headers: Bun.HeadersInit | undefined,
-): Response {
-  if (res instanceof Response) return res;
-  const stream =
-    res instanceof SseStream ? res : isAsyncIterable(res) ? SseStream.from(res) : undefined;
-  if (!stream) {
-    throw new HttpError(500, "SSE handler must return SseStream, AsyncIterable or Response.");
+export function prepareSseResult(res: unknown): SseStream | Response {
+  if (res instanceof Response || res instanceof SseStream) return res;
+  if (
+    isObject(res) &&
+    isFunc((res as { [Symbol.asyncIterator]?: unknown })[Symbol.asyncIterator])
+  ) {
+    return SseStream.from(res as AsyncIterable<SseEvent>);
   }
-  return trackSseStream(stream, ctx, ensureStreams(), logDispose, headers);
+  throw new HttpError(500, "SSE handler must return SseStream, AsyncIterable or Response.");
+}
+
+/** Separate from activeRequests: the response can be complete while the body is still live. */
+export class StreamRegistry {
+  readonly #active = new Map<TrackedStream, RequestContext>();
+  readonly #pending = new Set<Promise<void>>();
+  constructor(private readonly logger: Logger) {}
+  get busy() {
+    return this.#active.size > 0 || this.#pending.size > 0;
+  }
+  track(stream: TrackedStream, ctx: RequestContext, headers?: Bun.HeadersInit): Response {
+    if (this.#active.has(stream))
+      throw new HttpError(500, "Stream already in use", { expose: false });
+    const response = stream.toResponse(headers);
+    ctx.deferDispose();
+    this.#active.set(stream, ctx);
+    const off = ctx.onAbort((reason) => stream.close(reason));
+    stream.onClose(() => {
+      off();
+      this.#active.delete(stream);
+      if (!ctx.signal.aborted) ctx.abort(new Error("HTTP stream closed"));
+      const task = this.#finish(stream, ctx);
+      this.#pending.add(task);
+      void task.finally(() => this.#pending.delete(task));
+    });
+    return response;
+  }
+  async #finish(stream: TrackedStream, ctx: RequestContext): Promise<void> {
+    const report = (event: string, cause: unknown) =>
+      this.logger.error("HTTP stream failed", cause, {
+        event,
+        route: ctx.route.path,
+        method: ctx.method,
+        kind: stream instanceof SseStream ? "sse" : "bytes",
+      });
+    try {
+      if (stream.failure) report("http.stream.producerFailed", stream.failure.cause);
+      if (stream.cleanup) await stream.cleanup;
+    } catch (cause) {
+      report("http.stream.cleanupFailed", cause);
+    } finally {
+      try {
+        await ctx.dispose();
+      } catch (cause) {
+        report("http.scope.disposeFailed", cause);
+      }
+    }
+  }
+  closeAll(reason: Error): void {
+    for (const [stream, ctx] of this.#active) {
+      ctx.abort(reason);
+      stream.close(reason);
+    }
+  }
+  async waitForCleanups(): Promise<void> {
+    while (this.#pending.size) await Promise.allSettled([...this.#pending]);
+  }
 }

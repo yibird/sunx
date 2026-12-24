@@ -250,17 +250,18 @@ export function defineController(
     staticRecords.push(record);
   });
   const placeholders = injectDeps.length === 0 ? [] : injectDeps.map(() => createDryRunProxy());
-  const setupResult = setup(staticBuilder, ...placeholders);
-  if (isPromiseLike(setupResult)) {
-    throw new HttpDefinitionError(
-      "defineController() setup callback must be synchronous; put async logic inside route handlers.",
-    );
-  }
+  const runSetup = (builder: ControllerRouteBuilder, deps: unknown[]) => {
+    if (isPromiseLike(setup(builder, ...deps))) {
+      throw new HttpDefinitionError(
+        "defineController() setup callback must be synchronous; put async logic inside route handlers.",
+      );
+    }
+  };
+  runSetup(staticBuilder, placeholders);
   if (staticRecords.length === 0) {
     throw new HttpDefinitionError(`Controller "${controllerName}" declares no routes.`);
   }
 
-  const runSetup = setup;
   const expectedCount = staticRecords.length;
 
   let GeneratedController: DefinedController;
@@ -280,9 +281,24 @@ export function defineController(
       constructor(...deps: unknown[]) {
         const handlers: Array<(input?: unknown) => unknown> = [];
         const runtimeBuilder = createRouteBuilder((record) => {
+          // Generated methods dispatch by index into this instance's handlers.
+          const expected = staticRecords[handlers.length];
+          if (
+            expected &&
+            (expected.method !== record.method ||
+              expected.sse !== record.sse ||
+              expected.explicitName !== record.explicitName ||
+              normalizePrefix(expected.path) !== normalizePrefix(record.path))
+          ) {
+            const label = (r: RecordedFunctionalRoute) =>
+              `${r.sse ? "SSE" : r.method} ${r.path}${r.explicitName ? ` (${r.explicitName})` : ""}`;
+            throw new HttpDefinitionError(
+              `Controller "${controllerName}" route #${handlers.length + 1}: expected ${label(expected)}, got ${label(record)}. Route declarations inside defineController() must be deterministic.`,
+            );
+          }
           handlers.push(record.fn);
         });
-        runSetup(runtimeBuilder, ...deps);
+        runSetup(runtimeBuilder, deps);
         if (handlers.length !== expectedCount) {
           throw new HttpDefinitionError(
             `Controller "${controllerName}" registered ${handlers.length} route(s) at instantiation, expected ${expectedCount}. Route declarations inside defineController() must be deterministic.`,

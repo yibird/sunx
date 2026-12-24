@@ -5,7 +5,7 @@ import { isThenableObject } from "@sunxjs/core/internal";
 import type { RequestContext } from "../context/index.ts";
 import { ErrorFilter, fallback500, HttpError, unavailable } from "../errors/index.ts";
 import { serializeBody } from "../routing/response.ts";
-import { SseStream } from "../sse/stream.ts";
+import { isTrackedStream, type TrackedStream } from "../sse/runtime.ts";
 import type { HttpContext } from "../types.ts";
 import { MAX_FREE, type RequestTracker } from "./tracker.ts";
 import type { AsyncSettleSlot, RouteRuntime, WheelSlot } from "./types.ts";
@@ -31,8 +31,8 @@ export class RequestSettlement {
   /** @internal Plain inline fields avoid ES `#private` brand checks on hot async settlement. */
   readonly _logger: Logger;
   readonly _tracker: RequestTracker<RequestContext>;
-  readonly _trackSse: (
-    stream: SseStream,
+  readonly _trackStream: (
+    stream: TrackedStream,
     ctx: RequestContext,
     headers: Bun.HeadersInit | undefined,
   ) => Response;
@@ -43,15 +43,15 @@ export class RequestSettlement {
   constructor(
     logger: Logger,
     tracker: RequestTracker<RequestContext>,
-    trackSse: (
-      stream: SseStream,
+    trackStream: (
+      stream: TrackedStream,
       ctx: RequestContext,
       headers: Bun.HeadersInit | undefined,
     ) => Response,
   ) {
     this._logger = logger;
     this._tracker = tracker;
-    this._trackSse = trackSse;
+    this._trackStream = trackStream;
   }
 
   get errorFilter(): ErrorFilter | undefined {
@@ -144,8 +144,8 @@ export class RequestSettlement {
   }
 
   _renderValue(route: RouteRuntime, ctx: RequestContext, value: unknown): Response {
-    return value instanceof SseStream
-      ? this._trackSse(value, ctx, route.preparedHeaders?.raw)
+    return isTrackedStream(value)
+      ? this._trackStream(value, ctx, route.preparedHeaders?.raw)
       : serializeBody(
           value,
           route.preparedHeaders,
@@ -503,6 +503,17 @@ export class RequestSettlement {
         slot.ctx = undefined;
         slot.route = undefined;
         this._tracker.releaseTimedOutSlot(slot);
+        // A late fast-path handler never went through _renderValue. Attach the
+        // stream to the already aborted context so cancellation owns cleanup.
+        if (isTrackedStream(val)) {
+          try {
+            this._trackStream(val, ctx, undefined);
+          } catch (cause) {
+            this._logger.error("Late stream cleanup failed", cause, {
+              event: "http.stream.cleanupFailed",
+            });
+          }
+        }
         this._finishAfterTimeout(ctx);
       }
     };

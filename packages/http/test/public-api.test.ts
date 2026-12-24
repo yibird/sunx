@@ -23,6 +23,7 @@ const RUNTIME_EXPORTS = [
   "HttpStatusText",
   "HttpValidationError",
   "InternalServerError",
+  "ManagedStream",
   "MemorySessionStore",
   "NotFoundError",
   "OnClose",

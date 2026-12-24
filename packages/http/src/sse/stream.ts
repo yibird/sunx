@@ -68,6 +68,16 @@ export class SseStream {
   readonly #maxQueueSize: number | undefined;
   readonly #onBackpressure: "drop" | "error";
   #closed = false;
+  #failure?: { cause: unknown };
+  #cleanup?: Promise<void>;
+  /** @internal */
+  get failure() {
+    return this.#failure;
+  }
+  /** @internal */
+  get cleanup() {
+    return this.#cleanup;
+  }
   #lastEventId: string | undefined;
   readonly #gone = new AbortController();
   readonly #closeCallbacks = new Set<() => void>();
@@ -124,8 +134,8 @@ export class SseStream {
   }
 
   static from(events: AsyncIterable<SseEvent>, options: SseOptions = {}): SseStream {
-    const stream = new SseStream(options);
     const it = events[Symbol.asyncIterator]();
+    const stream = new SseStream(options);
     let returned = false,
       completed = false;
     const closeGate = Promise.withResolvers<typeof CLOSED>();
@@ -133,9 +143,13 @@ export class SseStream {
       if (returned || completed) return;
       returned = true;
       try {
-        silenceRejection(it.return?.());
-      } catch {
-        /* isolate */
+        const pending = it.return?.();
+        if (pending) {
+          stream.#cleanup = Promise.resolve(pending).then(() => undefined);
+          silenceRejection(stream.#cleanup);
+        }
+      } catch (cause) {
+        stream.#failure ??= { cause };
       }
     };
     const off = stream.onClose(() => {
@@ -172,7 +186,8 @@ export class SseStream {
             await promise;
           }
         }
-      } catch {
+      } catch (cause) {
+        if (!stream.#closed) stream.#failure = { cause };
         stopIt();
       } finally {
         off();

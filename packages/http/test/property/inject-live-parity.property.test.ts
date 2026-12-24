@@ -52,6 +52,64 @@ const PATH = fc.oneof(
 );
 const METHOD = fc.constantFrom("GET", "HEAD", "POST");
 
+test("inject and TCP execute zero-arg, context, async, scope, cookie and HEAD paths", async () => {
+  const calls: string[] = [];
+  @Controller("/branch")
+  class BranchController {
+    @Get("/zero")
+    zero() {
+      calls.push("zero");
+      return { branch: "zero" };
+    }
+
+    @Get("/context/:id")
+    context(ctx: HttpContext<{ id: string }>) {
+      calls.push(`context:${ctx.params.id}`);
+      ctx.cookies.set("branch", ctx.params.id);
+      void ctx.scope;
+      return ctx.json({ id: ctx.params.id });
+    }
+
+    @Get("/async")
+    async async() {
+      calls.push("async");
+      await Promise.resolve();
+      return { branch: "async" };
+    }
+
+    @Get("/head")
+    head() {
+      calls.push("head");
+      return "body";
+    }
+  }
+  localMetadata(BranchController);
+  const feature = defineModule({ name: "BranchEvidence", providers: [BranchController] });
+  const { server } = await startHttp({ feature, controllers: [BranchController] });
+  const base = server.url!.replace(/\/$/, "");
+  const cases = [
+    ["GET", "/branch/zero", "zero", '{"branch":"zero"}'],
+    ["GET", "/branch/context/7", "context:7", '{"id":"7"}'],
+    ["GET", "/branch/async", "async", '{"branch":"async"}'],
+    ["HEAD", "/branch/head", "head", ""],
+  ] as const;
+
+  for (const [method, path, call, body] of cases) {
+    for (const entry of ["inject", "tcp"] as const) {
+      const response =
+        entry === "inject"
+          ? await server.fetch({ method, url: path })
+          : await fetch(base + path, { method });
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe(body);
+      if (path === "/branch/context/7")
+        expect(response.headers.get("set-cookie")).toContain("branch=7");
+      expect(calls).toEqual([call]);
+      calls.length = 0;
+    }
+  }
+});
+
 test("app.inject() and a real TCP listener agree across generated paths and methods", async () => {
   const feature = defineModule({ name: "Parity", providers: [ParityController] });
   const { server } = await startHttp({ feature, controllers: [ParityController] });

@@ -43,8 +43,8 @@ export class ErrorFilter {
       }
       const status = error.status;
       const message = error.expose ? error.message : statusTextFor(status);
-      const code = this.#includeCode ? error.code : undefined;
-      const details = error.details;
+      const code = error.expose && this.#includeCode ? error.code : undefined;
+      const details = error.expose ? error.details : undefined;
       const payload =
         code !== undefined
           ? details !== undefined

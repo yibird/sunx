@@ -231,7 +231,7 @@ Both `HttpApp` and `HttpServer` implement `[Symbol.asyncDispose]()`. Using `awai
 idle ──▶ starting ──▶ listening ──▶ draining ──▶ stopped
 ```
 
-The server begins listening during Core's `onApplicationReady` phase—traffic is only accepted after all `onApplicationBootstrap` hooks (database pools, caches, queues) succeed.
+During managed startup, the port may bind in `onApplicationReady` while `server.state` is still `starting`. Until all asynchronous Ready hooks succeed, HTTP, SSE and WebSocket upgrades return 503 without invoking application code, even on drain-exempt paths. Await `app.listen()` rather than checking `server.url` for readiness. Pre-start `app.inject()` remains available without a listener.
 
 When the process receives `SIGTERM`/`SIGINT` or you call `app.drain()` / `app.close()`, draining runs in this exact sequence:
 

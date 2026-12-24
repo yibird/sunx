@@ -15,6 +15,12 @@ Server-Sent Events（SSE）是服务端到客户端的单向事件流。`@sunxjs
 2. **`SseStream`**：手动控制推送、心跳、注释帧与关闭回调；
 3. **`Response`**：完全自定义响应，由调用方负责流格式。
 
+## 流的所有权与错误
+
+`SseStream` 和自动包装的异步迭代器会响应请求取消。普通 HTTP 路由如需把请求作用域保留至字节流结束，请显式返回 `new ManagedStream(source, init)`，其中 `source` 为 `ReadableStream<Uint8Array>`，`init` 为可选的 `ResponseInit`。它按需读取，在 EOF、取消或异常时回收资源。每次请求创建独立流；无端口测试也要读取或取消响应体。原生 `Response` 仍直返，流资源由调用方管理。
+
+流开始后不能改写已发送的 HTTP 状态。框架记录 `http.stream.producerFailed`（生产失败）或 `http.stream.cleanupFailed`（取消清理失败），正常断开不计为生产错误。排空时会关闭托管流并在 `shutdown.timeout` 预算内等待清理；生成器应把 `ctx.signal` 传给可中止的下游操作。
+
 ## 方式一：异步生成器
 
 生成器在每次 `yield` 时产生一个事件帧；客户端断开、流被主动关闭或服务器排空时，框架调用 `iterator.return()` 结束生成器。

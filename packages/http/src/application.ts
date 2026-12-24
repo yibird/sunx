@@ -17,7 +17,8 @@ import type {
   ScopeKind,
 } from "@sunxjs/core";
 import { HttpDefinitionError } from "./errors/index.ts";
-import { assertOptionKeys, type MiddlewareInput } from "./module.ts";
+import type { MiddlewareInput } from "./module.ts";
+import { assertOptionKeys } from "./option-keys.ts";
 import { ATTACH_HTTP_APP, HttpServer, type InjectRequestOptions } from "./server/index.ts";
 import { isArray, isString } from "@sunxjs/core/internal";
 
@@ -191,6 +192,11 @@ class HttpApplication<
     return this.#core.init();
   }
   start(): Promise<void> {
+    if (this.#httpServer.state !== "idle") {
+      return Promise.reject(
+        new ApplicationStateError(`Cannot start HTTP server in state "${this.#httpServer.state}".`),
+      );
+    }
     return this.#core.start();
   }
   stop(): Promise<void> {
@@ -303,8 +309,17 @@ class HttpApplication<
     const core = this.#core;
     const server = this.#httpServer;
     const attached = this.server;
+    if (this.#closing || server.state === "draining" || server.state === "stopped") {
+      return Promise.reject(
+        new ApplicationStateError(
+          `Cannot listen in application state "${core.state}" with HTTP server "${server.state}".`,
+        ),
+      );
+    }
     if (core.state === "starting" || core.state === "running") {
-      const existing = this.#listening ?? (server.url ? Promise.resolve(attached) : undefined);
+      const existing =
+        this.#listening ??
+        (server.state === "listening" && server.url ? Promise.resolve(attached) : undefined);
       if (existing !== undefined) {
         if (listenPort === undefined || (listenPort === 0 && server.requestedPort === 0)) {
           return existing;
@@ -343,7 +358,9 @@ class HttpApplication<
     cur = (async () => {
       try {
         await startP;
-        if (!server.url) throw new HttpDefinitionError("HTTP server started without a URL.");
+        if (server.state !== "listening" || !server.url) {
+          throw new ApplicationStateError(`HTTP startup ended in server state "${server.state}".`);
+        }
         return attached;
       } catch (cause) {
         await this.close().catch(() => undefined);
@@ -358,6 +375,13 @@ class HttpApplication<
   }
 
   enableShutdownHooks(opts?: ShutdownHooksOptions | readonly NodeJS.Signals[]): this {
+    if (
+      this.#closing ||
+      this.#core.state === "stopped" ||
+      this.#core.state === "failed" ||
+      this.#core.state === "stopping"
+    )
+      return this;
     const norm: ShutdownHooksOptions = isArray(opts)
       ? { signals: opts as readonly NodeJS.Signals[] }
       : ((opts ?? {}) as ShutdownHooksOptions);

@@ -1,5 +1,7 @@
 // @sunxjs/transform-ignore
 import {
+  APPLICATION_LIFECYCLE,
+  type ApplicationLifecycle,
   createToken,
   defineModule,
   LOGGER,
@@ -18,23 +20,6 @@ import type { HttpMiddleware, HttpMiddlewareFn } from "./types.ts";
 import type { ResponseSchemaMode } from "./validation/index.ts";
 import type { GatewayInput } from "./ws/index.ts";
 import { isArray, isFunc, isString, isSymbol } from "@sunxjs/core/internal";
-
-export function assertOptionKeys<T extends object>(
-  name: string,
-  options: T,
-  allowed: readonly (keyof NoInfer<T> & string)[],
-): void {
-  if (!options || typeof options !== "object" || isArray(options)) {
-    throw new HttpDefinitionError(`${name} options must be an object.`);
-  }
-  for (const key of Object.keys(options)) {
-    if (!(allowed as readonly string[]).includes(key)) {
-      throw new HttpDefinitionError(
-        `${name}: unknown option "${key}". Expected one of: ${allowed.join(", ")}.`,
-      );
-    }
-  }
-}
 
 export interface MiddlewareEntry {
   readonly middleware: InjectionToken<HttpMiddleware>;
@@ -138,9 +123,13 @@ function buildModule(
       optionsProvider,
       {
         provide: HttpServer,
-        inject: [HTTP_OPTIONS, MODULES, LOGGER],
-        useFactory: (cfg: HttpModuleOptions, modules: ModuleRegistry, logger: Logger) =>
-          new HttpServer(cfg, modules, packageLogger(logger, "http"), mod),
+        inject: [HTTP_OPTIONS, MODULES, LOGGER, APPLICATION_LIFECYCLE],
+        useFactory: (
+          cfg: HttpModuleOptions,
+          modules: ModuleRegistry,
+          logger: Logger,
+          lifecycle: ApplicationLifecycle,
+        ) => new HttpServer(cfg, modules, packageLogger(logger, "http"), mod, lifecycle),
       },
     ],
     exports: [HttpServer],

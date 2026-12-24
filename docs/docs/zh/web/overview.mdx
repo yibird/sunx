@@ -232,7 +232,7 @@ describe("Users API", () => {
 idle ──▶ starting ──▶ listening ──▶ draining ──▶ stopped
 ```
 
-监听启动绑定在 Core 生命周期的 `onApplicationReady` 阶段——只有当数据库连接池、缓存、队列等所有业务 `onApplicationBootstrap` 钩子全部成功后，HTTP 服务器才会开始对外接流量。
+托管启动时，HTTP 在 `onApplicationReady` 阶段可先绑定端口，但此时 `server.state` 仍是 `starting`。所有异步 Ready 钩子成功前，HTTP、SSE 和 WebSocket 升级均返回 503，不执行业务逻辑，排空豁免也不生效。请以 `await app.listen()` 成功为就绪依据，不要只检查 `server.url`。启动前仍可用 `app.inject()` 做无端口测试。
 
 当进程收到 `SIGTERM`/`SIGINT`、或主动调用 `app.drain()` / `app.close()` 时，排空流程按以下步骤执行：
 

@@ -12,7 +12,7 @@ import {
   prepareResponseHeaders,
 } from "../routing/response.ts";
 import type { DiscoveredRoute } from "../routing/types.ts";
-import { SseStream } from "../sse/stream.ts";
+import { isTrackedStream, prepareSseResult } from "../sse/runtime.ts";
 import type { HttpContext, HttpMiddleware } from "../types.ts";
 import type { RouteInput } from "../validation/types.ts";
 import type { ServerCompileDeps } from "./compiler.ts";
@@ -123,7 +123,7 @@ export function buildRouteRuntime(
   const applyFastResponseValidation =
     fast && asyncResponseProcessor !== undefined
       ? (out: unknown, ctx: HttpContext): unknown => {
-          if (out instanceof Response || out instanceof SseStream) return out;
+          if (out instanceof Response || isTrackedStream(out)) return out;
           const resolvedStatus =
             out === null || out === undefined ? (status ?? 204) : (status ?? defaultStatus);
           if (isBodylessStatus(resolvedStatus)) return out;
@@ -216,10 +216,10 @@ export function buildRouteRuntime(
   let terminalZeroArg = false;
   if (!fast) {
     const respond = (ctx: HttpContext, out: unknown): Response | Promise<Response> => {
-      if (isSse) return deps.prepareSse(out, ctx as RequestContext, preparedHeaders?.raw);
+      if (isSse) out = prepareSseResult(out);
       if (out instanceof Response) return out;
-      if (out instanceof SseStream)
-        return deps.trackSse(out, ctx as RequestContext, preparedHeaders?.raw);
+      if (isTrackedStream(out))
+        return deps.trackStream(out, ctx as RequestContext, preparedHeaders?.raw);
       if (asyncResponseProcessor !== undefined) {
         const resolvedStatus =
           out === null || out === undefined ? (status ?? 204) : (status ?? defaultStatus);

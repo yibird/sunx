@@ -16,7 +16,7 @@ import { canElideThis } from "../routing/discovery.ts";
 import { normalizePrefix } from "../routing/path.ts";
 import { serializeBody } from "../routing/response.ts";
 import type { SessionManager } from "../session/index.ts";
-import { SseStream } from "../sse/stream.ts";
+import { isTrackedStream } from "../sse/runtime.ts";
 import type { HttpMethod, HttpMiddleware, HttpNext } from "../types.ts";
 import type { GatewaySocketData } from "../ws/index.ts";
 import type { RequestSettlement } from "./settlement.ts";
@@ -389,7 +389,7 @@ function buildFusedNativeMiddlewareHandler(
   if (h0Async) {
     if (capBody) {
       return (req, srv) => {
-        if (dispatcher.draining) return onDrain(req, srv);
+        if (dispatcher.gated) return onDrain(req, srv);
         const ctx = new Ctx(req, liveTpl, undefined, undefined, true);
         ctx._trackIdx = -1;
         tracker._count++;
@@ -413,7 +413,7 @@ function buildFusedNativeMiddlewareHandler(
     }
     if (h0ElideThis) {
       return (req, srv) => {
-        if (dispatcher.draining) return onDrain(req, srv);
+        if (dispatcher.gated) return onDrain(req, srv);
         const ctx = new Ctx(req, liveTpl);
         ctx._trackIdx = -1;
         tracker._count++;
@@ -434,7 +434,7 @@ function buildFusedNativeMiddlewareHandler(
       };
     }
     return (req, srv) => {
-      if (dispatcher.draining) return onDrain(req, srv);
+      if (dispatcher.gated) return onDrain(req, srv);
       const ctx = new Ctx(req, liveTpl);
       ctx._trackIdx = -1;
       tracker._count++;
@@ -456,7 +456,7 @@ function buildFusedNativeMiddlewareHandler(
   }
 
   return (req, srv) => {
-    if (dispatcher.draining) return onDrain(req, srv);
+    if (dispatcher.gated) return onDrain(req, srv);
     const ctx = capBody ? new Ctx(req, liveTpl, undefined, undefined, true) : new Ctx(req, liveTpl);
     ctx._trackIdx = -3;
     let slot = poolHead;
@@ -538,7 +538,7 @@ function buildIgnoreNextNativeMiddlewareHandler(
 
   if (h0Async) {
     return (req, srv) => {
-      if (dispatcher.draining) return onDrain(req, srv);
+      if (dispatcher.gated) return onDrain(req, srv);
       const ctx = capBody
         ? new Ctx(req, liveTpl, undefined, undefined, true)
         : new Ctx(req, liveTpl);
@@ -563,7 +563,7 @@ function buildIgnoreNextNativeMiddlewareHandler(
   }
 
   return (req, srv) => {
-    if (dispatcher.draining) return onDrain(req, srv);
+    if (dispatcher.gated) return onDrain(req, srv);
     const ctx = capBody ? new Ctx(req, liveTpl, undefined, undefined, true) : new Ctx(req, liveTpl);
     ctx._trackIdx = -3;
     try {
@@ -609,7 +609,8 @@ export class HttpDispatcher {
   readonly _sessionManager: SessionManager;
   readonly _settle: RequestSettlement;
   readonly _serverRef: { current: Server<GatewaySocketData> | undefined };
-  draining = false;
+  // One cold-path guard for native handlers during startup and drain.
+  gated = false;
   drainAllowedPaths: Set<string> | undefined = undefined;
   fallbackModuleRef: ModuleRef | undefined = undefined;
   unmatchedBodyLimit = false;
@@ -670,7 +671,7 @@ export class HttpDispatcher {
             if (route.elideThis) {
               const fn = rawFn as () => Promise<unknown>;
               return (req, srv) => {
-                if (this.draining) return onDrainZero(req, srv);
+                if (this.gated) return onDrainZero(req, srv);
                 const ctx = new Ctx(req, liveTpl);
                 ctx._trackIdx = -1;
                 tracker._count++;
@@ -678,7 +679,7 @@ export class HttpDispatcher {
               };
             }
             return (req, srv) => {
-              if (this.draining) return onDrainZero(req, srv);
+              if (this.gated) return onDrainZero(req, srv);
               const ctx = new Ctx(req, liveTpl);
               ctx._trackIdx = -1;
               tracker._count++;
@@ -686,7 +687,7 @@ export class HttpDispatcher {
             };
           }
           return (req, srv) => {
-            if (this.draining) return onDrainZero(req, srv);
+            if (this.gated) return onDrainZero(req, srv);
             const ctx = new Ctx(req, liveTpl);
             ctx._trackIdx = -1;
             tracker._count++;
@@ -703,7 +704,7 @@ export class HttpDispatcher {
         if (route.elideThis) {
           const fn = rawFn as () => unknown;
           return (req, srv) => {
-            if (this.draining) return onDrainZero(req, srv);
+            if (this.gated) return onDrainZero(req, srv);
             let res: unknown;
             try {
               res = fn();
@@ -714,7 +715,7 @@ export class HttpDispatcher {
           };
         }
         return (req, srv) => {
-          if (this.draining) return onDrainZero(req, srv);
+          if (this.gated) return onDrainZero(req, srv);
           let res: unknown;
           try {
             res = rawFn.call(ctrl);
@@ -726,7 +727,7 @@ export class HttpDispatcher {
       }
       const invokeZero = route.invokeZero;
       return (req, srv) => {
-        if (this.draining) return onDrainZero(req, srv);
+        if (this.gated) return onDrainZero(req, srv);
         let res: unknown;
         try {
           res = invokeZero();
@@ -766,7 +767,7 @@ export class HttpDispatcher {
               if (route.elideThis) {
                 const fn = rawFn as (ctx: RequestContext) => Promise<unknown>;
                 return (req, srv) => {
-                  if (this.draining) return onDrainFast(req, srv);
+                  if (this.gated) return onDrainFast(req, srv);
                   const ctx = new Ctx(req, liveTpl);
                   ctx._trackIdx = -1;
                   tracker._count++;
@@ -783,7 +784,7 @@ export class HttpDispatcher {
                 };
               }
               return (req, srv) => {
-                if (this.draining) return onDrainFast(req, srv);
+                if (this.gated) return onDrainFast(req, srv);
                 const ctx = new Ctx(req, liveTpl);
                 ctx._trackIdx = -1;
                 tracker._count++;
@@ -804,7 +805,7 @@ export class HttpDispatcher {
             if (route.elideThis) {
               const fn = rawFn as (ctx: RequestContext) => Promise<unknown>;
               return (req, srv) => {
-                if (this.draining) return onDrainFast(req, srv);
+                if (this.gated) return onDrainFast(req, srv);
                 const ctx = new Ctx(req, liveTpl);
                 ctx._trackIdx = -1;
                 tracker._count++;
@@ -812,7 +813,7 @@ export class HttpDispatcher {
               };
             }
             return (req, srv) => {
-              if (this.draining) return onDrainFast(req, srv);
+              if (this.gated) return onDrainFast(req, srv);
               const ctx = new Ctx(req, liveTpl);
               ctx._trackIdx = -1;
               tracker._count++;
@@ -820,7 +821,7 @@ export class HttpDispatcher {
             };
           }
           return (req, srv) => {
-            if (this.draining) return onDrainFast(req, srv);
+            if (this.gated) return onDrainFast(req, srv);
             const ctx = new Ctx(req, liveTpl);
             ctx._trackIdx = -1;
             tracker._count++;
@@ -859,7 +860,7 @@ export class HttpDispatcher {
         if (route.elideThis) {
           const fn = rawFn as (ctx: RequestContext) => unknown;
           return (req, srv) => {
-            if (this.draining) return onDrainFast(req, srv);
+            if (this.gated) return onDrainFast(req, srv);
             const ctx = new Ctx(req, liveTpl);
             let res: unknown;
             try {
@@ -878,7 +879,7 @@ export class HttpDispatcher {
           };
         }
         return (req, srv) => {
-          if (this.draining) return onDrainFast(req, srv);
+          if (this.gated) return onDrainFast(req, srv);
           const ctx = new Ctx(req, liveTpl);
           let res: unknown;
           try {
@@ -926,7 +927,7 @@ export class HttpDispatcher {
               return this._finishNativeFastNonPromise(route, ctx, res);
             };
       return (req, srv) => {
-        if (this.draining) return onDrainFast(req, srv);
+        if (this.gated) return onDrainFast(req, srv);
         const ctx = new Ctx(req, liveTpl);
         let res: unknown;
         try {
@@ -957,7 +958,7 @@ export class HttpDispatcher {
     const chain = route.chain!;
     const capBody = route.captureBodyLength;
     return (req, srv) => {
-      if (this.draining)
+      if (this.gated)
         return this.handleRoute(
           route,
           req,
@@ -1005,7 +1006,7 @@ export class HttpDispatcher {
     srv: Server<GatewaySocketData> | undefined,
     ip?: string,
   ): Response | Promise<Response> {
-    const draining = this.draining || this._tracker.draining;
+    const draining = this.gated || this._tracker.draining;
     const allow = draining ? this._allowedDuringDrain(req, method, path) : false;
     if (draining && !allow) return unavailable();
     if (!this.unmatchedChain) return notFound();
@@ -1030,7 +1031,7 @@ export class HttpDispatcher {
     srv: Server<GatewaySocketData> | undefined,
     ip?: string,
   ): Response | Promise<Response> {
-    const draining = this.draining;
+    const draining = this.gated;
     const allow = draining
       ? this._allowedDuringDrain(req, method, path ?? extractPathname(req.url))
       : false;
@@ -1058,7 +1059,7 @@ export class HttpDispatcher {
       }
       if (res instanceof Response) return res;
       const asyncResult = isThenableObject(res) ? res : undefined;
-      if (!asyncResult && !(res instanceof SseStream)) {
+      if (!asyncResult && !isTrackedStream(res)) {
         try {
           return serializeBody(
             res,
@@ -1199,7 +1200,7 @@ export class HttpDispatcher {
       if (res instanceof Response) return res;
     }
     const asyncResult = isThenableObject(res) ? res : undefined;
-    if (!asyncResult && !(res instanceof SseStream)) {
+    if (!asyncResult && !isTrackedStream(res)) {
       try {
         return serializeBody(
           res,
@@ -1231,7 +1232,7 @@ export class HttpDispatcher {
     res: unknown,
   ): Response | Promise<Response> {
     if (isThenableObject(res)) return this._settle.startAsyncFast(route, ctx, res, false);
-    if (!(res instanceof SseStream)) {
+    if (!isTrackedStream(res)) {
       let out: Response;
       try {
         out = serializeBody(
@@ -1251,6 +1252,7 @@ export class HttpDispatcher {
   }
 
   _allowedDuringDrain(req: Request, method: HttpMethod, path: string): boolean {
+    if (!this._tracker.draining) return false;
     if (
       this.drainAllowedPaths !== undefined &&
       (method === "GET" || method === "HEAD") &&
