@@ -1,6 +1,6 @@
 {
   "name": "@sunxjs/http-proxy",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "Zero-dependency zero-buffered streaming HTTP reverse proxy and API gateway middleware driven by Bun native fetch() with RFC 9110 hop-by-hop stripping, X-Forwarded-*, 504 timeout, and SSRF origin locking",
   "keywords": [
     "sunx",

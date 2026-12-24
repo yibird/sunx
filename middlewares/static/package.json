@@ -1,6 +1,6 @@
 {
   "name": "@sunxjs/http-static",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "Zero-dependency zero-copy Bun.file() static file and SPA serving middleware for @sunxjs/http",
   "keywords": [
     "sunx",

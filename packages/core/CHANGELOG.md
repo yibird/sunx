@@ -1,5 +1,11 @@
 # @sunxjs/core
 
+## 0.0.4
+
+### Patch Changes
+
+- Add internal type guards and consolidated promise/object helpers in `@sunxjs/core/internal`, adopt them across workspace packages, and optimize `@sunxjs/http` request dispatch, middleware invocation (`canElideThis`), and async settlement hot paths.
+
 ## 0.0.3
 
 ### Patch Changes

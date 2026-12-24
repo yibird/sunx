@@ -1,6 +1,6 @@
 {
   "name": "@sunxjs/logger",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "Zero-dependency structured logger for @sunxjs/core with flat JSON/Pretty formats, redaction, rotating file/console/stream transports, AsyncLocalStorage context, and optional HTTP/Queue trace correlation",
   "keywords": [
     "sunx",

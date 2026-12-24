@@ -1,6 +1,6 @@
 {
   "name": "@sunxjs/http-health",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "Zero-dependency Kubernetes liveness & readiness probe middleware with automatic graceful-drain exemption for @sunxjs/http",
   "keywords": [
     "sunx",

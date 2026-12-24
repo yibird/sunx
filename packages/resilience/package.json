@@ -1,6 +1,6 @@
 {
   "name": "@sunxjs/resilience",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "Zero-dependency resilience patterns for @sunxjs/core: timeout, retry with budget, circuit breaker, bulkhead, rate limiter (memory & Redis), fallback, hedge, policy pipelines, and optional @sunxjs/http integration",
   "keywords": [
     "sunx",

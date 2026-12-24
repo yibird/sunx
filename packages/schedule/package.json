@@ -1,6 +1,6 @@
 {
   "name": "@sunxjs/schedule",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "@sunxjs/core integrated in-process scheduler with cron, interval and one-shot tasks",
   "keywords": [
     "sunx",

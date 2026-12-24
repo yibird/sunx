@@ -1,6 +1,6 @@
 {
   "name": "@sunxjs/http",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "High-performance Bun-native HTTP server with controllers, Segment Trie routing, onion middleware, Standard Schema validation, SSE, and WebSockets",
   "keywords": [
     "sunx",

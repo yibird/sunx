@@ -1,6 +1,6 @@
 {
   "name": "@sunxjs/testing",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "Zero-dependency testing utilities for @sunxjs/core and @sunxjs/http: Test.createTestingModule(), overrideModule(), auto-mocking, fluent zero-port request()/agent(), ephemeral TestServer, EventRecorder, and virtual TestClock",
   "keywords": [
     "sunx",

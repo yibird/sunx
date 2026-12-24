@@ -1,6 +1,6 @@
 {
   "name": "@sunxjs/http-msgpack",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "Zero-dependency MessagePack content-negotiation and payload decoding middleware for @sunxjs/http with zero-Promise JSON fast path",
   "keywords": [
     "sunx",

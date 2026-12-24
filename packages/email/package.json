@@ -1,6 +1,6 @@
 {
   "name": "@sunxjs/email",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "@sunxjs/core integrated email sender with pluggable memory, log, Resend, webhook and optional SMTP transports",
   "keywords": [
     "sunx",

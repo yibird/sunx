@@ -1,6 +1,6 @@
 {
   "name": "@sunxjs/http-timing",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "Zero-dependency sub-microsecond Bun.nanoseconds() Server-Timing middleware for @sunxjs/http with zero-Promise sync fast path",
   "keywords": [
     "sunx",

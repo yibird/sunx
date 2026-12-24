@@ -1,6 +1,6 @@
 {
   "name": "@sunxjs/prisma",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "Prisma 8 integration for @sunxjs/core and Bun: registers @prisma/orm-postgres and @prisma/orm-sqlite runtimes, propagates AsyncLocalStorage transactions via @Transactional() and PrismaTransactionHost, maps Prisma errors, and exposes health checks",
   "keywords": [
     "sunx",

@@ -1,5 +1,16 @@
 # @sunxjs/auth
 
+## 0.0.4
+
+### Patch Changes
+
+- Updated dependencies
+  - @sunxjs/core@0.0.4
+  - @sunxjs/http@0.0.4
+  - @sunxjs/cache@0.0.4
+  - @sunxjs/graphql@0.0.4
+  - @sunxjs/rpc@0.0.4
+
 ## 0.0.3
 
 ### Patch Changes

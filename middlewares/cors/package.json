@@ -1,6 +1,6 @@
 {
   "name": "@sunxjs/http-cors",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "Zero-dependency CORS & OPTIONS preflight middleware for @sunxjs/http",
   "keywords": [
     "sunx",

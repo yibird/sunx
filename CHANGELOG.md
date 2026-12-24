@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.0.4] - 2026-12-24
+
+### Changed
+
+- Add internal type guards (`is.ts`) and consolidate promise/object helpers (`promise.ts`, `number.ts`) in `@sunxjs/core/internal`, adopting them across workspace packages.
+- Optimize `@sunxjs/http` hot paths: request dispatch, middleware chains (`canElideThis` direct invocation for stateless middlewares), async settlement, and dead-code cleanups.
+- Refresh WSL2 Linux (`Bun 1.5.0`, `taskset` core-isolated) JIT & AOT HTTP benchmark snapshots and docs; sort `p99` latency and RSS charts low to high.
+
 ## [0.0.3] - 2026-12-23
 
 ### Added
