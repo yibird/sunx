@@ -9,6 +9,7 @@ import type {
 } from "../contracts.ts";
 import { ModuleDefinitionError } from "../error.ts";
 import { isConstructor } from "../token.ts";
+import { isArray, isBoolean, isFunc } from "../internal/is.ts";
 
 /** 保留模块定义的类型和对象身份；重复导入同一对象会共享模块，调用本函数不会注册或创建实例。 */
 export function defineModule<const T extends ModuleDefinition>(
@@ -33,8 +34,7 @@ export interface ModuleOptions {
 
 export function isGlobalClass(value: unknown): boolean {
   return (
-    typeof value === "function" &&
-    Object.getOwnPropertyDescriptor(value, GLOBAL_MODULE_METADATA)?.value === true
+    isFunc(value) && Object.getOwnPropertyDescriptor(value, GLOBAL_MODULE_METADATA)?.value === true
   );
 }
 
@@ -47,7 +47,7 @@ export function Global(): <T extends ModuleConstructor>(
   _context?: ClassDecoratorContext,
 ) => T {
   return <T extends ModuleConstructor>(target: T, _context?: ClassDecoratorContext): T => {
-    if (typeof target !== "function" || !isConstructor(target)) {
+    if (!isFunc(target) || !isConstructor(target)) {
       throw new ModuleDefinitionError("@Global can only decorate a class.");
     }
     if (Object.hasOwn(target, GLOBAL_MODULE_METADATA)) return target;
@@ -70,7 +70,7 @@ interface ModuleClassMetadata {
 
 /** 读取类自身的 `@Module` 元数据（不沿原型链继承）；普通对象与未装饰类返回 undefined。 */
 export function moduleClassDefinition(value: unknown): ModuleDefinition | undefined {
-  if (typeof value !== "function") return undefined;
+  if (!isFunc(value)) return undefined;
   const metadata = Object.getOwnPropertyDescriptor(value, MODULE_METADATA)?.value as
     Partial<ModuleClassMetadata> | undefined;
   return metadata?.version === 1 && metadata.definition ? metadata.definition : undefined;
@@ -80,7 +80,7 @@ export function moduleClassDefinition(value: unknown): ModuleDefinition | undefi
 export function readModuleDefinition(input: ModuleInput): ModuleDefinition {
   const classDefinition = moduleClassDefinition(input);
   if (classDefinition) return classDefinition;
-  if (input && typeof input === "object" && !Array.isArray(input)) return input as ModuleDefinition;
+  if (input && typeof input === "object" && !isArray(input)) return input as ModuleDefinition;
   throw new ModuleDefinitionError(
     "Expected a module definition or a class decorated with @Module.",
   );
@@ -100,20 +100,20 @@ export function readModuleDefinition(input: ModuleInput): ModuleDefinition {
 export function Module<const O extends ModuleOptions = {}>(
   options: O & CheckedModule<O> = {} as O & CheckedModule<O>,
 ): <T extends ModuleConstructor>(target: T, _context?: ClassDecoratorContext) => T {
-  if (options === null || typeof options !== "object" || Array.isArray(options)) {
+  if (options === null || typeof options !== "object" || isArray(options)) {
     throw new ModuleDefinitionError("Module options must be an object.");
   }
   const definition = options as ModuleDefinition;
-  if (definition.global !== undefined && typeof definition.global !== "boolean") {
+  if (definition.global !== undefined && !isBoolean(definition.global)) {
     throw new ModuleDefinitionError("Module global option must be a boolean.");
   }
   for (const field of ["imports", "providers", "exports"] as const) {
-    if (definition[field] !== undefined && !Array.isArray(definition[field])) {
+    if (definition[field] !== undefined && !isArray(definition[field])) {
       throw new ModuleDefinitionError(`Expected ${field} array in @Module options.`);
     }
   }
   return <T extends ModuleConstructor>(target: T, _context?: ClassDecoratorContext): T => {
-    if (typeof target !== "function" || !isConstructor(target)) {
+    if (!isFunc(target) || !isConstructor(target)) {
       throw new ModuleDefinitionError("@Module can only decorate a class.");
     }
     // 仅检查类自有属性，允许子类独立使用 `@Module` 装饰。

@@ -1,6 +1,7 @@
 // @sunxjs/transform-ignore
 import { isPlainObject } from "../internal/object.ts";
 import { ConfigError } from "../error.ts";
+import { isArray } from "../internal/is.ts";
 
 /** 禁止作为配置键名的原型污染敏感属性。 */
 export const FORBIDDEN_KEYS = new Set(["__proto__", "prototype", "constructor"]);
@@ -14,7 +15,7 @@ export function assertConfigObject(value: unknown, file: string): Record<string,
 
 /** 递归校验并克隆普通对象/数组，防止嵌套层中的原型污染键且隔离 ESM 模块导出引用。 */
 export function cloneAndValidateConfigValue(value: unknown): unknown {
-  if (Array.isArray(value)) {
+  if (isArray(value)) {
     const copy = new Array(value.length);
     for (let i = 0; i < value.length; i++) copy[i] = cloneAndValidateConfigValue(value[i]);
     return copy;

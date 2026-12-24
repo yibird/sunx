@@ -3,6 +3,7 @@ import { isPlainObject } from "../internal/object.ts";
 import { ConfigError } from "../error.ts";
 import type { ConfigEnvironment, ConfigEnvOptions } from "./types.ts";
 import { FORBIDDEN_KEYS } from "./merge.ts";
+import { isString } from "../internal/is.ts";
 
 const ENVIRONMENT_PATTERN = /^[A-Za-z0-9_-]+$/;
 /** 有限十进制数字模式：避免将空串、十六进制、带前导零的编号误转为数字。 */
@@ -12,10 +13,10 @@ export function normalizeEnvironments(
   environment: ConfigEnvironment | undefined,
 ): readonly string[] {
   if (environment === undefined) return [];
-  const list = typeof environment === "string" ? [environment] : [...environment];
+  const list = isString(environment) ? [environment] : [...environment];
   const unique: string[] = [];
   for (const name of list) {
-    if (typeof name !== "string" || !ENVIRONMENT_PATTERN.test(name)) {
+    if (!isString(name) || !ENVIRONMENT_PATTERN.test(name)) {
       throw new ConfigError(
         `Invalid configuration environment "${String(name)}"; use letters, numbers, "_" or "-".`,
       );

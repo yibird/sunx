@@ -6,6 +6,7 @@ import { mergeConfig } from "./merge.ts";
 import { normalizeEnvironments, loadEnvConfig } from "./environment.ts";
 import { normalizeExtensions, loadFile } from "./files.ts";
 import { validateWithSchema } from "./schema.ts";
+import { isFunc } from "../internal/is.ts";
 
 /**
  * 按目录加载配置：先按扩展名顺序读取 `config.*`，再按激活环境顺序读取
@@ -18,7 +19,7 @@ export async function loadConfig<
 >(options: ConfigLoadOptions<T, C> = {}): Promise<LoadedConfig<T, C>> {
   const Target = options.as ?? (Config as unknown as ConfigConstructor<T, C>);
   if (
-    typeof Target !== "function" ||
+    !isFunc(Target) ||
     (Target !== (Config as unknown) && !(Target.prototype instanceof Config))
   ) {
     throw new ConfigError('Configuration "as" option must be Config or a subclass of Config.');

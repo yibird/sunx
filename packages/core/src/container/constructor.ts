@@ -1,6 +1,7 @@
 // @sunxjs/transform-ignore
 import { DEPENDENCIES_METADATA } from "../contracts.ts";
 import { NO_DECORATOR_DEPENDENCIES } from "../injectable.ts";
+import { isFunc } from "../internal/is.ts";
 
 function isIdentChar(ch: number): boolean {
   return (
@@ -217,7 +218,7 @@ export function isProvablyZeroArgClass(type: Function): boolean {
 
   let proto: unknown = Object.getPrototypeOf(type);
   while (proto !== Function.prototype) {
-    if (typeof proto !== "function" || proto.length !== 0) return false;
+    if (!isFunc(proto) || proto.length !== 0) return false;
     if (Object.hasOwn(proto, DEPENDENCIES_METADATA)) return false;
     if (Object.hasOwn(proto, "inject")) {
       const desc = Object.getOwnPropertyDescriptor(proto, "inject");

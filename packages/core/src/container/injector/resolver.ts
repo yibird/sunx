@@ -28,6 +28,7 @@ import {
   type InstanceBucket,
   type InstanceEntry,
 } from "./slots.ts";
+import { isFunc } from "../../internal/is.ts";
 
 interface ProviderResolverHost {
   readonly appBucket: InstanceBucket;
@@ -463,11 +464,11 @@ export class ProviderResolver {
 
   private indexHooks(instance: object, name: string): void {
     const value = instance as Record<string, unknown>;
-    const init = typeof value.onModuleInit === "function";
-    const bootstrap = typeof value.onApplicationBootstrap === "function";
-    const ready = typeof value.onApplicationReady === "function";
-    const shutdown = typeof value.onApplicationShutdown === "function";
-    const destroy = typeof value.onModuleDestroy === "function";
+    const init = isFunc(value.onModuleInit);
+    const bootstrap = isFunc(value.onApplicationBootstrap);
+    const ready = isFunc(value.onApplicationReady);
+    const shutdown = isFunc(value.onApplicationShutdown);
+    const destroy = isFunc(value.onModuleDestroy);
     if (!init && !bootstrap && !ready && !shutdown && !destroy) return;
     const target: HookTarget = { instance, name };
     if (init) this.host.initHooks.push(target);

@@ -5,6 +5,7 @@ import { DependencyMetadataError } from "./error.ts";
 import { NO_DECORATOR_DEPENDENCIES } from "./injectable.ts";
 import { isOptionalDependency, isToken } from "./token.ts";
 import { isProvablyZeroArgClass } from "./container/constructor.ts";
+import { isArray, isFunc, isNumber, isString } from "./internal/is.ts";
 
 /**
  * 读取当前类自身的 v1 元数据，按参数索引而非描述符的遍历顺序排列依赖（支持普通 Token 与可选依赖）。
@@ -34,7 +35,7 @@ export function readClassDependencies(
       declared !== undefined &&
       !(declared === NO_DECORATOR_DEPENDENCIES && Object.hasOwn(type, DEPENDENCIES_METADATA))
     ) {
-      if (!Array.isArray(declared)) throw fail("static inject must be an array of runtime tokens.");
+      if (!isArray(declared)) throw fail("static inject must be an array of runtime tokens.");
       if (declared.length < type.length)
         throw fail("static inject is missing required constructor parameters.");
       const dependencies: ProviderDependency[] = new Array(declared.length);
@@ -51,7 +52,7 @@ export function readClassDependencies(
   }
 
   const read: unknown = Object.getOwnPropertyDescriptor(type, DEPENDENCIES_METADATA)?.value;
-  if (typeof read !== "function") {
+  if (!isFunc(read)) {
     if (isProvablyZeroArgClass(type)) {
       return NO_DECORATOR_DEPENDENCIES;
     }
@@ -75,7 +76,7 @@ export function readClassDependencies(
   ) {
     throw fail("Unsupported constructor metadata version (expected version 1).");
   }
-  if (!("dependencies" in metadata) || !Array.isArray(metadata.dependencies))
+  if (!("dependencies" in metadata) || !isArray(metadata.dependencies))
     throw fail("Expected a dependencies array.");
   const entries: readonly unknown[] = metadata.dependencies;
   if (entries.length < type.length)
@@ -87,7 +88,7 @@ export function readClassDependencies(
       !item ||
       typeof item !== "object" ||
       !("index" in item) ||
-      typeof item.index !== "number" ||
+      !isNumber(item.index) ||
       !Number.isInteger(item.index) ||
       item.index < 0 ||
       item.index >= entries.length ||
@@ -99,9 +100,9 @@ export function readClassDependencies(
       "kind" in item &&
       item.kind === "unresolved" &&
       "typeName" in item &&
-      typeof item.typeName === "string" &&
+      isString(item.typeName) &&
       "reason" in item &&
-      typeof item.reason === "string"
+      isString(item.reason)
     ) {
       throw fail(
         `Cannot resolve parameter ${item.index} (${item.typeName}): ${item.reason}. Declare static inject, @Injectable(...), or use an explicit Factory Provider.`,

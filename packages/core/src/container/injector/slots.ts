@@ -1,6 +1,7 @@
 // @sunxjs/transform-ignore
 import type { CompiledProvider } from "../../module/graph.ts";
 import type { ScopeKind } from "../../scope.ts";
+import { isFunc } from "../../internal/is.ts";
 
 export type HookName =
   | "onModuleInit"
@@ -83,7 +84,7 @@ export function resolveStrategy(provider: CompiledProvider): CompiledProvider["s
 }
 
 export function isObject(value: unknown): value is object {
-  return value !== null && (typeof value === "object" || typeof value === "function");
+  return value !== null && (typeof value === "object" || isFunc(value));
 }
 
 export type TeardownHook = () => unknown;
@@ -98,11 +99,9 @@ export function findDisposer(instance: object): TeardownHook | undefined {
     [Symbol.asyncDispose]?: unknown;
     [Symbol.dispose]?: unknown;
   };
-  if (typeof candidate.dispose === "function") return candidate.dispose as TeardownHook;
-  if (typeof candidate[Symbol.asyncDispose] === "function")
-    return candidate[Symbol.asyncDispose] as TeardownHook;
-  if (typeof candidate[Symbol.dispose] === "function")
-    return candidate[Symbol.dispose] as TeardownHook;
+  if (isFunc(candidate.dispose)) return candidate.dispose as TeardownHook;
+  if (isFunc(candidate[Symbol.asyncDispose])) return candidate[Symbol.asyncDispose] as TeardownHook;
+  if (isFunc(candidate[Symbol.dispose])) return candidate[Symbol.dispose] as TeardownHook;
   return undefined;
 }
 

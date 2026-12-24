@@ -33,6 +33,7 @@ import { createLogger, LOGGER, type Logger } from "./logger.ts";
 import { MODULES, type ModuleRef, type ModuleRegistry } from "./module/registry.ts";
 import { ModuleCompiler } from "./module/compiler.ts";
 import type { ScopeContext, ScopeKind } from "./scope.ts";
+import { isArray, isFunc } from "./internal/is.ts";
 
 export interface ApplicationOptions<C extends Config<any> = Config, E extends object = EventMap> {
   /** 仅在当前应用内替换已注册的 Provider；未知或重复的 Token 会在 `init()` 报错。 */
@@ -258,7 +259,7 @@ export function createApp<C extends Config<any> = Config, E extends object = Eve
           } else if (
             typeof suppliedConfig !== "object" ||
             suppliedConfig === null ||
-            Array.isArray(suppliedConfig)
+            isArray(suppliedConfig)
           ) {
             throw new ConfigError(
               "Application config option must be a Config instance or ConfigLoadOptions object.",
@@ -450,7 +451,7 @@ export function createApp<C extends Config<any> = Config, E extends object = Eve
           registryInjector = undefined;
           if (ownsEvents) events.clear();
           const flush = (activeLogger as { flush?: unknown }).flush;
-          if (typeof flush === "function") {
+          if (isFunc(flush)) {
             try {
               await (flush as () => unknown).call(activeLogger);
             } catch {

@@ -1,5 +1,6 @@
 // @sunxjs/transform-ignore
 import { ConfigError } from "../error.ts";
+import { isArray } from "../internal/is.ts";
 
 /**
  * 当中间路径段允许为 `null` 或 `undefined` 时，运行时 `readPath()` 统一返回 `undefined`；
@@ -72,7 +73,7 @@ export class Config<T extends object = Record<string, unknown>> {
   readonly values: T;
 
   constructor(values: T) {
-    if (typeof values !== "object" || values === null || Array.isArray(values)) {
+    if (typeof values !== "object" || values === null || isArray(values)) {
       throw new ConfigError("Config values must be a non-null plain object.");
     }
     this.values = values;

@@ -4,6 +4,7 @@ import type { InjectionToken, ModuleInput } from "../contracts.ts";
 import type { ScopeContext, ScopeKind } from "../scope.ts";
 import { createToken } from "../token.ts";
 import type { RuntimeConstructor } from "./graph.ts";
+import { isArray } from "../internal/is.ts";
 
 /** 模块上下文解析句柄：只能访问该模块的可见 Provider，不暴露容器内部。 */
 export interface ModuleRef {
@@ -39,7 +40,7 @@ export const MODULES = createToken<ModuleRegistry>("sunx:modules");
 function readClassProviders(
   source: ModuleRegistry | readonly ClassProviderDescriptor[],
 ): readonly ClassProviderDescriptor[] {
-  return Array.isArray(source)
+  return isArray(source)
     ? (source as readonly ClassProviderDescriptor[])
     : (source as ModuleRegistry).classProviders();
 }

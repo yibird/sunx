@@ -9,15 +9,12 @@ import type {
   ConfigSchema,
 } from "./types.ts";
 import { cloneAndValidateConfigValue } from "./merge.ts";
+import { isFunc, isObject } from "../internal/is.ts";
 
 function formatSchemaIssue(issue: StandardSchemaIssue): string {
   if (!issue.path || issue.path.length === 0) return issue.message;
   const path = issue.path
-    .map((segment) =>
-      String(
-        typeof segment === "object" && segment !== null && "key" in segment ? segment.key : segment,
-      ),
-    )
+    .map((segment) => String(isObject(segment) && "key" in segment ? segment.key : segment))
     .join(".");
   return `${path}: ${issue.message}`;
 }
@@ -26,7 +23,7 @@ export async function validateWithSchema(
   values: Record<string, unknown>,
   schema: ConfigSchema,
 ): Promise<Record<string, unknown>> {
-  if (typeof schema === "function") {
+  if (isFunc(schema)) {
     let output: unknown;
     try {
       output = await schema(values);
@@ -40,11 +37,8 @@ export async function validateWithSchema(
     }
     return values;
   }
-  const standard =
-    typeof schema === "object" && schema !== null
-      ? (schema as StandardSchemaV1)["~standard"]
-      : undefined;
-  if (!standard || typeof standard.validate !== "function") {
+  const standard = isObject(schema) ? (schema as StandardSchemaV1)["~standard"] : undefined;
+  if (!standard || !isFunc(standard.validate)) {
     throw new ConfigError(
       "Configuration schema must be a Standard Schema v1 object or a validator function.",
     );

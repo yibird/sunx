@@ -38,6 +38,7 @@ import {
 } from "./graph.ts";
 import { providerName, tryLookup } from "./lookup.ts";
 import { toCompiledInput, validateProvider } from "./provider.ts";
+import { isArray, isBoolean, isFunc, isObject, isString } from "../internal/is.ts";
 
 /** 模块的可读名称：显式 name 优先，`@Module` 类使用类名。 */
 function moduleName(
@@ -45,7 +46,7 @@ function moduleName(
   definition: ModuleDefinition | undefined,
 ): string {
   if (definition?.name !== undefined) return definition.name;
-  if (typeof identity === "function") return (identity as { name?: string }).name || "<anonymous>";
+  if (isFunc(identity)) return (identity as { name?: string }).name || "<anonymous>";
   return "<anonymous>";
 }
 const STARTUP_HOOKS = ["onModuleInit", "onApplicationBootstrap", "onApplicationReady"] as const;
@@ -77,7 +78,7 @@ export class ModuleCompiler {
     } = {},
   ) {
     for (const raw of overrides) {
-      const token = typeof raw === "function" ? raw : (raw as Provider | undefined)?.provide;
+      const token = isFunc(raw) ? raw : (raw as Provider | undefined)?.provide;
       if (!isToken(token))
         throw new ProviderRegistrationError(
           "Invalid override provider: expected a class, string or symbol token.",
@@ -87,7 +88,7 @@ export class ModuleCompiler {
       this.overrides.set(token, raw);
     }
     if (options.moduleOverrides !== undefined) {
-      if (!Array.isArray(options.moduleOverrides)) {
+      if (!isArray(options.moduleOverrides)) {
         throw new ModuleDefinitionError("moduleOverrides must be an array.");
       }
       for (const item of options.moduleOverrides) {
@@ -112,7 +113,7 @@ export class ModuleCompiler {
         this.moduleOverrides.set(item.target, item.replacement);
       }
     }
-    if (options.mocker !== undefined && typeof options.mocker !== "function") {
+    if (options.mocker !== undefined && !isFunc(options.mocker)) {
       throw new TypeError("Application mocker option must be a function.");
     }
     this.mocker = options.mocker;
@@ -353,15 +354,12 @@ export class ModuleCompiler {
     module: CompiledModule,
     useOverrides = true,
   ): CompiledProvider {
-    const declared: unknown =
-      typeof raw === "function" ? raw : (raw as Provider | undefined)?.provide;
+    const declared: unknown = isFunc(raw) ? raw : (raw as Provider | undefined)?.provide;
     const override = useOverrides ? this.overrides.get(declared as InjectionToken) : undefined;
     if (override) this.usedOverrides.add(declared as InjectionToken);
     const selected = override ?? raw;
     const p = (
-      typeof selected === "function"
-        ? { provide: selected, useClass: selected as Constructor }
-        : selected
+      isFunc(selected) ? { provide: selected, useClass: selected as Constructor } : selected
     ) as Provider;
     validateProvider(p, module.name);
     if (module.local.has(p.provide))
@@ -385,7 +383,7 @@ export class ModuleCompiler {
       if (!eager || scope !== "singleton") {
         const prototype = ctor.prototype as Record<string, unknown> | undefined;
         for (const hook of STARTUP_HOOKS) {
-          if (prototype && typeof prototype[hook] === "function") {
+          if (prototype && isFunc(prototype[hook])) {
             throw new ProviderRegistrationError(
               scope !== "singleton"
                 ? `${scope === "scoped" ? "Scoped" : "Transient"} provider "${getTokenName(p.provide)}" implements ${hook}; startup hooks are only supported on eager singleton providers.`
@@ -439,7 +437,7 @@ export class ModuleCompiler {
     if (matchedKey !== undefined) this.usedModuleOverrides.add(matchedKey);
     const classDefinition = moduleClassDefinition(def);
     const definition = classDefinition ?? (def as ModuleDefinition);
-    if (!definition || typeof definition !== "object" || Array.isArray(definition)) {
+    if (!definition || typeof definition !== "object" || isArray(definition)) {
       throw new ModuleDefinitionError(
         "Expected a module definition or a class decorated with @Module.",
       );
@@ -470,7 +468,7 @@ export class ModuleCompiler {
     let baseDefinition: ModuleDefinition | undefined;
     if (dynamic !== undefined) {
       const baseClass = moduleClassDefinition(dynamic);
-      const baseObject = typeof dynamic === "object" && dynamic !== null && !Array.isArray(dynamic);
+      const baseObject = isObject(dynamic) && !isArray(dynamic);
       if (!baseClass && !baseObject) {
         throw new ModuleDefinitionError(
           `Dynamic module "${moduleName(def, definition)}" must reference a module definition or an @Module class.`,
@@ -499,22 +497,22 @@ export class ModuleCompiler {
       moduleName(def, definition) === "<anonymous>"
         ? moduleName(base, baseDefinition)
         : moduleName(def, definition);
-    if (definition.name !== undefined && typeof definition.name !== "string")
+    if (definition.name !== undefined && !isString(definition.name))
       throw new ModuleDefinitionError("Module name must be a string.");
-    if (baseDefinition?.name !== undefined && typeof baseDefinition.name !== "string")
+    if (baseDefinition?.name !== undefined && !isString(baseDefinition.name))
       throw new ModuleDefinitionError("Dynamic module base name must be a string.");
-    if (definition.global !== undefined && typeof definition.global !== "boolean")
+    if (definition.global !== undefined && !isBoolean(definition.global))
       throw new ModuleDefinitionError(`Module "${name}" global option must be a boolean.`);
-    if (baseDefinition?.global !== undefined && typeof baseDefinition.global !== "boolean")
+    if (baseDefinition?.global !== undefined && !isBoolean(baseDefinition.global))
       throw new ModuleDefinitionError(`Dynamic module "${name}" global option must be a boolean.`);
     const isGlobal =
       definition.global ??
       baseDefinition?.global ??
       (isGlobalClass(def) || (base !== undefined && isGlobalClass(base)));
     for (const field of ["imports", "providers", "exports"] as const) {
-      if (definition[field] !== undefined && !Array.isArray(definition[field]))
+      if (definition[field] !== undefined && !isArray(definition[field]))
         throw new ModuleDefinitionError(`Expected ${field} array in module "${name}".`);
-      if (baseDefinition?.[field] !== undefined && !Array.isArray(baseDefinition[field]))
+      if (baseDefinition?.[field] !== undefined && !isArray(baseDefinition[field]))
         throw new ModuleDefinitionError(`Expected ${field} array in dynamic module "${name}".`);
     }
 
@@ -554,7 +552,7 @@ export class ModuleCompiler {
             explicitExports.push(entry);
             continue;
           }
-          if (isModuleClass || (entry && typeof entry === "object" && !Array.isArray(entry))) {
+          if (isModuleClass || (entry && typeof entry === "object" && !isArray(entry))) {
             const target = imports.find(
               (imported) =>
                 imported.definition === entry ||

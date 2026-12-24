@@ -1,5 +1,6 @@
 import { LifecycleError } from "./error.ts";
 import { createToken } from "./token.ts";
+import { isFunc } from "./internal/is.ts";
 
 /** 应用状态；状态转换由 Application 控制，关闭后不能重新初始化或解析。 */
 export type ApplicationState =
@@ -100,7 +101,7 @@ export function createApplicationLifecycle(onReadyFailure: (cause: unknown) => v
   const lifecycle: ApplicationLifecycle = Object.freeze({
     signal: lifecycleController.signal,
     onReady(callback: () => void): () => void {
-      if (typeof callback !== "function") throw new TypeError("onReady requires a function.");
+      if (!isFunc(callback)) throw new TypeError("onReady requires a function.");
       if (lifecycleController.signal.aborted) return () => {};
       if (ready) {
         callback();

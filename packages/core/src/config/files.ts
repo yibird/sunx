@@ -2,6 +2,7 @@
 import { ConfigError } from "../error.ts";
 import { CONFIG_EXTENSIONS, type ConfigExtension } from "./types.ts";
 import { assertConfigObject } from "./merge.ts";
+import { isFunc } from "../internal/is.ts";
 
 export function normalizeExtensions(
   extensions: readonly ConfigExtension[] | undefined,
@@ -72,7 +73,7 @@ async function parseModule(
     : hasConfig
       ? namespace.config
       : { ...namespace };
-  if (typeof value === "function") {
+  if (isFunc(value)) {
     try {
       value = await (value as (context: { environment: readonly string[] }) => unknown)({
         environment,

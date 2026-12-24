@@ -2,6 +2,7 @@
 import { reportDiagnostic, type DiagnosticSink } from "../../diagnostics.ts";
 import { LifecycleError } from "../../error.ts";
 import { findDisposer, type HookName } from "./slots.ts";
+import { isFunc } from "../../internal/is.ts";
 
 /** 调用单个生命周期钩子并统一包装异常与诊断事件。 */
 export async function invokeLifecycleHook(
@@ -11,7 +12,7 @@ export async function invokeLifecycleHook(
   diagnostics: DiagnosticSink | undefined,
 ): Promise<void> {
   const candidate = (instance as Record<string, unknown>)[hook];
-  if (typeof candidate !== "function") return;
+  if (!isFunc(candidate)) return;
   try {
     await (candidate as () => unknown).call(instance);
   } catch (cause) {

@@ -3,6 +3,7 @@ import type { Provider, ProviderDependency } from "../contracts.ts";
 import { ProviderRegistrationError } from "../error.ts";
 import { getTokenName, isConstructor, isOptionalDependency, isToken } from "../token.ts";
 import type { CompiledInput } from "./graph.ts";
+import { isArray, isBoolean, isFunc } from "../internal/is.ts";
 
 function isDependencyInput(value: unknown): value is ProviderDependency {
   return isToken(value) || isOptionalDependency(value);
@@ -42,14 +43,14 @@ export function validateProvider(p: Provider, moduleName: string): void {
     fail("scope is only supported on class and factory providers");
   }
   if ("eager" in p && p.eager !== undefined) {
-    if (typeof p.eager !== "boolean") fail("eager must be a boolean");
+    if (!isBoolean(p.eager)) fail("eager must be a boolean");
     if (!hasClass && !hasFactory) fail("eager is only supported on class and factory providers");
     if ("scope" in p && p.scope !== undefined && p.scope !== "singleton")
       fail("eager is only supported on singleton providers");
   }
   if ("inject" in p && p.inject !== undefined) {
     if (!hasClass && !hasFactory) fail("inject is only supported on class and factory providers");
-    if (!Array.isArray(p.inject)) fail("inject must contain only tokens or optional dependencies");
+    if (!isArray(p.inject)) fail("inject must contain only tokens or optional dependencies");
     // 按索引检查 `Object.hasOwn`，拒绝稀疏数组空洞且不分配临时副本。
     for (let i = 0; i < p.inject.length; i++) {
       if (!Object.hasOwn(p.inject, i) || !isDependencyInput(p.inject[i])) {
@@ -64,7 +65,7 @@ export function validateProvider(p: Provider, moduleName: string): void {
       fail(`missing inject tokens for ${getTokenName(p.provide)}`);
   }
   if ("useFactory" in p) {
-    if (typeof p.useFactory !== "function") fail("expected a factory function");
+    if (!isFunc(p.useFactory)) fail("expected a factory function");
     if ((p.inject?.length ?? 0) < p.useFactory.length)
       fail(`missing inject tokens for ${getTokenName(p.provide)}`);
   }
