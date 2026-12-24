@@ -1,4 +1,4 @@
-import { isRecord } from "@sunxjs/core/internal";
+import { isArray, isRecord, isString } from "@sunxjs/core/internal";
 import type { JsonSchema, OpenApiDocument } from "../types.ts";
 
 /** OpenAPI `components.schemas` 的标准 JSON Pointer 前缀。 */
@@ -54,7 +54,7 @@ export const resolveJsonPointer = (root: unknown, ref: string): JsonPointerResol
   let current: unknown = root;
   for (const segment of segments) {
     const key = decodePointerToken(segment);
-    if (Array.isArray(current)) {
+    if (isArray(current)) {
       if (!/^(?:0|[1-9]\d*)$/.test(key)) return { found: false };
       const index = Number(key);
       if (index >= current.length) return { found: false };
@@ -76,7 +76,7 @@ const rewriteRefsInner = (
   seenSchema: WeakMap<object, unknown>,
   seenMap: WeakMap<object, unknown>,
 ): unknown => {
-  if (Array.isArray(value)) {
+  if (isArray(value)) {
     const cached = seenSchema.get(value);
     if (cached !== undefined) return cached;
     const output: unknown[] = [];
@@ -96,7 +96,7 @@ const rewriteRefsInner = (
   memo.set(value, output);
   for (const [key, entry] of Object.entries(value)) {
     if (!inSchemaMap) {
-      if (key === "$ref" && typeof entry === "string") {
+      if (key === "$ref" && isString(entry)) {
         output[key] = map(entry);
         continue;
       }
@@ -129,7 +129,7 @@ const collectRefsInner = (
   visitedSchema: WeakSet<object>,
   visitedMap: WeakSet<object>,
 ): void => {
-  if (Array.isArray(value)) {
+  if (isArray(value)) {
     if (visitedSchema.has(value)) return;
     visitedSchema.add(value);
     for (const entry of value) {
@@ -145,7 +145,7 @@ const collectRefsInner = (
 
   for (const [key, entry] of Object.entries(value)) {
     if (!inSchemaMap) {
-      if (key === "$ref" && typeof entry === "string") {
+      if (key === "$ref" && isString(entry)) {
         into.add(entry);
         continue;
       }

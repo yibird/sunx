@@ -1,4 +1,4 @@
-import { isPromiseLike } from "@sunxjs/core/internal";
+import { isFunc, isPromiseLike } from "@sunxjs/core/internal";
 import {
   createLogger,
   packageLogger,
@@ -340,7 +340,7 @@ export class Cache<Value = JsonValue>
       this.#assertOpen();
       target = this.#physicalKey(key);
       this.#resolveTtl(options);
-      if (typeof factory !== "function") {
+      if (!isFunc(factory)) {
         throw new CacheConfigurationError("Cache getOrSet factory must be a function.");
       }
     } catch (error) {
@@ -447,7 +447,7 @@ export class Cache<Value = JsonValue>
         }
       }
       await this.#localTail.catch(() => undefined);
-      if (this.#ownsLocal && typeof this.#local?.close === "function") {
+      if (this.#ownsLocal && isFunc(this.#local?.close)) {
         try {
           await this.#local.close();
         } catch (cause) {
@@ -456,7 +456,7 @@ export class Cache<Value = JsonValue>
       }
       if (
         this.#ownsRemote &&
-        typeof this.#remote?.close === "function" &&
+        isFunc(this.#remote?.close) &&
         !(this.#ownsLocal && this.#remote === this.#local)
       ) {
         try {
@@ -465,7 +465,7 @@ export class Cache<Value = JsonValue>
           errors.push(cause);
         }
       }
-      if (this.#ownsNotifier && typeof this.#notifier?.close === "function") {
+      if (this.#ownsNotifier && isFunc(this.#notifier?.close)) {
         try {
           await this.#notifier.close();
         } catch (cause) {
@@ -512,7 +512,7 @@ export class Cache<Value = JsonValue>
       const unsubscribe = await this.#notifier.subscribe((message) =>
         handleInvalidationMessage(this.#context, message),
       );
-      if (typeof unsubscribe !== "function") {
+      if (!isFunc(unsubscribe)) {
         throw new TypeError("Cache notifier subscribe() must return an unsubscribe function.");
       }
       this.#unsubscribeNotifier = unsubscribe;
@@ -525,7 +525,7 @@ export class Cache<Value = JsonValue>
         const unsubscribeReconnect = this.#notifier.onReconnect(() =>
           handleReconnectEvent(this.#context),
         );
-        if (typeof unsubscribeReconnect !== "function") {
+        if (!isFunc(unsubscribeReconnect)) {
           throw new TypeError("Cache notifier onReconnect() must return an unsubscribe function.");
         }
         this.#unsubscribeReconnect = unsubscribeReconnect;

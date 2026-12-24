@@ -1,6 +1,7 @@
 import { createToken, type TypedToken } from "@sunxjs/core";
 import { PrismaConfigurationError } from "./errors.ts";
 import type { PrismaTransactionHost } from "./transaction/host.ts";
+import { isString } from "@sunxjs/core/internal";
 
 /** 默认 Prisma 客户端名称。 */
 export const DEFAULT_PRISMA_NAME = "default";
@@ -10,7 +11,7 @@ const hostTokens = new Map<string, TypedToken<PrismaTransactionHost<any>>>();
 
 export function normalizePrismaName(name?: string): string {
   if (name === undefined) return DEFAULT_PRISMA_NAME;
-  if (typeof name !== "string" || name.trim().length === 0) {
+  if (!isString(name) || name.trim().length === 0) {
     throw new PrismaConfigurationError("Prisma client name must be a non-empty string.");
   }
   return name;

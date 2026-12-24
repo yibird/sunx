@@ -10,6 +10,7 @@ import {
   type ControllerBaseOptions,
   type ControllerOptions,
 } from "./metadata.ts";
+import { isArray, isObject, isString } from "@sunxjs/core/internal";
 
 type ControllerDecorator = <T extends abstract new (...args: never[]) => object>(
   t: T,
@@ -26,10 +27,10 @@ export function Controller(
   prefixOrOptions: string | ControllerOptions = "",
   extra?: Omit<ControllerOptions, "prefix" | "path">,
 ): ControllerDecorator {
-  const isObj = (v: unknown) => v !== null && typeof v === "object" && !Array.isArray(v);
+  const isObj = (v: unknown) => isObject(v) && !isArray(v);
   let prefix: string;
   let opts: ControllerBaseOptions | undefined;
-  if (typeof prefixOrOptions === "string") {
+  if (isString(prefixOrOptions)) {
     prefix = prefixOrOptions;
     if (extra !== undefined) {
       if (!isObj(extra))
@@ -52,7 +53,7 @@ export function Controller(
       );
     }
     const raw = prefixOrOptions.prefix ?? prefixOrOptions.path ?? "";
-    if (typeof raw !== "string")
+    if (!isString(raw))
       throw new HttpDefinitionError("@Controller() prefix/path must be a string.");
     prefix = raw;
     opts = prefixOrOptions;

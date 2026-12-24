@@ -1,6 +1,7 @@
 import { LoggerConfigurationError } from "../errors.ts";
 import { setProp } from "../internal.ts";
 import { RESERVED_LOG_FIELDS, type CollisionStrategy, type LogEntry } from "../types.ts";
+import { isString } from "@sunxjs/core/internal";
 
 export const RESERVED_SET: ReadonlySet<string> = new Set<string>(RESERVED_LOG_FIELDS);
 const DEFAULT_COLLISION_PREFIX = "ctx_";
@@ -17,7 +18,7 @@ export function resolveCollisionOptions(
     );
   }
   const resolvedPrefix = prefix ?? DEFAULT_COLLISION_PREFIX;
-  if (typeof resolvedPrefix !== "string" || resolvedPrefix.length === 0) {
+  if (!isString(resolvedPrefix) || resolvedPrefix.length === 0) {
     throw new LoggerConfigurationError("collisionPrefix must be a non-empty string.");
   }
   return { strategy: resolvedStrategy, prefix: resolvedPrefix };

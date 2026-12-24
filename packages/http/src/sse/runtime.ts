@@ -1,6 +1,7 @@
 // @sunxjs/transform-ignore
 import { HttpError } from "../errors/index.ts";
 import { SseStream, type SseEvent } from "./stream.ts";
+import { isFunc, isObject } from "@sunxjs/core/internal";
 
 export interface SseTrackableContext {
   readonly signal: AbortSignal;
@@ -10,9 +11,7 @@ export interface SseTrackableContext {
 }
 
 const isAsyncIterable = (v: unknown): v is AsyncIterable<SseEvent> =>
-  typeof v === "object" &&
-  v !== null &&
-  typeof (v as { [Symbol.asyncIterator]?: unknown })[Symbol.asyncIterator] === "function";
+  isObject(v) && isFunc((v as { [Symbol.asyncIterator]?: unknown })[Symbol.asyncIterator]);
 
 /**
  * Registers an active `SseStream` on the server's stream map, defers request DI scope disposal

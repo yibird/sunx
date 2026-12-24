@@ -35,6 +35,7 @@ import {
   type IdempotencyMiddlewareOptions,
 } from "./context.ts";
 import { mapIdempotencyErrorToHttp } from "./errors.ts";
+import { isFunc } from "@sunxjs/core/internal";
 
 const DEFAULT_HEADER = "idempotency-key";
 const DEFAULT_REPLAYED_HEADER = "Idempotency-Replayed";
@@ -68,13 +69,13 @@ function buildAllowedHeaderSet(
 
 /** 读取当前 HTTP 请求已解析的幂等上下文信息。 */
 export function getIdempotencyContext(ctx: HttpContext): HttpIdempotencyContext | undefined {
-  return typeof ctx.get === "function"
+  return isFunc(ctx.get)
     ? ctx.get(REQUEST_IDEMPOTENCY_STATE_KEY)
     : (ctx.state.get(REQUEST_IDEMPOTENCY_STATE_KEY) as HttpIdempotencyContext | undefined);
 }
 
 function setIdempotencyContext(ctx: HttpContext, value: HttpIdempotencyContext): void {
-  if (typeof ctx.set === "function") {
+  if (isFunc(ctx.set)) {
     ctx.set(REQUEST_IDEMPOTENCY_STATE_KEY, value);
   } else {
     ctx.state.set(REQUEST_IDEMPOTENCY_STATE_KEY, value);
@@ -199,7 +200,7 @@ export class IdempotencyMiddleware implements HttpMiddleware {
     const fingerprintOpt = opts.fingerprint ?? true;
     if (fingerprintOpt === true) {
       fingerprint = await computeRequestFingerprint(ctx, maxBodyBytes);
-    } else if (typeof fingerprintOpt === "function") {
+    } else if (isFunc(fingerprintOpt)) {
       fingerprint = await fingerprintOpt(ctx);
     }
 

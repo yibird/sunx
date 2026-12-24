@@ -11,6 +11,7 @@ import type {
   OnceOptions,
   ScheduleTaskContext,
 } from "./types.ts";
+import { isArray, isBoolean, isFunc, isString } from "@sunxjs/core/internal";
 
 /** `Bun.cron` 原生支持的 7 个命名 Cron 表达式常量。 */
 export const CronExpression = Object.freeze({
@@ -49,7 +50,7 @@ const schedules = new WeakMap<Function, MethodScheduleDefinition>();
 /** 浅拷贝并冻结装饰器选项，防止外部后续修改对象影响已登记的元数据。 */
 function copyOptions<T extends CommonScheduleOptions>(options: T | undefined, label: string): T {
   if (options === undefined) return Object.freeze({}) as T;
-  if (typeof options !== "object" || options === null || Array.isArray(options)) {
+  if (typeof options !== "object" || options === null || isArray(options)) {
     throw new ScheduleDefinitionError(`${label}: options must be an object.`);
   }
   validateCommonScheduleOptions(options, label);
@@ -66,7 +67,7 @@ function mark(definition: MethodScheduleDefinition) {
       context.kind !== "method" ||
       context.static ||
       context.private ||
-      typeof context.name !== "string" ||
+      !isString(context.name) ||
       context.name.startsWith("#")
     ) {
       throw new ScheduleDefinitionError(
@@ -87,13 +88,13 @@ function mark(definition: MethodScheduleDefinition) {
  * 声明 Cron 定时调度方法。仅写入元数据，不启动定时器；表达式与时区在调度器准备阶段完整校验。
  */
 export function Cron(expression: CronExpression | (string & {}), options?: CronOptions) {
-  if (typeof expression !== "string" || expression.trim() === "") {
+  if (!isString(expression) || expression.trim() === "") {
     throw new ScheduleDefinitionError("@Cron: expression must be a non-empty string.");
   }
   const copied = copyOptions(options, "@Cron");
   if (
     copied.timezone !== undefined &&
-    (typeof copied.timezone !== "string" || copied.timezone.trim() === "")
+    (!isString(copied.timezone) || copied.timezone.trim() === "")
   ) {
     throw new ScheduleDefinitionError("@Cron: timezone must be a non-empty IANA name.");
   }
@@ -123,7 +124,7 @@ export function Once(delay: number, options?: OnceOptions) {
       "@Once: once schedules cannot use maxConcurrent greater than 1.",
     );
   }
-  if (copied.autoRemove !== undefined && typeof copied.autoRemove !== "boolean") {
+  if (copied.autoRemove !== undefined && !isBoolean(copied.autoRemove)) {
     throw new ScheduleDefinitionError("@Once: autoRemove must be a boolean.");
   }
   return mark({
@@ -155,7 +156,7 @@ export function* scheduledMethods(prototype: object): Generator<ScheduledMethod>
       seen.add(name);
       const descriptor = Object.getOwnPropertyDescriptor(current, name);
       const value = descriptor?.value as unknown;
-      if (typeof value !== "function") continue;
+      if (!isFunc(value)) continue;
       const definition = schedules.get(value);
       if (definition) yield { name, definition };
     }

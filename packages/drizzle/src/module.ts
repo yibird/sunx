@@ -1,4 +1,4 @@
-import { isNonArrayObject } from "@sunxjs/core/internal";
+import { isFunc, isNonArrayObject } from "@sunxjs/core/internal";
 import type { Database } from "bun:sqlite";
 import {
   createToken,
@@ -346,7 +346,7 @@ export class DrizzleModule {
     const extraProviders: ProviderLike[] = [];
     let optionsProvider: ProviderLike;
     if (options.useFactory) {
-      if (typeof options.useFactory !== "function") {
+      if (!isFunc(options.useFactory)) {
         throw new DrizzleConfigurationError(
           "DrizzleModule.forRootAsync() useFactory must be a function.",
         );

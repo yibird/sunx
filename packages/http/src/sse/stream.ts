@@ -1,5 +1,5 @@
 // @sunxjs/transform-ignore
-import { silenceRejection } from "@sunxjs/core/internal";
+import { isError, isString, silenceRejection } from "@sunxjs/core/internal";
 import { HttpDefinitionError } from "../errors/index.ts";
 
 export interface SseEvent {
@@ -52,12 +52,11 @@ function frameEvent(e: SseEvent): Uint8Array {
       throw new HttpDefinitionError("SSE event retry must be a non-negative integer.");
     out += `retry: ${e.retry}\n`;
   }
-  const data =
-    typeof e.data === "string"
-      ? e.data
-      : e.data === undefined
-        ? ""
-        : (JSON.stringify(e.data) ?? "");
+  const data = isString(e.data)
+    ? e.data
+    : e.data === undefined
+      ? ""
+      : (JSON.stringify(e.data) ?? "");
   for (const line of data.split(LINE_BREAK)) out += `data: ${line}\n`;
   return enc.encode(`${out}\n`);
 }
@@ -284,8 +283,7 @@ export class SseStream {
       this.#controller?.enqueue(chunk);
     } catch (cause) {
       this.#finish(false);
-      if (cause instanceof Error)
-        throw new HttpDefinitionError("SSE stream failed to enqueue.", { cause });
+      if (isError(cause)) throw new HttpDefinitionError("SSE stream failed to enqueue.", { cause });
       throw cause;
     }
   }

@@ -1,5 +1,6 @@
 import { SQL } from "bun";
 import { SqlConfigurationError } from "./errors.ts";
+import { isFunc } from "@sunxjs/core/internal";
 
 const sqlHandleRegistry = new WeakMap<object, SQL>();
 
@@ -11,11 +12,11 @@ export function bindSqlHandle<T extends object>(wrapper: T, sql: SQL): T {
   if (
     wrapper === null ||
     wrapper === undefined ||
-    (typeof wrapper !== "object" && typeof wrapper !== "function")
+    (typeof wrapper !== "object" && !isFunc(wrapper))
   ) {
     throw new SqlConfigurationError("bindSqlHandle() wrapper must be an object or function.");
   }
-  if (sql === null || sql === undefined || (typeof sql !== "object" && typeof sql !== "function")) {
+  if (sql === null || sql === undefined || (typeof sql !== "object" && !isFunc(sql))) {
     throw new SqlConfigurationError("bindSqlHandle() sql must be a Bun.SQL handle.");
   }
   const underlying = sqlHandleRegistry.get(sql) ?? sql;
@@ -30,11 +31,7 @@ export function bindSqlHandle<T extends object>(wrapper: T, sql: SQL): T {
  * 供 ORM、Outbox、分布式锁或会话存储等扩展包在启用追踪时仍能访问真实客户端。
  */
 export function unwrapSql(value: unknown): SQL | undefined {
-  if (
-    value === null ||
-    value === undefined ||
-    (typeof value !== "object" && typeof value !== "function")
-  ) {
+  if (value === null || value === undefined || (typeof value !== "object" && !isFunc(value))) {
     return undefined;
   }
   const registered = sqlHandleRegistry.get(value);

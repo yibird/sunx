@@ -5,6 +5,7 @@ import type {
 } from "../contracts.ts";
 import { EmailValidationError } from "../errors.ts";
 import { assertNoHeaderInjection, assertNoControlChars } from "./validation.ts";
+import { isArray, isObject, isString } from "@sunxjs/core/internal";
 
 /** RFC 5322 显示名需加引号的特殊字符集合（含句点与引号）。 */
 const DISPLAY_NAME_QUOTING_PATTERN = /[()<>[\]:;@\\,.".]/;
@@ -109,7 +110,7 @@ export function normalizeAddress(
   input: EmailAddressInput,
   field = "address",
 ): NormalizedEmailAddress {
-  if (typeof input === "string") {
+  if (isString(input)) {
     assertNoHeaderInjection(input, field);
     const trimmed = input.trim();
     if (trimmed.length === 0) {
@@ -136,8 +137,8 @@ export function normalizeAddress(
     return Object.freeze({ address });
   }
 
-  if (typeof input === "object" && input !== null && !Array.isArray(input)) {
-    if (typeof input.address !== "string") {
+  if (isObject(input) && !isArray(input)) {
+    if (!isString(input.address)) {
       throw new EmailValidationError(`Email field "${field}.address" must be a string.`);
     }
     if (input.address.includes("<") || input.address.includes(">")) {
@@ -148,7 +149,7 @@ export function normalizeAddress(
     const address = validateEmailAddressString(input.address, `${field}.address`);
 
     if (input.name !== undefined) {
-      if (typeof input.name !== "string") {
+      if (!isString(input.name)) {
         throw new EmailValidationError(`Email field "${field}.name" must be a string.`);
       }
       assertNoHeaderInjection(input.name, `${field}.name`);
@@ -171,7 +172,7 @@ export function normalizeAddressList(
   if (input === undefined) {
     return EMPTY_ADDRESSES;
   }
-  if (Array.isArray(input)) {
+  if (isArray(input)) {
     if (input.length === 0) {
       return EMPTY_ADDRESSES;
     }

@@ -1,16 +1,13 @@
 import type { StorageData, StorageObjectMetadata, StorageRange } from "./contracts.ts";
 import { StorageConfigurationError, StorageSizeLimitError } from "./errors.ts";
+import { isArrayBuffer, isFunc, isObject, isString, isUint8Array } from "@sunxjs/core/internal";
 
 const TEXT_ENCODER = new TextEncoder();
 const TEXT_DECODER = new TextDecoder();
 
 /** 判断给定数据是否为 Web `ReadableStream`。 */
 export function isReadableStream(data: unknown): data is ReadableStream<Uint8Array> {
-  return (
-    typeof data === "object" &&
-    data !== null &&
-    typeof (data as ReadableStream<Uint8Array>).getReader === "function"
-  );
+  return isObject(data) && isFunc((data as ReadableStream<Uint8Array>).getReader);
 }
 
 /** 校验 `StorageRange` 合法性：`start` 为非负整数，`end`（如提供）为不小于 `start` 的整数。 */
@@ -35,8 +32,8 @@ export function assertValidRange(range: StorageRange | undefined): void {
  * 返回可在读取前直接确定的数据字节大小；对于流式输入 `ReadableStream` 返回 `undefined`。
  */
 export function getKnownDataSize(data: StorageData): number | undefined {
-  if (typeof data === "string") return Buffer.byteLength(data, "utf8");
-  if (data instanceof ArrayBuffer) return data.byteLength;
+  if (isString(data)) return Buffer.byteLength(data, "utf8");
+  if (isArrayBuffer(data)) return data.byteLength;
   if (ArrayBuffer.isView(data)) return data.byteLength;
   if (typeof Blob !== "undefined" && data instanceof Blob) return data.size;
   if (isReadableStream(data)) return undefined;
@@ -45,12 +42,12 @@ export function getKnownDataSize(data: StorageData): number | undefined {
 
 /** 将分块转换为独立的 `Uint8Array` 视图。 */
 function toChunkBytes(chunk: unknown): Uint8Array {
-  if (chunk instanceof Uint8Array) return chunk;
+  if (isUint8Array(chunk)) return chunk;
   if (ArrayBuffer.isView(chunk)) {
     return new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
   }
-  if (chunk instanceof ArrayBuffer) return new Uint8Array(chunk);
-  if (typeof chunk === "string") return TEXT_ENCODER.encode(chunk);
+  if (isArrayBuffer(chunk)) return new Uint8Array(chunk);
+  if (isString(chunk)) return TEXT_ENCODER.encode(chunk);
   throw new StorageConfigurationError(
     "ReadableStream chunk must be a Uint8Array or ArrayBufferView.",
   );
@@ -162,13 +159,13 @@ export async function toUint8Array(data: StorageData, maxBytes?: number): Promis
     throw new StorageSizeLimitError(maxBytes, knownSize);
   }
 
-  if (typeof data === "string") {
+  if (isString(data)) {
     return TEXT_ENCODER.encode(data);
   }
-  if (data instanceof Uint8Array) {
+  if (isUint8Array(data)) {
     return data.slice();
   }
-  if (data instanceof ArrayBuffer) {
+  if (isArrayBuffer(data)) {
     return new Uint8Array(data.slice(0));
   }
   if (ArrayBuffer.isView(data)) {

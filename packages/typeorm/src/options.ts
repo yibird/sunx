@@ -6,6 +6,7 @@ import type {
 } from "@sunxjs/core";
 import { DataSource, type DataSourceOptions } from "typeorm";
 import { TypeOrmConfigurationError } from "./errors.ts";
+import { isBoolean, isNumber } from "@sunxjs/core/internal";
 
 export type ClassConstructor<T> = new (...args: never[]) => T;
 
@@ -54,7 +55,7 @@ export interface TypeOrmModuleAsyncOptions<
 }
 
 export function validateExtraOptions(options: TypeOrmModuleExtraOptions): void {
-  if (options.global !== undefined && typeof options.global !== "boolean") {
+  if (options.global !== undefined && !isBoolean(options.global)) {
     throw new TypeOrmConfigurationError('option "global" must be a boolean.');
   }
   if (options.retryAttempts !== undefined) {
@@ -69,7 +70,7 @@ export function validateExtraOptions(options: TypeOrmModuleExtraOptions): void {
   }
   if (options.acquireTimeout !== undefined) {
     if (
-      typeof options.acquireTimeout !== "number" ||
+      !isNumber(options.acquireTimeout) ||
       Number.isNaN(options.acquireTimeout) ||
       options.acquireTimeout <= 0
     ) {

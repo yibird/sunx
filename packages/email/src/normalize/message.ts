@@ -14,6 +14,7 @@ import {
 import type { NormalizeMessageDefaults, NormalizeMessageLimits } from "./types.ts";
 import { assertNoHeaderInjection, assertNoControlChars } from "./validation.ts";
 import { normalizeHeaders, mergeHeaders, normalizeTags } from "./headers.ts";
+import { isArray, isString } from "@sunxjs/core/internal";
 
 /**
  * 将原始 `EmailMessage` 结合默认配置、附件限制与 `overrideTo` 安全重定向规则，
@@ -27,7 +28,7 @@ export async function normalizeMessage(
     maxTotalAttachmentBytes: DEFAULT_MAX_TOTAL_ATTACHMENT_BYTES,
   },
 ): Promise<NormalizedEmailMessage> {
-  if (typeof message !== "object" || message === null || Array.isArray(message)) {
+  if (typeof message !== "object" || message === null || isArray(message)) {
     throw new EmailValidationError("Email message must be an object.");
   }
 
@@ -48,7 +49,7 @@ export async function normalizeMessage(
       ? normalizeAddressList(message.replyTo, "replyTo")
       : (defaults.replyTo ?? EMPTY_ADDRESSES);
 
-  if (typeof message.subject !== "string") {
+  if (!isString(message.subject)) {
     throw new EmailValidationError("Email subject must be a string.");
   }
 
@@ -58,10 +59,10 @@ export async function normalizeMessage(
     throw new EmailValidationError("Email subject must not be empty.");
   }
 
-  if (message.text !== undefined && typeof message.text !== "string") {
+  if (message.text !== undefined && !isString(message.text)) {
     throw new EmailValidationError("Email text body must be a string.");
   }
-  if (message.html !== undefined && typeof message.html !== "string") {
+  if (message.html !== undefined && !isString(message.html)) {
     throw new EmailValidationError("Email html body must be a string.");
   }
   const hasText = message.text !== undefined && message.text.length > 0;
@@ -72,7 +73,7 @@ export async function normalizeMessage(
 
   let idempotencyKey: string | undefined;
   if (message.idempotencyKey !== undefined) {
-    if (typeof message.idempotencyKey !== "string") {
+    if (!isString(message.idempotencyKey)) {
       throw new EmailValidationError("Email idempotencyKey must be a string.");
     }
     assertNoControlChars(message.idempotencyKey, "idempotencyKey");
@@ -95,7 +96,7 @@ export async function normalizeMessage(
     message.transportOptions !== undefined &&
     (typeof message.transportOptions !== "object" ||
       message.transportOptions === null ||
-      Array.isArray(message.transportOptions))
+      isArray(message.transportOptions))
   ) {
     throw new EmailValidationError("Email transportOptions must be a plain object.");
   }

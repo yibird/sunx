@@ -1,4 +1,5 @@
 import { RpcTimeoutError } from "./errors.ts";
+import { isFunc } from "@sunxjs/core/internal";
 
 /**
  * 把外部取消信号与超时合并到 `controller` 上，返回幂等清理函数。
@@ -25,7 +26,7 @@ export function bindAbort(
         controller.abort(new RpcTimeoutError(timeout));
       }
     }, timeout);
-    if (typeof (timer as { unref?: () => void }).unref === "function") {
+    if (isFunc((timer as { unref?: () => void }).unref)) {
       (timer as { unref: () => void }).unref();
     }
     cleanups.push(() => clearTimeout(timer));
@@ -83,7 +84,7 @@ export async function drainActiveWork(args: {
       pending,
       new Promise<void>((resolve) => {
         timer = setTimeout(resolve, args.timeout);
-        if (typeof (timer as { unref?: () => void }).unref === "function") {
+        if (isFunc((timer as { unref?: () => void }).unref)) {
           (timer as { unref: () => void }).unref();
         }
       }),

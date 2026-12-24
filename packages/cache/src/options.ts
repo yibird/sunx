@@ -13,10 +13,11 @@ import {
   assertOptionalBoolean,
 } from "./validation.ts";
 import type { CacheFailureOptions, CacheOptions, NormalizedCacheOptions } from "./config.ts";
+import { isArray, isNumber } from "@sunxjs/core/internal";
 
 /** 校验并规范化 `CacheOptions`；任何非法配置在创建阶段即快速失败（Fail-Closed）。 */
 export function normalizeCacheOptions(options: CacheOptions<unknown> = {}): NormalizedCacheOptions {
-  if (typeof options !== "object" || options === null || Array.isArray(options)) {
+  if (typeof options !== "object" || options === null || isArray(options)) {
     throw new CacheConfigurationError("Cache options must be a plain object.");
   }
 
@@ -101,7 +102,7 @@ export function normalizeCacheOptions(options: CacheOptions<unknown> = {}): Norm
   const localMaxEntries = positiveInteger(local?.maxEntries, 10_000, "local.maxEntries");
   const localSweepInterval = local?.sweepInterval ?? 0;
   if (
-    typeof localSweepInterval !== "number" ||
+    !isNumber(localSweepInterval) ||
     !Number.isFinite(localSweepInterval) ||
     localSweepInterval < 0 ||
     localSweepInterval > MAX_SWEEP_INTERVAL_MS
@@ -132,7 +133,7 @@ export function normalizeCacheOptions(options: CacheOptions<unknown> = {}): Norm
     if (options.observer.onOperation !== undefined) observers.push(options.observer);
   }
   if (options.observers !== undefined) {
-    if (!Array.isArray(options.observers)) {
+    if (!isArray(options.observers)) {
       throw new CacheConfigurationError("Cache observers must be an array when provided.");
     }
     for (let i = 0; i < options.observers.length; i++) {

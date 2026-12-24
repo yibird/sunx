@@ -1,4 +1,4 @@
-import { errorMessage } from "@sunxjs/core/internal";
+import { errorMessage, isError, isFunc, isNumber, isString } from "@sunxjs/core/internal";
 import {
   safeTelemetry,
   type Telemetry,
@@ -111,7 +111,7 @@ export function createOtelTelemetry(options: OtelTelemetryOptions = {}): Telemet
               }
             },
             recordError(error: unknown): void {
-              const exception = error instanceof Error ? error : String(error);
+              const exception = isError(error) ? error : String(error);
               otelSpan.recordException?.(exception);
               const message = errorMessage(error);
               otelSpan.setStatus?.({ code: errorStatusCode, message });
@@ -132,7 +132,7 @@ export function createOtelTelemetry(options: OtelTelemetryOptions = {}): Telemet
         };
 
   const withSpan =
-    tracer !== undefined && contextApi !== undefined && typeof traceApi?.setSpan === "function"
+    tracer !== undefined && contextApi !== undefined && isFunc(traceApi?.setSpan)
       ? <T>(span: TelemetrySpan, run: () => T): T => {
           const entry = boundSpans.get(span);
           if (entry === undefined) return run();
@@ -186,17 +186,16 @@ export function createOtelTelemetry(options: OtelTelemetryOptions = {}): Telemet
           instrument.record(value, sanitizeAttributes(attributes));
         };
 
-  const gauge =
-    typeof meter?.createGauge === "function"
-      ? (name: string, value: number, attributes?: TelemetryAttributes): void => {
-          let instrument = gauges.get(name);
-          if (instrument === undefined) {
-            instrument = meter.createGauge!(name);
-            gauges.set(name, instrument);
-          }
-          instrument.record(value, sanitizeAttributes(attributes));
+  const gauge = isFunc(meter?.createGauge)
+    ? (name: string, value: number, attributes?: TelemetryAttributes): void => {
+        let instrument = gauges.get(name);
+        if (instrument === undefined) {
+          instrument = meter.createGauge!(name);
+          gauges.set(name, instrument);
         }
-      : undefined;
+        instrument.record(value, sanitizeAttributes(attributes));
+      }
+    : undefined;
 
   return {
     ...(startSpan === undefined ? {} : { startSpan }),
@@ -220,8 +219,8 @@ export function createOtelLogContextProvider(
     const spanContext = safeTelemetry(() => traceApi.getActiveSpan?.()?.spanContext?.());
     if (
       spanContext === undefined ||
-      typeof spanContext.traceId !== "string" ||
-      typeof spanContext.spanId !== "string" ||
+      !isString(spanContext.traceId) ||
+      !isString(spanContext.spanId) ||
       spanContext.traceId.length === 0 ||
       spanContext.spanId.length === 0 ||
       spanContext.traceId === INVALID_TRACE_ID ||
@@ -230,7 +229,7 @@ export function createOtelLogContextProvider(
       return undefined;
     }
     const traceFlags =
-      typeof spanContext.traceFlags === "number" &&
+      isNumber(spanContext.traceFlags) &&
       Number.isInteger(spanContext.traceFlags) &&
       spanContext.traceFlags >= 0 &&
       spanContext.traceFlags <= 0xff

@@ -3,18 +3,19 @@ import { GraphQLSchemaError } from "../errors.ts";
 import { getClassTypeMetadata } from "../metadata/registry.ts";
 import type { NullableOption, TypeOrFunc } from "../metadata/types.ts";
 import { DateTime, Float, ID, Int, JSONObject } from "../scalars.ts";
+import { isArray, isFunc, isString } from "@sunxjs/core/internal";
 
 export function unwrapTypeRef(ref: TypeOrFunc): { value: unknown; listDepth: number } {
-  let raw = typeof ref === "function" ? tryCallTypeFunc(ref) : ref;
+  let raw = isFunc(ref) ? tryCallTypeFunc(ref) : ref;
   let listDepth = 0;
-  while (Array.isArray(raw)) {
+  while (isArray(raw)) {
     if (raw.length !== 1) {
       throw new GraphQLSchemaError(
         `List type annotation must contain exactly one element (received length ${raw.length}).`,
       );
     }
     listDepth++;
-    raw = typeof raw[0] === "function" ? tryCallTypeFunc(raw[0]) : raw[0];
+    raw = isFunc(raw[0]) ? tryCallTypeFunc(raw[0]) : raw[0];
   }
   return { value: raw, listDepth };
 }
@@ -69,8 +70,8 @@ export function resolveTypeName(
   typeResult: unknown,
   fallbackObjectTypes: Map<Function, GraphQLObjectType>,
 ): string | null | undefined {
-  if (typeof typeResult === "string") return typeResult;
-  if (typeof typeResult === "function") {
+  if (isString(typeResult)) return typeResult;
+  if (isFunc(typeResult)) {
     return fallbackObjectTypes.get(typeResult)?.name ?? typeResult.name;
   }
   return typeResult as null | undefined;

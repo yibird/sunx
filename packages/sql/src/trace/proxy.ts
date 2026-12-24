@@ -9,9 +9,10 @@ import {
   type TraceRuntime,
   buildObservation,
 } from "./observation.ts";
+import { isArray, isFunc } from "@sunxjs/core/internal";
 
 function isTemplateStringsArray(value: unknown): value is TemplateStringsArray {
-  return Array.isArray(value) && "raw" in value && Array.isArray((value as { raw: unknown }).raw);
+  return isArray(value) && "raw" in value && isArray((value as { raw: unknown }).raw);
 }
 
 function wrapQuery<T>(
@@ -125,7 +126,7 @@ function wrapQuery<T>(
         };
       }
       const value = Reflect.get(target, prop, target);
-      return typeof value === "function" ? value.bind(target) : value;
+      return isFunc(value) ? value.bind(target) : value;
     },
   });
 
@@ -138,7 +139,7 @@ export function wrapClient<T extends SQL>(client: T, runtime: TraceRuntime): T {
     rawMethod: (...args: unknown[]) => Promise<unknown>,
     args: unknown[],
   ): Promise<unknown> => {
-    const fnIndex = typeof args[0] === "function" ? 0 : typeof args[1] === "function" ? 1 : -1;
+    const fnIndex = isFunc(args[0]) ? 0 : isFunc(args[1]) ? 1 : -1;
     if (fnIndex === -1) {
       return Reflect.apply(rawMethod, client, args) as Promise<unknown>;
     }
@@ -268,7 +269,7 @@ export function wrapClient<T extends SQL>(client: T, runtime: TraceRuntime): T {
       }
 
       const value = Reflect.get(target, prop, target);
-      return typeof value === "function" ? value.bind(target) : value;
+      return isFunc(value) ? value.bind(target) : value;
     },
   });
 

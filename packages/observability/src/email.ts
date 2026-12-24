@@ -1,4 +1,4 @@
-import { isNonNegativeFinite, isPositiveFinite } from "@sunxjs/core/internal";
+import { isNonEmptyString, isNonNegativeFinite, isPositiveFinite } from "@sunxjs/core/internal";
 import type { EmailObserver } from "@sunxjs/email";
 import { createBoundedCache, tagTelemetrySource } from "./internal.ts";
 import {
@@ -30,7 +30,7 @@ export interface EmailTelemetryOptions {
 
 /** 提取非空字符串，空字符串或非字符串返回 `undefined`。 */
 function nonEmptyString(value: unknown): string | undefined {
-  return typeof value === "string" && value.length > 0 ? value : undefined;
+  return isNonEmptyString(value) ? value : undefined;
 }
 
 /**

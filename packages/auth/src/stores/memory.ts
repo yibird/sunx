@@ -6,6 +6,7 @@ import {
   type AuthStore,
 } from "../contracts.ts";
 import { AuthClosedError, AuthConfigurationError } from "../errors.ts";
+import { isArray } from "@sunxjs/core/internal";
 
 export interface MemoryAuthStoreOptions {
   readonly clock?: AuthClock;
@@ -54,7 +55,7 @@ export class MemoryAuthStore implements AuthStore, Disposable, AsyncDisposable {
   #closed = false;
 
   constructor(options: MemoryAuthStoreOptions = {}) {
-    if (options === null || typeof options !== "object" || Array.isArray(options)) {
+    if (options === null || typeof options !== "object" || isArray(options)) {
       throw new AuthConfigurationError("MemoryAuthStore options must be an object.");
     }
     const maxEntries = options.maxEntries ?? DEFAULT_MAX_ENTRIES;

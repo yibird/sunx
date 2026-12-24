@@ -36,6 +36,7 @@ import {
   normalizeListParams,
   paginateStorageList,
 } from "../list.ts";
+import { isFunc, isString } from "@sunxjs/core/internal";
 
 /** `MemoryStorageDriver` 配置选项。 */
 export interface MemoryStorageDriverOptions {
@@ -83,11 +84,11 @@ export class MemoryStorageDriver implements StorageDriver {
   constructor(options: MemoryStorageDriverOptions = {}) {
     if (
       options.name !== undefined &&
-      (typeof options.name !== "string" || options.name.trim().length === 0)
+      (!isString(options.name) || options.name.trim().length === 0)
     ) {
       throw new StorageConfigurationError("MemoryStorageDriver name must be a non-empty string.");
     }
-    if (options.presign !== undefined && typeof options.presign !== "function") {
+    if (options.presign !== undefined && !isFunc(options.presign)) {
       throw new StorageConfigurationError("MemoryStorageDriver presign must be a function.");
     }
     this.name = options.name?.trim() || "memory";

@@ -3,6 +3,7 @@ import { EmailConfigurationError, EmailTransportError } from "../errors.ts";
 import { collectRecipientAddresses } from "../normalize/address.ts";
 import { encodeBytesToBase64 } from "../normalize/attachments.ts";
 import { mergeHeaders, normalizeHeaders } from "../normalize/headers.ts";
+import { isArray, isFunc, isObject, isString } from "@sunxjs/core/internal";
 
 /** 与标准 `fetch` 兼容的最小函数签名，便于离线单测注入。 */
 export type WebhookFetchLike = (
@@ -40,7 +41,7 @@ const DEFAULT_WEBHOOK_HEADERS: Readonly<Record<string, string>> = Object.freeze(
 });
 
 function normalizeWebhookUrl(raw: string): string {
-  if (typeof raw !== "string" || raw.trim().length === 0) {
+  if (!isString(raw) || raw.trim().length === 0) {
     throw new EmailConfigurationError("WebhookEmailTransport requires a non-empty url.");
   }
   let parsed: URL;
@@ -89,10 +90,10 @@ async function readResponseErrorMessage(response: Response): Promise<string> {
     }
     try {
       const parsed = JSON.parse(text) as { message?: unknown; error?: unknown };
-      if (typeof parsed.message === "string" && parsed.message.trim().length > 0) {
+      if (isString(parsed.message) && parsed.message.trim().length > 0) {
         return parsed.message.trim();
       }
-      if (typeof parsed.error === "string" && parsed.error.trim().length > 0) {
+      if (isString(parsed.error) && parsed.error.trim().length > 0) {
         return parsed.error.trim();
       }
     } catch {
@@ -109,12 +110,12 @@ function isRetryableHttpStatus(status: number): boolean {
 }
 
 function extractWebhookResultId(parsed: unknown, response: Response): string {
-  if (typeof parsed === "object" && parsed !== null) {
+  if (isObject(parsed)) {
     const record = parsed as { id?: unknown; messageId?: unknown };
-    if (typeof record.id === "string" && record.id.trim().length > 0) {
+    if (isString(record.id) && record.id.trim().length > 0) {
       return record.id.trim();
     }
-    if (typeof record.messageId === "string" && record.messageId.trim().length > 0) {
+    if (isString(record.messageId) && record.messageId.trim().length > 0) {
       return record.messageId.trim();
     }
   }
@@ -140,7 +141,7 @@ export class WebhookEmailTransport implements EmailTransport {
   readonly #sign: WebhookSignHook | undefined;
 
   constructor(options: WebhookEmailTransportOptions) {
-    if (typeof options !== "object" || options === null || Array.isArray(options)) {
+    if (typeof options !== "object" || options === null || isArray(options)) {
       throw new EmailConfigurationError("WebhookEmailTransport options must be an object.");
     }
 
@@ -169,7 +170,7 @@ export class WebhookEmailTransport implements EmailTransport {
     this.#timeout = timeout;
 
     if (options.fetch !== undefined) {
-      if (typeof options.fetch !== "function") {
+      if (!isFunc(options.fetch)) {
         throw new EmailConfigurationError("WebhookEmailTransport fetch must be a function.");
       }
       this.#fetch = options.fetch;
@@ -178,14 +179,14 @@ export class WebhookEmailTransport implements EmailTransport {
     }
 
     if (options.sign !== undefined) {
-      if (typeof options.sign !== "function") {
+      if (!isFunc(options.sign)) {
         throw new EmailConfigurationError("WebhookEmailTransport sign must be a function.");
       }
       this.#sign = options.sign;
     }
 
     if (options.name !== undefined) {
-      if (typeof options.name !== "string" || options.name.trim().length === 0) {
+      if (!isString(options.name) || options.name.trim().length === 0) {
         throw new EmailConfigurationError("WebhookEmailTransport name must be a non-empty string.");
       }
       this.name = options.name.trim();

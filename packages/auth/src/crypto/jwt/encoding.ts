@@ -1,4 +1,5 @@
 import { AuthUnauthenticatedError } from "../../errors.ts";
+import { isArray, isString } from "@sunxjs/core/internal";
 
 const BASE64URL_RE = /^[A-Za-z0-9_-]+$/;
 export const DEFAULT_MAX_TOKEN_LENGTH = 8192;
@@ -30,7 +31,7 @@ export function sanitizeJsonObject(
   realm: string,
   part: string,
 ): Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+  if (typeof value !== "object" || value === null || isArray(value)) {
     throw new AuthUnauthenticatedError("invalid_token", {
       realm,
       message: `JWT ${part} must be a JSON object.`,
@@ -49,7 +50,7 @@ export function splitCompactJws(
   maxLength: number,
   realm: string,
 ): readonly [string, string, string] {
-  if (typeof token !== "string" || token.length === 0) {
+  if (!isString(token) || token.length === 0) {
     throw new AuthUnauthenticatedError("invalid_token", {
       realm,
       message: "JWT must be a non-empty string.",

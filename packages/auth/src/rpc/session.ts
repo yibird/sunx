@@ -13,6 +13,7 @@ import {
   AuthStoreError,
   AuthUnauthenticatedError,
 } from "../errors.ts";
+import { isString } from "@sunxjs/core/internal";
 
 const REALM_RPC_STATE_KEYS = new Map<string, RpcStateKey<AuthSession<any>>>();
 export const LAST_RPC_SESSION_KEY = createRpcStateKey<AuthSession<any>>("sunx.auth.rpc.session");
@@ -76,7 +77,7 @@ export function getRpcSession(
   const key =
     authOrRealm === undefined
       ? LAST_RPC_SESSION_KEY
-      : REALM_RPC_STATE_KEYS.get(typeof authOrRealm === "string" ? authOrRealm : authOrRealm.realm);
+      : REALM_RPC_STATE_KEYS.get(isString(authOrRealm) ? authOrRealm : authOrRealm.realm);
   if (!key) return undefined;
   return ctx.get(key);
 }
@@ -95,15 +96,11 @@ export function requireRpcSession(
   const session =
     authOrRealm === undefined
       ? getRpcSession(ctx)
-      : typeof authOrRealm === "string"
+      : isString(authOrRealm)
         ? getRpcSession(ctx, authOrRealm)
         : getRpcSession(ctx, authOrRealm);
   if (session !== undefined) return session;
   const realm =
-    authOrRealm === undefined
-      ? "default"
-      : typeof authOrRealm === "string"
-        ? authOrRealm
-        : authOrRealm.realm;
+    authOrRealm === undefined ? "default" : isString(authOrRealm) ? authOrRealm : authOrRealm.realm;
   throw authErrorToRpc(new AuthUnauthenticatedError("not_logged_in", { realm }))!;
 }

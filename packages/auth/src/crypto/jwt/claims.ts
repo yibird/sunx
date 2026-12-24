@@ -6,6 +6,7 @@ import {
   sanitizeJsonObject,
   splitCompactJws,
 } from "./encoding.ts";
+import { isArray, isString } from "@sunxjs/core/internal";
 
 /** 仅解析未验签的 JWT Header（不可用于信任判断，仅作诊断或 `kid` 预览）。 */
 export function decodeJwtHeader(token: string, realm = "default"): JwtHeader {
@@ -13,7 +14,7 @@ export function decodeJwtHeader(token: string, realm = "default"): JwtHeader {
   try {
     const raw = Buffer.from(decodeBase64UrlBytes(encodedHeader, realm)).toString("utf8");
     const header = sanitizeJsonObject(JSON.parse(raw), realm, "header");
-    if (typeof header.alg !== "string") {
+    if (!isString(header.alg)) {
       throw new AuthUnauthenticatedError("invalid_token", {
         realm,
         message: "JWT header is missing alg.",
@@ -70,7 +71,7 @@ export function resolveCandidateKeys(
   }
 
   if (options.secret !== undefined) {
-    if (Array.isArray(options.secret)) {
+    if (isArray(options.secret)) {
       for (const s of options.secret) candidates.push(s);
     } else {
       candidates.push(options.secret as JwtSecret);
@@ -88,17 +89,17 @@ export function matchesExpectedString(
   actual: unknown,
   expected: string | readonly string[],
 ): boolean {
-  if (typeof actual !== "string") return false;
-  return Array.isArray(expected) ? expected.includes(actual) : actual === expected;
+  if (!isString(actual)) return false;
+  return isArray(expected) ? expected.includes(actual) : actual === expected;
 }
 
 export function matchesAudience(actual: unknown, expected: string | readonly string[]): boolean {
-  const expectedList = Array.isArray(expected) ? expected : [expected];
-  if (typeof actual === "string") {
+  const expectedList = isArray(expected) ? expected : [expected];
+  if (isString(actual)) {
     return expectedList.includes(actual);
   }
-  if (Array.isArray(actual)) {
-    return actual.some((item) => typeof item === "string" && expectedList.includes(item));
+  if (isArray(actual)) {
+    return actual.some((item) => isString(item) && expectedList.includes(item));
   }
   return false;
 }

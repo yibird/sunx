@@ -7,6 +7,7 @@ import type {
 import { CacheConfigurationError, CacheError } from "../errors.ts";
 import { assertCacheKey, matchGlob } from "../key.ts";
 import { MAX_SWEEP_INTERVAL_MS } from "../validation.ts";
+import { isBoolean, isNumber, isString } from "@sunxjs/core/internal";
 
 /** 满载写入触发淘汰时单次最多检查的最老条目数，保证稳态写入严格 O(1)。 */
 const EVICTION_SWEEP_LIMIT = 64;
@@ -30,12 +31,7 @@ interface Entry {
 }
 
 function isImmutablePrimitive(value: unknown): boolean {
-  return (
-    value === null ||
-    typeof value === "string" ||
-    typeof value === "number" ||
-    typeof value === "boolean"
-  );
+  return value === null || isString(value) || isNumber(value) || isBoolean(value);
 }
 
 function cloneIfObject(value: string): string {
@@ -74,7 +70,7 @@ export class MemoryStore implements CacheStore {
     }
     const sweepInterval = options.sweepInterval ?? 0;
     if (
-      typeof sweepInterval !== "number" ||
+      !isNumber(sweepInterval) ||
       !Number.isFinite(sweepInterval) ||
       sweepInterval < 0 ||
       sweepInterval > MAX_SWEEP_INTERVAL_MS
@@ -83,7 +79,7 @@ export class MemoryStore implements CacheStore {
         `MemoryStore.sweepInterval must be a finite number between 0 and ${MAX_SWEEP_INTERVAL_MS}.`,
       );
     }
-    if (options.cloneOnRead !== undefined && typeof options.cloneOnRead !== "boolean") {
+    if (options.cloneOnRead !== undefined && !isBoolean(options.cloneOnRead)) {
       throw new CacheConfigurationError("MemoryStore.cloneOnRead must be a boolean.");
     }
     this.#maxEntries = maxEntries;
@@ -197,7 +193,7 @@ export class MemoryStore implements CacheStore {
     this.#assertOpen();
     assertCacheKey(key, 1_048_576);
     const ttl = options.ttl;
-    if (typeof ttl !== "number" || !Number.isFinite(ttl) || ttl < 0) {
+    if (!isNumber(ttl) || !Number.isFinite(ttl) || ttl < 0) {
       throw new CacheConfigurationError("MemoryStore ttl must be a non-negative number.");
     }
     const now = ttl > 0 ? this.#clock() : undefined;
@@ -213,7 +209,7 @@ export class MemoryStore implements CacheStore {
       const entry = entries[i]!;
       assertCacheKey(entry.key, 1_048_576);
       const ttl = entry.ttl ?? 0;
-      if (typeof ttl !== "number" || !Number.isFinite(ttl) || ttl < 0) {
+      if (!isNumber(ttl) || !Number.isFinite(ttl) || ttl < 0) {
         throw new CacheConfigurationError("MemoryStore ttl must be a non-negative number.");
       }
       if (ttl > 0) needsClock = true;

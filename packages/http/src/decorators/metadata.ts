@@ -4,6 +4,7 @@ import type { MiddlewareInput } from "../module.ts";
 import { normalizePrefix } from "../routing/path.ts";
 import type { HttpMethod, HttpMiddleware, MetadataKey, RouteInfo } from "../types.ts";
 import type { RouteSchemas } from "../validation/index.ts";
+import { isArray, isNumber, isString } from "@sunxjs/core/internal";
 
 export type CompiledFilterRule =
   | { readonly kind: "handler"; readonly handler: string }
@@ -162,14 +163,14 @@ export function unshiftMethodMiddleware(target: Function, list: readonly Middlew
 }
 
 export const assertMwArray = (mw: unknown): void => {
-  if (mw !== undefined && !Array.isArray(mw)) {
+  if (mw !== undefined && !isArray(mw)) {
     throw new HttpDefinitionError("Controller middleware must be an array.");
   }
 };
 
 export const assertControllerTimeout = (timeout: unknown): number | undefined => {
   if (timeout === undefined) return undefined;
-  if (typeof timeout !== "number" || !Number.isFinite(timeout) || timeout < 0) {
+  if (!isNumber(timeout) || !Number.isFinite(timeout) || timeout < 0) {
     throw new HttpDefinitionError("Controller timeout must be a non-negative finite number.");
   }
   return timeout;
@@ -180,9 +181,9 @@ export function compileFilterRules(
   field: "includes" | "excludes",
 ): readonly CompiledFilterRule[] {
   if (rules === undefined) return [];
-  if (!Array.isArray(rules)) throw new HttpDefinitionError(`Controller ${field} must be an array.`);
+  if (!isArray(rules)) throw new HttpDefinitionError(`Controller ${field} must be an array.`);
   return rules.map((rule): CompiledFilterRule => {
-    if (typeof rule !== "string") {
+    if (!isString(rule)) {
       throw new HttpDefinitionError(
         `Controller ${field} rule must be a non-empty handler name or "/path" string.`,
       );

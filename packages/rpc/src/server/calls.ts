@@ -29,6 +29,7 @@ import {
 import { createBackpressuredReadableStream } from "../stream.ts";
 import { extractQueryParam } from "../request.ts";
 import { formatSseFrame } from "./http.ts";
+import { isError, isString } from "@sunxjs/core/internal";
 
 export const EMPTY_SCOPE_ERROR =
   "No @sunxjs/core ModuleRef is attached to this standalone RpcServer; use RpcModule.forRoot() or pass moduleRef to access ctx.scope.";
@@ -199,7 +200,7 @@ export class RpcCalls {
       transform: async (raw) => {
         const value = outputSchema ? await validateRpcValue(outputSchema, raw, "output") : raw;
         const encoded = codec.encode(value);
-        const text = typeof encoded === "string" ? encoded : textDecoder.decode(encoded);
+        const text = isString(encoded) ? encoded : textDecoder.decode(encoded);
         return formatSseFrame("data", text);
       },
       onChunkEnqueued: () => {
@@ -266,7 +267,7 @@ export class RpcCalls {
       const chain = this.host.chains.get(compiled.path) ?? compiled.definition.interceptors;
       const rawOutput = await composeInterceptors(chain, ctx, async () => {
         if (ctx.signal.aborted) {
-          throw ctx.signal.reason instanceof Error
+          throw isError(ctx.signal.reason)
             ? ctx.signal.reason
             : new RpcError(RPC_CODES.Canceled, "RPC call was canceled.");
         }

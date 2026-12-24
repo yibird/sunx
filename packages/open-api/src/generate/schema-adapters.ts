@@ -1,4 +1,4 @@
-import { errorMessage, isRecord } from "@sunxjs/core/internal";
+import { errorMessage, isFunc, isObject, isRecord } from "@sunxjs/core/internal";
 import { extractJsonSchema, type HttpSchema } from "@sunxjs/http";
 import type { JsonSchema } from "../types.ts";
 import type { Warnings } from "./warnings.ts";
@@ -23,13 +23,9 @@ export const hasStandardJsonSchema = (
     };
   };
 } => {
-  if (value === null || (typeof value !== "object" && typeof value !== "function")) return false;
+  if (value === null || (typeof value !== "object" && !isFunc(value))) return false;
   const standard = (value as { "~standard"?: unknown })["~standard"];
-  return (
-    typeof standard === "object" &&
-    standard !== null &&
-    (standard as { version?: unknown }).version === 1
-  );
+  return isObject(standard) && (standard as { version?: unknown }).version === 1;
 };
 
 /** 识别 `@sunxjs/http` 的 `SchemaAdapter`（同时兼容对象与函数形态）。 */
@@ -37,9 +33,9 @@ export const hasAdapterJsonSchema = (
   value: unknown,
 ): value is { readonly jsonSchema?: JsonSchema } =>
   value !== null &&
-  (typeof value === "object" || typeof value === "function") &&
+  (typeof value === "object" || isFunc(value)) &&
   (value as { "~sunx.schema"?: unknown })["~sunx.schema"] === "adapter" &&
-  typeof (value as { validate?: unknown }).validate === "function";
+  isFunc((value as { validate?: unknown }).validate);
 
 /**
  * 响应 Schema 只用于文档。Standard Schema 使用 output 方向；无法转换、抛错或返回非对象时
@@ -53,7 +49,7 @@ export const responseJsonSchema = (
   if (hasStandardJsonSchema(schema)) {
     const vendor = schema["~standard"].vendor;
     const output = schema["~standard"].jsonSchema?.output;
-    if (typeof output === "function") {
+    if (isFunc(output)) {
       try {
         const converted = output({ target: "draft-2020-12" });
         if (isRecord(converted)) return converted;
@@ -65,7 +61,7 @@ export const responseJsonSchema = (
       }
       return permissive(`"${vendor}" response schema could not be converted to JSON Schema.`);
     }
-    if (typeof schema["~standard"].jsonSchema?.input !== "function") {
+    if (!isFunc(schema["~standard"].jsonSchema?.input)) {
       const extracted = extractJsonSchema(schema as HttpSchema, "output");
       if (isRecord(extracted)) return extracted;
     }

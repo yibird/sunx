@@ -10,6 +10,7 @@ import type {
 import { RPC_CODES } from "./status.ts";
 import { RpcError } from "./errors.ts";
 import type { RpcEventPayloadMap, RpcProtocolKind } from "./events.ts";
+import { isFunc } from "@sunxjs/core/internal";
 
 /** 洋葱拦截器组合：保证 `next()` 只能被调用一次，并保证同步抛错被转为 rejected promise。 */
 export function composeInterceptors<T>(
@@ -61,7 +62,7 @@ export function notifyRpcObservers(
   for (const observer of observers) {
     try {
       const res = observer.onCall?.(frozen);
-      if (res && typeof (res as Promise<unknown>).catch === "function") {
+      if (res && isFunc((res as Promise<unknown>).catch)) {
         void (res as Promise<unknown>).catch(() => undefined);
       }
     } catch {

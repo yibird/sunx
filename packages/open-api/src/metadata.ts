@@ -1,4 +1,4 @@
-import { isRecord } from "@sunxjs/core/internal";
+import { isArray, isBoolean, isRecord, isString } from "@sunxjs/core/internal";
 import {
   createMetadataKey,
   type HttpSchema,
@@ -50,16 +50,13 @@ export const API_SECURITY_METHOD = createMetadataKey<readonly SecurityRequiremen
 export const API_HIDDEN = createMetadataKey<boolean>("sunx.openapi:hidden");
 export const OPENAPI_DOCS = createMetadataKey<boolean>("sunx.openapi:docs");
 
-const stringOr = (value: unknown): string | undefined =>
-  typeof value === "string" ? value : undefined;
+const stringOr = (value: unknown): string | undefined => (isString(value) ? value : undefined);
 
 const nonEmptyStringOr = (value: unknown): string | undefined =>
-  typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
+  isString(value) && value.trim() !== "" ? value.trim() : undefined;
 
 const stringsOf = (value: unknown): readonly string[] | undefined =>
-  Array.isArray(value)
-    ? value.filter((entry): entry is string => typeof entry === "string")
-    : undefined;
+  isArray(value) ? value.filter((entry): entry is string => isString(entry)) : undefined;
 
 const metaOf = <T>(
   record: ReadonlyMetadataMap | ReadonlyMap<MetadataKey, unknown> | undefined,
@@ -85,7 +82,7 @@ export const apiDocOf = (
     ...(description === undefined ? {} : { description }),
     ...(tags === undefined ? {} : { tags: Object.freeze([...tags]) }),
     // 保留显式的布尔值 false，使方法级 @ApiDoc({ deprecated: false }) 能覆盖类级 deprecated: true
-    ...(typeof deprecated === "boolean" ? { deprecated } : {}),
+    ...(isBoolean(deprecated) ? { deprecated } : {}),
     ...(bodyContentType === undefined ? {} : { bodyContentType }),
   };
 };
@@ -129,13 +126,13 @@ export const apiResponsesFor = (route: RouteInfo): ApiResponsesMeta => ({
 });
 
 const securityOf = (value: unknown): readonly SecurityRequirement[] | undefined => {
-  if (!Array.isArray(value)) return undefined;
+  if (!isArray(value)) return undefined;
   const output: SecurityRequirement[] = [];
   for (const requirement of value) {
     if (!isRecord(requirement)) return undefined;
     const normalized: Record<string, readonly string[]> = {};
     for (const [name, scopes] of Object.entries(requirement)) {
-      if (!Array.isArray(scopes) || !scopes.every((scope) => typeof scope === "string")) {
+      if (!isArray(scopes) || !scopes.every((scope) => isString(scope))) {
         return undefined;
       }
       normalized[name] = Object.freeze([...scopes]);
@@ -157,7 +154,7 @@ export const AUTH_ROUTE_META_KEY = Symbol.for("sunx:auth:route");
 /** 读取 `@sunxjs/auth` 通过 `Symbol.for("sunx:auth:route")` 写入的跨包路由鉴权元数据。 */
 export const authRouteFor = (route: RouteInfo): ExternalAuthRouteMeta | undefined => {
   const raw = (route.metadata as ReadonlyMap<symbol, unknown>).get(AUTH_ROUTE_META_KEY);
-  if (!isRecord(raw) || typeof raw["public"] !== "boolean") return undefined;
+  if (!isRecord(raw) || !isBoolean(raw["public"])) return undefined;
   const realms = stringsOf(raw["realms"]);
   const roles = stringsOf(raw["roles"]);
   const permissions = stringsOf(raw["permissions"]);

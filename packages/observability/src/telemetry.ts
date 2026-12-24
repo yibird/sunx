@@ -1,4 +1,10 @@
-import { silenceRejection } from "@sunxjs/core/internal";
+import {
+  isError,
+  isFunc,
+  isNonEmptyString,
+  isObject,
+  silenceRejection,
+} from "@sunxjs/core/internal";
 
 /** 低基数属性值；避免把业务 Key、原始 URL 或用户数据作为属性。 */
 export type TelemetryAttributeValue = string | number | boolean | undefined;
@@ -65,14 +71,14 @@ export interface Telemetry {
  * 仅供包内桥接模块复用；对非对象或空 `name` 返回 `undefined`。
  */
 export function errorTypeOf(error: unknown): string | undefined {
-  if (error instanceof Error) {
-    if (typeof error.name === "string" && error.name.length > 0) return error.name;
+  if (isError(error)) {
+    if (isNonEmptyString(error.name)) return error.name;
     const ctorName = error.constructor?.name;
-    return typeof ctorName === "string" && ctorName.length > 0 ? ctorName : "Error";
+    return isNonEmptyString(ctorName) ? ctorName : "Error";
   }
-  if (typeof error === "object" && error !== null) {
+  if (isObject(error)) {
     const name = (error as { name?: unknown }).name;
-    return typeof name === "string" && name.length > 0 ? name : undefined;
+    return isNonEmptyString(name) ? name : undefined;
   }
   return undefined;
 }
@@ -105,13 +111,13 @@ export function composeTelemetry(...sinks: readonly (Telemetry | undefined)[]): 
   if (active.length === 0) return Object.freeze({});
   if (active.length === 1) return active[0]!;
 
-  const spanSinks = active.filter((s) => typeof s.startSpan === "function");
-  const withSpanSink = active.find((s) => typeof s.withSpan === "function");
-  const extractSink = active.find((s) => typeof s.extractContext === "function");
-  const injectSinks = active.filter((s) => typeof s.injectContext === "function");
-  const counterSinks = active.filter((s) => typeof s.counter === "function");
-  const histogramSinks = active.filter((s) => typeof s.histogram === "function");
-  const gaugeSinks = active.filter((s) => typeof s.gauge === "function");
+  const spanSinks = active.filter((s) => isFunc(s.startSpan));
+  const withSpanSink = active.find((s) => isFunc(s.withSpan));
+  const extractSink = active.find((s) => isFunc(s.extractContext));
+  const injectSinks = active.filter((s) => isFunc(s.injectContext));
+  const counterSinks = active.filter((s) => isFunc(s.counter));
+  const histogramSinks = active.filter((s) => isFunc(s.histogram));
+  const gaugeSinks = active.filter((s) => isFunc(s.gauge));
 
   const primarySpanMap = new WeakMap<TelemetrySpan, TelemetrySpan>();
 
@@ -134,14 +140,14 @@ export function composeTelemetry(...sinks: readonly (Telemetry | undefined)[]): 
           const composite: TelemetrySpan = {
             setAttributes(attrs: TelemetryAttributes): void {
               for (const item of started) {
-                if (typeof item.span.setAttributes === "function") {
+                if (isFunc(item.span.setAttributes)) {
                   safeTelemetry(() => item.span.setAttributes!(attrs));
                 }
               }
             },
             recordError(error: unknown): void {
               for (const item of started) {
-                if (typeof item.span.recordError === "function") {
+                if (isFunc(item.span.recordError)) {
                   safeTelemetry(() => item.span.recordError!(error));
                 }
               }

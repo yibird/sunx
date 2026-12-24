@@ -1,4 +1,5 @@
 import { TypeOrmConfigurationError } from "../errors.ts";
+import { isFunc, isObject } from "@sunxjs/core/internal";
 
 /** TC39 Stage 3 类装饰器签名（兼容 TypeORM 类装饰器）。 */
 export type StandardClassDecorator = <T extends abstract new (...args: any[]) => any>(
@@ -80,14 +81,14 @@ function readOwnMetadataObject(ctor: Function): object | undefined {
   const nativeSymbol = (Symbol as { metadata?: symbol }).metadata;
   if (nativeSymbol !== undefined) {
     const own = Object.getOwnPropertyDescriptor(ctor, nativeSymbol)?.value;
-    if (own !== null && typeof own === "object") return own;
+    if (isObject(own)) return own;
   }
   const fallback = Object.getOwnPropertyDescriptor(ctor, METADATA_FALLBACK_SYMBOL)?.value;
-  if (fallback !== null && typeof fallback === "object") return fallback;
+  if (isObject(fallback)) return fallback;
   // 兜底：兼容未 polyfill Symbol.metadata 的运行时/打包器生成的私有 metadata symbol
   for (const sym of Object.getOwnPropertySymbols(ctor)) {
     const value = Object.getOwnPropertyDescriptor(ctor, sym)?.value;
-    if (value !== null && typeof value === "object" && pendingByMetadata.has(value)) {
+    if (isObject(value) && pendingByMetadata.has(value)) {
       return value;
     }
   }
@@ -108,7 +109,7 @@ function flushPendingForMetadata(target: Function, metadata: object | undefined)
   try {
     const chain: object[] = [];
     let current: object | null = metadata;
-    while (current !== null && typeof current === "object") {
+    while (isObject(current)) {
       if (current !== metadata && decoratedMetadata.has(current)) {
         break;
       }
@@ -188,7 +189,7 @@ function makeMemberEntry(
  *   等待类装饰器执行（或嵌入式类首次被读取）时再统一应用。
  */
 export function legacy(legacyDecorator: LegacyDecorator): StandardDecorator {
-  if (typeof legacyDecorator !== "function") {
+  if (!isFunc(legacyDecorator)) {
     throw new TypeOrmConfigurationError("legacy() requires a decorator function.");
   }
   return (targetOrValue, context) => {

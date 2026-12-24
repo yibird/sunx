@@ -1,6 +1,7 @@
 // @sunxjs/transform-ignore
 import { normalizePrefix } from "../routing/path.ts";
 import type { HttpMethod, HttpMiddleware } from "../types.ts";
+import { isNonEmptyString } from "@sunxjs/core/internal";
 
 export const usesBodyLimit = (mw: readonly HttpMiddleware[]): boolean =>
   mw.some((m) => m.captureTransportBodyLength === true);
@@ -8,7 +9,7 @@ export const usesBodyLimit = (mw: readonly HttpMiddleware[]): boolean =>
 /** Determines whether `mw` must run for the given route method and path template. */
 export function appliesToRoute(mw: HttpMiddleware, method: string, path: string): boolean {
   const mwPrefix = mw.pathPrefix;
-  if (typeof mwPrefix === "string" && mwPrefix.length > 0) {
+  if (isNonEmptyString(mwPrefix)) {
     const norm = normalizePrefix(mwPrefix);
     if (norm !== "/") {
       const dyn = path.search(/[:*]/);

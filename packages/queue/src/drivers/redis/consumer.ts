@@ -1,4 +1,4 @@
-import { errorMessage, isRecord } from "@sunxjs/core/internal";
+import { errorMessage, isNonEmptyString, isRecord, isString } from "@sunxjs/core/internal";
 import type { Logger } from "@sunxjs/core";
 import type {
   DriverDeadLetterRecord,
@@ -203,7 +203,7 @@ export class RedisConsumer {
     if (!jobId && entry.fields.envelope) {
       try {
         const parsed = JSON.parse(entry.fields.envelope) as { id?: unknown };
-        if (typeof parsed.id === "string" && parsed.id.length > 0) jobId = parsed.id;
+        if (isNonEmptyString(parsed.id)) jobId = parsed.id;
       } catch {
         // 忽略损坏信封，由下方统一 XACK 清理
       }
@@ -255,7 +255,7 @@ export class RedisConsumer {
         "consume",
         queue,
       );
-      if (typeof startedRaw !== "string") return;
+      if (!isString(startedRaw)) return;
 
       const stored = JSON.parse(startedRaw) as StoredRedisJob;
       const headers = isRecord(stored.headers) ? stored.headers : EMPTY_HEADERS;

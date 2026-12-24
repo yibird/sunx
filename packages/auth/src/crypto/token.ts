@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { AuthConfigurationError } from "../errors.ts";
+import { isNumber, isString } from "@sunxjs/core/internal";
 
 const MIN_TOKEN_BYTES = 16;
 const MAX_TOKEN_BYTES = 256;
@@ -46,12 +47,11 @@ export interface GenerateOpaqueTokenOptions {
 
 /** 使用 CSPRNG (`crypto.getRandomValues`) 生成高熵 Base64URL 不透明令牌。 */
 export function generateOpaqueToken(options: number | GenerateOpaqueTokenOptions = {}): string {
-  const byteLength =
-    typeof options === "number" ? options : (options.byteLength ?? DEFAULT_TOKEN_BYTES);
-  const prefix = typeof options === "number" ? "" : (options.prefix ?? "");
+  const byteLength = isNumber(options) ? options : (options.byteLength ?? DEFAULT_TOKEN_BYTES);
+  const prefix = isNumber(options) ? "" : (options.prefix ?? "");
 
   if (
-    typeof byteLength !== "number" ||
+    !isNumber(byteLength) ||
     !Number.isInteger(byteLength) ||
     byteLength < MIN_TOKEN_BYTES ||
     byteLength > MAX_TOKEN_BYTES
@@ -60,7 +60,7 @@ export function generateOpaqueToken(options: number | GenerateOpaqueTokenOptions
       `Opaque token byteLength must be an integer between ${MIN_TOKEN_BYTES} and ${MAX_TOKEN_BYTES}.`,
     );
   }
-  if (typeof prefix !== "string" || /[\s.]/.test(prefix)) {
+  if (!isString(prefix) || /[\s.]/.test(prefix)) {
     throw new AuthConfigurationError(
       'Opaque token prefix must be a string without whitespace or "." characters.',
     );

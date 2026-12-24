@@ -6,6 +6,7 @@ import type {
 } from "../contracts.ts";
 import { ResilienceConfigurationError } from "../errors.ts";
 import { assertPolicyName, getNeverAbortedSignal, throwIfAborted } from "../internal/utils.ts";
+import { isArray, isFunc } from "@sunxjs/core/internal";
 
 type PolicyExtraReturn<P> = P extends ResiliencePolicy<infer E> ? E : never;
 
@@ -19,11 +20,11 @@ export class ResiliencePipeline<TExtraReturn = never> implements ResiliencePolic
   readonly #policies: readonly ResiliencePolicy<any>[];
 
   constructor(name: string, policies: readonly ResiliencePolicy<any>[]) {
-    if (!Array.isArray(policies) || policies.length === 0) {
+    if (!isArray(policies) || policies.length === 0) {
       throw new ResilienceConfigurationError("ResiliencePipeline requires at least one policy.");
     }
     for (const policy of policies) {
-      if (!policy || typeof policy.execute !== "function") {
+      if (!policy || !isFunc(policy.execute)) {
         throw new ResilienceConfigurationError(
           "Every item in ResiliencePipeline must implement ResiliencePolicy.execute().",
         );
@@ -42,7 +43,7 @@ export class ResiliencePipeline<TExtraReturn = never> implements ResiliencePolic
     fn: (context: ResilienceContext) => T | Promise<T>,
     options?: ExecuteOptions,
   ): Promise<T | TExtraReturn> {
-    if (typeof fn !== "function") {
+    if (!isFunc(fn)) {
       return Promise.reject(new ResilienceConfigurationError("execute() requires a function."));
     }
     try {
@@ -121,7 +122,7 @@ export class ResiliencePipeline<TExtraReturn = never> implements ResiliencePolic
   async dispose(): Promise<void> {
     const errors: unknown[] = [];
     for (const policy of this.#policies) {
-      if (typeof policy.dispose === "function") {
+      if (isFunc(policy.dispose)) {
         try {
           await policy.dispose();
         } catch (error) {
@@ -150,7 +151,7 @@ export class ResiliencePipelineBuilder<TExtraReturn = never> {
     ...policies: TPolicies
   ): ResiliencePipelineBuilder<TExtraReturn | PolicyExtraReturn<TPolicies[number]>> {
     for (const policy of policies) {
-      if (!policy || typeof policy.execute !== "function") {
+      if (!policy || !isFunc(policy.execute)) {
         throw new ResilienceConfigurationError(
           "ResiliencePipelineBuilder.use() requires valid ResiliencePolicy instances.",
         );

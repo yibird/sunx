@@ -14,6 +14,7 @@ import type { MetadataKey, ReadonlyMetadataMap, RouteInfo } from "../types.ts";
 import { assertRouteSchemas, inputJsonSchemaReport } from "../validation/schema.ts";
 import { joinRoutePath, normalizePrefix } from "./path.ts";
 import type { DiscoverControllerOptions, DiscoveredRoute } from "./types.ts";
+import { isFunc } from "@sunxjs/core/internal";
 
 /** 可选标记：显式声明无参控制器方法不读取 `HttpContext`（兼容 `bun compile --no-compile-function-source`）。 */
 export const ELIDE_CONTEXT_METADATA = Symbol.for("sunx:http:elide-context");
@@ -84,10 +85,7 @@ export function discoverController(
     );
   }
   const chain: Function[] = [];
-  for (
-    let c: Function | null = type;
-    typeof c === "function" && c !== Function.prototype && c !== Object;
-  ) {
+  for (let c: Function | null = type; isFunc(c) && c !== Function.prototype && c !== Object;) {
     chain.push(c);
     const parent = Object.getPrototypeOf(c) as Function | null;
     if (!parent || parent === Function.prototype || parent === Object) break;
@@ -117,7 +115,7 @@ export function discoverController(
       if (prop === "constructor" || seen.has(prop)) continue;
       seen.add(prop);
       const method = Object.getOwnPropertyDescriptor(proto, prop)?.value;
-      if (typeof method !== "function") continue;
+      if (!isFunc(method)) continue;
       const r = getRouteMetadata(method);
       if (!r) continue;
       declared++;

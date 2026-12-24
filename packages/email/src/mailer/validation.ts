@@ -1,4 +1,11 @@
-import { isNonNegativeInteger, isPositiveInteger } from "@sunxjs/core/internal";
+import {
+  isArray,
+  isBoolean,
+  isFunc,
+  isNonNegativeInteger,
+  isPositiveInteger,
+  isString,
+} from "@sunxjs/core/internal";
 import type { EmailClock, EmailObserver, EmailRetryOptions, EmailTransport } from "../contracts.ts";
 import { EmailConfigurationError } from "../errors.ts";
 import {
@@ -38,23 +45,23 @@ export function assertTransport(transport: EmailTransport): void {
       "Email transport must be an object implementing EmailTransport.",
     );
   }
-  if (typeof transport.name !== "string" || transport.name.trim().length === 0) {
+  if (!isString(transport.name) || transport.name.trim().length === 0) {
     throw new EmailConfigurationError("Email transport must expose a non-empty string name.");
   }
-  if (typeof transport.send !== "function") {
+  if (!isFunc(transport.send)) {
     throw new EmailConfigurationError(`Email transport "${transport.name}" must implement send().`);
   }
-  if (transport.sendBatch !== undefined && typeof transport.sendBatch !== "function") {
+  if (transport.sendBatch !== undefined && !isFunc(transport.sendBatch)) {
     throw new EmailConfigurationError(
       `Email transport "${transport.name}" sendBatch must be a function.`,
     );
   }
-  if (transport.verify !== undefined && typeof transport.verify !== "function") {
+  if (transport.verify !== undefined && !isFunc(transport.verify)) {
     throw new EmailConfigurationError(
       `Email transport "${transport.name}" verify must be a function.`,
     );
   }
-  if (transport.close !== undefined && typeof transport.close !== "function") {
+  if (transport.close !== undefined && !isFunc(transport.close)) {
     throw new EmailConfigurationError(
       `Email transport "${transport.name}" close must be a function.`,
     );
@@ -65,9 +72,9 @@ export function assertClock(clock: EmailClock): void {
   if (
     typeof clock !== "object" ||
     clock === null ||
-    typeof clock.now !== "function" ||
-    typeof clock.monotonicNow !== "function" ||
-    typeof clock.sleep !== "function"
+    !isFunc(clock.now) ||
+    !isFunc(clock.monotonicNow) ||
+    !isFunc(clock.sleep)
   ) {
     throw new EmailConfigurationError(
       "Email clock must implement now(), monotonicNow(), and sleep().",
@@ -84,7 +91,7 @@ export function normalizeRetryConfig(retry: EmailRetryOptions | undefined): Norm
       jitter: true,
     });
   }
-  if (typeof retry !== "object" || retry === null || Array.isArray(retry)) {
+  if (typeof retry !== "object" || retry === null || isArray(retry)) {
     throw new EmailConfigurationError("Mailer retry options must be an object.");
   }
 
@@ -102,7 +109,7 @@ export function normalizeRetryConfig(retry: EmailRetryOptions | undefined): Norm
     );
   }
   const jitter = retry.jitter ?? true;
-  if (typeof jitter !== "boolean") {
+  if (!isBoolean(jitter)) {
     throw new EmailConfigurationError("retry.jitter must be a boolean.");
   }
 
@@ -115,10 +122,10 @@ export function normalizeRetryConfig(retry: EmailRetryOptions | undefined): Norm
 }
 
 export function assertObserver(observer: EmailObserver, label: string): void {
-  if (typeof observer !== "object" || observer === null || Array.isArray(observer)) {
+  if (typeof observer !== "object" || observer === null || isArray(observer)) {
     throw new EmailConfigurationError(`Mailer ${label} must be an object.`);
   }
-  if (observer.onOperation !== undefined && typeof observer.onOperation !== "function") {
+  if (observer.onOperation !== undefined && !isFunc(observer.onOperation)) {
     throw new EmailConfigurationError(`Mailer ${label}.onOperation must be a function.`);
   }
 }

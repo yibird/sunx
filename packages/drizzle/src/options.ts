@@ -7,6 +7,7 @@ import type {
 } from "@sunxjs/core";
 import { SQL } from "bun";
 import { DrizzleConfigurationError } from "./errors.ts";
+import { isBoolean } from "@sunxjs/core/internal";
 
 type ClassConstructor<T> = new (...args: never[]) => T;
 export type DrizzleFactoryFn = (options: Record<string, unknown>) => object;
@@ -105,7 +106,7 @@ export function assertNoUnknownKeys(options: Record<string, unknown>, context: s
 
 export function normalizeGlobalOption(value: unknown, context: string): boolean {
   if (value === undefined) return true;
-  if (typeof value !== "boolean") {
+  if (!isBoolean(value)) {
     throw new DrizzleConfigurationError(`${context} option "global" must be a boolean.`);
   }
   return value;

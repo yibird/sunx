@@ -1,5 +1,6 @@
 // @sunxjs/transform-ignore
 import { HttpDefinitionError } from "../errors/index.ts";
+import { isArray, isString } from "@sunxjs/core/internal";
 
 export type CookieOptions = Omit<Bun.CookieInit, "name" | "value">;
 export type CookieSecret = string | readonly string[];
@@ -20,14 +21,14 @@ export function assertCookieOptions(name: string, options: CookieOptions, label 
 }
 
 export function normalizeCookieSecrets(secret: CookieSecret, label = "Cookie"): readonly string[] {
-  const list = typeof secret === "string" ? [secret] : secret;
-  if (!Array.isArray(list) || list.length === 0) {
+  const list = isString(secret) ? [secret] : secret;
+  if (!isArray(list) || list.length === 0) {
     throw new HttpDefinitionError(
       `${label} signing secret must be a non-empty string or non-empty string array.`,
     );
   }
   for (const key of list) {
-    if (typeof key !== "string" || key.length === 0) {
+    if (!isString(key) || key.length === 0) {
       throw new HttpDefinitionError(`${label} signing secret must not contain empty keys.`);
     }
   }

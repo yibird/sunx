@@ -9,6 +9,7 @@ import type {
   UnionToken,
   ResolverEnhancers,
 } from "./types.ts";
+import { isFunc, isString } from "@sunxjs/core/internal";
 
 // ---------------------------------------------------------------------------
 // WeakMap-backed Metadata Registries (Zero reflect-metadata)
@@ -301,10 +302,5 @@ export function isGraphQLScalarTypeLike(value: unknown): value is GraphQLScalarT
     readonly parseValue?: unknown;
     readonly parseLiteral?: unknown;
   };
-  return (
-    typeof c.name === "string" &&
-    typeof c.serialize === "function" &&
-    typeof c.parseValue === "function" &&
-    typeof c.parseLiteral === "function"
-  );
+  return isString(c.name) && isFunc(c.serialize) && isFunc(c.parseValue) && isFunc(c.parseLiteral);
 }

@@ -1,11 +1,11 @@
 export function deepEqual(actual: unknown, expected: unknown): boolean {
   if (Object.is(actual, expected)) return true;
   if (typeof actual !== typeof expected || actual === null || expected === null) return false;
-  if (actual instanceof Date && expected instanceof Date) {
+  if (isDate(actual) && isDate(expected)) {
     return actual.getTime() === expected.getTime();
   }
-  if (Array.isArray(actual) || Array.isArray(expected)) {
-    if (!Array.isArray(actual) || !Array.isArray(expected) || actual.length !== expected.length) {
+  if (isArray(actual) || isArray(expected)) {
+    if (!isArray(actual) || !isArray(expected) || actual.length !== expected.length) {
       return false;
     }
     for (let i = 0; i < actual.length; i++) {
@@ -32,6 +32,8 @@ export function deepEqual(actual: unknown, expected: unknown): boolean {
   }
   return false;
 }
+
+import { isArray, isDate } from "@sunxjs/core/internal";
 
 export function previewBody(text: string, maxLen = 240): string {
   if (text.length <= maxLen) return text;

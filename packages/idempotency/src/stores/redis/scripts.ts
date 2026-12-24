@@ -5,6 +5,8 @@
  * - ARGV[2] = lockTtl (PX)
  * 返回：`[1, payload]` 表示成功获取锁；`[0, existing]` 表示已存在未过期记录。
  */
+import { isError, isString } from "@sunxjs/core/internal";
+
 export const ACQUIRE_LUA = [
   "local existing = redis.call('GET', KEYS[1])",
   "if existing then",
@@ -97,6 +99,6 @@ export function scriptSha(script: string): string {
 }
 
 export function isNoScriptError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  const message = isError(error) ? error.message : isString(error) ? error : "";
   return message.includes("NOSCRIPT");
 }

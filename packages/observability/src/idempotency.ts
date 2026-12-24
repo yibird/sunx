@@ -1,4 +1,4 @@
-import { isNonNegativeFinite } from "@sunxjs/core/internal";
+import { isBoolean, isNonEmptyString, isNonNegativeFinite } from "@sunxjs/core/internal";
 import type { IdempotencyObserver } from "@sunxjs/idempotency";
 import { createBoundedCache, tagTelemetrySource } from "./internal.ts";
 import {
@@ -18,7 +18,7 @@ export interface IdempotencyTelemetryOptions {
 }
 
 function nonEmptyString(value: unknown): string | undefined {
-  return typeof value === "string" && value.length > 0 ? value : undefined;
+  return isNonEmptyString(value) ? value : undefined;
 }
 
 function nonEmptyOrUnknown(value: unknown): string {
@@ -46,8 +46,7 @@ export function idempotencyTelemetry(
       onOperation(observation): void {
         const operation = nonEmptyOrUnknown(observation.operation);
         const store = nonEmptyOrUnknown(observation.store);
-        const replayed =
-          typeof observation.replayed === "boolean" ? observation.replayed : undefined;
+        const replayed = isBoolean(observation.replayed) ? observation.replayed : undefined;
 
         const cacheKey = `${operation}\0${store}\0${replayed === undefined ? "" : replayed ? "1" : "0"}`;
         let attributes = attrsCache.get(cacheKey);

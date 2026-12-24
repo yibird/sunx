@@ -17,6 +17,7 @@ import type {
   ResolvedHttpRouteAuth,
   RoleRequirement,
 } from "./types.ts";
+import { isArray, isFunc, isString } from "@sunxjs/core/internal";
 
 /** 追踪所有由 `@sunxjs/auth/http` 创建的中间件及其归属 realm，用于编译期防漏挂校验。 */
 export const HTTP_AUTH_MIDDLEWARE_REALMS = new WeakMap<HttpMiddleware, string>();
@@ -80,8 +81,8 @@ const AUTH_METHOD_POLICY_KEY: MetadataKey<PolicyRequirement> = createMetadataKey
 );
 
 function toStringArray(input: string | readonly string[]): readonly string[] {
-  const list = Array.isArray(input) ? [...input] : [input];
-  if (list.length === 0 || list.some((v) => typeof v !== "string" || v.trim().length === 0)) {
+  const list = isArray(input) ? [...input] : [input];
+  if (list.length === 0 || list.some((v) => !isString(v) || v.trim().length === 0)) {
     throw new AuthConfigurationError("Roles and permissions must be non-empty strings.");
   }
   return Object.freeze(list);
@@ -223,13 +224,12 @@ export function UsePolicy<TSession extends AuthSession<any> = AuthSession>(
     | ((session: TSession, ctx: HttpContext) => boolean | Promise<boolean>),
   options: { readonly realm?: string; readonly name?: string } = {},
 ) {
-  const resolvedPolicy =
-    typeof policy === "function"
-      ? definePolicy<AuthSession<any>, HttpContext>(
-          options.name ?? (policy.name || "routePolicy"),
-          policy as (session: AuthSession<any>, ctx: HttpContext) => boolean | Promise<boolean>,
-        )
-      : (policy as AuthPolicy<AuthSession<any>, HttpContext>);
+  const resolvedPolicy = isFunc(policy)
+    ? definePolicy<AuthSession<any>, HttpContext>(
+        options.name ?? (policy.name || "routePolicy"),
+        policy as (session: AuthSession<any>, ctx: HttpContext) => boolean | Promise<boolean>,
+      )
+    : (policy as AuthPolicy<AuthSession<any>, HttpContext>);
 
   const req: PolicyRequirement = Object.freeze({
     policy: resolvedPolicy,

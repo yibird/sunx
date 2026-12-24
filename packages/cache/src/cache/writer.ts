@@ -5,6 +5,7 @@ import { MemoryStore } from "../stores/memory-store.ts";
 import type { CacheStoreContext } from "./store-context.ts";
 import { publishInvalidation, publishKeyInvalidations } from "./invalidation.ts";
 import { clearCacheStore, serializeValue } from "./store-ops.ts";
+import { isArray, isFunc, isMap, isString } from "@sunxjs/core/internal";
 
 /** 统一处理本地失效、远端变更与跨实例通知的执行顺序。 */
 export class CacheWriter {
@@ -55,7 +56,7 @@ export class CacheWriter {
   ): Promise<void> {
     this.host.assertOpen();
     const ttl = this.host.resolveTtl(options);
-    if (!(entries instanceof Map) && !Array.isArray(entries)) {
+    if (!isMap(entries) && !isArray(entries)) {
       throw new CacheConfigurationError(
         "Cache mset entries must be a Map or an array of [key, value] pairs.",
       );
@@ -65,7 +66,7 @@ export class CacheWriter {
       string,
       { readonly key: string; readonly target: string; readonly value: T }
     >();
-    if (entries instanceof Map) {
+    if (isMap(entries)) {
       for (const [key, value] of entries) {
         const target = this.host.physicalKey(key);
         if (value === undefined)
@@ -74,7 +75,7 @@ export class CacheWriter {
       }
     } else {
       for (const entry of entries) {
-        if (!Array.isArray(entry) || entry.length < 2) {
+        if (!isArray(entry) || entry.length < 2) {
           throw new CacheConfigurationError("Each Cache mset entry must be a [key, value] pair.");
         }
         const [key, value] = entry;
@@ -101,7 +102,7 @@ export class CacheWriter {
       if (!this.host.remote) {
         try {
           await this.host.queueLocal(async () => {
-            if (typeof this.host.local!.mset === "function") {
+            if (isFunc(this.host.local!.mset)) {
               await this.host.local!.mset(toBatchEntries());
               return;
             }
@@ -118,7 +119,7 @@ export class CacheWriter {
 
       if (this.host.local) await this.#invalidateLocalKeys(targets);
       try {
-        if (typeof this.host.remote.mset === "function") {
+        if (isFunc(this.host.remote.mset)) {
           await this.host.remote.mset(toBatchEntries());
         } else {
           await Promise.all(
@@ -166,7 +167,7 @@ export class CacheWriter {
 
   async mdelValue(keys: readonly string[]): Promise<number> {
     this.host.assertOpen();
-    if (!Array.isArray(keys)) {
+    if (!isArray(keys)) {
       throw new CacheConfigurationError("Cache mdel keys must be an array.");
     }
 
@@ -187,7 +188,7 @@ export class CacheWriter {
       if (this.host.local) {
         try {
           localDeleted = await this.host.queueLocal(async () => {
-            if (typeof this.host.local!.mdel === "function") {
+            if (isFunc(this.host.local!.mdel)) {
               return this.host.local!.mdel(targets);
             }
             let count = 0;
@@ -207,7 +208,7 @@ export class CacheWriter {
       let deleted = localDeleted;
       if (this.host.remote) {
         try {
-          if (typeof this.host.remote.mdel === "function") {
+          if (isFunc(this.host.remote.mdel)) {
             deleted = await this.host.remote.mdel(targets);
           } else {
             const results = await Promise.all(
@@ -236,7 +237,7 @@ export class CacheWriter {
     } catch (cause) {
       throw new CacheStoreError("keys", store.label, { cause });
     }
-    if (!Array.isArray(raw)) {
+    if (!isArray(raw)) {
       throw new CacheStoreError("keys", store.label, {
         cause: new TypeError("Cache store keys() must return an array."),
       });
@@ -256,7 +257,7 @@ export class CacheWriter {
 
     const keys = new Set<string>();
     for (const physicalKeyValue of raw) {
-      if (typeof physicalKeyValue !== "string" || !physicalKeyValue.startsWith(prefix)) continue;
+      if (!isString(physicalKeyValue) || !physicalKeyValue.startsWith(prefix)) continue;
       if (!matchGlob(physical, physicalKeyValue)) continue;
       const key = prefix === "" ? physicalKeyValue : physicalKeyValue.slice(prefix.length);
       if (key.length > 0 && key.length <= this.host.maxKeyLength) keys.add(key);
@@ -323,7 +324,7 @@ export class CacheWriter {
   #keyStore(): { readonly store: CacheStore; readonly label: string } {
     const store = this.host.remote ?? this.host.local;
     const label = this.host.remote ? "remote" : "local";
-    if (!store || typeof store.keys !== "function") {
+    if (!store || !isFunc(store.keys)) {
       throw new CacheConfigurationError(`Cache store "${label}" does not support key iteration.`);
     }
     return { store, label };
@@ -348,7 +349,7 @@ export class CacheWriter {
     try {
       await this.host.queueLocal(async () => {
         if (this.host.isClosed() || !this.host.local) return;
-        if (typeof this.host.local.mdel === "function") {
+        if (isFunc(this.host.local.mdel)) {
           await this.host.local.mdel(keys);
           return;
         }

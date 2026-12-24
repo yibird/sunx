@@ -1,4 +1,4 @@
-import { isRecord } from "@sunxjs/core/internal";
+import { isRecord, isString } from "@sunxjs/core/internal";
 import type { JsonSchema } from "../types.ts";
 import {
   collectRefs,
@@ -57,7 +57,7 @@ const safeName = (raw: string, warnings: Warnings): string => {
 
 /** 仅接受符合 component key 规范的简短 `$id`（忽略完整 URI 形式的 `$id`）。 */
 const simpleId = (value: unknown): string | undefined =>
-  typeof value === "string" && SAFE_NAME.test(value) ? value : undefined;
+  isString(value) && SAFE_NAME.test(value) ? value : undefined;
 
 /**
  * 为对象形态组件补全 `title`，供 Swagger/Scalar 标注嵌套模型；
@@ -280,7 +280,7 @@ export const normalizeSchema = (raw: JsonSchema, options: NormalizeOptions): Nor
 
   const { $defs: _defs, definitions: _definitions, $schema: _schema, $id: _id, ...rest } = raw;
 
-  const rawRef = typeof rest["$ref"] === "string" ? rest["$ref"] : undefined;
+  const rawRef = isString(rest["$ref"]) ? rest["$ref"] : undefined;
   const isBareNonRootRef = rawRef !== undefined && rawRef !== "#" && Object.keys(rest).length === 1;
   const rawDef = isBareNonRootRef ? parseDefRef(rawRef) : undefined;
   const rawBareMapped =
@@ -345,7 +345,7 @@ export const normalizeSchema = (raw: JsonSchema, options: NormalizeOptions): Nor
   const rewrittenRoot = rewriteRefs(rest, mapRef) as JsonSchema;
   const rootRef = rewrittenRoot["$ref"];
   const isBareComponentRef =
-    typeof rootRef === "string" &&
+    isString(rootRef) &&
     rootRef.startsWith(COMPONENTS_PREFIX) &&
     Object.keys(rewrittenRoot).length === 1;
 
@@ -371,7 +371,7 @@ export const normalizeSchema = (raw: JsonSchema, options: NormalizeOptions): Nor
     let cyclic = false;
     while (
       isRecord(currentValue) &&
-      typeof currentValue["$ref"] === "string" &&
+      isString(currentValue["$ref"]) &&
       currentValue["$ref"].startsWith(COMPONENTS_PREFIX) &&
       Object.keys(currentValue).every((key) => key === "$ref" || key === "title")
     ) {

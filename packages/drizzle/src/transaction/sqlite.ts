@@ -1,4 +1,4 @@
-import { isPromiseLike } from "@sunxjs/core/internal";
+import { isFunc, isPromiseLike } from "@sunxjs/core/internal";
 import type { Database } from "bun:sqlite";
 import { SQL } from "bun";
 import { DrizzleTransactionError } from "../errors.ts";
@@ -13,10 +13,10 @@ export function isBunSqliteClient(value: unknown): value is Database {
   };
   return (
     !(value instanceof SQL) &&
-    typeof candidate.exec === "function" &&
-    typeof candidate.prepare === "function" &&
-    typeof candidate.query === "function" &&
-    typeof candidate.close === "function"
+    isFunc(candidate.exec) &&
+    isFunc(candidate.prepare) &&
+    isFunc(candidate.query) &&
+    isFunc(candidate.close)
   );
 }
 
@@ -35,14 +35,14 @@ export function installSqliteSyncTransactionGuard<TDb extends object>(
   connectionName: string,
 ): TDb {
   const original = (db as { transaction?: (...args: unknown[]) => unknown }).transaction;
-  if (typeof original !== "function") return db;
+  if (!isFunc(original)) return db;
 
   Object.defineProperty(db, "transaction", {
     configurable: true,
     enumerable: false,
     writable: true,
     value(callback: (...args: unknown[]) => unknown, config?: unknown) {
-      if (typeof callback !== "function") {
+      if (!isFunc(callback)) {
         return original.call(this, callback, config);
       }
       // 在 bun:sqlite 同步事务回调内若返回 Promise，立刻抛出并触发回滚

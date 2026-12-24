@@ -12,6 +12,7 @@ import {
 } from "../trace.ts";
 import type { StructuredLogger, TraceContext } from "../types.ts";
 import type { HttpRequestTrace, HttpLoggingOptions } from "./types.ts";
+import { isNonEmptyString, isObject, isString } from "@sunxjs/core/internal";
 
 /** 零正则校验并裁剪可信 `x-request-id`（1..128 位无空白可打印 ASCII 0x21..0x7e）。 */
 function sanitizeRequestId(raw: string | null): string | undefined {
@@ -61,7 +62,7 @@ function pathnameFromUrl(url: string): string {
 
 export function requestPathOf(ctx: HttpContext): string {
   const rawUrl = ctx.req?.url;
-  if (typeof rawUrl === "string" && rawUrl.length > 0) {
+  if (isNonEmptyString(rawUrl)) {
     return pathnameFromUrl(rawUrl);
   }
   return ctx.path;
@@ -71,11 +72,7 @@ export function isTimeoutReason(reason: unknown): boolean {
   if (reason instanceof HttpError) {
     return reason.status === 408 || reason.status === 504;
   }
-  return (
-    typeof reason === "object" &&
-    reason !== null &&
-    (reason as { name?: unknown }).name === "TimeoutError"
-  );
+  return isObject(reason) && (reason as { name?: unknown }).name === "TimeoutError";
 }
 
 /** 从入站头、外部 Trace 解析器或 Logger provider 确定本次请求的唯一 `HttpRequestTrace`。 */
@@ -95,12 +92,11 @@ export function resolveRequestTrace(
     externalTrace = safeCall(() => options.resolveTrace!(ctx));
   } else if (hasProviders) {
     const provided = safeCall(() => (logger as StructuredLogger).readProviderContext());
-    if (provided && (typeof provided.traceId === "string" || typeof provided.spanId === "string")) {
+    if (provided && (isString(provided.traceId) || isString(provided.spanId))) {
       externalTrace = {
-        traceId: typeof provided.traceId === "string" ? provided.traceId.toLowerCase() : undefined,
-        spanId: typeof provided.spanId === "string" ? provided.spanId.toLowerCase() : undefined,
-        traceFlags:
-          typeof provided.traceFlags === "string" ? provided.traceFlags.toLowerCase() : undefined,
+        traceId: isString(provided.traceId) ? provided.traceId.toLowerCase() : undefined,
+        spanId: isString(provided.spanId) ? provided.spanId.toLowerCase() : undefined,
+        traceFlags: isString(provided.traceFlags) ? provided.traceFlags.toLowerCase() : undefined,
       };
     }
   }
@@ -135,7 +131,7 @@ export function resolveRequestTrace(
     const customId = options.generateRequestId
       ? safeCall(() => options.generateRequestId!(ctx))
       : undefined;
-    requestId = typeof customId === "string" && customId.length > 0 ? customId : Bun.randomUUIDv7();
+    requestId = isNonEmptyString(customId) ? customId : Bun.randomUUIDv7();
   }
 
   const traceparent = fastTraceparent ?? formatTraceparent(baseTrace);

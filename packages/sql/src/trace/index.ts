@@ -1,4 +1,4 @@
-import { isPositiveInteger } from "@sunxjs/core/internal";
+import { isFunc, isPositiveInteger } from "@sunxjs/core/internal";
 import { SQL } from "bun";
 import { SqlConfigurationError } from "../errors.ts";
 import { unwrapSql } from "../handles.ts";
@@ -29,7 +29,7 @@ export function createAttachableTracedSql(
   options: TraceSqlOptions = {},
 ): AttachableTracedSql {
   const observers = [...normalizeSqlObservers(options.observer, options.observers)];
-  if (options.sanitize !== undefined && typeof options.sanitize !== "function") {
+  if (options.sanitize !== undefined && !isFunc(options.sanitize)) {
     throw new SqlConfigurationError("traceSql() sanitize must be a function.");
   }
   const maxLength = options.maxStatementLength ?? DEFAULT_MAX_STATEMENT_LENGTH;
@@ -54,7 +54,7 @@ export function createAttachableTracedSql(
     sql: wrapped,
     attachObserver(observer: SqlObserver): void {
       const candidate: unknown = observer;
-      if (!isObjectLike(candidate) || typeof candidate.onOperation !== "function") {
+      if (!isObjectLike(candidate) || !isFunc(candidate.onOperation)) {
         throw new SqlConfigurationError("SQL observer must implement onOperation().");
       }
       const source = candidate[TELEMETRY_SOURCE];
@@ -76,14 +76,14 @@ export { TELEMETRY_ATTACH };
  * 未提供任何观测器时直接返回原实例，零额外开销。
  */
 export function traceSql(sql: SQL, options: TraceSqlOptions = {}): SQL {
-  if (sql === null || sql === undefined || (typeof sql !== "object" && typeof sql !== "function")) {
+  if (sql === null || sql === undefined || (typeof sql !== "object" && !isFunc(sql))) {
     throw new SqlConfigurationError("traceSql() requires a Bun.SQL instance.");
   }
   const observers = [...normalizeSqlObservers(options.observer, options.observers)];
   if (observers.length === 0) {
     return sql;
   }
-  if (options.sanitize !== undefined && typeof options.sanitize !== "function") {
+  if (options.sanitize !== undefined && !isFunc(options.sanitize)) {
     throw new SqlConfigurationError("traceSql() sanitize must be a function.");
   }
   const maxLength = options.maxStatementLength ?? DEFAULT_MAX_STATEMENT_LENGTH;

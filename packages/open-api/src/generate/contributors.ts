@@ -1,4 +1,13 @@
-import { errorMessage, isPromiseLike, isRecord } from "@sunxjs/core/internal";
+import {
+  errorMessage,
+  isArray,
+  isBoolean,
+  isFunc,
+  isObject,
+  isPromiseLike,
+  isRecord,
+  isString,
+} from "@sunxjs/core/internal";
 import { OpenApiDefinitionError } from "../errors.ts";
 import {
   OPERATION_ORDER,
@@ -17,9 +26,7 @@ import { Warnings } from "./warnings.ts";
 import type { ContributionState, ContributedOperationInfo } from "./contracts.ts";
 
 const isSource = (value: DocumentContributor): value is DocumentSource =>
-  typeof value === "object" &&
-  value !== null &&
-  typeof (value as { contribute?: unknown }).contribute === "function";
+  isObject(value) && isFunc((value as { contribute?: unknown }).contribute);
 
 const asFragment = (
   value: unknown,
@@ -46,7 +53,7 @@ export const resolveContributionsSync = (
     try {
       value = isSource(contributor)
         ? contributor.contribute()
-        : typeof contributor === "function"
+        : isFunc(contributor)
           ? contributor()
           : contributor;
     } catch (error) {
@@ -79,7 +86,7 @@ export const resolveContributionsAsync = async (
     try {
       value = isSource(contributor)
         ? await contributor.contribute()
-        : typeof contributor === "function"
+        : isFunc(contributor)
           ? await contributor()
           : contributor;
     } catch (error) {
@@ -170,7 +177,7 @@ export const mergeContributions = (
         warnings.add("A contributor supplied invalid schemas; they were skipped.");
       } else {
         for (const [name, schema] of Object.entries(fragment.schemas)) {
-          if (!isComponentName(name) || (!isRecord(schema) && typeof schema !== "boolean")) {
+          if (!isComponentName(name) || (!isRecord(schema) && !isBoolean(schema))) {
             warnings.add(`A contributor supplied an invalid schema "${name}"; it was skipped.`);
             continue;
           }
@@ -195,17 +202,16 @@ export const mergeContributions = (
     }
 
     if (fragment.tags !== undefined) {
-      if (!Array.isArray(fragment.tags)) {
+      if (!isArray(fragment.tags)) {
         warnings.add("A contributor supplied invalid tags; they were skipped.");
       } else {
         for (const tag of fragment.tags) {
-          if (!isRecord(tag) || typeof tag["name"] !== "string" || tag["name"].trim() === "") {
+          if (!isRecord(tag) || !isString(tag["name"]) || tag["name"].trim() === "") {
             warnings.add("A contributor supplied an invalid tag; it was skipped.");
             continue;
           }
-          const description =
-            typeof tag["description"] === "string" ? tag["description"] : undefined;
-          const parent = typeof tag["parent"] === "string" ? tag["parent"] : undefined;
+          const description = isString(tag["description"]) ? tag["description"] : undefined;
+          const parent = isString(tag["parent"]) ? tag["parent"] : undefined;
           mergeTag(state.tags, {
             name: tag["name"],
             ...(description === undefined ? {} : { description }),
@@ -220,7 +226,7 @@ export const mergeContributions = (
         warnings.add("A contributor supplied invalid securitySchemes; they were skipped.");
       } else {
         for (const [name, scheme] of Object.entries(fragment.securitySchemes)) {
-          if (!isRecord(scheme) || typeof scheme["type"] !== "string") {
+          if (!isRecord(scheme) || !isString(scheme["type"])) {
             warnings.add(
               `A contributor supplied an invalid security scheme "${name}"; it was skipped.`,
             );
@@ -265,7 +271,7 @@ export const inspectContributedOperations = (
       if (!isRecord(rawOp)) continue;
 
       const opId =
-        typeof rawOp["operationId"] === "string" && rawOp["operationId"].trim() !== ""
+        isString(rawOp["operationId"]) && rawOp["operationId"].trim() !== ""
           ? rawOp["operationId"]
           : undefined;
       const label =
@@ -283,14 +289,12 @@ export const inspectContributedOperations = (
         }
       }
 
-      const tags = Array.isArray(rawOp["tags"])
-        ? rawOp["tags"].filter(
-            (entry): entry is string => typeof entry === "string" && entry.trim() !== "",
-          )
+      const tags = isArray(rawOp["tags"])
+        ? rawOp["tags"].filter((entry): entry is string => isString(entry) && entry.trim() !== "")
         : [];
 
       let security: readonly SecurityRequirement[] | undefined;
-      if (Array.isArray(rawOp["security"])) {
+      if (isArray(rawOp["security"])) {
         const validReqs: SecurityRequirement[] = [];
         for (const req of rawOp["security"]) {
           if (isRecord(req)) validReqs.push(req as SecurityRequirement);

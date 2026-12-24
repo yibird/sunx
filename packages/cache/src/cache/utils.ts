@@ -1,5 +1,6 @@
 import type { CacheOperationOutcome, CacheSetOptions, JsonData, JsonValue } from "../contracts.ts";
 import { CacheKeyError } from "../errors.ts";
+import { isString } from "@sunxjs/core/internal";
 
 /**
  * 在途读 / 回源操作的代际令牌（Epoch Token）。
@@ -45,7 +46,7 @@ const SCOPE_SEGMENT_PATTERN = /^[^:\s*?]+$/;
 
 /** 校验 `cache.scope(prefix)` 的子前缀段，禁止空段、空白与 Glob 通配符。 */
 export function assertScopePrefix(prefix: unknown): string {
-  if (typeof prefix !== "string" || prefix.length === 0) {
+  if (!isString(prefix) || prefix.length === 0) {
     throw new CacheKeyError("Cache scope prefix must be a non-empty string.");
   }
   const segments = prefix.split(":");

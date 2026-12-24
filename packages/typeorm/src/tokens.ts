@@ -9,6 +9,7 @@ import type {
 } from "typeorm";
 import { TypeOrmConfigurationError } from "./errors.ts";
 import type { TypeOrmTransactionHost } from "./transaction/host.ts";
+import { isFunc, isNonEmptyString, isString } from "@sunxjs/core/internal";
 
 /** 默认数据源名称。 */
 export const DEFAULT_DATA_SOURCE_NAME = "default";
@@ -21,18 +22,18 @@ const stringEntityNames = new WeakMap<EntitySchema<any>, string>();
 
 export function normalizeDataSourceName(name?: string): string {
   if (name === undefined) return DEFAULT_DATA_SOURCE_NAME;
-  if (typeof name !== "string" || name.trim().length === 0) {
+  if (!isString(name) || name.trim().length === 0) {
     throw new TypeOrmConfigurationError("TypeORM dataSource name must be a non-empty string.");
   }
   return name;
 }
 
 function getEntityLabel(entity: EntityTarget<any>): string {
-  if (typeof entity === "function") return entity.name || "<anonymous entity>";
-  if (typeof entity === "string") return entity;
+  if (isFunc(entity)) return entity.name || "<anonymous entity>";
+  if (isString(entity)) return entity;
   if ("options" in entity) {
     const schemaName = entity.options?.name;
-    if (typeof schemaName === "string" && schemaName.length > 0) {
+    if (isNonEmptyString(schemaName)) {
       stringEntityNames.set(entity, schemaName);
       return schemaName;
     }
@@ -104,7 +105,7 @@ export function getRepositoryToken<TTarget extends EntityTarget<any>>(
   if (
     entity === null ||
     entity === undefined ||
-    (typeof entity !== "function" && typeof entity !== "string" && typeof entity !== "object")
+    (!isFunc(entity) && !isString(entity) && typeof entity !== "object")
   ) {
     throw new TypeOrmConfigurationError("getRepositoryToken() requires a valid EntityTarget.");
   }

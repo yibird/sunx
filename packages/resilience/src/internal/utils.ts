@@ -1,10 +1,14 @@
 import type { EventBus, LogContext, Logger } from "@sunxjs/core";
 import {
+  isError,
+  isFunc,
   isNonArrayObject,
+  isNonEmptyString,
   isNonNegativeFinite,
   isNonNegativeInteger,
   isPositiveFinite,
   isPositiveInteger,
+  isString,
   silenceRejection,
 } from "@sunxjs/core/internal";
 import type {
@@ -80,17 +84,15 @@ export function assertUnitRate(value: unknown, label: string): number {
 
 export function assertPolicyName(value: unknown, fallback: string): string {
   if (value === undefined) return fallback;
-  if (typeof value !== "string" || value.trim().length === 0) {
+  if (!isString(value) || value.trim().length === 0) {
     throw new ResilienceConfigurationError("Policy name must be a non-empty string.");
   }
   return value.trim();
 }
 
 export function createAbortError(reason?: unknown): Error {
-  if (reason instanceof Error) return reason;
-  const err = new Error(
-    typeof reason === "string" && reason.length > 0 ? reason : "The operation was aborted.",
-  );
+  if (isError(reason)) return reason;
+  const err = new Error(isNonEmptyString(reason) ? reason : "The operation was aborted.");
   err.name = "AbortError";
   return err;
 }
@@ -173,7 +175,7 @@ type DynamicResilienceObserver = ResilienceObserver & {
 
 function isDynamicActive(obs: DynamicResilienceObserver): boolean {
   const check = obs[DYNAMIC_OBSERVER_ACTIVE];
-  return typeof check === "function" ? check() : true;
+  return isFunc(check) ? check() : true;
 }
 
 /** 创建旁路异常全隔离的发射器。 */
@@ -182,12 +184,8 @@ export function createEmitter(hooks?: ResilienceRuntimeHooks): ResilienceEmitter
   const eventBus: EventBus | undefined = hooks?.eventBus;
   const observers = collectObservers(hooks) as DynamicResilienceObserver[];
   const clock: ResilienceClock = hooks?.clock ?? systemResilienceClock;
-  const hasStaticObservers = observers.some(
-    (obs) => typeof obs[DYNAMIC_OBSERVER_ACTIVE] !== "function",
-  );
-  const dynamicObservers = observers.filter(
-    (obs) => typeof obs[DYNAMIC_OBSERVER_ACTIVE] === "function",
-  );
+  const hasStaticObservers = observers.some((obs) => !isFunc(obs[DYNAMIC_OBSERVER_ACTIVE]));
+  const dynamicObservers = observers.filter((obs) => isFunc(obs[DYNAMIC_OBSERVER_ACTIVE]));
   const hasActiveObserver = (): boolean =>
     hasStaticObservers || dynamicObservers.some((obs) => isDynamicActive(obs));
 

@@ -11,6 +11,7 @@ import { Cache, createCache } from "./cache/index.ts";
 import { CacheConfigurationError } from "./errors.ts";
 import { normalizeCacheOptions } from "./options.ts";
 import { type CacheModuleAsyncOptions, type CacheModuleOptions } from "./config.ts";
+import { isArray, isBoolean, isFunc } from "@sunxjs/core/internal";
 
 /** 模块内部用于传递缓存选项的私有 Token。 */
 const CACHE_OPTIONS = createToken<CacheModuleOptions | undefined>("sunx:cache:options");
@@ -28,7 +29,7 @@ const cacheProvider = {
   useFactory: (config: CacheModuleOptions | undefined, logger: Logger) => {
     if (
       config !== undefined &&
-      (typeof config !== "object" || config === null || Array.isArray(config))
+      (typeof config !== "object" || config === null || isArray(config))
     ) {
       throw new CacheConfigurationError("CacheModule options must be a plain object.");
     }
@@ -39,7 +40,7 @@ const cacheProvider = {
 
 function assertOptionalGlobal(value: unknown, caller: string): boolean {
   if (value === undefined) return false;
-  if (typeof value !== "boolean") {
+  if (!isBoolean(value)) {
     throw new CacheConfigurationError(`${caller} global must be a boolean.`);
   }
   return value;
@@ -71,16 +72,16 @@ export class CacheModule {
   static forRootAsync<const D extends readonly ProviderDependency[] = readonly []>(
     options: CacheModuleAsyncOptions<D>,
   ): DynamicModule {
-    if (typeof options !== "object" || options === null || Array.isArray(options)) {
+    if (typeof options !== "object" || options === null || isArray(options)) {
       throw new CacheConfigurationError("CacheModule.forRootAsync options must be an object.");
     }
-    if (typeof options.useFactory !== "function") {
+    if (!isFunc(options.useFactory)) {
       throw new CacheConfigurationError("CacheModule.forRootAsync requires a useFactory function.");
     }
-    if (options.imports !== undefined && !Array.isArray(options.imports)) {
+    if (options.imports !== undefined && !isArray(options.imports)) {
       throw new CacheConfigurationError("CacheModule.forRootAsync imports must be an array.");
     }
-    if (options.inject !== undefined && !Array.isArray(options.inject)) {
+    if (options.inject !== undefined && !isArray(options.inject)) {
       throw new CacheConfigurationError("CacheModule.forRootAsync inject must be an array.");
     }
     const global = assertOptionalGlobal(options.global, "CacheModule.forRootAsync");

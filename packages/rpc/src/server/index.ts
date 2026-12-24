@@ -34,6 +34,7 @@ import type {
   DirectCallArgs,
 } from "./types.ts";
 import { normalizePrefix } from "./http.ts";
+import { isBoolean, isFunc, isNumber, isString } from "@sunxjs/core/internal";
 
 const DEFAULT_MAX_BODY_BYTES = 1024 * 1024; // 1 MiB
 const DEFAULT_SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -77,7 +78,7 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
     if (!options || typeof options !== "object") {
       throw new RpcConfigurationError("RpcServer options must be an object.");
     }
-    if (options.autoMount !== undefined && typeof options.autoMount !== "boolean") {
+    if (options.autoMount !== undefined && !isBoolean(options.autoMount)) {
       throw new RpcConfigurationError("RpcServer autoMount must be a boolean.");
     }
     this.#table = flattenRpcRouter(options.router);
@@ -85,10 +86,10 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
     this.autoMount = options.autoMount ?? true;
     this.codec = options.codec ?? defaultJsonRpcCodec;
     if (
-      typeof this.codec.name !== "string" ||
-      typeof this.codec.contentType !== "string" ||
-      typeof this.codec.encode !== "function" ||
-      typeof this.codec.decode !== "function"
+      !isString(this.codec.name) ||
+      !isString(this.codec.contentType) ||
+      !isFunc(this.codec.encode) ||
+      !isFunc(this.codec.decode)
     ) {
       throw new RpcConfigurationError(
         "RpcServer codec must implement name, contentType, encode(), and decode().",
@@ -102,7 +103,7 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
     this.#maxBodyBytes = maxBodyBytes;
 
     const timeout = options.timeout ?? 0;
-    if (typeof timeout !== "number" || !Number.isFinite(timeout) || timeout < 0) {
+    if (!isNumber(timeout) || !Number.isFinite(timeout) || timeout < 0) {
       throw new RpcConfigurationError("RpcServer timeout must be a non-negative finite number.");
     }
     this.#timeout = timeout;
@@ -110,7 +111,7 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
 
     const interceptors = options.interceptors ?? [];
     for (const fn of interceptors) {
-      if (typeof fn !== "function") {
+      if (!isFunc(fn)) {
         throw new RpcConfigurationError("RpcServer interceptors must be functions.");
       }
     }
@@ -135,7 +136,7 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
     }
     this.#observers = observers;
     rpcTelemetryAttachers.set(this, (observer: RpcObserver) => {
-      if (!observer || typeof observer !== "object" || typeof observer.onCall !== "function") {
+      if (!observer || typeof observer !== "object" || !isFunc(observer.onCall)) {
         throw new RpcConfigurationError("RPC telemetry observer must implement onCall().");
       }
       const source = (observer as unknown as Record<PropertyKey, unknown>)[TELEMETRY_SOURCE];
@@ -153,11 +154,7 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
     this.#moduleRef = options.moduleRef;
 
     const shutdownTimeout = options.shutdownTimeout ?? DEFAULT_SHUTDOWN_TIMEOUT_MS;
-    if (
-      typeof shutdownTimeout !== "number" ||
-      !Number.isFinite(shutdownTimeout) ||
-      shutdownTimeout < 0
-    ) {
+    if (!isNumber(shutdownTimeout) || !Number.isFinite(shutdownTimeout) || shutdownTimeout < 0) {
       throw new RpcConfigurationError(
         "RpcServer shutdownTimeout must be a non-negative finite number.",
       );

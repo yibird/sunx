@@ -1,4 +1,12 @@
 import type { GraphQLError, GraphQLFormattedError } from "graphql";
+import {
+  isArray,
+  isError,
+  isFunc,
+  isNonEmptyString,
+  isNumber,
+  isString,
+} from "@sunxjs/core/internal";
 
 /**
  * `@sunxjs/graphql` 领域异常基类。
@@ -73,13 +81,13 @@ export function errorCode(error: unknown): string {
     readonly extensions?: { readonly code?: unknown };
     readonly constructor?: { readonly name?: string };
   };
-  if (typeof rec.extensions?.code === "string" && rec.extensions.code.length > 0) {
+  if (isString(rec.extensions?.code) && rec.extensions.code.length > 0) {
     return rec.extensions.code;
   }
-  if (typeof rec.code === "string" && rec.code.length > 0) {
+  if (isNonEmptyString(rec.code)) {
     return rec.code;
   }
-  if (typeof rec.status === "number") {
+  if (isNumber(rec.status)) {
     const known = HTTP_STATUS_CODES[rec.status];
     if (known) return known;
     const ctorName = rec.constructor?.name;
@@ -95,9 +103,9 @@ export function errorCode(error: unknown): string {
 function isHttpErrorLike(
   error: unknown,
 ): error is Error & { readonly status: number; readonly details?: unknown } {
-  if (!(error instanceof Error)) return false;
+  if (!isError(error)) return false;
   const status = (error as { status?: unknown }).status;
-  return typeof status === "number" && Number.isInteger(status) && status >= 400 && status <= 599;
+  return isNumber(status) && Number.isInteger(status) && status >= 400 && status <= 599;
 }
 
 export type GraphQLErrorMapper = (error: unknown) => Error | undefined | void;
@@ -138,7 +146,7 @@ function stripOriginalErrorIfNeeded(
   if (options.errorMapper) {
     try {
       const next = options.errorMapper(original);
-      if (next instanceof Error) mapped = next;
+      if (isError(next)) mapped = next;
     } catch {
       /* 映射函数异常不得掩盖主流程 */
     }
@@ -146,7 +154,7 @@ function stripOriginalErrorIfNeeded(
 
   // 已携带 extensions.code 的 GraphQLError 或自定义错误直接透传
   const mappedExtensions = (mapped as { extensions?: Record<string, unknown> })?.extensions;
-  if (mappedExtensions && typeof mappedExtensions.code === "string") {
+  if (mappedExtensions && isString(mappedExtensions.code)) {
     return {
       ...formatted,
       message: (mapped as Error).message || formatted.message,
@@ -161,7 +169,7 @@ function stripOriginalErrorIfNeeded(
   if (isHttpErrorLike(mapped)) {
     const body = mapped.details;
     const extra =
-      body && typeof body === "object" && !Array.isArray(body)
+      body && typeof body === "object" && !isArray(body)
         ? (body as Record<string, unknown>)
         : undefined;
     return {
@@ -210,15 +218,14 @@ export function formatGraphQLError(
   gqlError: GraphQLError,
   options: FormatErrorOptions,
 ): GraphQLFormattedError {
-  const base: GraphQLFormattedError =
-    typeof gqlError.toJSON === "function"
-      ? gqlError.toJSON()
-      : {
-          message: gqlError.message,
-          ...(gqlError.locations ? { locations: gqlError.locations } : {}),
-          ...(gqlError.path ? { path: gqlError.path } : {}),
-          ...(gqlError.extensions ? { extensions: gqlError.extensions } : {}),
-        };
+  const base: GraphQLFormattedError = isFunc(gqlError.toJSON)
+    ? gqlError.toJSON()
+    : {
+        message: gqlError.message,
+        ...(gqlError.locations ? { locations: gqlError.locations } : {}),
+        ...(gqlError.path ? { path: gqlError.path } : {}),
+        ...(gqlError.extensions ? { extensions: gqlError.extensions } : {}),
+      };
   const processed = stripOriginalErrorIfNeeded(base, gqlError, options);
   if (options.formatError) {
     return options.formatError(processed, gqlError);

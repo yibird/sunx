@@ -1,5 +1,6 @@
 import type { DriverDelivery, DriverJobEnvelope, QueueDriver } from "../contracts.ts";
 import { QueueCapabilityError } from "../errors.ts";
+import { isFunc, isNonEmptyString } from "@sunxjs/core/internal";
 
 /** `verifyQueueDriverContract()` 契约测试套件配置项。 */
 export interface QueueDriverContractOptions {
@@ -18,7 +19,7 @@ export interface QueueDriverContractOptions {
 const realSleep = (ms: number): Promise<void> =>
   new Promise((resolve) => {
     const timer = setTimeout(resolve, ms);
-    if (typeof (timer as { unref?: () => void }).unref === "function") {
+    if (isFunc((timer as { unref?: () => void }).unref)) {
       (timer as { unref: () => void }).unref();
     }
   });
@@ -118,11 +119,7 @@ export async function verifyQueueDriverContract(
         headers: Object.freeze({ "x-origin": "test" }),
       });
       const res = await driver.enqueue(envelope);
-      assertTrue(
-        "basic enqueue",
-        typeof res.id === "string" && res.id.length > 0,
-        "expected non-empty job id",
-      );
+      assertTrue("basic enqueue", isNonEmptyString(res.id), "expected non-empty job id");
       await waitUntil("basic consume", () => received.length === 1, timeout, options.advanceClock);
 
       const delivery = received[0]!;
@@ -255,14 +252,10 @@ export async function verifyQueueDriverContract(
 
     // 6. 任务查询与移除（按 capabilities.jobLookup 校验）
     if (cap.jobLookup) {
-      assertTrue(
-        "jobLookup getJob",
-        typeof driver.getJob === "function",
-        "getJob() must be implemented",
-      );
+      assertTrue("jobLookup getJob", isFunc(driver.getJob), "getJob() must be implemented");
       assertTrue(
         "jobLookup removeJob",
-        typeof driver.removeJob === "function",
+        isFunc(driver.removeJob),
         "removeJob() must be implemented",
       );
 
@@ -289,17 +282,17 @@ export async function verifyQueueDriverContract(
     if (cap.deadLetter) {
       assertTrue(
         "deadLetter list",
-        typeof driver.listDeadLetters === "function",
+        isFunc(driver.listDeadLetters),
         "listDeadLetters() must be implemented",
       );
       assertTrue(
         "deadLetter replay",
-        typeof driver.replayDeadLetter === "function",
+        isFunc(driver.replayDeadLetter),
         "replayDeadLetter() must be implemented",
       );
       assertTrue(
         "deadLetter purge",
-        typeof driver.purgeDeadLetters === "function",
+        isFunc(driver.purgeDeadLetters),
         "purgeDeadLetters() must be implemented",
       );
 
@@ -373,11 +366,7 @@ export async function verifyQueueDriverContract(
 
     // 8. 统计快照（按 capabilities.stats 校验）
     if (cap.stats) {
-      assertTrue(
-        "stats method",
-        typeof driver.getStats === "function",
-        "getStats() must be implemented",
-      );
+      assertTrue("stats method", isFunc(driver.getStats), "getStats() must be implemented");
       const queue = `${prefix}-stats`;
       await driver.enqueue(makeEnvelope(queue));
       const stats = await driver.getStats!(queue);
@@ -395,7 +384,7 @@ export async function verifyQueueDriverContract(
     }
 
     // 9. 优雅关闭
-    if (options.close && typeof driver.close === "function") {
+    if (options.close && isFunc(driver.close)) {
       await driver.close();
     }
   } finally {

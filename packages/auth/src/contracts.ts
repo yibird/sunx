@@ -1,4 +1,5 @@
 import { AuthConfigurationError } from "./errors.ts";
+import { isNumber } from "@sunxjs/core/internal";
 
 /** 可注入时钟契约，便于单测确定性推进时间测试过期与滑动续期。 */
 export interface AuthClock {
@@ -14,12 +15,7 @@ export const systemAuthClock: AuthClock = Object.freeze({
  * 校验正整数毫秒时长（拒绝字符串、小数、0、负数与非有限数）。
  */
 export function assertDuration(input: unknown, label = "duration"): number {
-  if (
-    typeof input !== "number" ||
-    !Number.isFinite(input) ||
-    !Number.isInteger(input) ||
-    input < 1
-  ) {
+  if (!isNumber(input) || !Number.isFinite(input) || !Number.isInteger(input) || input < 1) {
     throw new AuthConfigurationError(`${label} must be a positive integer number of milliseconds.`);
   }
   return input;

@@ -6,6 +6,7 @@ import { normalizePrefix } from "../routing/path.ts";
 import { createSessionManager, type SessionManager } from "../session/index.ts";
 import type { ResponseSchemaMode } from "../validation/index.ts";
 import { checkPort } from "./utils.ts";
+import { isBoolean, isFunc, isString } from "@sunxjs/core/internal";
 
 export interface ParsedHttpServerOptions {
   readonly requestedPort: number;
@@ -65,15 +66,15 @@ export function parseHttpServerOptions(options: HttpModuleOptions): ParsedHttpSe
     throw new HttpDefinitionError("shutdown.drainDelay must be a non-negative number.");
   if (
     options.shutdown?.allowDuringDrain !== undefined &&
-    typeof options.shutdown.allowDuringDrain !== "function"
+    !isFunc(options.shutdown.allowDuringDrain)
   ) {
     throw new HttpDefinitionError("shutdown.allowDuringDrain must be a function.");
   }
   if (options.server?.port !== undefined) checkPort(options.server.port);
-  if (options.server?.reusePort !== undefined && typeof options.server.reusePort !== "boolean") {
+  if (options.server?.reusePort !== undefined && !isBoolean(options.server.reusePort)) {
     throw new HttpDefinitionError("HttpModule.server.reusePort must be a boolean.");
   }
-  if (options.prefix !== undefined && typeof options.prefix !== "string") {
+  if (options.prefix !== undefined && !isString(options.prefix)) {
     throw new HttpDefinitionError("HttpModuleOptions.prefix must be a string.");
   }
   const responseMode = options.responseMode ?? "strip";
@@ -82,7 +83,7 @@ export function parseHttpServerOptions(options: HttpModuleOptions): ParsedHttpSe
       'HttpModuleOptions.responseMode must be "strip", "validate", or "none".',
     );
   }
-  if (options.logRoutes !== undefined && typeof options.logRoutes !== "boolean") {
+  if (options.logRoutes !== undefined && !isBoolean(options.logRoutes)) {
     throw new HttpDefinitionError("HttpModuleOptions.logRoutes must be a boolean.");
   }
   const normPrefix = options.prefix ? normalizePrefix(options.prefix) : undefined;

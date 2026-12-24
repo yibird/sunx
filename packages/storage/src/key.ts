@@ -1,4 +1,5 @@
 import { StorageConfigurationError, StorageKeyError } from "./errors.ts";
+import { isString } from "@sunxjs/core/internal";
 
 /** 逻辑 Key 默认最大 UTF-8 字节长度（与 S3 对象键上限一致）。 */
 export const DEFAULT_MAX_KEY_LENGTH = 1024;
@@ -145,7 +146,7 @@ export function assertStorageByteLength(
  * - 默认允许并自动剥离单个前导 `/`（可通过 `allowLeadingSlash: false` 禁止）。
  */
 export function normalizeStorageKey(key: string, options?: NormalizeStorageKeyOptions): string {
-  if (typeof key !== "string" || key.length === 0) {
+  if (!isString(key) || key.length === 0) {
     throw new StorageKeyError("Storage key must be a non-empty string.");
   }
   const maxKeyLength = resolveMaxKeyLength(options?.maxKeyLength);
@@ -174,7 +175,7 @@ export function normalizeStoragePrefix(
   options?: NormalizeStoragePrefixOptions,
 ): string {
   if (prefix === undefined || prefix === "") return "";
-  if (typeof prefix !== "string") {
+  if (!isString(prefix)) {
     throw new StorageKeyError("Storage prefix must be a string.");
   }
 

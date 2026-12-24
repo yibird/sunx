@@ -1,13 +1,9 @@
 import type { CacheSerializer, JsonValue, JsonData } from "../contracts.ts";
 import { CacheSerializationError } from "../errors.ts";
+import { isArray, isBoolean, isFiniteNumber, isFunc, isString } from "@sunxjs/core/internal";
 
 function assertPlainJsonValue(item: unknown, seen: Set<object>): void {
-  if (
-    item === null ||
-    typeof item === "string" ||
-    typeof item === "boolean" ||
-    (typeof item === "number" && Number.isFinite(item))
-  ) {
+  if (item === null || isString(item) || isBoolean(item) || isFiniteNumber(item)) {
     return;
   }
 
@@ -23,12 +19,12 @@ function assertPlainJsonValue(item: unknown, seen: Set<object>): void {
 
   if ("toJSON" in item) {
     const toJsonDesc = Object.getOwnPropertyDescriptor(item, "toJSON");
-    if (!toJsonDesc || !("value" in toJsonDesc) || typeof toJsonDesc.value === "function") {
+    if (!toJsonDesc || !("value" in toJsonDesc) || isFunc(toJsonDesc.value)) {
       throw new TypeError("Encode objects with toJSON explicitly before caching.");
     }
   }
 
-  if (Array.isArray(item)) {
+  if (isArray(item)) {
     seen.add(item);
     for (let i = 0; i < item.length; i++) {
       const descriptor = Object.getOwnPropertyDescriptor(item, i);
@@ -74,7 +70,7 @@ export class JsonCacheSerializer implements CacheSerializer<JsonValue> {
     try {
       assertPlainJsonValue(value, new Set<object>());
       const json = JSON.stringify(value);
-      if (typeof json !== "string") {
+      if (!isString(json)) {
         throw new TypeError("Value cannot be represented as JSON.");
       }
       return json;

@@ -4,6 +4,8 @@ const TRANSACTION_FINISHED_BRAND = Symbol.for("sunx:tx:finished");
  * `@sunxjs/prisma` 领域异常基类。
  * 遵循 `design/conventions.md`：`name` 固定为类名（`new.target.name`）。
  */
+import { isNumber, isString } from "@sunxjs/core/internal";
+
 export class PrismaError extends Error {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
@@ -105,14 +107,9 @@ export function classifyPrismaError(error: unknown): PrismaErrorKind | undefined
     readonly message?: unknown;
     readonly cause?: unknown;
   };
-  const code = typeof rec.code === "string" ? rec.code : undefined;
-  const errcode =
-    typeof rec.errcode === "number"
-      ? rec.errcode
-      : typeof rec.errno === "number"
-        ? rec.errno
-        : undefined;
-  const message = typeof rec.message === "string" ? rec.message : "";
+  const code = isString(rec.code) ? rec.code : undefined;
+  const errcode = isNumber(rec.errcode) ? rec.errcode : isNumber(rec.errno) ? rec.errno : undefined;
+  const message = isString(rec.message) ? rec.message : "";
 
   // 1. Prisma 8 structured error codes
   if (code) {
@@ -202,13 +199,11 @@ export function prismaErrors(error: unknown): ClassifiedPrismaError | undefined 
     readonly cause?: unknown;
   };
   const causeCode =
-    rec.cause &&
-    typeof rec.cause === "object" &&
-    typeof (rec.cause as { code?: unknown }).code === "string"
+    rec.cause && typeof rec.cause === "object" && isString((rec.cause as { code?: unknown }).code)
       ? (rec.cause as { code: string }).code
       : undefined;
-  const code = typeof rec.code === "string" ? rec.code : causeCode;
-  const message = typeof rec.message === "string" ? rec.message : String(error);
+  const code = isString(rec.code) ? rec.code : causeCode;
+  const message = isString(rec.message) ? rec.message : String(error);
   return {
     kind,
     ...(code === undefined ? {} : { code }),

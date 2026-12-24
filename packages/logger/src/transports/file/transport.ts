@@ -13,6 +13,7 @@ import { RotatingFile } from "./rotating-file.ts";
 import { type FileTransportOptions, parseByteSize } from "./options.ts";
 import { type PendingChunk, concatChunks, writeFdString, writeFdBuffer, writeAll } from "./io.ts";
 import { escapeRegExp, type DayWindow, formatDateKey, computeDayWindow } from "./rotation.ts";
+import { isString } from "@sunxjs/core/internal";
 
 /**
  * 生产级文件日志传输器：
@@ -62,7 +63,7 @@ export class FileTransport implements LogTransport {
   #droppedCount = 0;
 
   constructor(options: FileTransportOptions) {
-    if (!options || typeof options.path !== "string" || options.path.trim().length === 0) {
+    if (!options || !isString(options.path) || options.path.trim().length === 0) {
       throw new LoggerConfigurationError("FileTransport requires a non-empty file path.");
     }
 

@@ -7,6 +7,7 @@ import {
   type CookieSecret,
 } from "./options.ts";
 import { signCookie, verifyCookie } from "./signing.ts";
+import { isMap, isString } from "@sunxjs/core/internal";
 
 function decodeValue(header: string, start: number, end: number): string {
   let value = header.slice(start, end).trim();
@@ -90,9 +91,9 @@ export class CookieJar {
   }
   _read(): Map<string, string> {
     const incoming = this._incoming;
-    if (incoming instanceof Map) return incoming;
+    if (isMap(incoming)) return incoming;
     const parsed = new Map<string, string>();
-    const header = typeof incoming === "string" ? incoming : incoming?.header;
+    const header = isString(incoming) ? incoming : incoming?.header;
     readCookies(header ?? this._request.headers.get("cookie") ?? "", parsed);
     this._firstName = this._firstValue = undefined;
     return (this._incoming = parsed);
@@ -104,9 +105,9 @@ export class CookieJar {
       this._firstName = name;
       return (this._firstValue = findCookie(header, name));
     }
-    if (incoming instanceof Map) return incoming.get(name);
+    if (isMap(incoming)) return incoming.get(name);
     if (incoming === "" || name === this._firstName) return this._firstValue;
-    if (typeof incoming === "string") {
+    if (isString(incoming)) {
       const value = findCookie(incoming, name);
       this._incoming = { header: incoming, name, value };
       return value;

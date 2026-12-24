@@ -6,6 +6,7 @@ import {
   ResilienceConfigurationError,
   ResiliencePolicyNotFoundError,
 } from "../errors.ts";
+import { isObject } from "@sunxjs/core/internal";
 
 /** 退避算法种类。 */
 export type RetryBackoffStrategy = "fixed" | "linear" | "exponential";
@@ -66,11 +67,7 @@ export function defaultShouldRetry(error: unknown): boolean {
   ) {
     return false;
   }
-  if (
-    typeof error === "object" &&
-    error !== null &&
-    (error as { name?: unknown }).name === "AbortError"
-  ) {
+  if (isObject(error) && (error as { name?: unknown }).name === "AbortError") {
     return false;
   }
   return true;

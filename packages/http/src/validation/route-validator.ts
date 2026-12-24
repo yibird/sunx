@@ -1,5 +1,5 @@
 // @sunxjs/transform-ignore
-import { isThenableObject } from "@sunxjs/core/internal";
+import { isArray, isThenableObject } from "@sunxjs/core/internal";
 import {
   createBodyOnlyHandlerInput,
   createParamsOnlyHandlerInput,
@@ -68,7 +68,7 @@ function collectIssues(
   existing: HttpValidationIssue[] | undefined,
 ): HttpValidationIssue[] {
   const target = existing ?? [];
-  if (!Array.isArray(rawIssues) || rawIssues.length === 0) {
+  if (!isArray(rawIssues) || rawIssues.length === 0) {
     target.push({ source, message: "Validation failed" });
   } else {
     for (let i = 0; i < rawIssues.length; i++) {

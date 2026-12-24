@@ -7,7 +7,7 @@ import {
   type ModuleInput,
   type ModuleRegistry,
 } from "@sunxjs/core";
-import { isPromiseLike } from "@sunxjs/core/internal";
+import { isPromiseLike, isString } from "@sunxjs/core/internal";
 import type { EntityTarget } from "typeorm";
 import { TypeOrmDataSourceNotFoundError, TypeOrmTransactionError } from "./errors.ts";
 import {
@@ -141,8 +141,9 @@ export function InjectTransactionHost(dataSource: string = DEFAULT_DATA_SOURCE_N
  * - 支持传入数据源名称（`@Transactional("cache")`）或完整选项（`{ propagation, isolationLevel, cancellable, dataSource }`）。
  */
 export function Transactional(nameOrOptions?: string | TransactionalOptions) {
-  const options: TransactionalOptions =
-    typeof nameOrOptions === "string" ? { dataSource: nameOrOptions } : (nameOrOptions ?? {});
+  const options: TransactionalOptions = isString(nameOrOptions)
+    ? { dataSource: nameOrOptions }
+    : (nameOrOptions ?? {});
   const dataSourceName = normalizeDataSourceName(options.dataSource);
   const hostToken = getTransactionHostToken(dataSourceName);
 

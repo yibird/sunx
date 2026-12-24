@@ -36,6 +36,7 @@ import {
   flushEntityDecorators,
   adaptProperty,
 } from "./adapter.ts";
+import { isFunc } from "@sunxjs/core/internal";
 
 // ---------------------------------------------------------------------------
 // Columns (including embedded class thunk flushing)
@@ -78,16 +79,15 @@ export function Column(
 export function Column(typeOrOptions?: any, options?: any): StandardPropertyDecorator {
   // TypeORM 将所有函数首参视为嵌入式类 thunk `() => EmbeddedClass`；
   // 包装 thunk 以在 TypeORM 首次读取时自动冲刷嵌入式类的 Stage 3 装饰器元数据。
-  const normalizedTypeOrOptions =
-    typeof typeOrOptions === "function"
-      ? (type?: any) => {
-          const resolved = (typeOrOptions as (t?: any) => unknown)(type);
-          if (typeof resolved === "function") {
-            flushEntityDecorators(resolved);
-          }
-          return resolved;
+  const normalizedTypeOrOptions = isFunc(typeOrOptions)
+    ? (type?: any) => {
+        const resolved = (typeOrOptions as (t?: any) => unknown)(type);
+        if (isFunc(resolved)) {
+          flushEntityDecorators(resolved);
         }
-      : typeOrOptions;
+        return resolved;
+      }
+    : typeOrOptions;
   return adaptProperty((TypeOrmColumn as LegacyDecorator)(normalizedTypeOrOptions, options));
 }
 

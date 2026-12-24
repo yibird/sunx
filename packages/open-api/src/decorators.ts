@@ -1,4 +1,4 @@
-import { isRecord } from "@sunxjs/core/internal";
+import { isNumber, isRecord, isString } from "@sunxjs/core/internal";
 import { SetMetadata } from "@sunxjs/http";
 import {
   API_DOC_CLASS,
@@ -73,7 +73,7 @@ export function ApiResponse(
   meta?: ApiResponseMeta,
 ) {
   const responses: ApiResponsesMeta =
-    typeof responsesOrStatus === "number" || typeof responsesOrStatus === "string"
+    isNumber(responsesOrStatus) || isString(responsesOrStatus)
       ? { [String(responsesOrStatus)]: meta ?? {} }
       : responsesOrStatus;
   return <T>(target: T, context: DecoratorTarget): T => {

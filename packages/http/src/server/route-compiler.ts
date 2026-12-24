@@ -1,7 +1,7 @@
 // @sunxjs/transform-ignore
 import { peek } from "bun";
 import type { ModuleRef } from "@sunxjs/core";
-import { isThenableObject } from "@sunxjs/core/internal";
+import { isPromise, isThenableObject } from "@sunxjs/core/internal";
 import { createRouteContextTemplate, type RequestContext } from "../context/request-context.ts";
 import { defaultStatusFor, HttpDefinitionError } from "../errors/index.ts";
 import { composeMiddleware, usesBodyLimit, type MiddlewareHandler } from "../middleware/index.ts";
@@ -247,7 +247,7 @@ export function buildRouteRuntime(
     const finishRespond = (ctx: HttpContext, val: unknown): Response | Promise<Response> => {
       try {
         const out = respond(ctx, val);
-        return out instanceof Promise ? catchRespond(out, ctx) : out;
+        return isPromise(out) ? catchRespond(out, ctx) : out;
       } catch (e) {
         return deps.mapError(e, ctx);
       }
@@ -256,7 +256,7 @@ export function buildRouteRuntime(
       res: PromiseLike<unknown>,
       ctx: HttpContext,
     ): Response | Promise<Response> => {
-      if (res instanceof Promise && peek.status(res) === "fulfilled") {
+      if (isPromise(res) && peek.status(res) === "fulfilled") {
         const val = peek(res);
         return val instanceof Response && !isSse ? val : finishRespond(ctx, val);
       }

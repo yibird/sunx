@@ -1,4 +1,11 @@
-import { isNonArrayObject, isRecord, isTokenLike } from "@sunxjs/core/internal";
+import {
+  isArray,
+  isFunc,
+  isNonArrayObject,
+  isRecord,
+  isString,
+  isTokenLike,
+} from "@sunxjs/core/internal";
 import type { InjectionToken, ModuleInput } from "@sunxjs/core";
 import { MAX_BACKOFF_DELAY_MS, normalizeBackoffOptions } from "../backoff.ts";
 import { systemQueueClock, type QueueDriver } from "../contracts.ts";
@@ -33,11 +40,11 @@ export function normalizeQueueModuleOptions(
     const d = options.driver as Partial<QueueDriver>;
     if (
       !isNonArrayObject(d) ||
-      typeof d.name !== "string" ||
+      !isString(d.name) ||
       d.name.trim() === "" ||
       !isNonArrayObject(d.capabilities) ||
-      typeof d.enqueue !== "function" ||
-      typeof d.consume !== "function"
+      !isFunc(d.enqueue) ||
+      !isFunc(d.consume)
     ) {
       throw new QueueConfigurationError(
         "driver must implement QueueDriver (name, capabilities, enqueue, consume).",
@@ -59,8 +66,8 @@ export function normalizeQueueModuleOptions(
   const serializer = options.serializer ?? jsonQueueSerializer;
   if (
     !isNonArrayObject(serializer) ||
-    typeof serializer.serialize !== "function" ||
-    typeof serializer.deserialize !== "function"
+    !isFunc(serializer.serialize) ||
+    !isFunc(serializer.deserialize)
   ) {
     throw new QueueConfigurationError("serializer must implement serialize() and deserialize().");
   }
@@ -98,7 +105,7 @@ export function normalizeQueueModuleOptions(
 
   let processors: readonly ProcessorProviderEntry[] | undefined;
   if (options.processors !== undefined) {
-    if (!Array.isArray(options.processors)) {
+    if (!isArray(options.processors)) {
       throw new QueueConfigurationError("processors must be an array.");
     }
     processors = Object.freeze(
@@ -126,7 +133,7 @@ export function normalizeQueueModuleOptions(
 
   let modules: readonly ModuleInput[] | undefined;
   if (options.modules !== undefined) {
-    if (!Array.isArray(options.modules)) {
+    if (!isArray(options.modules)) {
       throw new QueueConfigurationError("modules must be an array.");
     }
     modules = Object.freeze(
@@ -141,7 +148,7 @@ export function normalizeQueueModuleOptions(
     );
   }
 
-  if (options.imports !== undefined && !Array.isArray(options.imports)) {
+  if (options.imports !== undefined && !isArray(options.imports)) {
     throw new QueueConfigurationError("imports must be an array.");
   }
   const imports =
@@ -158,7 +165,7 @@ export function normalizeQueueModuleOptions(
           }),
         );
 
-  if (options.observers !== undefined && !Array.isArray(options.observers)) {
+  if (options.observers !== undefined && !isArray(options.observers)) {
     throw new QueueConfigurationError("observers must be an array.");
   }
   const observers =
@@ -166,7 +173,7 @@ export function normalizeQueueModuleOptions(
       ? EMPTY_OBSERVERS
       : Object.freeze(
           options.observers.map((observer, index) => {
-            if (!isNonArrayObject(observer) || typeof observer.record !== "function") {
+            if (!isNonArrayObject(observer) || !isFunc(observer.record)) {
               throw new QueueConfigurationError(
                 `observers[${index}] must implement record(observation).`,
               );
@@ -175,7 +182,7 @@ export function normalizeQueueModuleOptions(
           }),
         );
 
-  if (options.interceptors !== undefined && !Array.isArray(options.interceptors)) {
+  if (options.interceptors !== undefined && !isArray(options.interceptors)) {
     throw new QueueConfigurationError("interceptors must be an array.");
   }
   const interceptors =
@@ -185,10 +192,8 @@ export function normalizeQueueModuleOptions(
           options.interceptors.map((interceptor, index) => {
             if (
               !isNonArrayObject(interceptor) ||
-              (interceptor.onEnqueue !== undefined &&
-                typeof interceptor.onEnqueue !== "function") ||
-              (interceptor.wrapExecution !== undefined &&
-                typeof interceptor.wrapExecution !== "function")
+              (interceptor.onEnqueue !== undefined && !isFunc(interceptor.onEnqueue)) ||
+              (interceptor.wrapExecution !== undefined && !isFunc(interceptor.wrapExecution))
             ) {
               throw new QueueConfigurationError(
                 `interceptors[${index}] must be an object with optional onEnqueue() and/or wrapExecution() functions.`,
@@ -214,10 +219,10 @@ export function normalizeQueueModuleOptions(
   const clock = options.clock ?? systemQueueClock;
   if (
     !isNonArrayObject(clock) ||
-    typeof clock.now !== "function" ||
-    typeof clock.monotonicNow !== "function" ||
-    typeof clock.setTimeout !== "function" ||
-    typeof clock.clearTimeout !== "function"
+    !isFunc(clock.now) ||
+    !isFunc(clock.monotonicNow) ||
+    !isFunc(clock.setTimeout) ||
+    !isFunc(clock.clearTimeout)
   ) {
     throw new QueueConfigurationError("clock must implement QueueClock.");
   }

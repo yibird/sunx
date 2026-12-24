@@ -1,4 +1,4 @@
-import { isRecord } from "@sunxjs/core/internal";
+import { isArray, isBoolean, isRecord, isString } from "@sunxjs/core/internal";
 import type { RouteInfo, SchemaSource } from "@sunxjs/http";
 import type { JsonSchema, ParameterObject } from "../types.ts";
 import { normalizeSchema, type NormalizedSchema, type SchemaStore } from "./schemas.ts";
@@ -46,8 +46,8 @@ const objectShape = (
     );
     return undefined;
   }
-  const required = Array.isArray(object["required"])
-    ? object["required"].filter((entry): entry is string => typeof entry === "string")
+  const required = isArray(object["required"])
+    ? object["required"].filter((entry): entry is string => isString(entry))
     : [];
   return { properties, required };
 };
@@ -61,13 +61,9 @@ const parameterFrom = (
   fallback: JsonSchema = {},
 ): ParameterObject => {
   const schema =
-    isRecord(schemaValue) || typeof schemaValue === "boolean"
-      ? (schemaValue as JsonSchema)
-      : fallback;
+    isRecord(schemaValue) || isBoolean(schemaValue) ? (schemaValue as JsonSchema) : fallback;
   const description =
-    isRecord(schema) && typeof schema["description"] === "string"
-      ? schema["description"]
-      : undefined;
+    isRecord(schema) && isString(schema["description"]) ? schema["description"] : undefined;
   return {
     name,
     in: location,

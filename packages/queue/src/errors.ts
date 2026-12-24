@@ -2,6 +2,8 @@
  * 队列错误基类。
  * 调用方应优先按 `instanceof` 分支判断，而非匹配消息文本。
  */
+import { isObject } from "@sunxjs/core/internal";
+
 export class QueueError extends Error {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
@@ -124,7 +126,7 @@ export class UnrecoverableJobError extends QueueError {
 /** 判断异常是否声明为不可恢复失败（`UnrecoverableJobError` 或 `{ unrecoverable: true }`）。 */
 export function isUnrecoverableError(error: unknown): boolean {
   if (error instanceof UnrecoverableJobError) return true;
-  if (typeof error === "object" && error !== null && "unrecoverable" in error) {
+  if (isObject(error) && "unrecoverable" in error) {
     return (error as { unrecoverable?: unknown }).unrecoverable === true;
   }
   return false;

@@ -1,4 +1,9 @@
-import { isNonNegativeFinite } from "@sunxjs/core/internal";
+import {
+  isFiniteNumber,
+  isFunc,
+  isNonEmptyString,
+  isNonNegativeFinite,
+} from "@sunxjs/core/internal";
 import type { ResilienceObserver } from "@sunxjs/resilience";
 import { createBoundedCache, tagTelemetrySource } from "./internal.ts";
 import {
@@ -25,7 +30,7 @@ const CIRCUIT_STATE_CODES: Readonly<Record<string, number>> = Object.freeze({
 });
 
 function nonEmptyString(value: unknown): string | undefined {
-  return typeof value === "string" && value.length > 0 ? value : undefined;
+  return isNonEmptyString(value) ? value : undefined;
 }
 
 function nonEmptyOrUnknown(value: unknown): string {
@@ -121,7 +126,7 @@ export function resilienceTelemetry(
           );
         }
 
-        if (typeof telemetry.gauge === "function" && observation.metadata !== undefined) {
+        if (isFunc(telemetry.gauge) && observation.metadata !== undefined) {
           const meta = observation.metadata;
           if (kind === "circuit-breaker") {
             const stateName = nonEmptyString(meta.to) ?? nonEmptyString(meta.state);
@@ -132,13 +137,13 @@ export function resilienceTelemetry(
             }
           } else if (kind === "bulkhead") {
             const gaugeAttrs = getGaugeAttributes(policy, kind);
-            if (typeof meta.active === "number" && Number.isFinite(meta.active)) {
+            if (isFiniteNumber(meta.active)) {
               const active = meta.active;
               safeTelemetry(() =>
                 telemetry.gauge?.("resilience.bulkhead.active", active, gaugeAttrs),
               );
             }
-            if (typeof meta.queued === "number" && Number.isFinite(meta.queued)) {
+            if (isFiniteNumber(meta.queued)) {
               const queued = meta.queued;
               safeTelemetry(() =>
                 telemetry.gauge?.("resilience.bulkhead.queued", queued, gaugeAttrs),

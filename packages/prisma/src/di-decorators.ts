@@ -5,7 +5,7 @@ import {
   ProviderNotFoundError,
   type InjectionToken,
 } from "@sunxjs/core";
-import { isPromiseLike } from "@sunxjs/core/internal";
+import { isPromiseLike, isString } from "@sunxjs/core/internal";
 import { PrismaClientNotFoundError, PrismaTransactionError } from "./errors.ts";
 import {
   DEFAULT_PRISMA_NAME,
@@ -68,8 +68,9 @@ export function InjectTransactionHost(name: string = DEFAULT_PRISMA_NAME) {
 export function Transactional<TClient extends object = any>(
   nameOrOptions?: string | PrismaTransactionalOptions<PrismaTxConfig<TClient>>,
 ) {
-  const options: PrismaTransactionalOptions<PrismaTxConfig<TClient>> =
-    typeof nameOrOptions === "string" ? { connection: nameOrOptions } : (nameOrOptions ?? {});
+  const options: PrismaTransactionalOptions<PrismaTxConfig<TClient>> = isString(nameOrOptions)
+    ? { connection: nameOrOptions }
+    : (nameOrOptions ?? {});
   const connectionName = normalizePrismaName(options.connection);
   const hostToken = getPrismaTransactionHostToken<any>(connectionName);
 

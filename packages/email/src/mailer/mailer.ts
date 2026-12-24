@@ -44,6 +44,7 @@ import {
   type PreparedMailerOptions,
 } from "./config.ts";
 import { countRecipients, createBatchAbortSignal } from "./retry.ts";
+import { isArray, isFunc } from "@sunxjs/core/internal";
 
 /**
  * 统一邮件发送门面：负责地址与头注入安全校验、附件限制、`overrideTo` 测试重定向、
@@ -101,8 +102,8 @@ export class Mailer<Templates extends EmailTemplateMap = EmailTemplateMap>
     if (
       typeof observer !== "object" ||
       observer === null ||
-      Array.isArray(observer) ||
-      typeof observer.onOperation !== "function"
+      isArray(observer) ||
+      !isFunc(observer.onOperation)
     ) {
       throw new EmailConfigurationError("Email observer must implement onOperation().");
     }
@@ -199,7 +200,7 @@ export class Mailer<Templates extends EmailTemplateMap = EmailTemplateMap>
         "sendBatch",
         async () => {
           this.#assertOpen();
-          if (!Array.isArray(messages)) {
+          if (!isArray(messages)) {
             throw new EmailValidationError("Email batch messages must be an array.");
           }
           messageCount = messages.length;
@@ -220,7 +221,7 @@ export class Mailer<Templates extends EmailTemplateMap = EmailTemplateMap>
           recipientCount = totalRecipients;
 
           let results: readonly EmailSendResult[];
-          if (typeof this.#transport.sendBatch === "function") {
+          if (isFunc(this.#transport.sendBatch)) {
             const chunkSize =
               this.#transport.maxBatchSize !== undefined &&
               Number.isInteger(this.#transport.maxBatchSize) &&
@@ -360,7 +361,7 @@ export class Mailer<Templates extends EmailTemplateMap = EmailTemplateMap>
         "send",
         async () => {
           this.#assertOpen();
-          if (typeof message !== "object" || message === null || Array.isArray(message)) {
+          if (typeof message !== "object" || message === null || isArray(message)) {
             throw new EmailValidationError("Email message must be an object.");
           }
 
@@ -423,7 +424,7 @@ export class Mailer<Templates extends EmailTemplateMap = EmailTemplateMap>
   async verify(): Promise<void> {
     return this.#delivery.observed("verify", async () => {
       this.#assertOpen();
-      if (typeof this.#transport.verify !== "function") {
+      if (!isFunc(this.#transport.verify)) {
         throw new EmailCapabilityError("verify", this.#transport.name);
       }
       try {
@@ -468,7 +469,7 @@ export class Mailer<Templates extends EmailTemplateMap = EmailTemplateMap>
         if (this.#inFlight.size > 0) {
           await Promise.allSettled([...this.#inFlight]);
         }
-        if (!this.#ownsTransport || typeof this.#transport.close !== "function") {
+        if (!this.#ownsTransport || !isFunc(this.#transport.close)) {
           return;
         }
         try {
@@ -564,7 +565,7 @@ export function createMailerFromPrepared(
   const attachLogger = (
     transport as unknown as Record<symbol, ((value: Logger) => void) | undefined>
   )[SET_DEFAULT_LOGGER];
-  if (typeof attachLogger === "function") {
+  if (isFunc(attachLogger)) {
     attachLogger.call(transport, logger);
   }
 

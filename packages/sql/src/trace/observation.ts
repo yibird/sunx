@@ -1,4 +1,12 @@
-import { silenceRejection } from "@sunxjs/core/internal";
+import {
+  isArray,
+  isFiniteNumber,
+  isFunc,
+  isNonEmptyString,
+  isObject,
+  isString,
+  silenceRejection,
+} from "@sunxjs/core/internal";
 import { SQL } from "bun";
 import { SqlConfigurationError } from "../errors.ts";
 import type {
@@ -12,14 +20,14 @@ import type {
 const KNOWN_ADAPTERS = new Set<SqlAdapter>(["postgres", "mysql", "mariadb", "sqlite"]);
 
 export function isObjectLike(value: unknown): value is Record<PropertyKey, unknown> {
-  return value !== null && (typeof value === "object" || typeof value === "function");
+  return value !== null && (typeof value === "object" || isFunc(value));
 }
 
 /** 安全识别 `Bun.SQL` 实例所使用的适配器类型。 */
 export function detectSqlAdapter(sql: SQL): SqlAdapter {
   const options = (sql as { readonly options?: { readonly adapter?: unknown } }).options;
   const adapter = options?.adapter;
-  if (typeof adapter === "string" && KNOWN_ADAPTERS.has(adapter as SqlAdapter)) {
+  if (isString(adapter) && KNOWN_ADAPTERS.has(adapter as SqlAdapter)) {
     return adapter as SqlAdapter;
   }
   return "unknown";
@@ -33,18 +41,18 @@ export function normalizeSqlObservers(
   const result: SqlObserver[] = [];
   if (observer !== undefined) {
     const candidate: unknown = observer;
-    if (!isObjectLike(candidate) || typeof candidate.onOperation !== "function") {
+    if (!isObjectLike(candidate) || !isFunc(candidate.onOperation)) {
       throw new SqlConfigurationError("SQL observer must implement onOperation().");
     }
     result.push(observer);
   }
   if (observers !== undefined) {
-    if (!Array.isArray(observers)) {
+    if (!isArray(observers)) {
       throw new SqlConfigurationError("SQL observers must be an array.");
     }
     for (const item of observers) {
       const candidate: unknown = item;
-      if (!isObjectLike(candidate) || typeof candidate.onOperation !== "function") {
+      if (!isObjectLike(candidate) || !isFunc(candidate.onOperation)) {
         throw new SqlConfigurationError("Each SQL observer must implement onOperation().");
       }
       result.push(item);
@@ -70,9 +78,9 @@ export function extractCommand(
   statement: string | undefined,
   result?: unknown,
 ): string | undefined {
-  if (result !== null && typeof result === "object" && "command" in result) {
+  if (isObject(result) && "command" in result) {
     const cmd = (result as { readonly command?: unknown }).command;
-    if (typeof cmd === "string" && cmd.length > 0) return cmd.toUpperCase();
+    if (isNonEmptyString(cmd)) return cmd.toUpperCase();
   }
   if (!statement) return undefined;
   const match = /^[A-Za-z]+/.exec(statement);
@@ -83,17 +91,17 @@ export function extractRowCount(result: unknown): number | undefined {
   if (result === null || typeof result !== "object") return undefined;
   if ("count" in result) {
     const count = (result as { readonly count?: unknown }).count;
-    if (typeof count === "number" && Number.isFinite(count) && count >= 0) return count;
+    if (isFiniteNumber(count) && count >= 0) return count;
   }
-  if (Array.isArray(result)) return result.length;
+  if (isArray(result)) return result.length;
   return undefined;
 }
 
 export function isCancelledError(error: unknown, wasCancelled: boolean): boolean {
   if (wasCancelled) return true;
-  if (error !== null && typeof error === "object" && "code" in error) {
+  if (isObject(error) && "code" in error) {
     const code = (error as { readonly code?: unknown }).code;
-    return typeof code === "string" && code.endsWith("QUERY_CANCELLED");
+    return isString(code) && code.endsWith("QUERY_CANCELLED");
   }
   return false;
 }

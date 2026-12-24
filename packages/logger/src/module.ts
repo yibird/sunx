@@ -7,7 +7,7 @@ import {
   type ProviderDependency,
   type ResolvedDependencies,
 } from "@sunxjs/core";
-import { isRecord } from "@sunxjs/core/internal";
+import { isArray, isBoolean, isFunc, isRecord } from "@sunxjs/core/internal";
 import { LoggerConfigurationError } from "./errors.ts";
 import { createStructuredLogger, isStructuredLogger } from "./logger/index.ts";
 import type { StructuredLogger, StructuredLoggerOptions } from "./types.ts";
@@ -56,7 +56,7 @@ const LOGGER_LIFECYCLE = createToken<object>("sunx:logger-lifecycle");
 
 function assertOptionalBoolean(value: unknown, field: string, caller: string): boolean | undefined {
   if (value === undefined) return undefined;
-  if (typeof value !== "boolean") {
+  if (!isBoolean(value)) {
     throw new LoggerConfigurationError(`${caller} ${field} must be a boolean.`);
   }
   return value;
@@ -188,15 +188,15 @@ export class LoggerModule {
     if (!isRecord(options)) {
       throw new LoggerConfigurationError("LoggerModule.forRootAsync() options must be an object.");
     }
-    if (typeof options.useFactory !== "function") {
+    if (!isFunc(options.useFactory)) {
       throw new LoggerConfigurationError(
         "LoggerModule.forRootAsync() requires a useFactory function.",
       );
     }
-    if (options.imports !== undefined && !Array.isArray(options.imports)) {
+    if (options.imports !== undefined && !isArray(options.imports)) {
       throw new LoggerConfigurationError("LoggerModule.forRootAsync() imports must be an array.");
     }
-    if (options.inject !== undefined && !Array.isArray(options.inject)) {
+    if (options.inject !== undefined && !isArray(options.inject)) {
       throw new LoggerConfigurationError("LoggerModule.forRootAsync() inject must be an array.");
     }
     const defaultCloseOnDestroy = assertCloseOnDestroy(

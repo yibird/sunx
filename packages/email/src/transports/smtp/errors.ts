@@ -1,4 +1,5 @@
 import { EmailTransportError } from "../../errors.ts";
+import { isError, isNumber, isObject, isString } from "@sunxjs/core/internal";
 
 /** 可重试的临时性网络/连接错误码集合。 */
 const RETRYABLE_SMTP_ERROR_CODES = new Set([
@@ -18,10 +19,10 @@ function extractResponseCode(error: unknown): number | undefined {
     return undefined;
   }
   const record = error as { responseCode?: unknown; response?: unknown };
-  if (typeof record.responseCode === "number" && Number.isInteger(record.responseCode)) {
+  if (isNumber(record.responseCode) && Number.isInteger(record.responseCode)) {
     return record.responseCode;
   }
-  if (typeof record.response === "string") {
+  if (isString(record.response)) {
     const match = /^\s*(\d{3})\b/.exec(record.response);
     if (match?.[1] !== undefined) {
       return Number(match[1]);
@@ -41,9 +42,7 @@ export function classifySmtpError(
 
   const responseCode = extractResponseCode(error);
   const errorCode =
-    typeof error === "object" &&
-    error !== null &&
-    typeof (error as { code?: unknown }).code === "string"
+    isObject(error) && isString((error as { code?: unknown }).code)
       ? (error as { code: string }).code.toUpperCase()
       : undefined;
 
@@ -55,7 +54,7 @@ export function classifySmtpError(
     retryable = true;
   }
 
-  const detail = error instanceof Error && error.message.length > 0 ? error.message : String(error);
+  const detail = isError(error) && error.message.length > 0 ? error.message : String(error);
   return new EmailTransportError(transportName, `SMTP ${operation} failed: ${detail}`, {
     retryable,
     ...(responseCode === undefined ? {} : { statusCode: responseCode }),

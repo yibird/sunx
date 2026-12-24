@@ -1,6 +1,7 @@
 import type { EmailTag } from "../contracts.ts";
 import { EmailValidationError } from "../errors.ts";
 import { assertNoHeaderInjection, assertNoControlChars } from "./validation.ts";
+import { isArray, isString } from "@sunxjs/core/internal";
 
 /** RFC 5322 合法邮件头字段名（可打印 ASCII，排除冒号、空白与控制字符）。 */
 const HEADER_NAME_PATTERN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
@@ -15,7 +16,7 @@ export function normalizeHeaders(
   if (headers === undefined) {
     return EMPTY_HEADERS;
   }
-  if (typeof headers !== "object" || headers === null || Array.isArray(headers)) {
+  if (typeof headers !== "object" || headers === null || isArray(headers)) {
     throw new EmailValidationError(`Email field "${field}" must be an object.`);
   }
 
@@ -32,7 +33,7 @@ export function normalizeHeaders(
     if (key.length === 0 || !HEADER_NAME_PATTERN.test(key)) {
       throw new EmailValidationError(`Email header name "${rawKey}" is invalid.`);
     }
-    if (typeof rawValue !== "string") {
+    if (!isString(rawValue)) {
       throw new EmailValidationError(`Email header "${key}" value must be a string.`);
     }
     assertNoHeaderInjection(rawValue, `${field}.${key}`);
@@ -91,7 +92,7 @@ export function normalizeTags(tags: readonly EmailTag[] | undefined): readonly E
   if (tags === undefined) {
     return EMPTY_TAGS;
   }
-  if (!Array.isArray(tags)) {
+  if (!isArray(tags)) {
     throw new EmailValidationError("Email tags must be an array.");
   }
   if (tags.length === 0) {
@@ -102,13 +103,13 @@ export function normalizeTags(tags: readonly EmailTag[] | undefined): readonly E
   for (let i = 0; i < tags.length; i++) {
     const tag = tags[i];
     const field = `tags[${i}]`;
-    if (typeof tag !== "object" || tag === null || Array.isArray(tag)) {
+    if (typeof tag !== "object" || tag === null || isArray(tag)) {
       throw new EmailValidationError(`Email tag "${field}" must be an object.`);
     }
-    if (typeof tag.name !== "string") {
+    if (!isString(tag.name)) {
       throw new EmailValidationError(`Email tag "${field}.name" must be a string.`);
     }
-    if (typeof tag.value !== "string") {
+    if (!isString(tag.value)) {
       throw new EmailValidationError(`Email tag "${field}.value" must be a string.`);
     }
     assertNoControlChars(tag.name, `${field}.name`);

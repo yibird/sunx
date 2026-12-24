@@ -14,6 +14,7 @@ import { unwrapSql } from "./handles.ts";
 import { detectSqlAdapter } from "./trace/observation.ts";
 import { TELEMETRY_ATTACH } from "./trace/index.ts";
 import { type SqlAdapter, type SqlObserver } from "./trace/types.ts";
+import { isNumber, isString } from "@sunxjs/core/internal";
 
 /** 默认优雅关闭等待毫秒数（调用 Bun `sql.close({ timeout })` 时自动换算为秒）。 */
 export const DEFAULT_SQL_CLOSE_TIMEOUT = 5_000;
@@ -93,11 +94,11 @@ export class SqlManager implements OnModuleInit, OnModuleDestroy, Disposable, As
   private closePromise: Promise<void> | undefined;
 
   constructor(options: SqlManagerOptions) {
-    if (typeof options.name !== "string" || options.name.length === 0) {
+    if (!isString(options.name) || options.name.length === 0) {
       throw new SqlConfigurationError("SqlManager name must be a non-empty string.");
     }
     const closeTimeout = options.closeTimeout ?? DEFAULT_SQL_CLOSE_TIMEOUT;
-    if (typeof closeTimeout !== "number" || !Number.isFinite(closeTimeout) || closeTimeout < 0) {
+    if (!isNumber(closeTimeout) || !Number.isFinite(closeTimeout) || closeTimeout < 0) {
       throw new SqlConfigurationError(
         "SqlManager closeTimeout must be a non-negative finite number (in milliseconds).",
       );
@@ -225,7 +226,7 @@ export class SqlManager implements OnModuleInit, OnModuleDestroy, Disposable, As
       return this.closePromise;
     }
     const timeout = options?.timeout ?? this.closeTimeout;
-    if (typeof timeout !== "number" || !Number.isFinite(timeout) || timeout < 0) {
+    if (!isNumber(timeout) || !Number.isFinite(timeout) || timeout < 0) {
       return Promise.reject(
         new SqlConfigurationError(
           "SqlManager.close() timeout must be a non-negative finite number (in milliseconds).",

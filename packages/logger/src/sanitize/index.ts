@@ -10,6 +10,7 @@ import {
   ANCESTOR_STACK,
   assertPositiveInt,
 } from "./mask.ts";
+import { isArray, isBoolean, isNumber, isString } from "@sunxjs/core/internal";
 
 /** 编译后的单趟脱敏与清洗器。 */
 export interface CompiledSanitizer {
@@ -115,7 +116,7 @@ export function createSanitizer(
 
     isCleanSerializedError(value: unknown): boolean {
       if (hasNonDefaultErrorMask) return false;
-      if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+      if (value === null || typeof value !== "object" || isArray(value)) return false;
       const record = value as Record<string, unknown>;
       for (const key in record) {
         if (!Object.hasOwn(record, key)) continue;
@@ -123,11 +124,11 @@ export function createSanitizer(
           return false;
         }
         const prop = record[key];
-        if (typeof prop === "string") {
+        if (isString(prop)) {
           if (prop.length > maxStringLength) return false;
-        } else if (typeof prop === "number") {
+        } else if (isNumber(prop)) {
           if (!Number.isFinite(prop)) return false;
-        } else if (typeof prop !== "boolean" && prop !== null) {
+        } else if (!isBoolean(prop) && prop !== null) {
           return false;
         }
       }

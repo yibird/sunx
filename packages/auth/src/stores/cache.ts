@@ -7,6 +7,7 @@ import {
   type AuthStore,
 } from "../contracts.ts";
 import { AuthClosedError, AuthConfigurationError, AuthStoreError } from "../errors.ts";
+import { isArray, isFunc, isString } from "@sunxjs/core/internal";
 
 export interface CacheAuthStoreOptions {
   /** 鸭子类型缓存实例（直接兼容 `@sunxjs/cache` 的 `Cache` 与 `ScopedCache`）。 */
@@ -23,7 +24,7 @@ export interface CacheAuthStoreOptions {
 const DEFAULT_INDEX_TTL_MS = 7 * 86_400_000;
 
 function assertPrefix(value: unknown): string {
-  if (typeof value !== "string" || value.trim().length === 0 || /\s/.test(value)) {
+  if (!isString(value) || value.trim().length === 0 || /\s/.test(value)) {
     throw new AuthConfigurationError(
       "CacheAuthStore keyPrefix must be a non-empty string without whitespace.",
     );
@@ -47,16 +48,16 @@ export class CacheAuthStore implements AuthStore, Disposable, AsyncDisposable {
   #closed = false;
 
   constructor(options: CacheAuthStoreOptions) {
-    if (options === null || typeof options !== "object" || Array.isArray(options)) {
+    if (options === null || typeof options !== "object" || isArray(options)) {
       throw new AuthConfigurationError("CacheAuthStore options must be an object.");
     }
     const cache = options.cache;
     if (
       !cache ||
       typeof cache !== "object" ||
-      typeof cache.get !== "function" ||
-      typeof cache.set !== "function" ||
-      typeof cache.del !== "function"
+      !isFunc(cache.get) ||
+      !isFunc(cache.set) ||
+      !isFunc(cache.del)
     ) {
       throw new AuthConfigurationError(
         "CacheAuthStore requires a cache implementing get(), set(), and del().",
@@ -130,7 +131,7 @@ export class CacheAuthStore implements AuthStore, Disposable, AsyncDisposable {
       const subjKey = this.#subjectKey(frozen.realm, frozen.subjectId);
       await this.#withSubjectLock(subjKey, async () => {
         const existing = (await this.#cache.get<readonly string[]>(subjKey)) ?? [];
-        const idSet = new Set<string>(Array.isArray(existing) ? existing : []);
+        const idSet = new Set<string>(isArray(existing) ? existing : []);
         if (frozen.status === "active") {
           idSet.add(frozen.sessionId);
         } else {
@@ -170,7 +171,7 @@ export class CacheAuthStore implements AuthStore, Disposable, AsyncDisposable {
     const sessKey = this.#sessionKey(realm, sessionId);
     try {
       const peek = await this.#cache.get<AuthSessionRecord>(sessKey);
-      if (!peek || typeof peek !== "object" || typeof peek.subjectId !== "string") return false;
+      if (!peek || typeof peek !== "object" || !isString(peek.subjectId)) return false;
       const subjKey = this.#subjectKey(realm, peek.subjectId);
       return await this.#withSubjectLock(subjKey, async () => {
         const record = await this.#cache.get<AuthSessionRecord>(sessKey);
@@ -213,7 +214,7 @@ export class CacheAuthStore implements AuthStore, Disposable, AsyncDisposable {
       let resolvedSubjectId = subjectId;
       if (resolvedSubjectId === undefined) {
         const existing = await this.#cache.get<AuthSessionRecord>(sessKey);
-        if (existing && typeof existing.subjectId === "string") {
+        if (existing && isString(existing.subjectId)) {
           resolvedSubjectId = existing.subjectId;
         }
       }
@@ -222,7 +223,7 @@ export class CacheAuthStore implements AuthStore, Disposable, AsyncDisposable {
         const subjKey = this.#subjectKey(realm, resolvedSubjectId);
         await this.#withSubjectLock(subjKey, async () => {
           const existing = await this.#cache.get<readonly string[]>(subjKey);
-          if (!Array.isArray(existing)) return;
+          if (!isArray(existing)) return;
           const next = existing.filter((id) => id !== sessionId);
           if (next.length === existing.length) return;
           if (next.length === 0) {
@@ -251,7 +252,7 @@ export class CacheAuthStore implements AuthStore, Disposable, AsyncDisposable {
     try {
       const subjKey = this.#subjectKey(realm, subjectId);
       const ids = await this.#cache.get<readonly string[]>(subjKey);
-      if (!Array.isArray(ids) || ids.length === 0) return Object.freeze([]);
+      if (!isArray(ids) || ids.length === 0) return Object.freeze([]);
 
       const now = this.#clock.now();
       const loaded = await Promise.all(
@@ -306,7 +307,7 @@ export class CacheAuthStore implements AuthStore, Disposable, AsyncDisposable {
   async close(): Promise<void> {
     if (this.#closed) return;
     this.#closed = true;
-    if (this.#ownsCache && typeof this.#cache.close === "function") {
+    if (this.#ownsCache && isFunc(this.#cache.close)) {
       await this.#cache.close();
     }
   }

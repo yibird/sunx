@@ -1,4 +1,11 @@
-import { isRecord, isTokenLike } from "@sunxjs/core/internal";
+import {
+  isBoolean,
+  isFunc,
+  isNumber,
+  isRecord,
+  isString,
+  isTokenLike,
+} from "@sunxjs/core/internal";
 import {
   readModuleDefinition,
   type Logger,
@@ -35,22 +42,18 @@ export function assertModuleInput(value: unknown, label: string): ModuleInput {
 
 /** 提取模块定义对象或 `@Module` 类的稳定可读名称，供错误消息与日志诊断使用。 */
 export function moduleInputName(module: ModuleInput): string {
-  return (
-    readModuleDefinition(module).name ||
-    (typeof module === "function" ? module.name : "") ||
-    "<anonymous>"
-  );
+  return readModuleDefinition(module).name || (isFunc(module) ? module.name : "") || "<anonymous>";
 }
 
 /** 校验自定义 Logger 满足 Core `Logger` 最小方法契约。 */
 export function assertLogger(value: unknown): Logger {
   if (
     !isRecord(value) ||
-    typeof value.debug !== "function" ||
-    typeof value.info !== "function" ||
-    typeof value.warn !== "function" ||
-    typeof value.error !== "function" ||
-    typeof value.child !== "function"
+    !isFunc(value.debug) ||
+    !isFunc(value.info) ||
+    !isFunc(value.warn) ||
+    !isFunc(value.error) ||
+    !isFunc(value.child)
   ) {
     fail(
       ScheduleConfigurationError,
@@ -67,19 +70,14 @@ export function assertInteger(
   label: string,
   ErrorType: ErrorClass,
 ): number {
-  if (
-    typeof value !== "number" ||
-    !Number.isSafeInteger(value) ||
-    value < minimum ||
-    value > maximum
-  ) {
+  if (!isNumber(value) || !Number.isSafeInteger(value) || value < minimum || value > maximum) {
     fail(ErrorType, `${label} must be an integer between ${minimum} and ${maximum}.`);
   }
   return value;
 }
 
 export function assertBoolean(value: unknown, label: string, ErrorType: ErrorClass): boolean {
-  if (typeof value !== "boolean") fail(ErrorType, `${label} must be a boolean.`);
+  if (!isBoolean(value)) fail(ErrorType, `${label} must be a boolean.`);
   return value;
 }
 
@@ -95,7 +93,7 @@ export function assertTimeout(value: unknown, label: string, ErrorType: ErrorCla
 }
 
 export function assertLock(value: unknown, label: string, ErrorType: ErrorClass): ScheduleLock {
-  if (!isRecord(value) || typeof value.acquire !== "function") {
+  if (!isRecord(value) || !isFunc(value.acquire)) {
     fail(ErrorType, `${label} must be an object implementing acquire().`);
   }
   return value as unknown as ScheduleLock;
@@ -107,14 +105,14 @@ export function assertDescription(
   ErrorType: ErrorClass,
 ): string | undefined {
   if (value === undefined) return undefined;
-  if (typeof value !== "string") fail(ErrorType, `${label} must be a string.`);
+  if (!isString(value)) fail(ErrorType, `${label} must be a string.`);
   return value;
 }
 
 /** 校验调度 ID：必须是非空、非纯空白、长度不超过 256 且不含 Unicode 控制字符的字符串。 */
 export function assertScheduleId(value: unknown): string {
   if (
-    typeof value !== "string" ||
+    !isString(value) ||
     value.length === 0 ||
     value.trim().length === 0 ||
     value.length > 256 ||

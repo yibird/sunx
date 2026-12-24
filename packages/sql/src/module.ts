@@ -26,6 +26,7 @@ import {
   normalizeConnectionName,
   normalizeUrlAndOptions,
 } from "./options.ts";
+import { isArray, isBoolean, isFunc, isObject } from "@sunxjs/core/internal";
 
 /** 默认 SQL 连接的 DI Token，解析结果为原生（或经追踪代理包裹且仍满足 `instanceof SQL`）的 `Bun.SQL` 实例。 */
 export const Sql = createToken<SQL>("sunx:sql:default");
@@ -164,7 +165,7 @@ export class SqlModule {
     const mgrToken = getManagerToken(normalized.name);
     const configToken = createToken<NormalizedSqlConfig>(`sunx:sql:config:${normalized.name}`);
     const rawGlobal =
-      typeof urlOrOptions === "object" && urlOrOptions !== null && !(urlOrOptions instanceof URL)
+      isObject(urlOrOptions) && !(urlOrOptions instanceof URL)
         ? (urlOrOptions as { readonly global?: boolean }).global
         : options?.global;
     return buildDynamicModule(
@@ -187,16 +188,16 @@ export class SqlModule {
     if (!isSqlOptionsObject(options)) {
       throw new SqlConfigurationError("SqlModule.forRootAsync options must be a plain object.");
     }
-    if (typeof options.useFactory !== "function") {
+    if (!isFunc(options.useFactory)) {
       throw new SqlConfigurationError("SqlModule.forRootAsync requires a useFactory function.");
     }
-    if (options.inject !== undefined && !Array.isArray(options.inject)) {
+    if (options.inject !== undefined && !isArray(options.inject)) {
       throw new SqlConfigurationError("SqlModule.forRootAsync inject must be an array.");
     }
-    if (options.imports !== undefined && !Array.isArray(options.imports)) {
+    if (options.imports !== undefined && !isArray(options.imports)) {
       throw new SqlConfigurationError("SqlModule.forRootAsync imports must be an array.");
     }
-    if (options.global !== undefined && typeof options.global !== "boolean") {
+    if (options.global !== undefined && !isBoolean(options.global)) {
       throw new SqlConfigurationError("SqlModule.forRootAsync global must be a boolean.");
     }
 

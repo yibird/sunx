@@ -1,6 +1,12 @@
 // @sunxjs/transform-ignore
 import type { InjectionToken } from "@sunxjs/core";
-import { formatTokenName } from "@sunxjs/core/internal";
+import {
+  formatTokenName,
+  isArray,
+  isArrayBuffer,
+  isString,
+  isUint8Array,
+} from "@sunxjs/core/internal";
 import { HttpDefinitionError } from "../errors/index.ts";
 import type { HttpMethod, RouteInfo } from "../types.ts";
 import { EMPTY_META, type InjectRequestOptions } from "./types.ts";
@@ -50,9 +56,9 @@ export const checkPort = (p: number) => {
 };
 
 const isBodyInit = (v: unknown): v is Bun.BodyInit =>
-  typeof v === "string" ||
-  v instanceof Uint8Array ||
-  v instanceof ArrayBuffer ||
+  isString(v) ||
+  isUint8Array(v) ||
+  isArrayBuffer(v) ||
   ArrayBuffer.isView(v) ||
   v instanceof FormData ||
   v instanceof URLSearchParams ||
@@ -68,7 +74,7 @@ export function toInjectRequest(input: Request | string | InjectRequestOptions):
   readonly remoteAddress?: string;
 } {
   if (input instanceof Request) return { request: input };
-  if (typeof input === "string") {
+  if (isString(input)) {
     return {
       request: new Request(
         /^https?:\/\//i.test(input)
@@ -86,7 +92,7 @@ export function toInjectRequest(input: Request | string | InjectRequestOptions):
   else if (input.query) {
     for (const [k, v] of Object.entries(input.query)) {
       if (v === undefined) continue;
-      if (Array.isArray(v)) for (const x of v) url.searchParams.append(k, x);
+      if (isArray(v)) for (const x of v) url.searchParams.append(k, x);
       else url.searchParams.append(k, String(v));
     }
   }

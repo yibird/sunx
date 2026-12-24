@@ -3,6 +3,7 @@ import type { QueueObservation, QueueObservationKind, QueueObserver } from "@sun
 import { getLogContext, runWithLogContext, updateLogContext } from "../context.ts";
 import { isStructuredLogger } from "../logger/index.ts";
 import { createTraceparentHeader } from "../trace.ts";
+import { isFunc } from "@sunxjs/core/internal";
 
 export {
   type QueueLogContextOptions,
@@ -64,8 +65,7 @@ export function queueLoggingObserver(
   options: QueueLoggingObserverOptions = {},
 ): QueueObserver {
   const log = packageLogger(logger, options.packageName ?? "queue");
-  const structuredLog =
-    isStructuredLogger(log) && typeof log.template === "function" ? log : undefined;
+  const structuredLog = isStructuredLogger(log) && isFunc(log.template) ? log : undefined;
   const logLifecycleDebug = options.logLifecycleDebug ?? true;
   const allowedEvents = options.events ? new Set<QueueObservationKind>(options.events) : undefined;
 

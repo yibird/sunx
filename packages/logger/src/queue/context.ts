@@ -8,6 +8,7 @@ import {
   setProp,
 } from "../internal.ts";
 import { createTraceContext, createTraceparentHeader } from "../trace.ts";
+import { isString } from "@sunxjs/core/internal";
 
 /** `runJobWithLogContext()` / `withJobLogContext()` / `queueTraceInterceptor()` 配置选项。 */
 export interface QueueLogContextOptions {
@@ -36,7 +37,7 @@ function injectTraceHeadersInto(
   }
 
   if (!hasHeaderIgnoreCase(target, requestIdHeader)) {
-    const requestId = typeof source.requestId === "string" ? source.requestId.trim() : undefined;
+    const requestId = isString(source.requestId) ? source.requestId.trim() : undefined;
     if (requestId && SAFE_REQUEST_ID_RE.test(requestId)) {
       setProp(target, requestIdHeader, requestId);
     }

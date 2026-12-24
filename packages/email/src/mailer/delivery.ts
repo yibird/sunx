@@ -1,4 +1,4 @@
-import { silenceRejection } from "@sunxjs/core/internal";
+import { isFunc, silenceRejection } from "@sunxjs/core/internal";
 import type { LogContext, Logger } from "@sunxjs/core";
 import type {
   EmailBeforeSendHook,
@@ -41,10 +41,7 @@ export class MailDelivery {
           subject: normalized.subject,
         }),
       ) as unknown;
-      if (
-        maybePromise !== undefined &&
-        typeof (maybePromise as PromiseLike<unknown>).then === "function"
-      ) {
+      if (maybePromise !== undefined && isFunc((maybePromise as PromiseLike<unknown>).then)) {
         void Promise.resolve(maybePromise).catch(() => {
           // 隔离误传异步钩子的未处理拒绝。
         });

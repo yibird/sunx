@@ -1,4 +1,4 @@
-import { isNonArrayObject } from "@sunxjs/core/internal";
+import { isFunc, isNonArrayObject } from "@sunxjs/core/internal";
 import {
   createToken,
   defineModule,
@@ -111,11 +111,11 @@ function buildPrismaModule(
           target = created.target;
         }
 
-        if (autoConnect && typeof rawClient.connect === "function") {
+        if (autoConnect && isFunc(rawClient.connect)) {
           try {
             await rawClient.connect();
           } catch (cause) {
-            if (shouldDisconnect && typeof rawClient.close === "function") {
+            if (shouldDisconnect && isFunc(rawClient.close)) {
               await rawClient.close().catch(() => {});
             }
             throw new PrismaConfigurationError(
@@ -129,7 +129,7 @@ function buildPrismaModule(
           try {
             await pingPrismaClient(rawClient);
           } catch (cause) {
-            if (shouldDisconnect && typeof rawClient.close === "function") {
+            if (shouldDisconnect && isFunc(rawClient.close)) {
               await rawClient.close().catch(() => {});
             }
             throw new PrismaConfigurationError(
@@ -188,7 +188,7 @@ function buildPrismaModule(
         const logger = packageLogger(rootLogger, "prisma");
         return {
           async onModuleDestroy(): Promise<void> {
-            if (!state.shouldDisconnect || typeof state.rawClient.close !== "function") return;
+            if (!state.shouldDisconnect || !isFunc(state.rawClient.close)) return;
             await state.rawClient.close();
             safeLog(() =>
               logger.debug(`Prisma client "${connectionName}" closed.`, {
@@ -268,7 +268,7 @@ export class PrismaModule {
     const extraProviders: ProviderLike[] = [];
     let optionsProvider: ProviderLike;
     if (options.useFactory) {
-      if (typeof options.useFactory !== "function") {
+      if (!isFunc(options.useFactory)) {
         throw new PrismaConfigurationError(
           "PrismaModule.forRootAsync() useFactory must be a function.",
         );

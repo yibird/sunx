@@ -11,7 +11,7 @@ import {
   type ProviderDependency,
   type ResolvedDependencies,
 } from "@sunxjs/core";
-import { isRecord } from "@sunxjs/core/internal";
+import { isArray, isBoolean, isFunc, isRecord } from "@sunxjs/core/internal";
 import { validateIdempotentOptions } from "./decorators.ts";
 import { IdempotencyConfigurationError } from "./errors.ts";
 import {
@@ -130,7 +130,7 @@ const httpOptionsProvider = {
 
 function assertOptionalGlobal(value: unknown, caller: string): boolean {
   if (value === undefined) return false;
-  if (typeof value !== "boolean") {
+  if (!isBoolean(value)) {
     throw new IdempotencyConfigurationError(`${caller} global must be a boolean.`);
   }
   return value;
@@ -173,17 +173,17 @@ export class IdempotencyModule {
         "IdempotencyModule.forRootAsync options must be an object.",
       );
     }
-    if (typeof options.useFactory !== "function") {
+    if (!isFunc(options.useFactory)) {
       throw new IdempotencyConfigurationError(
         "IdempotencyModule.forRootAsync requires a useFactory function.",
       );
     }
-    if (options.inject !== undefined && !Array.isArray(options.inject)) {
+    if (options.inject !== undefined && !isArray(options.inject)) {
       throw new IdempotencyConfigurationError(
         "IdempotencyModule.forRootAsync inject must be an array.",
       );
     }
-    if (options.imports !== undefined && !Array.isArray(options.imports)) {
+    if (options.imports !== undefined && !isArray(options.imports)) {
       throw new IdempotencyConfigurationError(
         "IdempotencyModule.forRootAsync imports must be an array.",
       );

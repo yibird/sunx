@@ -4,6 +4,7 @@ import {
   rpcCodeToHttpStatus,
   httpStatusToRpcCode,
 } from "./status.ts";
+import { isError, isNumber, isObject, isString } from "@sunxjs/core/internal";
 
 /** 结构化参数校验错误条目。 */
 export interface RpcValidationIssue {
@@ -194,10 +195,9 @@ export function normalizeRpcError(
 
   // 鸭子类型识别 `@sunxjs/http` 的 `HttpError` 或类似错误（避免硬依赖 `@sunxjs/http`）
   if (
-    typeof error === "object" &&
-    error !== null &&
-    typeof (error as { status?: unknown }).status === "number" &&
-    typeof (error as { message?: unknown }).message === "string"
+    isObject(error) &&
+    isNumber((error as { status?: unknown }).status) &&
+    isString((error as { message?: unknown }).message)
   ) {
     const httpLike = error as { status: number; message: string; details?: unknown };
     const status = httpLike.status;
@@ -210,7 +210,7 @@ export function normalizeRpcError(
     });
   }
 
-  if (error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")) {
+  if (isError(error) && (error.name === "AbortError" || error.name === "TimeoutError")) {
     const isTimeout = error.name === "TimeoutError";
     return new RpcError(
       isTimeout ? RPC_CODES.DeadlineExceeded : RPC_CODES.Canceled,
@@ -223,7 +223,7 @@ export function normalizeRpcError(
   }
 
   const message =
-    options.exposeInternalMessage === true && error instanceof Error && error.message.length > 0
+    options.exposeInternalMessage === true && isError(error) && error.message.length > 0
       ? error.message
       : "Internal RPC error.";
   return new RpcError(RPC_CODES.Internal, message, {

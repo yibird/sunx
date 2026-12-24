@@ -11,6 +11,8 @@
  * - 首字符排除 `@`、`` ` `` 等 YAML 1.2 保留指示符，以及 `-`、`?`、`:`、`#`、空白等结构符号；
  * - 内部不含空白和 `#`，避免触发注释或键值分隔符。
  */
+import { isArray, isBoolean, isNumber, isString } from "@sunxjs/core/internal";
+
 const PLAIN = /^[A-Za-z0-9_./][A-Za-z0-9_./@:{}()-]*$/;
 /** YAML 1.2 Core Schema 数值字面量：十进制、浮点（含尾随小数点 `12.` / `12.e1`）、十六/八/二进制。 */
 const NUMERIC =
@@ -63,10 +65,10 @@ const isEmptyObject = (value: Record<string, unknown>): boolean => {
 /** 标量、空数组/空对象返回单行；需要块状展开时返回 undefined。 */
 const inline = (value: unknown): string | undefined => {
   if (value === null || value === undefined) return "null";
-  if (typeof value === "boolean") return value ? "true" : "false";
-  if (typeof value === "number") return Number.isFinite(value) ? String(value) : "null";
-  if (typeof value === "string") return stringScalar(value);
-  if (Array.isArray(value)) return value.length === 0 ? "[]" : undefined;
+  if (isBoolean(value)) return value ? "true" : "false";
+  if (isNumber(value)) return Number.isFinite(value) ? String(value) : "null";
+  if (isString(value)) return stringScalar(value);
+  if (isArray(value)) return value.length === 0 ? "[]" : undefined;
   if (typeof value === "object") {
     return isEmptyObject(value as Record<string, unknown>) ? "{}" : undefined;
   }
@@ -88,7 +90,7 @@ const writeBlock = (value: unknown, indent: number, out: string[]): void => {
 
   const prefix = pad(indent);
 
-  if (Array.isArray(value)) {
+  if (isArray(value)) {
     for (const item of value) {
       const itemInline = inline(item);
       if (itemInline !== undefined) {

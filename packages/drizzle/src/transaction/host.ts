@@ -1,4 +1,4 @@
-import { errorMessage, raceWithAbort } from "@sunxjs/core/internal";
+import { errorMessage, isFunc, raceWithAbort } from "@sunxjs/core/internal";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Database } from "bun:sqlite";
 import type { EventBus, Logger } from "@sunxjs/core";
@@ -158,9 +158,9 @@ export class DrizzleTransactionHost<TDb extends object = any> {
     optionsOrFn: DrizzleTransactionOptions<DrizzleTxConfig<TDb>> | ((tx: TDb) => Promise<T>),
     maybeFn?: (tx: TDb) => Promise<T>,
   ): Promise<T> {
-    const options: DrizzleTransactionOptions = typeof optionsOrFn === "function" ? {} : optionsOrFn;
-    const fn = typeof optionsOrFn === "function" ? optionsOrFn : maybeFn;
-    if (typeof fn !== "function") {
+    const options: DrizzleTransactionOptions = isFunc(optionsOrFn) ? {} : optionsOrFn;
+    const fn = isFunc(optionsOrFn) ? optionsOrFn : maybeFn;
+    if (!isFunc(fn)) {
       throw new DrizzleTransactionError("withTransaction() requires a callback function.", {
         connection: this.name,
       });

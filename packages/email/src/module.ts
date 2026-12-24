@@ -8,7 +8,7 @@ import {
   type ProviderDependency,
   type ResolvedDependencies,
 } from "@sunxjs/core";
-import { isRecord } from "@sunxjs/core/internal";
+import { isArray, isBoolean, isFunc, isRecord } from "@sunxjs/core/internal";
 import { EmailConfigurationError } from "./errors.ts";
 import {
   createMailerFromPrepared,
@@ -43,7 +43,7 @@ const mailerProvider = {
 
 function assertOptionalGlobal(value: unknown, caller: string): boolean {
   if (value === undefined) return false;
-  if (typeof value !== "boolean") {
+  if (!isBoolean(value)) {
     throw new EmailConfigurationError(`${caller} global must be a boolean.`);
   }
   return value;
@@ -78,13 +78,13 @@ export class EmailModule {
     if (!isRecord(options)) {
       throw new EmailConfigurationError("EmailModule.forRootAsync options must be an object.");
     }
-    if (typeof options.useFactory !== "function") {
+    if (!isFunc(options.useFactory)) {
       throw new EmailConfigurationError("EmailModule.forRootAsync requires a useFactory function.");
     }
-    if (options.inject !== undefined && !Array.isArray(options.inject)) {
+    if (options.inject !== undefined && !isArray(options.inject)) {
       throw new EmailConfigurationError("EmailModule.forRootAsync inject must be an array.");
     }
-    if (options.imports !== undefined && !Array.isArray(options.imports)) {
+    if (options.imports !== undefined && !isArray(options.imports)) {
       throw new EmailConfigurationError("EmailModule.forRootAsync imports must be an array.");
     }
     const global = assertOptionalGlobal(options.global, "EmailModule.forRootAsync");

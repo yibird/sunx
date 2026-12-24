@@ -12,7 +12,7 @@ import {
   type ProviderLike,
   type ResolvedDependencies,
 } from "@sunxjs/core";
-import { isRecord } from "@sunxjs/core/internal";
+import { isArray, isBoolean, isFunc, isRecord, isString } from "@sunxjs/core/internal";
 import type { AuthSchema } from "./contracts.ts";
 import { DEFAULT_AUTH, type AuthDefinition } from "./define-auth.ts";
 import { AuthConfigurationError } from "./errors.ts";
@@ -53,7 +53,7 @@ const AUTH_OPTIONS = createToken<AuthModuleOptions<any>>("sunx:auth:options");
 const AUTH_BASE_MODULE = defineModule({ name: "AuthModule" });
 
 function assertBooleanOption(value: unknown, label: string): void {
-  if (value !== undefined && typeof value !== "boolean") {
+  if (value !== undefined && !isBoolean(value)) {
     throw new AuthConfigurationError(`${label} must be a boolean.`);
   }
 }
@@ -62,13 +62,13 @@ function assertAsyncOptions(label: string, options: unknown): void {
   if (!isRecord(options)) {
     throw new AuthConfigurationError(`${label} options must be an object.`);
   }
-  if (typeof options.useFactory !== "function") {
+  if (!isFunc(options.useFactory)) {
     throw new AuthConfigurationError(`${label} requires a useFactory function.`);
   }
-  if (options.inject !== undefined && !Array.isArray(options.inject)) {
+  if (options.inject !== undefined && !isArray(options.inject)) {
     throw new AuthConfigurationError(`${label} inject must be an array.`);
   }
-  if (options.imports !== undefined && !Array.isArray(options.imports)) {
+  if (options.imports !== undefined && !isArray(options.imports)) {
     throw new AuthConfigurationError(`${label} imports must be an array.`);
   }
 }
@@ -172,7 +172,7 @@ export class AuthModule {
     auth: AuthDefinition<TSchema>,
     options: AuthRealmModuleOptions<TSchema> = {},
   ): DynamicModule {
-    if (!auth || typeof auth !== "object" || typeof auth.realm !== "string" || !auth.token) {
+    if (!auth || typeof auth !== "object" || !isString(auth.realm) || !auth.token) {
       throw new AuthConfigurationError(
         "AuthModule.forRealm requires an AuthDefinition created by defineAuth().",
       );
@@ -218,7 +218,7 @@ export class AuthModule {
     auth: AuthDefinition<TSchema>,
     options: AuthRealmModuleAsyncOptions<TSchema, D>,
   ): DynamicModule {
-    if (!auth || typeof auth !== "object" || typeof auth.realm !== "string" || !auth.token) {
+    if (!auth || typeof auth !== "object" || !isString(auth.realm) || !auth.token) {
       throw new AuthConfigurationError(
         "AuthModule.forRealmAsync requires an AuthDefinition created by defineAuth().",
       );

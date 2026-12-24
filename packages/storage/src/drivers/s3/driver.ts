@@ -34,6 +34,14 @@ import {
   isS3InvalidRangeError,
 } from "./client.ts";
 import { prependChunkStream } from "./upload.ts";
+import {
+  isBoolean,
+  isError,
+  isFunc,
+  isNumber,
+  isString,
+  isUint8Array,
+} from "@sunxjs/core/internal";
 
 /** 默认预签名有效期秒数（15 分钟）。 */
 const DEFAULT_PRESIGN_EXPIRES_IN_SECONDS = 900;
@@ -58,7 +66,7 @@ export class S3StorageDriver implements StorageDriver {
   constructor(options: S3StorageDriverOptions = {}) {
     if (
       options.name !== undefined &&
-      (typeof options.name !== "string" || options.name.trim().length === 0)
+      (!isString(options.name) || options.name.trim().length === 0)
     ) {
       throw new StorageConfigurationError("S3StorageDriver name must be a non-empty string.");
     }
@@ -87,7 +95,7 @@ export class S3StorageDriver implements StorageDriver {
     }
     if (
       options.skipExistenceCheckOnDelete !== undefined &&
-      typeof options.skipExistenceCheckOnDelete !== "boolean"
+      !isBoolean(options.skipExistenceCheckOnDelete)
     ) {
       throw new StorageConfigurationError(
         "S3StorageDriver skipExistenceCheckOnDelete must be a boolean.",
@@ -164,11 +172,11 @@ export class S3StorageDriver implements StorageDriver {
       size = await this.#uploadStream(normalizedKey, data, writeOptions);
     } else {
       const payload =
-        ArrayBuffer.isView(data) && !(data instanceof Uint8Array)
+        ArrayBuffer.isView(data) && !isUint8Array(data)
           ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
           : data;
       const written = await this.#client.write(normalizedKey, payload, writeOptions);
-      size = typeof written === "number" && written >= 0 ? written : (getKnownDataSize(data) ?? 0);
+      size = isNumber(written) && written >= 0 ? written : (getKnownDataSize(data) ?? 0);
     }
 
     return freezeMetadata({
@@ -394,14 +402,13 @@ export class S3StorageDriver implements StorageDriver {
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
-        const chunk =
-          value instanceof Uint8Array
-            ? value
-            : new Uint8Array(
-                (value as ArrayBufferView).buffer,
-                (value as ArrayBufferView).byteOffset,
-                (value as ArrayBufferView).byteLength,
-              );
+        const chunk = isUint8Array(value)
+          ? value
+          : new Uint8Array(
+              (value as ArrayBufferView).buffer,
+              (value as ArrayBufferView).byteOffset,
+              (value as ArrayBufferView).byteLength,
+            );
         if (chunk.byteLength > 0) {
           totalBytes += chunk.byteLength;
           await writer.write(chunk);
@@ -411,8 +418,8 @@ export class S3StorageDriver implements StorageDriver {
       return totalBytes;
     } catch (error) {
       await reader.cancel(error).catch(() => undefined);
-      const abortError = error instanceof Error ? error : new Error(String(error));
-      if (typeof writer.abort === "function") {
+      const abortError = isError(error) ? error : new Error(String(error));
+      if (isFunc(writer.abort)) {
         await Promise.resolve(writer.abort(abortError)).catch(() => undefined);
       } else {
         await Promise.resolve(writer.end(abortError)).catch(() => undefined);

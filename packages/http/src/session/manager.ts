@@ -1,5 +1,5 @@
 // @sunxjs/transform-ignore
-import { isThenableObject } from "@sunxjs/core/internal";
+import { isArray, isBoolean, isFunc, isString, isThenableObject } from "@sunxjs/core/internal";
 import {
   assertCookieOptions,
   normalizeCookieSecrets,
@@ -36,7 +36,7 @@ const ALLOWED_KEYS = [
 ] as const;
 
 function assertSessionOptionKeys(options: unknown): void {
-  if (!options || typeof options !== "object" || Array.isArray(options)) {
+  if (!options || typeof options !== "object" || isArray(options)) {
     throw new HttpDefinitionError("HttpModule.session options must be a boolean or object.");
   }
   for (const key of Object.keys(options)) {
@@ -124,7 +124,7 @@ export class SessionManager {
     assertSessionOptionKeys(options);
 
     const name = options.name ?? DEFAULT_COOKIE_NAME;
-    if (typeof name !== "string" || !name.trim()) {
+    if (!isString(name) || !name.trim()) {
       throw new HttpDefinitionError("HttpModule.session name must be a non-empty string.");
     }
     const ttl = options.ttl ?? DEFAULT_TTL_MS;
@@ -132,10 +132,10 @@ export class SessionManager {
     const maxEntries = options.maxEntries ?? DEFAULT_MAX_ENTRIES;
     checkPosInt(maxEntries, "HttpModule.session maxEntries must be a positive integer.");
     if (options.secret !== undefined) normalizeCookieSecrets(options.secret, "Session");
-    if (options.genId !== undefined && typeof options.genId !== "function") {
+    if (options.genId !== undefined && !isFunc(options.genId)) {
       throw new HttpDefinitionError("HttpModule.session genId must be a function.");
     }
-    if (options.skip !== undefined && typeof options.skip !== "function") {
+    if (options.skip !== undefined && !isFunc(options.skip)) {
       throw new HttpDefinitionError("HttpModule.session skip must be a function.");
     }
 
@@ -186,7 +186,7 @@ export class SessionManager {
     const genId = this.#genId;
     return () => {
       const id = genId ? genId(ctx) : defaultGenId();
-      if (typeof id !== "string" || id.length === 0) {
+      if (!isString(id) || id.length === 0) {
         throw new HttpDefinitionError("HttpModule.session genId must return a non-empty string.");
       }
       return id;
@@ -350,7 +350,7 @@ export class SessionManager {
 
   dispose(): Promise<void> | undefined {
     if (!this.#store) return undefined;
-    if (!this.#ownsDefaultStore && typeof this.#store.dispose !== "function") return undefined;
+    if (!this.#ownsDefaultStore && !isFunc(this.#store.dispose)) return undefined;
     const out = this.#store.dispose?.();
     return isThenableObject(out) ? Promise.resolve(out) : undefined;
   }
@@ -360,7 +360,7 @@ export class SessionManager {
 export const DEFAULT_STANDALONE_SESSION_MANAGER = new SessionManager();
 
 export function createSessionManager(config?: boolean | SessionOptions<object>): SessionManager {
-  if (config !== undefined && typeof config !== "boolean" && typeof config !== "object") {
+  if (config !== undefined && !isBoolean(config) && typeof config !== "object") {
     throw new HttpDefinitionError("HttpModule.session options must be a boolean or object.");
   }
   return new SessionManager(config);

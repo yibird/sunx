@@ -29,6 +29,7 @@ import {
   JSONObject,
 } from "../scalars.ts";
 import { unwrapTypeRef, applyNullability, resolveTypeName } from "./type-ref.ts";
+import { isFunc, isNumber, isString } from "@sunxjs/core/internal";
 
 /** 每次构建独立维护类型缓存，支持递归字段和延迟解析。 */
 export function createTypeRegistry(graphql: typeof import("graphql")) {
@@ -77,11 +78,7 @@ export function createTypeRegistry(graphql: typeof import("graphql")) {
         > = {};
         for (const [k, v] of Object.entries(enumMeta.enumObject)) {
           // 跳过 TypeScript 数字枚举反向映射键
-          if (
-            typeof v === "string" &&
-            typeof enumMeta.enumObject[v] === "number" &&
-            /^\d+$/.test(k)
-          ) {
+          if (isString(v) && isNumber(enumMeta.enumObject[v]) && /^\d+$/.test(k)) {
             continue;
           }
           const extra = enumMeta.valuesMap?.[k];
@@ -115,7 +112,7 @@ export function createTypeRegistry(graphql: typeof import("graphql")) {
               }
             : (value) => {
                 if (value && typeof value === "object") {
-                  if (typeof (value as { __typename?: unknown }).__typename === "string") {
+                  if (isString((value as { __typename?: unknown }).__typename)) {
                     return (value as { __typename: string }).__typename;
                   }
                   const ctor = value.constructor as Function;
@@ -130,7 +127,7 @@ export function createTypeRegistry(graphql: typeof import("graphql")) {
       return existing;
     }
 
-    if (typeof raw === "function") {
+    if (isFunc(raw)) {
       const meta = getClassTypeMetadata(raw);
       if (meta?.kind === "input") return buildInputType(raw);
       if (meta?.kind === "interface") return buildInterfaceType(raw);
@@ -189,7 +186,7 @@ export function createTypeRegistry(graphql: typeof import("graphql")) {
       set.add(ctor);
     };
     if (meta?.implements) {
-      const list = typeof meta.implements === "function" ? meta.implements() : meta.implements;
+      const list = isFunc(meta.implements) ? meta.implements() : meta.implements;
       for (const i of list) add(i);
     }
     let parent = Object.getPrototypeOf(ctor) as Function | null;
@@ -218,7 +215,7 @@ export function createTypeRegistry(graphql: typeof import("graphql")) {
           }
         : (value) => {
             if (value && typeof value === "object") {
-              if (typeof (value as { __typename?: unknown }).__typename === "string") {
+              if (isString((value as { __typename?: unknown }).__typename)) {
                 return (value as { __typename: string }).__typename;
               }
               const match = objectTypes.get(value.constructor as Function);

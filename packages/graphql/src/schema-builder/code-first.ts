@@ -22,6 +22,7 @@ import { createTypeRegistry } from "./type-registry.ts";
 import { createWrappedResolver, wrapSubscriptionField } from "./resolver-wrapper.ts";
 import type { SchemaBuildOptions } from "./types.ts";
 import { unwrapTypeRef, tryCallTypeFunc, applyNullability } from "./type-ref.ts";
+import { isFunc, isString } from "@sunxjs/core/internal";
 
 function writeSchemaFileIfChanged(filePath: string, sdl: string): void {
   const resolved = resolve(process.cwd(), filePath);
@@ -77,7 +78,7 @@ export function buildCodeFirstSchema(
         args[p.name] = cfg;
       } else if (p.kind === "args" && p.typeRef) {
         const { value } = unwrapTypeRef(p.typeRef);
-        if (typeof value === "function") {
+        if (isFunc(value)) {
           const meta = getClassTypeMetadata(value);
           if (meta?.kind === "args") {
             const fields = ensureClassFieldsInitialized(value);
@@ -114,13 +115,12 @@ export function buildCodeFirstSchema(
     const methods = getResolverMethods(ctor);
     let targetObjectName: string | undefined;
     if (rMeta.targetType) {
-      const resolvedTarget =
-        typeof rMeta.targetType === "function"
-          ? tryCallTypeFunc(rMeta.targetType)
-          : rMeta.targetType;
-      if (typeof resolvedTarget === "string") {
+      const resolvedTarget = isFunc(rMeta.targetType)
+        ? tryCallTypeFunc(rMeta.targetType)
+        : rMeta.targetType;
+      if (isString(resolvedTarget)) {
         targetObjectName = resolvedTarget;
-      } else if (typeof resolvedTarget === "function") {
+      } else if (isFunc(resolvedTarget)) {
         const tMeta = getClassTypeMetadata(resolvedTarget);
         if (tMeta?.kind === "object") {
           buildObjectType(resolvedTarget);
@@ -284,8 +284,7 @@ export function buildCodeFirstSchema(
   }
 
   if (options.autoSchemaFile) {
-    const filePath =
-      typeof options.autoSchemaFile === "string" ? options.autoSchemaFile : "schema.gql";
+    const filePath = isString(options.autoSchemaFile) ? options.autoSchemaFile : "schema.gql";
     writeSchemaFileIfChanged(filePath, `${printSchema(schema)}\n`);
   }
 

@@ -2,6 +2,7 @@ import { SQL } from "bun";
 import type { SqlManager } from "../manager.ts";
 import { traceSql } from "../trace/index.ts";
 import { type TraceSqlOptions } from "../trace/types.ts";
+import { isFiniteNumber, isNonEmptyString } from "@sunxjs/core/internal";
 
 /** 创建内存 SQLite `Bun.SQL` 测试实例（可附带 `traceSql` 选项）。 */
 export function createMemorySql(traceOptions?: TraceSqlOptions): SQL {
@@ -23,7 +24,7 @@ export async function verifySqlManagerContract(
   factory: () => SqlManager | Promise<SqlManager>,
 ): Promise<void> {
   const manager = await factory();
-  assert(typeof manager.name === "string" && manager.name.length > 0, "name must be non-empty");
+  assert(isNonEmptyString(manager.name), "name must be non-empty");
   assert(manager.sql instanceof SQL, "sql must pass instanceof SQL");
   assert(!manager.closed, "manager must start open");
 
@@ -33,7 +34,7 @@ export async function verifySqlManagerContract(
   assert(healthy.name === manager.name, "health check name must match manager.name");
   assert(healthy.status === "up", "health check must report status 'up' while open");
   assert(
-    typeof healthy.latency === "number" && Number.isFinite(healthy.latency) && healthy.latency >= 0,
+    isFiniteNumber(healthy.latency) && healthy.latency >= 0,
     "health check latency must be a non-negative finite number",
   );
 

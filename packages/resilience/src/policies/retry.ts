@@ -1,4 +1,4 @@
-import { silenceRejection } from "@sunxjs/core/internal";
+import { isFiniteNumber, isFunc, silenceRejection } from "@sunxjs/core/internal";
 import type {
   ExecuteOptions,
   ResilienceContext,
@@ -136,7 +136,7 @@ export class RetryPolicy implements ResiliencePolicy {
     fn: (context: ResilienceContext) => T | Promise<T>,
     options?: ExecuteOptions,
   ): Promise<T> {
-    if (typeof fn !== "function") {
+    if (!isFunc(fn)) {
       throw new ResilienceConfigurationError("execute() requires a function.");
     }
     const signal = options?.signal;
@@ -253,7 +253,7 @@ export class RetryPolicy implements ResiliencePolicy {
   #computeDelay(attempt: number, previousDelay: number, error: unknown, result: unknown): number {
     if (this.#retryAfter) {
       const hinted = this.#retryAfter(error, result, attempt);
-      if (typeof hinted === "number" && Number.isFinite(hinted) && hinted >= 0) {
+      if (isFiniteNumber(hinted) && hinted >= 0) {
         return Math.round(Math.min(this.#maxDelay, hinted));
       }
     }

@@ -1,4 +1,5 @@
 import path from "node:path";
+import { isString } from "@sunxjs/core/internal";
 
 /** 原子写入临时文件前缀；列举时会自动忽略，防止在途写入泄露。 */
 export const TEMP_FILE_PREFIX = ".sunx-tmp-";
@@ -9,7 +10,7 @@ export const META_FILE_SUFFIX = ".meta.json";
 export function isErrnoWithCode(error: unknown, codes: readonly string[]): boolean {
   if (typeof error !== "object" || error === null || !("code" in error)) return false;
   const code = (error as { code?: unknown }).code;
-  return typeof code === "string" && codes.includes(code);
+  return isString(code) && codes.includes(code);
 }
 
 /** 判断规范化绝对路径 `candidate` 是否位于 `root` 之内（含等于 `root`）。 */

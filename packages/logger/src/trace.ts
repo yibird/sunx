@@ -1,6 +1,7 @@
 import type { LogContext } from "@sunxjs/core";
 import { getLogContext } from "./context.ts";
 import type { TraceContext } from "./types.ts";
+import { isString } from "@sunxjs/core/internal";
 
 const HEX_TABLE: readonly string[] = Array.from({ length: 256 }, (_, i) =>
   i.toString(16).padStart(2, "0"),
@@ -103,12 +104,12 @@ function parseHexByte(str: string, offset: number): number {
 
 /** 校验字符串是否为合法 W3C `traceId`（32 位小写十六进制且非全零）。 */
 export function isValidTraceId(value: unknown): value is string {
-  return typeof value === "string" && isLowerHexNonZero(value, 32);
+  return isString(value) && isLowerHexNonZero(value, 32);
 }
 
 /** 校验字符串是否为合法 W3C `spanId`（16 位小写十六进制且非全零）。 */
 export function isValidSpanId(value: unknown): value is string {
-  return typeof value === "string" && isLowerHexNonZero(value, 16);
+  return isString(value) && isLowerHexNonZero(value, 16);
 }
 
 /**
@@ -120,7 +121,7 @@ export function isValidSpanId(value: unknown): value is string {
  * - 十六进制规范化为小写；解析失败返回 `undefined`。
  */
 export function parseTraceparent(header: string | null | undefined): TraceContext | undefined {
-  if (typeof header !== "string") return undefined;
+  if (!isString(header)) return undefined;
   const rawLen = header.length;
   if (rawLen < 55) return undefined;
   let s = 0;
@@ -263,9 +264,9 @@ export function createTraceContext(incomingHeader?: string | null): TraceContext
 export function createTraceparentHeader(context?: LogContext): string | undefined {
   const source = context ?? getLogContext();
   if (!source) return undefined;
-  const traceId = typeof source.traceId === "string" ? source.traceId.toLowerCase() : undefined;
-  const spanId = typeof source.spanId === "string" ? source.spanId.toLowerCase() : undefined;
+  const traceId = isString(source.traceId) ? source.traceId.toLowerCase() : undefined;
+  const spanId = isString(source.spanId) ? source.spanId.toLowerCase() : undefined;
   if (!isValidTraceId(traceId) || !isValidSpanId(spanId)) return undefined;
-  const flags = typeof source.traceFlags === "string" ? source.traceFlags : "01";
+  const flags = isString(source.traceFlags) ? source.traceFlags : "01";
   return formatTraceparent({ traceId, spanId, traceFlags: flags });
 }

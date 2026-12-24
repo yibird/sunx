@@ -1,4 +1,4 @@
-import { isPromiseLike } from "@sunxjs/core/internal";
+import { isArray, isFunc, isPromiseLike } from "@sunxjs/core/internal";
 import { CacheConfigurationError } from "../errors.ts";
 import type { CacheStoreContext } from "./store-context.ts";
 import { normalizeTtl, type KeyToken } from "./utils.ts";
@@ -44,7 +44,7 @@ export class CacheReader {
 
     const token = this.host.guard.capture(target);
     try {
-      if (typeof remote.getWithTtl === "function") {
+      if (isFunc(remote.getWithTtl)) {
         const startedAt = performance.now();
         const entry = await readRemoteWithTtl(remote, target, this.host.readError);
         if (entry === undefined) return undefined;
@@ -75,7 +75,7 @@ export class CacheReader {
 
   async mgetValue<T>(keys: readonly string[]): Promise<Map<string, T>> {
     this.host.assertOpen();
-    if (!Array.isArray(keys)) {
+    if (!isArray(keys)) {
       throw new CacheConfigurationError("Cache mget keys must be an array.");
     }
 
@@ -94,7 +94,7 @@ export class CacheReader {
       [];
 
     if (this.host.local) {
-      if (typeof this.host.local.mget === "function") {
+      if (isFunc(this.host.local.mget)) {
         const raws = await readStoreBatch(
           this.host.local,
           "local",
@@ -143,7 +143,7 @@ export class CacheReader {
     }
 
     if (this.host.remote && misses.length > 0) {
-      if (this.host.local && typeof this.host.remote.mgetWithTtl === "function") {
+      if (this.host.local && isFunc(this.host.remote.mgetWithTtl)) {
         const tokens = misses.map((item) => this.host.guard.capture(item.target));
         const startedAt = performance.now();
         try {
@@ -174,7 +174,7 @@ export class CacheReader {
         } finally {
           for (const token of tokens) this.host.guard.release(token);
         }
-      } else if (typeof this.host.remote.mget === "function") {
+      } else if (isFunc(this.host.remote.mget)) {
         const tokens = this.host.local
           ? misses.map((item) => this.host.guard.capture(item.target))
           : undefined;

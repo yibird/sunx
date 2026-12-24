@@ -55,6 +55,7 @@ import type {
   IdempotencyLockHandle,
   IdempotencyServiceOptions,
 } from "./types.ts";
+import { isArray, isFunc, isString } from "@sunxjs/core/internal";
 
 /**
  * 幂等核心服务门面：
@@ -148,8 +149,8 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
     if (
       typeof observer !== "object" ||
       observer === null ||
-      Array.isArray(observer) ||
-      typeof observer.onOperation !== "function"
+      isArray(observer) ||
+      !isFunc(observer.onOperation)
     ) {
       throw new IdempotencyConfigurationError("Idempotency observer must implement onOperation().");
     }
@@ -466,7 +467,7 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
       waiter.resolve();
     }
     this.#inFlightNotify.clear();
-    if (this.#ownsStore && typeof this.#store.close === "function") {
+    if (this.#ownsStore && isFunc(this.#store.close)) {
       await this.#store.close();
     }
   }
@@ -485,7 +486,7 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
 
   #qualifyExecuteKey(key: string, keyPrefix: string | undefined): string {
     if (keyPrefix === undefined || keyPrefix.length === 0) return key;
-    if (typeof keyPrefix !== "string" || /\s/.test(keyPrefix)) {
+    if (!isString(keyPrefix) || /\s/.test(keyPrefix)) {
       throw new IdempotencyConfigurationError("keyPrefix must be a string without whitespace.");
     }
     return `${keyPrefix}:${key}`;

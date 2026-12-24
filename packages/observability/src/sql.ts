@@ -1,4 +1,4 @@
-import { isNonNegativeFinite } from "@sunxjs/core/internal";
+import { isFunc, isNonEmptyString, isNonNegativeFinite } from "@sunxjs/core/internal";
 import { createBoundedCache, tagTelemetrySource } from "./internal.ts";
 import {
   errorTypeOf,
@@ -37,7 +37,7 @@ export interface SqlTelemetryOptions {
 }
 
 function nonEmptyString(value: unknown): string | undefined {
-  return typeof value === "string" && value.length > 0 ? value : undefined;
+  return isNonEmptyString(value) ? value : undefined;
 }
 
 function nonEmptyOrUnknown(value: unknown): string {
@@ -110,7 +110,7 @@ export function sqlTelemetry(telemetry: Telemetry, options: SqlTelemetryOptions 
           safeTelemetry(() => telemetry.counter?.("sql.errors", 1, errorAttributes));
         }
 
-        if (typeof telemetry.startSpan === "function") {
+        if (isFunc(telemetry.startSpan)) {
           const statement = nonEmptyString(observation.statement);
           const spanAttributes: TelemetryAttributes = {
             "db.system": adapter,

@@ -1,5 +1,6 @@
 import type { EntityManager } from "typeorm";
 import { TransactionFinishedError } from "../errors.ts";
+import { isFunc } from "@sunxjs/core/internal";
 
 /** 包装事务 `EntityManager`：事务提交或回滚后继续调用任何方法都会抛出 `TransactionFinishedError`。 */
 export function createGuardedManager(
@@ -16,7 +17,7 @@ export function createGuardedManager(
         );
       }
       const value = Reflect.get(target, prop, receiver);
-      if (typeof value === "function") {
+      if (isFunc(value)) {
         return (...args: unknown[]) => {
           if (isFinished()) {
             throw new TransactionFinishedError(

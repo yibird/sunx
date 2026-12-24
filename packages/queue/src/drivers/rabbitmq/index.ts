@@ -1,4 +1,12 @@
-import { errorMessage, isNonArrayObject, isRecord } from "@sunxjs/core/internal";
+import {
+  errorMessage,
+  isFunc,
+  isNonArrayObject,
+  isNumber,
+  isRecord,
+  isString,
+  isUint8Array,
+} from "@sunxjs/core/internal";
 import {
   systemQueueClock,
   type DriverConsumeOptions,
@@ -90,7 +98,7 @@ export class RabbitMQQueueDriver implements QueueDriver {
     }
     if (
       options.prefix !== undefined &&
-      (typeof options.prefix !== "string" || options.prefix.trim() === "")
+      (!isString(options.prefix) || options.prefix.trim() === "")
     ) {
       throw new QueueConfigurationError("RabbitMQQueueDriver prefix must be a non-empty string.");
     }
@@ -120,7 +128,7 @@ export class RabbitMQQueueDriver implements QueueDriver {
       options.maxDeadLetterMeta === undefined
         ? 10_000
         : assertInteger(options.maxDeadLetterMeta, 1, Number.MAX_SAFE_INTEGER, "maxDeadLetterMeta");
-    if (options.onError !== undefined && typeof options.onError !== "function") {
+    if (options.onError !== undefined && !isFunc(options.onError)) {
       throw new QueueConfigurationError("RabbitMQQueueDriver onError must be a function.");
     }
 
@@ -446,18 +454,14 @@ export class RabbitMQQueueDriver implements QueueDriver {
   #decodeMessage(msg: RabbitAsyncMessageLike, queue: string): WireEnvelope | undefined {
     try {
       let rawValue: unknown = msg.body;
-      if (rawValue instanceof Uint8Array) {
+      if (isUint8Array(rawValue)) {
         rawValue = JSON.parse(decoder.decode(rawValue));
-      } else if (typeof rawValue === "string") {
+      } else if (isString(rawValue)) {
         rawValue = JSON.parse(rawValue);
       }
       if (!isRecord(rawValue)) return undefined;
       const raw = rawValue as Partial<WireEnvelope>;
-      if (
-        typeof raw.id !== "string" ||
-        typeof raw.name !== "string" ||
-        typeof raw.payload !== "string"
-      ) {
+      if (!isString(raw.id) || !isString(raw.name) || !isString(raw.payload)) {
         return undefined;
       }
       return {
@@ -468,12 +472,12 @@ export class RabbitMQQueueDriver implements QueueDriver {
         headers: isRecord(raw.headers)
           ? (raw.headers as Record<string, string>)
           : Object.freeze({}),
-        attempt: typeof raw.attempt === "number" ? raw.attempt : 0,
-        maxAttempts: typeof raw.maxAttempts === "number" ? raw.maxAttempts : 1,
+        attempt: isNumber(raw.attempt) ? raw.attempt : 0,
+        maxAttempts: isNumber(raw.maxAttempts) ? raw.maxAttempts : 1,
         ...(raw.priority === undefined ? {} : { priority: raw.priority }),
         ...(raw.backoff === undefined ? {} : { backoff: raw.backoff }),
         ...(raw.timeout === undefined ? {} : { timeout: raw.timeout }),
-        createdAt: typeof raw.createdAt === "number" ? raw.createdAt : this.#clock.now(),
+        createdAt: isNumber(raw.createdAt) ? raw.createdAt : this.#clock.now(),
         ...(raw.driverOptions === undefined ? {} : { driverOptions: raw.driverOptions }),
       };
     } catch {

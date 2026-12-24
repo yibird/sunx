@@ -17,13 +17,14 @@ import type { SessionOptions } from "./session/index.ts";
 import type { HttpMiddleware, HttpMiddlewareFn } from "./types.ts";
 import type { ResponseSchemaMode } from "./validation/index.ts";
 import type { GatewayInput } from "./ws/index.ts";
+import { isArray, isFunc, isString, isSymbol } from "@sunxjs/core/internal";
 
 export function assertOptionKeys<T extends object>(
   name: string,
   options: T,
   allowed: readonly (keyof NoInfer<T> & string)[],
 ): void {
-  if (!options || typeof options !== "object" || Array.isArray(options)) {
+  if (!options || typeof options !== "object" || isArray(options)) {
     throw new HttpDefinitionError(`${name} options must be an object.`);
   }
   for (const key of Object.keys(options)) {
@@ -77,22 +78,20 @@ export const HTTP_OPTIONS = createToken<HttpModuleOptions>("sunx:http:options");
 
 function controllerFromProvider(p: ProviderLike): InjectionToken<object> | undefined {
   let token: unknown, value: unknown;
-  if (typeof p === "function") token = value = p;
+  if (isFunc(p)) token = value = p;
   else if (p && typeof p === "object") {
     token = p.provide;
     if ("useClass" in p) value = p.useClass;
     else if ("useValue" in p) value = p.useValue;
     else return undefined;
   } else return undefined;
-  if (typeof token !== "function" && typeof token !== "string" && typeof token !== "symbol")
-    return undefined;
-  const ctor =
-    typeof value === "function"
-      ? value
-      : value && typeof value === "object"
-        ? (value as object).constructor
-        : undefined;
-  return typeof ctor === "function" && getControllerMetadata(ctor)
+  if (!isFunc(token) && !isString(token) && !isSymbol(token)) return undefined;
+  const ctor = isFunc(value)
+    ? value
+    : value && typeof value === "object"
+      ? (value as object).constructor
+      : undefined;
+  return isFunc(ctor) && getControllerMetadata(ctor)
     ? (token as InjectionToken<object>)
     : undefined;
 }
@@ -103,8 +102,7 @@ export function controllersFromModules(
   const entries: ControllerEntry[] = [];
   const visited = new Set<ModuleInput>();
   for (const def of modules) {
-    if (!def || (typeof def !== "object" && typeof def !== "function") || visited.has(def))
-      continue;
+    if (!def || (typeof def !== "object" && !isFunc(def)) || visited.has(def)) continue;
     visited.add(def);
     const modDef = readModuleDefinition(def);
     const base = (modDef as Partial<DynamicModule>).module;
@@ -150,7 +148,7 @@ function buildModule(
 
 export class HttpModule {
   static forRoot(options: HttpModuleOptions = {}): DynamicModule {
-    if (!options || typeof options !== "object" || Array.isArray(options)) {
+    if (!options || typeof options !== "object" || isArray(options)) {
       throw new HttpDefinitionError("HttpModule.forRoot() options must be an object.");
     }
     return buildModule(options.imports, { provide: HTTP_OPTIONS, useValue: options });
@@ -159,16 +157,16 @@ export class HttpModule {
   static forRootAsync<const D extends readonly ProviderDependency[] = readonly []>(
     options: HttpModuleAsyncOptions<D>,
   ): DynamicModule {
-    if (!options || typeof options !== "object" || Array.isArray(options)) {
+    if (!options || typeof options !== "object" || isArray(options)) {
       throw new HttpDefinitionError("HttpModule.forRootAsync() options must be an object.");
     }
-    if (typeof options.useFactory !== "function") {
+    if (!isFunc(options.useFactory)) {
       throw new HttpDefinitionError("HttpModule.forRootAsync() requires a useFactory function.");
     }
-    if (options.imports !== undefined && !Array.isArray(options.imports)) {
+    if (options.imports !== undefined && !isArray(options.imports)) {
       throw new HttpDefinitionError("HttpModule.forRootAsync() imports must be an array.");
     }
-    if (options.inject !== undefined && !Array.isArray(options.inject)) {
+    if (options.inject !== undefined && !isArray(options.inject)) {
       throw new HttpDefinitionError("HttpModule.forRootAsync() inject must be an array.");
     }
     return buildModule(options.imports, {
@@ -177,7 +175,7 @@ export class HttpModule {
       useFactory: async (...deps: unknown[]) => {
         const res = await options.useFactory(...(deps as ResolvedDependencies<D>));
         if (res === undefined) return {};
-        if (!res || typeof res !== "object" || Array.isArray(res)) {
+        if (!res || typeof res !== "object" || isArray(res)) {
           throw new HttpDefinitionError(
             "HttpModule.forRootAsync() factory must return an options object or undefined.",
           );

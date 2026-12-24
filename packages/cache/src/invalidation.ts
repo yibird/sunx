@@ -1,4 +1,10 @@
-import { isNonNullObject } from "@sunxjs/core/internal";
+import {
+  isArray,
+  isFiniteNumber,
+  isNonEmptyString,
+  isObject,
+  isString,
+} from "@sunxjs/core/internal";
 import type { CacheInvalidationMessage } from "./contracts.ts";
 
 export const MAX_INVALIDATION_KEYS = 1_024;
@@ -8,27 +14,21 @@ export function isInvalidationMessage(
   value: unknown,
   maxKeyLength: number,
 ): value is CacheInvalidationMessage {
-  if (!isNonNullObject(value) || value.version !== 1) return false;
-  if (typeof value.id !== "string" || !value.id.length || typeof value.namespace !== "string")
-    return false;
-  if (
-    typeof value.origin !== "string" ||
-    !value.origin.length ||
-    typeof value.createdAt !== "number" ||
-    !Number.isFinite(value.createdAt)
-  )
-    return false;
-  const { keys, pattern, clear } = value;
+  if (!isObject(value)) return false;
+  const msg = value as Record<string, unknown>;
+  if (msg.version !== 1) return false;
+  if (!isNonEmptyString(msg.id) || !isString(msg.namespace)) return false;
+  if (!isNonEmptyString(msg.origin) || !isFiniteNumber(msg.createdAt)) return false;
+  const { keys, pattern, clear } = msg;
   if (
     Number(keys !== undefined) + Number(pattern !== undefined) + Number(clear !== undefined) !==
     1
   )
     return false;
-  const validKey = (key: unknown) =>
-    typeof key === "string" && key.length > 0 && key.length <= maxKeyLength;
+  const validKey = (key: unknown) => isNonEmptyString(key) && key.length <= maxKeyLength;
   if (keys !== undefined)
     return (
-      Array.isArray(keys) &&
+      isArray(keys) &&
       keys.length > 0 &&
       keys.length <= MAX_INVALIDATION_KEYS &&
       keys.every(validKey)

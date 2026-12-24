@@ -1,6 +1,7 @@
 import type { CacheSetOptions, JsonValue } from "../contracts.ts";
 import { CacheConfigurationError, CacheKeyError } from "../errors.ts";
 import { assertScopePrefix, type CacheFactory, type Writable } from "./utils.ts";
+import { isArray, isMap, isString } from "@sunxjs/core/internal";
 
 /** 绑定前缀的轻量缓存视图；共享父级 `Cache` 的分层存储、Singleflight 与观测器，`clear()` 仅清理当前前缀。 */
 export interface ScopedCache<Value = JsonValue> {
@@ -41,13 +42,13 @@ export function createScopedCacheView<Value>(
 ): ScopedCache<Value> {
   const withPrefix = `${scopePrefix}:`;
   const qualifyKey = (key: string): string => {
-    if (typeof key !== "string" || key.length === 0) {
+    if (!isString(key) || key.length === 0) {
       throw new CacheKeyError("Cache key must be a non-empty string.");
     }
     return `${withPrefix}${key}`;
   };
   const qualifyPattern = (pattern: string): string => {
-    if (typeof pattern !== "string" || pattern.length === 0) {
+    if (!isString(pattern) || pattern.length === 0) {
       throw new CacheKeyError("Cache pattern must be a non-empty string.");
     }
     return `${withPrefix}${pattern}`;
@@ -64,7 +65,7 @@ export function createScopedCacheView<Value>(
       return root.get<T>(qualifyKey(key));
     },
     async mget<T = unknown>(keys: readonly string[]): Promise<Map<string, T>> {
-      if (!Array.isArray(keys)) {
+      if (!isArray(keys)) {
         throw new CacheConfigurationError("Cache mget keys must be an array.");
       }
       const qualified = keys.map(qualifyKey);
@@ -84,18 +85,18 @@ export function createScopedCacheView<Value>(
         | ReadonlyMap<string, Writable<Value, T>>,
       options?: CacheSetOptions,
     ): Promise<void> {
-      if (entries instanceof Map) {
+      if (isMap(entries)) {
         const mapped = new Map<string, Writable<Value, T>>();
         for (const [k, v] of entries) mapped.set(qualifyKey(k), v);
         return root.mset<T>(mapped, options);
       }
-      if (!Array.isArray(entries)) {
+      if (!isArray(entries)) {
         throw new CacheConfigurationError(
           "Cache mset entries must be a Map or an array of [key, value] pairs.",
         );
       }
       const mapped = entries.map((entry) => {
-        if (!Array.isArray(entry) || entry.length < 2) {
+        if (!isArray(entry) || entry.length < 2) {
           throw new CacheConfigurationError("Each Cache mset entry must be a [key, value] pair.");
         }
         return [qualifyKey(entry[0]), entry[1] as Writable<Value, T>] as const;
@@ -106,7 +107,7 @@ export function createScopedCacheView<Value>(
       return root.del(qualifyKey(key));
     },
     mdel(keys: readonly string[]): Promise<number> {
-      if (!Array.isArray(keys)) {
+      if (!isArray(keys)) {
         throw new CacheConfigurationError("Cache mdel keys must be an array.");
       }
       return root.mdel(keys.map(qualifyKey));

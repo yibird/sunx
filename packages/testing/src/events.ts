@@ -1,5 +1,6 @@
 import { createEventBus, type EventBus, type EventMap } from "@sunxjs/core";
 import { TestingAssertionError } from "./errors.ts";
+import { isFunc, isNumber } from "@sunxjs/core/internal";
 
 /** 单条已录制的 `EventBus` 事件记录。 */
 export interface RecordedEvent<T = unknown> {
@@ -187,7 +188,7 @@ export function createEventRecorder<Events extends object = EventMap>(
       countOrPredicate?: number | ((payload: Events[K]) => boolean),
     ): void {
       const matches = recordsOf(event);
-      if (typeof countOrPredicate === "number") {
+      if (isNumber(countOrPredicate)) {
         if (matches.length !== countOrPredicate) {
           throw new TestingAssertionError(
             `Expected event "${event}" to be emitted ${countOrPredicate} time(s), but got ${matches.length}.`,
@@ -196,7 +197,7 @@ export function createEventRecorder<Events extends object = EventMap>(
         }
         return;
       }
-      if (typeof countOrPredicate === "function") {
+      if (isFunc(countOrPredicate)) {
         if (!matches.some((entry) => countOrPredicate(entry.payload))) {
           throw new TestingAssertionError(
             `Expected event "${event}" to be emitted with a payload matching predicate (${matches.length} event(s) recorded).`,

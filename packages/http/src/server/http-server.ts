@@ -36,6 +36,7 @@ import {
   type RouteRuntime,
 } from "./types.ts";
 import { checkPort, toInjectRequest } from "./utils.ts";
+import { isBoolean, isFunc, isPromise } from "@sunxjs/core/internal";
 
 /**
  * Bun-native HTTP & WebSocket server hosting `@sunxjs/http` routes, middleware, SSE, and gateways.
@@ -184,7 +185,7 @@ export class HttpServer {
         `Cannot attach telemetry middleware after routes have been compiled or in state "${this.#state}".`,
       );
     }
-    if (!middleware || typeof middleware.handle !== "function") {
+    if (!middleware || !isFunc(middleware.handle)) {
       throw new HttpDefinitionError("Telemetry middleware must implement handle().");
     }
     const source = (middleware as unknown as Record<PropertyKey, unknown>)[TELEMETRY_SOURCE];
@@ -219,7 +220,7 @@ export class HttpServer {
       if (m.length !== 4 || m === "POST" || m.toUpperCase() !== "HEAD") {
         try {
           const res = this.#dispatch(input as BunRequest, undefined, undefined, m);
-          return res instanceof Promise ? res : Promise.resolve(res);
+          return isPromise(res) ? res : Promise.resolve(res);
         } catch (err) {
           return Promise.reject(err);
         }
@@ -322,7 +323,7 @@ export class HttpServer {
   setLogRoutes(enabled: boolean): void {
     if (this.#state !== "idle")
       throw new HttpDefinitionError(`Cannot change logRoutes in state "${this.#state}".`);
-    if (typeof enabled !== "boolean") throw new HttpDefinitionError("logRoutes must be a boolean.");
+    if (!isBoolean(enabled)) throw new HttpDefinitionError("logRoutes must be a boolean.");
     this.#logRoutes = enabled;
   }
 

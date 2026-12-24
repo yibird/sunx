@@ -24,6 +24,7 @@ import {
   type GraphQLHttpMiddleware,
   type GraphQLServerOptions,
 } from "./server/options.ts";
+import { isArray, isBoolean, isFunc } from "@sunxjs/core/internal";
 
 /** `GraphQLModule` 配置项 DI Token。 */
 export const GRAPHQL_OPTIONS = createToken<GraphQLModuleOptions>("sunx:graphql:options");
@@ -70,7 +71,7 @@ Object.defineProperty(GraphQLMiddleware, AUTO_MIDDLEWARE, {
 });
 
 function assertBooleanOption(value: unknown, label: string): void {
-  if (value !== undefined && typeof value !== "boolean") {
+  if (value !== undefined && !isBoolean(value)) {
     throw new GraphQLConfigurationError(`${label} must be a boolean.`);
   }
 }
@@ -103,7 +104,7 @@ function buildDynamicModule(
           logger: Logger,
           eventBus: EventBus,
         ) => {
-          if (!options || typeof options !== "object" || Array.isArray(options)) {
+          if (!options || typeof options !== "object" || isArray(options)) {
             throw new GraphQLConfigurationError("GraphQLModule options must be a plain object.");
           }
           assertBooleanOption(options.global, "GraphQLModule global");
@@ -131,7 +132,7 @@ function buildDynamicModule(
  */
 export class GraphQLModule {
   static forRoot(options: GraphQLModuleOptions = {}): DynamicModule {
-    if (!options || typeof options !== "object" || Array.isArray(options)) {
+    if (!options || typeof options !== "object" || isArray(options)) {
       throw new GraphQLConfigurationError(
         "GraphQLModule.forRoot() options must be a plain object.",
       );
@@ -147,12 +148,12 @@ export class GraphQLModule {
   static forRootAsync<const D extends readonly ProviderDependency[] = readonly []>(
     options: GraphQLModuleAsyncOptions<D>,
   ): DynamicModule {
-    if (!options || typeof options !== "object" || Array.isArray(options)) {
+    if (!options || typeof options !== "object" || isArray(options)) {
       throw new GraphQLConfigurationError(
         "GraphQLModule.forRootAsync() options must be a plain object.",
       );
     }
-    if (typeof options.useFactory !== "function") {
+    if (!isFunc(options.useFactory)) {
       throw new GraphQLConfigurationError(
         "GraphQLModule.forRootAsync() requires a useFactory function.",
       );
@@ -164,7 +165,7 @@ export class GraphQLModule {
       inject: (options.inject ?? []) as readonly ProviderDependency[],
       useFactory: async (...deps: unknown[]) => {
         const resolved = await options.useFactory(...(deps as ResolvedDependencies<D>));
-        if (!resolved || typeof resolved !== "object" || Array.isArray(resolved)) {
+        if (!resolved || typeof resolved !== "object" || isArray(resolved)) {
           return resolved;
         }
         return options.autoMount !== undefined && resolved.autoMount === undefined

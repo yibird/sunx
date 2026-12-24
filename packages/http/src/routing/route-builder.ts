@@ -12,6 +12,7 @@ import type { HttpMethod, MetadataKey, RouteResult } from "../types.ts";
 import { assertRouteSchemas } from "../validation/schema.ts";
 import type { RouteSchemas } from "../validation/types.ts";
 import type { RouteContext } from "./types.ts";
+import { isArray, isFunc, isObject, isString, isSymbol } from "@sunxjs/core/internal";
 
 const VALID_METHODS = new Set<string>(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
 const ROUTE_EXTRA_KEYS = new Set(["name", "middleware", "metadata", "decorators"]);
@@ -132,16 +133,16 @@ export interface RecordedFunctionalRoute {
 }
 
 export const isPlainObj = (v: unknown): v is Readonly<Record<string, unknown>> =>
-  v !== null && typeof v === "object" && !Array.isArray(v);
+  isObject(v) && !isArray(v);
 
 export function assertMetadataEntries(entries: unknown, label: string): readonly MetadataEntry[] {
   if (entries === undefined) return [];
-  if (!Array.isArray(entries)) {
+  if (!isArray(entries)) {
     throw new HttpDefinitionError(`${label} metadata must be an array of [key, value] entries.`);
   }
   for (let i = 0; i < entries.length; i++) {
     const item = entries[i];
-    if (!Array.isArray(item) || item.length !== 2 || typeof item[0] !== "symbol") {
+    if (!isArray(item) || item.length !== 2 || !isSymbol(item[0])) {
       throw new HttpDefinitionError(
         `${label} metadata[${i}] must be a [MetadataKey, value] tuple.`,
       );
@@ -155,7 +156,7 @@ export function assertDecoratorList<T extends Function>(
   label: string,
 ): readonly T[] {
   if (list === undefined) return [];
-  if (!Array.isArray(list) || !list.every((fn) => typeof fn === "function")) {
+  if (!isArray(list) || !list.every((fn) => isFunc(fn))) {
     throw new HttpDefinitionError(`${label} decorators must be an array of decorator functions.`);
   }
   return list as readonly T[];
@@ -194,10 +195,10 @@ function parseFunctionalRouteArgs(
   } else if (args.length === 2) {
     const first = args[0];
     fn = args[1];
-    if (typeof first === "string") {
+    if (isString(first)) {
       path = first;
     } else if (isPlainObj(first)) {
-      if (typeof first["path"] !== "string") {
+      if (!isString(first["path"])) {
         throw new HttpDefinitionError(
           `Single-options ${label}(options, handler) requires a string "path" property.`,
         );
@@ -210,7 +211,7 @@ function parseFunctionalRouteArgs(
       );
     }
   } else if (args.length === 3) {
-    if (typeof args[0] !== "string") {
+    if (!isString(args[0])) {
       throw new HttpDefinitionError(`${label}(path, options, handler) requires a string path.`);
     }
     if (args[1] !== undefined && !isPlainObj(args[1])) {
@@ -230,13 +231,13 @@ function parseFunctionalRouteArgs(
     );
   }
 
-  if (typeof fn !== "function") {
+  if (!isFunc(fn)) {
     throw new HttpDefinitionError(`${label}() requires a route handler function.`);
   }
 
   let explicitName: string | undefined;
   if (rawOptions?.name !== undefined) {
-    if (typeof rawOptions.name !== "string" || rawOptions.name.trim() === "") {
+    if (!isString(rawOptions.name) || rawOptions.name.trim() === "") {
       throw new HttpDefinitionError(`${label}() option "name" must be a non-empty string.`);
     }
     if (rawOptions.name.trim() === "constructor") {
@@ -244,7 +245,7 @@ function parseFunctionalRouteArgs(
     }
     explicitName = rawOptions.name.trim();
   }
-  if (rawOptions?.middleware !== undefined && !Array.isArray(rawOptions.middleware)) {
+  if (rawOptions?.middleware !== undefined && !isArray(rawOptions.middleware)) {
     throw new HttpDefinitionError(`${label}() option "middleware" must be an array.`);
   }
 
@@ -288,7 +289,7 @@ export function createRouteBuilder(
     options: mkVerb("OPTIONS", false, "r.options") as RouteVerbMethod,
     sse: mkVerb("GET", true, "r.sse") as SseRouteMethod,
     route: ((rawMethod: unknown, ...rest: unknown[]): ControllerRouteBuilder => {
-      if (typeof rawMethod !== "string") {
+      if (!isString(rawMethod)) {
         throw new HttpDefinitionError("r.route(method, ...) requires a valid HTTP method string.");
       }
       const upper = rawMethod.trim().toUpperCase();

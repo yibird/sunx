@@ -1,4 +1,4 @@
-import { errorMessage } from "@sunxjs/core/internal";
+import { errorMessage, isArray, isError, isNonEmptyString, isString } from "@sunxjs/core/internal";
 import { setProp } from "./internal.ts";
 import type { LogSerializer } from "./types.ts";
 
@@ -23,7 +23,7 @@ const ERROR_ANCESTOR_STACK: Error[] = [];
  * 非 `Error` 值原样交由后续清洗阶段处理。
  */
 export function serializeError(value: unknown, maxDepth = DEFAULT_MAX_ERROR_DEPTH): unknown {
-  if (!(value instanceof Error)) return value;
+  if (!isError(value)) return value;
   return serializeErrorInner(value, 0, Math.max(1, maxDepth), ERROR_ANCESTOR_STACK.length);
 }
 
@@ -41,8 +41,8 @@ function serializeErrorInner(
   ERROR_ANCESTOR_STACK.push(error);
   try {
     const out: Record<string, unknown> = {
-      name: typeof error.name === "string" && error.name.length > 0 ? error.name : "Error",
-      message: typeof error.message === "string" ? error.message : String(error.message ?? ""),
+      name: isNonEmptyString(error.name) ? error.name : "Error",
+      message: isString(error.message) ? error.message : String(error.message ?? ""),
     };
 
     const code = safeGet(error, "code");
@@ -50,7 +50,7 @@ function serializeErrorInner(
       out.code = code;
     }
 
-    if (typeof error.stack === "string" && error.stack.length > 0) {
+    if (isNonEmptyString(error.stack)) {
       out.stack = error.stack;
     }
 
@@ -72,7 +72,7 @@ function serializeErrorInner(
         setProp(
           out,
           key,
-          prop instanceof Error
+          isError(prop)
             ? depth + 1 < maxDepth
               ? serializeErrorInner(prop, depth + 1, maxDepth, stackBase)
               : { name: prop.name, message: prop.message }
@@ -82,9 +82,9 @@ function serializeErrorInner(
     }
 
     // AggregateError.errors 数组递归投影。
-    if (error instanceof AggregateError && Array.isArray(error.errors)) {
+    if (error instanceof AggregateError && isArray(error.errors)) {
       out.errors = error.errors.map((item) => {
-        if (!(item instanceof Error)) return item;
+        if (!isError(item)) return item;
         if (depth + 1 >= maxDepth) {
           return { name: item.name || "Error", message: item.message };
         }
@@ -95,7 +95,7 @@ function serializeErrorInner(
     // Error.cause 链递归投影。
     const cause = safeGet(error, "cause");
     if (cause !== undefined) {
-      if (cause instanceof Error) {
+      if (isError(cause)) {
         out.cause =
           depth + 1 < maxDepth
             ? serializeErrorInner(cause, depth + 1, maxDepth, stackBase)

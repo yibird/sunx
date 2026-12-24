@@ -3,6 +3,7 @@ import { EmailConfigurationError, EmailTransportError } from "../errors.ts";
 import { assertNoHeaderInjection } from "../normalize/validation.ts";
 import { collectRecipientAddresses, formatAddress } from "../normalize/address.ts";
 import { encodeBytesToBase64 } from "../normalize/attachments.ts";
+import { isArray, isFunc, isObject, isString } from "@sunxjs/core/internal";
 
 /** 与标准 `fetch` 兼容的最小函数签名，便于在单测中注入离线桩。 */
 export type ResendFetchLike = (
@@ -31,7 +32,7 @@ const RESEND_BATCH_CHUNK_SIZE = 100;
 
 function normalizeBaseUrl(raw: string | undefined): string {
   const value = raw ?? DEFAULT_RESEND_BASE_URL;
-  if (typeof value !== "string" || value.trim().length === 0) {
+  if (!isString(value) || value.trim().length === 0) {
     throw new EmailConfigurationError(
       "ResendEmailTransport baseUrl must be a non-empty URL string.",
     );
@@ -104,10 +105,10 @@ async function readResponseErrorMessage(response: Response): Promise<string> {
     }
     try {
       const parsed = JSON.parse(text) as { message?: unknown; error?: unknown };
-      if (typeof parsed.message === "string" && parsed.message.trim().length > 0) {
+      if (isString(parsed.message) && parsed.message.trim().length > 0) {
         return parsed.message.trim();
       }
-      if (typeof parsed.error === "string" && parsed.error.trim().length > 0) {
+      if (isString(parsed.error) && parsed.error.trim().length > 0) {
         return parsed.error.trim();
       }
     } catch {
@@ -137,11 +138,11 @@ export class ResendEmailTransport implements EmailTransport {
   readonly #fetch: ResendFetchLike;
 
   constructor(options: ResendEmailTransportOptions) {
-    if (typeof options !== "object" || options === null || Array.isArray(options)) {
+    if (typeof options !== "object" || options === null || isArray(options)) {
       throw new EmailConfigurationError("ResendEmailTransport options must be an object.");
     }
 
-    if (typeof options.apiKey !== "string" || options.apiKey.trim().length === 0) {
+    if (!isString(options.apiKey) || options.apiKey.trim().length === 0) {
       throw new EmailConfigurationError("ResendEmailTransport requires a non-empty apiKey.");
     }
     try {
@@ -165,7 +166,7 @@ export class ResendEmailTransport implements EmailTransport {
     this.#timeout = timeout;
 
     if (options.fetch !== undefined) {
-      if (typeof options.fetch !== "function") {
+      if (!isFunc(options.fetch)) {
         throw new EmailConfigurationError("ResendEmailTransport fetch must be a function.");
       }
       this.#fetch = options.fetch;
@@ -174,7 +175,7 @@ export class ResendEmailTransport implements EmailTransport {
     }
 
     if (options.name !== undefined) {
-      if (typeof options.name !== "string" || options.name.trim().length === 0) {
+      if (!isString(options.name) || options.name.trim().length === 0) {
         throw new EmailConfigurationError("ResendEmailTransport name must be a non-empty string.");
       }
       this.name = options.name.trim();
@@ -194,9 +195,8 @@ export class ResendEmailTransport implements EmailTransport {
     );
 
     const id =
-      typeof data === "object" &&
-      data !== null &&
-      typeof (data as { id?: unknown }).id === "string" &&
+      isObject(data) &&
+      isString((data as { id?: unknown }).id) &&
       (data as { id: string }).id.length > 0
         ? (data as { id: string }).id
         : undefined;
@@ -270,11 +270,9 @@ export class ResendEmailTransport implements EmailTransport {
         });
       }
 
-      const items = Array.isArray(responseData)
+      const items = isArray(responseData)
         ? responseData
-        : typeof responseData === "object" &&
-            responseData !== null &&
-            Array.isArray((responseData as { data?: unknown }).data)
+        : isObject(responseData) && isArray((responseData as { data?: unknown }).data)
           ? (responseData as { data: unknown[] }).data
           : undefined;
 
@@ -290,9 +288,8 @@ export class ResendEmailTransport implements EmailTransport {
         const message = chunk[i]!;
         const entry = items[i];
         const id =
-          typeof entry === "object" &&
-          entry !== null &&
-          typeof (entry as { id?: unknown }).id === "string" &&
+          isObject(entry) &&
+          isString((entry as { id?: unknown }).id) &&
           (entry as { id: string }).id.length > 0
             ? (entry as { id: string }).id
             : undefined;

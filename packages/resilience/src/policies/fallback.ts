@@ -1,4 +1,4 @@
-import { isRecord } from "@sunxjs/core/internal";
+import { isFunc, isRecord } from "@sunxjs/core/internal";
 import type {
   ExecuteOptions,
   ResilienceContext,
@@ -53,10 +53,10 @@ export class FallbackPolicy<TFallback = unknown> implements ResiliencePolicy<TFa
     if (!isRecord(options)) {
       throw new ResilienceConfigurationError("FallbackPolicy options must be an object.");
     }
-    if (typeof options.handler !== "function") {
+    if (!isFunc(options.handler)) {
       throw new ResilienceConfigurationError("FallbackPolicy requires a handler function.");
     }
-    if (options.shouldFallback !== undefined && typeof options.shouldFallback !== "function") {
+    if (options.shouldFallback !== undefined && !isFunc(options.shouldFallback)) {
       throw new ResilienceConfigurationError("FallbackPolicy shouldFallback must be a function.");
     }
     this.name = assertPolicyName(options.name, "fallback");
@@ -71,7 +71,7 @@ export class FallbackPolicy<TFallback = unknown> implements ResiliencePolicy<TFa
     fn: (context: ResilienceContext) => T | Promise<T>,
     options?: ExecuteOptions,
   ): Promise<T | TFallback> {
-    if (typeof fn !== "function") {
+    if (!isFunc(fn)) {
       throw new ResilienceConfigurationError("execute() requires a function.");
     }
     const signal = options?.signal;
@@ -153,5 +153,5 @@ export function fallback<TFallback = unknown>(
     | ((error: unknown, context: ResilienceContext) => TFallback | Promise<TFallback>)
     | FallbackPolicyOptions<TFallback>,
 ): FallbackPolicy<TFallback> {
-  return new FallbackPolicy(typeof options === "function" ? { handler: options } : options);
+  return new FallbackPolicy(isFunc(options) ? { handler: options } : options);
 }

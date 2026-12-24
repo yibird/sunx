@@ -1,4 +1,4 @@
-import { isRecord } from "@sunxjs/core/internal";
+import { isFunc, isRecord } from "@sunxjs/core/internal";
 import type {
   ExecuteOptions,
   RateLimitAlgorithm,
@@ -292,7 +292,7 @@ export class RateLimiterPolicy implements ResiliencePolicy {
     options?: ExecuteOptions,
     onDecision?: (decision: RateLimitDecision) => void,
   ): Promise<T> {
-    if (typeof fn !== "function") {
+    if (!isFunc(fn)) {
       throw new ResilienceConfigurationError("execute() requires a function.");
     }
     if (this.#disposed) {
@@ -378,7 +378,7 @@ export class RateLimiterPolicy implements ResiliencePolicy {
   async dispose(): Promise<void> {
     if (this.#disposed) return;
     this.#disposed = true;
-    if (this.#ownsStore && typeof this.#store.close === "function") {
+    if (this.#ownsStore && isFunc(this.#store.close)) {
       await this.#store.close();
     }
   }

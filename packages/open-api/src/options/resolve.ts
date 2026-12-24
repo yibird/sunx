@@ -1,4 +1,4 @@
-import { isRecord } from "@sunxjs/core/internal";
+import { isArray, isFunc, isRecord } from "@sunxjs/core/internal";
 import type { InjectionToken } from "@sunxjs/core";
 import { OpenApiDefinitionError } from "../errors.ts";
 import type { DocumentInfo } from "../types.ts";
@@ -110,7 +110,7 @@ export function resolveOpenApiAsyncOptions<const D extends readonly InjectionTok
   const imports =
     options.imports === undefined
       ? Object.freeze([])
-      : Array.isArray(options.imports)
+      : isArray(options.imports)
         ? Object.freeze([...options.imports])
         : (() => {
             throw new OpenApiDefinitionError("imports must be an array.");
@@ -119,13 +119,13 @@ export function resolveOpenApiAsyncOptions<const D extends readonly InjectionTok
   const inject: D =
     options.inject === undefined
       ? (Object.freeze([]) as unknown as D)
-      : Array.isArray(options.inject)
+      : isArray(options.inject)
         ? (Object.freeze([...options.inject]) as unknown as D)
         : (() => {
             throw new OpenApiDefinitionError("inject must be an array.");
           })();
 
-  if (typeof options.useFactory !== "function") {
+  if (!isFunc(options.useFactory)) {
     throw new OpenApiDefinitionError("useFactory must be a function.");
   }
   if ((inject as readonly unknown[]).length < options.useFactory.length) {

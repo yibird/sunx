@@ -1,4 +1,4 @@
-import { isRecord } from "@sunxjs/core/internal";
+import { isArray, isBigInt, isFunc, isNumber, isRecord, isString } from "@sunxjs/core/internal";
 import {
   systemIdempotencyClock,
   type AcquireInput,
@@ -70,7 +70,7 @@ export interface RedisIdempotencyStoreOptions {
 }
 
 function assertPrefix(value: unknown, label: string): string {
-  if (typeof value !== "string" || value.trim().length === 0 || /\s/.test(value)) {
+  if (!isString(value) || value.trim().length === 0 || /\s/.test(value)) {
     throw new IdempotencyConfigurationError(
       `${label} must be a non-empty string without whitespace.`,
     );
@@ -79,7 +79,7 @@ function assertPrefix(value: unknown, label: string): string {
 }
 
 function parseStoredRecord<T>(raw: unknown, fallbackKey: string): IdempotencyRecord<T> {
-  if (typeof raw !== "string") {
+  if (!isString(raw)) {
     throw new Error("Redis idempotency record payload is not a JSON string.");
   }
   const parsed = JSON.parse(raw) as Record<string, unknown>;
@@ -88,25 +88,25 @@ function parseStoredRecord<T>(raw: unknown, fallbackKey: string): IdempotencyRec
   }
   const state = parsed.state;
   const lockToken = parsed.lockToken;
-  if ((state !== "processing" && state !== "completed") || typeof lockToken !== "string") {
+  if ((state !== "processing" && state !== "completed") || !isString(lockToken)) {
     throw new Error("Redis idempotency record is missing required state or lockToken fields.");
   }
   return Object.freeze({
-    key: typeof parsed.key === "string" ? parsed.key : fallbackKey,
+    key: isString(parsed.key) ? parsed.key : fallbackKey,
     state,
     lockToken,
-    ...(typeof parsed.fingerprint === "string" ? { fingerprint: parsed.fingerprint } : {}),
+    ...(isString(parsed.fingerprint) ? { fingerprint: parsed.fingerprint } : {}),
     ...("value" in parsed && parsed.value !== undefined ? { value: parsed.value as T } : {}),
-    createdAt: typeof parsed.createdAt === "number" ? parsed.createdAt : 0,
-    updatedAt: typeof parsed.updatedAt === "number" ? parsed.updatedAt : 0,
-    expiresAt: typeof parsed.expiresAt === "number" ? parsed.expiresAt : 0,
+    createdAt: isNumber(parsed.createdAt) ? parsed.createdAt : 0,
+    updatedAt: isNumber(parsed.updatedAt) ? parsed.updatedAt : 0,
+    expiresAt: isNumber(parsed.expiresAt) ? parsed.expiresAt : 0,
   });
 }
 
 function toNumberFlag(raw: unknown): number {
-  if (typeof raw === "number") return raw;
-  if (typeof raw === "bigint") return Number(raw);
-  if (typeof raw === "string") return Number(raw);
+  if (isNumber(raw)) return raw;
+  if (isBigInt(raw)) return Number(raw);
+  if (isString(raw)) return Number(raw);
   return 0;
 }
 
@@ -127,7 +127,7 @@ export class RedisIdempotencyStore implements IdempotencyStore {
   #closed = false;
 
   constructor(options: RedisIdempotencyStoreOptions = {}) {
-    if (options === null || typeof options !== "object" || Array.isArray(options)) {
+    if (options === null || typeof options !== "object" || isArray(options)) {
       throw new IdempotencyConfigurationError("RedisIdempotencyStore options must be an object.");
     }
 
@@ -142,8 +142,8 @@ export class RedisIdempotencyStore implements IdempotencyStore {
       if (
         client === null ||
         typeof client !== "object" ||
-        Array.isArray(client) ||
-        (typeof client.send !== "function" && typeof client.call !== "function")
+        isArray(client) ||
+        (!isFunc(client.send) && !isFunc(client.call))
       ) {
         throw new IdempotencyConfigurationError(
           "RedisIdempotencyStore client must implement send(command, args) or call(command, ...args).",
@@ -152,7 +152,7 @@ export class RedisIdempotencyStore implements IdempotencyStore {
       this.#client = client;
       this.#ownsClient = options.ownsClient ?? false;
     } else {
-      if (typeof Bun === "undefined" || typeof Bun.RedisClient !== "function") {
+      if (typeof Bun === "undefined" || !isFunc(Bun.RedisClient)) {
         throw new IdempotencyConfigurationError(
           "Bun.RedisClient is unavailable in this runtime; pass a custom RedisIdempotencyClient via options.client.",
         );
@@ -197,7 +197,7 @@ export class RedisIdempotencyStore implements IdempotencyStore {
 
     try {
       const reply = await this.#eval(ACQUIRE_LUA, [redisKey], [serialized, String(input.lockTtl)]);
-      if (!Array.isArray(reply) || reply.length < 2) {
+      if (!isArray(reply) || reply.length < 2) {
         throw new Error("Unexpected Redis EVAL reply for acquire.");
       }
       const acquired = toNumberFlag(reply[0]) === 1;
@@ -228,7 +228,7 @@ export class RedisIdempotencyStore implements IdempotencyStore {
     try {
       if (input.createdAt === undefined) {
         const currentRaw = await this.#command("GET", [redisKey]);
-        if (typeof currentRaw !== "string") {
+        if (!isString(currentRaw)) {
           return false;
         }
         const current = parseStoredRecord(currentRaw, input.key);
@@ -340,9 +340,9 @@ export class RedisIdempotencyStore implements IdempotencyStore {
     if (this.#closed) return;
     this.#closed = true;
     if (!this.#ownsClient) return;
-    if (typeof this.#client.close === "function") {
+    if (isFunc(this.#client.close)) {
       await this.#client.close();
-    } else if (typeof this.#client.quit === "function") {
+    } else if (isFunc(this.#client.quit)) {
       await this.#client.quit();
     }
   }
@@ -369,7 +369,7 @@ export class RedisIdempotencyStore implements IdempotencyStore {
   }
 
   async #command(command: string, args: string[]): Promise<unknown> {
-    if (typeof this.#client.send === "function") {
+    if (isFunc(this.#client.send)) {
       return this.#client.send(command, args);
     }
     return this.#client.call!(command, ...args);

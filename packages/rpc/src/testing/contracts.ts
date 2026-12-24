@@ -3,6 +3,7 @@ import { type RpcClient, type RpcClientOptions } from "../client/types.ts";
 import type { RpcCodec } from "../codec.ts";
 import type { RpcRouter } from "../procedure.ts";
 import type { RpcServer } from "../server/index.ts";
+import { isFunc, isString, isUint8Array } from "@sunxjs/core/internal";
 
 /** 支持零端口内存直连的测试目标：`RpcServer`、`HttpApp`（含 `inject()`）或任意 `fetch` 函数。 */
 export type RpcTestTarget<TRouter extends RpcRouter<any> = RpcRouter<any>> =
@@ -25,13 +26,13 @@ export function createTestRpcClient<TRouter extends RpcRouter<any>>(
   options: TestRpcClientOptions = {},
 ): RpcClient<TRouter> {
   const defaultPrefix =
-    "prefix" in target && typeof (target as { prefix?: unknown }).prefix === "string"
+    "prefix" in target && isString((target as { prefix?: unknown }).prefix)
       ? (target as { prefix: string }).prefix
       : "/rpc";
   const baseUrl = options.baseUrl ?? `http://sunx.test${defaultPrefix}`;
 
   const fetchAdapter: (request: Request) => Promise<Response> =
-    "inject" in target && typeof target.inject === "function"
+    "inject" in target && isFunc(target.inject)
       ? (request) => target.inject(request)
       : (request) => (target as { fetch: (req: Request) => Promise<Response> }).fetch(request);
 
@@ -55,10 +56,10 @@ function assertEq<T>(caseName: string, actual: T, expected: T): void {
  * 校验元数据、对象/数组/数字/布尔/空值/Unicode 往返一致性、嵌套结构以及非法负载报错行为。
  */
 export function verifyRpcCodecContract(codec: RpcCodec): void {
-  if (!codec || typeof codec.name !== "string" || codec.name.trim().length === 0) {
+  if (!codec || !isString(codec.name) || codec.name.trim().length === 0) {
     throw new Error("RpcCodec contract failed [name]: codec.name must be a non-empty string.");
   }
-  if (typeof codec.contentType !== "string" || !codec.contentType.includes("/")) {
+  if (!isString(codec.contentType) || !codec.contentType.includes("/")) {
     throw new Error(
       "RpcCodec contract failed [contentType]: codec.contentType must be a valid MIME type.",
     );
@@ -83,7 +84,7 @@ export function verifyRpcCodecContract(codec: RpcCodec): void {
 
   for (const [name, sample] of samples) {
     const encoded = codec.encode(sample);
-    if (typeof encoded !== "string" && !(encoded instanceof Uint8Array)) {
+    if (!isString(encoded) && !isUint8Array(encoded)) {
       throw new Error(
         `RpcCodec contract failed [${name}]: encode() must return string or Uint8Array.`,
       );

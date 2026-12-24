@@ -2,6 +2,7 @@ import type { EmailAttachmentInput, NormalizedEmailAttachment } from "../contrac
 import { EmailValidationError } from "../errors.ts";
 import type { NormalizeMessageLimits } from "./types.ts";
 import { assertNoControlChars } from "./validation.ts";
+import { isArray, isArrayBuffer, isString, isUint8Array } from "@sunxjs/core/internal";
 
 /** 默认单封邮件最大附件个数。 */
 export const DEFAULT_MAX_ATTACHMENTS = 20;
@@ -87,7 +88,7 @@ async function normalizeAttachmentBytes(
 ): Promise<Uint8Array> {
   const { content, encoding } = attachment;
 
-  if (typeof content === "string") {
+  if (isString(content)) {
     if (encoding === undefined || encoding === "utf8") {
       return TEXT_ENCODER.encode(content);
     }
@@ -105,10 +106,10 @@ async function normalizeAttachmentBytes(
     );
   }
 
-  if (content instanceof Uint8Array) {
+  if (isUint8Array(content)) {
     return new Uint8Array(content);
   }
-  if (content instanceof ArrayBuffer) {
+  if (isArrayBuffer(content)) {
     return new Uint8Array(content.slice(0));
   }
   if (ArrayBuffer.isView(content)) {
@@ -139,7 +140,7 @@ export async function normalizeAttachments(
   if (attachments === undefined) {
     return EMPTY_ATTACHMENTS;
   }
-  if (!Array.isArray(attachments)) {
+  if (!isArray(attachments)) {
     throw new EmailValidationError("Email attachments must be an array.");
   }
   if (attachments.length === 0) {
@@ -157,11 +158,11 @@ export async function normalizeAttachments(
   for (let i = 0; i < attachments.length; i++) {
     const item = attachments[i];
     const field = `attachments[${i}]`;
-    if (typeof item !== "object" || item === null || Array.isArray(item)) {
+    if (typeof item !== "object" || item === null || isArray(item)) {
       throw new EmailValidationError(`Attachment "${field}" must be an object.`);
     }
 
-    if (typeof item.filename !== "string") {
+    if (!isString(item.filename)) {
       throw new EmailValidationError(`Attachment "${field}.filename" must be a string.`);
     }
     assertNoControlChars(item.filename, `${field}.filename`);
@@ -172,7 +173,7 @@ export async function normalizeAttachments(
 
     let contentType: string;
     if (item.contentType !== undefined) {
-      if (typeof item.contentType !== "string") {
+      if (!isString(item.contentType)) {
         throw new EmailValidationError(`Attachment "${field}.contentType" must be a string.`);
       }
       assertNoControlChars(item.contentType, `${field}.contentType`);
@@ -186,7 +187,7 @@ export async function normalizeAttachments(
 
     let cid: string | undefined;
     if (item.cid !== undefined) {
-      if (typeof item.cid !== "string") {
+      if (!isString(item.cid)) {
         throw new EmailValidationError(`Attachment "${field}.cid" must be a string.`);
       }
       assertNoControlChars(item.cid, `${field}.cid`);

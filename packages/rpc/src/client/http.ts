@@ -1,5 +1,6 @@
 import { httpStatusToRpcCode, isRpcStatusCode } from "../status.ts";
 import { RpcClientError, type RpcErrorEnvelope, type RpcValidationIssue } from "../errors.ts";
+import { isArray, isString } from "@sunxjs/core/internal";
 
 /**
  * 合并客户端默认头与单次调用覆盖头。
@@ -29,11 +30,11 @@ export function parseErrorEnvelope(
   try {
     const parsed = JSON.parse(rawText) as Partial<RpcErrorEnvelope>;
     const err = parsed?.error;
-    if (err && typeof err === "object" && typeof err.message === "string") {
+    if (err && typeof err === "object" && isString(err.message)) {
       const rpcCode = isRpcStatusCode(err.rpcCode) ? err.rpcCode : httpStatusToRpcCode(status);
       return new RpcClientError(procedure, rpcCode, err.message, {
         httpStatus: status,
-        ...(Array.isArray(err.issues) ? { issues: err.issues as RpcValidationIssue[] } : {}),
+        ...(isArray(err.issues) ? { issues: err.issues as RpcValidationIssue[] } : {}),
         ...(err.details !== undefined ? { details: err.details } : {}),
       });
     }

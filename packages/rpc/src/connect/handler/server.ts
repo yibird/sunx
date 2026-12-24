@@ -44,6 +44,7 @@ import {
   type ConnectServerOptions,
   type ConnectUniversalHandlerLike,
 } from "./types.ts";
+import { isBoolean, isFunc } from "@sunxjs/core/internal";
 
 /**
  * Connect & gRPC-Web 协议服务端：
@@ -81,15 +82,12 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
     if (!options || typeof options !== "object") {
       throw new RpcConfigurationError("ConnectServer options must be an object.");
     }
-    if (
-      (!options.services || options.services.length === 0) &&
-      typeof options.routes !== "function"
-    ) {
+    if ((!options.services || options.services.length === 0) && !isFunc(options.routes)) {
       throw new RpcConfigurationError(
         "ConnectServer requires at least one service in `services` or a `routes` callback.",
       );
     }
-    if (options.autoMount !== undefined && typeof options.autoMount !== "boolean") {
+    if (options.autoMount !== undefined && !isBoolean(options.autoMount)) {
       throw new RpcConfigurationError("ConnectServer autoMount must be a boolean.");
     }
     this.prefix = normalizePrefixCore(options.prefix ?? "");
@@ -327,7 +325,7 @@ export class ConnectServer implements OnApplicationShutdown, OnModuleDestroy {
             );
           }
         }
-        if (typeof factory !== "function") {
+        if (!isFunc(factory)) {
           throw new RpcConfigurationError(
             'Invalid "@connectrpc/connect" module: missing createConnectRouter().',
           );

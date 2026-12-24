@@ -22,6 +22,7 @@ import {
   verifyBytes,
 } from "./algorithms.ts";
 import { resolveCandidateKeys, matchesExpectedString, matchesAudience } from "./claims.ts";
+import { isArray, isNumber, isString } from "@sunxjs/core/internal";
 
 /**
  * 签发紧凑 JWS (`header.payload.signature`)，零第三方依赖，支持 HMAC（`HS256`/`HS384`/`HS512`）与 Web Crypto 非对称算法（`RS256`/`ES256`/`EdDSA`）。
@@ -30,7 +31,7 @@ export async function signJwt(
   payload: Readonly<Record<string, unknown>>,
   options: JwtSignOptions,
 ): Promise<string> {
-  if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
+  if (typeof payload !== "object" || payload === null || isArray(payload)) {
     throw new AuthConfigurationError("JWT payload must be a plain object.");
   }
   if (typeof options !== "object" || options === null) {
@@ -42,7 +43,7 @@ export async function signJwt(
 
   const clock = options.clock ?? systemAuthClock;
   const nowSec = Math.floor(clock.now() / 1000);
-  const iat = options.issuedAt ?? (typeof payload.iat === "number" ? payload.iat : nowSec);
+  const iat = options.issuedAt ?? (isNumber(payload.iat) ? payload.iat : nowSec);
 
   const claims: Record<string, unknown> = { ...payload, iat };
   if (options.expiresIn !== undefined) {
@@ -88,7 +89,7 @@ export async function verifyJwt<TPayload extends JwtClaims = JwtClaims>(
   if (typeof options !== "object" || options === null) {
     throw new AuthConfigurationError("verifyJwt options must be an object.");
   }
-  if (!Array.isArray(options.algorithms) || options.algorithms.length === 0) {
+  if (!isArray(options.algorithms) || options.algorithms.length === 0) {
     throw new AuthConfigurationError("verifyJwt requires a non-empty algorithms allowlist.");
   }
   const allowedAlgs = new Set<JwtAlgorithm>();
@@ -133,13 +134,13 @@ export async function verifyJwt<TPayload extends JwtClaims = JwtClaims>(
   }
 
   const alg = headerObj.alg;
-  if (typeof alg !== "string" || !allowedAlgs.has(alg as JwtAlgorithm)) {
+  if (!isString(alg) || !allowedAlgs.has(alg as JwtAlgorithm)) {
     throw new AuthUnauthenticatedError("invalid_token", {
       realm,
       message: `JWT algorithm "${String(alg)}" is not allowed.`,
     });
   }
-  if (headerObj.kid !== undefined && typeof headerObj.kid !== "string") {
+  if (headerObj.kid !== undefined && !isString(headerObj.kid)) {
     throw new AuthUnauthenticatedError("invalid_token", {
       realm,
       message: "JWT kid header must be a string.",
@@ -173,7 +174,7 @@ export async function verifyJwt<TPayload extends JwtClaims = JwtClaims>(
   const toleranceSec = clockTolerance / 1000;
 
   if (payloadObj.exp !== undefined) {
-    if (typeof payloadObj.exp !== "number" || !Number.isFinite(payloadObj.exp)) {
+    if (!isNumber(payloadObj.exp) || !Number.isFinite(payloadObj.exp)) {
       throw new AuthUnauthenticatedError("invalid_token", {
         realm,
         message: "JWT exp claim must be a finite number.",
@@ -182,14 +183,14 @@ export async function verifyJwt<TPayload extends JwtClaims = JwtClaims>(
     if (nowSec >= payloadObj.exp + toleranceSec) {
       throw new AuthUnauthenticatedError("expired", {
         realm,
-        sessionId: typeof payloadObj.jti === "string" ? payloadObj.jti : undefined,
+        sessionId: isString(payloadObj.jti) ? payloadObj.jti : undefined,
         message: "JWT has expired.",
       });
     }
   }
 
   if (payloadObj.nbf !== undefined) {
-    if (typeof payloadObj.nbf !== "number" || !Number.isFinite(payloadObj.nbf)) {
+    if (!isNumber(payloadObj.nbf) || !Number.isFinite(payloadObj.nbf)) {
       throw new AuthUnauthenticatedError("invalid_token", {
         realm,
         message: "JWT nbf claim must be a finite number.",
@@ -204,7 +205,7 @@ export async function verifyJwt<TPayload extends JwtClaims = JwtClaims>(
   }
 
   if (maxAge !== undefined) {
-    if (typeof payloadObj.iat !== "number" || !Number.isFinite(payloadObj.iat)) {
+    if (!isNumber(payloadObj.iat) || !Number.isFinite(payloadObj.iat)) {
       throw new AuthUnauthenticatedError("invalid_token", {
         realm,
         message: "JWT iat claim is required when maxAge is configured.",
@@ -213,7 +214,7 @@ export async function verifyJwt<TPayload extends JwtClaims = JwtClaims>(
     if (nowSec >= payloadObj.iat + maxAge / 1000 + toleranceSec) {
       throw new AuthUnauthenticatedError("expired", {
         realm,
-        sessionId: typeof payloadObj.jti === "string" ? payloadObj.jti : undefined,
+        sessionId: isString(payloadObj.jti) ? payloadObj.jti : undefined,
         message: "JWT exceeded maximum age.",
       });
     }

@@ -1,4 +1,12 @@
-import { isNonNegativeInteger, isPositiveInteger, isRecord } from "@sunxjs/core/internal";
+import {
+  isArray,
+  isBoolean,
+  isFunc,
+  isNonNegativeInteger,
+  isPositiveInteger,
+  isRecord,
+  isString,
+} from "@sunxjs/core/internal";
 import {
   createMetadataKey,
   SetMetadata,
@@ -122,27 +130,27 @@ export function validateIdempotentOptions(options: unknown): void {
   if (!isRecord(options)) {
     throw new IdempotencyConfigurationError("@Idempotent options must be an object.");
   }
-  if (options.key !== undefined && typeof options.key !== "function") {
+  if (options.key !== undefined && !isFunc(options.key)) {
     throw new IdempotencyConfigurationError("@Idempotent key must be a function.");
   }
   if (
     options.header !== undefined &&
-    (typeof options.header !== "string" || options.header.trim().length === 0)
+    (!isString(options.header) || options.header.trim().length === 0)
   ) {
     throw new IdempotencyConfigurationError("@Idempotent header must be a non-empty string.");
   }
   if (
     options.keyPrefix !== undefined &&
-    (typeof options.keyPrefix !== "string" || /\s/.test(options.keyPrefix))
+    (!isString(options.keyPrefix) || /\s/.test(options.keyPrefix))
   ) {
     throw new IdempotencyConfigurationError(
       "@Idempotent keyPrefix must be a string without whitespace.",
     );
   }
-  if (options.scopeByRoute !== undefined && typeof options.scopeByRoute !== "boolean") {
+  if (options.scopeByRoute !== undefined && !isBoolean(options.scopeByRoute)) {
     throw new IdempotencyConfigurationError("@Idempotent scopeByRoute must be a boolean.");
   }
-  if (options.required !== undefined && typeof options.required !== "boolean") {
+  if (options.required !== undefined && !isBoolean(options.required)) {
     throw new IdempotencyConfigurationError("@Idempotent required must be a boolean.");
   }
   for (const field of [
@@ -188,14 +196,14 @@ export function validateIdempotentOptions(options: unknown): void {
   }
   if (
     options.fingerprint !== undefined &&
-    typeof options.fingerprint !== "boolean" &&
-    typeof options.fingerprint !== "function"
+    !isBoolean(options.fingerprint) &&
+    !isFunc(options.fingerprint)
   ) {
     throw new IdempotencyConfigurationError(
       "@Idempotent fingerprint must be a boolean or function.",
     );
   }
-  if (options.shouldCacheStatus !== undefined && typeof options.shouldCacheStatus !== "function") {
+  if (options.shouldCacheStatus !== undefined && !isFunc(options.shouldCacheStatus)) {
     throw new IdempotencyConfigurationError("@Idempotent shouldCacheStatus must be a function.");
   }
   if (
@@ -207,37 +215,28 @@ export function validateIdempotentOptions(options: unknown): void {
       '@Idempotent onResponseTooLarge must be "skip" or "error".',
     );
   }
-  if (
-    options.ignoredResponseHeaders !== undefined &&
-    !Array.isArray(options.ignoredResponseHeaders)
-  ) {
+  if (options.ignoredResponseHeaders !== undefined && !isArray(options.ignoredResponseHeaders)) {
     throw new IdempotencyConfigurationError(
       "@Idempotent ignoredResponseHeaders must be an array of strings.",
     );
   }
-  if (
-    options.allowedResponseHeaders !== undefined &&
-    !Array.isArray(options.allowedResponseHeaders)
-  ) {
+  if (options.allowedResponseHeaders !== undefined && !isArray(options.allowedResponseHeaders)) {
     throw new IdempotencyConfigurationError(
       "@Idempotent allowedResponseHeaders must be an array of strings.",
     );
   }
-  if (
-    options.exposeReplayedHeader !== undefined &&
-    typeof options.exposeReplayedHeader !== "boolean"
-  ) {
+  if (options.exposeReplayedHeader !== undefined && !isBoolean(options.exposeReplayedHeader)) {
     throw new IdempotencyConfigurationError("@Idempotent exposeReplayedHeader must be a boolean.");
   }
   if (
     options.replayedHeader !== undefined &&
-    (typeof options.replayedHeader !== "string" || options.replayedHeader.trim().length === 0)
+    (!isString(options.replayedHeader) || options.replayedHeader.trim().length === 0)
   ) {
     throw new IdempotencyConfigurationError(
       "@Idempotent replayedHeader must be a non-empty string.",
     );
   }
-  if (options.exposeKeyHeader !== undefined && typeof options.exposeKeyHeader !== "boolean") {
+  if (options.exposeKeyHeader !== undefined && !isBoolean(options.exposeKeyHeader)) {
     throw new IdempotencyConfigurationError("@Idempotent exposeKeyHeader must be a boolean.");
   }
 }

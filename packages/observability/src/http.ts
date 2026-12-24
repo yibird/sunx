@@ -1,4 +1,4 @@
-import { silenceRejection } from "@sunxjs/core/internal";
+import { isFunc, isObject, silenceRejection } from "@sunxjs/core/internal";
 import { HttpError, type HttpContext, type HttpMiddleware, type HttpNext } from "@sunxjs/http";
 import { tagTelemetrySource } from "./internal.ts";
 import {
@@ -42,11 +42,7 @@ function isTimeoutReason(reason: unknown): boolean {
   if (reason instanceof HttpError) {
     return reason.status === 408 || reason.status === 504;
   }
-  return (
-    typeof reason === "object" &&
-    reason !== null &&
-    (reason as { name?: unknown }).name === "TimeoutError"
-  );
+  return isObject(reason) && (reason as { name?: unknown }).name === "TimeoutError";
 }
 
 /**
@@ -58,7 +54,7 @@ function invokeNext(
   span: TelemetrySpan | undefined,
   next: HttpNext,
 ): Promise<Response> {
-  if (span === undefined || typeof telemetry.withSpan !== "function") {
+  if (span === undefined || !isFunc(telemetry.withSpan)) {
     return next();
   }
   let invoked = false;
@@ -252,7 +248,7 @@ export function httpTelemetry(
         const route = routeOf(ctx);
         const base = baseAttributes(routeObj, method, route);
         let parentContext: unknown;
-        if (typeof telemetry.extractContext === "function") {
+        if (isFunc(telemetry.extractContext)) {
           const headers = ctx.headers as Headers | undefined;
           if (headers !== undefined) {
             parentContext = safeTelemetry(() => telemetry.extractContext!(headers));
@@ -297,7 +293,7 @@ export function httpTelemetry(
         };
 
         let unsubscribeAbort: (() => void) | undefined;
-        if (typeof ctx.onAbort === "function") {
+        if (isFunc(ctx.onAbort)) {
           unsubscribeAbort = ctx.onAbort(onAbort);
         } else {
           const signal = ctx.signal as AbortSignal | undefined;

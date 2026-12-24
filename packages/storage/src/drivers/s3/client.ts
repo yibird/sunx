@@ -1,5 +1,6 @@
 import type { StorageAcl } from "../../contracts.ts";
 import { StorageConfigurationError } from "../../errors.ts";
+import { isFunc, isObject } from "@sunxjs/core/internal";
 
 /** S3 分片写入句柄最小契约（与 Bun `NetworkSink` 结构兼容）。 */
 export interface S3WriterLike {
@@ -100,7 +101,7 @@ export interface S3StorageDriverOptions {
 export function assertClientLike(client: S3ClientLike): void {
   const requiredMethods = ["file", "write", "stat", "exists", "delete", "list", "presign"] as const;
   for (const method of requiredMethods) {
-    if (typeof (client as unknown as Record<string, unknown>)[method] !== "function") {
+    if (!isFunc((client as unknown as Record<string, unknown>)[method])) {
       throw new StorageConfigurationError(`S3StorageDriver client must implement ${method}().`);
     }
   }
@@ -122,11 +123,7 @@ export function isS3NotFoundError(error: unknown): boolean {
   if (name === "NoSuchKey" || name === "NotFound") return true;
   if (record.status === 404 || record.statusCode === 404) return true;
   const meta = record.$metadata;
-  if (
-    typeof meta === "object" &&
-    meta !== null &&
-    (meta as Record<string, unknown>).httpStatusCode === 404
-  ) {
+  if (isObject(meta) && (meta as Record<string, unknown>).httpStatusCode === 404) {
     return true;
   }
   return false;
@@ -138,9 +135,5 @@ export function isS3InvalidRangeError(error: unknown): boolean {
   if (record.code === "InvalidRange" || record.name === "InvalidRange") return true;
   if (record.status === 416 || record.statusCode === 416) return true;
   const meta = record.$metadata;
-  return (
-    typeof meta === "object" &&
-    meta !== null &&
-    (meta as Record<string, unknown>).httpStatusCode === 416
-  );
+  return isObject(meta) && (meta as Record<string, unknown>).httpStatusCode === 416;
 }

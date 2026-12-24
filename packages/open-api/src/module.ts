@@ -37,6 +37,7 @@ import {
   generateDocumentFromRoutes,
   generateDocumentFromRoutesAsync,
 } from "./generate/document.ts";
+import { isFunc } from "@sunxjs/core/internal";
 
 const OPENAPI_REPORTER = createToken<Pick<OnApplicationBootstrap, "onApplicationBootstrap">>(
   "sunx:openapi:warning-reporter",
@@ -97,10 +98,9 @@ const discoverAppControllers = (
 
   const discovered: OpenApiControllerEntry[] = [];
   for (const entry of controllersFromModules(uniqueModules)) {
-    const controller =
-      typeof entry.controller === "function"
-        ? (entry.controller as ControllerClass)
-        : ctorByModuleAndToken.get(entry.module!)?.get(entry.controller);
+    const controller = isFunc(entry.controller)
+      ? (entry.controller as ControllerClass)
+      : ctorByModuleAndToken.get(entry.module!)?.get(entry.controller);
     if (controller === undefined || controller === exclude) continue;
     discovered.push(
       Object.freeze({

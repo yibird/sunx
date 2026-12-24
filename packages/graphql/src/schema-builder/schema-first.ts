@@ -14,6 +14,7 @@ import {
 } from "../metadata/registry.ts";
 import { createWrappedResolver, wrapSubscriptionField } from "./resolver-wrapper.ts";
 import type { SchemaBuildOptions } from "./types.ts";
+import { isFunc, isObject, isString } from "@sunxjs/core/internal";
 
 /** 构建 Schema-First GraphQL Schema（合并 `typeDefs` 与 `typePaths` SDL，并按名绑定 Resolver）。 */
 export async function buildSchemaFirstSchema(
@@ -24,7 +25,7 @@ export async function buildSchemaFirstSchema(
   const sdlParts: string[] = [];
 
   if (options.typeDefs) {
-    if (typeof options.typeDefs === "string") {
+    if (isString(options.typeDefs)) {
       sdlParts.push(options.typeDefs);
     } else {
       sdlParts.push(...options.typeDefs);
@@ -84,7 +85,7 @@ export async function buildSchemaFirstSchema(
           "coerceInputLiteral",
           "valueToLiteral",
         ] as const) {
-          if (typeof src[method] === "function") {
+          if (isFunc(src[method])) {
             scalar[method] = (src[method] as Function).bind(entry);
           }
         }
@@ -92,8 +93,8 @@ export async function buildSchemaFirstSchema(
         if (entry.specifiedByURL) scalar.specifiedByURL = entry.specifiedByURL;
         continue;
       }
-      if (typeof entry === "object" && entry !== null) {
-        if ("__resolveType" in entry && typeof entry.__resolveType === "function") {
+      if (isObject(entry)) {
+        if ("__resolveType" in entry && isFunc(entry.__resolveType)) {
           const resolverFn = entry.__resolveType;
           (gqlType as GraphQLInterfaceType | GraphQLUnionType).resolveType = async (
             value,
@@ -101,7 +102,7 @@ export async function buildSchemaFirstSchema(
             info,
           ) => (await resolverFn(value, context, info)) ?? undefined;
         }
-        if ("__isTypeOf" in entry && typeof entry.__isTypeOf === "function") {
+        if ("__isTypeOf" in entry && isFunc(entry.__isTypeOf)) {
           (gqlType as GraphQLObjectType).isTypeOf = entry.__isTypeOf;
         }
         if (graphql.isObjectType(gqlType) || graphql.isInterfaceType(gqlType)) {
@@ -114,12 +115,12 @@ export async function buildSchemaFirstSchema(
                 `Resolver field "${typeName}.${fName}" does not exist in the SDL schema.`,
               );
             }
-            if (typeof fVal === "function") {
+            if (isFunc(fVal)) {
               field.resolve = fVal as any;
-            } else if (typeof fVal === "object" && fVal !== null) {
+            } else if (isObject(fVal)) {
               const obj = fVal as { resolve?: any; subscribe?: any };
-              if (typeof obj.resolve === "function") field.resolve = obj.resolve;
-              if (typeof obj.subscribe === "function") field.subscribe = obj.subscribe;
+              if (isFunc(obj.resolve)) field.resolve = obj.resolve;
+              if (isFunc(obj.subscribe)) field.subscribe = obj.subscribe;
             }
           }
         }
@@ -131,12 +132,11 @@ export async function buildSchemaFirstSchema(
   for (const { ctor, instance } of options.resolverInstances) {
     const rMeta = getResolverClassMetadata(ctor);
     if (!rMeta) continue;
-    const targetName =
-      typeof rMeta.targetType === "string"
-        ? rMeta.targetType
-        : typeof rMeta.targetType === "function"
-          ? rMeta.targetType.name
-          : undefined;
+    const targetName = isString(rMeta.targetType)
+      ? rMeta.targetType
+      : isFunc(rMeta.targetType)
+        ? rMeta.targetType.name
+        : undefined;
     const methods = getResolverMethods(ctor);
 
     for (const method of methods) {

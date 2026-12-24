@@ -1,4 +1,4 @@
-import { isNonNegativeFinite } from "@sunxjs/core/internal";
+import { isNonEmptyString, isNonNegativeFinite, isObject } from "@sunxjs/core/internal";
 import type { QueueObservationKind } from "@sunxjs/queue";
 import type { BoundedCache } from "../internal.ts";
 import {
@@ -24,7 +24,7 @@ export interface QueueTelemetryOptions {
 
 /** 提取非空字符串，空字符串或非字符串返回 `undefined`。 */
 export function nonEmptyString(value: unknown): string | undefined {
-  return typeof value === "string" && value.length > 0 ? value : undefined;
+  return isNonEmptyString(value) ? value : undefined;
 }
 
 /** 提取非空低基数标签；缺失或空字符串统一降级为 `"<unknown>"`。 */
@@ -34,7 +34,7 @@ export function nonEmptyOrUnknown(value: unknown): string {
 
 /** 将任意事件负载安全归一化为普通键值对象，避免缺失或非对象负载导致异常。 */
 export function payloadOf(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {};
+  return isObject(value) ? (value as Record<string, unknown>) : {};
 }
 
 /** 判断队列观测分类是否属于失败/异常终态（应计入 `queue.errors`）。 */

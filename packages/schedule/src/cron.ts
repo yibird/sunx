@@ -1,4 +1,4 @@
-import { errorMessage } from "@sunxjs/core/internal";
+import { errorMessage, isString } from "@sunxjs/core/internal";
 
 /** 用于探测当前 Bun 运行时是否真正生效 `Bun.cron` 时区选项的固定基准时间。 */
 const PROBE_FROM = new Date("2026-01-15T00:00:00Z");
@@ -24,8 +24,7 @@ export function supportsTimezone(): boolean {
 
 /** 校验时区名称是否可用；合法返回 `undefined`，非法返回可读诊断说明。 */
 export function timezoneProblem(zone: unknown): string | undefined {
-  if (typeof zone !== "string" || zone.trim() === "")
-    return "timezone must be a non-empty IANA name.";
+  if (!isString(zone) || zone.trim() === "") return "timezone must be a non-empty IANA name.";
   // 拒绝类似 "+08:00" 的纯偏移写法，强制使用标准 IANA 时区名以正确处理夏令时与历史规则。
   if (/^[+-]/.test(zone)) return `"${zone}" is not an IANA time zone name.`;
   if (!validatedTimezones.has(zone)) {
@@ -50,7 +49,7 @@ export interface CronNextResult {
 
 /** 解析 5 字段 Cron 表达式或命名表达式，计算严格晚于 `from` 的下一次触发时间（epoch 毫秒）。 */
 export function nextCronAt(expression: unknown, timezone: string, from: number): CronNextResult {
-  if (typeof expression !== "string" || expression.trim() === "") {
+  if (!isString(expression) || expression.trim() === "") {
     return { error: "cron expression must be a non-empty string." };
   }
   try {

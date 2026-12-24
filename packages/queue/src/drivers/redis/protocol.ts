@@ -1,9 +1,10 @@
 import type { DriverJobRecord } from "../../contracts.ts";
 import { QueueConfigurationError } from "../../errors.ts";
 import type { ParsedStreamEntry, StoredRedisJob } from "./types.ts";
+import { isArray, isMap, isObject, isString } from "@sunxjs/core/internal";
 
 export function assertPrefix(value: unknown, label: string): string {
-  if (typeof value !== "string" || value.trim().length === 0 || /\s/.test(value)) {
+  if (!isString(value) || value.trim().length === 0 || /\s/.test(value)) {
     throw new QueueConfigurationError(`${label} must be a non-empty string without whitespace.`);
   }
   return value;
@@ -12,19 +13,19 @@ export function assertPrefix(value: unknown, label: string): string {
 /** 将 Redis Hash / Stream 字段数组（RESP2）或 Map/Object（RESP3）统一解析为字符串字典。 */
 export function parseFieldMap(raw: unknown): Record<string, string> {
   const result: Record<string, string> = {};
-  if (Array.isArray(raw)) {
+  if (isArray(raw)) {
     for (let i = 0; i + 1 < raw.length; i += 2) {
       result[String(raw[i])] = String(raw[i + 1]);
     }
     return result;
   }
-  if (raw instanceof Map) {
+  if (isMap(raw)) {
     for (const [k, v] of raw.entries()) {
       result[String(k)] = String(v);
     }
     return result;
   }
-  if (raw !== null && typeof raw === "object") {
+  if (isObject(raw)) {
     for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
       result[k] = String(v);
     }
@@ -34,10 +35,10 @@ export function parseFieldMap(raw: unknown): Record<string, string> {
 
 /** 将 `XRANGE` 风格的 `[entryId, fields][]` 统一解析。 */
 export function parseEntryList(raw: unknown): ParsedStreamEntry[] {
-  if (!Array.isArray(raw)) return [];
+  if (!isArray(raw)) return [];
   const entries: ParsedStreamEntry[] = [];
   for (const item of raw) {
-    if (!Array.isArray(item) || item.length < 2) continue;
+    if (!isArray(item) || item.length < 2) continue;
     entries.push({
       entryId: String(item[0]),
       fields: parseFieldMap(item[1]),
@@ -49,10 +50,10 @@ export function parseEntryList(raw: unknown): ParsedStreamEntry[] {
 /** 兼容 RESP2 与 RESP3 解析 `XREADGROUP` 返回值。 */
 export function parseXReadGroupReply(raw: unknown, streamKey: string): ParsedStreamEntry[] {
   if (raw === null || raw === undefined) return [];
-  if (Array.isArray(raw)) {
+  if (isArray(raw)) {
     const entries: ParsedStreamEntry[] = [];
     for (const streamReply of raw) {
-      if (!Array.isArray(streamReply) || streamReply.length < 2) continue;
+      if (!isArray(streamReply) || streamReply.length < 2) continue;
       entries.push(...parseEntryList(streamReply[1]));
     }
     return entries;
@@ -76,10 +77,10 @@ export function parseXAutoClaimReply(raw: unknown): {
   readonly nextCursor: string;
   readonly entries: ParsedStreamEntry[];
 } {
-  if (!Array.isArray(raw) || raw.length < 2) {
+  if (!isArray(raw) || raw.length < 2) {
     return { nextCursor: "0-0", entries: [] };
   }
-  const nextCursor = typeof raw[0] === "string" && raw[0].length > 0 ? raw[0] : "0-0";
+  const nextCursor = isString(raw[0]) && raw[0].length > 0 ? raw[0] : "0-0";
   return { nextCursor, entries: parseEntryList(raw[1]) };
 }
 

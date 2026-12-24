@@ -1,4 +1,4 @@
-import { isRecord } from "@sunxjs/core/internal";
+import { isError, isFunc, isRecord, isString } from "@sunxjs/core/internal";
 import type {
   DriverConsumeOptions,
   DriverDeadLetterRecord,
@@ -65,7 +65,7 @@ export class BullMQQueueDriver implements QueueDriver {
     }
     if (
       options.prefix !== undefined &&
-      (typeof options.prefix !== "string" || options.prefix.trim() === "")
+      (!isString(options.prefix) || options.prefix.trim() === "")
     ) {
       throw new QueueConfigurationError("BullMQQueueDriver prefix must be a non-empty string.");
     }
@@ -129,7 +129,7 @@ export class BullMQQueueDriver implements QueueDriver {
     }
 
     const queue = await this.#getOrCreateQueue(firstQueue);
-    if (typeof queue.addBulk !== "function") {
+    if (!isFunc(queue.addBulk)) {
       const results: DriverEnqueueResult[] = [];
       for (const job of jobs) {
         results.push(await this.enqueue(job));
@@ -225,7 +225,7 @@ export class BullMQQueueDriver implements QueueDriver {
               throw new mod.UnrecoverableError(message);
             }
           }
-          if (nackResult.error instanceof Error) {
+          if (isError(nackResult.error)) {
             throw nackResult.error;
           }
           throw new Error(message);
@@ -352,7 +352,7 @@ export class BullMQQueueDriver implements QueueDriver {
 
   async purgeDeadLetters(queueName: string): Promise<number> {
     const queue = await this.#getOrCreateQueue(queueName);
-    if (typeof queue.clean === "function") {
+    if (isFunc(queue.clean)) {
       const removed = await queue.clean(0, 100_000, "failed");
       return removed.length;
     }

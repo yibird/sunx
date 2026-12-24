@@ -1,4 +1,4 @@
-import { moduleLabel } from "@sunxjs/core/internal";
+import { isArray, isFunc, moduleLabel } from "@sunxjs/core/internal";
 import { HttpDefinitionError, type RouteInfo } from "@sunxjs/http";
 import { OpenApiDefinitionError } from "../errors.ts";
 import { isOpenApiDocsRoute } from "../metadata.ts";
@@ -13,13 +13,13 @@ export const readControllerRoutes = (
   controller: unknown,
   moduleName?: string,
 ): readonly RouteInfo[] => {
-  if (typeof controller !== "function" || typeof controller.prototype !== "object") {
+  if (!isFunc(controller) || typeof controller.prototype !== "object") {
     throw new HttpDefinitionError(
       `Expected a controller class or defineController() result; "${String(controller)}" is not a controller.`,
     );
   }
   const describe = (controller as unknown as Record<symbol, unknown>)[DESCRIBE_CONTROLLER_METADATA];
-  if (typeof describe !== "function") {
+  if (!isFunc(describe)) {
     const name = controller.name || "<anonymous>";
     throw new HttpDefinitionError(
       `"${name}" is registered as a controller but is not decorated with @Controller or created via defineController().`,
@@ -40,7 +40,7 @@ export const collectRouteInfos = (
   controllers: readonly OpenApiControllerEntry[],
   prefix?: string,
 ): readonly RouteInfo[] => {
-  if (!Array.isArray(controllers)) {
+  if (!isArray(controllers)) {
     throw new OpenApiDefinitionError("controllers must be an array.");
   }
   const normalizedPrefix = normalizeRoutePrefix(prefix);

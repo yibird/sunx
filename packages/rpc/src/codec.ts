@@ -1,4 +1,4 @@
-import { errorMessage } from "@sunxjs/core/internal";
+import { errorMessage, isString } from "@sunxjs/core/internal";
 import { RpcCodecError } from "./errors.ts";
 
 /**
@@ -42,7 +42,7 @@ export class JsonRpcCodec implements RpcCodec {
   }
 
   decode(raw: string | Uint8Array): unknown {
-    const text = typeof raw === "string" ? raw : textDecoder.decode(raw);
+    const text = isString(raw) ? raw : textDecoder.decode(raw);
     if (text.trim().length === 0) return undefined;
     try {
       return JSON.parse(text);

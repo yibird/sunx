@@ -9,11 +9,11 @@ import {
   compilePattern,
   matchPathSegments,
 } from "./mask.ts";
+import { isObject, isString } from "@sunxjs/core/internal";
 
 export function compileMask(maskOption: boolean | LogMaskOptions | undefined) {
   const maskEnabled = maskOption !== false;
-  const maskConfig: LogMaskOptions =
-    typeof maskOption === "object" && maskOption !== null ? maskOption : {};
+  const maskConfig: LogMaskOptions = isObject(maskOption) ? maskOption : {};
   const includeDefaults = maskConfig.includeDefaults ?? true;
   const replacement = maskConfig.replacement ?? DEFAULT_REPLACEMENT;
   const replacementJson = JSON.stringify(replacement);
@@ -33,7 +33,7 @@ export function compileMask(maskOption: boolean | LogMaskOptions | undefined) {
     }
     if (maskConfig.fields) {
       for (const field of maskConfig.fields) {
-        if (typeof field !== "string" || field.trim().length === 0) {
+        if (!isString(field) || field.trim().length === 0) {
           throw new LoggerConfigurationError("mask.fields entries must be non-empty strings.");
         }
         addMaskField(field);
@@ -44,7 +44,7 @@ export function compileMask(maskOption: boolean | LogMaskOptions | undefined) {
   const compiledPaths: readonly (readonly string[])[] =
     maskEnabled && maskConfig.paths
       ? maskConfig.paths.map((raw) => {
-          if (typeof raw !== "string" || raw.trim().length === 0) {
+          if (!isString(raw) || raw.trim().length === 0) {
             throw new LoggerConfigurationError("mask.paths entries must be non-empty strings.");
           }
           return raw

@@ -1,4 +1,4 @@
-import { isRecord } from "@sunxjs/core/internal";
+import { isArray, isFunc, isRecord } from "@sunxjs/core/internal";
 import {
   readModuleDefinition,
   type DynamicModule,
@@ -11,14 +11,14 @@ import type { ControllerClass, OpenApiControllerEntry } from "./types.ts";
 import { normalizeBooleanOption } from "./mount.ts";
 
 const isControllerClass = (value: unknown): value is ControllerClass =>
-  typeof value === "function" && typeof value.prototype === "object";
+  isFunc(value) && typeof value.prototype === "object";
 
 /**
  * 规范化并校验 `controllers` 数组：同时接受裸 Controller 类（如 `[UsersController]`）
  * 与完整条目对象（`{ controller, module? }`），非法元素立即抛出 `OpenApiDefinitionError`。
  */
 const normalizeControllers = (value: unknown): readonly OpenApiControllerEntry[] => {
-  if (!Array.isArray(value)) throw new OpenApiDefinitionError("controllers must be an array.");
+  if (!isArray(value)) throw new OpenApiDefinitionError("controllers must be an array.");
   return Object.freeze(
     value.map((entry, index): OpenApiControllerEntry => {
       if (isControllerClass(entry)) {
@@ -36,7 +36,7 @@ const normalizeControllers = (value: unknown): readonly OpenApiControllerEntry[]
         );
       }
       const mod = entry["module"];
-      if (mod !== undefined && typeof mod !== "function" && !isRecord(mod)) {
+      if (mod !== undefined && !isFunc(mod) && !isRecord(mod)) {
         throw new OpenApiDefinitionError(
           `controllers[${index}].module must be a module definition or @Module class.`,
         );
@@ -48,7 +48,7 @@ const normalizeControllers = (value: unknown): readonly OpenApiControllerEntry[]
 
 const normalizeModules = (value: unknown): readonly ModuleInput[] => {
   if (value === undefined) return Object.freeze([]);
-  if (!Array.isArray(value)) throw new OpenApiDefinitionError("modules must be an array.");
+  if (!isArray(value)) throw new OpenApiDefinitionError("modules must be an array.");
   return Object.freeze(
     value.map((entry, index) => {
       try {
@@ -136,7 +136,7 @@ const mergeControllers = (
 ): readonly OpenApiControllerEntry[] => {
   const targetModules = expandModules(modules, recursive);
   const discovered = controllersFromModules(targetModules).filter(
-    (entry): entry is OpenApiControllerEntry => typeof entry.controller === "function",
+    (entry): entry is OpenApiControllerEntry => isFunc(entry.controller),
   );
   return deduplicateControllers([...explicit, ...discovered]);
 };

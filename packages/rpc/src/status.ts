@@ -3,6 +3,8 @@
  * 无论使用 TypeScript RPC 还是 `@sunxjs/rpc/connect`，错误语义完全一致。
  * 调用方应基于 `rpcCode` 或 `instanceof` 分支判断，不要解析人类可读消息。
  */
+import { isString } from "@sunxjs/core/internal";
+
 export const RPC_CODES = Object.freeze({
   Canceled: "canceled",
   Unknown: "unknown",
@@ -84,7 +86,7 @@ const GRPC_TO_RPC_CODE: Readonly<Record<number, RpcStatusCode>> = Object.freeze(
 const VALID_RPC_CODES = new Set<string>(Object.values(RPC_CODES));
 
 export function isRpcStatusCode(value: unknown): value is RpcStatusCode {
-  return typeof value === "string" && VALID_RPC_CODES.has(value);
+  return isString(value) && VALID_RPC_CODES.has(value);
 }
 
 /** 将标准 RPC 状态码映射为对应的 HTTP 状态码。 */

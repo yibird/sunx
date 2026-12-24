@@ -16,6 +16,7 @@ import {
 } from "./errors.ts";
 import type { AuthCheckMode, AuthPolicy } from "./rbac.ts";
 import { AuthService } from "./service/index.ts";
+import { isArray, isString } from "@sunxjs/core/internal";
 
 const LAST_GRAPHQL_SESSION_KEY = Symbol.for("sunx.auth.graphql.session");
 const REALM_GRAPHQL_STATE_KEYS = new Map<string, symbol>();
@@ -148,8 +149,8 @@ function normalizeCookieSecrets(
   secret: string | readonly string[] | undefined,
 ): readonly string[] | undefined {
   if (secret === undefined) return undefined;
-  const list = typeof secret === "string" ? [secret] : secret;
-  if (!Array.isArray(list) || list.length === 0 || list.some((k) => typeof k !== "string" || !k)) {
+  const list = isString(secret) ? [secret] : secret;
+  if (!isArray(list) || list.length === 0 || list.some((k) => !isString(k) || !k)) {
     throw new AuthConfigurationError(
       "GraphQLAuthOptions.cookieSecret must be a non-empty string or non-empty string array.",
     );
@@ -263,9 +264,7 @@ export function getGraphQLSession(
   const key =
     authOrRealm === undefined
       ? LAST_GRAPHQL_SESSION_KEY
-      : REALM_GRAPHQL_STATE_KEYS.get(
-          typeof authOrRealm === "string" ? authOrRealm : authOrRealm.realm,
-        );
+      : REALM_GRAPHQL_STATE_KEYS.get(isString(authOrRealm) ? authOrRealm : authOrRealm.realm);
   if (!key || !ctx?.state) return undefined;
   return (ctx.state as Record<PropertyKey, unknown>)[key] as AuthSession<any> | undefined;
 }
@@ -289,16 +288,12 @@ export function requireGraphQLSession(
   const session =
     authOrRealm === undefined
       ? getGraphQLSession(ctx)
-      : typeof authOrRealm === "string"
+      : isString(authOrRealm)
         ? getGraphQLSession(ctx, authOrRealm)
         : getGraphQLSession(ctx, authOrRealm);
   if (session !== undefined) return session;
   const realm =
-    authOrRealm === undefined
-      ? "default"
-      : typeof authOrRealm === "string"
-        ? authOrRealm
-        : authOrRealm.realm;
+    authOrRealm === undefined ? "default" : isString(authOrRealm) ? authOrRealm : authOrRealm.realm;
   throw authErrorToGraphQL(new AuthUnauthenticatedError("not_logged_in", { realm }))!;
 }
 
@@ -313,7 +308,7 @@ export function createGraphQLAuth<TSchema extends AuthSchema = AuthSchema>(
   auth: AuthDefinition<TSchema>,
   options: GraphQLAuthOptions<TSchema> = {},
 ): GraphQLAuthGuard {
-  if (!auth || typeof auth !== "object" || typeof auth.realm !== "string" || !auth.token) {
+  if (!auth || typeof auth !== "object" || !isString(auth.realm) || !auth.token) {
     throw new AuthConfigurationError(
       "createGraphQLAuth requires an AuthDefinition created by defineAuth().",
     );

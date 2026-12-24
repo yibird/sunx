@@ -1,4 +1,4 @@
-import { isNonArrayObject, isRecord } from "@sunxjs/core/internal";
+import { isNonArrayObject, isRecord, isString } from "@sunxjs/core/internal";
 import { MAX_BACKOFF_DELAY_MS, normalizeBackoffOptions } from "../backoff.ts";
 import type { EnqueueOptions, ListDeadLettersOptions, QueueBackoffOptions } from "../contracts.ts";
 import { QueueDefinitionError } from "../errors.ts";
@@ -25,7 +25,7 @@ export function normalizeHeaders(
   if (entries.length === 0) return EMPTY_HEADERS;
   const copy: Record<string, string> = {};
   for (const [key, value] of entries) {
-    if (typeof value !== "string") {
+    if (!isString(value)) {
       throw new QueueDefinitionError(`${label}["${key}"] must be a string.`);
     }
     copy[key] = value;

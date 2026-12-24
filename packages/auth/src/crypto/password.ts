@@ -1,4 +1,5 @@
 import { AuthConfigurationError, AuthCryptoError } from "../errors.ts";
+import { isString } from "@sunxjs/core/internal";
 
 export type PasswordAlgorithm = "argon2id" | "argon2d" | "argon2i" | "bcrypt";
 
@@ -67,7 +68,7 @@ export async function hashPassword(
   options: PasswordHashOptions = {},
 ): Promise<string> {
   const { algorithm, maxPasswordBytes } = assertPasswordOptions(options);
-  if (typeof password !== "string" || password.length === 0) {
+  if (!isString(password) || password.length === 0) {
     throw new AuthCryptoError("Password must be a non-empty string.");
   }
   const byteLength = Buffer.byteLength(password, "utf8");
@@ -102,8 +103,8 @@ export async function verifyPassword(
   options: { readonly maxPasswordBytes?: number } = {},
 ): Promise<boolean> {
   const maxPasswordBytes = assertMaxPasswordBytes(options.maxPasswordBytes);
-  if (typeof password !== "string" || password.length === 0) return false;
-  if (typeof hash !== "string" || hash.length === 0) return false;
+  if (!isString(password) || password.length === 0) return false;
+  if (!isString(hash) || hash.length === 0) return false;
   if (Buffer.byteLength(password, "utf8") > maxPasswordBytes) return false;
 
   try {
@@ -121,7 +122,7 @@ const BCRYPT_RE = /^\$2[aby]\$(\d{2})\$/;
  */
 export function needsPasswordRehash(hash: string, options: PasswordHashOptions = {}): boolean {
   const { algorithm } = assertPasswordOptions(options);
-  if (typeof hash !== "string" || hash.length === 0) return true;
+  if (!isString(hash) || hash.length === 0) return true;
 
   if (algorithm === "bcrypt") {
     const match = BCRYPT_RE.exec(hash);

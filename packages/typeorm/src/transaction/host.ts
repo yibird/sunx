@@ -1,4 +1,4 @@
-import { errorMessage, raceWithAbort } from "@sunxjs/core/internal";
+import { errorMessage, isFunc, raceWithAbort } from "@sunxjs/core/internal";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { EventBus, Logger } from "@sunxjs/core";
 import type { DataSource, EntityManager, EntityTarget, Repository, TreeRepository } from "typeorm";
@@ -160,9 +160,9 @@ export class TypeOrmTransactionHost {
     optionsOrFn: TransactionOptions | ((manager: EntityManager) => Promise<T>),
     maybeFn?: (manager: EntityManager) => Promise<T>,
   ): Promise<T> {
-    const options: TransactionOptions = typeof optionsOrFn === "function" ? {} : optionsOrFn;
-    const fn = typeof optionsOrFn === "function" ? optionsOrFn : maybeFn;
-    if (typeof fn !== "function") {
+    const options: TransactionOptions = isFunc(optionsOrFn) ? {} : optionsOrFn;
+    const fn = isFunc(optionsOrFn) ? optionsOrFn : maybeFn;
+    if (!isFunc(fn)) {
       throw new TypeOrmTransactionError("withTransaction() requires a callback function.", {
         dataSource: this.name,
       });

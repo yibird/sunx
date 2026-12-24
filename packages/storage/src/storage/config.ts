@@ -1,5 +1,5 @@
 import { createLogger, packageLogger, type Logger } from "@sunxjs/core";
-import { isPositiveInteger } from "@sunxjs/core/internal";
+import { isArray, isBoolean, isFunc, isPositiveInteger, isString } from "@sunxjs/core/internal";
 import type {
   StorageCopyOptions,
   StorageDriver,
@@ -86,12 +86,12 @@ function assertDriver(driver: StorageDriver): void {
       "Storage driver must be an object implementing StorageDriver.",
     );
   }
-  if (typeof driver.name !== "string" || driver.name.trim().length === 0) {
+  if (!isString(driver.name) || driver.name.trim().length === 0) {
     throw new StorageConfigurationError("Storage driver must expose a non-empty string name.");
   }
   const methods = ["put", "get", "stat", "exists", "delete", "list"] as const;
   for (const method of methods) {
-    if (typeof (driver as unknown as Record<string, unknown>)[method] !== "function") {
+    if (!isFunc((driver as unknown as Record<string, unknown>)[method])) {
       throw new StorageConfigurationError(
         `Storage driver "${driver.name}" must implement ${method}().`,
       );
@@ -104,7 +104,7 @@ function assertValidObserver(observer: unknown, label: string): StorageObserver 
     throw new StorageConfigurationError(`${label} must be an object.`);
   }
   const candidate = observer as StorageObserver;
-  if (candidate.onOperation !== undefined && typeof candidate.onOperation !== "function") {
+  if (candidate.onOperation !== undefined && !isFunc(candidate.onOperation)) {
     throw new StorageConfigurationError(`${label}.onOperation must be a function.`);
   }
   return candidate;
@@ -118,17 +118,17 @@ export function normalizeObservers(
   const active: StorageObserver[] = [];
   if (observer !== undefined) {
     const validated = assertValidObserver(observer, "Storage observer");
-    if (typeof validated.onOperation === "function") {
+    if (isFunc(validated.onOperation)) {
       active.push(validated);
     }
   }
   if (observers !== undefined) {
-    if (!Array.isArray(observers)) {
+    if (!isArray(observers)) {
       throw new StorageConfigurationError("Storage observers must be an array.");
     }
     for (let i = 0; i < observers.length; i++) {
       const validated = assertValidObserver(observers[i], `Storage observers[${i}]`);
-      if (typeof validated.onOperation === "function") {
+      if (isFunc(validated.onOperation)) {
         active.push(validated);
       }
     }
@@ -152,7 +152,7 @@ export function normalizeStorageConfig(
     "maxKeyLength",
   );
   const allowLeadingSlash = options.allowLeadingSlash ?? true;
-  if (typeof allowLeadingSlash !== "boolean") {
+  if (!isBoolean(allowLeadingSlash)) {
     throw new StorageConfigurationError("allowLeadingSlash must be a boolean.");
   }
 

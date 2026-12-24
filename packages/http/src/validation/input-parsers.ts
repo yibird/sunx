@@ -4,6 +4,7 @@ import { RequestContext } from "../context/index.ts";
 import { HttpError, HttpStatus } from "../errors/index.ts";
 import type { HttpContext } from "../types.ts";
 import type { HttpValidationIssue, MultipartLimits, SchemaIssue, SchemaSource } from "./types.ts";
+import { isArray, isNumber, isObject, isString, isSymbol } from "@sunxjs/core/internal";
 
 /** Internal sentinel error distinguishing body-decoding failures (400) from server errors (500). */
 export class BodyDecodeError extends Error {}
@@ -11,7 +12,7 @@ export class BodyDecodeError extends Error {}
 function appendField(out: Record<string, unknown>, key: string, value: unknown): void {
   const cur = out[key];
   if (cur === undefined) out[key] = value;
-  else if (Array.isArray(cur)) cur.push(value);
+  else if (isArray(cur)) cur.push(value);
   else out[key] = [cur, value];
 }
 
@@ -90,7 +91,7 @@ function scanQuery(url: string, start: number, end: number): Record<string, unkn
       if (valPlus || valPct) value = decodeField(value, valPlus, valPct);
       const cur = out[key];
       if (cur === undefined) out[key] = value;
-      else if (Array.isArray(cur)) cur.push(value);
+      else if (isArray(cur)) cur.push(value);
       else out[key] = [cur, value];
     }
     if (amp === end) break;
@@ -119,13 +120,12 @@ export function normalizeIssue(
   issue: SchemaIssue | undefined,
   source: SchemaSource,
 ): HttpValidationIssue {
-  const message =
-    typeof issue?.message === "string" && issue.message ? issue.message : "Validation failed";
-  if (!Array.isArray(issue?.path) || issue.path.length === 0) return { source, message };
+  const message = isString(issue?.message) && issue.message ? issue.message : "Validation failed";
+  if (!isArray(issue?.path) || issue.path.length === 0) return { source, message };
   const path = issue.path.map((seg) => {
-    const raw = typeof seg === "object" && seg !== null && "key" in seg ? seg.key : seg;
-    if (typeof raw === "string" || typeof raw === "number") return raw;
-    return typeof raw === "symbol" ? (raw.description ?? raw.toString()) : String(raw);
+    const raw = isObject(seg) && "key" in seg ? seg.key : seg;
+    if (isString(raw) || isNumber(raw)) return raw;
+    return isSymbol(raw) ? (raw.description ?? raw.toString()) : String(raw);
   });
   return { source, path, message };
 }

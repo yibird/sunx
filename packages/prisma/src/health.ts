@@ -5,6 +5,8 @@ export interface PrismaCheckOptions {
   readonly codecId?: string;
 }
 
+import { isFunc } from "@sunxjs/core/internal";
+
 interface RawQueryableClient {
   readonly contract?: { readonly target?: string };
   readonly raw?: {
@@ -35,12 +37,12 @@ export async function pingPrismaClient(
   if (!c || typeof c !== "object") {
     throw new Error("Unsupported Prisma client for health check.");
   }
-  if (typeof c.raw?.sql === "function" && typeof c.query === "function") {
+  if (isFunc(c.raw?.sql) && isFunc(c.query)) {
     const codecId =
       options.codecId ?? (c.contract?.target === "sqlite" ? "sqlite/integer@1" : "pg/int4@1");
     const plan = c.raw.sql(SELECT_ONE_STRINGS).returnsRow({ ok: codecId }).build();
     const result = c.query(plan);
-    if (typeof result?.toArray === "function") {
+    if (isFunc(result?.toArray)) {
       await result.toArray();
       return;
     }
@@ -53,7 +55,7 @@ export async function pingPrismaClient(
     await result;
     return;
   }
-  if (typeof c.connect === "function") {
+  if (isFunc(c.connect)) {
     await c.connect();
     return;
   }

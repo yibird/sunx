@@ -1,4 +1,4 @@
-import { isRecord } from "@sunxjs/core/internal";
+import { isFunc, isRecord } from "@sunxjs/core/internal";
 import type {
   ExecuteOptions,
   ResilienceContext,
@@ -119,7 +119,7 @@ export class BulkheadPolicy implements ResiliencePolicy {
     fn: (context: ResilienceContext) => T | Promise<T>,
     options?: ExecuteOptions,
   ): Promise<T> {
-    if (typeof fn !== "function") {
+    if (!isFunc(fn)) {
       throw new ResilienceConfigurationError("execute() requires a function.");
     }
     if (this.#disposed) {

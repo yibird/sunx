@@ -3,16 +3,17 @@ import type { ModuleInput, ModuleRegistry } from "@sunxjs/core";
 import { SQL } from "bun";
 import { DrizzleConfigurationError } from "./errors.ts";
 import type { DrizzleFactoryFn, DrizzleConnectionInput } from "./options.ts";
+import { isArray, isFunc, isString } from "@sunxjs/core/internal";
 
 export function isBunSqliteDatabase(value: unknown): value is Database {
   if (!value || typeof value !== "object") return false;
   const c = value as { exec?: unknown; prepare?: unknown; query?: unknown; close?: unknown };
   return (
     !(value instanceof SQL) &&
-    typeof c.exec === "function" &&
-    typeof c.prepare === "function" &&
-    typeof c.query === "function" &&
-    typeof c.close === "function"
+    isFunc(c.exec) &&
+    isFunc(c.prepare) &&
+    isFunc(c.query) &&
+    isFunc(c.close)
   );
 }
 
@@ -34,13 +35,13 @@ export function detectAdapter(client: SQL): "postgres" | "mysql" | "sqlite" {
 }
 
 function isSqliteConnectionInput(connection: DrizzleConnectionInput): boolean {
-  if (typeof connection === "string") return isSqliteUrl(connection);
+  if (isString(connection)) return isSqliteUrl(connection);
   if (connection instanceof URL)
     return connection.protocol === "sqlite:" || connection.protocol === "file:";
   const adapter = (connection as { adapter?: string }).adapter;
   if (adapter === "sqlite") return true;
-  if (typeof connection.url === "string") return isSqliteUrl(connection.url);
-  if (typeof (connection as { filename?: unknown }).filename === "string") return true;
+  if (isString(connection.url)) return isSqliteUrl(connection.url);
+  if (isString((connection as { filename?: unknown }).filename)) return true;
   return false;
 }
 
@@ -49,7 +50,7 @@ export function openBunSqlClient(connection: DrizzleConnectionInput): {
   isSqlite: boolean;
 } {
   const isSqlite = isSqliteConnectionInput(connection);
-  if (typeof connection === "string" || connection instanceof URL) {
+  if (isString(connection) || connection instanceof URL) {
     const raw = connection.toString();
     if (isSqlite) {
       return { client: new SQL({ url: raw, safeIntegers: true }), isSqlite: true };
@@ -108,7 +109,7 @@ export function collectClients(db: object, primaryClient?: SQL | Database): Arra
   };
   add(rec.$client);
   add(rec.$primary?.$client);
-  if (Array.isArray(rec.$replicas)) {
+  if (isArray(rec.$replicas)) {
     for (const replica of rec.$replicas) add(replica?.$client);
   }
   return clients;

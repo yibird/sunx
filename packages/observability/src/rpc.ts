@@ -1,4 +1,4 @@
-import { isNonNegativeFinite, isPositiveFinite } from "@sunxjs/core/internal";
+import { isNonEmptyString, isNonNegativeFinite, isPositiveFinite } from "@sunxjs/core/internal";
 import type { RpcObserver } from "@sunxjs/rpc";
 import { createBoundedCache, tagTelemetrySource } from "./internal.ts";
 import {
@@ -17,7 +17,7 @@ export interface RpcTelemetryOptions {
 }
 
 function nonEmptyString(value: unknown): string | undefined {
-  return typeof value === "string" && value.length > 0 ? value : undefined;
+  return isNonEmptyString(value) ? value : undefined;
 }
 
 /**

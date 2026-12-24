@@ -1,4 +1,4 @@
-import { isRecord } from "@sunxjs/core/internal";
+import { isArray, isFunc, isRecord, isString } from "@sunxjs/core/internal";
 import { OpenApiDefinitionError } from "../errors.ts";
 import type {
   DocumentContributor,
@@ -21,7 +21,7 @@ const SECURITY_TYPES = new Set<SecuritySchemeType>([
 
 export const normalizeServers = (value: unknown): readonly ServerObject[] | undefined => {
   if (value === undefined) return undefined;
-  if (!Array.isArray(value)) throw new OpenApiDefinitionError("servers must be an array.");
+  if (!isArray(value)) throw new OpenApiDefinitionError("servers must be an array.");
   const servers = value.map((entry, index): ServerObject => {
     if (!isRecord(entry)) {
       throw new OpenApiDefinitionError(`servers[${index}] must be an object.`);
@@ -52,7 +52,7 @@ export const normalizeSecuritySchemes = (
       throw new OpenApiDefinitionError(`securitySchemes.${name} must be an object.`);
     }
     const type = raw["type"];
-    if (typeof type !== "string" || !SECURITY_TYPES.has(type as SecuritySchemeType)) {
+    if (!isString(type) || !SECURITY_TYPES.has(type as SecuritySchemeType)) {
       throw new OpenApiDefinitionError(
         `securitySchemes.${name}.type must be one of http, apiKey, oauth2, openIdConnect, mutualTLS.`,
       );
@@ -131,7 +131,7 @@ export const normalizeSecurity = (
   field: string,
 ): readonly SecurityRequirement[] | undefined => {
   if (value === undefined) return undefined;
-  if (!Array.isArray(value)) throw new OpenApiDefinitionError(`${field} must be an array.`);
+  if (!isArray(value)) throw new OpenApiDefinitionError(`${field} must be an array.`);
   const output = value.map((requirement, index): SecurityRequirement => {
     if (!isRecord(requirement)) {
       throw new OpenApiDefinitionError(`${field}[${index}] must be an object.`);
@@ -141,7 +141,7 @@ export const normalizeSecurity = (
       if (name === "") {
         throw new OpenApiDefinitionError(`${field}[${index}] has an empty scheme name.`);
       }
-      if (!Array.isArray(scopes) || !scopes.every((scope) => typeof scope === "string")) {
+      if (!isArray(scopes) || !scopes.every((scope) => isString(scope))) {
         throw new OpenApiDefinitionError(`${field}[${index}].${name} must be an array of strings.`);
       }
       normalized[name] = Object.freeze([...scopes]);
@@ -156,7 +156,7 @@ export const normalizeTagGroups = (
   specVersion: SpecVersion,
 ): readonly TagGroup[] => {
   if (value === undefined) return Object.freeze([]);
-  if (!Array.isArray(value)) throw new OpenApiDefinitionError("tagGroups must be an array.");
+  if (!isArray(value)) throw new OpenApiDefinitionError("tagGroups must be an array.");
 
   const groups: TagGroup[] = [];
   const groupNames = new Set<string>();
@@ -172,13 +172,13 @@ export const normalizeTagGroups = (
     }
     groupNames.add(name);
 
-    if (!Array.isArray(raw["tags"])) {
+    if (!isArray(raw["tags"])) {
       throw new OpenApiDefinitionError(`tagGroups[${index}].tags must be an array.`);
     }
     const tags: string[] = [];
     const own = new Set<string>();
     for (const [tagIndex, tag] of raw["tags"].entries()) {
-      if (typeof tag !== "string" || tag.trim() === "") {
+      if (!isString(tag) || tag.trim() === "") {
         throw new OpenApiDefinitionError(
           `tagGroups[${index}].tags[${tagIndex}] must be a non-empty string.`,
         );
@@ -230,9 +230,9 @@ export const normalizeTagGroups = (
 
 export const normalizeContributors = (value: unknown): readonly DocumentContributor[] => {
   if (value === undefined) return Object.freeze([]);
-  if (!Array.isArray(value)) throw new OpenApiDefinitionError("contribute must be an array.");
+  if (!isArray(value)) throw new OpenApiDefinitionError("contribute must be an array.");
   for (const [index, contributor] of value.entries()) {
-    if (typeof contributor === "function") continue;
+    if (isFunc(contributor)) continue;
     if (isRecord(contributor)) continue;
     throw new OpenApiDefinitionError(
       `contribute[${index}] must be a DocumentFragment, DocumentSource or function.`,

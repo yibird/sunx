@@ -12,16 +12,17 @@ import type {
   StandardJsonSchemaConverter,
   StandardSchemaV1,
 } from "./types.ts";
+import { isArray, isBoolean, isFunc, isObject, isString } from "@sunxjs/core/internal";
 
 const SOURCES = ["params", "query", "headers", "body"] as const;
 const EMPTY_MISSING: readonly SchemaSource[] = Object.freeze([]);
-const isObjOrFn = (v: unknown) => v !== null && (typeof v === "object" || typeof v === "function");
+const isObjOrFn = (v: unknown) => v !== null && (typeof v === "object" || isFunc(v));
 
 const vendorJsonSchemaConverters = new Map<string, JsonSchemaConverterFn>();
 
 /** Checks whether a value is a plain JSON Schema object (non-null, non-array object). */
 export const isJsonSchemaObject = (val: unknown): val is JsonSchema =>
-  val !== null && typeof val === "object" && !Array.isArray(val);
+  isObject(val) && !isArray(val);
 
 /** Checks whether a value implements the Standard Schema v1 (`~standard`) protocol. */
 export function isStandardSchema(value: unknown): value is StandardSchemaV1 {
@@ -31,7 +32,7 @@ export function isStandardSchema(value: unknown): value is StandardSchemaV1 {
     !!std &&
     typeof std === "object" &&
     (std as { version?: unknown }).version === 1 &&
-    typeof (std as { validate?: unknown }).validate === "function"
+    isFunc((std as { validate?: unknown }).validate)
   );
 }
 
@@ -39,7 +40,7 @@ export function isStandardSchema(value: unknown): value is StandardSchemaV1 {
 export const isSchemaAdapter = (value: unknown): value is SchemaAdapter =>
   isObjOrFn(value) &&
   (value as { "~sunx.schema"?: unknown })["~sunx.schema"] === "adapter" &&
-  typeof (value as { validate?: unknown }).validate === "function";
+  isFunc((value as { validate?: unknown }).validate);
 
 /** Wraps a custom validator function into a frozen `@sunxjs/http` `SchemaAdapter`. */
 export const createSchemaAdapter = <T>(
@@ -58,7 +59,7 @@ export const createSchemaAdapter = <T>(
  */
 export function assertRouteSchemas(schemas: RouteSchemas | undefined): void {
   if (schemas === undefined) return;
-  if (!schemas || typeof schemas !== "object" || Array.isArray(schemas)) {
+  if (!schemas || typeof schemas !== "object" || isArray(schemas)) {
     throw new HttpDefinitionError("Route schemas must be an object.");
   }
   if ("schema" in schemas) {
@@ -66,7 +67,7 @@ export function assertRouteSchemas(schemas: RouteSchemas | undefined): void {
       'Pass route schemas directly as the second decorator argument, e.g. @Get("/:id", { params: UserId }), not { schema: { ... } }.',
     );
   }
-  if (schemas.path !== undefined && typeof schemas.path !== "string") {
+  if (schemas.path !== undefined && !isString(schemas.path)) {
     throw new HttpDefinitionError("Route schemas.path must be a string.");
   }
   for (const s of SOURCES) {
@@ -82,7 +83,7 @@ export function assertRouteSchemas(schemas: RouteSchemas | undefined): void {
     } else if (
       schemas.response &&
       typeof schemas.response === "object" &&
-      !Array.isArray(schemas.response)
+      !isArray(schemas.response)
     ) {
       for (const [k, v] of Object.entries(schemas.response)) {
         if (!/^[1-5]\d\d$/.test(k) || (!isStandardSchema(v) && !isSchemaAdapter(v))) {
@@ -114,12 +115,12 @@ export function assertRouteSchemas(schemas: RouteSchemas | undefined): void {
   if (schemas.timeout !== undefined && (!Number.isFinite(schemas.timeout) || schemas.timeout < 0)) {
     throw new HttpDefinitionError("Route timeout must be a non-negative finite number.");
   }
-  if (schemas.preserveRawBody !== undefined && typeof schemas.preserveRawBody !== "boolean") {
+  if (schemas.preserveRawBody !== undefined && !isBoolean(schemas.preserveRawBody)) {
     throw new HttpDefinitionError("Route preserveRawBody must be a boolean.");
   }
   const lim = schemas.limits;
   if (lim !== undefined) {
-    if (!lim || typeof lim !== "object" || Array.isArray(lim))
+    if (!lim || typeof lim !== "object" || isArray(lim))
       throw new HttpDefinitionError("Route limits must be an object.");
     if (
       lim.maxFileSize !== undefined &&
@@ -132,8 +133,8 @@ export function assertRouteSchemas(schemas: RouteSchemas | undefined): void {
     }
     if (
       lim.allowedMimeTypes !== undefined &&
-      (!Array.isArray(lim.allowedMimeTypes) ||
-        lim.allowedMimeTypes.some((x) => typeof x !== "string" || !x.trim()))
+      (!isArray(lim.allowedMimeTypes) ||
+        lim.allowedMimeTypes.some((x) => !isString(x) || !x.trim()))
     ) {
       throw new HttpDefinitionError(
         "Route limits.allowedMimeTypes must be an array of non-empty MIME type strings.",
@@ -150,10 +151,10 @@ export function registerJsonSchemaConverter(
   vendor: string,
   converter: JsonSchemaConverterFn,
 ): () => void {
-  if (typeof vendor !== "string" || !vendor.trim()) {
+  if (!isString(vendor) || !vendor.trim()) {
     throw new HttpDefinitionError("JSON Schema converter vendor must be a non-empty string.");
   }
-  if (typeof converter !== "function") {
+  if (!isFunc(converter)) {
     throw new HttpDefinitionError("JSON Schema converter must be a function.");
   }
   const key = vendor.trim();
@@ -183,12 +184,12 @@ export function extractJsonSchema(
     const typed = conv as StandardJsonSchemaConverter;
     const fn =
       target === "output"
-        ? typeof typed.output === "function"
+        ? isFunc(typed.output)
           ? typed.output
-          : typeof typed.input === "function"
+          : isFunc(typed.input)
             ? typed.input
             : undefined
-        : typeof typed.input === "function"
+        : isFunc(typed.input)
           ? typed.input
           : undefined;
     if (fn !== undefined) {
@@ -210,7 +211,7 @@ export function extractJsonSchema(
     }
   }
   const toJson = (schema as { toJSONSchema?: unknown }).toJSONSchema;
-  if (typeof toJson === "function") {
+  if (isFunc(toJson)) {
     try {
       const val = (toJson as () => unknown).call(schema);
       if (isJsonSchemaObject(val)) return val;

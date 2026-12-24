@@ -1,4 +1,4 @@
-import { errorMessage } from "@sunxjs/core/internal";
+import { errorMessage, isArray } from "@sunxjs/core/internal";
 import type { AuthCacheLike, AuthSchema, AuthSession } from "../contracts.ts";
 import type { AuthServiceOptions } from "./types.ts";
 
@@ -76,7 +76,7 @@ export class AuthRbacCache<TSchema extends AuthSchema> {
       if (this.#cache) {
         try {
           const cached = await this.#cache.get<readonly V[]>(cacheKey);
-          if (Array.isArray(cached)) return Object.freeze([...cached]);
+          if (isArray(cached)) return Object.freeze([...cached]);
         } catch (cause) {
           this.#warn(`Auth permissionCache get ${kind} failed; falling back to resolver.`, {
             event: "auth.permissionCache.readFailed",

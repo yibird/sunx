@@ -50,6 +50,7 @@ import {
 } from "./types.ts";
 import { handleJobDelivery } from "./worker-loop.ts";
 import type { JobDeliveryContext } from "./worker-context.ts";
+import { isFunc, isString } from "@sunxjs/core/internal";
 
 /**
  * 队列核心运行时管理器。
@@ -96,11 +97,11 @@ export class QueueManager
     this.#clock = options.clock;
     const serializer = options.serializer;
     this.#telemetry = new QueueTelemetry(events, options.observers, logger);
-    const enqueueInterceptors = options.interceptors.filter(
-      (interceptor) => typeof interceptor.onEnqueue === "function",
+    const enqueueInterceptors = options.interceptors.filter((interceptor) =>
+      isFunc(interceptor.onEnqueue),
     );
-    const executionInterceptors = options.interceptors.filter(
-      (interceptor) => typeof interceptor.wrapExecution === "function",
+    const executionInterceptors = options.interceptors.filter((interceptor) =>
+      isFunc(interceptor.wrapExecution),
     );
 
     if (options.driver !== undefined) {
@@ -109,7 +110,7 @@ export class QueueManager
       const attachLogger = (
         this.#driver as unknown as Record<symbol, ((logger: Logger) => void) | undefined>
       )[Symbol.for("sunx:queue:setDefaultLogger")];
-      if (typeof attachLogger === "function") {
+      if (isFunc(attachLogger)) {
         attachLogger.call(this.#driver, logger);
       }
     } else {
@@ -211,7 +212,7 @@ export class QueueManager
 
     let handler: JobHandler<any>;
     let options: WorkerOptions | undefined;
-    if (typeof handlerOrJobName === "string") {
+    if (isString(handlerOrJobName)) {
       handler = optionsOrHandler as JobHandler<any>;
       options = { ...maybeOptions, jobName: handlerOrJobName };
     } else {
@@ -219,7 +220,7 @@ export class QueueManager
       options = optionsOrHandler as WorkerOptions | undefined;
     }
 
-    if (typeof handler !== "function") {
+    if (!isFunc(handler)) {
       throw new QueueDefinitionError(`Worker handler for queue "${queue}" must be a function.`);
     }
 
@@ -274,7 +275,7 @@ export class QueueManager
       worker.paused = true;
       await worker.subscription?.pause?.();
     }
-    if (typeof this.#driver.pause === "function") {
+    if (isFunc(this.#driver.pause)) {
       try {
         await this.#driver.pause(queue);
       } catch (cause) {
@@ -290,7 +291,7 @@ export class QueueManager
       worker.paused = false;
       await worker.subscription?.resume?.();
     }
-    if (typeof this.#driver.resume === "function") {
+    if (isFunc(this.#driver.resume)) {
       try {
         await this.#driver.resume(queue);
       } catch (cause) {
@@ -514,7 +515,7 @@ export class QueueManager
             invoke: async (job) => {
               const instance = await resolveProcessorInstance(job);
               const fn = instance[method.methodName];
-              if (typeof fn !== "function") {
+              if (!isFunc(fn)) {
                 throw new QueueDefinitionError(
                   `Processor method "${proc.providerName}.${method.methodName}" is not callable.`,
                 );
@@ -589,7 +590,7 @@ export class QueueManager
   }
 
   async #closeOwnedDriverOnce(): Promise<void> {
-    if (!this.#ownsDriver || this.#driverClosed || typeof this.#driver.close !== "function") {
+    if (!this.#ownsDriver || this.#driverClosed || !isFunc(this.#driver.close)) {
       return;
     }
     this.#driverClosed = true;

@@ -1,6 +1,7 @@
 import { OpenApiDefinitionError } from "../errors.ts";
 import type { DocsRenderer } from "../renderer.ts";
 import type { DocsAuthorize } from "./types.ts";
+import { isBoolean, isFunc, isString } from "@sunxjs/core/internal";
 
 const DEFAULT_PATH = "/docs";
 const DEFAULT_JSON_PATH = "/openapi.json";
@@ -8,7 +9,7 @@ const DEFAULT_JSON_PATH = "/openapi.json";
 /** 规范化可选全局路由前缀；`""` 或 `"/"` 视为无前缀（返回 `undefined`）。 */
 export const normalizeRoutePrefix = (value: unknown): string | undefined => {
   if (value === undefined) return undefined;
-  if (typeof value !== "string") {
+  if (!isString(value)) {
     throw new OpenApiDefinitionError("prefix must be a string.");
   }
   const trimmed = value.trim();
@@ -36,7 +37,7 @@ export const normalizeBooleanOption = (
   fallback: boolean,
 ): boolean => {
   if (value === undefined) return fallback;
-  if (typeof value !== "boolean") {
+  if (!isBoolean(value)) {
     throw new OpenApiDefinitionError(`${field} must be a boolean.`);
   }
   return value;
@@ -44,7 +45,7 @@ export const normalizeBooleanOption = (
 
 /** 规范化文档/JSON 挂载路径：折叠连续斜杠并移除尾部斜杠，与 `@sunxjs/http` 的 `joinRoutePath` 保持一致。 */
 const normalizeMount = (value: string, field: string): string => {
-  if (typeof value !== "string" || value === "") {
+  if (!isString(value) || value === "") {
     throw new OpenApiDefinitionError(`${field} must be a non-empty string.`);
   }
   if (!value.startsWith("/")) throw new OpenApiDefinitionError(`${field} must start with "/".`);
@@ -78,8 +79,8 @@ export const assertRenderer = (value: unknown): DocsRenderer => {
   if (
     typeof value !== "object" ||
     value === null ||
-    typeof (value as DocsRenderer).page !== "function" ||
-    typeof (value as DocsRenderer).asset !== "function"
+    !isFunc((value as DocsRenderer).page) ||
+    !isFunc((value as DocsRenderer).asset)
   ) {
     throw new OpenApiDefinitionError("renderer must implement page() and asset().");
   }
@@ -88,7 +89,6 @@ export const assertRenderer = (value: unknown): DocsRenderer => {
 
 export const resolveAuthorize = (value: unknown): DocsAuthorize | undefined => {
   if (value === undefined) return undefined;
-  if (typeof value !== "function")
-    throw new OpenApiDefinitionError("authorize must be a function.");
+  if (!isFunc(value)) throw new OpenApiDefinitionError("authorize must be a function.");
   return value as DocsAuthorize;
 };

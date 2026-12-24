@@ -1,4 +1,4 @@
-import { errorMessage, raceWithAbort } from "@sunxjs/core/internal";
+import { errorMessage, isFunc, raceWithAbort } from "@sunxjs/core/internal";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { EventBus, Logger } from "@sunxjs/core";
 import { PrismaTransactionError, TransactionFinishedError } from "../errors.ts";
@@ -98,10 +98,11 @@ export class PrismaTransactionHost<TClient extends object = any> {
     optionsOrFn: PrismaTransactionOptions<PrismaTxConfig<TClient>> | ((tx: any) => PromiseLike<T>),
     maybeFn?: (tx: any) => PromiseLike<T>,
   ): Promise<T> {
-    const options: PrismaTransactionOptions<PrismaTxConfig<TClient>> =
-      typeof optionsOrFn === "function" ? {} : optionsOrFn;
-    const fn = typeof optionsOrFn === "function" ? optionsOrFn : maybeFn;
-    if (typeof fn !== "function") {
+    const options: PrismaTransactionOptions<PrismaTxConfig<TClient>> = isFunc(optionsOrFn)
+      ? {}
+      : optionsOrFn;
+    const fn = isFunc(optionsOrFn) ? optionsOrFn : maybeFn;
+    if (!isFunc(fn)) {
       return Promise.reject(
         new PrismaTransactionError("withTransaction() requires a callback function.", {
           connection: this.name,
@@ -174,7 +175,7 @@ export class PrismaTransactionHost<TClient extends object = any> {
     signal: AbortSignal | undefined,
   ): Promise<T> {
     const client = this.client as PrismaClientLike;
-    if (typeof client.transaction !== "function") {
+    if (!isFunc(client.transaction)) {
       throw new PrismaTransactionError(
         `Prisma client "${this.name}" does not implement transaction().`,
         { connection: this.name },
@@ -264,7 +265,7 @@ export class PrismaTransactionHost<TClient extends object = any> {
     const parentTx = parent.tx as {
       transaction?: <R>(cb: (tx: any) => PromiseLike<R>) => Promise<R>;
     };
-    if (typeof parentTx.transaction !== "function") {
+    if (!isFunc(parentTx.transaction)) {
       throw new PrismaTransactionError(
         `Current Prisma transaction context on "${this.name}" does not support nested savepoints (tx.transaction()).`,
         { connection: this.name },

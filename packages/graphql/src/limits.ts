@@ -1,4 +1,10 @@
-import { isPositiveInteger } from "@sunxjs/core/internal";
+import {
+  isFiniteNumber,
+  isFunc,
+  isNumber,
+  isPositiveInteger,
+  isString,
+} from "@sunxjs/core/internal";
 import type {
   FieldNode,
   FragmentDefinitionNode,
@@ -116,10 +122,10 @@ export function complexityLimit(
     const fieldCost = (parentTypeName: string | undefined, fieldNode: FieldNode): number => {
       if (!parentTypeName) return 1;
       const parentType = schema.getType(parentTypeName);
-      if (parentType && "getFields" in parentType && typeof parentType.getFields === "function") {
+      if (parentType && "getFields" in parentType && isFunc(parentType.getFields)) {
         const fieldDef = parentType.getFields()[fieldNode.name.value];
         const custom = (fieldDef?.extensions as { complexity?: unknown } | undefined)?.complexity;
-        if (typeof custom === "number" && Number.isFinite(custom) && custom >= 0) {
+        if (isFiniteNumber(custom) && custom >= 0) {
           return custom;
         }
       }
@@ -131,7 +137,7 @@ export function complexityLimit(
       while (cur && "ofType" in cur && cur.ofType) {
         cur = cur.ofType as { ofType?: unknown; name?: string };
       }
-      return typeof cur?.name === "string" ? cur.name : undefined;
+      return isString(cur?.name) ? cur.name : undefined;
     };
 
     const getChildTypeName = (
@@ -140,7 +146,7 @@ export function complexityLimit(
     ): string | undefined => {
       if (!parentTypeName) return undefined;
       const parentType = schema.getType(parentTypeName);
-      if (parentType && "getFields" in parentType && typeof parentType.getFields === "function") {
+      if (parentType && "getFields" in parentType && isFunc(parentType.getFields)) {
         const fieldDef = parentType.getFields()[fieldName];
         if (fieldDef) return unwrapNamedTypeName(fieldDef.type);
       }
@@ -247,7 +253,7 @@ export function noIntrospection(graphql?: typeof import("graphql")): ValidationR
 /** 将字节数或尺寸字符串（如 `"1mb"`、`"512kb"`）解析为正整数字节上限。 */
 export function parseBodySize(input: number | string | undefined, fallback = 1024 * 1024): number {
   if (input === undefined) return fallback;
-  if (typeof input === "number") {
+  if (isNumber(input)) {
     if (!isPositiveInteger(input)) {
       throw new GraphQLConfigurationError("maxBodySize must be a positive integer.");
     }

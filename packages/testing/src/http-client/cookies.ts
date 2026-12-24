@@ -1,4 +1,6 @@
 /** 解析后的单条 `Set-Cookie` 记录。 */
+import { isFunc } from "@sunxjs/core/internal";
+
 export interface ParsedSetCookie {
   readonly name: string;
   readonly value: string;
@@ -69,7 +71,7 @@ export function parseSetCookieLine(line: string): ParsedSetCookie | undefined {
 
 export function getSetCookieLines(headers: Headers): string[] {
   const fn = (headers as { getSetCookie?: () => string[] }).getSetCookie;
-  if (typeof fn === "function") {
+  if (isFunc(fn)) {
     return fn.call(headers);
   }
   const single = headers.get("set-cookie");

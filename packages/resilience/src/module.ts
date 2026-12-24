@@ -10,7 +10,7 @@ import {
   type Logger,
   type ResolvedDependencies,
 } from "@sunxjs/core";
-import { isRecord } from "@sunxjs/core/internal";
+import { isArray, isBoolean, isFunc, isRecord } from "@sunxjs/core/internal";
 import { ResilienceConfigurationError } from "./errors.ts";
 import { ResilienceRegistry, type ResilienceRegistryOptions } from "./registry.ts";
 
@@ -58,7 +58,7 @@ const registryProvider = {
 
 function assertOptionalGlobal(value: unknown, caller: string): boolean {
   if (value === undefined) return false;
-  if (typeof value !== "boolean") {
+  if (!isBoolean(value)) {
     throw new ResilienceConfigurationError(`${caller} global must be a boolean.`);
   }
   return value;
@@ -92,17 +92,17 @@ export class ResilienceModule {
         "ResilienceModule.forRootAsync options must be an object.",
       );
     }
-    if (typeof options.useFactory !== "function") {
+    if (!isFunc(options.useFactory)) {
       throw new ResilienceConfigurationError(
         "ResilienceModule.forRootAsync requires a useFactory function.",
       );
     }
-    if (options.inject !== undefined && !Array.isArray(options.inject)) {
+    if (options.inject !== undefined && !isArray(options.inject)) {
       throw new ResilienceConfigurationError(
         "ResilienceModule.forRootAsync inject must be an array.",
       );
     }
-    if (options.imports !== undefined && !Array.isArray(options.imports)) {
+    if (options.imports !== undefined && !isArray(options.imports)) {
       throw new ResilienceConfigurationError(
         "ResilienceModule.forRootAsync imports must be an array.",
       );

@@ -10,6 +10,7 @@ import type {
   TypeConstructor,
   TypeOrFunc,
 } from "../metadata/types.ts";
+import { isString } from "@sunxjs/core/internal";
 
 /** 声明 GraphQL Resolver 类。可传入目标类型（Code-First）或类型名（Schema-First）。 */
 export function Resolver(ofType?: TypeOrFunc) {
@@ -33,7 +34,7 @@ function createRootMethodDecorator(
     const methodName = String(context.name);
     let fieldName = options.name ?? methodName;
     let typeRef: TypeOrFunc | undefined = typeOrName;
-    if (typeof typeOrName === "string") {
+    if (isString(typeOrName)) {
       fieldName = typeOrName;
       typeRef = undefined;
     }

@@ -2,6 +2,7 @@
 import { HttpDefinitionError } from "../errors/index.ts";
 import { normalizePrefix } from "../routing/path.ts";
 import type { GatewayHandlerKind, SocketContext, UpgradeContext, UpgradeResult } from "./types.ts";
+import { isString } from "@sunxjs/core/internal";
 
 interface GatewayMetadata {
   readonly path: string;
@@ -28,7 +29,7 @@ const wsEvent =
   <F extends Function>(kind: GatewayHandlerKind) =>
   () =>
   <H extends F>(value: H, ctx: ClassMethodDecoratorContext): H => {
-    if (typeof ctx.name !== "string") {
+    if (!isString(ctx.name)) {
       throw new HttpDefinitionError("WebSocket gateway handlers must use a string method name.");
     }
     if (gatewayHandlers.has(value)) {

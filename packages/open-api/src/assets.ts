@@ -1,5 +1,6 @@
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { OpenApiError } from "./errors.ts";
+import { isString } from "@sunxjs/core/internal";
 
 /** 与内容寻址静态文件一致的缓存策略；资产 URL 带安装版本，升级会自然失效。 */
 export const ASSET_CACHE_CONTROL = "public, max-age=31536000, immutable";
@@ -128,7 +129,7 @@ export class PackageAssets {
         ? root
         : resolveContainedPath(root, pkg.directory, "directory", true);
     const manifest = (await Bun.file(manifestPath).json()) as { version?: unknown };
-    const version = typeof manifest.version === "string" ? manifest.version : "0";
+    const version = isString(manifest.version) ? manifest.version : "0";
 
     return new PackageAssets(version, directory, pkg.files);
   }

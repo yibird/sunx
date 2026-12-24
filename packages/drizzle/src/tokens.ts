@@ -1,6 +1,7 @@
 import { createToken, type TypedToken } from "@sunxjs/core";
 import { DrizzleConfigurationError } from "./errors.ts";
 import type { DrizzleTransactionHost } from "./transaction/host.ts";
+import { isString } from "@sunxjs/core/internal";
 
 /** 默认数据库连接名称。 */
 export const DEFAULT_DRIZZLE_NAME = "default";
@@ -10,7 +11,7 @@ const hostTokens = new Map<string, TypedToken<DrizzleTransactionHost<any>>>();
 
 export function normalizeDrizzleName(name?: string): string {
   if (name === undefined) return DEFAULT_DRIZZLE_NAME;
-  if (typeof name !== "string" || name.trim().length === 0) {
+  if (!isString(name) || name.trim().length === 0) {
     throw new DrizzleConfigurationError("Drizzle database name must be a non-empty string.");
   }
   return name;

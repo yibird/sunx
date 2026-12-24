@@ -1,6 +1,7 @@
 import { timingSafeEqualString } from "../crypto/token.ts";
 import { AuthConfigurationError } from "../errors.ts";
 import type { RpcAuthCookieOptions } from "./types.ts";
+import { isArray, isString } from "@sunxjs/core/internal";
 
 export function parseCookieHeader(header: string | null, cookieName: string): string | undefined {
   if (!header) return undefined;
@@ -26,8 +27,8 @@ export function normalizeCookieSecrets(
   secret: string | readonly string[] | undefined,
 ): readonly string[] | undefined {
   if (secret === undefined) return undefined;
-  const list = typeof secret === "string" ? [secret] : secret;
-  if (!Array.isArray(list) || list.length === 0 || list.some((k) => typeof k !== "string" || !k)) {
+  const list = isString(secret) ? [secret] : secret;
+  if (!isArray(list) || list.length === 0 || list.some((k) => !isString(k) || !k)) {
     throw new AuthConfigurationError(
       "RpcAuthOptions.cookieSecret must be a non-empty string or non-empty string array.",
     );

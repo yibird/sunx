@@ -6,6 +6,7 @@ import {
   sanitizeLabelName,
   serializeLabels,
 } from "./labels.ts";
+import { isFiniteNumber, isNonEmptyString, isNumber, isString } from "@sunxjs/core/internal";
 
 /** Prometheus text exposition format 0.0.4 标准 `Content-Type`。 */
 export const PROMETHEUS_CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8";
@@ -70,7 +71,7 @@ function normalizeBuckets(buckets: readonly number[] | undefined): readonly numb
   if (buckets === undefined) return DEFAULT_PROMETHEUS_BUCKETS;
   const unique = new Set<number>();
   for (const bound of buckets) {
-    if (typeof bound === "number" && Number.isFinite(bound)) {
+    if (isFiniteNumber(bound)) {
       unique.add(bound);
     }
   }
@@ -88,21 +89,16 @@ function normalizeBuckets(buckets: readonly number[] | undefined): readonly numb
 export function createPrometheusTelemetry(
   options: PrometheusTelemetryOptions = {},
 ): PrometheusTelemetry {
-  const rawPrefix =
-    typeof options.prefix === "string" && options.prefix.length > 0 ? options.prefix : undefined;
+  const rawPrefix = isNonEmptyString(options.prefix) ? options.prefix : undefined;
   const defaultBuckets = normalizeBuckets(options.buckets);
   const maxSeries =
-    typeof options.maxSeries === "number" &&
-    Number.isFinite(options.maxSeries) &&
-    options.maxSeries > 0
+    isFiniteNumber(options.maxSeries) && options.maxSeries > 0
       ? Math.floor(options.maxSeries)
       : undefined;
   const maxSeriesPerMetric =
     options.maxSeriesPerMetric === undefined
       ? DEFAULT_MAX_SERIES_PER_METRIC
-      : typeof options.maxSeriesPerMetric === "number" &&
-          Number.isFinite(options.maxSeriesPerMetric) &&
-          options.maxSeriesPerMetric > 0
+      : isFiniteNumber(options.maxSeriesPerMetric) && options.maxSeriesPerMetric > 0
         ? Math.floor(options.maxSeriesPerMetric)
         : undefined;
 
@@ -179,8 +175,8 @@ export function createPrometheusTelemetry(
   };
 
   const counter = (name: string, value = 1, attributes?: TelemetryAttributes): void => {
-    if (typeof name !== "string" || name.length === 0) return;
-    if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return;
+    if (!isString(name) || name.length === 0) return;
+    if (!isNumber(value) || !Number.isFinite(value) || value < 0) return;
 
     const metricName = resolveMetricName(name);
     const existing = metrics.get(metricName);
@@ -207,8 +203,8 @@ export function createPrometheusTelemetry(
   };
 
   const gauge = (name: string, value: number, attributes?: TelemetryAttributes): void => {
-    if (typeof name !== "string" || name.length === 0) return;
-    if (typeof value !== "number" || !Number.isFinite(value)) return;
+    if (!isString(name) || name.length === 0) return;
+    if (!isNumber(value) || !Number.isFinite(value)) return;
 
     const metricName = resolveMetricName(name);
     const existing = metrics.get(metricName);
@@ -230,8 +226,8 @@ export function createPrometheusTelemetry(
   };
 
   const histogram = (name: string, value: number, attributes?: TelemetryAttributes): void => {
-    if (typeof name !== "string" || name.length === 0) return;
-    if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return;
+    if (!isString(name) || name.length === 0) return;
+    if (!isNumber(value) || !Number.isFinite(value) || value < 0) return;
 
     const metricName = resolveMetricName(name);
     const existing = metrics.get(metricName);

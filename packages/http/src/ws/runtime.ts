@@ -1,6 +1,6 @@
 // @sunxjs/transform-ignore
 import type { BunRequest, Server, ServerWebSocket, WebSocketHandler } from "bun";
-import { isThenableObject } from "@sunxjs/core/internal";
+import { isString, isThenableObject, isUint8Array } from "@sunxjs/core/internal";
 import { createSocketRuntime } from "./socket-context.ts";
 import type { GatewayRuntime, GatewaySocketData, SocketEvent } from "./types.ts";
 import { handleGatewayUpgrade, type UpgradeHost } from "./upgrade.ts";
@@ -8,7 +8,7 @@ import { handleGatewayUpgrade, type UpgradeHost } from "./upgrade.ts";
 type Socket = ServerWebSocket<GatewaySocketData>;
 type TrackedSocket = ReturnType<typeof createSocketRuntime>;
 
-const bytes = (data: Buffer) => (data instanceof Uint8Array ? data : new Uint8Array(data));
+const bytes = (data: Buffer) => (isUint8Array(data) ? data : new Uint8Array(data));
 
 /** Owns the live connections and outstanding close handlers for one Bun server. */
 export class WebSocketRuntime {
@@ -58,8 +58,7 @@ export class WebSocketRuntime {
     },
     message: (ws, message) => {
       const ctx = this.#sockets.get(ws);
-      if (ctx)
-        void this.#invoke("message", ctx, typeof message === "string" ? message : bytes(message));
+      if (ctx) void this.#invoke("message", ctx, isString(message) ? message : bytes(message));
     },
     ping: (ws, data) => {
       const ctx = this.#sockets.get(ws);

@@ -5,7 +5,7 @@ import {
   ProviderNotFoundError,
   type InjectionToken,
 } from "@sunxjs/core";
-import { isPromiseLike } from "@sunxjs/core/internal";
+import { isPromiseLike, isString } from "@sunxjs/core/internal";
 import { DrizzleDatabaseNotFoundError, DrizzleTransactionError } from "./errors.ts";
 import {
   DEFAULT_DRIZZLE_NAME,
@@ -68,8 +68,9 @@ export function InjectTransactionHost(name: string = DEFAULT_DRIZZLE_NAME) {
 export function Transactional<TDb = any>(
   nameOrOptions?: string | DrizzleTransactionalOptions<DrizzleTxConfig<TDb>>,
 ) {
-  const options: DrizzleTransactionalOptions<DrizzleTxConfig<TDb>> =
-    typeof nameOrOptions === "string" ? { connection: nameOrOptions } : (nameOrOptions ?? {});
+  const options: DrizzleTransactionalOptions<DrizzleTxConfig<TDb>> = isString(nameOrOptions)
+    ? { connection: nameOrOptions }
+    : (nameOrOptions ?? {});
   const connectionName = normalizeDrizzleName(options.connection);
   const hostToken = getDrizzleTransactionHostToken<any>(connectionName);
 

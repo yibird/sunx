@@ -5,7 +5,14 @@ import type {
   ProviderDependency,
   ResolvedDependencies,
 } from "@sunxjs/core";
-import { isPromiseLike } from "@sunxjs/core/internal";
+import {
+  isArray,
+  isFunc,
+  isNonEmptyString,
+  isPromiseLike,
+  isString,
+  isSymbol,
+} from "@sunxjs/core/internal";
 import {
   assertControllerTimeout,
   assertMwArray,
@@ -71,7 +78,7 @@ const DEFINE_CONTROLLER_KEYS = new Set([
 ]);
 
 const isValidToken = (v: unknown): v is InjectionToken =>
-  typeof v === "function" || (typeof v === "string" && v.length > 0) || typeof v === "symbol";
+  isFunc(v) || isNonEmptyString(v) || isSymbol(v);
 
 const isValidDependency = (v: unknown): v is ProviderDependency => {
   if (isValidToken(v)) return true;
@@ -167,12 +174,12 @@ export function defineController(
   let ctrlDecorators: readonly ControllerClassDecorator[] = [];
   let setup: ((r: ControllerRouteBuilder, ...deps: unknown[]) => unknown) | undefined;
 
-  if (typeof first === "function") {
+  if (isFunc(first)) {
     if (maybeSetup !== undefined) {
       throw new HttpDefinitionError("defineController(setup) does not accept a second argument.");
     }
     setup = first as (r: ControllerRouteBuilder, ...deps: unknown[]) => unknown;
-  } else if (typeof first === "string") {
+  } else if (isString(first)) {
     prefix = first;
     setup = maybeSetup;
   } else if (isPlainObj(first)) {
@@ -187,20 +194,20 @@ export function defineController(
       );
     }
     const rawPrefix = first.path ?? first.prefix ?? "/";
-    if (typeof rawPrefix !== "string") {
+    if (!isString(rawPrefix)) {
       throw new HttpDefinitionError("defineController() prefix/path must be a string.");
     }
     prefix = rawPrefix;
 
     if (first.name !== undefined) {
-      if (typeof first.name !== "string" || first.name.trim() === "") {
+      if (!isString(first.name) || first.name.trim() === "") {
         throw new HttpDefinitionError("defineController() name must be a non-empty string.");
       }
       explicitControllerName = first.name.trim();
     }
 
     if (first.inject !== undefined) {
-      if (!Array.isArray(first.inject)) {
+      if (!isArray(first.inject)) {
         throw new HttpDefinitionError("defineController() inject must be an array.");
       }
       for (let i = 0; i < first.inject.length; i++) {
@@ -231,7 +238,7 @@ export function defineController(
     );
   }
 
-  if (typeof setup !== "function") {
+  if (!isFunc(setup)) {
     throw new HttpDefinitionError(
       'defineController() requires a route builder callback, e.g. defineController("/items", (r) => { r.get("/", () => ...); }). For class controllers, use @Controller().',
     );

@@ -11,6 +11,7 @@ import {
   type InferRpcOutput,
   type RpcSchema,
 } from "./schema.ts";
+import { isArray, isFunc, isObject } from "@sunxjs/core/internal";
 
 const PROCEDURE_SYMBOL = Symbol.for("sunx.rpc.procedure");
 const ROUTER_SYMBOL = Symbol.for("sunx.rpc.router");
@@ -72,20 +73,12 @@ export interface CompiledRpcProcedure {
 
 /** 判断值是否为 `RpcProcedureDefinition`。 */
 export function isRpcProcedure(value: unknown): value is RpcProcedureDefinition {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    (value as Record<PropertyKey, unknown>)[PROCEDURE_SYMBOL] === true
-  );
+  return isObject(value) && (value as Record<PropertyKey, unknown>)[PROCEDURE_SYMBOL] === true;
 }
 
 /** 判断值是否为 `RpcRouter`。 */
 export function isRpcRouter(value: unknown): value is RpcRouter {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    (value as Record<PropertyKey, unknown>)[ROUTER_SYMBOL] === true
-  );
+  return isObject(value) && (value as Record<PropertyKey, unknown>)[ROUTER_SYMBOL] === true;
 }
 
 /**
@@ -211,7 +204,7 @@ function createBuilder<
     kind: TKind,
     handler: (args: RpcHandlerArgs<any>) => unknown,
   ): RpcProcedureDefinition<TKind, TClientInput, TOut> => {
-    if (typeof handler !== "function") {
+    if (!isFunc(handler)) {
       throw new RpcConfigurationError(`RPC ${kind} procedure requires a handler function.`);
     }
     return Object.freeze({
@@ -253,7 +246,7 @@ function createBuilder<
       });
     },
     meta(meta: RpcProcedureMeta) {
-      if (typeof meta !== "object" || meta === null || Array.isArray(meta)) {
+      if (typeof meta !== "object" || meta === null || isArray(meta)) {
         throw new RpcConfigurationError("RPC procedure meta must be a plain object.");
       }
       return createBuilder<
@@ -269,7 +262,7 @@ function createBuilder<
     },
     use(...interceptors: readonly RpcInterceptor[]) {
       for (const fn of interceptors) {
-        if (typeof fn !== "function") {
+        if (!isFunc(fn)) {
           throw new RpcConfigurationError("RPC procedure interceptor must be a function.");
         }
       }
@@ -315,7 +308,7 @@ function validateSegment(segment: string, fullPrefix: string): void {
 export function defineRpcRouter<const TRoutes extends RpcRouterRecord>(
   routes: TRoutes,
 ): RpcRouter<TRoutes> {
-  if (typeof routes !== "object" || routes === null || Array.isArray(routes)) {
+  if (typeof routes !== "object" || routes === null || isArray(routes)) {
     throw new RpcConfigurationError(
       "defineRpcRouter() expects a plain object of procedures or sub-routers.",
     );

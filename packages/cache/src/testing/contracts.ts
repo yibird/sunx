@@ -1,4 +1,5 @@
 import type { CacheInvalidationMessage, CacheNotifier, CacheStore } from "../contracts.ts";
+import { isBoolean, isFunc, isNumber } from "@sunxjs/core/internal";
 
 /**
  * 第三方 `CacheStore` 契约测试选项。
@@ -63,11 +64,11 @@ export async function verifyCacheStoreContract(
   const KIND = "CacheStore";
   const prefix = uniquePrefix(options.prefix);
   const sleep = options.sleep ?? defaultSleep;
-  const keysEnabled = options.keys ?? typeof store.keys === "function";
+  const keysEnabled = options.keys ?? isFunc(store.keys);
   const ttlOption = options.ttl;
   const ttlEnabled = ttlOption !== false;
   let ttl = 20;
-  if (typeof ttlOption === "number") {
+  if (isNumber(ttlOption)) {
     if (!Number.isFinite(ttlOption) || ttlOption <= 0) {
       contractError(
         KIND,
@@ -76,7 +77,7 @@ export async function verifyCacheStoreContract(
       );
     }
     ttl = ttlOption;
-  } else if (ttlOption !== undefined && typeof ttlOption !== "boolean") {
+  } else if (ttlOption !== undefined && !isBoolean(ttlOption)) {
     contractError(
       KIND,
       "options.ttl",
@@ -126,7 +127,7 @@ export async function verifyCacheStoreContract(
     assertEqual(KIND, "delByPattern keeps b-1", await store.get(`${prefix}b-1`), "3");
 
     if (keysEnabled) {
-      if (typeof store.keys !== "function") {
+      if (!isFunc(store.keys)) {
         contractError(
           KIND,
           "keys availability",
@@ -143,7 +144,7 @@ export async function verifyCacheStoreContract(
     }
 
     if (options.close) {
-      if (typeof store.close !== "function") {
+      if (!isFunc(store.close)) {
         contractError(
           KIND,
           "close availability",
@@ -221,7 +222,7 @@ export async function verifyCacheNotifierContract(
     assertEqual(KIND, "unsubscribe", received.length, 1);
 
     if (options.reconnect) {
-      if (typeof notifier.onReconnect !== "function") {
+      if (!isFunc(notifier.onReconnect)) {
         contractError(
           KIND,
           "reconnect availability",
@@ -251,7 +252,7 @@ export async function verifyCacheNotifierContract(
     }
 
     if (options.close) {
-      if (typeof notifier.close !== "function") {
+      if (!isFunc(notifier.close)) {
         contractError(
           KIND,
           "close availability",

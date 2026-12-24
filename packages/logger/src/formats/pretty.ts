@@ -3,6 +3,7 @@ import type { ActiveLogLevel } from "../levels.ts";
 import type { CollisionStrategy, LogEntry, LogFormat } from "../types.ts";
 import { RESERVED_SET, resolveCollisionOptions, buildFlatRecord } from "./record.ts";
 import { safeJsonStringify } from "./json.ts";
+import { isArray, isBoolean, isNonEmptyString, isNumber, isString } from "@sunxjs/core/internal";
 
 /** 面向开发终端的彩色 Pretty 格式化器选项。 */
 export interface PrettyFormatOptions {
@@ -73,10 +74,10 @@ function isBarePrettyToken(value: string): boolean {
 
 /** 将单个上下文字段渲染为紧凑可读的字面量。 */
 function formatInlineValue(value: unknown): string {
-  if (typeof value === "string") {
+  if (isString(value)) {
     return isBarePrettyToken(value) ? value : safeJsonStringify(value);
   }
-  if (typeof value === "number" || typeof value === "boolean" || value === null) {
+  if (isNumber(value) || isBoolean(value) || value === null) {
     return String(value);
   }
   return safeJsonStringify(value);
@@ -92,12 +93,12 @@ function formatErrorBlock(
     return `${indent}${colorize(ANSI.red, `error: ${formatInlineValue(error)}`)}`;
   }
   const record = error as Record<string, unknown>;
-  const name = typeof record.name === "string" ? record.name : "Error";
-  const message = typeof record.message === "string" ? record.message : "";
-  const code = typeof record.code === "string" ? ` [${record.code}]` : "";
+  const name = isString(record.name) ? record.name : "Error";
+  const message = isString(record.message) ? record.message : "";
+  const code = isString(record.code) ? ` [${record.code}]` : "";
   const lines: string[] = [];
 
-  if (typeof record.stack === "string" && record.stack.length > 0) {
+  if (isNonEmptyString(record.stack)) {
     const stackLines = record.stack.split("\n");
     lines.push(`${indent}${colorize(ANSI.red, `${name}${code}: ${message}`)}`);
     for (let i = 1; i < stackLines.length; i++) {
@@ -112,7 +113,7 @@ function formatErrorBlock(
     lines.push(formatErrorBlock(record.cause, colorize, `${indent}  `));
   }
 
-  if (Array.isArray(record.errors) && record.errors.length > 0) {
+  if (isArray(record.errors) && record.errors.length > 0) {
     lines.push(`${indent}${colorize(ANSI.dim, `Errors (${record.errors.length}):`)}`);
     for (const item of record.errors) {
       lines.push(formatErrorBlock(item, colorize, `${indent}  `));

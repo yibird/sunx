@@ -1,4 +1,4 @@
-import { isRecord } from "@sunxjs/core/internal";
+import { isRecord, isString } from "@sunxjs/core/internal";
 import { nextCronAt, timezoneProblem } from "../cron.ts";
 import { ScheduleDefinitionError } from "../errors.ts";
 import type {
@@ -114,11 +114,11 @@ export function normalizeScheduleDefinition(
 
   switch (input.kind) {
     case "cron": {
-      if (typeof input.expression !== "string" || input.expression.trim() === "") {
+      if (!isString(input.expression) || input.expression.trim() === "") {
         fail(ScheduleDefinitionError, `${label}: cron expression must be a non-empty string.`);
       }
       const expression = input.expression.trim();
-      if (input.timezone !== undefined && typeof input.timezone !== "string") {
+      if (input.timezone !== undefined && !isString(input.timezone)) {
         fail(ScheduleDefinitionError, `${label}: timezone must be a string.`);
       }
       const timezone = input.timezone ?? defaults.timezone;

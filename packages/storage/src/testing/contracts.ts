@@ -1,6 +1,7 @@
 import type { StorageDriver } from "../contracts.ts";
 import { bytesToStream, streamToBytes, streamToJson, streamToText } from "../data.ts";
 import { StorageCapabilityError } from "../errors.ts";
+import { isFunc, isNonEmptyString } from "@sunxjs/core/internal";
 
 /**
  * 第三方或内置 `StorageDriver` 的契约测试选项。
@@ -51,8 +52,8 @@ export async function verifyStorageDriverContract(
 ): Promise<void> {
   const prefix = normalizeContractPrefix(options.prefix);
   const key = (name: string): string => `${prefix}/${name}`;
-  const copyEnabled = options.copy ?? typeof driver.copy === "function";
-  const deleteManyEnabled = options.deleteMany ?? typeof driver.deleteMany === "function";
+  const copyEnabled = options.copy ?? isFunc(driver.copy);
+  const deleteManyEnabled = options.deleteMany ?? isFunc(driver.deleteMany);
 
   try {
     // 1. 不存在对象的语义
@@ -140,7 +141,7 @@ export async function verifyStorageDriverContract(
 
     // 6. 原生 copy()
     if (copyEnabled) {
-      if (typeof driver.copy !== "function") {
+      if (!isFunc(driver.copy)) {
         contractError(
           "copy availability",
           "copy option is enabled but driver does not implement copy()",
@@ -209,7 +210,7 @@ export async function verifyStorageDriverContract(
       if (!page.truncated) break;
       assertTrue(
         "list page cursor",
-        typeof page.cursor === "string" && page.cursor.length > 0,
+        isNonEmptyString(page.cursor),
         "truncated page missing cursor",
       );
       cursor = page.cursor;
@@ -227,7 +228,7 @@ export async function verifyStorageDriverContract(
     assertEqual("exists after delete", await driver.exists(textKey), false);
 
     if (deleteManyEnabled) {
-      if (typeof driver.deleteMany !== "function") {
+      if (!isFunc(driver.deleteMany)) {
         contractError(
           "deleteMany availability",
           "deleteMany option is enabled but driver does not implement deleteMany()",
@@ -241,35 +242,23 @@ export async function verifyStorageDriverContract(
 
     // 9. 可选 presign
     if (options.presign === true) {
-      if (typeof driver.presign !== "function") {
+      if (!isFunc(driver.presign)) {
         contractError(
           "presign availability",
           "presign option is enabled but driver does not implement presign()",
         );
       }
       const getUrl = await driver.presign(streamKey, { method: "GET", expiresInSeconds: 60 });
-      assertTrue(
-        "presign GET url",
-        typeof getUrl === "string" && getUrl.length > 0,
-        "expected non-empty GET presign URL",
-      );
+      assertTrue("presign GET url", isNonEmptyString(getUrl), "expected non-empty GET presign URL");
       const putUrl = await driver.presign(key("upload.bin"), {
         method: "PUT",
         expiresInSeconds: 60,
       });
-      assertTrue(
-        "presign PUT url",
-        typeof putUrl === "string" && putUrl.length > 0,
-        "expected non-empty PUT presign URL",
-      );
-    } else if (options.presign === undefined && typeof driver.presign === "function") {
+      assertTrue("presign PUT url", isNonEmptyString(putUrl), "expected non-empty PUT presign URL");
+    } else if (options.presign === undefined && isFunc(driver.presign)) {
       try {
         const url = await driver.presign(streamKey, { method: "GET", expiresInSeconds: 60 });
-        assertTrue(
-          "presign auto url",
-          typeof url === "string" && url.length > 0,
-          "expected non-empty presign URL",
-        );
+        assertTrue("presign auto url", isNonEmptyString(url), "expected non-empty presign URL");
       } catch (error) {
         if (!(error instanceof StorageCapabilityError)) {
           throw error;
@@ -279,7 +268,7 @@ export async function verifyStorageDriverContract(
 
     // 10. 可选 close
     if (options.close) {
-      if (typeof driver.close !== "function") {
+      if (!isFunc(driver.close)) {
         contractError(
           "close availability",
           "close option is enabled but driver does not implement close()",

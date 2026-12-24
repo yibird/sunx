@@ -1,4 +1,5 @@
 import type { InjectionToken, ProviderMocker } from "@sunxjs/core";
+import { isFunc, isMap, isSymbol } from "@sunxjs/core/internal";
 
 /** 单次 Spy 函数调用记录。 */
 export interface MockCall<
@@ -129,7 +130,7 @@ export function createAutoMock<T extends object = Record<PropertyKey, SpyFn>>(
       if (Object.hasOwn(obj, prop)) {
         return obj[prop];
       }
-      if (typeof prop === "symbol" || RESERVED_AUTO_MOCK_PROPS.has(prop)) {
+      if (isSymbol(prop) || RESERVED_AUTO_MOCK_PROPS.has(prop)) {
         return undefined;
       }
       if (OBJECT_PROTO_PROPS.has(prop)) {
@@ -144,7 +145,7 @@ export function createAutoMock<T extends object = Record<PropertyKey, SpyFn>>(
     },
     has(obj, prop) {
       if (Object.hasOwn(obj, prop)) return true;
-      if (typeof prop === "symbol" || RESERVED_AUTO_MOCK_PROPS.has(prop)) return false;
+      if (isSymbol(prop) || RESERVED_AUTO_MOCK_PROPS.has(prop)) return false;
       if (OBJECT_PROTO_PROPS.has(prop)) return Reflect.has(obj, prop);
       return spies.has(prop);
     },
@@ -158,11 +159,11 @@ export function createAutoMocker(
   custom?: ProviderMocker | ReadonlyMap<InjectionToken, unknown>,
 ): ProviderMocker {
   return (token: InjectionToken): unknown => {
-    if (custom instanceof Map) {
+    if (isMap(custom)) {
       if (custom.has(token)) return custom.get(token);
       return createAutoMock();
     }
-    if (typeof custom === "function") {
+    if (isFunc(custom)) {
       const provided = custom(token);
       if (provided !== undefined) return provided;
     }

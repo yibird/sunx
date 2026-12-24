@@ -23,6 +23,7 @@ import type {
   HttpTokenSource,
   NormalizedCookieConfig,
 } from "./types.ts";
+import { isFunc, isString } from "@sunxjs/core/internal";
 
 const REALM_HTTP_STATE_KEYS = new Map<string, StateKey<AuthSession<any>>>();
 const LAST_HTTP_SESSION_KEY = createStateKey<AuthSession<any>>("sunx.auth.http.session");
@@ -51,7 +52,7 @@ export function normalizeCookieConfig(
       refreshOnRenew: true,
     };
   }
-  if (typeof cookie === "string") {
+  if (isString(cookie)) {
     if (cookie.trim().length === 0) {
       throw new AuthConfigurationError("HTTP auth cookie name must be a non-empty string.");
     }
@@ -229,13 +230,9 @@ export function getHttpSession(
   const key =
     authOrRealm === undefined
       ? LAST_HTTP_SESSION_KEY
-      : REALM_HTTP_STATE_KEYS.get(
-          typeof authOrRealm === "string" ? authOrRealm : authOrRealm.realm,
-        );
+      : REALM_HTTP_STATE_KEYS.get(isString(authOrRealm) ? authOrRealm : authOrRealm.realm);
   if (!key) return undefined;
-  return typeof ctx.get === "function"
-    ? ctx.get(key)
-    : (ctx.state.get(key) as AuthSession<any> | undefined);
+  return isFunc(ctx.get) ? ctx.get(key) : (ctx.state.get(key) as AuthSession<any> | undefined);
 }
 
 /** 读取当前 `HttpContext` 已认证会话；未认证时抛出 401 `UnauthorizedError`。 */
@@ -252,22 +249,18 @@ export function requireHttpSession(
   const session =
     authOrRealm === undefined
       ? getHttpSession(ctx)
-      : typeof authOrRealm === "string"
+      : isString(authOrRealm)
         ? getHttpSession(ctx, authOrRealm)
         : getHttpSession(ctx, authOrRealm);
   if (session !== undefined) return session;
   const realm =
-    authOrRealm === undefined
-      ? "default"
-      : typeof authOrRealm === "string"
-        ? authOrRealm
-        : authOrRealm.realm;
+    authOrRealm === undefined ? "default" : isString(authOrRealm) ? authOrRealm : authOrRealm.realm;
   throw authErrorToHttp(new AuthUnauthenticatedError("not_logged_in", { realm }))!;
 }
 
 export function setHttpSession(ctx: HttpContext, session: AuthSession<any>): void {
   const realmKey = getRealmHttpStateKey(session.realm);
-  if (typeof ctx.set === "function") {
+  if (isFunc(ctx.set)) {
     ctx.set(realmKey, session);
     ctx.set(LAST_HTTP_SESSION_KEY, session);
   } else {

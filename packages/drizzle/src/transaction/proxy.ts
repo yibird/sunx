@@ -4,12 +4,13 @@ import type { DrizzleTxConfig } from "./types.ts";
 import { txSqlHandles } from "./handles.ts";
 import { DB_ONLY_PROPS } from "./sqlite.ts";
 import { DrizzleTransactionHost } from "./host.ts";
+import { isFunc } from "@sunxjs/core/internal";
 
 const dbHosts = new WeakMap<object, DrizzleTransactionHost<any>>();
 
 /** 从 Drizzle 的 `Bun.SQL` 事务（或被事务代理包裹的 `db`）中提取底层 `Bun.SQL` 事务句柄。 */
 export function bunSqlOf(tx: unknown): SQL {
-  if (!tx || (typeof tx !== "object" && typeof tx !== "function")) {
+  if (!tx || (typeof tx !== "object" && !isFunc(tx))) {
     throw new NoTransactionError("bunSqlOf() requires an active Drizzle Bun.SQL transaction.");
   }
   // 若传入的是 transactionAware() 代理后的 db，优先从其 host.sql 提取
@@ -59,7 +60,7 @@ export function transactionAware<TDb extends object>(
       }
       const current = host.tx;
       const value = Reflect.get(current, prop, current === target ? receiver : current);
-      if (typeof value === "function" && current !== target) {
+      if (isFunc(value) && current !== target) {
         return (value as (...args: unknown[]) => unknown).bind(current);
       }
       return value;
@@ -70,6 +71,6 @@ export function transactionAware<TDb extends object>(
 }
 
 export function getHostForWrappedDb(db: unknown): DrizzleTransactionHost<any> | undefined {
-  if (!db || (typeof db !== "object" && typeof db !== "function")) return undefined;
+  if (!db || (typeof db !== "object" && !isFunc(db))) return undefined;
   return dbHosts.get(db);
 }

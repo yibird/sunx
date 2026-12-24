@@ -26,6 +26,7 @@ import {
   extractClassToken,
   providerTokenOf,
 } from "./providers.ts";
+import { isArray, isFunc } from "@sunxjs/core/internal";
 
 /** `overrideProvider(token)` 返回的链式替换器。 */
 export interface OverrideProviderBuilder<T = unknown> {
@@ -69,11 +70,7 @@ export class TestingModuleBuilder {
   #clock: TestClock | undefined;
 
   constructor(input: ModuleInput | TestingModuleMetadata) {
-    if (
-      !input ||
-      (typeof input !== "object" && typeof input !== "function") ||
-      Array.isArray(input)
-    ) {
+    if (!input || (typeof input !== "object" && !isFunc(input)) || isArray(input)) {
       throw new TestingConfigurationError(
         "Test.createTestingModule() expects a ModuleInput or TestingModuleMetadata object.",
       );
@@ -123,7 +120,7 @@ export class TestingModuleBuilder {
 
   /** 为未显式注册的非可选依赖提供兜底 Mock 工厂（返回 `undefined` 表示不接管）。 */
   useMocker(mocker: ProviderMocker): this {
-    if (typeof mocker !== "function") {
+    if (!isFunc(mocker)) {
       throw new TestingConfigurationError("useMocker() requires a function.");
     }
     this.#mocker = mocker;
@@ -280,7 +277,7 @@ export class TestingModuleBuilder {
       } catch {
         return;
       }
-      if (server && typeof server.bootstrap === "function") {
+      if (server && isFunc(server.bootstrap)) {
         await server.bootstrap();
       }
     };
@@ -376,7 +373,7 @@ export async function createTestApp<C extends Config<any> = Config, E extends ob
   const builder = new TestingModuleBuilder(rootOrMetadata);
   for (const ov of options.overrides ?? []) {
     const token = providerTokenOf(ov) as InjectionToken;
-    if (typeof ov === "function") {
+    if (isFunc(ov)) {
       builder.overrideProvider(token).useClass(ov as new (...args: never[]) => unknown);
     } else if ("useValue" in ov) {
       builder.overrideProvider(token).useValue(ov.useValue);

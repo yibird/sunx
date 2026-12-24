@@ -6,6 +6,7 @@ import type {
 } from "../contracts.ts";
 import { EmailClosedError, EmailConfigurationError, EmailTransportError } from "../errors.ts";
 import { collectRecipientAddresses } from "../normalize/address.ts";
+import { isArray, isString } from "@sunxjs/core/internal";
 
 /** `MemoryEmailTransport` 记录的单封已发送不可变快照。 */
 export interface MemoryEmailRecord {
@@ -80,11 +81,11 @@ export class MemoryEmailTransport implements EmailTransport {
   #closed = false;
 
   constructor(options: MemoryEmailTransportOptions = {}) {
-    if (typeof options !== "object" || options === null || Array.isArray(options)) {
+    if (typeof options !== "object" || options === null || isArray(options)) {
       throw new EmailConfigurationError("MemoryEmailTransport options must be an object.");
     }
     if (options.name !== undefined) {
-      if (typeof options.name !== "string" || options.name.trim().length === 0) {
+      if (!isString(options.name) || options.name.trim().length === 0) {
         throw new EmailConfigurationError("MemoryEmailTransport name must be a non-empty string.");
       }
       this.name = options.name.trim();

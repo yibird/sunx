@@ -2,6 +2,7 @@ import type { LogContext } from "@sunxjs/core";
 import { getLogContext, runWithLogContext } from "./context.ts";
 import { hasHeaderIgnoreCase, SAFE_REQUEST_ID_RE, setProp } from "./internal.ts";
 import { createTraceparentHeader, generateSpanId, generateTraceId } from "./trace.ts";
+import { isString } from "@sunxjs/core/internal";
 
 /** 与 `@sunxjs/schedule` `ScheduleExecutionWrapContext` 结构兼容的调度执行上下文（零额外包依赖）。 */
 export interface ScheduleTraceContext {
@@ -103,7 +104,7 @@ export function emailTraceHook(options: EmailTraceHookOptions = {}): EmailTraceH
     }
 
     if (!hasHeaderIgnoreCase(headers, requestIdHeader)) {
-      const requestId = typeof source.requestId === "string" ? source.requestId.trim() : undefined;
+      const requestId = isString(source.requestId) ? source.requestId.trim() : undefined;
       if (requestId && SAFE_REQUEST_ID_RE.test(requestId)) {
         setProp(headers, requestIdHeader, requestId);
       }

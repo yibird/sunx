@@ -1,7 +1,15 @@
 // @sunxjs/transform-ignore
 import type { Server } from "bun";
 import { findClassProviderModules, indexClassProviderModules } from "@sunxjs/core";
-import { moduleLabel } from "@sunxjs/core/internal";
+import {
+  isArray,
+  isFunc,
+  isNumber,
+  isObject,
+  isString,
+  isSymbol,
+  moduleLabel,
+} from "@sunxjs/core/internal";
 import type {
   ClassProviderDescriptor,
   InjectionToken,
@@ -141,18 +149,14 @@ export async function resolveMiddleware(
   if (!inputs?.length) return [];
   const out: HttpMiddleware[] = [];
   for (const inp of inputs) {
-    if (
-      typeof inp === "object" &&
-      inp !== null &&
-      typeof (inp as Partial<HttpMiddleware>).handle === "function"
-    ) {
+    if (isObject(inp) && isFunc((inp as Partial<HttpMiddleware>).handle)) {
       out.push(inp as HttpMiddleware);
       continue;
     }
-    if (typeof inp === "function") {
+    if (isFunc(inp)) {
       const proto = (inp as { prototype?: { handle?: unknown } }).prototype;
       if (
-        !(proto && typeof proto.handle === "function") &&
+        !(proto && isFunc(proto.handle)) &&
         !classModules.has(inp as InjectionToken) &&
         !isEsClass(inp)
       ) {
@@ -171,10 +175,10 @@ export async function resolveMiddleware(
       }
     }
     let token: InjectionToken<HttpMiddleware>, explicit: ModuleInput | undefined;
-    if (typeof inp === "object" && inp !== null && "middleware" in inp) {
+    if (isObject(inp) && "middleware" in inp) {
       token = (inp as MiddlewareEntry).middleware;
       explicit = (inp as MiddlewareEntry).module;
-    } else if (typeof inp === "function" || typeof inp === "string" || typeof inp === "symbol") {
+    } else if (isFunc(inp) || isString(inp) || isSymbol(inp)) {
       token = inp as InjectionToken<HttpMiddleware>;
     } else {
       throw new HttpDefinitionError(
@@ -182,7 +186,7 @@ export async function resolveMiddleware(
       );
     }
     const inst = await modRef(resolveMod(token, explicit, "middleware")).resolve(token);
-    if (!inst || typeof (inst as HttpMiddleware).handle !== "function") {
+    if (!inst || !isFunc((inst as HttpMiddleware).handle)) {
       throw new HttpDefinitionError(`Middleware "${tokenName(token)}" must implement handle().`);
     }
     out.push(inst as HttpMiddleware);
@@ -235,10 +239,10 @@ export async function compileHttpServer(deps: ServerCompileDeps): Promise<Server
   };
 
   const controllers: ControllerEntry[] = (deps.options.controllers ?? []).map((x) =>
-    typeof x === "object" && x !== null ? x : { controller: x },
+    isObject(x) && "controller" in x ? x : { controller: x },
   );
   const gatewayEntries: GatewayEntry[] = (deps.options.gateways ?? []).map((x) =>
-    typeof x === "object" && x !== null ? x : { gateway: x },
+    isObject(x) && "gateway" in x ? x : { gateway: x },
   );
   const scanAll =
     deps.options.modules === undefined &&
@@ -279,7 +283,7 @@ export async function compileHttpServer(deps: ServerCompileDeps): Promise<Server
   });
   const explicitTokens = new Set<InjectionToken>();
   for (const inp of explicitGlobalInputs) {
-    if (typeof inp === "function" || typeof inp === "string" || typeof inp === "symbol") {
+    if (isFunc(inp) || isString(inp) || isSymbol(inp)) {
       explicitTokens.add(inp as InjectionToken);
     } else if (inp && typeof inp === "object" && "middleware" in inp) {
       explicitTokens.add((inp as MiddlewareEntry).middleware);
@@ -292,19 +296,18 @@ export async function compileHttpServer(deps: ServerCompileDeps): Promise<Server
     if (!classMeta || typeof classMeta !== "object" || classMeta.enabled !== true) continue;
     if (explicitTokens.has(d.token) || explicitTokens.has(d.ctor as InjectionToken)) continue;
     const inst = await modRef(d.module).resolve(d.token);
-    if (!inst || typeof (inst as HttpMiddleware).handle !== "function") continue;
+    if (!inst || !isFunc((inst as HttpMiddleware).handle)) continue;
     const mwInst = inst as HttpMiddleware;
     if (explicitSet.has(mwInst)) continue;
     const instMeta = Object.getOwnPropertyDescriptor(mwInst, AUTO_MIDDLEWARE)?.value as
       Partial<AutoMiddlewareMeta> | undefined;
     if (instMeta?.enabled === false) continue;
     explicitSet.add(mwInst);
-    const order =
-      typeof instMeta?.order === "number"
-        ? instMeta.order
-        : typeof classMeta.order === "number"
-          ? classMeta.order
-          : 1000;
+    const order = isNumber(instMeta?.order)
+      ? instMeta.order
+      : isNumber(classMeta.order)
+        ? classMeta.order
+        : 1000;
     autoCandidates.push({ mw: mwInst, order });
   }
   autoCandidates.sort((a, b) => a.order - b.order);
@@ -318,9 +321,9 @@ export async function compileHttpServer(deps: ServerCompileDeps): Promise<Server
   let drainAllowedPaths: Set<string> | undefined;
   for (const mw of globalMw) {
     const exempt = mw.drainExemptPaths;
-    if (Array.isArray(exempt)) {
+    if (isArray(exempt)) {
       for (const p of exempt) {
-        if (typeof p === "string" && p) {
+        if (isString(p) && p) {
           (drainAllowedPaths ??= new Set()).add(normalizePrefix(p));
         }
       }

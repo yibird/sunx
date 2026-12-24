@@ -1,4 +1,4 @@
-import { isNonArrayObject } from "@sunxjs/core/internal";
+import { isArray, isFunc, isNonArrayObject, isNumber, isString } from "@sunxjs/core/internal";
 import type { Logger } from "@sunxjs/core";
 import {
   systemQueueClock,
@@ -136,7 +136,7 @@ export class RedisQueueDriver implements QueueDriver {
         : assertInteger(options.pauseSyncInterval, 1, 60_000, "pauseSyncInterval");
     this.#hasExplicitLogger = options.logger !== undefined;
     if (options.logger !== undefined) {
-      if (!isNonArrayObject(options.logger) || typeof options.logger.error !== "function") {
+      if (!isNonArrayObject(options.logger) || !isFunc(options.logger.error)) {
         throw new QueueConfigurationError(
           "RedisQueueDriver logger must implement the @sunxjs/core Logger interface.",
         );
@@ -148,7 +148,7 @@ export class RedisQueueDriver implements QueueDriver {
     this.#clock = options.clock ?? systemQueueClock;
 
     if (options.client !== undefined) {
-      if (!isNonArrayObject(options.client) || typeof options.client.send !== "function") {
+      if (!isNonArrayObject(options.client) || !isFunc(options.client.send)) {
         throw new QueueConfigurationError(
           "RedisQueueDriver client must implement send(command, args).",
         );
@@ -156,7 +156,7 @@ export class RedisQueueDriver implements QueueDriver {
       this.#client = options.client;
       this.#ownsClient = false;
     } else {
-      if (typeof Bun === "undefined" || typeof Bun.RedisClient !== "function") {
+      if (typeof Bun === "undefined" || !isFunc(Bun.RedisClient)) {
         throw new QueueConfigurationError(
           "Bun.RedisClient is unavailable in this runtime; pass a custom RedisQueueClient via options.client.",
         );
@@ -229,7 +229,7 @@ export class RedisQueueDriver implements QueueDriver {
       "enqueue",
       job.queue,
     );
-    return typeof result === "string"
+    return isString(result)
       ? Object.freeze({ id: result, deduplicated: true })
       : Object.freeze({ id: job.id, deduplicated: false });
   }
@@ -293,11 +293,11 @@ export class RedisQueueDriver implements QueueDriver {
       "enqueueBatch",
       firstQueue,
     );
-    const items = Array.isArray(reply) ? reply : [];
+    const items = isArray(reply) ? reply : [];
     const results: DriverEnqueueResult[] = [];
     for (let i = 0; i < jobs.length; i++) {
       const outcome = items[i];
-      if (typeof outcome === "string") {
+      if (isString(outcome)) {
         results.push(Object.freeze({ id: outcome, deduplicated: true }));
       } else {
         results.push(Object.freeze({ id: jobs[i]!.id, deduplicated: false }));
@@ -317,7 +317,7 @@ export class RedisQueueDriver implements QueueDriver {
       "promoteDelayed",
       queue,
     );
-    return typeof reply === "number" ? reply : Number(reply ?? 0);
+    return isNumber(reply) ? reply : Number(reply ?? 0);
   }
 
   async consume(
@@ -375,7 +375,7 @@ export class RedisQueueDriver implements QueueDriver {
 
   async getJob(queue: string, id: string): Promise<DriverJobRecord | undefined> {
     const raw = await this.#commands.send("HGET", [this.#keys.jobs(queue), id], "getJob", queue);
-    if (typeof raw !== "string") return undefined;
+    if (!isString(raw)) return undefined;
     return toDriverJobRecord(JSON.parse(raw) as StoredRedisJob);
   }
 
@@ -449,7 +449,7 @@ export class RedisQueueDriver implements QueueDriver {
       "replayDeadLetter",
       queue,
     );
-    if (typeof entryIdRaw !== "string" || entryIdRaw.length === 0) return false;
+    if (!isString(entryIdRaw) || entryIdRaw.length === 0) return false;
 
     const raw = await this.#commands.send(
       "XRANGE",
@@ -473,8 +473,9 @@ export class RedisQueueDriver implements QueueDriver {
       "replayDeadLetter",
       queue,
     );
-    const existing =
-      typeof existingRaw === "string" ? (JSON.parse(existingRaw) as StoredRedisJob) : undefined;
+    const existing = isString(existingRaw)
+      ? (JSON.parse(existingRaw) as StoredRedisJob)
+      : undefined;
     const replayed: StoredRedisJob = {
       id: record.id,
       queue: record.queue,
@@ -562,7 +563,7 @@ export class RedisQueueDriver implements QueueDriver {
     }
     this.#subscriptions.clear();
     if (active.length > 0) await Promise.allSettled(active);
-    if (this.#ownsClient && typeof this.#client.close === "function") {
+    if (this.#ownsClient && isFunc(this.#client.close)) {
       await this.#client.close();
     }
   }

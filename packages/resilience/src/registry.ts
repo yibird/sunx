@@ -5,7 +5,14 @@ import {
   type OnApplicationShutdown,
   type OnModuleDestroy,
 } from "@sunxjs/core";
-import { silenceRejection } from "@sunxjs/core/internal";
+import {
+  isArray,
+  isFunc,
+  isNumber,
+  isObject,
+  isString,
+  silenceRejection,
+} from "@sunxjs/core/internal";
 import type {
   ExecuteOptions,
   ResilienceContext,
@@ -57,12 +64,11 @@ export function createPolicyKey<P extends ResiliencePolicy<any> = ResiliencePoli
 
 /** 提取策略名称（兼容裸字符串或 `PolicyKey`）。 */
 export function resolvePolicyKeyName(nameOrKey: string | PolicyKey<any>): string {
-  if (typeof nameOrKey === "string") return nameOrKey;
+  if (isString(nameOrKey)) return nameOrKey;
   if (
-    typeof nameOrKey === "object" &&
-    nameOrKey !== null &&
+    isObject(nameOrKey) &&
     (nameOrKey as { "~sunx.resilience"?: unknown })["~sunx.resilience"] === "policy-key" &&
-    typeof nameOrKey.name === "string"
+    isString(nameOrKey.name)
   ) {
     return nameOrKey.name;
   }
@@ -155,8 +161,8 @@ export class ResilienceRegistry implements OnApplicationShutdown, OnModuleDestro
     if (
       typeof observer !== "object" ||
       observer === null ||
-      Array.isArray(observer) ||
-      typeof observer.onObservation !== "function"
+      isArray(observer) ||
+      !isFunc(observer.onObservation)
     ) {
       throw new ResilienceConfigurationError("Resilience observer must implement onObservation().");
     }
@@ -218,8 +224,8 @@ export class ResilienceRegistry implements OnApplicationShutdown, OnModuleDestro
         `Resilience policy "${normalized}" is already registered.`,
       );
     }
-    const policy = typeof definition === "function" ? definition(this.#hooks) : definition;
-    if (!policy || typeof policy.execute !== "function") {
+    const policy = isFunc(definition) ? definition(this.#hooks) : definition;
+    if (!policy || !isFunc(policy.execute)) {
       throw new ResilienceConfigurationError(
         `Registered policy "${normalized}" must implement ResiliencePolicy.execute().`,
       );
@@ -260,7 +266,7 @@ export class ResilienceRegistry implements OnApplicationShutdown, OnModuleDestro
     const policy = this.#policies.get(name);
     if (!policy) return false;
     this.#policies.delete(name);
-    if (options.dispose && typeof policy.dispose === "function") {
+    if (options.dispose && isFunc(policy.dispose)) {
       await policy.dispose();
     }
     return true;
@@ -287,7 +293,7 @@ export class ResilienceRegistry implements OnApplicationShutdown, OnModuleDestro
 
   /** 便捷创建并自动绑定注册中心 `logger`/`eventBus`/`observers`/`clock` 的超时策略。 */
   timeout(options: number | TimeoutPolicyOptions): TimeoutPolicy {
-    const raw = typeof options === "number" ? { timeout: options } : options;
+    const raw = isNumber(options) ? { timeout: options } : options;
     return new TimeoutPolicy({ ...mergeRuntimeHooks(this.#hooks, raw), ...raw });
   }
 
@@ -317,7 +323,7 @@ export class ResilienceRegistry implements OnApplicationShutdown, OnModuleDestro
       | ((error: unknown, context: ResilienceContext) => TFallback | Promise<TFallback>)
       | FallbackPolicyOptions<TFallback>,
   ): FallbackPolicy<TFallback> {
-    const raw = typeof options === "function" ? { handler: options } : options;
+    const raw = isFunc(options) ? { handler: options } : options;
     return new FallbackPolicy({ ...mergeRuntimeHooks(this.#hooks, raw), ...raw });
   }
 
@@ -360,7 +366,7 @@ export class ResilienceRegistry implements OnApplicationShutdown, OnModuleDestro
       }
     }
     for (const policy of entries) {
-      if (typeof policy.dispose === "function") {
+      if (isFunc(policy.dispose)) {
         try {
           await policy.dispose();
         } catch (error) {

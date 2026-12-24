@@ -1,5 +1,6 @@
 import type { EmailTemplateOutput, EmailTemplateRenderer } from "./contracts.ts";
 import { EmailConfigurationError, EmailTemplateError } from "./errors.ts";
+import { isArray, isFunc, isString } from "@sunxjs/core/internal";
 
 /**
  * 对 HTML 文本中的特殊字符（`&`、`<`、`>`、`"`、`'`）执行安全转义，
@@ -15,10 +16,10 @@ export function validateTemplateEntry(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   renderer: EmailTemplateRenderer<any>,
 ): string {
-  if (typeof name !== "string" || name.trim().length === 0) {
+  if (!isString(name) || name.trim().length === 0) {
     throw new EmailConfigurationError("Email template name must be a non-empty string.");
   }
-  if (typeof renderer !== "function") {
+  if (!isFunc(renderer)) {
     throw new EmailConfigurationError(`Email template "${name}" renderer must be a function.`);
   }
   return name.trim();
@@ -45,13 +46,13 @@ export class EmailTemplateRegistry {
 
   /** 判断指定名称的模板是否已注册。 */
   has(name: string): boolean {
-    if (typeof name !== "string") return false;
+    if (!isString(name)) return false;
     return this.#templates.has(name.trim());
   }
 
   /** 渲染指定模板并校验其基本输出结构；未注册或渲染失败抛出 `EmailTemplateError`。 */
   async render<T>(name: string, data: T): Promise<EmailTemplateOutput> {
-    const normalizedName = typeof name === "string" ? name.trim() : "";
+    const normalizedName = isString(name) ? name.trim() : "";
     const renderer = normalizedName.length > 0 ? this.#templates.get(normalizedName) : undefined;
     if (renderer === undefined) {
       throw new EmailTemplateError(
@@ -74,13 +75,13 @@ export class EmailTemplateRegistry {
       );
     }
 
-    if (typeof output !== "object" || output === null || Array.isArray(output)) {
+    if (typeof output !== "object" || output === null || isArray(output)) {
       throw new EmailTemplateError(
         normalizedName,
         `Email template "${normalizedName}" must return an object.`,
       );
     }
-    if (typeof output.subject !== "string") {
+    if (!isString(output.subject)) {
       throw new EmailTemplateError(
         normalizedName,
         `Email template "${normalizedName}" must return a string subject.`,

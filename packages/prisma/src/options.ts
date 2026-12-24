@@ -6,6 +6,7 @@ import type {
 } from "@sunxjs/core";
 import { PrismaConfigurationError } from "./errors.ts";
 import type { PrismaClientLike } from "./transaction/types.ts";
+import { isBoolean, isFunc } from "@sunxjs/core/internal";
 
 type ClassConstructor<T> = new (...args: never[]) => T;
 
@@ -131,7 +132,7 @@ export function assertNoUnknownKeys(options: Record<string, unknown>, context: s
 
 export function normalizeGlobalOption(value: unknown, context: string): boolean {
   if (value === undefined) return true;
-  if (typeof value !== "boolean") {
+  if (!isBoolean(value)) {
     throw new PrismaConfigurationError(`${context} option "global" must be a boolean.`);
   }
   return value;
@@ -150,7 +151,7 @@ export function validateSource(
       `${context} requires exactly one source: "client", "factory", or "target" ("postgres" | "sqlite").`,
     );
   }
-  if (hasFactory && typeof options.factory !== "function") {
+  if (hasFactory && !isFunc(options.factory)) {
     throw new PrismaConfigurationError(`${context} "factory" must be a function.`);
   }
   if (hasTarget) {

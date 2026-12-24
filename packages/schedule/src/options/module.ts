@@ -1,4 +1,4 @@
-import { isRecord, isTokenLike } from "@sunxjs/core/internal";
+import { isArray, isFunc, isRecord, isTokenLike } from "@sunxjs/core/internal";
 import type { InjectionToken, ProviderDependency } from "@sunxjs/core";
 import { timezoneProblem } from "../cron.ts";
 import { ScheduleConfigurationError } from "../errors.ts";
@@ -87,7 +87,7 @@ export function normalizeScheduleModuleOptions(
           ScheduleConfigurationError,
         );
 
-  if (input.schedules !== undefined && !Array.isArray(input.schedules)) {
+  if (input.schedules !== undefined && !isArray(input.schedules)) {
     fail(ScheduleConfigurationError, "schedules must be an array.");
   }
   const schedules = (input.schedules ?? []).map((entry, index) => {
@@ -108,14 +108,14 @@ export function normalizeScheduleModuleOptions(
     });
   });
 
-  if (input.modules !== undefined && !Array.isArray(input.modules)) {
+  if (input.modules !== undefined && !isArray(input.modules)) {
     fail(ScheduleConfigurationError, "modules must be an array.");
   }
   const modules = (input.modules ?? []).map((entry, index) =>
     assertModuleInput(entry, `modules[${index}]`),
   );
 
-  if (input.imports !== undefined && !Array.isArray(input.imports)) {
+  if (input.imports !== undefined && !isArray(input.imports)) {
     fail(ScheduleConfigurationError, "imports must be an array.");
   }
   const imports = (input.imports ?? []).map((entry, index) =>
@@ -123,10 +123,10 @@ export function normalizeScheduleModuleOptions(
   );
 
   const logger = input.logger === undefined ? undefined : assertLogger(input.logger);
-  if (input.onError !== undefined && typeof input.onError !== "function") {
+  if (input.onError !== undefined && !isFunc(input.onError)) {
     fail(ScheduleConfigurationError, "onError must be a function.");
   }
-  if (input.wrapExecution !== undefined && typeof input.wrapExecution !== "function") {
+  if (input.wrapExecution !== undefined && !isFunc(input.wrapExecution)) {
     fail(ScheduleConfigurationError, "wrapExecution must be a function.");
   }
   const lock =
@@ -180,17 +180,17 @@ export function normalizeScheduleModuleAsyncOptions<const D extends readonly Pro
     options.global === undefined
       ? false
       : assertBoolean(options.global, "global", ScheduleConfigurationError);
-  if (typeof options.useFactory !== "function") {
+  if (!isFunc(options.useFactory)) {
     fail(ScheduleConfigurationError, "useFactory must be a function.");
   }
-  if (options.imports !== undefined && !Array.isArray(options.imports)) {
+  if (options.imports !== undefined && !isArray(options.imports)) {
     fail(ScheduleConfigurationError, "imports must be an array.");
   }
   const imports = (options.imports ?? []).map((entry, index) =>
     assertModuleInput(entry, `imports[${index}]`),
   );
 
-  if (options.inject !== undefined && !Array.isArray(options.inject)) {
+  if (options.inject !== undefined && !isArray(options.inject)) {
     fail(ScheduleConfigurationError, "inject must be an array.");
   }
   const inject = (options.inject ?? []).map((entry, index) => {

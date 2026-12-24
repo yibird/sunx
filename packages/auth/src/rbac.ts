@@ -1,5 +1,6 @@
 import type { AuthSession } from "./contracts.ts";
 import { AuthConfigurationError } from "./errors.ts";
+import { isArray, isFunc, isString } from "@sunxjs/core/internal";
 
 /** 多角色/多权限校验逻辑：`"all"` 表示全部满足（AND），`"any"` 表示满足任意一个（OR）。 */
 export type AuthCheckMode = "all" | "any";
@@ -42,7 +43,7 @@ function matchSegmentWildcard(pattern: string, value: string): boolean {
  * - 分段内 `"*"`（如 `"order:read*"`）仅在该分段内做字符通配。
  */
 export function matchPermission(granted: string, required: string): boolean {
-  if (typeof granted !== "string" || typeof required !== "string") return false;
+  if (!isString(granted) || !isString(required)) return false;
   if (granted.length === 0 || required.length === 0) return false;
   if (granted === "*" || granted === required) return true;
 
@@ -86,7 +87,7 @@ export function matchPermission(granted: string, required: string): boolean {
 }
 
 function toReadonlyList<T extends string>(input: T | readonly T[]): readonly T[] {
-  return Array.isArray(input) ? (input as readonly T[]) : [input as T];
+  return isArray(input) ? (input as readonly T[]) : [input as T];
 }
 
 export interface RoleEvaluationResult {
@@ -180,10 +181,10 @@ export function definePolicy<TSession extends AuthSession<any> = AuthSession, TR
   name: string,
   evaluate: (session: TSession, resource: TResource) => boolean | Promise<boolean>,
 ): AuthPolicy<TSession, TResource> {
-  if (typeof name !== "string" || name.trim().length === 0) {
+  if (!isString(name) || name.trim().length === 0) {
     throw new AuthConfigurationError("Policy name must be a non-empty string.");
   }
-  if (typeof evaluate !== "function") {
+  if (!isFunc(evaluate)) {
     throw new AuthConfigurationError("Policy evaluate must be a function.");
   }
   return Object.freeze({

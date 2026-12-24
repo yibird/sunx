@@ -1,4 +1,13 @@
-import { isNonNegativeInteger, isPositiveInteger } from "@sunxjs/core/internal";
+import {
+  isArray,
+  isArrayBuffer,
+  isBoolean,
+  isNonNegativeInteger,
+  isNumber,
+  isPositiveInteger,
+  isString,
+  isUint8Array,
+} from "@sunxjs/core/internal";
 import {
   systemIdempotencyClock,
   type AcquireInput,
@@ -69,7 +78,7 @@ function estimateValueBytes(value: unknown, rawBodyBytes: Uint8Array | undefined
   if (rawBodyBytes !== undefined) {
     const resp = value as SerializedHttpResponse;
     let total = rawBodyBytes.byteLength + 64 + (resp.statusText?.length ?? 0) * 2;
-    if (Array.isArray(resp.headers)) {
+    if (isArray(resp.headers)) {
       for (let i = 0; i < resp.headers.length; i++) {
         const pair = resp.headers[i]!;
         total += (pair[0].length + pair[1].length) * 2 + 16;
@@ -77,11 +86,11 @@ function estimateValueBytes(value: unknown, rawBodyBytes: Uint8Array | undefined
     }
     return total;
   }
-  if (typeof value === "string") return value.length * 2;
-  if (typeof value === "number" || typeof value === "boolean") return 8;
-  if (value instanceof Uint8Array) return value.byteLength;
+  if (isString(value)) return value.length * 2;
+  if (isNumber(value) || isBoolean(value)) return 8;
+  if (isUint8Array(value)) return value.byteLength;
   if (ArrayBuffer.isView(value)) return value.byteLength;
-  if (value instanceof ArrayBuffer) return value.byteLength;
+  if (isArrayBuffer(value)) return value.byteLength;
   try {
     return JSON.stringify(value).length * 2;
   } catch {
@@ -156,7 +165,7 @@ export class MemoryIdempotencyStore implements IdempotencyStore {
   #closed = false;
 
   constructor(options: MemoryIdempotencyStoreOptions = {}) {
-    if (options === null || typeof options !== "object" || Array.isArray(options)) {
+    if (options === null || typeof options !== "object" || isArray(options)) {
       throw new IdempotencyConfigurationError("MemoryIdempotencyStore options must be an object.");
     }
     this.#maxEntries =

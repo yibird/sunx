@@ -2,6 +2,7 @@ import type { EventBus } from "@sunxjs/core";
 import { SCHEDULE_EVENTS } from "@sunxjs/schedule";
 import { createBoundedCache, tagTelemetrySource } from "./internal.ts";
 import { safeTelemetry, type Telemetry, type TelemetryAttributes } from "./telemetry.ts";
+import { isFiniteNumber, isNonEmptyString, isObject } from "@sunxjs/core/internal";
 
 const LIFECYCLE_ATTRS = Object.freeze({
   started: Object.freeze({ "scheduler.action": "started" }),
@@ -11,18 +12,18 @@ const LIFECYCLE_ATTRS = Object.freeze({
 
 /** 将任意事件负载安全归一化为普通键值对象，避免缺失或非对象负载导致异常。 */
 function payloadOf(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {};
+  return isObject(value) ? (value as Record<string, unknown>) : {};
 }
 
 /** 判断耗时数值是否为有效的非负有限毫秒数（过滤负数、`NaN` 与 `Infinity`）。 */
 function isValidDuration(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+  return isFiniteNumber(value) && value >= 0;
 }
 
 /** 从事件负载构建低基数调度属性；缺失或空字符串 `id` 统一降级为 `"<unknown>"`。 */
 function scheduleAttributes(record: Record<string, unknown>, outcome: string): TelemetryAttributes {
-  const id = typeof record.id === "string" && record.id.length > 0 ? record.id : "<unknown>";
-  if (outcome === "skipped" && typeof record.reason === "string" && record.reason.length > 0) {
+  const id = isNonEmptyString(record.id) ? record.id : "<unknown>";
+  if (outcome === "skipped" && isNonEmptyString(record.reason)) {
     return {
       "schedule.id": id,
       "schedule.outcome": outcome,
@@ -53,11 +54,9 @@ export function scheduleTelemetry(events: EventBus, telemetry: Telemetry): () =>
     (payload: unknown): void => {
       // 每个事件只归一化一次负载，并在有界缓存中复用冻结元组以命中 PrometheusTelemetry WeakMap。
       const record = payloadOf(payload);
-      const id = typeof record.id === "string" && record.id.length > 0 ? record.id : "<unknown>";
+      const id = isNonEmptyString(record.id) ? record.id : "<unknown>";
       const reason =
-        outcome === "skipped" && typeof record.reason === "string" && record.reason.length > 0
-          ? record.reason
-          : undefined;
+        outcome === "skipped" && isNonEmptyString(record.reason) ? record.reason : undefined;
       const cacheKey = `${id}\0${outcome}\0${reason ?? ""}`;
       let attributes = attrsCache.get(cacheKey);
       if (attributes === undefined) {

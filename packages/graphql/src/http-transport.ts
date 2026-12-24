@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { GraphQLProtocolError } from "./errors.ts";
+import { isArray, isString } from "@sunxjs/core/internal";
 
 export interface ParsedGraphQLRequest {
   readonly query: string;
@@ -78,7 +79,7 @@ export async function parseGraphQLHttpRequest(
     if (rawVars) {
       try {
         const parsed = JSON.parse(rawVars);
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        if (!parsed || typeof parsed !== "object" || isArray(parsed)) {
           throw new Error("Variables must be a JSON object.");
         }
         variables = parsed as Record<string, unknown>;
@@ -109,7 +110,7 @@ export async function parseGraphQLHttpRequest(
     } catch {
       throw new GraphQLProtocolError("Invalid JSON request body.", 400, "BAD_REQUEST");
     }
-    if (Array.isArray(body)) {
+    if (isArray(body)) {
       throw new GraphQLProtocolError(
         "Batched GraphQL HTTP requests are not supported.",
         400,
@@ -124,7 +125,7 @@ export async function parseGraphQLHttpRequest(
       );
     }
     const rec = body as { query?: unknown; variables?: unknown; operationName?: unknown };
-    if (typeof rec.query !== "string" || rec.query.trim().length === 0) {
+    if (!isString(rec.query) || rec.query.trim().length === 0) {
       throw new GraphQLProtocolError(
         "GraphQL query must be a non-empty string.",
         400,
@@ -134,7 +135,7 @@ export async function parseGraphQLHttpRequest(
     if (
       rec.variables !== undefined &&
       rec.variables !== null &&
-      (typeof rec.variables !== "object" || Array.isArray(rec.variables))
+      (typeof rec.variables !== "object" || isArray(rec.variables))
     ) {
       throw new GraphQLProtocolError(
         "GraphQL variables must be a JSON object.",
@@ -145,7 +146,7 @@ export async function parseGraphQLHttpRequest(
     if (
       rec.operationName !== undefined &&
       rec.operationName !== null &&
-      typeof rec.operationName !== "string"
+      !isString(rec.operationName)
     ) {
       throw new GraphQLProtocolError("GraphQL operationName must be a string.", 400, "BAD_REQUEST");
     }

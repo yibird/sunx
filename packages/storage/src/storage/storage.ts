@@ -46,6 +46,7 @@ import {
   type SharedLifecycleState,
   type StorageOptions,
 } from "./config.ts";
+import { isArray, isFunc, isString } from "@sunxjs/core/internal";
 
 /**
  * 统一对象/文件存储门面：负责 Key 安全校验、前缀隔离、体积限制、错误包装、旁路观测与生命周期释放。
@@ -117,8 +118,8 @@ export class Storage
     if (
       typeof observer !== "object" ||
       observer === null ||
-      Array.isArray(observer) ||
-      typeof observer.onOperation !== "function"
+      isArray(observer) ||
+      !isFunc(observer.onOperation)
     ) {
       throw new StorageConfigurationError("Storage observer must implement onOperation().");
     }
@@ -396,7 +397,7 @@ export class Storage
       "deleteMany",
       async () => {
         this.#assertOpen();
-        if (!Array.isArray(keys)) {
+        if (!isArray(keys)) {
           throw new StorageConfigurationError("deleteMany keys must be an array of strings.");
         }
         if (keys.length === 0) return 0;
@@ -406,7 +407,7 @@ export class Storage
         );
 
         try {
-          if (typeof this.#driver.deleteMany === "function") {
+          if (isFunc(this.#driver.deleteMany)) {
             return await this.#driver.deleteMany(uniquePhysicalKeys);
           }
           // 驱动未实现原生 deleteMany 时，按有界并发分批删除以降低网络/磁盘往返延迟。
@@ -519,7 +520,7 @@ export class Storage
     return this.#operations.observed("presign", async () => {
       this.#assertOpen();
       const { physicalKey } = this.#operations.resolveKey(key);
-      if (typeof this.#driver.presign !== "function") {
+      if (!isFunc(this.#driver.presign)) {
         throw new StorageCapabilityError("presign", this.#driver.name);
       }
 
@@ -545,7 +546,7 @@ export class Storage
         throw this.#operations.wrapDriverError("presign", error);
       }
 
-      if (typeof url !== "string" || url.length === 0) {
+      if (!isString(url) || url.length === 0) {
         throw new StorageDriverError("presign", this.#driver.name, {
           cause: new TypeError("Storage driver presign() must return a non-empty URL string."),
         });
@@ -625,7 +626,7 @@ export class Storage
 
     this.#lifecycle.closed = true;
     this.#closing = (async () => {
-      if (this.#ownsDriver && typeof this.#driver.close === "function") {
+      if (this.#ownsDriver && isFunc(this.#driver.close)) {
         try {
           await this.#driver.close();
         } catch (error) {

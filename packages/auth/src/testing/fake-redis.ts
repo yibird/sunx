@@ -1,5 +1,6 @@
 import { systemAuthClock, type AuthClock } from "../contracts.ts";
 import { DELETE_SESSION_LUA, SET_SESSION_LUA } from "../stores/redis/index.ts";
+import { isNonEmptyString, isNumber, isString } from "@sunxjs/core/internal";
 
 export interface FakeRedisAuthClient {
   send(command: string, args: string[]): Promise<unknown>;
@@ -51,7 +52,7 @@ export function createFakeRedisAuthClient(clock: AuthClock = systemAuthClock): F
       if (existing && subjectId.length === 0) {
         try {
           const decoded = JSON.parse(existing) as { subjectId?: unknown };
-          if (typeof decoded.subjectId === "string") {
+          if (isString(decoded.subjectId)) {
             subjectId = decoded.subjectId;
           }
         } catch {
@@ -71,14 +72,14 @@ export function createFakeRedisAuthClient(clock: AuthClock = systemAuthClock): F
       const rec = JSON.parse(raw) as Record<string, unknown>;
       if (rec.status !== "active") return 0;
       const now = Number(argv[0]);
-      if (typeof rec.expiresAt === "number" && now >= rec.expiresAt) return 0;
-      if (typeof rec.activeExpiresAt === "number" && now >= rec.activeExpiresAt) return 0;
+      if (isNumber(rec.expiresAt) && now >= rec.expiresAt) return 0;
+      if (isNumber(rec.activeExpiresAt) && now >= rec.activeExpiresAt) return 0;
       rec.lastActiveAt = Number(argv[1]);
       rec.expiresAt = Number(argv[2]);
       if (argv[3] !== "") rec.activeExpiresAt = Number(argv[3]);
       const ttl = Number(argv[4]);
       setString(keys[0]!, JSON.stringify(rec), ttl);
-      if (typeof rec.subjectId === "string" && rec.subjectId.length > 0) {
+      if (isNonEmptyString(rec.subjectId)) {
         const subjKey = `${argv[5]!}${rec.subjectId}`;
         if (pttl(subjKey) < ttl) pexpire(subjKey, ttl);
       }

@@ -1,5 +1,5 @@
 import { createToken } from "@sunxjs/core";
-import { isPositiveInteger } from "@sunxjs/core/internal";
+import { isDate, isFunc, isNumber, isPositiveInteger } from "@sunxjs/core/internal";
 import { TestingError } from "./errors.ts";
 
 /** 虚拟定时器句柄，兼容 `@sunxjs/queue` 的 `QueueTimerHandle`。 */
@@ -62,7 +62,7 @@ const flushMicrotasks = (): Promise<void> =>
 const DEFAULT_INITIAL_TIME = 1_700_000_000_000;
 
 function toEpoch(input: number | Date): number {
-  const value = input instanceof Date ? input.getTime() : input;
+  const value = isDate(input) ? input.getTime() : input;
   if (!Number.isFinite(value)) {
     throw new TestingError(`TestClock received an invalid timestamp: ${String(input)}.`);
   }
@@ -212,7 +212,7 @@ export function createTestClock(initialTime: number | Date = DEFAULT_INITIAL_TIM
   clockFn.date = () => new Date(current);
 
   clockFn.setTimeout = (callback: () => void, delay: number): TestTimerHandle => {
-    if (typeof callback !== "function") {
+    if (!isFunc(callback)) {
       throw new TypeError("TestClock.setTimeout requires a callback function.");
     }
     const safeDelay = Number.isFinite(delay) && delay > 0 ? delay : 0;
@@ -222,7 +222,7 @@ export function createTestClock(initialTime: number | Date = DEFAULT_INITIAL_TIM
   };
 
   clockFn.clearTimeout = (handle: TestTimerHandle): void => {
-    if (!handle || typeof handle.id !== "number") return;
+    if (!handle || !isNumber(handle.id)) return;
     const timer = timers.get(handle.id);
     if (timer) {
       timer.cancelled = true;
@@ -232,7 +232,7 @@ export function createTestClock(initialTime: number | Date = DEFAULT_INITIAL_TIM
   };
 
   clockFn.setInterval = (callback: () => void, interval: number): TestTimerHandle => {
-    if (typeof callback !== "function") {
+    if (!isFunc(callback)) {
       throw new TypeError("TestClock.setInterval requires a callback function.");
     }
     const safeInterval = Number.isFinite(interval) && interval > 0 ? interval : 1;

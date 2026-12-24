@@ -1,4 +1,4 @@
-import { errorMessage } from "@sunxjs/core/internal";
+import { errorMessage, isFunc, isObject, isString, isSymbol } from "@sunxjs/core/internal";
 import { defaultJsonRpcCodec } from "../codec.ts";
 import { RPC_CODES } from "../status.ts";
 import { RpcClientError, RpcConfigurationError } from "../errors.ts";
@@ -24,7 +24,7 @@ const INSPECT_PROPS = new Set([
 export function createRpcClient<TRouter extends RpcRouter<any>>(
   options: RpcClientOptions,
 ): RpcClient<TRouter> {
-  if (!options || typeof options.baseUrl !== "string" || options.baseUrl.trim().length === 0) {
+  if (!options || !isString(options.baseUrl) || options.baseUrl.trim().length === 0) {
     throw new RpcConfigurationError("createRpcClient() requires a non-empty baseUrl.");
   }
   const baseUrl = options.baseUrl.replace(/\/+$/, "");
@@ -41,8 +41,7 @@ export function createRpcClient<TRouter extends RpcRouter<any>>(
     callOpts: RpcCallOptions | undefined,
     signal: AbortSignal | undefined,
   ): Promise<Request> => {
-    const baseHeaders =
-      typeof options.headers === "function" ? await options.headers() : options.headers;
+    const baseHeaders = isFunc(options.headers) ? await options.headers() : options.headers;
     const headers = mergeHeaders(baseHeaders, callOpts?.headers);
 
     const urlBase = `${baseUrl}/${procedure}`;
@@ -59,7 +58,7 @@ export function createRpcClient<TRouter extends RpcRouter<any>>(
     if (method === "GET") {
       if (input !== undefined) {
         const encoded = codec.encode(input);
-        const raw = typeof encoded === "string" ? encoded : textDecoder.decode(encoded);
+        const raw = isString(encoded) ? encoded : textDecoder.decode(encoded);
         const candidate = `${urlBase}?input=${encodeURIComponent(raw)}`;
         if (candidate.length <= maxGetUrlLength) {
           url = candidate;
@@ -118,7 +117,7 @@ export function createRpcClient<TRouter extends RpcRouter<any>>(
         timedOut = true;
         controller.abort();
       }, timeout);
-      if (typeof (timer as { unref?: () => void }).unref === "function") {
+      if (isFunc((timer as { unref?: () => void }).unref)) {
         (timer as { unref: () => void }).unref();
       }
       cleanups.push(() => clearTimeout(timer));
@@ -139,7 +138,7 @@ export function createRpcClient<TRouter extends RpcRouter<any>>(
       const bytes = await res.bytes();
       if (bytes.byteLength === 0) return undefined;
       const decoded = codec.decode(bytes);
-      if (decoded !== null && typeof decoded === "object" && "result" in decoded) {
+      if (isObject(decoded) && "result" in decoded) {
         return (decoded as { result: unknown }).result;
       }
       return decoded;
@@ -200,7 +199,7 @@ export function createRpcClient<TRouter extends RpcRouter<any>>(
           timedOut = true;
           controller.abort();
         }, timeout);
-        if (typeof (timer as { unref?: () => void }).unref === "function") {
+        if (isFunc((timer as { unref?: () => void }).unref)) {
           (timer as { unref: () => void }).unref();
         }
         cleanups.push(() => clearTimeout(timer));
@@ -345,7 +344,7 @@ export function createRpcClient<TRouter extends RpcRouter<any>>(
     const children = new Map<string, unknown>();
     return new Proxy(target, {
       get(_target, prop) {
-        if (typeof prop === "symbol" || INSPECT_PROPS.has(prop)) return undefined;
+        if (isSymbol(prop) || INSPECT_PROPS.has(prop)) return undefined;
         let child = children.get(prop);
         if (child === undefined) {
           child = createBranch([...segments, prop]);

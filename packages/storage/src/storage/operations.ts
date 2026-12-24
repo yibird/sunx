@@ -1,4 +1,4 @@
-import { silenceRejection } from "@sunxjs/core/internal";
+import { isFunc, silenceRejection } from "@sunxjs/core/internal";
 import type { LogContext, Logger } from "@sunxjs/core";
 import { normalizeListParams } from "../list.ts";
 import type {
@@ -134,7 +134,7 @@ export class StorageOperations {
     options: StorageCopyOptions | undefined,
     operation: "copy" | "move",
   ): Promise<StorageObjectMetadata> {
-    if (typeof this.host.driver.copy === "function") {
+    if (isFunc(this.host.driver.copy)) {
       if (this.host.maxObjectSize !== undefined) {
         let sourceMeta: StorageObjectMetadata | undefined;
         try {

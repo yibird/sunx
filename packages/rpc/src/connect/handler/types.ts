@@ -7,6 +7,7 @@ import type {
 } from "../../contracts.ts";
 import { RpcConfigurationError } from "../../errors.ts";
 import type { RpcEventPayloadMap } from "../../events.ts";
+import { isFunc, isString } from "@sunxjs/core/internal";
 
 export const DEFAULT_MAX_BODY_BYTES = 4 * 1024 * 1024; // 4 MiB
 export const DEFAULT_SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -128,7 +129,7 @@ export interface CompiledConnectMethod {
 export function defineConnectUnary<TReq = unknown, TRes = unknown>(
   definition: Omit<ConnectUnaryMethodDefinition<TReq, TRes>, "kind">,
 ): ConnectUnaryMethodDefinition<TReq, TRes> {
-  if (!definition || typeof definition.handler !== "function") {
+  if (!definition || !isFunc(definition.handler)) {
     throw new RpcConfigurationError("defineConnectUnary() requires a handler function.");
   }
   return Object.freeze({
@@ -141,7 +142,7 @@ export function defineConnectUnary<TReq = unknown, TRes = unknown>(
 export function defineConnectServerStream<TReq = unknown, TRes = unknown>(
   definition: Omit<ConnectServerStreamMethodDefinition<TReq, TRes>, "kind">,
 ): ConnectServerStreamMethodDefinition<TReq, TRes> {
-  if (!definition || typeof definition.handler !== "function") {
+  if (!definition || !isFunc(definition.handler)) {
     throw new RpcConfigurationError("defineConnectServerStream() requires a handler function.");
   }
   return Object.freeze({
@@ -154,11 +155,7 @@ export function defineConnectServerStream<TReq = unknown, TRes = unknown>(
 export function defineConnectService<
   const TMethods extends Readonly<Record<string, ConnectMethodDefinition>>,
 >(definition: ConnectServiceDefinition<TMethods>): ConnectServiceDefinition<TMethods> {
-  if (
-    !definition ||
-    typeof definition.typeName !== "string" ||
-    definition.typeName.trim().length === 0
-  ) {
+  if (!definition || !isString(definition.typeName) || definition.typeName.trim().length === 0) {
     throw new RpcConfigurationError(
       "defineConnectService() requires a non-empty service typeName.",
     );
@@ -174,7 +171,7 @@ export function defineConnectService<
         `Connect method "${definition.typeName}/${name}" must have kind "unary" or "server_streaming".`,
       );
     }
-    if (typeof method.handler !== "function") {
+    if (!isFunc(method.handler)) {
       throw new RpcConfigurationError(
         `Connect method "${definition.typeName}/${name}" requires a handler function.`,
       );

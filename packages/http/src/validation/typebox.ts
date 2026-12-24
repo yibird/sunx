@@ -4,6 +4,7 @@ import { TypeCompiler } from "@sinclair/typebox/compiler";
 import { Value } from "@sinclair/typebox/value";
 import { createSchemaAdapter } from "./schema.ts";
 import type { JsonSchema, SchemaIssue, SchemaPathSegment } from "./types.ts";
+import { isArray, isError } from "@sunxjs/core/internal";
 
 function pointerPath(path: string): readonly SchemaPathSegment[] | undefined {
   if (!path) return undefined;
@@ -27,7 +28,7 @@ function hasTypeBoxTransform(node: unknown, seen = new Set<object>()): boolean {
   if (seen.has(node)) return false;
   seen.add(node);
   if (TRANSFORM_KIND in node) return true;
-  if (Array.isArray(node)) {
+  if (isArray(node)) {
     for (const item of node) if (hasTypeBoxTransform(item, seen)) return true;
     return false;
   }
@@ -50,7 +51,7 @@ export function typebox<const T extends TSchema>(schema: T) {
         }
       } catch (cause) {
         return {
-          issues: [{ message: cause instanceof Error ? cause.message : "Invalid TypeBox value" }],
+          issues: [{ message: isError(cause) ? cause.message : "Invalid TypeBox value" }],
         };
       }
       let prepared: unknown;
@@ -61,7 +62,7 @@ export function typebox<const T extends TSchema>(schema: T) {
         );
       } catch (cause) {
         return {
-          issues: [{ message: cause instanceof Error ? cause.message : "Invalid TypeBox value" }],
+          issues: [{ message: isError(cause) ? cause.message : "Invalid TypeBox value" }],
         };
       }
       if (compiled.Check(prepared)) {
@@ -69,7 +70,7 @@ export function typebox<const T extends TSchema>(schema: T) {
           return { value: compiled.Decode(prepared) as StaticDecode<T> };
         } catch (cause) {
           return {
-            issues: [{ message: cause instanceof Error ? cause.message : "Invalid TypeBox value" }],
+            issues: [{ message: isError(cause) ? cause.message : "Invalid TypeBox value" }],
           };
         }
       }

@@ -1,4 +1,4 @@
-import { isPositiveInteger } from "@sunxjs/core/internal";
+import { isPositiveInteger, isString } from "@sunxjs/core/internal";
 import { SqlConfigurationError } from "../errors.ts";
 
 export const DEFAULT_MAX_STATEMENT_LENGTH = 1024;
@@ -53,7 +53,7 @@ function truncateStatement(text: string, maxLength: number): string {
  * 同时保留双引号/反引号标识符并折叠空白字符，避免在日志或追踪中泄露敏感参数。
  */
 export function sanitizeSql(query: string, maxLength = DEFAULT_MAX_STATEMENT_LENGTH): string {
-  if (typeof query !== "string") return "";
+  if (!isString(query)) return "";
   if (!isPositiveInteger(maxLength)) {
     throw new SqlConfigurationError("sanitizeSql maxLength must be a positive integer.");
   }

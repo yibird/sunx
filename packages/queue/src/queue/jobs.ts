@@ -22,6 +22,7 @@ import type { NormalizedQueueModuleOptions } from "../options/types.ts";
 import { wrapDriverError } from "./utils.ts";
 import type { QueueTelemetry } from "./observability.ts";
 import type { QueueBridge, WorkerRuntime } from "./types.ts";
+import { isArray, isFunc, isString } from "@sunxjs/core/internal";
 
 interface QueueJobsHost extends Pick<QueueBridge, "pause" | "resume"> {
   readonly defaults: NormalizedQueueModuleOptions["defaults"];
@@ -76,7 +77,7 @@ export class QueueJobs implements QueueBridge {
     items: readonly EnqueueBatchItem<T>[],
   ): Promise<readonly EnqueuedJob[]> {
     this.host.assertAccepting("enqueue jobs");
-    if (!Array.isArray(items)) {
+    if (!isArray(items)) {
       throw new QueueDefinitionError("enqueueBatch items must be an array.");
     }
     if (items.length === 0) return Object.freeze([]);
@@ -87,7 +88,7 @@ export class QueueJobs implements QueueBridge {
 
     let results;
     try {
-      if (typeof this.host.driver.enqueueBatch === "function") {
+      if (isFunc(this.host.driver.enqueueBatch)) {
         results = await this.host.driver.enqueueBatch(envelopes);
       } else {
         const sequential = [];
@@ -110,7 +111,7 @@ export class QueueJobs implements QueueBridge {
 
   async getJob<T>(queue: string, id: string): Promise<JobRecord<T> | undefined> {
     const validId = assertJobId(id, "id");
-    this.#assertCapability("jobLookup", queue, typeof this.host.driver.getJob === "function");
+    this.#assertCapability("jobLookup", queue, isFunc(this.host.driver.getJob));
     let raw;
     try {
       raw = await this.host.driver.getJob!(queue, validId);
@@ -139,7 +140,7 @@ export class QueueJobs implements QueueBridge {
 
   async removeJob(queue: string, id: string): Promise<boolean> {
     const validId = assertJobId(id, "id");
-    this.#assertCapability("jobLookup", queue, typeof this.host.driver.removeJob === "function");
+    this.#assertCapability("jobLookup", queue, isFunc(this.host.driver.removeJob));
     try {
       return await this.host.driver.removeJob!(queue, validId);
     } catch (cause) {
@@ -148,7 +149,7 @@ export class QueueJobs implements QueueBridge {
   }
 
   async getStats(queue: string): Promise<QueueStats> {
-    this.#assertCapability("stats", queue, typeof this.host.driver.getStats === "function");
+    this.#assertCapability("stats", queue, isFunc(this.host.driver.getStats));
     try {
       return await this.host.driver.getStats!(queue);
     } catch (cause) {
@@ -161,11 +162,7 @@ export class QueueJobs implements QueueBridge {
     options?: ListDeadLettersOptions,
   ): Promise<readonly DeadLetterRecord<T>[]> {
     const normalized = normalizeListDeadLettersOptions(options);
-    this.#assertCapability(
-      "deadLetter",
-      queue,
-      typeof this.host.driver.listDeadLetters === "function",
-    );
+    this.#assertCapability("deadLetter", queue, isFunc(this.host.driver.listDeadLetters));
     let rawList;
     try {
       rawList = await this.host.driver.listDeadLetters!(queue, normalized);
@@ -193,11 +190,7 @@ export class QueueJobs implements QueueBridge {
   async replayDeadLetter(queue: string, id: string): Promise<boolean> {
     this.host.assertAccepting("replay dead letters");
     const validId = assertJobId(id, "id");
-    this.#assertCapability(
-      "deadLetter",
-      queue,
-      typeof this.host.driver.replayDeadLetter === "function",
-    );
+    this.#assertCapability("deadLetter", queue, isFunc(this.host.driver.replayDeadLetter));
     try {
       return await this.host.driver.replayDeadLetter!(queue, validId);
     } catch (cause) {
@@ -206,11 +199,7 @@ export class QueueJobs implements QueueBridge {
   }
 
   async purgeDeadLetters(queue: string): Promise<number> {
-    this.#assertCapability(
-      "deadLetter",
-      queue,
-      typeof this.host.driver.purgeDeadLetters === "function",
-    );
+    this.#assertCapability("deadLetter", queue, isFunc(this.host.driver.purgeDeadLetters));
     try {
       return await this.host.driver.purgeDeadLetters!(queue);
     } catch (cause) {
@@ -263,7 +252,7 @@ export class QueueJobs implements QueueBridge {
         }
       }
       for (const key of Object.keys(mutableHeaders)) {
-        if (typeof mutableHeaders[key] !== "string") delete mutableHeaders[key];
+        if (!isString(mutableHeaders[key])) delete mutableHeaders[key];
       }
       headers = Object.freeze(mutableHeaders);
     }

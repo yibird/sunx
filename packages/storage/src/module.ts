@@ -8,7 +8,15 @@ import {
   type ProviderDependency,
   type ResolvedDependencies,
 } from "@sunxjs/core";
-import { isPositiveInteger, isRecord } from "@sunxjs/core/internal";
+import {
+  isArray,
+  isBoolean,
+  isFunc,
+  isNumber,
+  isPositiveInteger,
+  isRecord,
+  isString,
+} from "@sunxjs/core/internal";
 import { StorageConfigurationError } from "./errors.ts";
 import { DEFAULT_MAX_KEY_LENGTH, normalizeStoragePrefix } from "./key.ts";
 import {
@@ -46,12 +54,12 @@ function assertStorageOptionsShape(config: unknown, label: string): void {
   }
   const allowLeadingSlash =
     config.allowLeadingSlash === undefined ? true : config.allowLeadingSlash;
-  if (typeof allowLeadingSlash !== "boolean") {
+  if (!isBoolean(allowLeadingSlash)) {
     throw new StorageConfigurationError("allowLeadingSlash must be a boolean.");
   }
   if (
     config.maxObjectSize !== undefined &&
-    (typeof config.maxObjectSize !== "number" ||
+    (!isNumber(config.maxObjectSize) ||
       !Number.isInteger(config.maxObjectSize) ||
       config.maxObjectSize <= 0)
   ) {
@@ -59,7 +67,7 @@ function assertStorageOptionsShape(config: unknown, label: string): void {
   }
   if (
     config.defaultPresignExpiresInSeconds !== undefined &&
-    (typeof config.defaultPresignExpiresInSeconds !== "number" ||
+    (!isNumber(config.defaultPresignExpiresInSeconds) ||
       !Number.isInteger(config.defaultPresignExpiresInSeconds) ||
       config.defaultPresignExpiresInSeconds <= 0)
   ) {
@@ -67,7 +75,7 @@ function assertStorageOptionsShape(config: unknown, label: string): void {
       "defaultPresignExpiresInSeconds must be a positive integer.",
     );
   }
-  if (config.prefix !== undefined && typeof config.prefix !== "string") {
+  if (config.prefix !== undefined && !isString(config.prefix)) {
     throw new StorageConfigurationError("Invalid storage prefix.");
   }
   try {
@@ -101,7 +109,7 @@ function assertModuleOptions(config: unknown): asserts config is StorageModuleOp
       }
     }
     if (config.default !== undefined) {
-      if (typeof config.default !== "string" || !names.has(config.default)) {
+      if (!isString(config.default) || !names.has(config.default)) {
         throw new StorageConfigurationError(
           `Default storage disk "${String(config.default)}" is not defined in disks.`,
         );
@@ -151,7 +159,7 @@ const defaultStorageProvider = {
 
 function assertOptionalGlobal(value: unknown, caller: string): boolean {
   if (value === undefined) return false;
-  if (typeof value !== "boolean") {
+  if (!isBoolean(value)) {
     throw new StorageConfigurationError(`${caller} global must be a boolean.`);
   }
   return value;
@@ -191,15 +199,15 @@ export class StorageModule {
         "StorageModule.forRootAsync options must be a plain object.",
       );
     }
-    if (typeof options.useFactory !== "function") {
+    if (!isFunc(options.useFactory)) {
       throw new StorageConfigurationError(
         "StorageModule.forRootAsync requires a useFactory function.",
       );
     }
-    if (options.inject !== undefined && !Array.isArray(options.inject)) {
+    if (options.inject !== undefined && !isArray(options.inject)) {
       throw new StorageConfigurationError("StorageModule.forRootAsync inject must be an array.");
     }
-    if (options.imports !== undefined && !Array.isArray(options.imports)) {
+    if (options.imports !== undefined && !isArray(options.imports)) {
       throw new StorageConfigurationError("StorageModule.forRootAsync imports must be an array.");
     }
     const global = assertOptionalGlobal(options.global, "StorageModule.forRootAsync");

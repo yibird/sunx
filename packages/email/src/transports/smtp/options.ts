@@ -1,22 +1,19 @@
 import { EmailConfigurationError } from "../../errors.ts";
 import type { SmtpConnectionOptions, SmtpEmailTransportOptions } from "./contracts.ts";
+import { isArray, isNonEmptyString, isObject, isString } from "@sunxjs/core/internal";
 
 export function normalizeAddressStrings(
   values: readonly unknown[] | undefined,
   fallback: readonly string[],
 ): readonly string[] {
-  if (!Array.isArray(values) || values.length === 0) {
+  if (!isArray(values) || values.length === 0) {
     return fallback;
   }
   const list: string[] = [];
   for (const item of values) {
-    if (typeof item === "string" && item.length > 0) {
+    if (isNonEmptyString(item)) {
       list.push(item);
-    } else if (
-      typeof item === "object" &&
-      item !== null &&
-      typeof (item as { address?: unknown }).address === "string"
-    ) {
+    } else if (isObject(item) && isString((item as { address?: unknown }).address)) {
       list.push((item as { address: string }).address);
     }
   }

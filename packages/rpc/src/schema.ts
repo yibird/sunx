@@ -1,4 +1,4 @@
-import { errorMessage } from "@sunxjs/core/internal";
+import { errorMessage, isFunc, isNumber, isObject } from "@sunxjs/core/internal";
 import { RpcConfigurationError, RpcValidationError, type RpcValidationIssue } from "./errors.ts";
 
 /** Standard Schema v1 路径段。 */
@@ -67,25 +67,24 @@ export type InferRpcOutput<S> =
 function isSchemaAdapter(value: unknown): value is RpcSchemaAdapter {
   return (
     value !== null &&
-    (typeof value === "object" || typeof value === "function") &&
+    (typeof value === "object" || isFunc(value)) &&
     (value as { "~sunx.schema"?: unknown })["~sunx.schema"] === "adapter" &&
-    typeof (value as { validate?: unknown }).validate === "function"
+    isFunc((value as { validate?: unknown }).validate)
   );
 }
 
 export function isStandardSchema(value: unknown): value is StandardSchemaV1 {
-  if (value === null || (typeof value !== "object" && typeof value !== "function")) return false;
+  if (value === null || (typeof value !== "object" && !isFunc(value))) return false;
   const standard = (value as { "~standard"?: unknown })["~standard"];
   return (
-    typeof standard === "object" &&
-    standard !== null &&
+    isObject(standard) &&
     (standard as { version?: unknown }).version === 1 &&
-    typeof (standard as { validate?: unknown }).validate === "function"
+    isFunc((standard as { validate?: unknown }).validate)
   );
 }
 
 export function assertRpcSchema(schema: unknown, label: string): asserts schema is RpcSchema {
-  if (isStandardSchema(schema) || isSchemaAdapter(schema) || typeof schema === "function") return;
+  if (isStandardSchema(schema) || isSchemaAdapter(schema) || isFunc(schema)) return;
   throw new RpcConfigurationError(
     `RPC ${label} schema must be a Standard Schema v1 object (Zod/Valibot/ArkType), a SchemaAdapter (~sunx.schema), or a validator function.`,
   );
@@ -96,9 +95,8 @@ function normalizePath(
 ): readonly (string | number)[] | undefined {
   if (!path || path.length === 0) return undefined;
   return path.map((segment) => {
-    const raw =
-      typeof segment === "object" && segment !== null && "key" in segment ? segment.key : segment;
-    return typeof raw === "number" ? raw : String(raw);
+    const raw = isObject(segment) && "key" in segment ? segment.key : segment;
+    return isNumber(raw) ? raw : String(raw);
   });
 }
 

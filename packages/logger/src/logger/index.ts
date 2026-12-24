@@ -31,14 +31,11 @@ import { copyAndPreSanitizeInto, copyContextInto, evaluateProviders } from "./co
 import { createLoggerRuntime } from "./runtime.ts";
 import { createLogMethods } from "./methods.ts";
 import { createTemplateCompiler } from "./template/compiler.ts";
+import { isFunc, isObject, isString } from "@sunxjs/core/internal";
 
 /** 判断一个对象是否为本包创建的 `StructuredLogger`。 */
 export function isStructuredLogger(value: unknown): value is StructuredLogger {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    (value as Record<symbol, unknown>)[STRUCTURED_LOGGER_BRAND] === true
-  );
+  return isObject(value) && (value as Record<symbol, unknown>)[STRUCTURED_LOGGER_BRAND] === true;
 }
 
 /**
@@ -151,9 +148,9 @@ function buildLoggerInstance(
       for (let i = 0; i < state.transports.length; i++) {
         const transport = state.transports[i]!;
         try {
-          if (typeof transport.close === "function") {
+          if (isFunc(transport.close)) {
             await transport.close();
-          } else if (typeof transport.flush === "function") {
+          } else if (isFunc(transport.flush)) {
             await transport.flush();
           }
         } catch (cause) {
@@ -217,7 +214,7 @@ function buildLoggerInstance(
     },
 
     setPackageLevel(packageName: string, level: LogLevel | undefined): void {
-      if (typeof packageName !== "string" || packageName.trim().length === 0) {
+      if (!isString(packageName) || packageName.trim().length === 0) {
         throw new LoggerConfigurationError("packageName must be a non-empty string.");
       }
       if (level === undefined) {
@@ -245,7 +242,7 @@ function buildLoggerInstance(
       const errors: unknown[] = [];
       for (let i = 0; i < state.transports.length; i++) {
         const transport = state.transports[i]!;
-        if (typeof transport.flush !== "function") continue;
+        if (!isFunc(transport.flush)) continue;
         try {
           await transport.flush();
         } catch (cause) {

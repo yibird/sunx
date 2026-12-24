@@ -1,4 +1,4 @@
-import { isRecord } from "@sunxjs/core/internal";
+import { isBoolean, isFunc, isNumber, isRecord, isString } from "@sunxjs/core/internal";
 import type { AsyncModuleConfig, Logger, ProviderDependency } from "@sunxjs/core";
 import { SQL } from "bun";
 import { SqlConfigurationError } from "./errors.ts";
@@ -78,7 +78,7 @@ export function isSqlOptionsObject(value: unknown): value is Record<string, unkn
 
 export function normalizeConnectionName(name?: string): string {
   if (name === undefined) return DEFAULT_CONNECTION_NAME;
-  if (typeof name !== "string") {
+  if (!isString(name)) {
     throw new SqlConfigurationError("SQL connection name must be a string.");
   }
   const trimmed = name.trim();
@@ -112,16 +112,16 @@ function validateExtraOptions(
   const name = expectedName ?? optionName ?? DEFAULT_CONNECTION_NAME;
 
   const verifyConnection = raw.verifyConnection === undefined ? true : raw.verifyConnection;
-  if (typeof verifyConnection !== "boolean") {
+  if (!isBoolean(verifyConnection)) {
     throw new SqlConfigurationError("SQL verifyConnection option must be a boolean.");
   }
-  if (raw.global !== undefined && typeof raw.global !== "boolean") {
+  if (raw.global !== undefined && !isBoolean(raw.global)) {
     throw new SqlConfigurationError("SQL global option must be a boolean.");
   }
 
   const closeTimeout =
     raw.closeTimeout === undefined ? DEFAULT_SQL_CLOSE_TIMEOUT : raw.closeTimeout;
-  if (typeof closeTimeout !== "number" || !Number.isFinite(closeTimeout) || closeTimeout < 0) {
+  if (!isNumber(closeTimeout) || !Number.isFinite(closeTimeout) || closeTimeout < 0) {
     throw new SqlConfigurationError(
       "SQL closeTimeout option must be a non-negative finite number (in milliseconds).",
     );
@@ -132,12 +132,12 @@ function validateExtraOptions(
     raw.observers as readonly SqlObserver[] | undefined,
   );
 
-  if (raw.sanitize !== undefined && typeof raw.sanitize !== "function") {
+  if (raw.sanitize !== undefined && !isFunc(raw.sanitize)) {
     throw new SqlConfigurationError("SQL sanitize option must be a function.");
   }
   if (
     raw.maxStatementLength !== undefined &&
-    (typeof raw.maxStatementLength !== "number" ||
+    (!isNumber(raw.maxStatementLength) ||
       !Number.isInteger(raw.maxStatementLength) ||
       raw.maxStatementLength <= 0)
   ) {
@@ -170,8 +170,8 @@ export function normalizeUrlAndOptions(
   extraOptions?: unknown,
   expectedName?: string,
 ): NormalizedSqlConfig {
-  if (typeof urlOrOptions === "string" || urlOrOptions instanceof URL) {
-    if (typeof urlOrOptions === "string" && urlOrOptions.trim().length === 0) {
+  if (isString(urlOrOptions) || urlOrOptions instanceof URL) {
+    if (isString(urlOrOptions) && urlOrOptions.trim().length === 0) {
       throw new SqlConfigurationError("SQL connection URL must be a non-empty string.");
     }
     if (extraOptions !== undefined && !isSqlOptionsObject(extraOptions)) {
@@ -207,11 +207,7 @@ export function normalizeUrlAndOptions(
       "SqlModule.forRoot expects a connection URL string, URL instance, or plain options object.",
     );
   }
-  if (
-    "url" in urlOrOptions &&
-    typeof urlOrOptions.url === "string" &&
-    urlOrOptions.url.trim().length === 0
-  ) {
+  if ("url" in urlOrOptions && isString(urlOrOptions.url) && urlOrOptions.url.trim().length === 0) {
     throw new SqlConfigurationError("SQL connection URL must be a non-empty string.");
   }
   const extra = validateExtraOptions(urlOrOptions, expectedName);

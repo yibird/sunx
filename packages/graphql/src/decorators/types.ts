@@ -18,6 +18,7 @@ import type {
   UnionTypeOptions,
 } from "../metadata/types.ts";
 import { splitNameOrOptions } from "./options.ts";
+import { isFunc, isString } from "@sunxjs/core/internal";
 
 /** 声明 GraphQL Object 类型。 */
 export function ObjectType(nameOrOptions?: string | TypeOptions) {
@@ -109,7 +110,7 @@ export function Field(typeOrFunc?: TypeOrFunc, options: FieldOptions = {}) {
     context.addInitializer(function (this: unknown) {
       if (!this || typeof this !== "object") return;
       const ctor = this.constructor;
-      if (typeof ctor === "function") {
+      if (isFunc(ctor)) {
         addFieldMetadata(ctor, meta);
       }
       const proto = Object.getPrototypeOf(this) as object | null;
@@ -150,7 +151,7 @@ export function registerEnumType<T extends Record<string, string | number>>(
   if (!enumObject || typeof enumObject !== "object") {
     throw new GraphQLSchemaError("registerEnumType() expects an enum object.");
   }
-  if (!options?.name || typeof options.name !== "string") {
+  if (!options?.name || !isString(options.name)) {
     throw new GraphQLSchemaError("registerEnumType() requires a non-empty name.");
   }
 
@@ -170,10 +171,10 @@ export function registerEnumType<T extends Record<string, string | number>>(
 export function createUnionType<const T extends readonly TypeConstructor[]>(
   options: UnionTypeOptions<T>,
 ): UnionToken<T> {
-  if (!options?.name || typeof options.name !== "string") {
+  if (!options?.name || !isString(options.name)) {
     throw new GraphQLSchemaError("createUnionType() requires a non-empty name.");
   }
-  if (typeof options.types !== "function") {
+  if (!isFunc(options.types)) {
     throw new GraphQLSchemaError("createUnionType() requires a types: () => [...] function.");
   }
   const token: UnionToken<T> = Object.freeze({

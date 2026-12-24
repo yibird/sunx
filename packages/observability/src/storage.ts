@@ -1,4 +1,4 @@
-import { isNonNegativeFinite } from "@sunxjs/core/internal";
+import { isNonEmptyString, isNonNegativeFinite } from "@sunxjs/core/internal";
 import type { StorageObserver } from "@sunxjs/storage";
 import { createBoundedCache, tagTelemetrySource } from "./internal.ts";
 import {
@@ -35,8 +35,7 @@ export function storageTelemetry(
   telemetry: Telemetry,
   options: StorageTelemetryOptions = {},
 ): StorageObserver {
-  const disk =
-    typeof options.disk === "string" && options.disk.length > 0 ? options.disk : undefined;
+  const disk = isNonEmptyString(options.disk) ? options.disk : undefined;
   // 初始化期一次性冻结静态基础属性快照，并在有界缓存中复用冻结元组以命中 PrometheusTelemetry WeakMap。
   const base: TelemetryAttributes | undefined =
     options.attributes !== undefined || disk !== undefined
@@ -91,10 +90,7 @@ export function storageTelemetry(
   return tagTelemetrySource(
     {
       onOperation(observation): void {
-        const driver =
-          typeof observation.driver === "string" && observation.driver.length > 0
-            ? observation.driver
-            : "<unknown>";
+        const driver = isNonEmptyString(observation.driver) ? observation.driver : "<unknown>";
         const attributes = getAttributes(observation.operation, driver, observation.outcome);
 
         safeTelemetry(() => telemetry.counter?.("storage.operations", 1, attributes));

@@ -1,5 +1,5 @@
 import type { Logger } from "@sunxjs/core";
-import { isNonNullObject } from "@sunxjs/core/internal";
+import { isFunc, isObject, isString } from "@sunxjs/core/internal";
 import type { CacheInvalidationMessage, CacheNotifier, CacheStore } from "../contracts.ts";
 import { CacheNotifierError } from "../errors.ts";
 import { isInvalidationMessage, MAX_INVALIDATION_KEYS } from "../invalidation.ts";
@@ -90,8 +90,8 @@ export async function handleInvalidationMessage(
 ): Promise<void> {
   if (ctx.isClosed() || !ctx.local) return;
   const local = ctx.local;
-  const namespace = isNonNullObject(value) ? value.namespace : undefined;
-  if (typeof namespace === "string" && namespace !== ctx.namespace) return;
+  const namespace = isObject(value) && "namespace" in value ? value.namespace : undefined;
+  if (isString(namespace) && namespace !== ctx.namespace) return;
 
   if (!isInvalidationMessage(value, ctx.maxKeyLength)) {
     ctx.logger.warn(
@@ -121,7 +121,7 @@ export async function handleInvalidationMessage(
       await ctx.guard.withKeyMutations(targets, () =>
         ctx.queueLocal(async () => {
           if (ctx.isClosed()) return;
-          if (typeof local.mdel === "function") {
+          if (isFunc(local.mdel)) {
             await local.mdel(targets);
             return;
           }

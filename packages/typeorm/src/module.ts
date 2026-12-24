@@ -1,4 +1,4 @@
-import { isNonArrayObject } from "@sunxjs/core/internal";
+import { isArray, isFunc, isNonArrayObject } from "@sunxjs/core/internal";
 import {
   createToken,
   defineModule,
@@ -118,13 +118,13 @@ function buildDataSourceModule(
           : dsOptions;
 
         // 冲刷所有显式传入及自动发现的实体类（含未装饰基类）的 Stage 3 装饰器元数据
-        if (Array.isArray(withEntities.entities)) {
+        if (isArray(withEntities.entities)) {
           for (const entity of withEntities.entities) {
-            if (typeof entity === "function") flushEntityDecorators(entity);
+            if (isFunc(entity)) flushEntityDecorators(entity);
           }
         } else if (withEntities.entities && typeof withEntities.entities === "object") {
           for (const entity of Object.values(withEntities.entities)) {
-            if (typeof entity === "function") flushEntityDecorators(entity);
+            if (isFunc(entity)) flushEntityDecorators(entity);
           }
         }
 
@@ -279,7 +279,7 @@ export class TypeOrmModule {
     const extraProviders: ProviderLike[] = [];
     let optionsProvider: ProviderLike;
     if (options.useFactory) {
-      if (typeof options.useFactory !== "function") {
+      if (!isFunc(options.useFactory)) {
         throw new TypeOrmConfigurationError(
           "TypeOrmModule.forRootAsync() useFactory must be a function.",
         );
@@ -336,7 +336,7 @@ export class TypeOrmModule {
     entities: readonly EntityTarget<any>[],
     dataSource: string = DEFAULT_DATA_SOURCE_NAME,
   ): DynamicModule {
-    if (!Array.isArray(entities)) {
+    if (!isArray(entities)) {
       throw new TypeOrmConfigurationError("TypeOrmModule.forFeature() requires an entities array.");
     }
     const dataSourceName = normalizeDataSourceName(dataSource);
@@ -349,7 +349,7 @@ export class TypeOrmModule {
     const seenTokens = new Set<InjectionToken>();
 
     for (const entity of frozenEntities) {
-      if (typeof entity === "function") flushEntityDecorators(entity);
+      if (isFunc(entity)) flushEntityDecorators(entity);
       const token = getRepositoryToken(entity, dataSourceName);
       if (seenTokens.has(token)) continue;
       seenTokens.add(token);

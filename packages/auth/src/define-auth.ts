@@ -2,6 +2,7 @@ import { createToken, type TypedToken } from "@sunxjs/core";
 import type { AuthSchema, AuthSession } from "./contracts.ts";
 import { AuthConfigurationError } from "./errors.ts";
 import type { AuthService } from "./service/service.ts";
+import { isArray, isString } from "@sunxjs/core/internal";
 
 const REALM_PATTERN = /^[A-Za-z0-9_-]+$/;
 
@@ -80,7 +81,7 @@ export type SubjectIdOf<TDef> = AuthSchemaOf<TDef>["subjectId"];
 export type SessionDataOf<TDef> = AuthSchemaOf<TDef>["data"];
 
 export function assertValidRealm(realm: unknown): string {
-  if (typeof realm !== "string" || !REALM_PATTERN.test(realm)) {
+  if (!isString(realm) || !REALM_PATTERN.test(realm)) {
     throw new AuthConfigurationError(
       "Auth realm must be a non-empty string matching /^[A-Za-z0-9_-]+$/.",
     );
@@ -185,7 +186,7 @@ export function defineAuth<
 ): AuthDefinition<
   AuthSchema<TRealm, string, TRole, TPermission, TDevice, Readonly<Record<string, unknown>>>
 > {
-  if (options === null || typeof options !== "object" || Array.isArray(options)) {
+  if (options === null || typeof options !== "object" || isArray(options)) {
     throw new AuthConfigurationError("defineAuth options must be an object.");
   }
   const realm = assertValidRealm(options.realm ?? "default") as TRealm;

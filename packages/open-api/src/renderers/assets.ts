@@ -1,5 +1,6 @@
 import { PackageAssets, type AssetPackage } from "../assets.ts";
 import type { RendererAssets } from "../renderer.ts";
+import { isArray, isFunc } from "@sunxjs/core/internal";
 
 export interface CdnAssets {
   readonly scripts: readonly string[];
@@ -76,7 +77,7 @@ export const assertJsonSerializableOption = (
   rendererName: string,
   active = new WeakSet<object>(),
 ): void => {
-  if (typeof value === "function") {
+  if (isFunc(value)) {
     throw new TypeError(
       `${rendererName} option "${path}" must be JSON-serializable; functions are not supported.`,
     );
@@ -88,7 +89,7 @@ export const assertJsonSerializableOption = (
     );
   }
   active.add(value);
-  if (Array.isArray(value)) {
+  if (isArray(value)) {
     for (let index = 0; index < value.length; index += 1) {
       assertJsonSerializableOption(value[index], `${path}[${index}]`, rendererName, active);
     }

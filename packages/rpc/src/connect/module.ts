@@ -17,6 +17,7 @@ import {
 import { RpcConfigurationError } from "../errors.ts";
 import type { RpcHttpContextLike, RpcHttpMiddleware } from "../server/types.ts";
 import { ConnectServer, type ConnectServerOptions } from "./handler/index.ts";
+import { isArray, isBoolean, isFunc } from "@sunxjs/core/internal";
 
 const CONNECT_OPTIONS = createToken<ConnectModuleOptions>("sunx:rpc:connect:options");
 const CONNECT_BASE_MODULE = defineModule({ name: "ConnectModule" });
@@ -67,7 +68,7 @@ Object.defineProperty(ConnectMiddleware, AUTO_MIDDLEWARE, {
 });
 
 function assertBooleanOption(value: unknown, label: string): void {
-  if (value !== undefined && typeof value !== "boolean") {
+  if (value !== undefined && !isBoolean(value)) {
     throw new RpcConfigurationError(`${label} must be a boolean.`);
   }
 }
@@ -82,7 +83,7 @@ function createConnectServerProvider(ownerModule: () => DynamicModule) {
       events: EventBus,
       modules: ModuleRegistry,
     ) => {
-      if (typeof options !== "object" || options === null || Array.isArray(options)) {
+      if (typeof options !== "object" || options === null || isArray(options)) {
         throw new RpcConfigurationError("ConnectModule options must be a plain object.");
       }
       assertBooleanOption(options.global, "ConnectModule global");
@@ -105,7 +106,7 @@ function createConnectServerProvider(ownerModule: () => DynamicModule) {
  */
 export class ConnectModule {
   static forRoot(options: ConnectModuleOptions): DynamicModule {
-    if (typeof options !== "object" || options === null || Array.isArray(options)) {
+    if (typeof options !== "object" || options === null || isArray(options)) {
       throw new RpcConfigurationError("ConnectModule.forRoot() options must be a plain object.");
     }
     assertBooleanOption(options.global, "ConnectModule.forRoot() global");
@@ -128,18 +129,18 @@ export class ConnectModule {
   static forRootAsync<const D extends readonly ProviderDependency[] = readonly []>(
     options: ConnectModuleAsyncOptions<D>,
   ): DynamicModule {
-    if (typeof options !== "object" || options === null || Array.isArray(options)) {
+    if (typeof options !== "object" || options === null || isArray(options)) {
       throw new RpcConfigurationError("ConnectModule.forRootAsync() options must be an object.");
     }
-    if (typeof options.useFactory !== "function") {
+    if (!isFunc(options.useFactory)) {
       throw new RpcConfigurationError(
         "ConnectModule.forRootAsync() requires a useFactory function.",
       );
     }
-    if (options.imports !== undefined && !Array.isArray(options.imports)) {
+    if (options.imports !== undefined && !isArray(options.imports)) {
       throw new RpcConfigurationError("ConnectModule.forRootAsync() imports must be an array.");
     }
-    if (options.inject !== undefined && !Array.isArray(options.inject)) {
+    if (options.inject !== undefined && !isArray(options.inject)) {
       throw new RpcConfigurationError("ConnectModule.forRootAsync() inject must be an array.");
     }
     assertBooleanOption(options.global, "ConnectModule.forRootAsync() global");
@@ -155,7 +156,7 @@ export class ConnectModule {
           inject: (options.inject ?? []) as readonly ProviderDependency[],
           useFactory: async (...deps: unknown[]) => {
             const resolved = await options.useFactory(...(deps as ResolvedDependencies<D>));
-            if (typeof resolved !== "object" || resolved === null || Array.isArray(resolved)) {
+            if (typeof resolved !== "object" || resolved === null || isArray(resolved)) {
               return resolved;
             }
             return options.autoMount !== undefined && resolved.autoMount === undefined

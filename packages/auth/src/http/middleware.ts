@@ -21,6 +21,7 @@ import {
   writeAuthCookie,
 } from "./tokens.ts";
 import type { HttpAuthModuleOptions, HttpAuthOptions, NormalizedCookieConfig } from "./types.ts";
+import { isBoolean } from "@sunxjs/core/internal";
 
 /** `HttpAuthMiddleware` 默认选项 DI Token（由 `HttpAuthModule.forRoot()` 自动注册）。 */
 export const HTTP_AUTH_OPTIONS = createToken<HttpAuthOptions>("sunx:auth:http:options");
@@ -57,7 +58,7 @@ export class HttpAuthMiddleware implements HttpMiddleware {
     if (!service || !(service instanceof AuthService)) {
       throw new AuthConfigurationError("HttpAuthMiddleware requires an AuthService instance.");
     }
-    if (options.autoMount !== undefined && typeof options.autoMount !== "boolean") {
+    if (options.autoMount !== undefined && !isBoolean(options.autoMount)) {
       throw new AuthConfigurationError("HttpAuthOptions.autoMount must be a boolean.");
     }
     this.#service = service;
@@ -186,7 +187,7 @@ const HTTP_AUTH_BASE_MODULE = defineModule({ name: "HttpAuthModule" });
 /** `@sunxjs/auth/http` Core DI 模块。 */
 export class HttpAuthModule {
   static forRoot(options: HttpAuthModuleOptions = {}): DynamicModule {
-    if (options.autoMount !== undefined && typeof options.autoMount !== "boolean") {
+    if (options.autoMount !== undefined && !isBoolean(options.autoMount)) {
       throw new AuthConfigurationError("HttpAuthModule.forRoot() autoMount must be a boolean.");
     }
     const { imports, ...httpOptions } = options;
@@ -208,7 +209,7 @@ export class HttpAuthModule {
         "HttpAuthModule.forRealm requires an AuthDefinition created by defineAuth().",
       );
     }
-    if (options.autoMount !== undefined && typeof options.autoMount !== "boolean") {
+    if (options.autoMount !== undefined && !isBoolean(options.autoMount)) {
       throw new AuthConfigurationError("HttpAuthModule.forRealm() autoMount must be a boolean.");
     }
     const { imports, ...httpOptions } = options;

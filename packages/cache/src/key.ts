@@ -1,4 +1,5 @@
 import { CacheKeyError } from "./errors.ts";
+import { isString } from "@sunxjs/core/internal";
 
 /**
  * 合法的非空命名空间格式：禁止包含分隔符 `:`、空白字符以及 Glob 通配符 `*` / `?`。
@@ -15,7 +16,7 @@ const CHAR_QUESTION = 0x3f; // '?'
  * - 非空时必须为字符串，且不能包含 `:`、空白字符、`*` 或 `?`。
  */
 export function assertNamespace(namespace: unknown): string {
-  if (typeof namespace !== "string") {
+  if (!isString(namespace)) {
     throw new CacheKeyError("Cache namespace must be a string.");
   }
   if (namespace === "") return "";
@@ -27,7 +28,7 @@ export function assertNamespace(namespace: unknown): string {
 
 /** 校验逻辑缓存 Key：必须是非空字符串且长度不超过 `maxLength`。 */
 export function assertCacheKey(key: unknown, maxLength: number): asserts key is string {
-  if (typeof key !== "string" || key.length === 0)
+  if (!isString(key) || key.length === 0)
     throw new CacheKeyError("Cache key must be a non-empty string.");
   if (key.length > maxLength)
     throw new CacheKeyError(`Cache key must not exceed ${maxLength} characters.`);
@@ -35,7 +36,7 @@ export function assertCacheKey(key: unknown, maxLength: number): asserts key is 
 
 /** 校验逻辑缓存 Glob Pattern：必须是非空字符串且长度不超过 `maxLength`。 */
 export function assertCachePattern(pattern: unknown, maxLength: number): asserts pattern is string {
-  if (typeof pattern !== "string" || pattern.length === 0)
+  if (!isString(pattern) || pattern.length === 0)
     throw new CacheKeyError("Cache pattern must be a non-empty string.");
   if (pattern.length > maxLength)
     throw new CacheKeyError(`Cache pattern must not exceed ${maxLength} characters.`);

@@ -5,6 +5,7 @@ import type { HttpMethod } from "../types.ts";
 import { assertRouteSchemas } from "../validation/schema.ts";
 import type { RouteSchemas } from "../validation/types.ts";
 import { markRoute } from "./metadata.ts";
+import { isArray, isString } from "@sunxjs/core/internal";
 
 export function registerRoute<H>(
   method: HttpMethod,
@@ -14,7 +15,7 @@ export function registerRoute<H>(
   value: H,
   ctx: ClassMethodDecoratorContext,
 ): H {
-  if (typeof ctx.name !== "string") {
+  if (!isString(ctx.name)) {
     throw new HttpDefinitionError(
       `${sse ? "SSE" : "HTTP route"} handlers must use a string method name.`,
     );
@@ -34,14 +35,14 @@ export function resolveDecoratorArgs(
   pathOrSchemas: string | RouteSchemas = "/",
   maybeSchemas?: RouteSchemas,
 ): { readonly path: string; readonly schemas: RouteSchemas | undefined } {
-  if (typeof pathOrSchemas === "string") {
+  if (isString(pathOrSchemas)) {
     return { path: pathOrSchemas, schemas: maybeSchemas };
   }
-  if (pathOrSchemas && typeof pathOrSchemas === "object" && !Array.isArray(pathOrSchemas)) {
+  if (pathOrSchemas && typeof pathOrSchemas === "object" && !isArray(pathOrSchemas)) {
     if (maybeSchemas !== undefined) {
       throw new HttpDefinitionError(`${label}(schemas) does not accept a second argument.`);
     }
-    if (typeof pathOrSchemas.path !== "string") {
+    if (!isString(pathOrSchemas.path)) {
       throw new HttpDefinitionError(
         `Single-argument ${label}(schemas) requires a string "path" property.`,
       );

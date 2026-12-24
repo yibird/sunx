@@ -1,6 +1,7 @@
 // @sunxjs/transform-ignore
 import { HttpDefinitionError } from "../errors/index.ts";
 import type { TrustedProxiesOption } from "../server/types.ts";
+import { isArray, isFunc, isNumber, isString } from "@sunxjs/core/internal";
 
 export function parseContentLength(value: string): number | undefined {
   if (!value.length) return undefined;
@@ -36,16 +37,16 @@ export function compileTrustedProxies(
 ): CompiledTrustedProxies {
   if (opt === undefined || opt === false) return TRUST_NONE;
   if (opt === true) return TRUST_ALL;
-  if (typeof opt === "number") {
+  if (isNumber(opt)) {
     if (!Number.isInteger(opt) || opt < 0) {
       throw new HttpDefinitionError("server.trustedProxies number must be a non-negative integer.");
     }
     return opt === 0 ? TRUST_NONE : Object.freeze({ kind: "hops", count: opt });
   }
-  if (Array.isArray(opt)) {
+  if (isArray(opt)) {
     const ips = new Set<string>();
     for (const item of opt) {
-      if (typeof item !== "string" || !item.trim()) {
+      if (!isString(item) || !item.trim()) {
         throw new HttpDefinitionError(
           "server.trustedProxies list must contain non-empty IP strings.",
         );
@@ -54,7 +55,7 @@ export function compileTrustedProxies(
     }
     return ips.size === 0 ? TRUST_NONE : Object.freeze({ kind: "set", ips });
   }
-  if (typeof opt === "function") return Object.freeze({ kind: "fn", check: opt });
+  if (isFunc(opt)) return Object.freeze({ kind: "fn", check: opt });
   throw new HttpDefinitionError(
     "server.trustedProxies must be a boolean, non-negative integer, IP list, or predicate.",
   );

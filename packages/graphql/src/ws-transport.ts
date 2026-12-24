@@ -5,6 +5,7 @@ import {
   formatGraphQLError,
   type FormatErrorOptions,
 } from "./errors.ts";
+import { isString } from "@sunxjs/core/internal";
 
 export interface BunWebSocketLike {
   send(data: string | Uint8Array): unknown;
@@ -130,13 +131,14 @@ export async function createGraphQLWsHandler(
       closedMap.set(ws, { closed, controller });
     },
     async message(ws, message) {
-      const byteLength =
-        typeof message === "string" ? Buffer.byteLength(message, "utf8") : message.byteLength;
+      const byteLength = isString(message)
+        ? Buffer.byteLength(message, "utf8")
+        : message.byteLength;
       if (byteLength > maxBodyBytes) {
         ws.close(1009, "Message too big");
         return;
       }
-      const text = typeof message === "string" ? message : new TextDecoder().decode(message);
+      const text = isString(message) ? message : new TextDecoder().decode(message);
       const cb = (ws as unknown as { __sunxGqlOnMessage?: (data: string) => Promise<void> })
         .__sunxGqlOnMessage;
       if (cb) {

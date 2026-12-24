@@ -14,6 +14,7 @@ import {
   type StorageOptions,
 } from "./config.ts";
 import { Storage } from "./storage.ts";
+import { isArray, isFunc, isString } from "@sunxjs/core/internal";
 
 /** `StorageManager` 多磁盘配置选项；`default` 自动受限于已声明的磁盘名。 */
 export interface StorageManagerOptions<Disks extends string = string> {
@@ -92,7 +93,7 @@ export class StorageManager<Disks extends string = string>
 
     let resolvedDefault: string;
     if (options.default !== undefined) {
-      if (typeof options.default !== "string" || !this.#disks.has(options.default)) {
+      if (!isString(options.default) || !this.#disks.has(options.default)) {
         throw new StorageConfigurationError(
           `Default storage disk "${String(options.default)}" is not defined in disks.`,
         );
@@ -116,8 +117,8 @@ export class StorageManager<Disks extends string = string>
     if (
       typeof observer !== "object" ||
       observer === null ||
-      Array.isArray(observer) ||
-      typeof observer.onOperation !== "function"
+      isArray(observer) ||
+      !isFunc(observer.onOperation)
     ) {
       throw new StorageConfigurationError("Storage observer must implement onOperation().");
     }

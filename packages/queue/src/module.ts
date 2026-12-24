@@ -1,4 +1,4 @@
-import { isRecord } from "@sunxjs/core/internal";
+import { isArray, isFunc, isRecord } from "@sunxjs/core/internal";
 import {
   createEventBus,
   createLogger,
@@ -98,13 +98,13 @@ export class QueueModule {
     if (!isRecord(options)) {
       throw new QueueConfigurationError("QueueModule.forRootAsync options must be an object.");
     }
-    if (typeof options.useFactory !== "function") {
+    if (!isFunc(options.useFactory)) {
       throw new QueueConfigurationError("QueueModule.forRootAsync requires a useFactory function.");
     }
-    if (options.inject !== undefined && !Array.isArray(options.inject)) {
+    if (options.inject !== undefined && !isArray(options.inject)) {
       throw new QueueConfigurationError("QueueModule.forRootAsync inject must be an array.");
     }
-    if (options.imports !== undefined && !Array.isArray(options.imports)) {
+    if (options.imports !== undefined && !isArray(options.imports)) {
       throw new QueueConfigurationError("QueueModule.forRootAsync imports must be an array.");
     }
     const global =

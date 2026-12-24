@@ -3,6 +3,7 @@ import { setProp } from "../internal.ts";
 import type { ActiveLogLevel } from "../levels.ts";
 import type { LogEntry } from "../types.ts";
 import { type RootLoggerState, reportInternalError } from "./state.ts";
+import { isArray } from "@sunxjs/core/internal";
 
 export const RESERVED_KEYS = new Set([
   "timestamp",
@@ -18,7 +19,7 @@ export const RESERVED_KEYS = new Set([
 
 function cloneSanitizedValue(value: unknown): unknown {
   if (value === null || typeof value !== "object") return value;
-  if (Array.isArray(value)) return value.map(cloneSanitizedValue);
+  if (isArray(value)) return value.map(cloneSanitizedValue);
   const out: Record<string, unknown> = {};
   for (const key of Object.keys(value)) {
     setProp(out, key, cloneSanitizedValue((value as Record<string, unknown>)[key]));

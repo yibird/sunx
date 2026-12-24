@@ -1,6 +1,7 @@
 import type { RpcCallContext } from "@sunxjs/rpc";
 import type { AuthSchema, AuthSession } from "../contracts.ts";
 import type { AuthCheckMode, AuthPolicy } from "../rbac.ts";
+import { isArray } from "@sunxjs/core/internal";
 
 /** RPC 过程 `meta` 中存放认证/鉴权规则的保留字段名。 */
 export const RPC_AUTH_META_FIELD = "auth" as const;
@@ -33,6 +34,6 @@ export function rpcAuthMeta<TSchema extends AuthSchema = AuthSchema>(
 
 export function readProcedureAuthMeta(ctx: RpcCallContext): RpcProcedureAuthMeta<any> | undefined {
   const raw = ctx.meta?.[RPC_AUTH_META_FIELD];
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
+  if (typeof raw !== "object" || raw === null || isArray(raw)) return undefined;
   return raw as RpcProcedureAuthMeta<any>;
 }

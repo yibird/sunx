@@ -41,6 +41,7 @@ import {
   DEFAULT_FS_OPS,
   type ListWalkState,
 } from "./types.ts";
+import { isArray, isError, isFunc, isObject, isString, isUint8Array } from "@sunxjs/core/internal";
 
 /** 批量删除默认有界并发数。 */
 const DELETE_MANY_CONCURRENCY = 16;
@@ -68,7 +69,7 @@ export class LocalStorageDriver implements StorageDriver {
   constructor(options: LocalStorageDriverOptions, fsOps?: Partial<LocalDriverFsOps>) {
     if (
       !options ||
-      typeof options.root !== "string" ||
+      !isString(options.root) ||
       options.root.trim().length === 0 ||
       options.root.includes("\0")
     ) {
@@ -78,7 +79,7 @@ export class LocalStorageDriver implements StorageDriver {
     }
     if (
       options.name !== undefined &&
-      (typeof options.name !== "string" || options.name.trim().length === 0)
+      (!isString(options.name) || options.name.trim().length === 0)
     ) {
       throw new StorageConfigurationError("LocalStorageDriver name must be a non-empty string.");
     }
@@ -90,7 +91,7 @@ export class LocalStorageDriver implements StorageDriver {
         "LocalStorageDriver maxKeyLength must be a positive integer.",
       );
     }
-    if (options.presign !== undefined && typeof options.presign !== "function") {
+    if (options.presign !== undefined && !isFunc(options.presign)) {
       throw new StorageConfigurationError("LocalStorageDriver presign must be a function.");
     }
 
@@ -402,14 +403,13 @@ export class LocalStorageDriver implements StorageDriver {
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
-        const chunk =
-          value instanceof Uint8Array
-            ? value
-            : new Uint8Array(
-                (value as ArrayBufferView).buffer,
-                (value as ArrayBufferView).byteOffset,
-                (value as ArrayBufferView).byteLength,
-              );
+        const chunk = isUint8Array(value)
+          ? value
+          : new Uint8Array(
+              (value as ArrayBufferView).buffer,
+              (value as ArrayBufferView).byteOffset,
+              (value as ArrayBufferView).byteLength,
+            );
         if (chunk.byteLength > 0) {
           writtenAny = true;
           await writer.write(chunk);
@@ -422,9 +422,9 @@ export class LocalStorageDriver implements StorageDriver {
       await writer.end();
     } catch (error) {
       await reader.cancel(error).catch(() => undefined);
-      await Promise.resolve(
-        writer.end(error instanceof Error ? error : new Error(String(error))),
-      ).catch(() => undefined);
+      await Promise.resolve(writer.end(isError(error) ? error : new Error(String(error)))).catch(
+        () => undefined,
+      );
       throw error;
     } finally {
       try {
@@ -456,21 +456,17 @@ export class LocalStorageDriver implements StorageDriver {
     try {
       const text = await readFile(`${targetPath}${META_FILE_SUFFIX}`, "utf8");
       const parsed = JSON.parse(text) as unknown;
-      if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      if (typeof parsed !== "object" || parsed === null || isArray(parsed)) {
         return undefined;
       }
       const record = parsed as Record<string, unknown>;
-      const contentType = typeof record.contentType === "string" ? record.contentType : undefined;
+      const contentType = isString(record.contentType) ? record.contentType : undefined;
       let customMetadata: Record<string, string> | undefined;
-      if (
-        typeof record.customMetadata === "object" &&
-        record.customMetadata !== null &&
-        !Array.isArray(record.customMetadata)
-      ) {
+      if (isObject(record.customMetadata) && !isArray(record.customMetadata)) {
         const clean: Record<string, string> = {};
         let count = 0;
         for (const [k, v] of Object.entries(record.customMetadata)) {
-          if (typeof v === "string") {
+          if (isString(v)) {
             clean[k] = v;
             count++;
           }

@@ -2,6 +2,15 @@ import { TestingAssertionError, TestingConfigurationError } from "../errors.ts";
 import { type TestResponse, bufferResponse } from "./response.ts";
 import { getSetCookieLines, mergeCookieHeader } from "./cookies.ts";
 import { deepEqual, previewBody } from "./assertions.ts";
+import {
+  isArray,
+  isArrayBuffer,
+  isBoolean,
+  isFunc,
+  isNumber,
+  isRegExp,
+  isString,
+} from "@sunxjs/core/internal";
 
 /** 支持传递给 `request(target)` 的应用或处理函数目标。 */
 export type RequestTarget =
@@ -21,7 +30,7 @@ function parseQueryParams(
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(input)) {
     if (value === undefined) continue;
-    if (Array.isArray(value)) {
+    if (isArray(value)) {
       for (const item of value) params.append(key, String(item));
     } else {
       params.set(key, String(value));
@@ -33,14 +42,14 @@ function parseQueryParams(
 function isPlainJsonBody(value: unknown): boolean {
   if (value === undefined) return false;
   if (value === null) return true;
-  if (typeof value === "string") return false;
-  if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) return false;
+  if (isString(value)) return false;
+  if (isArrayBuffer(value) || ArrayBuffer.isView(value)) return false;
   if (typeof SharedArrayBuffer !== "undefined" && value instanceof SharedArrayBuffer) return false;
   if (value instanceof Blob || value instanceof FormData || value instanceof URLSearchParams) {
     return false;
   }
   if (value instanceof ReadableStream) return false;
-  return typeof value === "object" || typeof value === "number" || typeof value === "boolean";
+  return typeof value === "object" || isNumber(value) || isBoolean(value);
 }
 
 function resolveFullUrl(target: RequestTarget, path: string, query?: URLSearchParams): string {
@@ -48,7 +57,7 @@ function resolveFullUrl(target: RequestTarget, path: string, query?: URLSearchPa
   let url: URL;
   if (isAbsolute) {
     url = new URL(path);
-  } else if (typeof target === "string") {
+  } else if (isString(target)) {
     const base = target.endsWith("/") ? target : `${target}/`;
     const rel = path.startsWith("/") ? path.slice(1) : path;
     url = new URL(rel, base);
@@ -196,14 +205,14 @@ export class TestRequest implements PromiseLike<TestResponse> {
   expect(header: string, value: string | RegExp): this;
   expect(fn: AssertionFn): this;
   expect(arg1: number | string | AssertionFn, arg2?: unknown): this {
-    if (typeof arg1 === "function") {
+    if (isFunc(arg1)) {
       this.#assertions.push(arg1);
       return this;
     }
-    if (typeof arg1 === "number") {
+    if (isNumber(arg1)) {
       this.expectStatus(arg1);
       if (arg2 !== undefined) {
-        if (typeof arg2 === "string" || arg2 instanceof RegExp) {
+        if (isString(arg2) || isRegExp(arg2)) {
           this.expectText(arg2);
         } else {
           this.expectJson(arg2);
@@ -240,10 +249,9 @@ export class TestRequest implements PromiseLike<TestResponse> {
           );
         }
         if (value === undefined) return;
-        const matched =
-          value instanceof RegExp
-            ? lines.some((line) => value.test(line))
-            : lines.some((line) => line === value || line.includes(value));
+        const matched = isRegExp(value)
+          ? lines.some((line) => value.test(line))
+          : lines.some((line) => line === value || line.includes(value));
         if (!matched) {
           throw new TestingAssertionError(
             `Expected "set-cookie" to match ${String(value)}, received: ${JSON.stringify(lines)}`,
@@ -260,7 +268,7 @@ export class TestRequest implements PromiseLike<TestResponse> {
         );
       }
       if (value === undefined) return;
-      const matched = value instanceof RegExp ? value.test(actual) : actual === value;
+      const matched = isRegExp(value) ? value.test(actual) : actual === value;
       if (!matched) {
         throw new TestingAssertionError(
           `Expected response header "${name}" to match ${String(value)}, but received "${actual}".`,
@@ -275,7 +283,7 @@ export class TestRequest implements PromiseLike<TestResponse> {
   expectJson<T = any>(expectedOrAssert: T | ((json: T) => void | Promise<void>)): this {
     this.#assertions.push(async (res) => {
       const actual = res.json<T>();
-      if (typeof expectedOrAssert === "function") {
+      if (isFunc(expectedOrAssert)) {
         await (expectedOrAssert as (json: T) => void | Promise<void>)(actual);
         return;
       }
@@ -292,7 +300,7 @@ export class TestRequest implements PromiseLike<TestResponse> {
   /** 断言文本响应体完全匹配或命中正则。 */
   expectText(expected: string | RegExp): this {
     this.#assertions.push((res) => {
-      const ok = expected instanceof RegExp ? expected.test(res.text) : res.text === expected;
+      const ok = isRegExp(expected) ? expected.test(res.text) : res.text === expected;
       if (!ok) {
         throw new TestingAssertionError(
           `Expected response text to match ${String(expected)}, but received "${previewBody(res.text)}" (status ${res.status}).`,
@@ -314,7 +322,7 @@ export class TestRequest implements PromiseLike<TestResponse> {
         );
       }
       if (value === undefined) return;
-      const ok = value instanceof RegExp ? value.test(cookie.value) : cookie.value === value;
+      const ok = isRegExp(value) ? value.test(cookie.value) : cookie.value === value;
       if (!ok) {
         throw new TestingAssertionError(
           `Expected Set-Cookie "${name}" value to match ${String(value)}, but received "${cookie.value}".`,
@@ -357,7 +365,7 @@ export class TestRequest implements PromiseLike<TestResponse> {
     const fullUrl = resolveFullUrl(this.#target, this.#path, this.#query);
     let raw: Response;
 
-    if (typeof this.#target === "string") {
+    if (isString(this.#target)) {
       raw = await fetch(fullUrl, {
         method: this.#method,
         headers,
@@ -368,7 +376,7 @@ export class TestRequest implements PromiseLike<TestResponse> {
           : undefined,
         signal: this.#signal,
       });
-    } else if (typeof this.#target === "function") {
+    } else if (isFunc(this.#target)) {
       const req = new Request(fullUrl, {
         method: this.#method,
         headers,
@@ -380,7 +388,7 @@ export class TestRequest implements PromiseLike<TestResponse> {
         signal: this.#signal,
       });
       raw = await this.#target(req);
-    } else if ("inject" in this.#target && typeof this.#target.inject === "function") {
+    } else if ("inject" in this.#target && isFunc(this.#target.inject)) {
       const opts: Record<string, unknown> = {
         method: this.#method,
         url: fullUrl,
@@ -396,7 +404,7 @@ export class TestRequest implements PromiseLike<TestResponse> {
       if (this.#remoteAddress !== undefined) opts.remoteAddress = this.#remoteAddress;
       if (this.#signal !== undefined) opts.signal = this.#signal;
       raw = await this.#target.inject(opts);
-    } else if ("fetch" in this.#target && typeof this.#target.fetch === "function") {
+    } else if ("fetch" in this.#target && isFunc(this.#target.fetch)) {
       const req = new Request(fullUrl, {
         method: this.#method,
         headers,

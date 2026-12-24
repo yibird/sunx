@@ -1,4 +1,5 @@
 import type { GraphQLScalarType, ValueNode } from "graphql";
+import { isDate, isNumber, isString } from "@sunxjs/core/internal";
 
 /**
  * GraphQL 内建标量占位符，用于 Code-First 装饰器声明字段/参数类型。
@@ -53,20 +54,20 @@ export function createDateTimeScalar(graphql: typeof import("graphql")): GraphQL
     name: "DateTime",
     description: "An ISO 8601 date-time string serialized from a Date instance.",
     serialize(value: unknown): string {
-      if (value instanceof Date) {
+      if (isDate(value)) {
         if (Number.isNaN(value.getTime())) {
           throw new GraphQLError("DateTime cannot represent an invalid Date instance.");
         }
         return value.toISOString();
       }
-      if (typeof value === "string") {
+      if (isString(value)) {
         const parsed = new Date(value);
         if (Number.isNaN(parsed.getTime())) {
           throw new GraphQLError(`DateTime cannot represent invalid date string: ${value}`);
         }
         return parsed.toISOString();
       }
-      if (typeof value === "number") {
+      if (isNumber(value)) {
         const parsed = new Date(value);
         if (Number.isNaN(parsed.getTime())) {
           throw new GraphQLError(`DateTime cannot represent invalid timestamp: ${value}`);
@@ -76,13 +77,13 @@ export function createDateTimeScalar(graphql: typeof import("graphql")): GraphQL
       throw new GraphQLError("DateTime can only serialize Date, ISO string, or timestamp values.");
     },
     parseValue(value: unknown): Date {
-      if (value instanceof Date) {
+      if (isDate(value)) {
         if (Number.isNaN(value.getTime())) {
           throw new GraphQLError("DateTime cannot represent an invalid Date value.");
         }
         return value;
       }
-      if (typeof value !== "string" && typeof value !== "number") {
+      if (!isString(value) && !isNumber(value)) {
         throw new GraphQLError("DateTime cannot represent non-string value.");
       }
       const parsed = new Date(value);

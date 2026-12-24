@@ -62,6 +62,7 @@ import {
   type EntryRuntime,
   type SchedulerInternals,
 } from "./types.ts";
+import { isFunc } from "@sunxjs/core/internal";
 
 /**
  * 进程内任务调度器。
@@ -128,7 +129,7 @@ export class Scheduler
 
   /** @internal 供 `@sunxjs/observability` 等桥接包挂载事件订阅钩子，按 source 去重并在停机后自动退订。 */
   [TELEMETRY_ATTACH](attach: (events: EventBus) => (() => void) | void): void {
-    if (typeof attach !== "function") {
+    if (!isFunc(attach)) {
       throw new ScheduleConfigurationError("Schedule telemetry attach hook must be a function.");
     }
     const source = (attach as unknown as Record<PropertyKey, unknown>)[TELEMETRY_SOURCE];
@@ -142,7 +143,7 @@ export class Scheduler
       this.#telemetryHooks.add(attach);
     }
     const unsubscribe = attach(this.#events);
-    if (typeof unsubscribe === "function") {
+    if (isFunc(unsubscribe)) {
       (this.#telemetryUnsubscribers ??= []).push(unsubscribe);
     }
   }
@@ -153,7 +154,7 @@ export class Scheduler
 
   add(definition: ScheduleDefinition, task: ScheduleTask): ScheduleSnapshot {
     this.#assertAccepting("register schedules");
-    if (typeof task !== "function") {
+    if (!isFunc(task)) {
       throw new ScheduleDefinitionError("A schedule task must be a function.");
     }
     const source: ScheduleSource = Object.freeze({ type: "dynamic" });

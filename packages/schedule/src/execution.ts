@@ -1,5 +1,6 @@
 import type { Clock } from "./engine.ts";
 import type { ScheduleErrorInfo, ScheduleRunResult, ScheduleStats } from "./types.ts";
+import { isError, isString } from "@sunxjs/core/internal";
 
 /** 等在途任务结束或达到关闭时限；已结束的等待不会继续持有定时器。 */
 export async function waitForRuns(
@@ -20,7 +21,7 @@ export async function waitForRuns(
 
 /** 安全地将任意抛出值转为字符串，防止无原型对象或抛错的 `toString()` 破坏结算流程。 */
 function safeErrorMessage(error: unknown): string {
-  if (typeof error === "string") return error;
+  if (isString(error)) return error;
   try {
     return String(error);
   } catch {
@@ -30,7 +31,7 @@ function safeErrorMessage(error: unknown): string {
 
 /** 将任意未知异常规范化为冻结的结构化错误摘要。 */
 export function scheduleErrorInfo(error: unknown, occurredAt: number): ScheduleErrorInfo {
-  if (error instanceof Error) {
+  if (isError(error)) {
     return Object.freeze({
       name: error.name || "Error",
       message: error.message,

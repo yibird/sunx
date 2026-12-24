@@ -1,5 +1,15 @@
 import { Database, type SQLQueryBindings, type Statement } from "bun:sqlite";
 import { TypeOrmConfigurationError } from "./errors.ts";
+import {
+  isArray,
+  isArrayBuffer,
+  isBigInt,
+  isBoolean,
+  isFiniteNumber,
+  isNumber,
+  isString,
+  isUint8Array,
+} from "@sunxjs/core/internal";
 
 export interface BunSqliteDriverOptions {
   readonly readonly?: boolean;
@@ -93,13 +103,13 @@ function hasMultipleStatements(sql: string): boolean {
 
 function normalizeBinding(value: unknown): SQLQueryBindings {
   if (value === undefined || value === null) return null;
-  if (typeof value === "boolean") return value ? 1 : 0;
+  if (isBoolean(value)) return value ? 1 : 0;
   if (
-    typeof value === "string" ||
-    typeof value === "number" ||
-    typeof value === "bigint" ||
-    value instanceof Uint8Array ||
-    value instanceof ArrayBuffer
+    isString(value) ||
+    isNumber(value) ||
+    isBigInt(value) ||
+    isUint8Array(value) ||
+    isArrayBuffer(value)
   ) {
     return value as SQLQueryBindings;
   }
@@ -112,10 +122,10 @@ function normalizeBinding(value: unknown): SQLQueryBindings {
 
 function convertBlobValues(value: unknown): unknown {
   if (value === null || typeof value !== "object") return value;
-  if (value instanceof Uint8Array && !Buffer.isBuffer(value)) {
+  if (isUint8Array(value) && !Buffer.isBuffer(value)) {
     return Buffer.from(value.buffer, value.byteOffset, value.byteLength);
   }
-  if (Array.isArray(value)) {
+  if (isArray(value)) {
     for (let i = 0; i < value.length; i++) {
       value[i] = convertBlobValues(value[i]);
     }
@@ -124,7 +134,7 @@ function convertBlobValues(value: unknown): unknown {
   const record = value as Record<string, unknown>;
   for (const key of Object.keys(record)) {
     const field = record[key];
-    if (field instanceof Uint8Array && !Buffer.isBuffer(field)) {
+    if (isUint8Array(field) && !Buffer.isBuffer(field)) {
       record[key] = Buffer.from(field.buffer, field.byteOffset, field.byteLength);
     }
   }
@@ -163,11 +173,7 @@ export class BunSqliteDriver {
       this.native = new Database(filename, { create: options.fileMustExist !== true });
     }
 
-    if (
-      typeof options.timeout === "number" &&
-      Number.isFinite(options.timeout) &&
-      options.timeout >= 0
-    ) {
+    if (isFiniteNumber(options.timeout) && options.timeout >= 0) {
       this.native.exec(`PRAGMA busy_timeout = ${Math.trunc(options.timeout)};`);
     }
   }

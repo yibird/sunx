@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { errorMessage } from "@sunxjs/core/internal";
+import { errorMessage, isFunc } from "@sunxjs/core/internal";
 import { isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
 import { generateDocumentAsync } from "./generate/document.ts";
@@ -164,7 +164,7 @@ const loadConfig = async (
         : "Entry must export `openapi` or `default`.",
     );
   }
-  const value = typeof candidate === "function" ? await candidate() : await candidate;
+  const value = isFunc(candidate) ? await candidate() : await candidate;
   if (typeof value !== "object" || value === null) {
     throw new Error("OpenAPI config must be an object.");
   }

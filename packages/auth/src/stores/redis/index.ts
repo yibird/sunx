@@ -1,5 +1,5 @@
 import type { Disposable } from "@sunxjs/core";
-import { errorMessage } from "@sunxjs/core/internal";
+import { errorMessage, isArray, isFunc, isNonEmptyString } from "@sunxjs/core/internal";
 import {
   systemAuthClock,
   type AuthClock,
@@ -62,7 +62,7 @@ export class RedisAuthStore implements AuthStore, Disposable, AsyncDisposable {
   #closed = false;
 
   constructor(options: RedisAuthStoreOptions = {}) {
-    if (options === null || typeof options !== "object" || Array.isArray(options)) {
+    if (options === null || typeof options !== "object" || isArray(options)) {
       throw new AuthConfigurationError("RedisAuthStore options must be an object.");
     }
 
@@ -75,8 +75,8 @@ export class RedisAuthStore implements AuthStore, Disposable, AsyncDisposable {
       if (
         client === null ||
         typeof client !== "object" ||
-        Array.isArray(client) ||
-        (typeof client.send !== "function" && typeof client.call !== "function")
+        isArray(client) ||
+        (!isFunc(client.send) && !isFunc(client.call))
       ) {
         throw new AuthConfigurationError(
           "RedisAuthStore client must implement send(command, args) or call(command, ...args).",
@@ -85,7 +85,7 @@ export class RedisAuthStore implements AuthStore, Disposable, AsyncDisposable {
       this.#client = client;
       this.#ownsClient = options.ownsClient ?? false;
     } else {
-      if (typeof Bun === "undefined" || typeof Bun.RedisClient !== "function") {
+      if (typeof Bun === "undefined" || !isFunc(Bun.RedisClient)) {
         throw new AuthConfigurationError(
           "Bun.RedisClient is unavailable in this runtime; pass a custom RedisAuthClient via options.client.",
         );
@@ -229,17 +229,15 @@ export class RedisAuthStore implements AuthStore, Disposable, AsyncDisposable {
     const subjectKey = this.formatSubjectKey(realm, subjectId);
     try {
       const membersRaw = await this.#command("SMEMBERS", [subjectKey]);
-      if (!Array.isArray(membersRaw) || membersRaw.length === 0) {
+      if (!isArray(membersRaw) || membersRaw.length === 0) {
         return Object.freeze([]);
       }
-      const sessionIds = membersRaw.filter(
-        (id): id is string => typeof id === "string" && id.length > 0,
-      );
+      const sessionIds = membersRaw.filter((id): id is string => isNonEmptyString(id));
       if (sessionIds.length === 0) return Object.freeze([]);
 
       const keys = sessionIds.map((id) => this.formatSessionKey(realm, id));
       const valuesRaw = await this.#command("MGET", keys);
-      const values = Array.isArray(valuesRaw) ? valuesRaw : [];
+      const values = isArray(valuesRaw) ? valuesRaw : [];
 
       const now = this.#clock.now();
       const active: AuthSessionRecord[] = [];
@@ -292,9 +290,9 @@ export class RedisAuthStore implements AuthStore, Disposable, AsyncDisposable {
     if (this.#closed) return;
     this.#closed = true;
     if (!this.#ownsClient) return;
-    if (typeof this.#client.close === "function") {
+    if (isFunc(this.#client.close)) {
       await this.#client.close();
-    } else if (typeof this.#client.quit === "function") {
+    } else if (isFunc(this.#client.quit)) {
       await this.#client.quit();
     }
   }
@@ -327,7 +325,7 @@ export class RedisAuthStore implements AuthStore, Disposable, AsyncDisposable {
   }
 
   async #command(command: string, args: string[]): Promise<unknown> {
-    if (typeof this.#client.send === "function") {
+    if (isFunc(this.#client.send)) {
       return this.#client.send(command, args);
     }
     return this.#client.call!(command, ...args);

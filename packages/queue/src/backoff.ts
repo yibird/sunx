@@ -1,5 +1,6 @@
 import type { QueueBackoffOptions } from "./contracts.ts";
 import { QueueConfigurationError, QueueError } from "./errors.ts";
+import { isArray, isBoolean, isNumber } from "@sunxjs/core/internal";
 
 /** 支持的定时器最大毫秒数（与 32-bit 定时器上限对齐）。 */
 export const MAX_BACKOFF_DELAY_MS = 2_147_483_647;
@@ -15,14 +16,14 @@ export function normalizeBackoffOptions(
   label = "backoff",
   ErrorType: QueueErrorConstructor = QueueConfigurationError,
 ): QueueBackoffOptions {
-  if (typeof backoff !== "object" || backoff === null || Array.isArray(backoff)) {
+  if (typeof backoff !== "object" || backoff === null || isArray(backoff)) {
     throw new ErrorType(`${label} must be an object.`);
   }
   if (backoff.type !== "fixed" && backoff.type !== "exponential") {
     throw new ErrorType(`${label}.type must be "fixed" or "exponential".`);
   }
   if (
-    typeof backoff.delay !== "number" ||
+    !isNumber(backoff.delay) ||
     !Number.isSafeInteger(backoff.delay) ||
     backoff.delay < 0 ||
     backoff.delay > MAX_BACKOFF_DELAY_MS
@@ -31,7 +32,7 @@ export function normalizeBackoffOptions(
   }
   if (backoff.maxDelay !== undefined) {
     if (
-      typeof backoff.maxDelay !== "number" ||
+      !isNumber(backoff.maxDelay) ||
       !Number.isSafeInteger(backoff.maxDelay) ||
       backoff.maxDelay < 0 ||
       backoff.maxDelay > MAX_BACKOFF_DELAY_MS
@@ -41,7 +42,7 @@ export function normalizeBackoffOptions(
       );
     }
   }
-  if (backoff.jitter !== undefined && typeof backoff.jitter !== "boolean") {
+  if (backoff.jitter !== undefined && !isBoolean(backoff.jitter)) {
     throw new ErrorType(`${label}.jitter must be a boolean.`);
   }
 

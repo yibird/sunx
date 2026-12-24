@@ -26,6 +26,7 @@ import {
   type ScheduleModuleOptions,
 } from "./options/types.ts";
 import { Scheduler } from "./scheduler/index.ts";
+import { isFunc } from "@sunxjs/core/internal";
 
 const OPTIONS = createToken<NormalizedScheduleModuleOptions>("sunx:schedule:options");
 const BASE = defineModule({ name: "ScheduleModule" });
@@ -56,9 +57,7 @@ export function createScheduler(options: CreateSchedulerOptions = {}): Scheduler
   const normalized = normalizeScheduleModuleOptions(options);
   if (
     options.events !== undefined &&
-    (typeof options.events !== "object" ||
-      options.events === null ||
-      typeof options.events.emit !== "function")
+    (typeof options.events !== "object" || options.events === null || !isFunc(options.events.emit))
   ) {
     throw new ScheduleConfigurationError("events must implement emit().");
   }

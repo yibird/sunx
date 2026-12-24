@@ -1,6 +1,7 @@
 import type { Application } from "@sunxjs/core";
 import { TestingConfigurationError } from "./errors.ts";
 import { createTestAgent, request, type TestAgent, type TestClient } from "./http-client/index.ts";
+import { isFunc, isNumber } from "@sunxjs/core/internal";
 
 /** 运行在随机本地端口（`127.0.0.1:0`）上的真实 HTTP/WebSocket 测试服务器。 */
 export interface TestServer {
@@ -41,7 +42,7 @@ export async function createTestServer(
 ): Promise<TestServer> {
   const portOption = options.port ?? 0;
 
-  if ("eventsRecorder" in app && typeof (app as { listen?: unknown }).listen === "function") {
+  if ("eventsRecorder" in app && isFunc((app as { listen?: unknown }).listen)) {
     // TestingApp: delegate so TestingApp tracks the server for automatic cleanup on app.close().
     return (app as unknown as { listen(port?: number): Promise<TestServer> }).listen(portOption);
   }
@@ -49,7 +50,7 @@ export async function createTestServer(
   let boundPort: number | undefined;
   let closeHandle: (() => Promise<void>) | undefined;
 
-  if ("server" in app && app.server && typeof (app as ListenableAppLike).listen === "function") {
+  if ("server" in app && app.server && isFunc((app as ListenableAppLike).listen)) {
     // HttpApp
     const listening = await (app as ListenableAppLike).listen(portOption);
     boundPort = listening?.port ?? (app.server as { port?: number }).port;
@@ -57,7 +58,7 @@ export async function createTestServer(
       if (
         "state" in app &&
         (app as { state?: string }).state === "running" &&
-        typeof (app as { stop?: () => Promise<void> }).stop === "function"
+        isFunc((app as { stop?: () => Promise<void> }).stop)
       ) {
         await (app as { stop(): Promise<void> }).stop();
       } else {
@@ -105,15 +106,15 @@ export async function createTestServer(
     boundPort = server.port;
     closeHandle = async () => {
       // 仅关闭 HTTP 监听器，避免调用外部 TestingApp / Core Application 的 coreApp.stop()。
-      if (typeof server.drain === "function") {
+      if (isFunc(server.drain)) {
         await server.drain();
-      } else if (typeof server.dispose === "function") {
+      } else if (isFunc(server.dispose)) {
         await server.dispose();
       }
     };
   }
 
-  if (typeof boundPort !== "number" || !Number.isInteger(boundPort) || boundPort <= 0) {
+  if (!isNumber(boundPort) || !Number.isInteger(boundPort) || boundPort <= 0) {
     throw new TestingConfigurationError("Failed to determine bound port for TestServer.");
   }
 

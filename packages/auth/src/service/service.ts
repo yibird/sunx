@@ -49,6 +49,7 @@ import {
   type VerifyDetailedResult,
   type VerifyOptions,
 } from "./types.ts";
+import { isFunc, isString } from "@sunxjs/core/internal";
 
 const authTelemetryAttachers = new WeakMap<AuthService<any>, (observer: AuthObserver) => void>();
 
@@ -146,7 +147,7 @@ export class AuthService<TSchema extends AuthSchema = AuthSchema>
       if (source !== undefined) this.#observerSources.add(source);
     }
     authTelemetryAttachers.set(this, (observer: AuthObserver) => {
-      if (!observer || typeof observer !== "object" || typeof observer.onOperation !== "function") {
+      if (!observer || typeof observer !== "object" || !isFunc(observer.onOperation)) {
         throw new AuthConfigurationError("Auth telemetry observer must implement onOperation().");
       }
       const source = (observer as unknown as Record<PropertyKey, unknown>)[TELEMETRY_SOURCE];
@@ -206,7 +207,7 @@ export class AuthService<TSchema extends AuthSchema = AuthSchema>
     options: LoginOptions<TSchema> = {},
   ): Promise<LoginResult<TSchema>> {
     this.#assertOpen();
-    if (typeof subjectId !== "string" || subjectId.trim().length === 0) {
+    if (!isString(subjectId) || subjectId.trim().length === 0) {
       throw new AuthConfigurationError("subjectId must be a non-empty string.");
     }
     const startedAt = performance.now();
@@ -462,10 +463,9 @@ export class AuthService<TSchema extends AuthSchema = AuthSchema>
     ) {
       return undefined;
     }
-    const nextData =
-      typeof updater === "function"
-        ? updater(existing.data as Readonly<TSchema["data"]>)
-        : { ...existing.data, ...updater };
+    const nextData = isFunc(updater)
+      ? updater(existing.data as Readonly<TSchema["data"]>)
+      : { ...existing.data, ...updater };
     const updated: AuthSessionRecord = Object.freeze({
       ...existing,
       data: Object.freeze({ ...nextData }),
@@ -570,7 +570,7 @@ export class AuthService<TSchema extends AuthSchema = AuthSchema>
   ): Promise<boolean> {
     this.#assertOpen();
     const resource = args[0] as TResource;
-    const evaluator = typeof policy === "function" ? policy : policy.evaluate;
+    const evaluator = isFunc(policy) ? policy : policy.evaluate;
     return Boolean(await evaluator(session, resource));
   }
 
@@ -584,8 +584,8 @@ export class AuthService<TSchema extends AuthSchema = AuthSchema>
     this.#assertOpen();
     const startedAt = performance.now();
     const resource = args[0] as TResource;
-    const policyName = typeof policy === "function" ? policy.name || "anonymous" : policy.name;
-    const evaluator = typeof policy === "function" ? policy : policy.evaluate;
+    const policyName = isFunc(policy) ? policy.name || "anonymous" : policy.name;
+    const evaluator = isFunc(policy) ? policy : policy.evaluate;
     const allowed = Boolean(await evaluator(session, resource));
     if (!allowed) {
       this.#denyAuthorization(session, startedAt, { reason: "policy_denied", policyName });
@@ -596,7 +596,7 @@ export class AuthService<TSchema extends AuthSchema = AuthSchema>
   async close(): Promise<void> {
     if (this.#closed) return;
     this.#closed = true;
-    if (this.#ownsStore && this.#store && typeof this.#store.close === "function") {
+    if (this.#ownsStore && this.#store && isFunc(this.#store.close)) {
       await this.#store.close();
     }
   }

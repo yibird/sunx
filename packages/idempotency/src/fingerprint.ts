@@ -1,6 +1,7 @@
 import type { HttpContext } from "@sunxjs/http";
 import type { SerializedHttpResponse } from "./contracts.ts";
 import { IdempotencyKeyError } from "./errors.ts";
+import { isString, isUint8Array } from "@sunxjs/core/internal";
 
 /** 默认忽略缓存的 hop-by-hop 与敏感响应头（小写）。 */
 export const DEFAULT_IGNORED_RESPONSE_HEADERS: readonly string[] = Object.freeze([
@@ -58,12 +59,12 @@ export function attachRawBodyBytes(
 export function getRawBodyBytes(value: unknown): Uint8Array | undefined {
   if (value === null || typeof value !== "object") return undefined;
   const raw = (value as Record<symbol, unknown>)[RAW_BODY_BYTES];
-  return raw instanceof Uint8Array ? raw : undefined;
+  return isUint8Array(raw) ? raw : undefined;
 }
 
 /** 校验并裁剪幂等键：拒绝空字符串、超长键以及包含控制字符的非法输入。 */
 export function normalizeIdempotencyKey(rawKey: string, maxKeyLength: number): string {
-  if (typeof rawKey !== "string") {
+  if (!isString(rawKey)) {
     throw new IdempotencyKeyError("Idempotency key must be a string.");
   }
   if (CONTROL_CHAR_RE.test(rawKey)) {

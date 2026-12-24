@@ -1,10 +1,11 @@
 import type { Database } from "bun:sqlite";
 import { SQL } from "bun";
+import { isArray, isFunc } from "@sunxjs/core/internal";
 
 function isSqliteDb(value: unknown): value is Database {
   if (!value || typeof value !== "object" || value instanceof SQL) return false;
   const c = value as { query?: unknown; prepare?: unknown };
-  return typeof c.query === "function" && typeof c.prepare === "function";
+  return isFunc(c.query) && isFunc(c.prepare);
 }
 
 async function pingClient(client: unknown): Promise<void> {
@@ -33,7 +34,7 @@ export function drizzleCheck(db: object): () => Promise<void> {
     const targets: unknown[] = [];
     if (rec.$primary?.$client) {
       targets.push(rec.$primary.$client);
-      if (Array.isArray(rec.$replicas)) {
+      if (isArray(rec.$replicas)) {
         for (const r of rec.$replicas) {
           if (r?.$client) targets.push(r.$client);
         }

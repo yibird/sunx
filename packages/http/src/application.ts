@@ -19,6 +19,7 @@ import type {
 import { HttpDefinitionError } from "./errors/index.ts";
 import { assertOptionKeys, type MiddlewareInput } from "./module.ts";
 import { ATTACH_HTTP_APP, HttpServer, type InjectRequestOptions } from "./server/index.ts";
+import { isArray, isString } from "@sunxjs/core/internal";
 
 export interface ShutdownHooksOptions {
   readonly signals?: readonly NodeJS.Signals[];
@@ -107,11 +108,11 @@ export function createDefaultSunxHttpLogger(
     ): void => {
       if (LOG_LEVELS[lvl] < threshold) return;
       const merged = details ? { ...baseCtx, ...details } : baseCtx;
-      const pkg = typeof merged.package === "string" ? ` ${c("35", `[${merged.package}]`)}` : "";
+      const pkg = isString(merged.package) ? ` ${c("35", `[${merged.package}]`)}` : "";
       const time = c("90", formatClockTime());
       let line = `${brand} ${time} ${badges[lvl]}${pkg} ${msg}`;
 
-      const event = typeof merged.event === "string" ? merged.event : undefined;
+      const event = isString(merged.event) ? merged.event : undefined;
       if (event === undefined || !STARTUP_EVENTS.has(event)) {
         const extras: string[] = [];
         for (const key of Object.keys(merged)) {
@@ -355,7 +356,7 @@ class HttpApplication<
   }
 
   enableShutdownHooks(opts?: ShutdownHooksOptions | readonly NodeJS.Signals[]): this {
-    const norm: ShutdownHooksOptions = Array.isArray(opts)
+    const norm: ShutdownHooksOptions = isArray(opts)
       ? { signals: opts as readonly NodeJS.Signals[] }
       : ((opts ?? {}) as ShutdownHooksOptions);
     if (norm.onAfterClose !== undefined && this.#afterClose === undefined) {

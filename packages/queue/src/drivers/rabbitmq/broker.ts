@@ -1,4 +1,4 @@
-import { isRecord } from "@sunxjs/core/internal";
+import { isNonEmptyString, isRecord, isString } from "@sunxjs/core/internal";
 import { QueueCapabilityError, QueueConfigurationError, QueueDriverError } from "../../errors.ts";
 import {
   RABBITMQ_CONSUMER_STATUS,
@@ -93,9 +93,8 @@ export class RabbitBroker {
     };
 
     // 逃生口：显式指定 AMQP exchange 时按自定义交换机 + 路由键发布
-    if (typeof driverOpts.exchange === "string" && driverOpts.exchange.length > 0) {
-      const routingKey =
-        typeof driverOpts.routingKey === "string" ? driverOpts.routingKey : wire.queue;
+    if (isNonEmptyString(driverOpts.exchange)) {
+      const routingKey = isString(driverOpts.routingKey) ? driverOpts.routingKey : wire.queue;
       await publisher.send({ ...baseEnvelope, exchange: driverOpts.exchange, routingKey }, wire);
       return;
     }

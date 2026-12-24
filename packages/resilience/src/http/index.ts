@@ -31,6 +31,7 @@ import {
   TIMEOUT_METADATA,
 } from "./decorators.ts";
 import { resilienceErrorToHttp } from "./errors.ts";
+import { isFunc, isNumber, isObject } from "@sunxjs/core/internal";
 
 export { type RateLimitHeaderStyle, defaultHttpRateLimitKey } from "./headers.ts";
 export {
@@ -147,7 +148,7 @@ export function httpResilience(options: HttpResilienceOptions = {}): HttpResilie
     ownedPolicies.clear();
     const errors: unknown[] = [];
     for (const policy of policies) {
-      if (typeof policy.dispose === "function") {
+      if (isFunc(policy.dispose)) {
         try {
           await policy.dispose();
         } catch (error) {
@@ -161,19 +162,14 @@ export function httpResilience(options: HttpResilienceOptions = {}): HttpResilie
     }
   };
 
-  if (registry && typeof registry[REGISTER_DISPOSABLE] === "function") {
+  if (registry && isFunc(registry[REGISTER_DISPOSABLE])) {
     registry[REGISTER_DISPOSABLE](dispose);
   }
 
   const resolveNamedOrInline = (
     ref: ResiliencePolicy<any> | PolicyKey<any> | string,
   ): ResiliencePolicy<any> => {
-    if (
-      typeof ref === "object" &&
-      ref !== null &&
-      "execute" in ref &&
-      typeof ref.execute === "function"
-    ) {
+    if (isObject(ref) && "execute" in ref && isFunc(ref.execute)) {
       return ref;
     }
     const name = resolvePolicyKeyName(ref as string | PolicyKey<any>);
@@ -276,7 +272,7 @@ export function httpResilience(options: HttpResilienceOptions = {}): HttpResilie
         const isExisting = toMeta instanceof TimeoutPolicy;
         const to = isExisting
           ? toMeta
-          : typeof toMeta === "number"
+          : isNumber(toMeta)
             ? new TimeoutPolicy({
                 ...hooks,
                 name: `${route.method} ${route.path}:timeout`,

@@ -2,6 +2,7 @@ import type { EventBus, Logger } from "@sunxjs/core";
 import type { QueueObservation, QueueObserver } from "../contracts.ts";
 import { QueueConfigurationError } from "../errors.ts";
 import { TELEMETRY_SOURCE } from "./types.ts";
+import { isArray, isFunc } from "@sunxjs/core/internal";
 
 /**
  * 隔离的队列观测、事件发布与结构化日志旁路组件。
@@ -32,7 +33,7 @@ export class QueueTelemetry {
     const frozen = Object.freeze(payload);
     try {
       const output: unknown = this.#events.emit(event, frozen);
-      if (output && typeof (output as Promise<unknown>).catch === "function") {
+      if (output && isFunc((output as Promise<unknown>).catch)) {
         void (output as Promise<unknown>).catch((cause) => {
           this.logError(
             "queue.event.listenerFailed",
@@ -56,7 +57,7 @@ export class QueueTelemetry {
     for (const observer of this.#observers) {
       try {
         const result = observer.record(frozen);
-        if (result && typeof (result as Promise<unknown>).catch === "function") {
+        if (result && isFunc((result as Promise<unknown>).catch)) {
           void (result as Promise<unknown>).catch((cause) => {
             this.logError(
               "queue.observer.failed",
@@ -81,8 +82,8 @@ export class QueueTelemetry {
     if (
       typeof observer !== "object" ||
       observer === null ||
-      Array.isArray(observer) ||
-      typeof observer.record !== "function"
+      isArray(observer) ||
+      !isFunc(observer.record)
     ) {
       throw new QueueConfigurationError("Queue observer must implement record(observation).");
     }

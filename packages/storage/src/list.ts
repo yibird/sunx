@@ -1,6 +1,7 @@
 import type { StorageListOptions, StorageListResult, StorageObjectMetadata } from "./contracts.ts";
 import { StorageConfigurationError } from "./errors.ts";
 import { freezeMetadata } from "./data.ts";
+import { isString } from "@sunxjs/core/internal";
 
 /** 默认单页列举上限（与 S3 ListObjectsV2 一致）。 */
 export const DEFAULT_LIST_LIMIT = 1000;
@@ -17,12 +18,12 @@ interface NormalizedListParams {
 /** 校验并规范化列举参数。 */
 export function normalizeListParams(options?: StorageListOptions): NormalizedListParams {
   const prefix = options?.prefix ?? "";
-  if (typeof prefix !== "string") {
+  if (!isString(prefix)) {
     throw new StorageConfigurationError("Storage list prefix must be a string.");
   }
 
   const delimiter = options?.delimiter ?? "";
-  if (typeof delimiter !== "string") {
+  if (!isString(delimiter)) {
     throw new StorageConfigurationError("Storage list delimiter must be a string.");
   }
 
@@ -32,7 +33,7 @@ export function normalizeListParams(options?: StorageListOptions): NormalizedLis
   }
 
   const cursor = options?.cursor;
-  if (cursor !== undefined && (typeof cursor !== "string" || cursor.length === 0)) {
+  if (cursor !== undefined && (!isString(cursor) || cursor.length === 0)) {
     throw new StorageConfigurationError("Storage list cursor must be a non-empty string.");
   }
 

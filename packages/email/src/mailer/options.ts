@@ -20,20 +20,21 @@ import {
   normalizeRetryConfig,
   assertObserver,
 } from "./validation.ts";
+import { isArray, isBoolean, isFunc } from "@sunxjs/core/internal";
 
 /**
  * 单次完成 `MailerOptions` 的急切校验与规范化（不创建默认传输器与 Logger 包装），
  * 供 `EmailModule.forRoot()` / `forRootAsync()` 与 `createMailer()` 共享，避免重复校验与规范化。
  */
 export function prepareMailerOptions(options: MailerOptions): PreparedMailerOptions {
-  if (typeof options !== "object" || options === null || Array.isArray(options)) {
+  if (typeof options !== "object" || options === null || isArray(options)) {
     throw new EmailConfigurationError("Mailer options must be an object.");
   }
 
   if (options.transport !== undefined) {
     assertTransport(options.transport);
   }
-  if (options.ownsTransport !== undefined && typeof options.ownsTransport !== "boolean") {
+  if (options.ownsTransport !== undefined && !isBoolean(options.ownsTransport)) {
     throw new EmailConfigurationError("Mailer ownsTransport must be a boolean.");
   }
 
@@ -99,7 +100,7 @@ export function prepareMailerOptions(options: MailerOptions): PreparedMailerOpti
     if (
       typeof options.templates !== "object" ||
       options.templates === null ||
-      Array.isArray(options.templates)
+      isArray(options.templates)
     ) {
       throw new EmailConfigurationError("Mailer templates must be a plain object.");
     }
@@ -116,7 +117,7 @@ export function prepareMailerOptions(options: MailerOptions): PreparedMailerOpti
     }
   }
   if (options.observers !== undefined) {
-    if (!Array.isArray(options.observers)) {
+    if (!isArray(options.observers)) {
       throw new EmailConfigurationError("Mailer observers must be an array.");
     }
     for (let i = 0; i < options.observers.length; i++) {
@@ -128,7 +129,7 @@ export function prepareMailerOptions(options: MailerOptions): PreparedMailerOpti
     }
   }
 
-  if (options.onBeforeSend !== undefined && typeof options.onBeforeSend !== "function") {
+  if (options.onBeforeSend !== undefined && !isFunc(options.onBeforeSend)) {
     throw new EmailConfigurationError("Mailer onBeforeSend must be a function.");
   }
 

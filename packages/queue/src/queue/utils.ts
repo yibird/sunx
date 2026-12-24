@@ -3,6 +3,7 @@ import { tokenName } from "../discovery.ts";
 import { QueueConfigurationError, QueueDriverError, QueueError } from "../errors.ts";
 import { assertQueueName } from "../options/validation.ts";
 import type { QueueDefinition } from "./types.ts";
+import { isError, isObject, isString } from "@sunxjs/core/internal";
 
 let standaloneScopeCounter = 0;
 
@@ -24,7 +25,7 @@ export function createStandaloneJobScope(): ScopeContext {
 }
 
 export function errorReason(error: unknown): string {
-  if (error instanceof Error) return error.message || error.name;
+  if (isError(error)) return error.message || error.name;
   return String(error);
 }
 
@@ -56,9 +57,8 @@ export function defineQueue<
 
 export function isQueueDefinition(value: unknown): value is QueueDefinition {
   return (
-    typeof value === "object" &&
-    value !== null &&
+    isObject(value) &&
     (value as { "~sunx.queue"?: unknown })["~sunx.queue"] === "definition" &&
-    typeof (value as { name?: unknown }).name === "string"
+    isString((value as { name?: unknown }).name)
   );
 }

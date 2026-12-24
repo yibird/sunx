@@ -1,5 +1,13 @@
 // @sunxjs/transform-ignore
-import { isThenableObject } from "@sunxjs/core/internal";
+import {
+  isArray,
+  isBoolean,
+  isFunc,
+  isNumber,
+  isObject,
+  isString,
+  isThenableObject,
+} from "@sunxjs/core/internal";
 import { HttpError } from "../errors/index.ts";
 import type { HttpContext } from "../types.ts";
 import {
@@ -27,16 +35,16 @@ interface CompiledObjectProp {
 
 /** Invokes `.toJSON()` on objects that define it, matching `JSON.stringify` semantics. */
 function unwrapToJson(raw: unknown): unknown {
-  if (typeof raw === "object" && raw !== null) {
+  if (isObject(raw)) {
     const toJson = (raw as { toJSON?: unknown }).toJSON;
-    if (typeof toJson === "function") return (toJson as () => unknown).call(raw);
+    if (isFunc(toJson)) return (toJson as () => unknown).call(raw);
   }
   return raw;
 }
 
 /** Fast-quotes plain ASCII strings; falls back to `JSON.stringify` on control chars/quotes/surrogates. */
 function encodeJsonString(val: unknown): string | undefined {
-  if (typeof val !== "string") return JSON.stringify(val);
+  if (!isString(val)) return JSON.stringify(val);
   const len = val.length;
   // A second JS scan costs more than native escaping for longer strings.
   if (len >= 32) return JSON.stringify(val);
@@ -50,12 +58,12 @@ function encodeJsonString(val: unknown): string | undefined {
 }
 
 function encodeJsonNumber(val: unknown): string | undefined {
-  if (typeof val === "number") return Number.isFinite(val) ? String(val) : "null";
+  if (isNumber(val)) return Number.isFinite(val) ? String(val) : "null";
   return JSON.stringify(val);
 }
 
 function encodeJsonBoolean(val: unknown): string | undefined {
-  if (typeof val === "boolean") return val ? "true" : "false";
+  if (isBoolean(val)) return val ? "true" : "false";
   return JSON.stringify(val);
 }
 
@@ -131,7 +139,7 @@ function compileUnionEncoder(
     const rawBranch = rawBranches[i];
     if (!isJsonSchemaObject(rawBranch)) return encodeFallback;
     let b: JsonSchema = rawBranch;
-    if (typeof b.$ref === "string") {
+    if (isString(b.$ref)) {
       if (seenRefs.has(b.$ref)) return encodeFallback;
       const resolved = resolveLocalRef(b.$ref, root);
       if (!resolved) return encodeFallback;
@@ -171,7 +179,7 @@ function compileUnionEncoder(
         if (isJsonSchemaObject(ps)) {
           if ("const" in ps && ps.const !== undefined) {
             checks.push({ key: k, expected: ps.const });
-          } else if (Array.isArray(ps.enum) && ps.enum.length === 1) {
+          } else if (isArray(ps.enum) && ps.enum.length === 1) {
             checks.push({ key: k, expected: ps.enum[0] });
           }
         }
@@ -215,7 +223,7 @@ function compileUnionEncoder(
       return (raw: unknown): string | undefined => {
         if (allowsNull && raw === null) return "null";
         const obj = unwrapToJson(raw);
-        if (typeof obj !== "object" || obj === null || Array.isArray(obj)) {
+        if (typeof obj !== "object" || obj === null || isArray(obj)) {
           return JSON.stringify(obj);
         }
         const rec = obj as Record<string, unknown>;
@@ -251,7 +259,7 @@ function compileValueEncoder(
   seenRefs: ReadonlySet<string>,
 ): JsonValueEncoder {
   if (depth > 32) return encodeFallback;
-  if (typeof schema.$ref === "string") {
+  if (isString(schema.$ref)) {
     const ref = schema.$ref;
     if (seenRefs.has(ref)) return encodeFallback;
     const target = resolveLocalRef(ref, root);
@@ -267,13 +275,13 @@ function compileValueEncoder(
   ) {
     return encodeFallback;
   }
-  if (Array.isArray(schema.allOf)) {
+  if (isArray(schema.allOf)) {
     const mergedProps: Record<string, unknown> = {};
     let allObjects = schema.allOf.length > 0;
     let allowAdditional = false;
     for (let i = 0; i < schema.allOf.length; i++) {
       let sub = schema.allOf[i];
-      if (isJsonSchemaObject(sub) && typeof sub.$ref === "string" && !seenRefs.has(sub.$ref)) {
+      if (isJsonSchemaObject(sub) && isString(sub.$ref) && !seenRefs.has(sub.$ref)) {
         sub = resolveLocalRef(sub.$ref, root);
       }
       if (!isJsonSchemaObject(sub) || !isObjectBranch(sub) || !isJsonSchemaObject(sub.properties)) {
@@ -299,15 +307,15 @@ function compileValueEncoder(
       seenRefs,
     );
   }
-  if (Array.isArray(schema.anyOf)) {
+  if (isArray(schema.anyOf)) {
     return compileUnionEncoder(schema.anyOf, root, depth, seenRefs);
   }
-  if (Array.isArray(schema.oneOf)) {
+  if (isArray(schema.oneOf)) {
     return compileUnionEncoder(schema.oneOf, root, depth, seenRefs);
   }
 
   const rawType = schema.type;
-  if (Array.isArray(rawType)) {
+  if (isArray(rawType)) {
     let hasNull = false;
     const others: unknown[] = [];
     for (let i = 0; i < rawType.length; i++) {
@@ -315,7 +323,7 @@ function compileValueEncoder(
       else others.push(rawType[i]);
     }
     if (others.length === 0) return hasNull ? encodeJsonNull : encodeFallback;
-    if (others.length === 1 && typeof others[0] === "string") {
+    if (others.length === 1 && isString(others[0])) {
       const inner = compileValueEncoder({ ...schema, type: others[0] }, root, depth + 1, seenRefs);
       return hasNull ? (val) => (val === null ? "null" : inner(val)) : inner;
     }
@@ -330,13 +338,13 @@ function compileValueEncoder(
   if (rawType === "array") {
     if (
       isJsonSchemaObject(schema.items) &&
-      !Array.isArray(schema.items) &&
+      !isArray(schema.items) &&
       schema.prefixItems === undefined
     ) {
       const encodeItem = compileValueEncoder(schema.items, root, depth + 1, seenRefs);
       return (raw: unknown): string | undefined => {
         const val = unwrapToJson(raw);
-        if (!Array.isArray(val)) return JSON.stringify(val);
+        if (!isArray(val)) return JSON.stringify(val);
         const len = val.length;
         if (len === 0) return "[]";
         let out = "[";
@@ -363,7 +371,7 @@ function compileValueEncoder(
       if (count === 0) {
         return (raw: unknown): string | undefined => {
           const obj = unwrapToJson(raw);
-          if (typeof obj !== "object" || obj === null || Array.isArray(obj)) {
+          if (typeof obj !== "object" || obj === null || isArray(obj)) {
             return JSON.stringify(obj);
           }
           return "{}";
@@ -376,7 +384,7 @@ function compileValueEncoder(
         const pf0 = `{${p0.prefixFirst}`;
         return (raw: unknown): string | undefined => {
           const obj = unwrapToJson(raw);
-          if (typeof obj !== "object" || obj === null || Array.isArray(obj)) {
+          if (typeof obj !== "object" || obj === null || isArray(obj)) {
             return JSON.stringify(obj);
           }
           const v0 = (obj as Record<string, unknown>)[k0];
@@ -397,7 +405,7 @@ function compileValueEncoder(
         const pn1 = p1.prefixNext;
         return (raw: unknown): string | undefined => {
           const obj = unwrapToJson(raw);
-          if (typeof obj !== "object" || obj === null || Array.isArray(obj)) {
+          if (typeof obj !== "object" || obj === null || isArray(obj)) {
             return JSON.stringify(obj);
           }
           const rec = obj as Record<string, unknown>;
@@ -413,7 +421,7 @@ function compileValueEncoder(
       }
       return (raw: unknown): string | undefined => {
         const obj = unwrapToJson(raw);
-        if (typeof obj !== "object" || obj === null || Array.isArray(obj)) {
+        if (typeof obj !== "object" || obj === null || isArray(obj)) {
           return JSON.stringify(obj);
         }
         const rec = obj as Record<string, unknown>;
@@ -442,7 +450,7 @@ function compileValueEncoder(
       if (count === 0 && !isJsonSchemaObject(addl)) return encodeFallback;
       return (raw: unknown): string | undefined => {
         const obj = unwrapToJson(raw);
-        if (typeof obj !== "object" || obj === null || Array.isArray(obj)) {
+        if (typeof obj !== "object" || obj === null || isArray(obj)) {
           return JSON.stringify(obj);
         }
         const rec = obj as Record<string, unknown>;

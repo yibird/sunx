@@ -11,6 +11,7 @@ import {
   ResilienceStoreError,
 } from "../errors.ts";
 import { assertObject, assertPositiveFinite } from "../internal/utils.ts";
+import { isArray, isBigInt, isError, isFunc, isNumber, isString } from "@sunxjs/core/internal";
 
 /**
  * 最小 Redis 客户端协议：
@@ -146,7 +147,7 @@ export const TOKEN_BUCKET_LUA = [
 ].join("\n");
 
 function assertPrefix(value: unknown, label: string): string {
-  if (typeof value !== "string" || value.trim().length === 0 || /\s/.test(value)) {
+  if (!isString(value) || value.trim().length === 0 || /\s/.test(value)) {
     throw new ResilienceConfigurationError(
       `${label} must be a non-empty string without whitespace.`,
     );
@@ -165,14 +166,14 @@ function scriptSha(script: string): string {
 }
 
 function isNoScriptError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  const message = isError(error) ? error.message : isString(error) ? error : "";
   return message.includes("NOSCRIPT");
 }
 
 function toNumber(raw: unknown): number {
-  if (typeof raw === "number") return raw;
-  if (typeof raw === "bigint") return Number(raw);
-  if (typeof raw === "string") return Number(raw);
+  if (isNumber(raw)) return raw;
+  if (isBigInt(raw)) return Number(raw);
+  if (isString(raw)) return Number(raw);
   return Number.NaN;
 }
 
@@ -203,8 +204,8 @@ export class RedisRateLimitStore implements RateLimitStore {
       if (
         typeof options.client !== "object" ||
         options.client === null ||
-        Array.isArray(options.client) ||
-        (typeof options.client.send !== "function" && typeof options.client.call !== "function")
+        isArray(options.client) ||
+        (!isFunc(options.client.send) && !isFunc(options.client.call))
       ) {
         throw new ResilienceConfigurationError(
           "RedisRateLimitStore client must implement send(command, args) or call(command, ...args).",
@@ -213,7 +214,7 @@ export class RedisRateLimitStore implements RateLimitStore {
       this.#client = options.client;
       this.#ownsClient = options.ownsClient ?? false;
     } else {
-      if (typeof Bun === "undefined" || typeof Bun.RedisClient !== "function") {
+      if (typeof Bun === "undefined" || !isFunc(Bun.RedisClient)) {
         throw new ResilienceConfigurationError(
           "Bun.RedisClient is unavailable; pass a custom RedisRateLimitClient via options.client.",
         );
@@ -268,7 +269,7 @@ export class RedisRateLimitStore implements RateLimitStore {
         );
       }
 
-      if (!Array.isArray(reply) || reply.length < 4) {
+      if (!isArray(reply) || reply.length < 4) {
         throw new Error("Unexpected Redis EVAL reply for rate limit consume.");
       }
 
@@ -320,9 +321,9 @@ export class RedisRateLimitStore implements RateLimitStore {
     if (this.#closed) return;
     this.#closed = true;
     if (!this.#ownsClient) return;
-    if (typeof this.#client.close === "function") {
+    if (isFunc(this.#client.close)) {
       await this.#client.close();
-    } else if (typeof this.#client.quit === "function") {
+    } else if (isFunc(this.#client.quit)) {
       await this.#client.quit();
     }
   }
@@ -349,7 +350,7 @@ export class RedisRateLimitStore implements RateLimitStore {
   }
 
   async #command(command: string, args: string[]): Promise<unknown> {
-    if (typeof this.#client.send === "function") {
+    if (isFunc(this.#client.send)) {
       return this.#client.send(command, args);
     }
     return this.#client.call!(command, ...args);

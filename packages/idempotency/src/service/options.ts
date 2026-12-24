@@ -1,4 +1,12 @@
-import { isNonNegativeInteger, isPositiveInteger, isRecord } from "@sunxjs/core/internal";
+import {
+  isBoolean,
+  isError,
+  isFunc,
+  isNonNegativeInteger,
+  isPositiveInteger,
+  isRecord,
+  isString,
+} from "@sunxjs/core/internal";
 import type {
   IdempotencyConflictStrategy,
   IdempotencyFailureMode,
@@ -17,7 +25,7 @@ export const TELEMETRY_ATTACH = Symbol.for("sunx:telemetry:attach");
 export const TELEMETRY_SOURCE = Symbol.for("sunx:telemetry:source");
 
 export function isRedisClient(value: unknown): value is RedisIdempotencyClient {
-  return isRecord(value) && (typeof value.send === "function" || typeof value.call === "function");
+  return isRecord(value) && (isFunc(value.send) || isFunc(value.call));
 }
 
 export function assertPositiveInt(value: unknown, label: string): number {
@@ -65,13 +73,13 @@ export function resolveDefaultRenewInterval(lockTtl: number, explicit: number | 
 export function isIdempotencyStore(value: unknown): value is IdempotencyStore {
   return (
     isRecord(value) &&
-    typeof value.name === "string" &&
-    typeof value.acquire === "function" &&
-    typeof value.complete === "function" &&
-    typeof value.release === "function" &&
-    typeof value.extend === "function" &&
-    typeof value.get === "function" &&
-    typeof value.delete === "function"
+    isString(value.name) &&
+    isFunc(value.acquire) &&
+    isFunc(value.complete) &&
+    isFunc(value.release) &&
+    isFunc(value.extend) &&
+    isFunc(value.get) &&
+    isFunc(value.delete)
   );
 }
 
@@ -96,7 +104,7 @@ export function validateIdempotencyServiceOptions(options: unknown): void {
       "IdempotencyService redis must be a Redis client or RedisIdempotencyStoreOptions.",
     );
   }
-  if (options.ownsStore !== undefined && typeof options.ownsStore !== "boolean") {
+  if (options.ownsStore !== undefined && !isBoolean(options.ownsStore)) {
     throw new IdempotencyConfigurationError("ownsStore must be a boolean.");
   }
   if (options.ttl !== undefined) assertPositiveInt(options.ttl, "ttl");
@@ -171,7 +179,7 @@ export function waitForSignalOrTimeout(
 }
 
 export function safeReason(error: unknown): string {
-  if (error instanceof Error && error.message.length > 0) return error.message;
+  if (isError(error) && error.message.length > 0) return error.message;
   return String(error);
 }
 

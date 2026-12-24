@@ -1,4 +1,5 @@
 import type { ScopeContext } from "@sunxjs/core";
+import { isFunc } from "@sunxjs/core/internal";
 
 /**
  * 队列驱动显式声明的能力矩阵。
@@ -229,7 +230,7 @@ export class SystemQueueClock implements QueueClock {
 
   setTimeout(callback: () => void, delay: number): QueueTimerHandle {
     const timer = globalThis.setTimeout(callback, delay);
-    if (typeof (timer as QueueTimerHandle).unref === "function") {
+    if (isFunc((timer as QueueTimerHandle).unref)) {
       (timer as QueueTimerHandle).unref!();
     }
     return timer as unknown as QueueTimerHandle;

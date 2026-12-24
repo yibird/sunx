@@ -1,5 +1,6 @@
 import type { DocsRenderer, PageOptions } from "../renderer.ts";
 import type { OpenApiDocument } from "../types.ts";
+import { isString } from "@sunxjs/core/internal";
 
 /** 契约测试使用的最小有效文档；调用方可以用自己的文档覆盖。 */
 export const DOCS_CONTRACT_DOCUMENT: OpenApiDocument = Object.freeze({
@@ -45,7 +46,7 @@ export async function verifyDocsRendererContract(
   };
 
   const html = await renderer.page(document, pageOptions);
-  if (typeof html !== "string" || html.trim().length === 0)
+  if (!isString(html) || html.trim().length === 0)
     contractError("page", "page() must return a non-empty string");
   if (!/<html[\s>]/i.test(html))
     contractError("page", "page() must return a complete HTML document containing <html>");

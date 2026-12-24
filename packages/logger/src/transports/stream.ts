@@ -1,5 +1,5 @@
 import type { LogLevel } from "@sunxjs/core";
-import { isPromiseLike } from "@sunxjs/core/internal";
+import { isFunc, isObject, isPromiseLike, isString } from "@sunxjs/core/internal";
 import { LoggerConfigurationError, LoggerTransportError } from "../errors.ts";
 import {
   INTERNAL_DIRECT_WRITE,
@@ -46,11 +46,7 @@ export interface StreamTransportOptions {
 }
 
 function isWebWritableStream(stream: unknown): stream is WritableStream<string | Uint8Array> {
-  return (
-    typeof stream === "object" &&
-    stream !== null &&
-    typeof (stream as WritableStream).getWriter === "function"
-  );
+  return isObject(stream) && isFunc((stream as WritableStream).getWriter);
 }
 
 /** 通用流输出传输器，同时兼容 Web `WritableStream` 与 Node/Bun 可写流。 */
@@ -95,7 +91,7 @@ export class StreamTransport implements LogTransport {
 
     if (isWebWritableStream(options.stream)) {
       this.#webWriter = options.stream.getWriter();
-    } else if (typeof options.stream.write === "function") {
+    } else if (isFunc(options.stream.write)) {
       const nodeStream = options.stream;
       this.#nodeStream = nodeStream;
       const maxBytes = this.#maxBufferBytes;
@@ -162,8 +158,7 @@ export class StreamTransport implements LogTransport {
     }
 
     const payload: string | Uint8Array = this.#encoder ? this.#encoder.encode(text) : text;
-    const bytes =
-      typeof payload === "string" ? Buffer.byteLength(payload, "utf8") : payload.byteLength;
+    const bytes = isString(payload) ? Buffer.byteLength(payload, "utf8") : payload.byteLength;
 
     if (this.#queuedBytes + bytes > this.#maxBufferBytes) {
       this.#droppedCount++;
@@ -223,9 +218,9 @@ export class StreamTransport implements LogTransport {
       await this.#nodeStream.flush();
     }
     if (this.#ownsStream && this.#nodeStream) {
-      if (typeof this.#nodeStream.close === "function") {
+      if (isFunc(this.#nodeStream.close)) {
         await this.#nodeStream.close();
-      } else if (typeof this.#nodeStream.end === "function") {
+      } else if (isFunc(this.#nodeStream.end)) {
         await new Promise<void>((resolve, reject) => {
           try {
             const ret = this.#nodeStream!.end!();

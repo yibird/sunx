@@ -20,6 +20,7 @@ import {
   extractConnectionOptions,
   assertPositiveTimeout,
 } from "./options.ts";
+import { isArray, isBoolean, isFunc, isString } from "@sunxjs/core/internal";
 
 export type {
   SmtpMailAttachment,
@@ -86,12 +87,12 @@ export class SmtpEmailTransport implements EmailTransport {
   #closed = false;
 
   constructor(options: SmtpEmailTransportOptions) {
-    if (typeof options !== "object" || options === null || Array.isArray(options)) {
+    if (typeof options !== "object" || options === null || isArray(options)) {
       throw new EmailConfigurationError("SmtpEmailTransport options must be an object.");
     }
 
     if (options.name !== undefined) {
-      if (typeof options.name !== "string" || options.name.trim().length === 0) {
+      if (!isString(options.name) || options.name.trim().length === 0) {
         throw new EmailConfigurationError("SmtpEmailTransport name must be a non-empty string.");
       }
       this.name = options.name.trim();
@@ -103,7 +104,7 @@ export class SmtpEmailTransport implements EmailTransport {
       if (
         typeof options.transporter !== "object" ||
         options.transporter === null ||
-        typeof options.transporter.sendMail !== "function"
+        !isFunc(options.transporter.sendMail)
       ) {
         throw new EmailConfigurationError(
           "SmtpEmailTransport transporter must implement sendMail().",
@@ -112,11 +113,11 @@ export class SmtpEmailTransport implements EmailTransport {
       this.#transporter = options.transporter;
       this.#ownsTransporter = options.ownsTransporter ?? false;
     } else {
-      if (options.createTransport !== undefined && typeof options.createTransport !== "function") {
+      if (options.createTransport !== undefined && !isFunc(options.createTransport)) {
         throw new EmailConfigurationError("SmtpEmailTransport createTransport must be a function.");
       }
-      const hasHost = typeof options.host === "string" && options.host.trim().length > 0;
-      const hasUrl = typeof options.url === "string" && options.url.trim().length > 0;
+      const hasHost = isString(options.host) && options.host.trim().length > 0;
+      const hasUrl = isString(options.url) && options.url.trim().length > 0;
       if (!hasHost && !hasUrl && options.createTransport === undefined) {
         throw new EmailConfigurationError(
           "SmtpEmailTransport requires host, url, transporter, or createTransport.",
@@ -133,18 +134,18 @@ export class SmtpEmailTransport implements EmailTransport {
         );
       }
     }
-    if (options.secure !== undefined && typeof options.secure !== "boolean") {
+    if (options.secure !== undefined && !isBoolean(options.secure)) {
       throw new EmailConfigurationError("SmtpEmailTransport secure must be a boolean.");
     }
-    if (options.pool !== undefined && typeof options.pool !== "boolean") {
+    if (options.pool !== undefined && !isBoolean(options.pool)) {
       throw new EmailConfigurationError("SmtpEmailTransport pool must be a boolean.");
     }
     if (options.auth !== undefined) {
       if (
         typeof options.auth !== "object" ||
         options.auth === null ||
-        typeof options.auth.user !== "string" ||
-        typeof options.auth.pass !== "string"
+        !isString(options.auth.user) ||
+        !isString(options.auth.pass)
       ) {
         throw new EmailConfigurationError(
           "SmtpEmailTransport auth must provide string user and pass.",
@@ -205,11 +206,11 @@ export class SmtpEmailTransport implements EmailTransport {
     const fallbackAccepted = collectRecipientAddresses(message);
     const accepted = normalizeAddressStrings(info?.accepted, fallbackAccepted);
     const rejected =
-      Array.isArray(info?.rejected) && info.rejected.length > 0
+      isArray(info?.rejected) && info.rejected.length > 0
         ? normalizeAddressStrings(info.rejected, Object.freeze([]))
         : undefined;
     const id =
-      typeof info?.messageId === "string" && info.messageId.trim().length > 0
+      isString(info?.messageId) && info.messageId.trim().length > 0
         ? info.messageId.trim()
         : `smtp_${crypto.randomUUID()}`;
 
@@ -228,7 +229,7 @@ export class SmtpEmailTransport implements EmailTransport {
       throw new EmailClosedError(`Email transport "${this.name}" is closed.`);
     }
     const transporter = await this.#resolveTransporter();
-    if (typeof transporter.verify !== "function") {
+    if (!isFunc(transporter.verify)) {
       throw new EmailCapabilityError("verify", this.name);
     }
     try {
@@ -255,11 +256,7 @@ export class SmtpEmailTransport implements EmailTransport {
       }
     }
 
-    if (
-      this.#ownsTransporter &&
-      transporter !== undefined &&
-      typeof transporter.close === "function"
-    ) {
+    if (this.#ownsTransporter && transporter !== undefined && isFunc(transporter.close)) {
       await transporter.close();
     }
   }
@@ -275,7 +272,7 @@ export class SmtpEmailTransport implements EmailTransport {
     }
     const instance = await this.#initializing;
     if (this.#closed) {
-      if (this.#ownsTransporter && typeof instance.close === "function") {
+      if (this.#ownsTransporter && isFunc(instance.close)) {
         await instance.close();
       }
       throw new EmailClosedError(`Email transport "${this.name}" is closed.`);
@@ -302,7 +299,7 @@ export class SmtpEmailTransport implements EmailTransport {
         default?: { createTransport?: SmtpCreateTransport };
       };
       factory = mod.createTransport ?? mod.default?.createTransport;
-      if (typeof factory !== "function") {
+      if (!isFunc(factory)) {
         throw new EmailConfigurationError(
           'Loaded "nodemailer" module does not export createTransport().',
         );
@@ -310,11 +307,7 @@ export class SmtpEmailTransport implements EmailTransport {
     }
 
     const transporter = await factory(this.#connectionOptions);
-    if (
-      typeof transporter !== "object" ||
-      transporter === null ||
-      typeof transporter.sendMail !== "function"
-    ) {
+    if (typeof transporter !== "object" || transporter === null || !isFunc(transporter.sendMail)) {
       throw new EmailConfigurationError(
         "SmtpEmailTransport createTransport() must return an object implementing sendMail().",
       );

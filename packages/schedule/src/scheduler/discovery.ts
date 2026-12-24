@@ -15,6 +15,7 @@ import { normalizeScheduleDefinition } from "../options/definition.ts";
 import { type NormalizedScheduleModuleOptions } from "../options/types.ts";
 import type { NormalizedScheduleDefinition, ScheduleTask, ScheduleTaskContext } from "../types.ts";
 import { sourceFromMetadata } from "./types.ts";
+import { isFunc } from "@sunxjs/core/internal";
 
 export interface PreparedCandidate {
   readonly definition: NormalizedScheduleDefinition;
@@ -167,7 +168,7 @@ export async function discoverScheduleCandidates(
         throw new DuplicateScheduleError(definition.id);
       }
       const handler = (instance as Record<string, unknown>)[method.name];
-      if (typeof handler !== "function") {
+      if (!isFunc(handler)) {
         throw new ScheduleDefinitionError(
           `Scheduled method "${providerName}.${method.name}" is not callable.`,
         );

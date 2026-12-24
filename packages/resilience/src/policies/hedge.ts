@@ -1,4 +1,4 @@
-import { isRecord } from "@sunxjs/core/internal";
+import { isFunc, isRecord } from "@sunxjs/core/internal";
 import type {
   ExecuteOptions,
   ResilienceContext,
@@ -71,7 +71,7 @@ export class HedgePolicy implements ResiliencePolicy {
     fn: (context: ResilienceContext) => T | Promise<T>,
     options?: ExecuteOptions,
   ): Promise<T> {
-    if (typeof fn !== "function") {
+    if (!isFunc(fn)) {
       return Promise.reject(new ResilienceConfigurationError("execute() requires a function."));
     }
     const parentSignal = options?.signal;

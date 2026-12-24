@@ -1,4 +1,4 @@
-import { errorMessage } from "@sunxjs/core/internal";
+import { errorMessage, isBoolean } from "@sunxjs/core/internal";
 import type { EventBus, Logger, ModuleRegistry, OnModuleDestroy, OnModuleInit } from "@sunxjs/core";
 import type {
   DocumentNode,
@@ -70,7 +70,7 @@ export class GraphQLServer implements OnModuleInit, OnModuleDestroy {
     logger?: Logger,
     eventBus?: EventBus,
   ) {
-    if (options.autoMount !== undefined && typeof options.autoMount !== "boolean") {
+    if (options.autoMount !== undefined && !isBoolean(options.autoMount)) {
       throw new GraphQLConfigurationError("GraphQLServer autoMount must be a boolean.");
     }
     this.#options = options;

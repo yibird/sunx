@@ -9,7 +9,7 @@ import {
   type ProviderDependency,
   type ResolvedDependencies,
 } from "@sunxjs/core";
-import { isRecord } from "@sunxjs/core/internal";
+import { isBoolean, isFunc, isRecord, isString } from "@sunxjs/core/internal";
 import { tagTelemetrySource } from "./internal.ts";
 import type { Telemetry } from "./telemetry.ts";
 
@@ -35,7 +35,7 @@ const TELEMETRY_ATTACH = Symbol.for("sunx:telemetry:attach");
 
 function assertOptionalBoolean(value: unknown, field: string): boolean | undefined {
   if (value === undefined) return undefined;
-  if (typeof value !== "boolean") {
+  if (!isBoolean(value)) {
     throw new TypeError(`ObservabilityModule ${field} must be a boolean.`);
   }
   return value;
@@ -67,7 +67,7 @@ function validateTelemetry(telemetry: Telemetry): Telemetry {
     "histogram",
     "gauge",
   ] as const;
-  if (!telemetry || !methods.some((method) => typeof telemetry[method] === "function")) {
+  if (!telemetry || !methods.some((method) => isFunc(telemetry[method]))) {
     throw new TypeError(
       "ObservabilityModule requires a Telemetry adapter with at least one method. Pass the adapter directly, not { telemetry }.",
     );
@@ -142,7 +142,7 @@ function createAutoInstrumentProvider() {
         for (const instance of singletons) {
           if (
             instance === null ||
-            (typeof instance !== "object" && typeof instance !== "function") ||
+            (typeof instance !== "object" && !isFunc(instance)) ||
             visited.has(instance)
           ) {
             continue;
@@ -151,7 +151,7 @@ function createAutoInstrumentProvider() {
           const record = instance as Record<PropertyKey, unknown>;
           const kind = record[TELEMETRY_KIND];
           const attach = record[TELEMETRY_ATTACH];
-          if (typeof kind !== "string" || typeof attach !== "function") continue;
+          if (!isString(kind) || !isFunc(attach)) continue;
           let bridge: unknown;
           if (bridges.has(kind)) {
             bridge = bridges.get(kind);

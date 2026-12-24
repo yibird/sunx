@@ -8,10 +8,11 @@ import {
   type ResolverMethodMetadata,
   type StandardSchemaLike,
 } from "../metadata/types.ts";
+import { isError, isFunc } from "@sunxjs/core/internal";
 
 function isAbortLike(signal: AbortSignal): Error {
   const reason: unknown = signal.reason;
-  if (reason instanceof Error) return reason;
+  if (isError(reason)) return reason;
   return Object.assign(new Error(reason ? String(reason) : "Operation cancelled"), {
     extensions: { code: "SERVICE_UNAVAILABLE", status: 503 },
   });
@@ -21,11 +22,11 @@ function instantiateGuardOrInterceptor<T>(
   input: T | ConcreteConstructor<T>,
   resolveProvider?: (ctor: Function) => unknown,
 ): T {
-  if (typeof input === "function") {
+  if (isFunc(input)) {
     const isClass =
       input.prototype &&
-      (typeof (input.prototype as { canActivate?: unknown }).canActivate === "function" ||
-        typeof (input.prototype as { intercept?: unknown }).intercept === "function");
+      (isFunc((input.prototype as { canActivate?: unknown }).canActivate) ||
+        isFunc((input.prototype as { intercept?: unknown }).intercept));
     if (isClass) {
       if (resolveProvider) {
         try {
@@ -168,8 +169,7 @@ export function createWrappedResolver(
     // 1. Guards
     for (const guard of guards) {
       if (execCtx.signal.aborted) throw isAbortLike(execCtx.signal);
-      const allowed =
-        typeof guard === "function" ? await guard(execCtx) : await guard.canActivate(execCtx);
+      const allowed = isFunc(guard) ? await guard(execCtx) : await guard.canActivate(execCtx);
       // 同步 Guard 写入的 user 到共享 context
       if (execCtx.user !== undefined && context) context.user = execCtx.user;
       if (!allowed) {
@@ -187,9 +187,7 @@ export function createWrappedResolver(
         return invokeWithParams(parent, args, context, info);
       }
       const current = interceptors[index++]!;
-      return typeof current === "function"
-        ? current(execCtx, dispatch)
-        : current.intercept(execCtx, dispatch);
+      return isFunc(current) ? current(execCtx, dispatch) : current.intercept(execCtx, dispatch);
     };
 
     return dispatch();
@@ -248,7 +246,7 @@ export function wrapSubscriptionField(
     info: unknown,
   ): Promise<AsyncIterable<unknown>> => {
     const iterable = (await subscribeRaw(parent, args, context, info)) as AsyncIterable<unknown>;
-    if (!iterable || typeof iterable[Symbol.asyncIterator] !== "function") {
+    if (!iterable || !isFunc(iterable[Symbol.asyncIterator])) {
       throw new GraphQLSchemaError(
         `@Subscription "${methodMeta.fieldName}" must return an AsyncIterable.`,
       );

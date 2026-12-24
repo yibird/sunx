@@ -1,4 +1,4 @@
-import { isRecord, silenceRejection } from "@sunxjs/core/internal";
+import { isFunc, isNumber, isRecord, silenceRejection } from "@sunxjs/core/internal";
 import type {
   ExecuteOptions,
   ResilienceContext,
@@ -64,7 +64,7 @@ export class TimeoutPolicy implements ResiliencePolicy {
         `TimeoutPolicy strategy must be "aggressive" or "cooperative", received "${String(strategy)}".`,
       );
     }
-    if (options.onTimeout !== undefined && typeof options.onTimeout !== "function") {
+    if (options.onTimeout !== undefined && !isFunc(options.onTimeout)) {
       throw new ResilienceConfigurationError("TimeoutPolicy onTimeout must be a function.");
     }
     this.#strategy = strategy;
@@ -84,7 +84,7 @@ export class TimeoutPolicy implements ResiliencePolicy {
     fn: (context: ResilienceContext) => T | Promise<T>,
     options?: ExecuteOptions,
   ): Promise<T> {
-    if (typeof fn !== "function") {
+    if (!isFunc(fn)) {
       return Promise.reject(new ResilienceConfigurationError("execute() requires a function."));
     }
     try {
@@ -305,5 +305,5 @@ export class TimeoutPolicy implements ResiliencePolicy {
 
 /** 创建超时策略（支持数字简写或完整配置对象）。 */
 export function timeout(options: number | TimeoutPolicyOptions): TimeoutPolicy {
-  return new TimeoutPolicy(typeof options === "number" ? { timeout: options } : options);
+  return new TimeoutPolicy(isNumber(options) ? { timeout: options } : options);
 }

@@ -4,6 +4,7 @@ import { HttpDefinitionError } from "../errors/index.ts";
 import { joinRoutePath } from "../routing/path.ts";
 import { getGatewayHandlerMetadata, getGatewayMetadata } from "./decorator.ts";
 import type { GatewayHandlerKind, GatewayRuntime, SocketContext } from "./types.ts";
+import { isFunc } from "@sunxjs/core/internal";
 
 export function discoverGateway(
   instance: object,
@@ -31,7 +32,7 @@ export function discoverGateway(
       if (prop === "constructor" || seen.has(prop)) continue;
       seen.add(prop);
       const method = Object.getOwnPropertyDescriptor(proto, prop)?.value;
-      if (typeof method !== "function") continue;
+      if (!isFunc(method)) continue;
       const kind = getGatewayHandlerMetadata(method);
       if (!kind) continue;
       if (handlers.has(kind))

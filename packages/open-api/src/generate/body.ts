@@ -1,4 +1,4 @@
-import { isRecord } from "@sunxjs/core/internal";
+import { isArray, isRecord, isString } from "@sunxjs/core/internal";
 import type { RouteInfo } from "@sunxjs/http";
 import type { ApiDocMeta } from "../metadata.ts";
 import type { RequestBodyObject } from "../types.ts";
@@ -22,7 +22,7 @@ const BODY_KIND_MEDIA_TYPES: Readonly<Record<string, string>> = Object.freeze({
 const isBinaryUploadSchema = (value: unknown, store: SchemaStore, seen: Set<string>): boolean => {
   if (!isRecord(value)) return false;
   const ref = value["$ref"];
-  if (typeof ref === "string") {
+  if (isString(ref)) {
     const name = componentNameOf(ref);
     if (name !== undefined && !seen.has(name)) {
       seen.add(name);
@@ -30,16 +30,13 @@ const isBinaryUploadSchema = (value: unknown, store: SchemaStore, seen: Set<stri
     }
   }
   if (value["format"] === "binary" || value["contentEncoding"] === "binary") return true;
-  if (typeof value["contentMediaType"] === "string" && value["contentMediaType"].trim() !== "") {
+  if (isString(value["contentMediaType"]) && value["contentMediaType"].trim() !== "") {
     return true;
   }
   if (value["type"] === "array" && isBinaryUploadSchema(value["items"], store, seen)) return true;
   for (const key of ["anyOf", "oneOf"] as const) {
     const branches = value[key];
-    if (
-      Array.isArray(branches) &&
-      branches.some((branch) => isBinaryUploadSchema(branch, store, seen))
-    ) {
+    if (isArray(branches) && branches.some((branch) => isBinaryUploadSchema(branch, store, seen))) {
       return true;
     }
   }
@@ -62,13 +59,10 @@ const resolveBodyContentType = (
   if (doc.bodyContentType !== undefined) return doc.bodyContentType;
 
   const routeRecord = route as unknown as Readonly<Record<string, unknown>>;
-  if (
-    typeof routeRecord["bodyContentType"] === "string" &&
-    routeRecord["bodyContentType"].trim() !== ""
-  ) {
+  if (isString(routeRecord["bodyContentType"]) && routeRecord["bodyContentType"].trim() !== "") {
     return routeRecord["bodyContentType"].trim();
   }
-  if (typeof routeRecord["bodyKind"] === "string") {
+  if (isString(routeRecord["bodyKind"])) {
     const mapped = BODY_KIND_MEDIA_TYPES[routeRecord["bodyKind"].trim().toLowerCase()];
     if (mapped !== undefined) return mapped;
   }
@@ -79,7 +73,7 @@ const resolveBodyContentType = (
   const root = normalized?.root ?? normalized?.schema;
   if (isRecord(root)) {
     const rootMedia = root["contentMediaType"];
-    if (typeof rootMedia === "string" && rootMedia.trim() !== "") {
+    if (isString(rootMedia) && rootMedia.trim() !== "") {
       return rootMedia.trim();
     }
     if (

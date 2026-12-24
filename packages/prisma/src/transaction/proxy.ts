@@ -1,6 +1,7 @@
 import { PrismaTransactionError } from "../errors.ts";
 import type { PrismaTxConfig } from "./types.ts";
 import { PrismaTransactionHost } from "./host.ts";
+import { isFunc } from "@sunxjs/core/internal";
 
 /** Prisma 8 中随事务上下文重定向到 `host.tx` 的查询成员。 */
 const TX_QUERY_MEMBERS = new Set<PropertyKey>([
@@ -61,19 +62,19 @@ export function transactionAware<TClient extends object>(
 
       if (CLIENT_ONLY_MEMBERS.has(prop)) {
         const value = Reflect.get(target, prop, target);
-        return typeof value === "function" ? value.bind(target) : value;
+        return isFunc(value) ? value.bind(target) : value;
       }
 
       if (TX_QUERY_MEMBERS.has(prop)) {
         const active = host.tx as Record<PropertyKey, unknown>;
         const candidate = Reflect.get(active, prop, active);
         if (candidate !== undefined) {
-          return typeof candidate === "function" ? candidate.bind(active) : candidate;
+          return isFunc(candidate) ? candidate.bind(active) : candidate;
         }
       }
 
       const value = Reflect.get(target, prop, receiver);
-      return typeof value === "function" ? value.bind(target) : value;
+      return isFunc(value) ? value.bind(target) : value;
     },
   });
 }

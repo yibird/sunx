@@ -1,4 +1,4 @@
-import { isRecord } from "@sunxjs/core/internal";
+import { isRecord, isString } from "@sunxjs/core/internal";
 import type { JobStatus, QueueBackoffOptions } from "../../contracts.ts";
 import type { BullMQJobLike } from "./types.ts";
 
@@ -14,10 +14,7 @@ export interface SunxBullPayload {
 
 function isSunxBullPayload(value: unknown): value is SunxBullPayload {
   return (
-    isRecord(value) &&
-    value.__sunx === 1 &&
-    typeof value.payload === "string" &&
-    isRecord(value.headers)
+    isRecord(value) && value.__sunx === 1 && isString(value.payload) && isRecord(value.headers)
   );
 }
 
@@ -25,7 +22,7 @@ export function unpackBullData(job: BullMQJobLike): SunxBullPayload {
   if (isSunxBullPayload(job.data)) return job.data;
   return {
     __sunx: 1,
-    payload: typeof job.data === "string" ? job.data : JSON.stringify(job.data ?? null),
+    payload: isString(job.data) ? job.data : JSON.stringify(job.data ?? null),
     headers: Object.freeze({}),
     createdAt: job.timestamp ?? Date.now(),
   };

@@ -2,6 +2,7 @@ import { createLogger, packageLogger, type LogContext, type Logger } from "@sunx
 import type { EmailSendResult, EmailTransport, NormalizedEmailMessage } from "../contracts.ts";
 import { EmailConfigurationError, EmailTransportError } from "../errors.ts";
 import { collectRecipientAddresses } from "../normalize/address.ts";
+import { isArray, isBoolean, isString } from "@sunxjs/core/internal";
 
 /** `LogEmailTransport` 配置选项。 */
 export interface LogEmailTransportOptions {
@@ -29,11 +30,11 @@ export class LogEmailTransport implements EmailTransport {
   readonly #includeBody: boolean;
 
   constructor(options: LogEmailTransportOptions = {}) {
-    if (typeof options !== "object" || options === null || Array.isArray(options)) {
+    if (typeof options !== "object" || options === null || isArray(options)) {
       throw new EmailConfigurationError("LogEmailTransport options must be an object.");
     }
     if (options.name !== undefined) {
-      if (typeof options.name !== "string" || options.name.trim().length === 0) {
+      if (!isString(options.name) || options.name.trim().length === 0) {
         throw new EmailConfigurationError("LogEmailTransport name must be a non-empty string.");
       }
       this.name = options.name.trim();
@@ -48,7 +49,7 @@ export class LogEmailTransport implements EmailTransport {
     this.#level = level;
 
     const includeBody = options.includeBody ?? false;
-    if (typeof includeBody !== "boolean") {
+    if (!isBoolean(includeBody)) {
       throw new EmailConfigurationError("LogEmailTransport includeBody must be a boolean.");
     }
     this.#includeBody = includeBody;

@@ -9,7 +9,7 @@ import {
   type ModuleRegistry,
   type ProviderLike,
 } from "@sunxjs/core";
-import { formatTokenName } from "@sunxjs/core/internal";
+import { formatTokenName, isFunc, isObject, isString, isSymbol } from "@sunxjs/core/internal";
 import {
   getProcessMethodMetadata,
   getProcessorMetadata,
@@ -59,7 +59,7 @@ export function discoverProcessMethods(prototype: object): readonly DiscoveredPr
       const descriptor = Object.getOwnPropertyDescriptor(current, propertyName);
       // 仅读取数据属性的 value；若为 accessor（get/set），descriptor.value 为 undefined，不会触发 getter。
       const value = descriptor?.value as unknown;
-      if (typeof value !== "function") continue;
+      if (!isFunc(value)) continue;
       const metadata = getProcessMethodMetadata(value);
       if (metadata) {
         found.push(Object.freeze({ methodName: propertyName, metadata }));
@@ -92,10 +92,10 @@ function processorCandidateFromProvider(provider: ProviderLike): ProviderCandida
   let token: unknown;
   let value: unknown;
 
-  if (typeof provider === "function") {
+  if (isFunc(provider)) {
     token = provider;
     value = provider;
-  } else if (provider !== null && typeof provider === "object") {
+  } else if (isObject(provider)) {
     token = provider.provide;
     if ("useClass" in provider) value = provider.useClass;
     else if ("useValue" in provider) value = provider.useValue;
@@ -104,16 +104,11 @@ function processorCandidateFromProvider(provider: ProviderLike): ProviderCandida
     return undefined;
   }
 
-  if (typeof token !== "function" && typeof token !== "string" && typeof token !== "symbol") {
+  if (!isFunc(token) && !isString(token) && !isSymbol(token)) {
     return undefined;
   }
-  const ctor =
-    typeof value === "function"
-      ? value
-      : value !== null && typeof value === "object"
-        ? (value as object).constructor
-        : undefined;
-  if (typeof ctor !== "function" || !getProcessorMetadata(ctor)) return undefined;
+  const ctor = isFunc(value) ? value : isObject(value) ? (value as object).constructor : undefined;
+  if (!isFunc(ctor) || !getProcessorMetadata(ctor)) return undefined;
   return { token: token as InjectionToken<object>, ctor };
 }
 
@@ -125,7 +120,7 @@ function moduleLabel(input: ModuleInput): string {
   } catch {
     // 非标准模块对象回退到函数名或匿名标签
   }
-  if (typeof input === "function") return input.name || "<anonymous>";
+  if (isFunc(input)) return input.name || "<anonymous>";
   return "<anonymous>";
 }
 
@@ -208,7 +203,7 @@ export async function discoverProcessors(
         }
         const ctor =
           pairCtors.get(targetModule)?.get(entry.provider) ??
-          (typeof entry.provider === "function" ? entry.provider : undefined);
+          (isFunc(entry.provider) ? entry.provider : undefined);
         addTarget({ token: entry.provider, module: targetModule, ctor });
       }
     }
@@ -268,7 +263,7 @@ export async function discoverProcessors(
       ctor = (instance as object).constructor;
     }
 
-    const metadata = typeof ctor === "function" ? getProcessorMetadata(ctor) : undefined;
+    const metadata = isFunc(ctor) ? getProcessorMetadata(ctor) : undefined;
     if (!metadata) {
       throw new QueueDefinitionError(
         `Provider "${tokenName(target.token)}" in module "${moduleRef.name}" is not decorated with @Processor.`,

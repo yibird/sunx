@@ -6,6 +6,7 @@ import {
   type Telemetry,
   type TelemetryAttributes,
 } from "./telemetry.ts";
+import { isFiniteNumber, isNonEmptyString } from "@sunxjs/core/internal";
 
 /** `cacheTelemetry()` 的可选配置项。 */
 export interface CacheTelemetryOptions {
@@ -32,10 +33,7 @@ export function cacheTelemetry(
   telemetry: Telemetry,
   options: CacheTelemetryOptions = {},
 ): CacheObserver {
-  const namespace =
-    typeof options.namespace === "string" && options.namespace.length > 0
-      ? options.namespace
-      : undefined;
+  const namespace = isNonEmptyString(options.namespace) ? options.namespace : undefined;
   // 初始化期一次性冻结静态基础属性快照，并在有界缓存中复用冻结元组以命中 PrometheusTelemetry WeakMap。
   const base: TelemetryAttributes | undefined =
     options.attributes !== undefined || namespace !== undefined
@@ -86,11 +84,7 @@ export function cacheTelemetry(
         const attributes = getAttributes(observation.operation, observation.outcome);
 
         safeTelemetry(() => telemetry.counter?.("cache.operations", 1, attributes));
-        if (
-          typeof observation.duration === "number" &&
-          Number.isFinite(observation.duration) &&
-          observation.duration >= 0
-        ) {
+        if (isFiniteNumber(observation.duration) && observation.duration >= 0) {
           safeTelemetry(() =>
             telemetry.histogram?.("cache.operation.duration", observation.duration, attributes),
           );

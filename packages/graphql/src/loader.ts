@@ -1,6 +1,8 @@
 export type LoaderBatchResult<K, V> =
   readonly (V | Error | null | undefined)[] | ReadonlyMap<K, V | Error | null | undefined>;
 
+import { isArray, isError, isFunc, isMap } from "@sunxjs/core/internal";
+
 export type LoaderBatchFn<K, V, Ctx = any> = (
   keys: readonly K[],
   context: Ctx,
@@ -27,7 +29,7 @@ export function defineLoader<K, V, Ctx = any>(
   batchFn: LoaderBatchFn<K, V, Ctx>,
   options: LoaderOptions<K> = {},
 ): LoaderDefinition<K, V, Ctx> {
-  if (typeof batchFn !== "function") {
+  if (!isFunc(batchFn)) {
     throw new TypeError("defineLoader() requires a batch function.");
   }
   if (
@@ -104,9 +106,7 @@ export class Loader<K, V, Ctx = any> {
   loadMany(keys: readonly K[]): Promise<Array<V | Error>> {
     return Promise.all(
       keys.map((key) =>
-        this.load(key).catch((error) =>
-          error instanceof Error ? error : new Error(String(error)),
-        ),
+        this.load(key).catch((error) => (isError(error) ? error : new Error(String(error)))),
       ),
     );
   }
@@ -116,8 +116,8 @@ export class Loader<K, V, Ctx = any> {
     if (!this.#cacheEnabled) return this;
     const ck = this.#cacheKeyFn(key);
     if (this.#cache.has(ck)) return this;
-    const promise = value instanceof Error ? Promise.reject(value) : Promise.resolve(value);
-    if (value instanceof Error) {
+    const promise = isError(value) ? Promise.reject(value) : Promise.resolve(value);
+    if (isError(value)) {
       void promise.catch(() => {});
     }
     this.#cache.set(ck, promise);
@@ -156,10 +156,10 @@ export class Loader<K, V, Ctx = any> {
       .then(() => this.#def.batchFn(keys, this.#context))
       .then(
         (results) => {
-          if (results instanceof Map) {
+          if (isMap(results)) {
             for (const entry of chunk) {
               const value = results.get(entry.key);
-              if (value instanceof Error) {
+              if (isError(value)) {
                 entry.reject(value);
               } else {
                 entry.resolve(value as V);
@@ -168,9 +168,9 @@ export class Loader<K, V, Ctx = any> {
             return;
           }
 
-          if (!Array.isArray(results) || results.length !== chunk.length) {
+          if (!isArray(results) || results.length !== chunk.length) {
             const err = new TypeError(
-              `Loader batch function must return an array of length ${chunk.length} or a Map (received ${Array.isArray(results) ? `array of length ${results.length}` : typeof results}).`,
+              `Loader batch function must return an array of length ${chunk.length} or a Map (received ${isArray(results) ? `array of length ${results.length}` : typeof results}).`,
             );
             for (const entry of chunk) {
               entry.reject(err);
@@ -180,7 +180,7 @@ export class Loader<K, V, Ctx = any> {
 
           for (let i = 0; i < chunk.length; i++) {
             const value = results[i];
-            if (value instanceof Error) {
+            if (isError(value)) {
               chunk[i]!.reject(value);
             } else {
               chunk[i]!.resolve(value as V);

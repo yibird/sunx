@@ -1,6 +1,7 @@
 import type { ModuleRegistry } from "@sunxjs/core";
 import type { DataSourceOptions, EntityTarget } from "typeorm";
 import type { ClassConstructor } from "./options.ts";
+import { isArray } from "@sunxjs/core/internal";
 
 export const featureMarkers = new WeakMap<
   Function,
@@ -19,7 +20,7 @@ export function mergeEntities(
     seen.add(item);
     list.push(item);
   };
-  if (Array.isArray(configured)) {
+  if (isArray(configured)) {
     for (const item of configured) add(item);
   } else if (configured && typeof configured === "object") {
     for (const item of Object.values(configured)) add(item);

@@ -9,6 +9,7 @@ import {
   attachHeaders,
 } from "./headers.ts";
 import { resilienceErrorToHttp } from "./errors.ts";
+import { isFunc } from "@sunxjs/core/internal";
 
 /** `httpRateLimit()` 中间件配置选项。 */
 export interface HttpRateLimitOptions {
@@ -51,7 +52,7 @@ export function httpRateLimit(options: HttpRateLimitOptions): HttpMiddleware {
         return next();
       }
       const key = keyGenerator(ctx);
-      const cost = typeof options.cost === "function" ? options.cost(ctx) : (options.cost ?? 1);
+      const cost = isFunc(options.cost) ? options.cost(ctx) : (options.cost ?? 1);
       const decision = await limiter.consume(key, cost);
 
       if (!decision.allowed) {

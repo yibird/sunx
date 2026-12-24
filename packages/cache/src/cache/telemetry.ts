@@ -1,4 +1,4 @@
-import { isPromiseLike } from "@sunxjs/core/internal";
+import { isArray, isFunc, isPromiseLike } from "@sunxjs/core/internal";
 import type {
   CacheObservation,
   CacheObserver,
@@ -24,8 +24,8 @@ export class CacheTelemetry {
     if (
       typeof observer !== "object" ||
       observer === null ||
-      Array.isArray(observer) ||
-      typeof observer.onOperation !== "function"
+      isArray(observer) ||
+      !isFunc(observer.onOperation)
     ) {
       throw new CacheConfigurationError("Cache observer must implement onOperation().");
     }

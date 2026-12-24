@@ -14,6 +14,7 @@ import type {
   LogSerializer,
   LogTransport,
 } from "../types.ts";
+import { isNonEmptyString } from "@sunxjs/core/internal";
 
 /** 识别由本包创建的 `StructuredLogger` 的内部符号，供 `@sunxjs/logger/http` 无耦合读取 `readProviderContext()`。 */
 export const STRUCTURED_LOGGER_BRAND = Symbol.for("sunx.logger.structured");
@@ -71,7 +72,7 @@ export function rebindAll(state: RootLoggerState): void {
 }
 
 export function nonEmptyString(value: unknown): string | undefined {
-  return typeof value === "string" && value.length > 0 ? value : undefined;
+  return isNonEmptyString(value) ? value : undefined;
 }
 
 export function reportInternalError(state: RootLoggerState, error: unknown, source: string): void {

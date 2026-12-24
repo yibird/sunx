@@ -1,5 +1,5 @@
 import type { Logger } from "@sunxjs/core";
-import { isPromiseLike } from "@sunxjs/core/internal";
+import { isArray, isNumber, isPromiseLike, isString } from "@sunxjs/core/internal";
 import type { CacheSerializer, CacheStore, CacheStoreValueWithTtl } from "../contracts.ts";
 import { CacheSerializationError, CacheStoreError } from "../errors.ts";
 import { namespacePattern } from "../key.ts";
@@ -29,7 +29,7 @@ export function isSyncMemoryStore(local: CacheStore | undefined): boolean {
 export async function serializeValue(serializer: CacheSerializer, value: unknown): Promise<string> {
   try {
     const serialized = await serializer.serialize(value);
-    if (typeof serialized !== "string") {
+    if (!isString(serialized)) {
       throw new CacheSerializationError("serialize", {
         cause: new TypeError("Serializer must return a string."),
       });
@@ -83,8 +83,8 @@ export async function readRemoteWithTtl(
     if (
       typeof entry !== "object" ||
       entry === null ||
-      typeof entry.value !== "string" ||
-      typeof entry.ttl !== "number"
+      !isString(entry.value) ||
+      !isNumber(entry.ttl)
     ) {
       throw new TypeError(
         "Cache store getWithTtl() must return { value: string, ttl: number } or undefined.",
@@ -105,7 +105,7 @@ export async function readStoreBatchWithTtl(
 ): Promise<readonly (CacheStoreValueWithTtl | undefined)[] | undefined> {
   try {
     const result = await store.mgetWithTtl!(targets);
-    if (!Array.isArray(result) || result.length !== targets.length) {
+    if (!isArray(result) || result.length !== targets.length) {
       throw new TypeError(
         "Cache store mgetWithTtl() must return an array matching the requested key count.",
       );
@@ -115,8 +115,8 @@ export async function readStoreBatchWithTtl(
       if (
         typeof entry !== "object" ||
         entry === null ||
-        typeof entry.value !== "string" ||
-        typeof entry.ttl !== "number"
+        !isString(entry.value) ||
+        !isNumber(entry.ttl)
       ) {
         throw new TypeError(
           "Cache store mgetWithTtl() entries must be { value: string, ttl: number } or undefined.",
@@ -138,7 +138,7 @@ export async function readStoreBatch(
 ): Promise<readonly (string | undefined)[] | undefined> {
   try {
     const result = await store.mget!(targets);
-    if (!Array.isArray(result) || result.length !== targets.length) {
+    if (!isArray(result) || result.length !== targets.length) {
       throw new TypeError(
         "Cache store mget() must return an array matching the requested key count.",
       );

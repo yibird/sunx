@@ -24,6 +24,7 @@ import {
   type ResilienceEmitter,
 } from "../internal/utils.ts";
 import { CircuitWindow } from "./circuit-window.ts";
+import { isFunc, isObject } from "@sunxjs/core/internal";
 
 /** `circuitBreaker()` / `CircuitBreakerPolicy` 配置选项。 */
 export interface CircuitBreakerOptions extends ResilienceRuntimeHooks {
@@ -77,11 +78,7 @@ function defaultShouldTrip(error: unknown): boolean {
   if (error instanceof ResilienceConfigurationError || error instanceof ResilienceClosedError) {
     return false;
   }
-  if (
-    typeof error === "object" &&
-    error !== null &&
-    (error as { name?: unknown }).name === "AbortError"
-  ) {
+  if (isObject(error) && (error as { name?: unknown }).name === "AbortError") {
     return false;
   }
   return true;
@@ -244,7 +241,7 @@ export class CircuitBreakerPolicy implements ResiliencePolicy {
     fn: (context: ResilienceContext) => T | Promise<T>,
     options?: ExecuteOptions,
   ): Promise<T> {
-    if (typeof fn !== "function") {
+    if (!isFunc(fn)) {
       throw new ResilienceConfigurationError("execute() requires a function.");
     }
     const signal = options?.signal;

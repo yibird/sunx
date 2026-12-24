@@ -24,6 +24,7 @@ import {
   appendOptionalHttpFields,
 } from "./trace.ts";
 import { type HttpLogTemplates, buildHttpLogTemplates } from "./templates.ts";
+import { isFunc, isObject } from "@sunxjs/core/internal";
 
 export type { HttpRequestTrace, HttpLoggingOptions } from "./types.ts";
 export { getRequestTrace, getRequestLogger } from "./bindings.ts";
@@ -70,12 +71,11 @@ function hasLoggerContextProviders(logger: Logger): boolean {
 
 function isLoggerLike(value: unknown): value is Logger {
   return (
-    typeof value === "object" &&
-    value !== null &&
-    typeof (value as Logger).info === "function" &&
-    typeof (value as Logger).error === "function" &&
-    typeof (value as Logger).warn === "function" &&
-    typeof (value as Logger).debug === "function"
+    isObject(value) &&
+    isFunc((value as Logger).info) &&
+    isFunc((value as Logger).error) &&
+    isFunc((value as Logger).warn) &&
+    isFunc((value as Logger).debug)
   );
 }
 
@@ -112,7 +112,7 @@ export function httpLogging(
       httpLog: wrapped,
       structuredHttpLog,
       templates:
-        structuredHttpLog !== undefined && typeof structuredHttpLog.template === "function"
+        structuredHttpLog !== undefined && isFunc(structuredHttpLog.template)
           ? buildHttpLogTemplates(structuredHttpLog)
           : undefined,
       hasProviders: hasLoggerContextProviders(resolved),
@@ -287,7 +287,7 @@ export function httpLogging(
       // 优先使用被动 ctx.onAbort 避免正常请求分配 AbortController；仅当自定义测试桩缺少 onAbort 时回退 ctx.signal。
       let unsubscribeAbort: (() => void) | undefined;
       let signalAbortHandler: (() => void) | undefined;
-      if (typeof ctx.onAbort === "function") {
+      if (isFunc(ctx.onAbort)) {
         unsubscribeAbort = ctx.onAbort(onAbort);
       } else {
         signalAbortHandler = () => onAbort(ctx.signal.reason);
@@ -492,7 +492,7 @@ export function httpLogging(
   ): Promise<Response> => {
     let resolved: Logger | undefined;
     try {
-      if (ctx.scope && typeof ctx.scope.resolve === "function") {
+      if (ctx.scope && isFunc(ctx.scope.resolve)) {
         resolved = await ctx.scope.resolve(LOGGER);
       }
     } catch {

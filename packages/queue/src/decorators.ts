@@ -4,6 +4,7 @@ import { assertJobName, assertQueueName } from "./options/validation.ts";
 import { normalizeProcessorOptions } from "./options/jobs.ts";
 import { type ProcessorOptions } from "./options/types.ts";
 import type { QueueDefinition } from "./queue/types.ts";
+import { isFunc, isObject, isString } from "@sunxjs/core/internal";
 
 /** `@Processor` 装饰器存储在类上的只读元数据。 */
 export interface ProcessorMetadata {
@@ -29,10 +30,7 @@ export function Processor(
   queueName: string | QueueDefinition<string, Readonly<Record<string, unknown>>>,
   options?: ProcessorOptions,
 ) {
-  const rawName =
-    typeof queueName === "object" && queueName !== null && "~sunx.queue" in queueName
-      ? queueName.name
-      : queueName;
+  const rawName = isObject(queueName) && "~sunx.queue" in queueName ? queueName.name : queueName;
   const queue = assertQueueName(rawName, "@Processor queueName");
   const normalizedOptions = normalizeProcessorOptions(
     options,
@@ -45,7 +43,7 @@ export function Processor(
     target: T,
     context?: ClassDecoratorContext,
   ): T => {
-    if (typeof target !== "function" || (context !== undefined && context.kind !== "class")) {
+    if (!isFunc(target) || (context !== undefined && context.kind !== "class")) {
       throw new QueueDefinitionError("@Processor can only decorate a class.");
     }
     if (processorRegistry.has(target)) {
@@ -76,7 +74,7 @@ export function Process(jobName = "*") {
       context.kind !== "method" ||
       context.static ||
       context.private ||
-      typeof context.name !== "string" ||
+      !isString(context.name) ||
       context.name.startsWith("#")
     ) {
       throw new QueueDefinitionError(

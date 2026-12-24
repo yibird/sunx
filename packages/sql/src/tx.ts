@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { isNumber, isObject, isString } from "@sunxjs/core/internal";
 
 /** 跨 ORM 共享的事务传播语义。 */
 export type TransactionPropagation = "required" | "nested" | "requiresNew";
@@ -22,19 +23,13 @@ export const DEFAULT_SQLITE_ACQUIRE_TIMEOUT_MS = 30_000;
 /** 识别任意 ORM 抛出的事务已结束错误（基于 `Symbol.for("sunx:tx:finished")` 品牌）。 */
 export function isTransactionFinishedError(error: unknown): boolean {
   return (
-    typeof error === "object" &&
-    error !== null &&
-    (error as Record<PropertyKey, unknown>)[TRANSACTION_FINISHED_BRAND] === true
+    isObject(error) && (error as Record<PropertyKey, unknown>)[TRANSACTION_FINISHED_BRAND] === true
   );
 }
 
 /** 识别任意 ORM 抛出的 SQLite 事务排队超时错误（基于 `Symbol.for("sunx:tx:acquire-timeout")` 品牌）。 */
 export function isAcquireTimeoutError(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    (error as Record<PropertyKey, unknown>)[ACQUIRE_TIMEOUT_BRAND] === true
-  );
+  return isObject(error) && (error as Record<PropertyKey, unknown>)[ACQUIRE_TIMEOUT_BRAND] === true;
 }
 
 /**
@@ -44,7 +39,7 @@ export function isAcquireTimeoutError(error: unknown): boolean {
 export function classifySqlError(error: unknown): SqlErrorKind | undefined {
   const seen = new Set<object>();
   let current: unknown = error;
-  while (current !== null && typeof current === "object" && !seen.has(current)) {
+  while (isObject(current) && !seen.has(current)) {
     seen.add(current);
     const record = current as {
       readonly code?: unknown;
@@ -52,9 +47,9 @@ export function classifySqlError(error: unknown): SqlErrorKind | undefined {
       readonly message?: unknown;
       readonly cause?: unknown;
     };
-    const code = typeof record.code === "string" ? record.code : undefined;
-    const errno = typeof record.errno === "number" ? record.errno : undefined;
-    const message = typeof record.message === "string" ? record.message : "";
+    const code = isString(record.code) ? record.code : undefined;
+    const errno = isNumber(record.errno) ? record.errno : undefined;
+    const message = isString(record.message) ? record.message : "";
 
     // PostgreSQL SQLSTATE
     if (code === "23505") return "unique";

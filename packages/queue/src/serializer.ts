@@ -1,5 +1,6 @@
 import type { QueueSerializer } from "./contracts.ts";
 import { QueueSerializationError } from "./errors.ts";
+import { isString } from "@sunxjs/core/internal";
 
 /**
  * 默认 JSON 负载序列化器。
@@ -21,7 +22,7 @@ export class JsonQueueSerializer implements QueueSerializer {
         { cause },
       );
     }
-    if (typeof raw !== "string") {
+    if (!isString(raw)) {
       throw new QueueSerializationError(
         "serialize",
         "Queue job payload cannot be represented as JSON.",
@@ -31,7 +32,7 @@ export class JsonQueueSerializer implements QueueSerializer {
   }
 
   deserialize<T = unknown>(raw: string): T {
-    if (typeof raw !== "string") {
+    if (!isString(raw)) {
       throw new QueueSerializationError(
         "deserialize",
         "Serialized queue job payload must be a string.",

@@ -2,6 +2,7 @@ import type { EmailAddressInput, EmailTransport } from "../contracts.ts";
 import { EmailCapabilityError } from "../errors.ts";
 import { normalizeAddress } from "../normalize/address.ts";
 import { normalizeMessage } from "../normalize/message.ts";
+import { isFunc, isObject, isString } from "@sunxjs/core/internal";
 
 /**
  * 内置或第三方 `EmailTransport` 的契约测试选项。
@@ -67,12 +68,12 @@ export async function verifyEmailTransportContract(
 ): Promise<void> {
   assertTrue(
     "transport shape",
-    typeof transport === "object" && transport !== null && typeof transport.send === "function",
+    isObject(transport) && isFunc(transport.send),
     "transport must be an object implementing send()",
   );
   assertTrue(
     "transport name",
-    typeof transport.name === "string" && transport.name.trim().length > 0,
+    isString(transport.name) && transport.name.trim().length > 0,
     "transport must expose a non-empty string name",
   );
 
@@ -81,7 +82,7 @@ export async function verifyEmailTransportContract(
     "from",
   );
   const primaryTo = normalizeAddress(options.to ?? "recipient@example.com", "to");
-  const sendBatchEnabled = options.sendBatch ?? typeof transport.sendBatch === "function";
+  const sendBatchEnabled = options.sendBatch ?? isFunc(transport.sendBatch);
 
   // 1. 单封发送（text + html + headers + tags + idempotencyKey）
   const singleMessage = await normalizeMessage({
@@ -97,7 +98,7 @@ export async function verifyEmailTransportContract(
   const singleResult = await transport.send(singleMessage);
   assertTrue(
     "single send id",
-    typeof singleResult.id === "string" && singleResult.id.trim().length > 0,
+    isString(singleResult.id) && singleResult.id.trim().length > 0,
     "expected non-empty send result id",
   );
   assertEqual("single send transport", singleResult.transport, transport.name);
@@ -116,7 +117,7 @@ export async function verifyEmailTransportContract(
   const multiResult = await transport.send(multiMessage);
   assertTrue(
     "multi send id",
-    typeof multiResult.id === "string" && multiResult.id.trim().length > 0,
+    isString(multiResult.id) && multiResult.id.trim().length > 0,
     "expected non-empty multi-recipient result id",
   );
   assertEqual("multi send transport", multiResult.transport, transport.name);
@@ -149,7 +150,7 @@ export async function verifyEmailTransportContract(
   const attachmentResult = await transport.send(attachmentMessage);
   assertTrue(
     "attachment send id",
-    typeof attachmentResult.id === "string" && attachmentResult.id.trim().length > 0,
+    isString(attachmentResult.id) && attachmentResult.id.trim().length > 0,
     "expected non-empty attachment result id",
   );
   assertEqual("attachment send transport", attachmentResult.transport, transport.name);
@@ -157,7 +158,7 @@ export async function verifyEmailTransportContract(
 
   // 4. 可选原生 sendBatch()
   if (sendBatchEnabled) {
-    if (typeof transport.sendBatch !== "function") {
+    if (!isFunc(transport.sendBatch)) {
       contractError(
         "sendBatch availability",
         "sendBatch option is enabled but transport does not implement sendBatch()",
@@ -183,14 +184,14 @@ export async function verifyEmailTransportContract(
     assertEqual("sendBatch length", batchResults.length, 2);
     assertTrue(
       "sendBatch[0] id",
-      typeof batchResults[0]?.id === "string" && batchResults[0].id.trim().length > 0,
+      isString(batchResults[0]?.id) && batchResults[0].id.trim().length > 0,
       "expected non-empty id for batch item 0",
     );
     assertEqual("sendBatch[0] transport", batchResults[0]?.transport, transport.name);
     assertIncludesAll("sendBatch[0] accepted", batchResults[0]!.accepted, [primaryTo.address]);
     assertTrue(
       "sendBatch[1] id",
-      typeof batchResults[1]?.id === "string" && batchResults[1].id.trim().length > 0,
+      isString(batchResults[1]?.id) && batchResults[1].id.trim().length > 0,
       "expected non-empty id for batch item 1",
     );
     assertEqual("sendBatch[1] transport", batchResults[1]?.transport, transport.name);
@@ -201,14 +202,14 @@ export async function verifyEmailTransportContract(
 
   // 5. 可选 verify()
   if (options.verify === true) {
-    if (typeof transport.verify !== "function") {
+    if (!isFunc(transport.verify)) {
       contractError(
         "verify availability",
         "verify option is enabled but transport does not implement verify()",
       );
     }
     await transport.verify();
-  } else if (options.verify === undefined && typeof transport.verify === "function") {
+  } else if (options.verify === undefined && isFunc(transport.verify)) {
     try {
       await transport.verify();
     } catch (error) {
@@ -220,7 +221,7 @@ export async function verifyEmailTransportContract(
 
   // 6. 可选 close()（含幂等性校验）
   if (options.close === true) {
-    if (typeof transport.close !== "function") {
+    if (!isFunc(transport.close)) {
       contractError(
         "close availability",
         "close option is enabled but transport does not implement close()",

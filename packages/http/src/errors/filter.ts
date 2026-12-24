@@ -4,6 +4,7 @@ import type { HttpContext } from "../types.ts";
 import { HttpError } from "./http-error.ts";
 import { fallback500, jsonErrorResponse } from "./response.ts";
 import { statusTextFor } from "./status.ts";
+import { isFunc, isObject } from "@sunxjs/core/internal";
 
 export interface ErrorFilterOptions {
   readonly logger?: Logger;
@@ -17,10 +18,7 @@ export class ErrorFilter {
     loggerOrOptions?: Logger | ErrorFilterOptions,
     options?: Omit<ErrorFilterOptions, "logger">,
   ) {
-    const isLogger =
-      typeof loggerOrOptions === "object" &&
-      loggerOrOptions !== null &&
-      typeof (loggerOrOptions as Logger).error === "function";
+    const isLogger = isObject(loggerOrOptions) && isFunc((loggerOrOptions as Logger).error);
     this.#logger = isLogger
       ? (loggerOrOptions as Logger)
       : (loggerOrOptions as ErrorFilterOptions | undefined)?.logger;
@@ -72,4 +70,4 @@ export class ErrorFilter {
 
 export type ErrorFilterClass = abstract new (...args: never[]) => ErrorFilter;
 export const isErrorFilterClass = (h: unknown): h is ErrorFilterClass =>
-  typeof h === "function" && (h === ErrorFilter || h.prototype instanceof ErrorFilter);
+  isFunc(h) && (h === ErrorFilter || h.prototype instanceof ErrorFilter);

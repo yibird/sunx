@@ -1,6 +1,7 @@
 import { AuthConfigurationError, AuthCryptoError } from "../../errors.ts";
 import { timingSafeEqualBytes } from "../token.ts";
 import type { JwtAlgorithm, JwtSecret } from "./types.ts";
+import { isString, isUint8Array } from "@sunxjs/core/internal";
 
 const VALID_ALGORITHMS = new Set<JwtAlgorithm>([
   "HS256",
@@ -48,14 +49,14 @@ function webCryptoAlgorithmFor(alg: JwtAlgorithm): Parameters<typeof crypto.subt
 }
 
 export function assertValidAlgorithm(alg: unknown): JwtAlgorithm {
-  if (typeof alg !== "string" || !VALID_ALGORITHMS.has(alg as JwtAlgorithm)) {
+  if (!isString(alg) || !VALID_ALGORITHMS.has(alg as JwtAlgorithm)) {
     throw new AuthConfigurationError(`Unsupported JWT algorithm "${String(alg)}".`);
   }
   return alg as JwtAlgorithm;
 }
 
 export function assertSecretNonEmpty(secret: JwtSecret, alg: JwtAlgorithm): void {
-  if (typeof secret === "string") {
+  if (isString(secret)) {
     if (secret.length === 0) {
       throw new AuthConfigurationError("JWT secret string must not be empty.");
     }
@@ -66,7 +67,7 @@ export function assertSecretNonEmpty(secret: JwtSecret, alg: JwtAlgorithm): void
     }
     return;
   }
-  if (secret instanceof Uint8Array) {
+  if (isUint8Array(secret)) {
     if (secret.byteLength === 0) {
       throw new AuthConfigurationError("JWT secret Uint8Array must not be empty.");
     }

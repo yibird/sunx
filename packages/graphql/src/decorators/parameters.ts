@@ -1,4 +1,4 @@
-import { isRecord } from "@sunxjs/core/internal";
+import { isArray, isFunc, isRecord, isString } from "@sunxjs/core/internal";
 import { GraphQLSchemaError } from "../errors.ts";
 import { stageResolverParam, shouldRecordForInstance } from "../metadata/registry.ts";
 import type { ArgOptions, TypeOrFunc } from "../metadata/types.ts";
@@ -20,9 +20,9 @@ export function Args(
   let typeRef: TypeOrFunc | undefined;
   let opts: ArgOptions = {};
 
-  if (typeof nameOrOptions === "string") {
+  if (isString(nameOrOptions)) {
     paramName = nameOrOptions;
-    if (typeof typeOrOptions === "function" || Array.isArray(typeOrOptions)) {
+    if (isFunc(typeOrOptions) || isArray(typeOrOptions)) {
       typeRef = typeOrOptions;
       opts = maybeOptions ?? {};
     } else if (isRecord(typeOrOptions)) {

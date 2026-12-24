@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { AuthSession } from "./contracts.ts";
 import type { AuthDefinition, SessionOf } from "./define-auth.ts";
 import { AuthUnauthenticatedError } from "./errors.ts";
+import { isString } from "@sunxjs/core/internal";
 
 /**
  * 基于 `AsyncLocalStorage` 的只读请求级认证上下文，按 `realm` 隔离存储。
@@ -53,7 +54,7 @@ export function getCurrentSession(
   const store = authContextStorage.getStore();
   if (!store || store.size === 0) return undefined;
   if (authOrRealm !== undefined) {
-    const realm = typeof authOrRealm === "string" ? authOrRealm : authOrRealm.realm;
+    const realm = isString(authOrRealm) ? authOrRealm : authOrRealm.realm;
     return store.get(realm);
   }
   const defaultSession = store.get("default");
@@ -76,15 +77,11 @@ export function requireCurrentSession(
   const session =
     authOrRealm === undefined
       ? getCurrentSession()
-      : typeof authOrRealm === "string"
+      : isString(authOrRealm)
         ? getCurrentSession(authOrRealm)
         : getCurrentSession(authOrRealm);
   if (session !== undefined) return session;
   const realm =
-    authOrRealm === undefined
-      ? "default"
-      : typeof authOrRealm === "string"
-        ? authOrRealm
-        : authOrRealm.realm;
+    authOrRealm === undefined ? "default" : isString(authOrRealm) ? authOrRealm : authOrRealm.realm;
   throw new AuthUnauthenticatedError("not_logged_in", { realm });
 }

@@ -1,4 +1,4 @@
-import { isRecord } from "@sunxjs/core/internal";
+import { isFunc, isNonEmptyString, isNumber, isRecord, isString } from "@sunxjs/core/internal";
 import {
   assertDuration,
   type AuthClock,
@@ -180,7 +180,7 @@ export class SessionTokens<TSchema extends AuthSchema> {
     token: string,
     options: VerifyOptions,
   ): Promise<VerifyDetailedResult<TSchema>> {
-    if (typeof token !== "string" || token.trim().length === 0) {
+    if (!isString(token) || token.trim().length === 0) {
       throw new AuthUnauthenticatedError("not_logged_in", { realm: this.host.realm });
     }
     const raw = token.trim();
@@ -197,7 +197,7 @@ export class SessionTokens<TSchema extends AuthSchema> {
 
     if (this.host.mode === "hybrid-jwt") {
       const verified = await this.#verifyJwtClaims(raw);
-      if (typeof verified.payload.jti !== "string" || verified.payload.jti.length === 0) {
+      if (!isString(verified.payload.jti) || verified.payload.jti.length === 0) {
         throw new AuthUnauthenticatedError("invalid_token", {
           realm: this.host.realm,
           message: "Hybrid JWT is missing jti claim.",
@@ -254,7 +254,7 @@ export class SessionTokens<TSchema extends AuthSchema> {
           activeExpiresAt: nextActiveExpiresAt,
         });
         const remainingPhysicalTtl = Math.max(1, record.expiresAt - now + this.host.tombstoneTtl);
-        if (typeof store.touchSession === "function") {
+        if (isFunc(store.touchSession)) {
           const touched = await this.callStore("touchSession", () =>
             store.touchSession!(
               this.host.realm,
@@ -354,7 +354,7 @@ export class SessionTokens<TSchema extends AuthSchema> {
         message: `JWT realm mismatch: expected "${this.host.realm}".`,
       });
     }
-    if (typeof verified.payload.sub !== "string" || verified.payload.sub.length === 0) {
+    if (!isString(verified.payload.sub) || verified.payload.sub.length === 0) {
       throw new AuthUnauthenticatedError("invalid_token", {
         realm: this.host.realm,
         message: "JWT is missing sub claim.",
@@ -365,14 +365,14 @@ export class SessionTokens<TSchema extends AuthSchema> {
 
   async #verifyStatelessJwt(raw: string): Promise<AuthSession<TSchema>> {
     const { payload } = await this.#verifyJwtClaims(raw);
-    const iat = typeof payload.iat === "number" ? payload.iat * 1000 : this.host.clock.now();
-    const exp = typeof payload.exp === "number" ? payload.exp * 1000 : iat + this.host.ttl;
+    const iat = isNumber(payload.iat) ? payload.iat * 1000 : this.host.clock.now();
+    const exp = isNumber(payload.exp) ? payload.exp * 1000 : iat + this.host.ttl;
     const data = isRecord(payload.data) ? Object.freeze({ ...payload.data }) : Object.freeze({});
     return Object.freeze({
-      sessionId: typeof payload.jti === "string" && payload.jti.length > 0 ? payload.jti : "",
+      sessionId: isNonEmptyString(payload.jti) ? payload.jti : "",
       realm: this.host.realm,
       subjectId: payload.sub as TSchema["subjectId"],
-      ...(typeof payload.dev === "string" ? { device: payload.dev as TSchema["device"] } : {}),
+      ...(isString(payload.dev) ? { device: payload.dev as TSchema["device"] } : {}),
       data: data as Readonly<TSchema["data"]>,
       createdAt: iat,
       lastActiveAt: iat,

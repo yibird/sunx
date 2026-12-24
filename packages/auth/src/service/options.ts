@@ -1,4 +1,4 @@
-import { isPositiveInteger, isRecord } from "@sunxjs/core/internal";
+import { isArray, isNumber, isPositiveInteger, isRecord, isString } from "@sunxjs/core/internal";
 import {
   assertDuration,
   assertNonNegativeDuration,
@@ -44,7 +44,7 @@ export function parseOpaqueToken(
 }
 
 export function normalizeJwtConfig(jwt: AuthJwtModeOptions | undefined): NormalizedJwtConfig {
-  if (!jwt || typeof jwt !== "object" || Array.isArray(jwt)) {
+  if (!jwt || typeof jwt !== "object" || isArray(jwt)) {
     throw new AuthConfigurationError(
       'JWT configuration ("jwt") is required for jwt/hybrid-jwt mode.',
     );
@@ -81,7 +81,7 @@ export function normalizeJwtConfig(jwt: AuthJwtModeOptions | undefined): Normali
   }
 
   if (signingKey === undefined && jwt.secret !== undefined) {
-    if (Array.isArray(jwt.secret)) {
+    if (isArray(jwt.secret)) {
       if (jwt.secret.length === 0) {
         throw new AuthConfigurationError("jwt.secret array must not be empty.");
       }
@@ -129,7 +129,7 @@ export function validateAuthServiceOptions(options: unknown): void {
   }
   if (
     options.tokenByteLength !== undefined &&
-    (typeof options.tokenByteLength !== "number" ||
+    (!isNumber(options.tokenByteLength) ||
       !Number.isInteger(options.tokenByteLength) ||
       options.tokenByteLength < 16 ||
       options.tokenByteLength > 256)
@@ -138,7 +138,7 @@ export function validateAuthServiceOptions(options: unknown): void {
   }
   if (
     options.tokenPrefix !== undefined &&
-    (typeof options.tokenPrefix !== "string" || /[\s.]/.test(options.tokenPrefix))
+    (!isString(options.tokenPrefix) || /[\s.]/.test(options.tokenPrefix))
   ) {
     throw new AuthConfigurationError(
       'tokenPrefix must be a string without whitespace or "." characters.',

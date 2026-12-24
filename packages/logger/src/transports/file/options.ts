@@ -1,4 +1,4 @@
-import { isPositiveInteger } from "@sunxjs/core/internal";
+import { isNumber, isPositiveInteger, isString } from "@sunxjs/core/internal";
 import type { LogLevel } from "@sunxjs/core";
 import { LoggerConfigurationError } from "../../errors.ts";
 import type { LogFormat } from "../../types.ts";
@@ -57,7 +57,7 @@ const BYTE_SIZE_RE = /^(\d+(?:\.\d+)?)\s*(b|kb|mb|gb)$/i;
 
 /** 将字节数或带单位字符串（如 `"50mb"`）解析为正整数字节数。 */
 export function parseByteSize(value: ByteSize | string, fieldName = "rotate.maxSize"): number {
-  if (typeof value === "number") {
+  if (isNumber(value)) {
     if (!isPositiveInteger(value)) {
       throw new LoggerConfigurationError(
         `Invalid ${fieldName} "${String(value)}"; expected a positive integer.`,
@@ -65,7 +65,7 @@ export function parseByteSize(value: ByteSize | string, fieldName = "rotate.maxS
     }
     return value;
   }
-  if (typeof value === "string") {
+  if (isString(value)) {
     const match = BYTE_SIZE_RE.exec(value.trim());
     if (match) {
       const amount = Number(match[1]);
