@@ -251,18 +251,13 @@ export function renderStandardAppFiles(): GeneratedFile[] {
   ].join("\n");
 
   const mainFile = [
-    'import { LOGGER } from "@sunxjs/core";',
     'import { buildApp } from "./app.ts";',
     "",
     "const app = await buildApp();",
     "app.enableShutdownHooks();",
     "",
     "const port = Number(process.env.BUN_PORT ?? process.env.PORT ?? 3000);",
-    "const server = await app.listen(port);",
-    'app.get(LOGGER).info("Application is running", {',
-    '  event: "app.listening",',
-    "  url: server.url?.toString(),",
-    "});",
+    "await app.listen(port);",
     "",
   ].join("\n");
 

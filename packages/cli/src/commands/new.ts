@@ -62,7 +62,7 @@ export async function scaffoldProject(
 ): Promise<ScaffoldProjectResult> {
   const { packageName, folderName } = parsePackageAndFolderName(options.name);
   const template: ProjectTemplate = options.template ?? "standard";
-  const transform = options.transform ?? false;
+  const transform = options.transform ?? true;
   const packageManager: PackageManager = options.packageManager ?? "bun";
   const skipInstall = options.skipInstall ?? false;
   const skipGit = options.skipGit ?? false;

@@ -38,7 +38,8 @@ export const COMMAND_HELP: Readonly<Record<string, string>> = {
 Options:
   --directory <dir>          Target directory (default: ./<folder-name>)
   --template <name>          standard (default) or minimal
-  --transform                Enable @sunxjs/transform/preload (omit @Injectable)
+  --transform                Enable @sunxjs/transform/preload (default)
+  --no-transform             Disable @sunxjs/transform/preload (use explicit @Injectable)
   -p, --package-manager <pm> bun (default), pnpm, npm, or yarn
   -s, --skip-install         Skip installing dependencies
   -g, --skip-git             Skip running git init

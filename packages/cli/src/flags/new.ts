@@ -15,6 +15,7 @@ export async function handleNew(rawArgs: readonly string[], io: CliIo): Promise<
     "--directory",
     "--template",
     "--transform",
+    "--no-transform",
     "--package-manager",
     "-p",
     "--skip-install",
@@ -32,7 +33,7 @@ export async function handleNew(rawArgs: readonly string[], io: CliIo): Promise<
   let name: string | undefined;
   let directory: string | undefined;
   let template: ProjectTemplate | undefined;
-  let transform = false;
+  let transform = true;
   let packageManager: PackageManager | undefined;
   let skipInstall = false;
   let skipGit = false;
@@ -65,6 +66,10 @@ export async function handleNew(rawArgs: readonly string[], io: CliIo): Promise<
       }
       if (arg === "--transform") {
         transform = true;
+        continue;
+      }
+      if (arg === "--no-transform") {
+        transform = false;
         continue;
       }
       if (arg === "-p" || arg === "--package-manager" || arg.startsWith("--package-manager=")) {
