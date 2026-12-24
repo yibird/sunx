@@ -3,5 +3,6 @@
   { "type": "file", "name": "conventions", "label": "Errors, Events & Logging" },
   { "type": "file", "name": "testing", "label": "Testing & Contracts" },
   { "type": "file", "name": "benchmarks", "label": "Benchmarks" },
-  { "type": "file", "name": "performance", "label": "Performance" }
+  { "type": "file", "name": "performance", "label": "Performance" },
+  { "type": "file", "name": "changelog", "label": "Changelog" }
 ]

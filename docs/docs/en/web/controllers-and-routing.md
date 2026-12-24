@@ -428,7 +428,7 @@ Handlers can return plain values, a `Response`, or call the response helpers on 
 | `Response` instance | Preserved as-is | Preserved as-is | Passed through untouched; route-level `status` and `responseHeaders` are not applied |
 | `SseStream` | `text/event-stream` | `200` | Tracked for graceful shutdown; merges route `responseHeaders` |
 | `null` / `undefined` | None | `204` (or explicit route `status`) | Empty body |
-| `string` | `text/plain; charset=utf-8` | `201` for `POST`, `200` otherwise | Bodies are stripped for `204` / `304` per RFC 9110 |
+| `string` | `text/plain; charset=utf-8` | `201` for `POST`, `200` otherwise | `204`, `205` and `304` omit the body, including for object and array results |
 | Plain object / array / primitive | `application/json; charset=utf-8` | `201` for `POST`, `200` otherwise | Non-JSON-serializable values throw a `500 HttpError` |
 
 ### Overriding Status and Static Headers

@@ -429,7 +429,7 @@ async generateReport(ctx: RouteContext<"/reports/:id">) {
 | `Response` 实例 | 保持原样 | 保持原样 | 透传，不应用路由级 `responseHeaders` 与 `status` |
 | `SseStream` | `text/event-stream` | `200` | 自动纳入长连接追踪，合并 `responseHeaders` |
 | `null` / `undefined` | 无 | `204`（显式声明 `status` 时使用该值） | 无响应体 |
-| `string` | `text/plain; charset=utf-8` | `POST` 为 `201`，其余为 `200` | 204 / 304 状态会自动剥离响应体以遵循 RFC 9110 |
+| `string` | `text/plain; charset=utf-8` | `POST` 为 `201`，其余为 `200` | `204`、`205`、`304` 不返回正文，普通对象和数组也遵循此规则 |
 | 普通对象 / 数组 / 数字 / 布尔 | `application/json; charset=utf-8` | `POST` 为 `201`，其余为 `200` | 不可 JSON 序列化时抛出 500 `HttpError` |
 
 ### 覆盖默认状态码与静态响应头

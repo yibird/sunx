@@ -4,14 +4,18 @@ All notable changes to the `@sunxjs/*` packages will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and all `@sunxjs/*` packages follow [Semantic Versioning](https://semver.org/) under a fixed version group managed by Changesets.
 
-## [Unreleased]
-
 ## [0.0.4] - 2026-12-24
+
+### Added
+
+- Add startup banner in `@sunxjs/http` (`HttpModule.forRoot({ banner })` / `HttpFactory.create({ banner })`), enabled by default outside `production` and `test`.
 
 ### Changed
 
 - Add internal type guards (`is.ts`) and consolidate promise/object helpers (`promise.ts`, `number.ts`) in `@sunxjs/core/internal`, adopting them across workspace packages.
 - Optimize `@sunxjs/http` hot paths: request dispatch, middleware chains (`canElideThis` direct invocation for stateless middlewares), async settlement, and dead-code cleanups.
+- Format `http.request.completed` in `@sunxjs/logger` `prettyFormat()` in Go Gin style (local timestamp, status color, `ms` unit, padded method, quoted path, short trace tag) and hide noisy `event` / `traceFlags` tokens in dev terminals (JSON output unchanged).
+- Default `sunx new` in `@sunxjs/cli` to `transform: true` (emitting `preload = ["@sunxjs/transform/preload"]` in `bunfig.toml`), add `--no-transform`, and remove duplicate `Application is running` log from template `main.ts`.
 - Refresh WSL2 Linux (`Bun 1.5.0`, `taskset` core-isolated) JIT & AOT HTTP benchmark snapshots and docs; sort `p99` latency and RSS charts low to high.
 
 ## [0.0.3] - 2026-12-23

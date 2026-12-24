@@ -3,5 +3,6 @@
   { "type": "file", "name": "conventions", "label": "错误、事件与日志契约" },
   { "type": "file", "name": "testing", "label": "测试与契约验证" },
   { "type": "file", "name": "benchmarks", "label": "基准测试对比" },
-  { "type": "file", "name": "performance", "label": "性能与调优" }
+  { "type": "file", "name": "performance", "label": "性能与调优" },
+  { "type": "file", "name": "changelog", "label": "更新日志" }
 ]
