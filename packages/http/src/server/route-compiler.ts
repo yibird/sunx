@@ -7,6 +7,7 @@ import { defaultStatusFor } from "../errors/index.ts";
 import { composeMiddleware, usesBodyLimit, type MiddlewareHandler } from "../middleware/index.ts";
 import {
   buildSerializedJsonResponse,
+  isBodylessStatus,
   serializeBody,
   prepareResponseHeaders,
 } from "../routing/response.ts";
@@ -125,7 +126,7 @@ export function buildRouteRuntime(
           if (out instanceof Response || out instanceof SseStream) return out;
           const resolvedStatus =
             out === null || out === undefined ? (status ?? 204) : (status ?? defaultStatus);
-          if (resolvedStatus === 204 || resolvedStatus === 304) return out;
+          if (isBodylessStatus(resolvedStatus)) return out;
           const serialized = asyncResponseProcessor(out, resolvedStatus, ctx);
           if (isThenableObject(serialized)) {
             return Promise.resolve(serialized).then((body) =>
@@ -222,7 +223,7 @@ export function buildRouteRuntime(
       if (asyncResponseProcessor !== undefined) {
         const resolvedStatus =
           out === null || out === undefined ? (status ?? 204) : (status ?? defaultStatus);
-        if (resolvedStatus !== 204 && resolvedStatus !== 304) {
+        if (!isBodylessStatus(resolvedStatus)) {
           const serialized = asyncResponseProcessor(out, resolvedStatus, ctx);
           if (isThenableObject(serialized)) {
             return Promise.resolve(serialized).then((body) =>

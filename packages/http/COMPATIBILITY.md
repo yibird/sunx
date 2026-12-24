@@ -38,7 +38,7 @@
 - `@Controller(prefix)` 会补前导 `/`、去掉尾部 `/`；方法路径与前缀合并后折叠重复 `/`、去掉尾部 `/`（根路径保持 `/`）。`@Controller` 与 `defineController` 均支持 `includes` 与 `excludes`（规则仅支持处理器方法名或以 `/` 开头的相对子路径；两者均为空或 `[]` 时不处理，同时非空时遵循 `tsconfig.json` 模式：先按 `includes` 圈定候选路由，再按 `excludes` 从中剔除）。请求路径不折叠斜杠，也不剥离尾部斜杠。`inject()` 和 TCP 共用 HTTP 匹配器，优先显式方法，`HEAD` 未命中时回退 `GET` 并省略响应体。WebSocket 升级仍由 Bun 处理。
 - 路由元数据由 `createMetadataKey` / `SetMetadata` 写入；方法级键覆盖类级键，可通过 `ctx.route.metadata` 读取。`ctx.route` 在启动期冻结。
 - 默认成功状态：POST 201，其它 200；`RouteSchemas.status` 可覆盖。`null`/`undefined` 为 204（显式 `status` 时使用该值）。`responseHeaders` 只作用于非 `Response` 结果。
-- 返回值：`Response` 原样；`SseStream` 转为 SSE 响应；字符串为 `text/plain`；对象为 JSON。
+- 返回值：显式 `Response` 原样透传；`SseStream` 转为 SSE 响应；字符串为 `text/plain`；对象为 JSON。框架序列化普通结果时，`204`、`205`、`304` 保留状态和自定义响应头，不生成正文，也不执行响应 Schema。
 - `defineController(optionsOrPrefix, (r, ...deps) => { ... })` 以函数式构建 Controller（支持无依赖简写与 `inject` 依赖推导、`middleware`、`includes`、`excludes`、`metadata`、`decorators` 与 `r.sse`），返回值可直接放入模块 `providers` 并写入与 `@Controller` 完全一致的路由元数据。
 
 ## 输入校验
@@ -80,7 +80,7 @@
 
 ## Cookie 与内置 Session
 
-- `ctx.cookies` 懒解析请求 `Cookie`（提供 `get`、`getAll`、`has`、`entries`），`set`/`setSigned`/`delete` 延迟到最终响应合并为多条 `Set-Cookie`。`CookieJar.apply()` 返回保留原状态/statusText/body/响应头的新 `Response`，**不修改传入的响应**；无待写 Cookie 时原样返回。`Response.error()`（status 0）无法重建，是原地写入的唯一例外。
+- `ctx.cookies` 懒解析请求 `Cookie`（提供 `get`、`getAll`、`has`、`entries`），`set`/`setSigned`/`delete` 延迟到最终响应合并为多条 `Set-Cookie`。`CookieJar.apply(response)` 无待写项时原样返回；有待写项且响应头可写时原地追加并返回同一个 `Response`。响应头不可写时复制头部，用原响应的状态、`statusText` 和正文构造新响应。调用方应使用返回值，避免跨请求复用可写的响应实例。
 - `setSigned(name, value, secret, options?)` / `getSigned(name, secret)` 使用 HMAC-SHA256 对 `${name}=${value}` 签名并用 `timingSafeEqual` 恒定时间验签；base64url 摘要只接受规范编码（末字符未使用位必须为 0），拒绝同一摘要的非规范变体；`secret` 支持密钥数组（第 1 个签名、全部参与验签）以支持零停机密钥轮换。
 - 会拒绝浏览器必然丢弃或危险的属性组合：`__Secure-` 必须 `secure`；`__Host-` 必须 `secure`、`path: "/"` 且无 `domain`；`sameSite: "none"` 必须 `secure`。违规写入抛 `HttpDefinitionError`。
 - `ctx.session`（及泛型辅助函数 `getSession<T>(ctx)`）与 `CookieJar` 同为 `@sunxjs/http` 核心内置能力（非外部中间件）：默认采用惰性有界 `MemorySessionStore`，未访问 `ctx.session` 的请求零分配、零管线开销；可通过 `HttpModuleOptions.session`（`boolean | SessionOptions`）配置签名 `secret`、自定义同步/异步 `SessionStore`、`rolling`、`saveUninitialized`、`cookie` 与 `skip`，支持 `regenerate()`、`destroy()`、Flash 消息以及异常响应自动提交。
@@ -100,6 +100,9 @@
 - 文本消息为 `string`，二进制为 `Uint8Array`。
 
 ## 中间件协议与扩展边界
+
+- 省略 `sync` 或设为 `false` 时，`next()` 返回 `Promise<Response>`。依赖 `.then()` 的中间件可显式标注 `HttpMiddleware<false>` 或 `HttpMiddlewareFn<false>`。
+- 启用 `sync: true` 时，使用 `HttpMiddleware<true>` 或 `HttpMiddlewareFn<true>`，并通过 `await next()` 或 `instanceof Response` 处理同步与异步下游。泛型仅声明类型，实际执行模式由 `sync` 属性决定。动态开关使用 `<boolean>`，不能假定下游一定返回 Promise。
 
 - `HttpMiddleware` 与 `HttpMiddlewareFn` 提供声明式公共元数据：`name`、`pathPrefix`、`matchMethods`、`matchPaths`、`drainExemptPaths`、`captureTransportBodyLength`（开启后预先快照 `Content-Length` 至 `ctx.transportBodyLength`）与 `sync`（声明兼容同步 `Response` 返回值以保留零 `Promise` 快速路径）；并导出 `defineContextProperty`、`HttpSyncNext` 及请求体交接钩子 `setParsedBody` / `setRawBody`。
 - 官方 16 个 HTTP 中间件独立拆分为按需安装的零依赖包（位于仓库 `middlewares/*`）：`@sunxjs/http-cors`、`@sunxjs/http-csrf`、`@sunxjs/http-helmet`、`@sunxjs/http-rate-limit`、`@sunxjs/http-body-limit`、`@sunxjs/http-etag`、`@sunxjs/http-cache`、`@sunxjs/http-basic-auth`、`@sunxjs/http-health`、`@sunxjs/http-timing`、`@sunxjs/http-static`、`@sunxjs/http-msgpack`、`@sunxjs/http-compress`、`@sunxjs/http-ip-filter`、`@sunxjs/http-webhook`、`@sunxjs/http-proxy`。

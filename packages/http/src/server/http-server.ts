@@ -55,6 +55,7 @@ export class HttpServer {
   readonly #timeout: number;
   readonly #responseMode: ResponseSchemaMode;
   #logRoutes: boolean;
+  #banner: boolean;
   readonly #drainDelay: number;
   readonly #shutdownTimeout: number;
   readonly #tracker = new RequestTracker<RequestContext>();
@@ -105,6 +106,7 @@ export class HttpServer {
     this.#timeout = parsed.timeout;
     this.#responseMode = parsed.responseMode;
     this.#logRoutes = parsed.logRoutes;
+    this.#banner = parsed.banner;
     this.#drainDelay = parsed.drainDelay;
     this.#shutdownTimeout = parsed.shutdownTimeout;
     this.#sessionManager = parsed.sessionManager;
@@ -142,6 +144,9 @@ export class HttpServer {
   }
   get logRoutes(): boolean {
     return this.#logRoutes;
+  }
+  get banner(): boolean {
+    return this.#banner;
   }
   get state(): HttpServerState {
     return this.#state;
@@ -327,6 +332,13 @@ export class HttpServer {
     this.#logRoutes = enabled;
   }
 
+  setBanner(enabled: boolean): void {
+    if (this.#state !== "idle")
+      throw new HttpDefinitionError(`Cannot change banner in state "${this.#state}".`);
+    if (!isBoolean(enabled)) throw new HttpDefinitionError("banner must be a boolean.");
+    this.#banner = enabled;
+  }
+
   async onApplicationReady(): Promise<void> {
     if (this.#state !== "idle")
       throw new HttpDefinitionError(`Cannot start HTTP server in state "${this.#state}".`);
@@ -469,6 +481,7 @@ export class HttpServer {
   }
 
   async #start(): Promise<void> {
+    const startedAt = performance.now();
     await this.#ensureCompiled();
     const table: Record<string, Record<string, BunRouteHandler>> = Object.create(null);
     let hasTable = false;
@@ -535,6 +548,30 @@ export class HttpServer {
       routes: this.#routes.length,
       gateways: this.#gatewayRuntimes.length,
     });
+    if (this.#banner) {
+      this.#printBanner(Math.max(0, Math.round(performance.now() - startedAt)));
+    }
+  }
+
+  #printBanner(readyMs: number): void {
+    if (typeof process === "undefined" || !process.stdout?.write) return;
+    const useColors =
+      Boolean(process.stdout.isTTY) && (!process.env?.NO_COLOR || process.env.NO_COLOR === "");
+    const c = (code: string, text: string) => (useColors ? `${code}${text}\x1b[0m` : text);
+    const arrow = c("\x1b[32m", "➜");
+    const env = process.env?.NODE_ENV || "development";
+    const wsPart = this.#gatewayRuntimes.length > 0 ? ` · ${this.#gatewayRuntimes.length} WS` : "";
+    const lines = [
+      "",
+      `  ${c("\x1b[1m\x1b[33m", "Sunx")}  ${c("\x1b[2m", `ready in ${readyMs} ms`)}`,
+      "",
+      `  ${arrow}  ${c("\x1b[1m", "Local:")}   ${c("\x1b[36m", this.#url ?? "")}`,
+      `  ${arrow}  ${c("\x1b[1m", "Bun:")}     ${Bun.version}`,
+      `  ${arrow}  ${c("\x1b[1m", "Routes:")}  ${this.#routes.length} HTTP${wsPart}`,
+      `  ${arrow}  ${c("\x1b[1m", "Env:")}     ${env}`,
+      "",
+    ];
+    process.stdout.write(`${lines.join("\n")}\n`);
   }
 
   async #drainInternal(): Promise<void> {

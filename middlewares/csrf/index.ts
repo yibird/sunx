@@ -61,7 +61,7 @@ const isThenable = <T = unknown>(v: unknown): v is PromiseLike<T> =>
  * Protects state-changing HTTP methods against CSRF using `Sec-Fetch-Site`, `Origin`/`Referer`
  * matching, optional `trustedOrigins`, and optional constant-time double-submit cookie verification.
  */
-export function csrf(options: CsrfOptions = {}): HttpMiddleware {
+export function csrf(options: CsrfOptions = {}): HttpMiddleware<false> {
   assertOptionKeys(options);
   const safeMethods = new Set(
     (options.safeMethods ?? ["GET", "HEAD", "OPTIONS"]).map((m) => m.toUpperCase()),

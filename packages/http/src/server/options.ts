@@ -15,6 +15,7 @@ export interface ParsedHttpServerOptions {
   readonly timeout: number;
   readonly responseMode: ResponseSchemaMode;
   readonly logRoutes: boolean;
+  readonly banner: boolean;
   readonly drainDelay: number;
   readonly shutdownTimeout: number;
   readonly sessionManager: SessionManager;
@@ -35,6 +36,7 @@ export function parseHttpServerOptions(options: HttpModuleOptions): ParsedHttpSe
     "timeout",
     "responseMode",
     "logRoutes",
+    "banner",
   ]);
   if (options.server !== undefined) {
     assertOptionKeys("HttpModule.server", options.server, [
@@ -86,6 +88,10 @@ export function parseHttpServerOptions(options: HttpModuleOptions): ParsedHttpSe
   if (options.logRoutes !== undefined && !isBoolean(options.logRoutes)) {
     throw new HttpDefinitionError("HttpModuleOptions.logRoutes must be a boolean.");
   }
+  if (options.banner !== undefined && !isBoolean(options.banner)) {
+    throw new HttpDefinitionError("HttpModuleOptions.banner must be a boolean.");
+  }
+  const env = process.env.NODE_ENV;
   const normPrefix = options.prefix ? normalizePrefix(options.prefix) : undefined;
   return {
     requestedPort: options.server?.port ?? 3000,
@@ -94,6 +100,7 @@ export function parseHttpServerOptions(options: HttpModuleOptions): ParsedHttpSe
     timeout,
     responseMode,
     logRoutes: options.logRoutes ?? true,
+    banner: options.banner ?? (env !== "production" && env !== "test"),
     drainDelay,
     shutdownTimeout,
     sessionManager: createSessionManager(options.session),

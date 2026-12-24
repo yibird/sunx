@@ -15,7 +15,6 @@ import {
   type HttpContext,
   type HttpMiddleware,
   type HttpNext,
-  type HttpSyncNext,
   type RouteContext,
 } from "../index.ts";
 import { RequestContext } from "../src/context/index.ts";
@@ -32,11 +31,11 @@ declare module "../index.ts" {
   }
 }
 
-function makeSyncHeaderMw(header: string, val: string): HttpMiddleware {
+function makeSyncHeaderMw(header: string, val: string): HttpMiddleware<true> {
   return {
     sync: true,
     handle(_ctx, next) {
-      const out = (next as HttpSyncNext)();
+      const out = next();
       if (out instanceof Response) {
         out.headers.set(header, val);
         return out;
@@ -50,6 +49,44 @@ function makeSyncHeaderMw(header: string, val: string): HttpMiddleware {
 }
 
 describe("sync: true zero-Promise middleware fast path & context extension hooks", () => {
+  test("function middleware preserves the next contract for both modes", async () => {
+    const modes: string[] = [];
+    const normal: HttpMiddlewareFn = (_ctx, next) => {
+      const pending: Promise<Response> = next();
+      modes.push(pending instanceof Promise ? "promise" : "direct");
+      return pending;
+    };
+    const direct: HttpMiddlewareFn<true> = Object.assign(
+      (_ctx: HttpContext, next: HttpSyncNext) => {
+        const result = next();
+        modes.push(result instanceof Response ? "direct" : "promise");
+        return result;
+      },
+      { sync: true as const },
+    );
+    const checkTypes = (next: Parameters<HttpMiddlewareFn<true>>[1]) => {
+      // @ts-expect-error A synchronous downstream can return a Response immediately.
+      const pending: Promise<Response> = next();
+      return pending;
+    };
+    void checkTypes;
+
+    @Controller("/mode")
+    class ModeController {
+      static readonly inject = [];
+      @Get("/")
+      read() {
+        return "ok";
+      }
+    }
+    await using app = await HttpFactory.create({
+      providers: [ModeController],
+      imports: [HttpModule.forRoot({ middleware: [normal, direct] })],
+    });
+    expect(await (await app.inject("/mode")).text()).toBe("ok");
+    expect(modes).toEqual(["direct", "promise"]);
+  });
+
   test("composeMiddleware & tracked RequestContext return synchronous Response (not Promise) across 1, 2, 3, and 4 sync middlewares", async () => {
     const dummyRoute = {
       method: "GET" as const,
@@ -114,7 +151,7 @@ describe("sync: true zero-Promise middleware fast path & context extension hooks
   });
 
   test("mixed sync and non-sync (.then) middlewares interoperate and double next() still rejects", async () => {
-    const legacyMw: HttpMiddleware = {
+    const legacyMw: HttpMiddleware<false> = {
       handle(_ctx, next) {
         return next().then((res) => {
           res.headers.set("x-legacy", "1");

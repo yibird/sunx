@@ -72,7 +72,7 @@ export interface SessionCarrier extends HttpContext {
 export class SessionManager {
   readonly enabled: boolean;
   readonly eager: boolean;
-  readonly lifecycleHook: HttpMiddleware | undefined;
+  readonly lifecycleHook: HttpMiddleware<false> | undefined;
   readonly #name: string;
   readonly #ttl: number;
   readonly #maxEntries: number;

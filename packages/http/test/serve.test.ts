@@ -333,3 +333,70 @@ test("listen() logs Sunx framework name and registered HTTP/SSE/WS routes by def
     /logRoutes must be a boolean/i,
   );
 });
+
+test("listen() prints startup banner when banner is enabled and validates banner option", async () => {
+  @Controller("/banner")
+  class BannerController {
+    @Get("/ping")
+    ping() {
+      return "pong";
+    }
+  }
+  localMetadata(BannerController);
+
+  const chunks: string[] = [];
+  const origWrite = process.stdout.write.bind(process.stdout);
+  process.stdout.write = ((chunk: string | Uint8Array) => {
+    chunks.push(typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8"));
+    return true;
+  }) as typeof process.stdout.write;
+
+  try {
+    const app = await HttpFactory.create(
+      {
+        name: "BannerApp",
+        imports: [HttpModule.forRoot({ server: { port: 0 }, banner: true, logRoutes: false })],
+        providers: [BannerController],
+      },
+      { logger: false },
+    );
+    try {
+      const srv = await app.listen(0);
+      expect(srv.banner).toBe(true);
+      const output = chunks.join("");
+      expect(output).toContain("Sunx");
+      expect(output).toContain("ready in");
+      expect(output).toContain("Local:");
+      expect(output).toContain(srv.url ?? "");
+      expect(output).toContain(Bun.version);
+      expect(output).toContain("1 HTTP");
+    } finally {
+      await app.close();
+    }
+
+    chunks.length = 0;
+    const overrideApp = await HttpFactory.create(
+      {
+        name: "BannerOverrideApp",
+        imports: [HttpModule.forRoot({ server: { port: 0 }, banner: true, logRoutes: false })],
+        providers: [BannerController],
+      },
+      { logger: false, banner: false },
+    );
+    try {
+      const srvOff = await overrideApp.listen(0);
+      expect(srvOff.banner).toBe(false);
+      expect(chunks.join("")).toBe("");
+    } finally {
+      await overrideApp.close();
+    }
+  } finally {
+    process.stdout.write = origWrite;
+  }
+
+  await expect(
+    HttpFactory.create({
+      imports: [HttpModule.forRoot({ banner: "yes" as never })],
+    }),
+  ).rejects.toThrow(/banner must be a boolean/i);
+});

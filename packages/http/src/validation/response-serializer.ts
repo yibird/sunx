@@ -9,6 +9,7 @@ import {
   isThenableObject,
 } from "@sunxjs/core/internal";
 import { HttpError } from "../errors/index.ts";
+import { isBodylessStatus } from "../routing/response.ts";
 import type { HttpContext } from "../types.ts";
 import {
   extractJsonSchema,
@@ -552,7 +553,7 @@ export function compileResponseProcessor(
   let usesContext = false;
 
   const registerStatus = (status: number, schema: HttpSchema): void => {
-    if (status === 204 || status === 304) return;
+    if (isBodylessStatus(status)) return;
     const jsonSchema = extractJsonSchema(schema, "output");
     const encode =
       jsonSchema !== undefined ? compileJsonSchemaSerializer(jsonSchema) : encodeFallback;

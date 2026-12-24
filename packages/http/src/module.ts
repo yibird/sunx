@@ -47,7 +47,7 @@ export interface ControllerEntry {
 }
 export type ControllerInput = InjectionToken<object> | ControllerEntry;
 export type MiddlewareInput =
-  InjectionToken<HttpMiddleware> | MiddlewareEntry | HttpMiddleware | HttpMiddlewareFn;
+  InjectionToken<HttpMiddleware> | MiddlewareEntry | HttpMiddleware | HttpMiddlewareFn<boolean>;
 export interface HttpShutdownOptions {
   readonly drainDelay?: number;
   readonly timeout?: number;
@@ -70,6 +70,8 @@ export interface HttpModuleOptions {
   readonly responseMode?: ResponseSchemaMode;
   /** 启动监听时是否打印所有已注册路由（含 SSE 与 WebSocket 端点），默认 `true`。 */
   readonly logRoutes?: boolean;
+  /** 启动监听时是否打印简洁的框架启动 Banner（默认在非 `production` / 非 `test` 环境下开启）。 */
+  readonly banner?: boolean;
 }
 export type HttpModuleAsyncOptions<D extends readonly ProviderDependency[] = readonly []> =
   AsyncModuleConfig<Omit<HttpModuleOptions, "imports"> | undefined | void, D>;

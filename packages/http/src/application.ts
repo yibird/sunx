@@ -34,6 +34,8 @@ export interface HttpFactoryOptions<
   readonly autoBootstrap?: boolean;
   /** 启动监听时是否打印所有已注册路由（覆盖 `HttpModuleOptions.logRoutes`），默认 `true`。 */
   readonly logRoutes?: boolean;
+  /** 启动监听时是否打印简洁的框架启动 Banner（覆盖 `HttpModuleOptions.banner`）。 */
+  readonly banner?: boolean;
   /** 自定义 Logger；传 `false` 关闭输出。未传且非测试环境时默认使用带 `[Sunx]` 前缀的控制台 Logger。 */
   readonly logger?: Logger | false;
   readonly shutdownHooks?: boolean | ShutdownHooksOptions | readonly NodeJS.Signals[];
@@ -392,6 +394,7 @@ export class HttpFactory {
       "port",
       "autoBootstrap",
       "logRoutes",
+      "banner",
       "shutdownHooks",
       "logger",
       "diagnostics",
@@ -402,7 +405,8 @@ export class HttpFactory {
       "moduleOverrides",
       "mocker",
     ]);
-    const { port, autoBootstrap, logRoutes, shutdownHooks, logger, ...restOptions } = options;
+    const { port, autoBootstrap, logRoutes, banner, shutdownHooks, logger, ...restOptions } =
+      options;
     const resolvedLogger: Logger =
       logger === false
         ? createLogger({ level: "silent" })
@@ -424,6 +428,7 @@ export class HttpFactory {
       server = coreApp.get(HttpServer);
       if (port !== undefined) server.setPort(port);
       if (logRoutes !== undefined) server.setLogRoutes(logRoutes);
+      if (banner !== undefined) server.setBanner(banner);
     } catch (cause) {
       await coreApp.close().catch(() => undefined);
       if (cause instanceof HttpDefinitionError) throw cause;

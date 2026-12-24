@@ -18,7 +18,7 @@
 | **Theorem 4 — 线性 `ScopeContext` 生命周期零泄漏**：在任意 `scope` / `deferDispose` / `abort` / 多次 `dispose` 交错下，`created ∈ {0, 1}`、`disposed === created`，且 `dispose()` 完成后访问 `ctx.scope` 必抛 `HttpDefinitionError` | `src/context/request-context.ts`（`RequestContext.scope` / `dispose`）；`src/ws/socket-context.ts`（`SocketRuntime.scope` / `dispose`） | 穷举全部 $5! = 120$ 种操作排列 | `test/property/invariants-proof.property.test.ts`、`test/property/bug-regressions.property.test.ts` |
 | **Theorem 5 — 真实时钟锚定超时轮的完备性与有界滞后追赶**：`tick()` 永不早于 `deadline` 触发；正常 250ms 节拍下在 `ceil((deadline - baseTime)/250)*250` 精确触发；任意多拍事件循环卡顿后单次 `tick()` 立即追赶并触发所有逾期槽位 | `src/server/tracker.ts`（`RequestTracker.scheduleTimeout` / `tick` / `#epochFor`） | 穷举 $5 \times 5 \times 5 = 125$ 组 `(注册相位 [0..249], timeoutMs, 卡顿拍数 stallTicks)` 网格 | `test/property/invariants-proof.property.test.ts` |
 | 浏览器安全 Cookie 前缀组合：`__Secure-` 必 `secure`；`__Host-` 必 `secure` + `path="/"` + 无 `domain`；`SameSite=None` 必 `secure` | `src/cookies/options.ts` | 穷举属性矩阵 | `test/property/cookies.property.test.ts` |
-| `null`/`undefined` 结果固定为无 body 的 `204`（显式状态优先）；`204`/`304` 永不携带 body | `src/routing/response.ts`（`normalizeResult`） | 状态矩阵 + 属性测试 | `test/property/responses.property.test.ts` |
+| `null`/`undefined` 结果固定为无 body 的 `204`（显式状态优先）；框架序列化的 `204`/`205`/`304` 不携带 body | `src/routing/response.ts`（`normalizeResult`） | 状态矩阵 + 属性测试 | `test/property/responses.property.test.ts` |
 
 ## 2. 属性测试覆盖的全部不变量与历史 Bug 回归矩阵
 

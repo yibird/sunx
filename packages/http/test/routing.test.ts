@@ -278,6 +278,15 @@ test("verb route options and response helpers produce deterministic responses", 
   expect(await response.text()).toBe("made");
 });
 
+test.each([204, 205, 304])("response helpers omit content at status %i", (status) => {
+  const init = { status, headers: { "x-marker": "kept" } };
+  for (const res of [json({ ok: true }, init), text("ok", init), html("<p>ok</p>", init)]) {
+    expect(res.status).toBe(status);
+    expect(res.body).toBeNull();
+    expect(res.headers.get("x-marker")).toBe("kept");
+  }
+});
+
 test("response helpers and every controller result shape", async () => {
   const jsonResponse = json({ ok: true }, { status: 202 });
   expect(jsonResponse.status).toBe(202);

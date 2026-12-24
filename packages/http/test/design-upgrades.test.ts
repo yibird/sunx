@@ -344,7 +344,7 @@ test("parseQueryRecord, zero-clone JSON decodeBody, single-slot onAbort, and syn
       return proceed();
     },
   };
-  const inlineHeaders: HttpMiddleware = {
+  const inlineHeaders: HttpMiddleware<false> = {
     handle(_c, next) {
       return next().then((res) => {
         res.headers.set("access-control-allow-origin", "*");

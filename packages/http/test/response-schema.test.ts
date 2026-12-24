@@ -393,6 +393,55 @@ describe("Response Schema runtime projection, validation, and fast serialization
     expect(await noneRes.json()).toEqual({ ok: true, preservedExtra: "yes" });
   });
 
+  test("205 preserves headers and skips response validation with and without middleware", async () => {
+    let validations = 0;
+    const schema = createSchemaAdapter((value) => {
+      validations++;
+      return { value };
+    });
+    const reset = {
+      status: 205,
+      responseHeaders: { "x-reset": "yes" },
+      response: { 200: schema, 205: schema },
+    } as const;
+
+    @Controller("/reset")
+    class ResetController {
+      static readonly inject = [];
+
+      @Get("/plain", reset)
+      plain() {
+        return "ignored";
+      }
+
+      @Middleware(async (_ctx, next) => next())
+      @Get("/chain", reset)
+      async chain() {
+        return { ignored: true };
+      }
+    }
+
+    const app = await HttpFactory.create({
+      imports: [HttpModule.forRoot({ server: { hostname: "127.0.0.1", port: 0 } })],
+      providers: [ResetController],
+    });
+    apps.push(app);
+    const server = await app.listen();
+    for (const path of ["/reset/plain", "/reset/chain"]) {
+      const url = new URL(path, server.url);
+      for (const res of [
+        await app.inject(path),
+        await server.fetch(new Request(url.href)),
+        await fetch(url),
+      ]) {
+        expect(res.status).toBe(205);
+        expect(res.headers.get("x-reset")).toBe("yes");
+        expect(await res.text()).toBe("");
+      }
+    }
+    expect(validations).toBe(0);
+  });
+
   test("rejects invalid responseMode in RouteSchemas and HttpModule.forRoot", async () => {
     expect(() => {
       @Controller("/bad")

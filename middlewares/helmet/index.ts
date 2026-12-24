@@ -19,7 +19,7 @@ function mutateHeaders(res: Response, apply: (h: Headers) => void): Response {
  * Sets standard HTTP security headers without overwriting headers explicitly set by route handlers.
  * Precomputes header `[key, value]` pairs once at startup.
  */
-export function helmet(options: HelmetOptions = {}): HttpMiddleware {
+export function helmet(options: HelmetOptions = {}): HttpMiddleware<false> {
   assertOptionKeys(options);
   const hsts = options.hsts;
   let hstsVal: string | undefined;

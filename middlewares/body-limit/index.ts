@@ -31,7 +31,7 @@ function assertOptionKeys(options: unknown): void {
  * Fast-rejects using the pre-captured transport `Content-Length` snapshot; for chunked/unknown
  * lengths it scans a cloned stream so valid bodies remain unconsumed for downstream handlers.
  */
-export function bodyLimit(options: BodyLimitOptions): HttpMiddleware {
+export function bodyLimit(options: BodyLimitOptions): HttpMiddleware<false> {
   assertOptionKeys(options);
   if (!Number.isInteger(options.maxBytes) || options.maxBytes <= 0) {
     throw new HttpDefinitionError("bodyLimit maxBytes must be a positive integer.");

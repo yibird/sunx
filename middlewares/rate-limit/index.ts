@@ -71,7 +71,7 @@ const isThenable = <T = unknown>(v: unknown): v is PromiseLike<T> =>
  * Enforces fixed-window rate limits with standard `RateLimit-*` and `Retry-After` headers.
  * Sync-first execution avoids extra Promises when `skip`, `keyGenerator`, and `store` are sync.
  */
-export function rateLimit(options: RateLimitOptions): HttpMiddleware {
+export function rateLimit(options: RateLimitOptions): HttpMiddleware<false> {
   assertOptionKeys(options);
   checkPosInt(options.limit, "rateLimit limit must be a positive integer.");
   const window = options.window ?? 60_000;

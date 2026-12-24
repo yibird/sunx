@@ -9,7 +9,13 @@ const TEXT_CT = "text/plain; charset=utf-8";
 const HTML_CT = "text/html; charset=utf-8";
 const NO_CONTENT_INIT: ResponseInit = Object.freeze({ status: 204 });
 
+/** Final response statuses that forbid content (RFC 9110 §§15.3.5–6, 15.4.5). */
+export function isBodylessStatus(status: number): boolean {
+  return status === 204 || status === 205 || status === 304;
+}
+
 export function json(value: unknown, init?: ResponseInit): Response {
+  if (init?.status !== undefined && isBodylessStatus(init.status)) return new Response(null, init);
   if (init === undefined || (init.headers === undefined && init.statusText === undefined)) {
     const body = JSON.stringify(value);
     if (body === undefined) return Response.json(value, init);
@@ -23,6 +29,7 @@ export function json(value: unknown, init?: ResponseInit): Response {
 }
 
 function styled(value: string, ct: string, init?: ResponseInit): Response {
+  if (init?.status !== undefined && isBodylessStatus(init.status)) return new Response(null, init);
   if (init === undefined || init.headers === undefined) {
     const res =
       init === undefined
@@ -123,7 +130,7 @@ export function serializeBody(
 ): Response {
   const empty = result === null || result === undefined;
   const status = explicitStatus ?? (empty ? 204 : defaultStatus);
-  if (empty || status === 204 || status === 304) {
+  if (empty || isBodylessStatus(status)) {
     const headers = prepared ? prepared.raw : raw === undefined ? undefined : new Headers(raw);
     return headers === undefined
       ? new Response(null, { status })

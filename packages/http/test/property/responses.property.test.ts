@@ -4,7 +4,8 @@ import { normalizeResult } from "../../src/routing/index.ts";
 
 const NUM_RUNS = 30;
 const STATUS = fc.integer({ min: 200, max: 599 });
-const NON_BODYLESS_STATUS = STATUS.filter((status) => status !== 204 && status !== 304);
+const BODYLESS_STATUSES = [204, 205, 304];
+const NON_BODYLESS_STATUS = STATUS.filter((status) => !BODYLESS_STATUSES.includes(status));
 
 test("empty handler results always produce bodyless 204 unless an explicit status wins", () => {
   fc.assert(
@@ -21,29 +22,13 @@ test("empty handler results always produce bodyless 204 unless an explicit statu
   );
 });
 
-test("204 and 304 strip the body for every non-Response result", () => {
+test.each(BODYLESS_STATUSES)("%i strips the body for every non-Response result", (status) => {
   fc.assert(
-    fc.property(
-      fc.integer({ min: 204, max: 204 }),
-      fc.oneof(fc.string(), fc.jsonValue()),
-      (status, value) => {
-        const response = normalizeResult(value as never, undefined, status);
-        expect(response.status).toBe(status);
-        expect(response.body).toBeNull();
-      },
-    ),
-    { numRuns: NUM_RUNS },
-  );
-  fc.assert(
-    fc.property(
-      fc.integer({ min: 304, max: 304 }),
-      fc.oneof(fc.string(), fc.jsonValue()),
-      (status, value) => {
-        const response = normalizeResult(value as never, undefined, status);
-        expect(response.status).toBe(status);
-        expect(response.body).toBeNull();
-      },
-    ),
+    fc.property(fc.oneof(fc.string(), fc.jsonValue()), (value) => {
+      const response = normalizeResult(value as never, undefined, status);
+      expect(response.status).toBe(status);
+      expect(response.body).toBeNull();
+    }),
     { numRuns: NUM_RUNS },
   );
 });

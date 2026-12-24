@@ -1,6 +1,6 @@
 # @sunxjs/http
 
-基于 Bun 的 HTTP / SSE / WebSocket 集成，构建在 `@sunxjs/core` 的模块与作用域之上，核心零第三方运行时依赖；验证器（Zod/Valibot/ArkType/TypeBox）与 TypeBox 适配器由用户按需安装。负责路由、请求上下文、内置 Cookie（含 HMAC-SHA256 签名与密钥轮换）与服务端 Session（`ctx.session` / `HttpModule.forRoot({ session })`）、输入/输出校验、错误映射、长连接、零端口测试注入（`app.inject()`）与优雅关闭编排；官方 14 个 HTTP 中间件（`@sunxjs/http-*`）、幂等（`@sunxjs/idempotency`）、OpenAPI（`@sunxjs/openapi`）与可观测性（`@sunxjs/observability`）均保持按需安装的独立包边界。
+基于 Bun 的 HTTP / SSE / WebSocket 集成，构建在 `@sunxjs/core` 的模块与作用域之上，核心零第三方运行时依赖；验证器（Zod/Valibot/ArkType/TypeBox）与 TypeBox 适配器由用户按需安装。负责路由、请求上下文、内置 Cookie（含 HMAC-SHA256 签名与密钥轮换）与服务端 Session（`ctx.session` / `HttpModule.forRoot({ session })`）、输入/输出校验、错误映射、长连接、零端口测试注入（`app.inject()`）与优雅关闭编排；官方 16 个 HTTP 中间件（`@sunxjs/http-*`）、幂等（`@sunxjs/idempotency`）、OpenAPI（`@sunxjs/openapi`）与可观测性（`@sunxjs/observability`）均保持按需安装的独立包边界。
 
 ## 从仓库根目录运行
 
@@ -11,7 +11,7 @@ bun --cwd packages/http run example   # 最小 GET/POST 示例
 
 按场景拆分的完整示例索引（路由、中间件、校验、错误、Cookie、SSE、WebSocket、Scope、超时等）见 [`examples/README.md`](./examples/README.md)。
 
-装饰器依赖 `@sunxjs/transform` 写入构造依赖元数据，运行时需要 preload：
+下方快速开始示例通过 `@sunxjs/transform` 推断构造依赖，请使用 preload 运行。若改用 `@Injectable(...)` 或 `static inject` 显式声明依赖，则无需插件：
 
 ```sh
 bun --preload @sunxjs/transform/preload ./server.ts
@@ -21,10 +21,8 @@ bun --preload @sunxjs/transform/preload ./server.ts
 
 ```sh
 bun --cwd packages/http test            # 带 Transform preload，验证真实装饰器接入
-bun --cwd packages/http test:coverage   # 覆盖率不加载 preload
+bun --cwd packages/http test:coverage   # 同样加载 @sunxjs/transform/preload，并统计覆盖率
 ```
-
-覆盖率运行刻意不加载 Transform：插件会为每个顶层类追加一个惰性依赖元数据函数，它不是本包的运行时实现；Bun 的按文件函数覆盖率会把这些注入函数计为未执行。
 
 ## 快速开始
 
@@ -44,12 +42,12 @@ class UsersController {
 
   @Get("/:id")
   find(ctx: RouteContext<"/:id">) {
-    return this.users.find(input.params.id);      // 对象 → application/json
+    return this.users.find(ctx.params.id);      // 对象 → application/json
   }
 
   @Get("/")
   list(ctx: RouteContext) {
-    return input.json([{ id: "1" }], { status: 200 });
+    return ctx.json([{ id: "1" }], { status: 200 });
   }
 }
 
@@ -121,36 +119,36 @@ const COOKIE_SECRETS = [process.env.COOKIE_SECRET_CURRENT!, process.env.COOKIE_S
 
 @Get("/demo/:id")
 demo(ctx: RouteContext<"/demo/:id">) {
-  input.set(USER_ID, input.params.id);           // 类型化共享状态，底层复用 input.state
-  const incoming = input.cookies.get("session");
-  const verified = input.cookies.getSigned("uid", COOKIE_SECRETS); // HMAC-SHA256 恒定时间验签
-  input.cookies.set("theme", "dark", { httpOnly: true, sameSite: "lax" });
-  input.cookies.setSigned("uid", input.params.id, COOKIE_SECRETS, {
+  ctx.set(USER_ID, ctx.params.id);           // 类型化共享状态，底层复用 ctx.state
+  const incoming = ctx.cookies.get("session");
+  const verified = ctx.cookies.getSigned("uid", COOKIE_SECRETS); // HMAC-SHA256 恒定时间验签
+  ctx.cookies.set("theme", "dark", { httpOnly: true, sameSite: "lax" });
+  ctx.cookies.setSigned("uid", ctx.params.id, COOKIE_SECRETS, {
     httpOnly: true,
     sameSite: "lax",
     path: "/",
   });
-  input.cookies.delete("legacy");
+  ctx.cookies.delete("legacy");
   return {
-    id: input.get(USER_ID),
-    ip: input.ip,                                // 懒解析客户端 IP，支持 server.trustedProxies
-    query: input.query.get("q"),                 // 未声明 query schema → URLSearchParams
+    id: ctx.get(USER_ID),
+    ip: ctx.ip,                                // 懒解析客户端 IP，支持 server.trustedProxies
+    query: ctx.query.get("q"),                 // 未声明 query schema → URLSearchParams
     incoming,
     verified,
-    allCookies: input.cookies.getAll(),          // 只读无原型对象视图
-    aborted: input.signal.aborted,               // 客户端断开 / drain / 超时
+    allCookies: ctx.cookies.getAll(),          // 只读无原型对象视图
+    aborted: ctx.signal.aborted,               // 客户端断开 / drain / 超时
   };
 }
 ```
 
-- `input.req` / `input.request` 是原始 `BunRequest`；默认校验直接消费请求体以降低内存占用，需要再次读取原始 body 时在路由声明中开启 `{ preserveRawBody: true }`。
-- `input.abort(reason)` 中止本请求信号；`input.onAbort(cb)` 提供零 `AbortController` 分配的被动中止订阅；`input.scope` 提供模块可见的请求作用域。
-- `input.json` / `input.text` / `input.html` / `input.redirect` / `input.noContent` 生成标准响应。
+- `ctx.req` / `ctx.request` 是原始 `BunRequest`；默认校验直接消费请求体以降低内存占用，需要再次读取原始 body 时在路由声明中开启 `{ preserveRawBody: true }`。
+- `ctx.abort(reason)` 中止本请求信号；`ctx.onAbort(cb)` 提供零 `AbortController` 分配的被动中止订阅；`ctx.scope` 提供模块可见的请求作用域。
+- `ctx.json` / `ctx.text` / `ctx.html` / `ctx.redirect` / `ctx.noContent` 生成标准响应。
 - 中间件仍接收 `HttpContext`，它在校验之前运行，看到的 `params/query/headers` 始终是原始值。
 - Cookie 在响应前统一合并为多条 `Set-Cookie`（优先原地写入，不可变头自动回退克隆）；成功、错误与 504 响应都会保留。
 - `setSigned` / `getSigned` 使用 HMAC-SHA256 绑定 `name=value`（防篡改与跨名搬运）并采用 `timingSafeEqual` 验签；传入密钥数组时第 1 个用于签名、全部参与验签，实现零停机密钥轮换。
 - `__Secure-`、`__Host-` 和 `SameSite=None` 的无效属性组合会在写入时抛 `HttpDefinitionError`。
-- **内置 Session（`input.session` / `ctx.session`）**：开箱即用惰性服务端会话（默认有界 `MemorySessionStore`，未访问 `session` 的路由零额外开销），可通过 `HttpModule.forRoot({ session: { secret, store, ttl, rolling, saveUninitialized } })` 配置自定义 `SessionStore`、签名密钥轮换、防固定攻击 `regenerate()`、一次性 Flash 消息与 `destroy()`；同时导出泛型辅助函数 `getSession<AppSession>(input)`。
+- **内置 Session（`ctx.session`）**：开箱即用惰性服务端会话（默认有界 `MemorySessionStore`，未访问 `session` 的路由零额外开销），可通过 `HttpModule.forRoot({ session: { secret, store, ttl, rolling, saveUninitialized } })` 配置自定义 `SessionStore`、签名密钥轮换、防固定攻击 `regenerate()`、一次性 Flash 消息与 `destroy()`；同时导出泛型辅助函数 `getSession<AppSession>(ctx)`。
 
 ## 中间件与按需安装生态
 
@@ -236,15 +234,15 @@ const findUserSchema = defineRouteSchemas({ params: UserId, query: z.object({ ex
 
 @Post("/users", createUserSchema)
 create(ctx: RouteContext<typeof createUserSchema>) {
-  return input.body;                       // { name: string; age: number }
+  return ctx.body;                       // { name: string; age: number }
 }
 
 @Get("/users/:id", findUserSchema)
 find(ctx: RouteContext<typeof findUserSchema, "/users/:id">) {
   return {
-    id: input.params.id,                   // number，已校验/转换
-    expand: input.query.expand,            // string | undefined
-    raw: input.req.params?.id,             // string，原始路径参数
+    id: ctx.params.id,                   // number，已校验/转换
+    expand: ctx.query.expand,            // string | undefined
+    raw: ctx.req.params?.id,             // string，原始路径参数
   };
 }
 ```
@@ -252,7 +250,7 @@ find(ctx: RouteContext<typeof findUserSchema, "/users/:id">) {
 - Schema 直接写在第二个参数，不再包一层 `{ schema: ... }`；`status`、`responseHeaders`、`timeout` 与输入源放在同一个对象里。
 - `RouteContext<S, Path>` 把声明过的输入源提升为顶层字段：`params`、`query`、`headers`、`body`；未声明的源保持原始形式（`params` 来自路径模板、`query` 是 `URLSearchParams`、`headers` 是 `Headers`、没有 `body`）。
 - `defineRouteSchemas` 只用于保留字面量类型，运行时原样返回对象；直接内联对象也可以，但需要 `typeof` 时用变量更清晰。
-- 原始请求始终通过 `input.req` 读取。`body` 默认直接消费以减少内存拷贝；若处理器需再次读取原始请求体，在路由声明中传 `{ preserveRawBody: true }`。
+- 原始请求始终通过 `ctx.req` 读取。`body` 默认直接消费以减少内存拷贝；若处理器需再次读取原始请求体，在路由声明中传 `{ preserveRawBody: true }`。
 - Multipart 上传支持 `limits: { maxFileSize, maxFiles, allowedMimeTypes }`，超限或 MIME 不匹配分别抛出 413 / 415 `HttpError`。
 - query 使用普通对象：单值为字符串，重复键为数组；headers 键为小写。校验在中间件之后、处理器之前执行。
 - 校验失败返回 `400`，`HttpValidationError` 的默认响应 `details.issues` 包含 `{ source, path?, message }`：
@@ -274,11 +272,11 @@ const schema = defineRouteSchemas({ params: typebox(Params) });
 
 @Get("/users/:id", schema)
 find(ctx: RouteContext<typeof schema, "/users/:id">) {
-  return input.params; // { id: number }
+  return ctx.params; // { id: number }
 }
 ```
 
-`typebox(schema)` 使用 TypeBox 的转换/默认值/校验管线；该路由的 `input.route.jsonSchema.params` 暴露原始 JSON Schema。Zod、ArkType 等实现 Standard JSON Schema 转换器的验证器也会自动出现在 `route.jsonSchema` 中；转换不可用时只省略元数据，不影响校验。Valibot 或纯 JSON Schema 可通过 Adapter 补充 JSON Schema。
+`typebox(schema)` 使用 TypeBox 的转换/默认值/校验管线；该路由的 `ctx.route.jsonSchema.params` 暴露原始 JSON Schema。Zod、ArkType 等实现 Standard JSON Schema 转换器的验证器也会自动出现在 `route.jsonSchema` 中；转换不可用时只省略元数据，不影响校验。Valibot 或纯 JSON Schema 可通过 Adapter 补充 JSON Schema。
 
 ### 自定义 Adapter
 
@@ -303,8 +301,8 @@ const EvenId = createSchemaAdapter<{ id: number }>((value) => {
 ```ts
 @Get("/:id")
 find(ctx: RouteContext<"/:id">) {
-  const user = this.users.find(input.params.id);
-  if (!user) throw new HttpError(404, "User not found", { details: { id: input.params.id } });
+  const user = this.users.find(ctx.params.id);
+  if (!user) throw new HttpError(404, "User not found", { details: { id: ctx.params.id } });
   return user;
 }
 ```
@@ -315,13 +313,13 @@ find(ctx: RouteContext<"/:id">) {
 { "statusCode": 404, "message": "User not found", "details": { "id": "42" } }
 ```
 
-- `HttpStatus` 导出标准 IANA 状态码，`HttpStatusText` 提供对应的 RFC reason phrase；两者都可直接配合 `HttpError`、`input.json` 和 `RouteSchemas.status`。`HttpError(status)` 省略消息时也使用同一套标准短语：
+- `HttpStatus` 导出标准 IANA 状态码，`HttpStatusText` 提供对应的 RFC reason phrase；两者都可直接配合 `HttpError`、`ctx.json` 和 `RouteSchemas.status`。`HttpError(status)` 省略消息时也使用同一套标准短语：
 
 ```ts
 import { HttpStatus } from "@sunxjs/http";
 
 throw new HttpError(HttpStatus.NOT_FOUND, "User not found");
-return input.json({ id }, { status: HttpStatus.CREATED });
+return ctx.json({ id }, { status: HttpStatus.CREATED });
 ```
 
 - `HttpError` 状态必须是 400–599；`expose: false` 只输出标准状态文本，`headers` 合并进响应。另提供快捷子类：`BadRequestError` (400)、`UnauthorizedError` (401)、`ForbiddenError` (403)、`NotFoundError` (404)、`ConflictError` (409)、`UnprocessableEntityError` (422)、`TooManyRequestsError` (429)、`InternalServerError` (500，默认 `expose: false`)、`ServiceUnavailableError` (503)。
@@ -423,7 +421,7 @@ app.enableShutdownHooks({
 ```
 
 - `onApplicationReady` 阶段开始监听：所有业务 `onApplicationBootstrap` 成功后才会接收流量。`HttpApp.listen()` 返回的 `HttpServer` 已处于 listening。
-- 请求超时返回 504 并中止 `input.signal`（中间件中为 `ctx.signal`）；SSE 与 WebSocket 不受请求超时影响。
+- 请求超时返回 504，处理器和中间件可通过 `ctx.signal` 响应取消；SSE 与 WebSocket 不受请求超时影响。
 - `app.stop()` 进入 drain：新请求默认 503（声明了 `drainExemptPaths` 的中间件路径，如 `@sunxjs/http-health` 的 liveness 路径，以及 `shutdown.allowDuringDrain` 返回 `true` 的请求自动豁免），在途请求完成后关闭服务器、SSE 与 WebSocket。
 - `HttpServer` 与 `HttpApp` 均实现 `[Symbol.asyncDispose]()`，支持 `await using` 语法。
 - 关闭超时以 `HttpShutdownTimeoutError` 报告并强制断开；Core 的 `closeTimeout` 是外层总时限。
@@ -458,8 +456,8 @@ HTTP 包不会替这些能力决定存储、传播或配置方式，避免形成
 ## 从旧 API 迁移
 
 - `@Get(path, { schema: {...} })` → `@Get(path, { ... })`；`status` / `timeout` 同在第二个参数，响应头改名为 `responseHeaders`。
-- `ctx.input.body` / `ctx.input.params` / `ctx.input.query` / `ctx.input.headers` → `input.body` / `input.params` / `input.query` / `input.headers`。
-- 原始值改读 `input.req`：路径参数 `input.req.params`，URLSearchParams `new URL(input.req.url).searchParams`，请求头 `input.req.headers`。
+- 旧版处理器的 `ctx.input` 下的 `body`、`params`、`query` 和 `headers` 现直接位于 `ctx` 上。
+- 原始值改读 `ctx.rawParams`、`ctx.searchParams` 和 `ctx.requestHeaders`；完整请求使用 `ctx.req`。
 - `HttpContext<P, I>` 不再有第二个泛型与 `input` 字段；中间件继续使用 `HttpContext`（原始值），处理器使用 `RouteContext<S, Path>`。
 - POST 未声明 `status` 时默认 201；需要旧行为时显式写 `{ status: 200 }`。
 - `HttpModuleOptions.errorMapper` 与对象映射器已移除；改为注册继承 `ErrorFilter` 的 class Provider，并把类传给 `onError`。

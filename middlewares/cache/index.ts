@@ -3,7 +3,6 @@ import {
   HttpDefinitionError,
   type HttpContext,
   type HttpMiddleware,
-  type HttpNext,
   type HttpSyncNext,
 } from "@sunxjs/http";
 import type { ResponseCacheEntry, ResponseCacheStore, HttpCacheOptions } from "./src/contracts.ts";
@@ -254,7 +253,7 @@ export function cache(options: HttpCacheOptions = {}): HttpMiddleware {
     key: string,
     staleEntry: ResponseCacheEntry,
     ctx: HttpContext,
-    proceed: HttpNext,
+    proceed: HttpSyncNext,
   ): void => {
     const deferrable = ctx as unknown as DeferrableContext;
     deferrable.deferDispose?.();
@@ -310,7 +309,7 @@ export function cache(options: HttpCacheOptions = {}): HttpMiddleware {
   const joinFlight = async (
     flight: Promise<FlightOutcome>,
     ctx: HttpContext,
-    proceed: HttpNext,
+    proceed: HttpSyncNext,
   ): Promise<Response> => {
     const outcome = await flight;
     if (outcome.kind === "cached") {
@@ -327,7 +326,11 @@ export function cache(options: HttpCacheOptions = {}): HttpMiddleware {
     return mutateHeader(own, cacheHeader, "BYPASS");
   };
 
-  const runLeaderMiss = (key: string, ctx: HttpContext, proceed: HttpNext): Promise<Response> => {
+  const runLeaderMiss = (
+    key: string,
+    ctx: HttpContext,
+    proceed: HttpSyncNext,
+  ): Promise<Response> => {
     let resolveFlight!: (outcome: FlightOutcome) => void;
     const flight = new Promise<FlightOutcome>((resolve) => {
       resolveFlight = resolve;
@@ -376,7 +379,7 @@ export function cache(options: HttpCacheOptions = {}): HttpMiddleware {
     key: string,
     entry: ResponseCacheEntry | undefined,
     ctx: HttpContext,
-    proceed: HttpNext,
+    proceed: HttpSyncNext,
   ): Response | Promise<Response> => {
     if (entry !== undefined) {
       const now = nowFn();
@@ -411,7 +414,7 @@ export function cache(options: HttpCacheOptions = {}): HttpMiddleware {
     }
 
     if (ctx.method !== "GET") {
-      const headOut = (proceed as HttpSyncNext)();
+      const headOut = proceed();
       return headOut instanceof Response
         ? mutateHeader(headOut, cacheHeader, "BYPASS")
         : headOut.then((r) => mutateHeader(r, cacheHeader, "BYPASS"));

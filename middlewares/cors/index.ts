@@ -58,7 +58,7 @@ const joinList = (v: readonly string[] | string | undefined): string | undefined
  * Configures CORS response headers and `OPTIONS` preflight handling for `@sunxjs/http`.
  * Uses a fast wildcard path when `origin: "*"` and `credentials: false`.
  */
-export function cors(options: CorsOptions = {}): HttpMiddleware {
+export function cors(options: CorsOptions = {}): HttpMiddleware<false> {
   assertOptionKeys(options);
   const originOpt = options.origin ?? "*";
   const creds = options.credentials === true;

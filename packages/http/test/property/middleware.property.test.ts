@@ -4,7 +4,7 @@ import * as fc from "fast-check";
 import { RequestContext } from "../../src/context/index.ts";
 import { composeMiddleware } from "../../src/middleware/index.ts";
 import { RequestTracker } from "../../src/server/tracker.ts";
-import type { HttpMiddleware, HttpNext, HttpSyncNext } from "../../src/types.ts";
+import type { HttpMiddleware, HttpSyncNext } from "../../src/types.ts";
 
 const NUM_RUNS = 30;
 
@@ -98,9 +98,9 @@ test("pooled mixed stacks isolate concurrent requests, short circuits and duplic
   await fc.assert(
     fc.asyncProperty(fc.array(fc.boolean(), { minLength: 1, maxLength: 8 }), async (flags) => {
       const tracker = new RequestTracker<RequestContext>();
-      let stale: HttpNext | undefined;
+      let stale: HttpSyncNext | undefined;
       const stop = context();
-      const stack: HttpMiddleware[] = flags.map((sync, i) => ({
+      const stack: HttpMiddleware<boolean>[] = flags.map((sync, i) => ({
         sync,
         async handle(ctx, next) {
           if (ctx === stop && i === flags.length - 1) {
@@ -108,7 +108,7 @@ test("pooled mixed stacks isolate concurrent requests, short circuits and duplic
             return new Response("stop");
           }
           await Promise.resolve();
-          const result = (next as HttpSyncNext)();
+          const result = next();
           expect(result instanceof Response).toBe(sync && i === flags.length - 1);
           const response = await result;
           await expect(next()).rejects.toThrow("next() called multiple times.");

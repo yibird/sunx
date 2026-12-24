@@ -160,7 +160,7 @@ export async function resolveMiddleware(
         !classModules.has(inp as InjectionToken) &&
         !isEsClass(inp)
       ) {
-        const fn = inp as HttpMiddlewareFn;
+        const fn = inp as HttpMiddlewareFn<boolean>;
         out.push({
           name: fn.name,
           pathPrefix: fn.pathPrefix,

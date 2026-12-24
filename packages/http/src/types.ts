@@ -105,11 +105,13 @@ export interface HttpMiddlewareMetadata {
    */
   readonly sync?: boolean;
 }
-export type HttpMiddlewareFn = ((
-  ctx: HttpContext,
-  next: HttpNext,
-) => Response | Promise<Response>) &
-  HttpMiddlewareMetadata;
-export interface HttpMiddleware extends HttpMiddlewareMetadata {
-  handle(ctx: HttpContext, next: HttpNext): Response | Promise<Response>;
+
+type NextFor<Sync extends boolean> = Sync extends false ? HttpNext : HttpSyncNext;
+
+export interface HttpMiddleware<Sync extends boolean = boolean> extends HttpMiddlewareMetadata {
+  readonly sync?: Sync;
+  handle(ctx: HttpContext, next: NextFor<Sync>): Response | Promise<Response>;
 }
+
+export type HttpMiddlewareFn<Sync extends boolean = false> = HttpMiddleware<Sync>["handle"] &
+  HttpMiddlewareMetadata & { readonly sync?: Sync };

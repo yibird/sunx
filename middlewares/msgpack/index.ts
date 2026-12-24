@@ -4,7 +4,6 @@ import {
   HttpDefinitionError,
   type HttpContext,
   type HttpMiddleware,
-  type HttpNext,
   type HttpSyncNext,
 } from "@sunxjs/http";
 import { decodeMsgpack, encodeMsgpack, type MsgpackDecodeOptions } from "./codec.ts";
@@ -35,7 +34,7 @@ function assertOptionKeys(options: unknown): void {
 
 async function handleInboundAndNext(
   ctx: HttpContext,
-  proceed: HttpNext,
+  proceed: HttpSyncNext,
   wantMsgpackOut: boolean,
   maxBytes: number,
   decodeOpts: MsgpackDecodeOptions,
