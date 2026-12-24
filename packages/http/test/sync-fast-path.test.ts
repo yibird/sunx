@@ -14,7 +14,9 @@ import {
   Post,
   type HttpContext,
   type HttpMiddleware,
+  type HttpMiddlewareFn,
   type HttpNext,
+  type HttpSyncNext,
   type RouteContext,
 } from "../index.ts";
 import { RequestContext } from "../src/context/index.ts";
