@@ -351,7 +351,12 @@ export function BenchmarkChart({
               const rows = snapshot.summary
                 .filter((r) => r.workload === key && r.concurrency === c)
                 .slice()
-                .sort((a, b) => b.rps - a.rps);
+                .sort((a, b) =>
+                  metric === "p99"
+                    ? (a.p99 ?? Number.POSITIVE_INFINITY) - (b.p99 ?? Number.POSITIVE_INFINITY) ||
+                      b.rps - a.rps
+                    : b.rps - a.rps,
+                );
               const max = Math.max(...rows.map((r) => metricValue(r, metric)), 1);
               const title = `${label}${key === "middleware" ? (zh ? "（三层中间件）" : " (3 middleware)") : ""} · c = ${c}`;
               const captionId = `${idPrefix}-${key}-${c}-caption`;
@@ -361,8 +366,20 @@ export function BenchmarkChart({
                   <figure className="bench-figure">
                     <figcaption>
                       {zh
-                        ? `柱高按「${metrics[metric]}」等比缩放${metric === "ratio" ? "，虚线 100% 为同模式下原生 Bun.serve" : ""}`
-                        : `Column height scales by "${metrics[metric]}"${metric === "ratio" ? "; dashed 100% line is native Bun.serve in the same mode" : ""}`}
+                        ? `柱高按「${metrics[metric]}」等比缩放${
+                            metric === "ratio"
+                              ? "，虚线 100% 为同模式下原生 Bun.serve"
+                              : metric === "p99"
+                                ? "，按延迟从低到高排序（越低越好）"
+                                : "，按吞吐量从高到低排序"
+                          }`
+                        : `Column height scales by "${metrics[metric]}"${
+                            metric === "ratio"
+                              ? "; dashed 100% line is native Bun.serve in the same mode"
+                              : metric === "p99"
+                                ? ", sorted low to high (lower is better)"
+                                : ", sorted high to low"
+                          }`}
                     </figcaption>
                     <div className="bench-chart-scroll">
                       <div className="bench-chart">
@@ -501,11 +518,13 @@ export function BenchmarkChart({
           <figure className="bench-figure">
             <figcaption>
               {zh
-                ? `柱高为峰值常驻集（MiB），上方小字为启动后 Ready 值。Ready 取 ${memoryRows[0]?.samples ?? 3} 次独立进程的中位数，峰值取所有采样最大值。`
-                : `Column height shows peak RSS (MiB), with Ready RSS above. Ready is the median of ${memoryRows[0]?.samples ?? 3} independent processes; peak is the maximum across samples.`}
+                ? `柱高为峰值常驻集（MiB），按从低到高排序（越低越好），上方小字为启动后 Ready 值。Ready 取 ${memoryRows[0]?.samples ?? 3} 次独立进程的中位数，峰值取所有采样最大值。`
+                : `Column height shows peak RSS (MiB), sorted low to high (lower is better), with Ready RSS above. Ready is the median of ${memoryRows[0]?.samples ?? 3} independent processes; peak is the maximum across samples.`}
             </figcaption>
             {(() => {
-              const sortedMemory = [...memoryRows].sort((a, b) => b.peakMiB - a.peakMiB);
+              const sortedMemory = [...memoryRows].sort(
+                (a, b) => a.peakMiB - b.peakMiB || a.readyMiB - b.readyMiB,
+              );
               const maxMemory = Math.max(...sortedMemory.map((item) => item.peakMiB), 1);
               return (
                 <div className="bench-chart-scroll">

@@ -94,7 +94,12 @@ function detectCpuPinningPlan(): CpuPinningPlan {
 
   if (process.platform === "linux") {
     const taskset = Bun.which("taskset");
-    if (!taskset) return noopPlan;
+    if (!taskset) {
+      console.warn(
+        "[bench] WARNING: CPU pinning is enabled on Linux, but 'taskset' was not found on PATH. Running UNPINNED (install util-linux for core isolation).",
+      );
+      return noopPlan;
+    }
     try {
       const cpuinfo = readFileSync("/proc/cpuinfo", "utf8");
       const coreMap = new Map<string, number[]>();

@@ -16,19 +16,19 @@ Bun 1.5 同时支持 **非 AOT（JIT 运行时，`bun run` 直接执行源码）
 
 ### 运行形态与实测要点（非 AOT / JIT）
 
-在非 AOT 模式下，七个服务均通过 `bun run` 在 Linux ext4 文件系统上直接启动入口进程（`@sunxjs/http` / `@dunx/http` 挂载各自的编译期 transform preload，`Hyper` 直接导入其零依赖源码 `packages/core/src/index.ts`，`NestJS` 加载 `reflect-metadata` 与旧版装饰器），通过 `taskset` 将服务端绑定物理核 `CPUs 0–3`、`oha` 绑定 `CPUs 4–15`。全量 196 个测量单元（7 框架 × 7 场景 × 4 并发）**错误率全部为 `0.000%`**（采样时间 `2026-12-23T09:09:25Z`）。经过 `RequestContext` 慢路径构造外提、Tier 1/2 冷分支外提与无 `this` 方法直调优化后，`@sunxjs/http` 非 AOT 28 单元平均吞吐达到 **`74,779 req/s`（原生 `103.8%`）**，在全部 6 个框架中位列 **总榜第 1**，取得 **18 项第 1、6 项第 2**（24/28 进入前二），启动耗时压至 **`41 ms`**。
+在非 AOT 模式下，七个服务均通过 `bun run` 在 Linux ext4 文件系统上直接启动入口进程（`@sunxjs/http` / `@dunx/http` 挂载各自的编译期 transform preload，`Hyper` 直接导入其零依赖源码 `packages/core/src/index.ts`，`NestJS` 加载 `reflect-metadata` 与旧版装饰器），通过 `taskset` 将服务端绑定物理核 `CPUs 0–3`、`oha` 绑定 `CPUs 4–15`。全量 196 个测量单元（7 框架 × 7 场景 × 4 并发）**错误率全部为 `0.000%`**（采样时间 `2026-12-24T03:05:44Z`）。`@sunxjs/http` 非 AOT 28 单元平均吞吐达到 **`67,472 req/s`（原生 `101.5%`）**，随并发 `10 → 32 → 50 → 100` 单调攀升（`54.8k → 66.2k → 73.2k → 75.8k`），在全部 6 个框架中位列 **总榜第 1**（领先第 2 名 `@dunx/http` `60,869 req/s` +10.8%），取得 **20 项第 1、6 项第 2**（26/28 进入前二），启动耗时 **`41 ms`**。
 
 #### 内存与启动耗时（非 AOT / JIT）
 
 | 框架 | Ready RSS | Peak RSS | 启动耗时 | 备注 |
 | --- | ---: | ---: | ---: | --- |
-| `Bun.serve` | 26.0 MiB | 49.9 MiB | 12 ms | 原生基线 |
-| `Hyper 1.1.0@521954a` | 32.1 MiB | 63.3 MiB | 21 ms | 无 DI 容器；源码内联 |
-| `Hono 5.0.4` | 32.4 MiB | 58.1 MiB | 21 ms | 无 DI 容器 |
-| `ElysiaJS 2.0.0-rc.10` | 38.3 MiB | 61.7 MiB | 31 ms | 动态代码合成 |
-| **`@sunxjs/http`** | **40.5 MiB** | **59.5 MiB** | **41 ms** | 含编译期 DI；FTL 逃逸分析 + 冷路径外提 + 单槽融合 |
-| `@dunx/http 3.10.8` | 49.8 MiB | 67.0 MiB | 61 ms | 含编译期 DI |
-| `NestJS (Express) 12.7.4` | 69.4 MiB | 144.4 MiB | 396 ms | 默认 Express 适配器 |
+| `Bun.serve` | 26.4 MiB | 50.3 MiB | 12 ms | 原生基线 |
+| `Hyper 1.1.0@521954a` | 32.6 MiB | 59.3 MiB | 21 ms | 无 DI 容器；源码内联 |
+| `Hono 5.0.4` | 33.0 MiB | 59.1 MiB | 22 ms | 无 DI 容器 |
+| `ElysiaJS 2.0.0-rc.10` | 39.0 MiB | 62.1 MiB | 62 ms | 动态代码合成 |
+| **`@sunxjs/http`** | **41.8 MiB** | **60.3 MiB** | **41 ms** | 含编译期 DI；FTL 逃逸分析 + 无 `this` 直调 + 单槽融合 + ES2025 编解码 |
+| `@dunx/http 3.10.8` | 50.7 MiB | 67.5 MiB | 72 ms | 含编译期 DI |
+| `NestJS (Express) 12.7.4` | 70.4 MiB | 137.5 MiB | 561 ms | 默认 Express 适配器 |
 
 <BenchmarkChart lang="zh" mode="jit" />
 
@@ -46,21 +46,21 @@ bun run --cwd packages/http bench:http --update-docs  # 完整零错误测量并
 
 ### 编译形态与实测要点（Bun 1.5 AOT）
 
-在 AOT 模式下，七个服务均通过 `Bun.build({ compile: { outfile, aot: true, trim: true } })` 预编译为原生单文件可执行程序，运行期零 `--preload`、零 TS 解析器，在相同物理核隔离环境（Server `CPUs 0–3` / `oha` `CPUs 4–15`）下实测，全量 196 个单元 **错误率全部为 `0.000%`**（采样时间 `2026-12-23T09:27:40Z`）。在 Linux 内核下，AOT 模式将 `@sunxjs/http` 启动耗时压至 **`11 ms`**（与原生 `12 ms` 持平）、常驻内存降低 **24.5%–33.8%**，28 单元平均吞吐达到 **`73,060 req/s`（原生 `95.3%`）**，在全部 6 个框架中蝉联 **总榜第 1**，取得 **12 项第 1、5 项第 2**（17/28 进入前二）。
+在 AOT 模式下，七个服务均通过 `Bun.build({ compile: { outfile, aot: true, trim: true } })` 预编译为原生单文件可执行程序，运行期零 `--preload`、零 TS 解析器，在相同物理核隔离环境（Server `CPUs 0–3` / `oha` `CPUs 4–15`）下实测，全量 196 个单元 **错误率全部为 `0.000%`**（采样时间 `2026-12-24T03:24:14Z`）。在 Linux 内核下，AOT 模式将 `@sunxjs/http` 启动耗时压至 **`11 ms`**（快于原生 `12 ms`）、常驻内存降低 **28.7%–34.7%**，28 单元平均吞吐达到 **`71,603 req/s`（原生 `101.1%`）**，并发 `10 → 32 → 50 → 100` 单调攀升至 **`81,261 req/s`（原生 `103.3%`）**，在全部 6 个框架中蝉联 **总榜第 1**，取得 **17 项第 1、10 项第 2**（27/28 进入前二）。
 
 #### 内存与编译产物（Bun 1.5 AOT）
 
 | 框架 | Ready RSS | Peak RSS | 相比 JIT 变化 | 启动耗时 | 编译耗时 / 体积 |
 | --- | ---: | ---: | --- | ---: | --- |
-| `Bun.serve` | 21.5 MiB | 37.6 MiB | 原生基线 | 12 ms | 306 ms / 34.7 MiB |
-| `Hyper 1.1.0@521954a` | 23.5 MiB | 41.7 MiB | Ready −26.8% / Peak −34.1% | 11 ms | 304 ms / 35.1 MiB |
-| `Hono 5.0.4` | 24.1 MiB | 43.0 MiB | Ready −25.6% / Peak −26.0% | 11 ms | 300 ms / 35.0 MiB |
-| **`@sunxjs/http`** | **26.8 MiB** | **44.9 MiB** | **Ready −33.8% / Peak −24.5%** | **11 ms** | **838 ms / 57.2 MiB** |
-| `ElysiaJS 2.0.0-rc.10` | 29.4 MiB | 44.4 MiB | Ready −23.2% / Peak −28.0% | 11 ms | 1,035 ms / 59.5 MiB |
-| `@dunx/http 3.10.8` | 29.6 MiB | 46.4 MiB | Ready −40.6% / Peak −30.7% | 21 ms | 979 ms / 59.7 MiB |
-| `NestJS (Express) 12.7.4` | 46.0 MiB | 70.8 MiB | Ready −33.7% / Peak −51.0% | 21 ms | 1,771 ms / 75.2 MiB |
+| `Bun.serve` | 21.5 MiB | 38.1 MiB | 原生基线 | 12 ms | 242 ms / 34.7 MiB |
+| `Hyper 1.1.0@521954a` | 23.5 MiB | 41.4 MiB | Ready −27.9% / Peak −30.2% | 11 ms | 280 ms / 35.1 MiB |
+| `Hono 5.0.4` | 24.0 MiB | 41.6 MiB | Ready −27.3% / Peak −29.6% | 11 ms | 261 ms / 35.0 MiB |
+| **`@sunxjs/http`** | **27.3 MiB** | **43.0 MiB** | **Ready −34.7% / Peak −28.7%** | **11 ms** | **953 ms / 57.3 MiB** |
+| `ElysiaJS 2.0.0-rc.10` | 29.4 MiB | 44.2 MiB | Ready −24.6% / Peak −28.8% | 11 ms | 960 ms / 59.5 MiB |
+| `@dunx/http 3.10.8` | 29.8 MiB | 45.9 MiB | Ready −41.2% / Peak −32.0% | 11 ms | 1,034 ms / 59.7 MiB |
+| `NestJS (Express) 12.7.4` | 46.0 MiB | 70.6 MiB | Ready −34.7% / Peak −48.7% | 41 ms | 2,089 ms / 75.2 MiB |
 
-> 七个实现在 Linux x64（musl）下编译耗时 `300–1,771 ms`、单文件体积 `34.7–75.2 MiB`；`@sunxjs/http` 在 Ready RSS（`26.8 MiB`）、编译耗时（`838 ms`）与产物体积（`57.2 MiB`）上均优于 `ElysiaJS` 与 `@dunx/http`，冷启动仅 **`11 ms`**。
+> 七个实现在 Linux x64（musl）下编译耗时 `242–2,089 ms`、单文件体积 `34.7–75.2 MiB`；`@sunxjs/http` 在 Ready/Peak RSS（`27.3 / 43.0 MiB`）、编译耗时（`953 ms`）与产物体积（`57.3 MiB`）上均优于 `ElysiaJS` 与 `@dunx/http`，冷启动仅 **`11 ms`**。
 
 <BenchmarkChart lang="zh" mode="aot" />
 

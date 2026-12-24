@@ -16,19 +16,19 @@ Bun 1.5 supports two distinct deployment models: **Non-AOT (JIT runtime via `bun
 
 ### Execution Model & Objective Findings (Non-AOT / JIT)
 
-In Non-AOT mode, all seven servers run directly via `bun run` on native Linux ext4 (`@sunxjs/http` / `@dunx/http` load their compiled transform preload, `Hyper` imports its zero-dependency core source `packages/core/src/index.ts`, and `NestJS` loads `reflect-metadata` with legacy `tsconfig` decorators), pinning the server to physical cores `CPUs 0–3` and `oha` to isolated cores `CPUs 4–15` via `taskset`. Across all 196 measured cells (7 frameworks × 7 workloads × 4 concurrencies), the **error rate is `0.000%`** (`2026-12-23T09:09:25Z`). After outlining `RequestContext` slow initialization, outlining Tier 1/2 cold paths, and enabling direct `this`-free invocation (`canElideThis`), `@sunxjs/http` reaches a 28-cell mean of **`74,779 req/s` (`103.8%` of native)** — **#1 overall among all 6 frameworks** with **18 #1 and 6 #2 finishes** (24/28 top-2), booting in **`41 ms`**.
+In Non-AOT mode, all seven servers run directly via `bun run` on native Linux ext4 (`@sunxjs/http` / `@dunx/http` load their compiled transform preload, `Hyper` imports its zero-dependency core source `packages/core/src/index.ts`, and `NestJS` loads `reflect-metadata` with legacy `tsconfig` decorators), pinning the server to physical cores `CPUs 0–3` and `oha` to isolated cores `CPUs 4–15` via `taskset`. Across all 196 measured cells (7 frameworks × 7 workloads × 4 concurrencies), the **error rate is `0.000%`** (`2026-12-24T03:05:44Z`). `@sunxjs/http` reaches a 28-cell mean of **`67,472 req/s` (`101.5%` of native)** — scaling monotonically across `c = 10 → 32 → 50 → 100` (`54.8k → 66.2k → 73.2k → 75.8k`) — **#1 overall among all 6 frameworks** (+10.8% ahead of #2 `@dunx/http` at `60,869 req/s`) with **20 #1 and 6 #2 finishes** (26/28 top-2), booting in **`41 ms`**.
 
 #### Resident Memory & Startup (Non-AOT / JIT)
 
 | Framework | Ready RSS | Peak RSS | Startup | Notes |
 | --- | ---: | ---: | ---: | --- |
-| `Bun.serve` | 26.0 MiB | 49.9 MiB | 12 ms | Native baseline |
-| `Hyper 1.1.0@521954a` | 32.1 MiB | 63.3 MiB | 21 ms | Containerless; vendored source |
-| `Hono 5.0.4` | 32.4 MiB | 58.1 MiB | 21 ms | Containerless |
-| `ElysiaJS 2.0.0-rc.10` | 38.3 MiB | 61.7 MiB | 31 ms | Runtime code synthesis |
-| **`@sunxjs/http`** | **40.5 MiB** | **59.5 MiB** | **41 ms** | Modular DI; FTL escape analysis + outlined cold paths + fused Tier 3 |
-| `@dunx/http 3.10.8` | 49.8 MiB | 67.0 MiB | 61 ms | Modular DI |
-| `NestJS (Express) 12.7.4` | 69.4 MiB | 144.4 MiB | 396 ms | Default Express adapter |
+| `Bun.serve` | 26.4 MiB | 50.3 MiB | 12 ms | Native baseline |
+| `Hyper 1.1.0@521954a` | 32.6 MiB | 59.3 MiB | 21 ms | Containerless; vendored source |
+| `Hono 5.0.4` | 33.0 MiB | 59.1 MiB | 22 ms | Containerless |
+| `ElysiaJS 2.0.0-rc.10` | 39.0 MiB | 62.1 MiB | 62 ms | Runtime code synthesis |
+| **`@sunxjs/http`** | **41.8 MiB** | **60.3 MiB** | **41 ms** | Modular DI; FTL escape analysis + `this`-free direct dispatch + fused Tier 3 + ES2025 codecs |
+| `@dunx/http 3.10.8` | 50.7 MiB | 67.5 MiB | 72 ms | Modular DI |
+| `NestJS (Express) 12.7.4` | 70.4 MiB | 137.5 MiB | 561 ms | Default Express adapter |
 
 <BenchmarkChart lang="en" mode="jit" />
 
@@ -46,21 +46,21 @@ bun run --cwd packages/http bench:http --update-docs  # Full zero-error run upda
 
 ### Compilation Pipeline & Objective Findings (Bun 1.5 AOT)
 
-In AOT mode, all seven servers are precompiled via `Bun.build({ compile: { outfile, aot: true, trim: true } })` into standalone native executables with zero runtime `--preload` and zero TypeScript transpilation, then measured under the same `taskset` core isolation (Server `CPUs 0–3` / `oha` `CPUs 4–15`). Across all 196 measured cells, the **error rate is `0.000%`** (`2026-12-23T09:27:40Z`). On Linux, AOT cuts `@sunxjs/http` startup to **`11 ms`** (matching native `12 ms`) and RSS by **24.5%–33.8%** while achieving a 28-cell mean of **`73,060 req/s` (`95.3%` of native)** — **#1 overall among all 6 frameworks** with **12 #1 and 5 #2 finishes** (17/28 top-2).
+In AOT mode, all seven servers are precompiled via `Bun.build({ compile: { outfile, aot: true, trim: true } })` into standalone native executables with zero runtime `--preload` and zero TypeScript transpilation, then measured under the same `taskset` core isolation (Server `CPUs 0–3` / `oha` `CPUs 4–15`). Across all 196 measured cells, the **error rate is `0.000%`** (`2026-12-24T03:24:14Z`). On Linux, AOT cuts `@sunxjs/http` startup to **`11 ms`** (faster than native `12 ms`) and RSS by **28.7%–34.7%** while achieving a 28-cell mean of **`71,603 req/s` (`101.1%` of native)** — scaling monotonically across `c = 10 → 32 → 50 → 100` to **`81,261 req/s` (`103.3%` of native)** — **#1 overall among all 6 frameworks** with **17 #1 and 10 #2 finishes** (27/28 top-2).
 
 #### Resident Memory & Build Artifacts (Bun 1.5 AOT)
 
 | Framework | Ready RSS | Peak RSS | Change vs JIT | Startup | Compile Time / Size |
 | --- | ---: | ---: | --- | ---: | --- |
-| `Bun.serve` | 21.5 MiB | 37.6 MiB | Native baseline | 12 ms | 306 ms / 34.7 MiB |
-| `Hyper 1.1.0@521954a` | 23.5 MiB | 41.7 MiB | Ready −26.8% / Peak −34.1% | 11 ms | 304 ms / 35.1 MiB |
-| `Hono 5.0.4` | 24.1 MiB | 43.0 MiB | Ready −25.6% / Peak −26.0% | 11 ms | 300 ms / 35.0 MiB |
-| **`@sunxjs/http`** | **26.8 MiB** | **44.9 MiB** | **Ready −33.8% / Peak −24.5%** | **11 ms** | **838 ms / 57.2 MiB** |
-| `ElysiaJS 2.0.0-rc.10` | 29.4 MiB | 44.4 MiB | Ready −23.2% / Peak −28.0% | 11 ms | 1,035 ms / 59.5 MiB |
-| `@dunx/http 3.10.8` | 29.6 MiB | 46.4 MiB | Ready −40.6% / Peak −30.7% | 21 ms | 979 ms / 59.7 MiB |
-| `NestJS (Express) 12.7.4` | 46.0 MiB | 70.8 MiB | Ready −33.7% / Peak −51.0% | 21 ms | 1,771 ms / 75.2 MiB |
+| `Bun.serve` | 21.5 MiB | 38.1 MiB | Native baseline | 12 ms | 242 ms / 34.7 MiB |
+| `Hyper 1.1.0@521954a` | 23.5 MiB | 41.4 MiB | Ready −27.9% / Peak −30.2% | 11 ms | 280 ms / 35.1 MiB |
+| `Hono 5.0.4` | 24.0 MiB | 41.6 MiB | Ready −27.3% / Peak −29.6% | 11 ms | 261 ms / 35.0 MiB |
+| **`@sunxjs/http`** | **27.3 MiB** | **43.0 MiB** | **Ready −34.7% / Peak −28.7%** | **11 ms** | **953 ms / 57.3 MiB** |
+| `ElysiaJS 2.0.0-rc.10` | 29.4 MiB | 44.2 MiB | Ready −24.6% / Peak −28.8% | 11 ms | 960 ms / 59.5 MiB |
+| `@dunx/http 3.10.8` | 29.8 MiB | 45.9 MiB | Ready −41.2% / Peak −32.0% | 11 ms | 1,034 ms / 59.7 MiB |
+| `NestJS (Express) 12.7.4` | 46.0 MiB | 70.6 MiB | Ready −34.7% / Peak −48.7% | 41 ms | 2,089 ms / 75.2 MiB |
 
-> On Linux x64 (musl), all seven implementations compile in `300–1,771 ms` into `34.7–75.2 MiB` standalone binaries. `@sunxjs/http` achieves lower Ready RSS (`26.8 MiB`), faster compilation (`838 ms`), and smaller binary size (`57.2 MiB`) than both `ElysiaJS` and `@dunx/http`, reaching READY in **`11 ms`**.
+> On Linux x64 (musl), all seven implementations compile in `242–2,089 ms` into `34.7–75.2 MiB` standalone binaries. `@sunxjs/http` achieves lower Ready/Peak RSS (`27.3 / 43.0 MiB`), faster compilation (`953 ms`), and smaller binary size (`57.3 MiB`) than both `ElysiaJS` and `@dunx/http`, reaching READY in **`11 ms`**.
 
 <BenchmarkChart lang="en" mode="aot" />
 

@@ -6,52 +6,51 @@
 
 上一轮的优化前后对照见[请求路径性能与内存实测](./request-paths.md)，包含组合请求、四类常规负载、在途请求堆占用和进程工作集。
 
-## 最新全量零错误快照（2026-12-23 第二轮同步热路径极致优化：WSL2 Linux 6.6 + Bun 1.5.0 正式版，7 场景含 `GET/POST /hello` 与 `POST /json/large`，七框架，并发 `10 / 32 / 50 / 100`）
+## 最新全量零错误快照（2026-12-24 死代码清理、ES2024–2025 / Bun 1.5 原生 API 升级与中间件 `canElideThis` 直调：WSL2 Linux 6.6 + Bun 1.5.0 正式版 + `taskset` 核隔离，7 场景，七框架，并发 `10 / 32 / 50 / 100`）
 
-本轮围绕**消除热路径冗余逻辑 + JSC FTL 逃逸分析与冷路径外提 + 单槽融合架构**完成两阶段改造（公开 API、`INVARIANTS.md` 全部不变量与 263 项 HTTP 测试 100% 等价通过）：
+本轮围绕**死代码/重复校验全面清理 + ES2024–2025 / Bun 1.5 高性能原生 API 替换 + 中间件无 `this` 直调**完成改造（公开 API、`INVARIANTS.md` 全部不变量与 265 项 HTTP 测试 100% 通过）：
 
-1. **移除热路径核心类的 ES `#private` 字段 + 外提 `RequestContext` 慢路径构造（`request-context.ts`、`handler-input.ts`、`dispatch.ts`、`tracker.ts`、`settlement.ts`）**：JSC 微基准实证 ES `#private` 阻断 FTL 标量替换（`26.0 → 3.0 ns/op`）；在此基础上进一步将 `RequestContext` 构造函数的慢路径外提至 `initContextSlow(...)`，使真实 Zig `BunRequest` 下的 `GET /users/:id` 额外开销从 `+31.6 ns` 压至 **`+0.8–4.9 ns`**（相对原生几乎零开销）。
-2. **Tier 1 / Tier 2 冷分支全外提 + 无 `this` 控制器直调（`discovery.ts`、`dispatch.ts`）**：编译期静态检测控制器方法不含 `this/super/eval/with`（`canElideThis`）时直接调用 `fn()` / `fn(ctx)` 跳过 `.call(ctrl)`，并将 `onDrain`/`onFail`/`onFinish`/`onErr`/`onDirty`/`onSlow` 全部外提，大幅压缩热闭包的字节码体积以加速 JSC DFG/FTL 升阶与内联。
-3. **Tier 2 编译期拆分同步 vs `AsyncFunction` 执行体 + 每路由独立 `Tier2SettleSlot` 池**：消除同步路由（`GET /users/:id`）与异步路由（`POST /json/large`）共享字节码造成的 IC 多态与分支预测失效。
-4. **Tier 3 无超时中间件单槽融合（`FusedChainSlot`）与 `composeMiddleware` `AsyncFunction` 步进特化**：将 `ChainSlot` + `AsyncSettleSlot` 融合为单个每路由槽位池，省略 `AsyncFunction` 中间件冗余 `try/catch` 与 `Promise.resolve`，直连控制器终端。
+1. **实测正向收益的现代 API 替换**：`cookies/signing.ts` 改用 `Bun.CryptoHasher.digest("base64url")`（`signCookie` **−19.1%**）、ES2025 `Uint8Array.fromBase64(..., { alphabet: "base64url", lastChunkHandling: "strict" })` + 复用 32B 摘要缓冲（`decodeMac` **−53.3%**、`verifyCookie` **−22.8%**）；`session/manager.ts` 改用 ES2025 `toBase64`（`defaultGenId` **−23.6%**）并配合 `CookieJar` 预校验内部快路径消除逐请求重复校验（签名读取 **−19.5%**）；`sse/stream.ts` 提升单个 ES2024 `Promise.withResolvers` + `Promise.race`（逐事件等待 **−32.4%**）；`input-parsers.ts` 二进制读取改用 `req.bytes()`（**−13.6%**）；`typebox.ts` 指针反转义改用 `replaceAll`（**−36.5%**）。
+2. **热/冷路径死逻辑与中间件无 `this` 直调**：`dispatch.ts` 为 `buildFusedNativeMiddlewareHandler` / `buildIgnoreNextNativeMiddlewareHandler` 接入 `canElideThis` 直调（省去每跳 `.call(current, ...)`），消除无 `await` 异步非 `Response` 路由的无效对象池往返（**−12.2%**）与不可达 `try/catch`；移除 `ws/runtime.ts` 死 `bytes()` 包装、`session/manager.ts` 死字段 `#ownsDefaultStore`、`tracker.ts` 重复 `_place`、`matcher.ts` 不可达 `root.leaf` 与零引用 `EMPTY_ROUTE_MATCHER`、`unpooled.ts` 零引用 `callPromised`/`callDirect`（并改用 ES2025 `RegExp.escape`）、`native-routes.ts` 死字段 `tail` 等。
+3. **规避 JSC 1.5.0 尚未内联的反向劣化新 API**：微基准实证 `Promise.try`（慢 4.0×）、逐请求 `Promise.withResolvers`（慢 2.9×）、`Map.prototype.getOrInsertComputed`（慢 2.1×–2.7×）与 `Iterator.prototype.map`（慢 2.8×）均在热路径刻意避免使用。
 
-**全量零错误复测结果**（**WSL2 Linux `6.6.87.2-microsoft-standard-WSL2` x64，ext4，13th Gen Intel Core i5-13400，正式版 `Bun 1.5.0`，`oha 1.17.0`，`taskset` 核隔离：`Server CPUs 0–3` / `oha CPUs 4–15`，`3 samples × 1.5s`，预热 `1s`，JIT 与 AOT 之间冷却 30 秒**）。7 场景（`GET /hello`、`GET /json`、`GET /users/:id`、`POST /hello`、`POST /json`、`POST /json/large`、`GET /mw`）× 4 并发 × 7 框架 = **196 个单元/模式，全部错误率 `0.000%`**，已通过 `--update-docs` 严格护栏自动写入：
+**全量零错误复测结果**（**WSL2 Linux `6.6.87.2-microsoft-standard-WSL2` x64，ext4，13th Gen Intel Core i5-13400，正式版 `Bun 1.5.0`，`oha 1.17.0`，`taskset` 核隔离实测生效：`Server CPUs 0–3` / `oha CPUs 4–15`，`3 samples × 1.5s`，预热 `1s`，JIT 与 AOT 之间冷却 45 秒**）。全部 **196 单元/模式错误率 `0.000%`**，已通过 `--update-docs` 严格护栏自动写入：
 
-- JIT 快照：`docs/components/http-benchmark.json`（`2026-12-23T09:09:25.595Z`）
-- AOT 快照：`docs/components/http-benchmark-aot.json`（`2026-12-23T09:27:40.889Z`）
+- JIT 快照：`docs/components/http-benchmark.json`（`2026-12-24T03:05:44.720Z`，`cpuPinning: active`）
+- AOT 快照：`docs/components/http-benchmark-aot.json`（`2026-12-24T03:24:14.711Z`，`cpuPinning: active`）
 
 ### 内存（Linux VmRSS / VmHWM）、启动/编译产物与 28 单元综合排名
 
 | 框架 | JIT 28 单元均值（相对原生） | JIT Ready / Peak (MiB) | JIT 启动 | AOT 28 单元均值（相对原生） | AOT Ready / Peak (MiB) | AOT 启动 | AOT 编译 / 体积 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `Bun.serve` | 72,738 (100.0%) | 26.0 / 49.9 | 12 ms | 76,347 (100.0%) | 21.5 / 37.6 | 12 ms | 306 ms / 34.7 MiB |
-| **`@sunxjs/http`** | **74,779 (103.8%, #1)** | **40.5 / 59.5** | **41 ms** | **73,060 (95.3%, #1)** | **26.8 / 44.9** | **11 ms** | **838 ms / 57.2 MiB** |
-| `@dunx/http 3.10.8` | 73,634 (101.9%, #2) | 49.8 / 67.0 | 61 ms | 70,523 (92.3%, #2) | 29.6 / 46.4 | 21 ms | 979 ms / 59.7 MiB |
-| `ElysiaJS 2.0.0-rc.10` | 66,593 (92.5%, #3) | 38.3 / 61.7 | 31 ms | 66,587 (87.3%, #5) | 29.4 / 44.4 | 11 ms | 1,035 ms / 59.5 MiB |
-| `Hono 5.0.4` | 65,533 (90.7%, #4) | 32.4 / 58.1 | 21 ms | 67,611 (87.7%, #4) | 24.1 / 43.0 | 11 ms | 300 ms / 35.0 MiB |
-| `Hyper 1.1.0@521954a` | 63,480 (89.1%, #5) | 32.1 / 63.3 | 21 ms | 69,184 (90.8%, #3) | 23.5 / 41.7 | 11 ms | 304 ms / 35.1 MiB |
-| `NestJS (Express) 12.7.4` | 29,162 (41.4%, #6) | 69.4 / 144.4 | 396 ms | 23,528 (31.9%, #6) | 46.0 / 70.8 | 21 ms | 1,771 ms / 75.2 MiB |
+| `Bun.serve` | 66,136 (100.0%) | 26.4 / 50.3 | 12 ms | 71,041 (100.0%) | 21.5 / 38.1 | 12 ms | 242 ms / 34.7 MiB |
+| **`@sunxjs/http`** | **67,472 (101.5%, #1)** | **41.8 / 60.3** | **41 ms** | **71,603 (101.1%, #1)** | **27.3 / 43.0** | **11 ms** | **953 ms / 57.3 MiB** |
+| `@dunx/http 3.10.8` | 60,869 (91.7%, #2) | 50.7 / 67.5 | 72 ms | 68,016 (96.4%, #2) | 29.8 / 45.9 | 11 ms | 1,034 ms / 59.7 MiB |
+| `Hono 5.0.4` | 56,427 (84.5%, #3) | 33.0 / 59.1 | 22 ms | 59,796 (84.9%, #4) | 24.0 / 41.6 | 11 ms | 261 ms / 35.0 MiB |
+| `Hyper 1.1.0@521954a` | 53,686 (81.0%, #4) | 32.6 / 59.3 | 21 ms | 61,466 (87.4%, #3) | 23.5 / 41.4 | 11 ms | 280 ms / 35.1 MiB |
+| `ElysiaJS 2.0.0-rc.10` | 52,195 (79.0%, #5) | 39.0 / 62.1 | 62 ms | 59,407 (84.8%, #5) | 29.4 / 44.2 | 11 ms | 960 ms / 59.5 MiB |
+| `NestJS (Express) 12.7.4` | 24,350 (37.5%, #6) | 70.4 / 137.5 | 561 ms | 21,486 (31.4%, #6) | 46.0 / 70.6 | 41 ms | 2,089 ms / 75.2 MiB |
 
-> **关键场景突破**：`@sunxjs/http` 在 **JIT（28 单元均值 `74,779 req/s` / `103.8% native`，18 项 #1 / 6 项 #2）** 与 **AOT（28 单元均值 `73,060 req/s` / `95.3% native`，12 项 #1 / 5 项 #2）** 下均蝉联全部 6 个框架 **总榜第 1**；其中 `GET /json` 在 JIT 四档全部第 1（`66.7k / 90.4k / 98.9k / 103.5k`，`104%–119% native`）、AOT 三档第 1（`c=100` 突破 `101.2k`），`GET /users/:id` 在 JIT 跃升至 `62.5k / 80.8k / 92.2k / 88.3k`（`95%–112% native`），`GET /hello` JIT/AOT 均拿下三档第 1，冷启动压至 JIT `41 ms` / AOT `11 ms`。
+> **关键亮点**：开启 `taskset` 核隔离与中间件 `canElideThis` 直调后，`@sunxjs/http` 在 **JIT（28 单元均值 `67,472 req/s` / `101.5% native`，20 项 #1 / 6 项 #2 = 26/28 前二，领先第 2 名 `@dunx/http` +10.8%）** 与 **AOT（28 单元均值 `71,603 req/s` / `101.1% native`，17 项 #1 / 10 项 #2 = 27/28 前二，Peak RSS 降至 `43.0 MiB`）** 下均蝉联全部 6 个框架 **总榜第 1**；并发 `10 → 32 → 50 → 100` 均呈单调上升（JIT `54.8k → 66.2k → 73.2k → 75.8k`，AOT `55.6k → 72.7k → 76.8k → 81.3k` / `103.3% native`），`GET /mw` 在 JIT 实现四档全第 1、AOT `c = 100` 达 `71,159 req/s`（`99% native`）。
 
 ### `@sunxjs/http` 吞吐中位数（req/s，括号内为相对 `Bun.serve` 比例）
 
 | 模式 | 场景 | `c = 10` | `c = 32` | `c = 50` | `c = 100` |
 | --- | --- | ---: | ---: | ---: | ---: |
-| JIT | `GET /hello` | **69,874 (102%)** | **91,494 (113%)** | 93,296 (98%) | **101,767 (92%)** |
-| JIT | `GET /json` | **66,680 (105%)** | **90,412 (115%)** | **98,863 (119%)** | **103,463 (104%)** |
-| JIT | `GET /users/:id` | **62,479 (105%)** | 80,834 (95%) | **92,194 (112%)** | 88,307 (97%) |
-| JIT | `POST /hello` | **68,504 (104%)** | **86,106 (98%)** | 91,405 (99%) | 98,557 (94%) |
-| JIT | `POST /json` | **63,704 (98%)** | 80,721 (94%) | 80,107 (86%) | 84,745 (92%) |
-| JIT | `POST /json/large` (~4 KiB) | **27,496 (100%)** | **28,591 (99%)** | **29,488 (103%)** | **28,544 (102%)** |
-| JIT | `GET /mw` | **57,483 (116%)** | **75,477 (121%)** | 74,817 (111%) | 78,402 (130%) |
-| AOT | `GET /hello` | **67,686 (100%)** | **84,518 (99%)** | **99,639 (108%)** | 93,433 (95%) |
-| AOT | `GET /json` | **63,199 (100%)** | 79,834 (96%) | **90,996 (106%)** | **101,150 (106%)** |
-| AOT | `GET /users/:id` | 61,026 (96%) | 81,113 (102%) | 83,838 (93%) | 92,302 (86%) |
-| AOT | `POST /hello` | **63,249 (98%)** | **84,450 (104%)** | 90,221 (90%) | 95,883 (91%) |
-| AOT | `POST /json` | **66,644 (104%)** | **81,945 (94%)** | **93,586 (105%)** | 86,714 (83%) |
-| AOT | `POST /json/large` (~4 KiB) | 28,691 (88%) | 28,274 (77%) | 30,356 (84%) | **35,035 (99%)** |
-| AOT | `GET /mw` | 54,602 (97%) | 67,213 (92%) | 69,169 (90%) | 70,906 (85%) |
+| JIT | `GET /hello` | **64,244 (114%)** | **80,240 (109%)** | **87,464 (135%)** | **106,426 (135%)** |
+| JIT | `GET /json` | **62,274 (109%)** | 74,133 (108%) | **86,989 (109%)** | **84,520 (113%)** |
+| JIT | `GET /users/:id` | 57,909 (96%) | **73,042 (98%)** | **81,411 (98%)** | 73,349 (89%) |
+| JIT | `POST /hello` | 57,990 (90%) | 72,594 (94%) | 76,145 (98%) | 89,262 (97%) |
+| JIT | `POST /json` | **61,080 (101%)** | **73,579 (100%)** | **87,516 (97%)** | **85,466 (97%)** |
+| JIT | `POST /json/large` (~4 KiB) | **25,919 (95%)** | 26,975 (99%) | **25,753 (94%)** | **25,054 (88%)** |
+| JIT | `GET /mw` | **53,906 (97%)** | **62,653 (92%)** | **67,141 (97%)** | **66,188 (94%)** |
+| AOT | `GET /hello` | 59,071 (102%) | 76,640 (92%) | 85,696 (116%) | **101,919 (128%)** |
+| AOT | `GET /json` | **61,111 (99%)** | **82,786 (102%)** | **88,323 (103%)** | 89,169 (90%) |
+| AOT | `GET /users/:id` | 58,907 (98%) | **80,398 (107%)** | **88,943 (98%)** | **86,295 (102%)** |
+| AOT | `POST /hello` | **64,494 (106%)** | **87,514 (97%)** | **87,661 (99%)** | **101,628 (111%)** |
+| AOT | `POST /json` | **63,616 (101%)** | **82,069 (108%)** | 85,338 (98%) | 87,985 (85%) |
+| AOT | `POST /json/large` (~4 KiB) | 28,925 (92%) | **32,623 (101%)** | **32,439 (107%)** | **30,673 (108%)** |
+| AOT | `GET /mw` | 53,050 (98%) | **67,213 (92%)** | 69,228 (94%) | 71,159 (99%) |
 
 完整 7 框架逐单元格吞吐、分位延迟与环境元数据见 `docs/components/http-benchmark.json` 与 `docs/components/http-benchmark-aot.json`（及文档站 `/reference/benchmarks`）。
 

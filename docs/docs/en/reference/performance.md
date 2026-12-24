@@ -43,29 +43,29 @@ Environment: **WSL2 Linux `6.6.87.2` x64** · **Bun 1.5.0** · **Intel Core i5-1
 
 | Workload | `c = 10` | `c = 32` | `c = 50` | `c = 100` | Key Takeaway |
 | --- | ---: | ---: | ---: | ---: | --- |
-| GET `/hello` (`"hello"`) | **69,874 req/s (102%)** | **91,494 req/s (113%)** | 93,296 req/s (98%) | **101,767 req/s (92%)** | #1 at `c = 10 / 32 / 100`, #2 at `c = 50` (>101k req/s) |
-| GET `/json` | **66,680 req/s (105%)** | **90,412 req/s (115%)** | **98,863 req/s (119%)** | **103,463 req/s (104%)** | **#1 across all 4 concurrencies** (`104%–119% native`, >103k) |
-| GET `/users/:id` | **62,479 req/s (105%)** | 80,834 req/s (95%) | **92,194 req/s (112%)** | 88,307 req/s (97%) | #1 at `c = 10 / 50`, #2 at `c = 32`; `95%–112% native` |
-| POST `/hello` (`"hello"`) | **68,504 req/s (104%)** | **86,106 req/s (98%)** | 91,405 req/s (99%) | 98,557 req/s (94%) | #1 at `c = 10 / 32`, #2 at `c = 50`; `94%–104% native` |
-| POST `/json` (no body) | **63,704 req/s (98%)** | 80,721 req/s (94%) | 80,107 req/s (86%) | 84,745 req/s (92%) | #1 at `c = 10`, #2 at `c = 32` |
-| POST `/json/large` (~4 KiB) | **27,496 req/s (100%)** | **28,591 req/s (99%)** | **29,488 req/s (103%)** | **28,544 req/s (102%)** | **#1 across all 4 concurrencies** (`99%–103% native`) |
-| GET `/mw` (3 middleware) | **57,483 req/s (116%)** | **75,477 req/s (121%)** | 74,817 req/s (111%) | 78,402 req/s (130%) | #1 at `c = 10 / 32`, #2 at `c = 50 / 100` (`111%–130% native`) |
+| GET `/hello` (`"hello"`) | **64,244 req/s (114%)** | **80,240 req/s (109%)** | **87,464 req/s (135%)** | **106,426 req/s (135%)** | **#1 across all 4 concurrencies** (>106k req/s) |
+| GET `/json` | **62,274 req/s (109%)** | 74,133 req/s (108%) | **86,989 req/s (109%)** | **84,520 req/s (113%)** | #1 at `c = 10 / 50 / 100`, #2 at `c = 32` (`108%–113% native`) |
+| GET `/users/:id` | 57,909 req/s (96%) | **73,042 req/s (98%)** | **81,411 req/s (98%)** | 73,349 req/s (89%) | #1 at `c = 32 / 50`, #2 at `c = 10` |
+| POST `/hello` (`"hello"`) | 57,990 req/s (90%) | 72,594 req/s (94%) | 76,145 req/s (98%) | 89,262 req/s (97%) | #2 at `c = 10 / 32 / 100` (`97% native` at `c = 100`) |
+| POST `/json` (no body) | **61,080 req/s (101%)** | **73,579 req/s (100%)** | **87,516 req/s (97%)** | **85,466 req/s (97%)** | **#1 across all 4 concurrencies** (`97%–101% native`) |
+| POST `/json/large` (~4 KiB) | **25,919 req/s (95%)** | 26,975 req/s (99%) | **25,753 req/s (94%)** | **25,054 req/s (88%)** | #1 at `c = 10 / 50 / 100`, #2 at `c = 32` |
+| GET `/mw` (3 middleware) | **53,906 req/s (97%)** | **62,653 req/s (92%)** | **67,141 req/s (97%)** | **66,188 req/s (94%)** | **#1 across all 4 concurrencies** (`92%–97% native`) |
 
-> **Non-AOT (JIT) Summary & Memory**: `@sunxjs/http` averages **`74,779 req/s` (`103.8%` of native, #1 overall among all 6 frameworks with 18 #1 and 6 #2 finishes)**, boots in **`41 ms`**, and uses **40.5 / 59.5 MiB** RSS (`9.3 / 7.5 MiB` below `@dunx/http` `49.8 / 67.0 MiB`, lower peak than `ElysiaJS` `61.7 MiB` and `Hyper` `63.3 MiB`).
+> **Non-AOT (JIT) Summary & Memory**: `@sunxjs/http` averages **`67,472 req/s` (`101.5%` of native, #1 overall among all 6 frameworks, +10.8% ahead of #2 `@dunx/http`, 20 #1 and 6 #2 finishes = 26/28 top-2)**, scaling monotonically across `c = 10 → 32 → 50 → 100` (`54.8k → 66.2k → 73.2k → 75.8k`), boots in **`41 ms`**, and uses **41.8 / 60.3 MiB** RSS (`8.9 / 7.2 MiB` below `@dunx/http` `50.7 / 67.5 MiB`, lower peak than `ElysiaJS` `62.1 MiB`).
 
 #### 2. AOT Mode (`Bun.build({ compile: { aot: true, trim: true } })` Standalone Native Binary)
 
 | Workload | `c = 10` | `c = 32` | `c = 50` | `c = 100` | Key Takeaway |
 | --- | ---: | ---: | ---: | ---: | --- |
-| GET `/hello` (`"hello"`) | **67,686 req/s (100%)** | **84,518 req/s (99%)** | **99,639 req/s (108%)** | 93,433 req/s (95%) | #1 at `c = 10 / 32 / 50`; `95%–108% native` |
-| GET `/json` | **63,199 req/s (100%)** | 79,834 req/s (96%) | **90,996 req/s (106%)** | **101,150 req/s (106%)** | #1 at `c = 10 / 50 / 100` (>101k req/s) |
-| GET `/users/:id` | 61,026 req/s (96%) | 81,113 req/s (102%) | 83,838 req/s (93%) | 92,302 req/s (86%) | #2 at `c = 32 / 100`; `92.3k` at `c = 100` |
-| POST `/hello` (`"hello"`) | **63,249 req/s (98%)** | **84,450 req/s (104%)** | 90,221 req/s (90%) | 95,883 req/s (91%) | #1 at `c = 10 / 32`, #2 at `c = 50` |
-| POST `/json` (no body) | **66,644 req/s (104%)** | **81,945 req/s (94%)** | **93,586 req/s (105%)** | 86,714 req/s (83%) | #1 at `c = 10 / 32 / 50`, #2 at `c = 100` |
-| POST `/json/large` (~4 KiB) | 28,691 req/s (88%) | 28,274 req/s (77%) | 30,356 req/s (84%) | **35,035 req/s (99%)** | #1 at `c = 100` (`99% native`) |
-| GET `/mw` (3 middleware) | 54,602 req/s (97%) | 67,213 req/s (92%) | 69,169 req/s (90%) | 70,906 req/s (85%) | #2 at `c = 10`; well ahead of `ElysiaJS` & `Hono` |
+| GET `/hello` (`"hello"`) | 59,071 req/s (102%) | 76,640 req/s (92%) | 85,696 req/s (116%) | **101,919 req/s (128%)** | #1 at `c = 100` (>101k req/s), #2 at `c = 32 / 50` |
+| GET `/json` | **61,111 req/s (99%)** | **82,786 req/s (102%)** | **88,323 req/s (103%)** | 89,169 req/s (90%) | **Top-2 across all 4 concurrencies** (#1 at `c = 10 / 32 / 50`) |
+| GET `/users/:id` | 58,907 req/s (98%) | **80,398 req/s (107%)** | **88,943 req/s (98%)** | **86,295 req/s (102%)** | **Top-2 across all 4 concurrencies** (#1 at `c = 32 / 50 / 100`, `98%–107% native`) |
+| POST `/hello` (`"hello"`) | **64,494 req/s (106%)** | **87,514 req/s (97%)** | **87,661 req/s (99%)** | **101,628 req/s (111%)** | **#1 across all 4 concurrencies** (>101k req/s) |
+| POST `/json` (no body) | **63,616 req/s (101%)** | **82,069 req/s (108%)** | 85,338 req/s (98%) | 87,985 req/s (85%) | **Top-2 across all 4 concurrencies** (#1 at `c = 10 / 32`, #2 at `c = 50 / 100`) |
+| POST `/json/large` (~4 KiB) | 28,925 req/s (92%) | **32,623 req/s (101%)** | **32,439 req/s (107%)** | **30,673 req/s (108%)** | **Top-2 across all 4 concurrencies** (#1 at `c = 32 / 50 / 100`) |
+| GET `/mw` (3 middleware) | 53,050 req/s (98%) | **67,213 req/s (92%)** | 69,228 req/s (94%) | 71,159 req/s (99%) | **Top-2 across all 4 concurrencies** (#1 at `c = 32`, `99% native` at `c = 100`) |
 
-> **AOT Memory (Linux VmRSS / VmHWM) & Build Artifacts**: `@sunxjs/http` compiles in **`838 ms`** (**`57.2 MiB`** binary), boots in **`11 ms`** (matching native `12 ms`), and cuts resident memory to **26.8 / 44.9 MiB** (**`−33.8%` Ready / `−24.5%` Peak RSS** vs. JIT — lower Ready RSS and smaller binary than both `ElysiaJS` and `@dunx/http`), averaging **`73,060 req/s` (`95.3%` of native, #1 overall among all 6 frameworks with 12 #1 and 5 #2 finishes)** across all 28 cells.
+> **AOT Memory (Linux VmRSS / VmHWM) & Build Artifacts**: `@sunxjs/http` compiles in **`953 ms`** (**`57.3 MiB`** binary), boots in **`11 ms`**, and cuts resident memory to **27.3 / 43.0 MiB** (**`−34.7%` Ready / `−28.7%` Peak RSS** vs. JIT — lower Ready/Peak RSS and smaller binary than both `ElysiaJS` and `@dunx/http`), averaging **`71,603 req/s` (`101.1%` of native, #1 overall among all 6 frameworks with 17 #1 and 10 #2 finishes = 27/28 top-2)** and scaling monotonically across `c = 10 → 32 → 50 → 100` to **`81,261 req/s` (`103.3%` of native)**.
 
 :::info Benchmark Fairness Notes
 
