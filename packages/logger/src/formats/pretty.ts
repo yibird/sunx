@@ -52,13 +52,74 @@ function detectColorSupport(): boolean {
   return Boolean(process.stdout?.isTTY);
 }
 
-/** 从 ISO 时间戳截取本地可读的 `HH:MM:SS.mmm` 片段。 */
+/** 从 ISO 时间戳截取 UTC `HH:MM:SS.mmm` 片段。 */
 function formatShortTime(timestamp: string): string {
   const tIndex = timestamp.indexOf("T");
   if (tIndex !== -1 && timestamp.length >= tIndex + 13) {
     return timestamp.slice(tIndex + 1, tIndex + 13);
   }
   return timestamp;
+}
+
+function pad2(n: number): string {
+  return n < 10 ? `0${n}` : String(n);
+}
+
+/** 将 ISO 时间戳格式化为 Gin 风格的本地时间：`YYYY/MM/DD - HH:MM:SS`。 */
+function formatGinTimestamp(timestamp: string): string {
+  const d = new Date(timestamp);
+  if (Number.isNaN(d.getTime())) return timestamp;
+  return `${d.getFullYear()}/${pad2(d.getMonth() + 1)}/${pad2(d.getDate())} - ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+}
+
+function statusColor(status: number): string {
+  if (status >= 200 && status < 300) return ANSI.green;
+  if (status >= 300 && status < 400) return ANSI.cyan;
+  if (status >= 400 && status < 500) return ANSI.yellow;
+  return ANSI.red;
+}
+
+function formatGinDuration(duration: number): string {
+  const text = `${duration}ms`;
+  return text.length >= 9 ? text : text.padStart(9, " ");
+}
+
+function formatGinHttpLine(
+  entry: LogEntry,
+  timestampFormat: "time" | "iso" | "none",
+  fullTraceId: boolean,
+  colorize: (code: string, text: string) => string,
+): string | undefined {
+  const ctx = entry.context;
+  if (ctx === EMPTY_CONTEXT) return undefined;
+  const method = ctx.method;
+  const path = ctx.path;
+  const status = ctx.status;
+  if (!isString(method) || !isString(path) || !isNumber(status)) return undefined;
+
+  const tag = colorize(ANSI.magenta, "[SUNX]");
+  const sep = colorize(ANSI.gray, "|");
+  const statusText = colorize(`${ANSI.bold}${statusColor(status)}`, ` ${status} `);
+  const durationText = isNumber(ctx.duration) ? ` ${formatGinDuration(ctx.duration)} ${sep}` : "";
+  const ipText = isNonEmptyString(ctx.ip) ? ` ${ctx.ip.padStart(15, " ")} ${sep}` : "";
+  const methodText = colorize(ANSI.bold, method.padEnd(7, " "));
+  const pathText = safeJsonStringify(path);
+
+  let line = tag;
+  if (timestampFormat === "time") {
+    line += ` ${colorize(ANSI.gray, formatGinTimestamp(entry.timestamp))}`;
+  } else if (timestampFormat === "iso") {
+    line += ` ${colorize(ANSI.gray, entry.timestamp)}`;
+  }
+
+  line += ` ${sep}${statusText}${sep}${durationText}${ipText} ${methodText} ${pathText}`;
+
+  if (entry.traceId) {
+    const displayTrace = fullTraceId ? entry.traceId : entry.traceId.slice(0, 8);
+    line += ` ${colorize(ANSI.dim, `[trace:${displayTrace}]`)}`;
+  }
+
+  return line;
 }
 
 function isBarePrettyToken(value: string): boolean {
@@ -162,6 +223,12 @@ export function prettyFormat(options: PrettyFormatOptions = {}): LogFormat {
   let lastTsFormatted = "";
 
   return (entry: LogEntry): string => {
+    const isHttpCompleted = entry.event === "http.request.completed";
+    if (isHttpCompleted && entry.error === undefined) {
+      const ginLine = formatGinHttpLine(entry, timestampFormat, fullTraceId, colorize);
+      if (ginLine !== undefined) return ginLine;
+    }
+
     let header = "";
 
     if (timestampFormat === "time") {
@@ -199,7 +266,7 @@ export function prettyFormat(options: PrettyFormatOptions = {}): LogFormat {
     let kvOut = "";
     let usedFallback = false;
     if (entry.collisions === undefined) {
-      if (entry.event !== undefined) {
+      if (entry.event !== undefined && !isHttpCompleted) {
         kvOut += `${getKeyPrefix("event")}${formatInlineValue(entry.event)}`;
       }
       if (entry.requestId !== undefined && entry.traceId) {
@@ -211,12 +278,20 @@ export function prettyFormat(options: PrettyFormatOptions = {}): LogFormat {
           if (!Object.hasOwn(ctx, key)) continue;
           const val = ctx[key];
           if (val === undefined) continue;
+          if (key === "traceFlags") continue;
+          if (isHttpCompleted && (key === "method" || key === "path" || key === "status")) {
+            continue;
+          }
           if (key.length >= 5 && key.length <= 9 && RESERVED_SET.has(key)) {
             kvOut = "";
             usedFallback = true;
             break;
           }
-          kvOut += `${getKeyPrefix(key)}${formatInlineValue(val)}`;
+          const formatted =
+            isHttpCompleted && key === "duration" && isNumber(val)
+              ? `${val}ms`
+              : formatInlineValue(val);
+          kvOut += `${getKeyPrefix(key)}${formatted}`;
         }
       }
     } else {
@@ -234,14 +309,26 @@ export function prettyFormat(options: PrettyFormatOptions = {}): LogFormat {
           key === "package" ||
           key === "traceId" ||
           key === "spanId" ||
+          key === "traceFlags" ||
           key === "error"
+        ) {
+          continue;
+        }
+        if (
+          isHttpCompleted &&
+          (key === "event" || key === "method" || key === "path" || key === "status")
         ) {
           continue;
         }
         if (key === "requestId" && !entry.traceId) {
           continue;
         }
-        kvOut += `${getKeyPrefix(key)}${formatInlineValue(flat[key])}`;
+        const val = flat[key];
+        const formatted =
+          isHttpCompleted && key === "duration" && isNumber(val)
+            ? `${val}ms`
+            : formatInlineValue(val);
+        kvOut += `${getKeyPrefix(key)}${formatted}`;
       }
     }
 

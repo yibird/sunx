@@ -564,6 +564,30 @@ describe("StructuredLogger core pipeline", () => {
     expect(aggPretty).toContain("error: raw");
     expect(aggPretty).toContain('meta={"a":1}');
 
+    const httpTs = new Date("2026-12-24T08:22:05.876Z");
+    const pad2 = (n: number) => String(n).padStart(2, "0");
+    const expectedGinTime = `${httpTs.getFullYear()}/${pad2(httpTs.getMonth() + 1)}/${pad2(httpTs.getDate())} - ${pad2(httpTs.getHours())}:${pad2(httpTs.getMinutes())}:${pad2(httpTs.getSeconds())}`;
+    const httpPretty = plainFmt({
+      timestamp: "2026-12-24T08:22:05.876Z",
+      level: "warn",
+      package: "http",
+      traceId: "56b96f8777b34da6a3ce929d0e0e4736",
+      requestId: "01a2a724-a334-7276-8241-18f8c8c1b987",
+      event: "http.request.completed",
+      message: "GET /api/v1/greetings/1 404",
+      context: {
+        traceFlags: "01",
+        method: "GET",
+        route: "/api/v1/greetings/:id",
+        path: "/api/v1/greetings/1",
+        status: 404,
+        duration: 0.28,
+      },
+    });
+    expect(httpPretty).toBe(
+      `[SUNX] ${expectedGinTime} | 404 |    0.28ms | GET     "/api/v1/greetings/1" [trace:56b96f87]`,
+    );
+
     const primErr = plainFmt({
       timestamp: "2026-12-07T03:04:05.678Z",
       level: "error",
