@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { publint } from "publint";
 import { formatMessage } from "publint/utils";
 
@@ -74,7 +74,9 @@ try {
     const folder = ws.replace(/[\\/]/g, "-");
     const pkgUnpackDir = join(unpackedDir, folder);
     mkdirSync(pkgUnpackDir, { recursive: true });
-    const untar = await exec(["tar", "-xzf", tgzPath, "-C", pkgUnpackDir], tempRoot);
+    // GNU tar interprets a Windows drive prefix (C:) as a remote host.
+    const archive = relative(pkgUnpackDir, tgzPath).replaceAll("\\", "/");
+    const untar = await exec(["tar", "-xzf", archive], pkgUnpackDir);
     if (untar.code !== 0) {
       failures.push(`[${srcManifest.name}] tar extract failed:\n${untar.stderr}`);
       continue;

@@ -21,7 +21,6 @@ concurrency:
 
 permissions:
   contents: write
-  id-token: write
 
 jobs:
   publish:
@@ -42,23 +41,25 @@ jobs:
       - name: Full verification (build, lint, typecheck, test, pack:check)
         run: bun run verify
 
-      - name: Publish packages in topological order
+      - name: Test release safeguards
+        run: bun test ./scripts/publish.test.ts
+
+      - name: Rehearse publication without credentials
+        if: inputs.dry_run == true
+        env:
+          DIST_TAG: ${{ inputs.tag }}
+        run: bun run scripts/publish.ts --dry-run ${DIST_TAG:+"--tag=$DIST_TAG"}
+
+      - name: Check npm identity and publish in topological order
+        id: npm_publish
+        if: github.event_name == 'push' || github.event.inputs.dry_run == 'false'
         env:
           NPM_CONFIG_TOKEN: ${{ secrets.NPM_TOKEN }}
-          DRY_RUN: ${{ inputs.dry_run }}
           DIST_TAG: ${{ inputs.tag }}
-        run: |
-          ARGS=""
-          if [ "$DRY_RUN" = "true" ]; then
-            ARGS="$ARGS --dry-run"
-          fi
-          if [ -n "$DIST_TAG" ]; then
-            ARGS="$ARGS --tag=$DIST_TAG"
-          fi
-          bun run scripts/publish.ts $ARGS
+        run: bun run scripts/publish.ts ${DIST_TAG:+"--tag=$DIST_TAG"}
 
       - name: Create GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') && inputs.dry_run != true
+        if: startsWith(github.ref, 'refs/tags/v') && steps.npm_publish.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
