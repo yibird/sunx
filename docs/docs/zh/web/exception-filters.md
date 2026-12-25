@@ -4,6 +4,26 @@ HTTP 应用中所有未捕获的异常——无论来自路由处理器、输入
 
 ---
 
+## 记录最终状态
+
+`ErrorFilter` 决定错误响应。过滤器需要转交错误头时，可使用 `error.toHeaders()`（`error` 为 `HttpError`），得到可直接传给 `ResponseInit` 的独立副本。
+
+下游中间件抛错时，外层 `await next()` 后的代码可能不执行。要记录最终状态而不参与映射，可设置：
+
+```ts
+import { HttpModule } from "@sunxjs/http";
+
+HttpModule.forRoot({
+  onSettled({ method, route, status, durationMs, aborted, requestId }) {
+    console.info({ method, route, status, durationMs, aborted, requestId });
+  },
+});
+```
+
+注入和真实 HTTP 对每次分发至多通知一次。`route` 为匹配的路径模板，未匹配时为 `undefined`；`requestId` 读取最终响应的 `X-Request-Id`。客户端先取消时 `aborted` 为 `true`、`status` 为 `null`；接口超时则记录实际映射状态（默认 504）。回调只取得冻结快照，不等待其 Promise，也不等流结束或套接字写完。
+
+路由注册冲突发生在启动期，不经过请求过滤器。`Route collision` 会列出双方的控制器、处理器和模块名。两个模块都自动生成同名控制器时，给 `defineModule` 设置不同的 `name` 便于定位。`/users/:id` 和 `/users/:userId` 对同一 HTTP 方法仍然冲突；应调整实际路径或去掉重复注册。
+
 ## 默认异常管线
 
 请求进入路由执行链后，异常按如下路径收口：

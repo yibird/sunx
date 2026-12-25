@@ -30,7 +30,8 @@
 
 ## 文档生成与内容类型
 
-- 请求侧以 `@sunxjs/http` 路由校验 Schema 为唯一真相来源；响应侧仅文档化默认状态码、校验 400 `ValidationError`（在声明任意输入 Schema 时）与显式 `@ApiResponse`，不做运行时响应校验。
+- 请求侧以 `@sunxjs/http` 路由校验 Schema 为唯一来源。响应侧自动记录默认状态码、路由 `response`（单个 Schema 对应成功状态码，映射按状态码生成）、输入校验失败的 400 `ValidationError`（声明输入 Schema 时）及受保护路由的 401/403。若同时自动生成业务 400 和输入校验 400，JSON 正文用 `anyOf` 保留两种结构。显式 `@ApiResponse` 仍按状态码补充或整体覆盖；生成器不执行运行时响应校验。
+- **无正文响应**：1xx、204、205、304 保留状态码和 `description`，自动生成时忽略响应体 Schema，不生成 `content`。`@ApiResponse` 可为这些状态码指定说明，若声明 `schema`，生成文档时抛出 `OpenApiDefinitionError`。
 - **多内容类型 `requestBody`**：按以下优先级确定 `requestBody.content` 的媒体类型，不再硬编码 `application/json`：
   1. `@ApiDoc({ bodyContentType })` 显式声明（支持类级继承与方法级覆盖，同样适用于无 JSON Schema 的验证器）；
   2. 路由元数据上的 `bodyContentType` / `bodyKind` / `limits`；

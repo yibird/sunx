@@ -28,6 +28,11 @@ export class HttpError extends Error {
     this.expose = options.expose ?? true;
     this.code = options.code;
   }
+
+  /** A writable copy suitable for ResponseInit; does not mutate the supplied headers. */
+  toHeaders(): Headers {
+    return new Headers(this.headers);
+  }
 }
 
 function withUnexposedDefault(options?: HttpErrorOptions): HttpErrorOptions {

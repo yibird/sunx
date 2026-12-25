@@ -1,9 +1,22 @@
 import { afterEach, expect, test } from "bun:test";
 import { createApp, createToken, defineModule } from "@sunxjs/core";
-import { Controller, ErrorFilter, Get, HttpModule, type HttpContext } from "../index.ts";
+import { Controller, ErrorFilter, Get, HttpError, HttpModule, type HttpContext } from "../index.ts";
 import { closeApps, localMetadata, startHttp } from "./support.ts";
 
 afterEach(closeApps);
+
+test("HttpError.toHeaders supplies an independent, writable ResponseInit header set", () => {
+  const original = new Headers({ "retry-after": "2" });
+  const error = new HttpError(429, undefined, { headers: original });
+  const headers = error.toHeaders();
+  headers.set("retry-after", "5");
+  expect(new Response(null, { headers }).headers.get("retry-after")).toBe("5");
+  expect(error.headers).toBe(original);
+  expect(error.toHeaders().get("retry-after")).toBe("2");
+  const pairs: string[][] = [["x-id", "one"]];
+  expect(new HttpError(400, undefined, { headers: pairs }).toHeaders().get("x-id")).toBe("one");
+  expect(new HttpError(400).toHeaders().has("x-id")).toBe(false);
+});
 
 const PREFIX = createToken<string>("test:error-filter-prefix");
 

@@ -195,9 +195,8 @@ function searchTrieLazy<T>(
   if (pos > len) return node.leaf;
 
   const onlyKey = node.onlyKey;
-  if (onlyKey !== undefined && node.param === undefined && node.wild === undefined) {
-    const kLen = onlyKey.length;
-    const after = pos + kLen;
+  if (onlyKey !== undefined) {
+    const after = pos + onlyKey.length;
     if (after <= len && path.startsWith(onlyKey, pos)) {
       if (after === len) {
         const hit = node.onlyChild!.leaf;
@@ -207,10 +206,11 @@ function searchTrieLazy<T>(
         if (hit !== undefined) return hit;
       }
     }
-    if (node.tailLeaf === undefined) return undefined;
-    const buf = ensureScratch(depth * 2 + 1);
-    buf[depth * 2] = pos;
-    return node.tailLeaf;
+    if (node.param === undefined && node.wild === undefined) {
+      if (node.tailLeaf === undefined) return undefined;
+      ensureScratch(depth * 2 + 1)[depth * 2] = pos;
+      return node.tailLeaf;
+    }
   }
 
   const slash = path.indexOf("/", pos);
@@ -221,25 +221,7 @@ function searchTrieLazy<T>(
   buf[off] = pos;
   buf[off + 1] = segEnd;
 
-  if (onlyKey !== undefined) {
-    if (node.onlySegs === 1) {
-      if (segEnd - pos === onlyKey.length && path.startsWith(onlyKey, pos)) {
-        const hit = searchTrieLazy(node.onlyChild!, path, len, nextPos, depth + 1);
-        if (hit !== undefined) return hit;
-      }
-    } else {
-      const after = pos + onlyKey.length;
-      if (after <= len && path.startsWith(onlyKey, pos)) {
-        if (after === len) {
-          const hit = node.onlyChild!.leaf;
-          if (hit !== undefined) return hit;
-        } else if (path.charCodeAt(after) === 47) {
-          const hit = searchTrieLazy(node.onlyChild!, path, len, after + 1, depth + node.onlySegs);
-          if (hit !== undefined) return hit;
-        }
-      }
-    }
-  } else if (node.statics !== undefined) {
+  if (node.statics !== undefined) {
     const child = node.statics.get(path.slice(pos, segEnd));
     if (child !== undefined) {
       const hit = searchTrieLazy(child, path, len, nextPos, depth + 1);
@@ -263,19 +245,6 @@ function buildLeafParams<T>(
   offsets: Int32Array,
 ): Record<string, string> {
   const { p0Idx, p1Idx, restParams, tailStart, nullProto } = leaf;
-  if (!nullProto && tailStart === -1 && restParams === undefined) {
-    if (p0Idx === -1) return {};
-    const i0 = p0Idx * 2;
-    const v0 = decodeSeg(path.slice(offsets[i0]!, offsets[i0 + 1]!));
-    // Plain property assignment avoids the runtime computed-key literal allocation path.
-    const params = {} as Record<string, string>;
-    params[leaf.p0Name] = v0;
-    if (p1Idx === -1) return params;
-    const i1 = p1Idx * 2;
-    const v1 = decodeSeg(path.slice(offsets[i1]!, offsets[i1 + 1]!));
-    params[leaf.p1Name] = v1;
-    return params;
-  }
   const params = (nullProto ? Object.create(null) : {}) as Record<string, string>;
   if (p0Idx !== -1) {
     const i0 = p0Idx * 2;
@@ -300,6 +269,15 @@ function buildLeafParams<T>(
   return params;
 }
 
+function dynamicLeaf<T>(root: TrieNode<T> | undefined, path: string) {
+  if (root === undefined) return undefined;
+  if (path === "/") {
+    scratch[0] = 1; // The root wildcard captures the empty suffix after '/'.
+    return root.tailLeaf;
+  }
+  return searchTrieLazy(root, path, path.length, 1, 0);
+}
+
 export let lastMatchedParams: Record<string, string> | undefined;
 
 /**
@@ -316,20 +294,9 @@ export function matchRouteFast<T>(
     lastMatchedParams = undefined;
     return exact.route;
   }
-  const root = matcher.dynamicByMethod[method];
-  if (root === undefined) return undefined;
-  if (path === "/") {
-    const leaf = root.tailLeaf;
-    if (leaf === undefined) return undefined;
-    const p = Object.create(null) as Record<string, string>;
-    p["*"] = "";
-    lastMatchedParams = p;
-    return leaf.route;
-  }
-  const leaf = searchTrieLazy(root, path, path.length, 1, 0);
-  if (leaf === undefined) return undefined;
-  lastMatchedParams = buildLeafParams(leaf, path, scratch);
-  return leaf.route;
+  const leaf = dynamicLeaf(matcher.dynamicByMethod[method], path);
+  lastMatchedParams = leaf === undefined ? undefined : buildLeafParams(leaf, path, scratch);
+  return leaf?.route;
 }
 
 export function matchCompiledRoute<T>(
@@ -339,16 +306,7 @@ export function matchCompiledRoute<T>(
 ): RouteMatch<T> | undefined {
   const exact = matcher.staticByMethod[method]?.get(path);
   if (exact !== undefined) return exact;
-  const root = matcher.dynamicByMethod[method];
-  if (root === undefined) return undefined;
-  if (path === "/") {
-    const leaf = root.tailLeaf;
-    if (leaf === undefined) return undefined;
-    const p = Object.create(null) as Record<string, string>;
-    p["*"] = "";
-    return { route: leaf.route, params: p };
-  }
-  const leaf = searchTrieLazy(root, path, path.length, 1, 0);
+  const leaf = dynamicLeaf(matcher.dynamicByMethod[method], path);
   if (leaf === undefined) return undefined;
   return { route: leaf.route, params: buildLeafParams(leaf, path, scratch) };
 }

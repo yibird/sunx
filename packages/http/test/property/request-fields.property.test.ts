@@ -166,6 +166,11 @@ test("query escape cursors stop at field and fragment boundaries", () => {
     "": " +",
   });
   expect(parseQueryRecord("/?a=&b&c=1=2#%20+")).toEqual({ a: "", b: "", c: "1=2" });
+  expect(parseQueryRecord("/?a+b+c=++%2B+x&d=e+f+g&x=%2B")).toEqual({
+    "a b c": "  + x",
+    d: "e f g",
+    x: "+",
+  });
   expect(parseQueryRecord("/?%2B&+&+%20&flag&z=%2B+%25%26")).toEqual({
     "+": "",
     " ": "",

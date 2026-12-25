@@ -1,16 +1,24 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { Type } from "@sinclair/typebox";
 import { createLogger, type Logger } from "@sunxjs/core";
+import { z } from "zod";
 import {
   Controller,
   createSchemaAdapter,
+  defineController,
+  defineRouteSchemas,
   Get,
   HttpDefinitionError,
   HttpFactory,
   HttpModule,
+  ManagedStream,
   Middleware,
   Post,
+  SseStream,
+  type ControllerRouteBuilder,
   type HttpApp,
+  type HttpHandler,
+  type HttpMethod,
   type HttpMiddlewareFn,
   type RouteContext,
   type StandardSchemaV1,
@@ -391,6 +399,334 @@ describe("Response Schema runtime projection, validation, and fast serialization
     const noneRes = await app.inject("/modes/none-override");
     expect(noneRes.status).toBe(200);
     expect(await noneRes.json()).toEqual({ ok: true, preservedExtra: "yes" });
+  });
+
+  test("explicit validate checks the handler's schema input before response transforms", async () => {
+    const response = z.object({ count: z.string().transform(Number) });
+    const checked = defineRouteSchemas({ response, responseMode: "validate" });
+    const read: HttpHandler<typeof checked, "/:id"> = (ctx) => ({ count: ctx.params.id });
+    const Routes = defineController("/counts", (r) => {
+      r.get("/:id", checked, read);
+      r.route("GET", { path: "/async/:id", ...checked }, async (ctx) => ({ count: ctx.params.id }));
+    });
+    await using app = await HttpFactory.create({
+      imports: [HttpModule.forRoot()],
+      providers: [Routes],
+    });
+    for (const path of ["/counts/42", "/counts/async/42"]) {
+      expect(await (await app.inject(path)).json()).toEqual({ count: 42 });
+    }
+
+    const _typeChecks = (r: ControllerRouteBuilder) => {
+      // @ts-expect-error The output type cannot replace the validator input.
+      r.get("/bad", { response, responseMode: "validate" }, () => ({ count: 42 }));
+      // @ts-expect-error Single-options verbs also check async handlers.
+      r.post({ path: "/bad", ...checked }, async () => ({ count: 42 }));
+      // @ts-expect-error Explicit routes require count.
+      r.route("GET", { path: "/bad", ...checked }, () => ({}));
+      // @ts-expect-error Explicit routes check resolved promises.
+      r.route("PUT", "/bad", checked, async () => ({ count: 42 }));
+      const reusable: HttpHandler<typeof checked> = () => ({ count: "42" });
+      r.get("/ok", checked, reusable);
+      r.get("/mapped", { ...checked, response: { 200: response } }, reusable);
+      r.route("GET", { path: "/ok", ...checked }, reusable);
+      const broad: HttpHandler = () => ({ count: 42 });
+      // @ts-expect-error A pre-typed handler must not widen the route options.
+      r.get("/bad", checked, broad);
+      // @ts-expect-error HttpHandler checks ordinary results.
+      const sync: HttpHandler<typeof checked> = () => ({ count: 42 });
+      // @ts-expect-error HttpHandler checks resolved results.
+      const asyncHandler: HttpHandler<typeof checked> = async () => ({ count: 42 });
+      class Methods {
+        // @ts-expect-error Decorators check ordinary results.
+        @Get("/bad", checked)
+        bad() {
+          return { count: 42 };
+        }
+        // @ts-expect-error The object overload checks async results.
+        @Post({ path: "/bad", ...checked })
+        async badAsync() {
+          return { count: 42 };
+        }
+        @Get("/ok", checked)
+        async ok() {
+          return { count: "42" };
+        }
+      }
+      void [sync, asyncHandler, Methods];
+
+      r.get("/raw", checked, (ctx) => ctx.json({ other: true }));
+      r.get("/stream", checked, () => new SseStream());
+      r.sse("/events", checked, async function* () {
+        yield { data: 1 };
+      });
+      r.get("/empty", checked, () => null);
+      r.get("/missing", checked, async () => undefined);
+      // @ts-expect-error An explicit 200 validates null instead of switching to an implicit 204.
+      r.get("/null", { ...checked, status: 200 }, () => null);
+      // @ts-expect-error An explicit 201 validates the resolved value.
+      r.post("/undefined", { ...checked, status: 201 }, async () => undefined);
+      r.get("/nullable", { ...checked, status: 200, response: response.nullable() }, () => null);
+      for (const status of [204, 205, 304] as const) {
+        r.get("/ignored", { ...checked, status }, () => ({ ignored: true }));
+      }
+      // @ts-expect-error GET selects the 200 schema even in a single-entry map.
+      r.get("/map", { ...checked, response: { 200: response } }, () => ({ other: true }));
+      r.get("/adapter", { ...checked, response: PublicUser }, () => ({ other: true }));
+      r.get("/unknown", { ...checked, response: z.coerce.string() }, () => ({ other: true }));
+      r.get("/default", { response }, () => ({ count: 42 }));
+      r.get("/strip", { response, responseMode: "strip" }, () => ({ count: 42 }));
+      r.get("/none", { response, responseMode: "none" }, () => ({ count: 42 }));
+    };
+    void _typeChecks;
+  });
+
+  test("validated response maps select one schema by explicit or method-default status", async () => {
+    const response = {
+      "200": z.object({ count: z.string().transform(Number) }),
+      201: z.object({ created: z.string() }),
+      202: z.object({ job: z.string() }),
+      400: z.object({ error: z.string() }),
+    };
+    const mapped = defineRouteSchemas({ response, responseMode: "validate" });
+    const accepted = defineRouteSchemas({ ...mapped, status: 202 });
+    const submit: HttpHandler<typeof accepted, "/:id"> = (ctx) => ({ job: ctx.params.id });
+    const Routes = defineController("/mapped", (r) => {
+      r.get("/:id", mapped, (ctx) => ({ count: ctx.params.id }));
+      r.post({ path: "/", ...mapped }, async () => ({ created: "new" }));
+      r.route("POST", { path: "/:id", ...accepted }, submit);
+    });
+    await using app = await HttpFactory.create({
+      imports: [HttpModule.forRoot()],
+      providers: [Routes],
+    });
+    for (const [method, path, status, body] of [
+      ["GET", "/mapped/42", 200, { count: 42 }],
+      ["POST", "/mapped", 201, { created: "new" }],
+      ["POST", "/mapped/42", 202, { job: "42" }],
+    ] as const) {
+      const res = await app.inject({ path, method });
+      expect(res.status).toBe(status);
+      expect(await res.json()).toEqual(body);
+    }
+
+    const _typeChecks = (r: ControllerRouteBuilder, method: HttpMethod, status: number) => {
+      const error = () => ({ error: "bad" });
+      // @ts-expect-error The 400 schema is not an alternative GET result.
+      r.get({ path: "/bad", ...mapped }, error);
+      // @ts-expect-error The quoted 200 schema consumes a string, not its transformed output.
+      r.put("/bad", mapped, () => ({ count: 42 }));
+      // @ts-expect-error POST selects 201, not 200.
+      r.post("/bad", mapped, async () => ({ count: "1" }));
+      const implicit = { ...mapped, status: undefined };
+      r.post("/ok", implicit, () => ({ created: "1" }));
+      // @ts-expect-error An undefined status still selects 201 on POST.
+      r.post("/bad", implicit, error);
+      // @ts-expect-error Standalone handlers use the same fallback.
+      const wrongDefault: HttpHandler<typeof implicit, "/", "POST"> = error;
+      void wrongDefault;
+      // @ts-expect-error Explicit route methods also select their own default.
+      r.route("POST", { path: "/bad", ...mapped }, () => ({ count: "1" }));
+      // @ts-expect-error An explicit status takes precedence over the method.
+      r.route("GET", "/bad", accepted, () => ({ count: "1" }));
+      // @ts-expect-error A fixed status validates null rather than producing 204.
+      r.post("/bad", accepted, async () => null);
+      // @ts-expect-error A standalone handler knows an explicit status.
+      const invalid: HttpHandler<typeof accepted> = error;
+      const create: HttpHandler<typeof mapped, "/", "POST"> = () => ({ created: "new" });
+      r.post("/", mapped, create);
+      // @ts-expect-error A POST result cannot be reused for a GET with a different schema.
+      r.get("/", mapped, create);
+      // @ts-expect-error A declared POST must satisfy the 201 schema, not the 400 schema.
+      const wrongPost: HttpHandler<typeof mapped, "/", "POST"> = error;
+      const explicit: HttpHandler<typeof accepted, "/", "POST"> = () => ({ job: "42" });
+      r.post("/", accepted, explicit);
+      void wrongPost;
+      const detached: HttpHandler<typeof mapped> = error;
+      // @ts-expect-error A broad predeclared result must not widen the selected schema.
+      r.get("/bad", mapped, detached);
+      r.patch("/:id", accepted, submit);
+      r.route("GET", "/:id", accepted, submit);
+      class Methods {
+        // @ts-expect-error A decorator must not accept a declared error on success.
+        @Get("/bad", mapped)
+        bad() {
+          return error();
+        }
+        // @ts-expect-error The options-only decorator selects 201.
+        @Post({ path: "/bad", ...mapped })
+        async wrongDefault() {
+          return { count: "1" };
+        }
+        @Post("/accepted", accepted)
+        ok() {
+          return { job: "42" };
+        }
+      }
+      void [invalid, Methods];
+
+      const other = () => ({ other: true });
+      r.route(method, "/dynamic", mapped, other);
+      // @ts-expect-error A dynamic method does not obscure a fixed status.
+      r.route(method, "/fixed", accepted, other);
+      r.get("/dynamic", { ...mapped, status }, other);
+      r.get("/union", { ...mapped, status: status ? 200 : 201 }, other);
+      r.get("/unmapped", { ...mapped, status: 203 }, other);
+      const dynamicMap: Record<number, (typeof response)[201]> = { 201: response[201] };
+      r.get("/dynamic-map", { ...mapped, response: dynamicMap }, other);
+      r.get("/nullable", { ...accepted, response: { 202: response[202].nullable() } }, () => null);
+      r.get("/empty", mapped, () => null);
+      r.post("/empty", mapped, async () => undefined);
+      r.get("/raw", accepted, (ctx) => ctx.json(error(), { status: 400 }));
+      r.get("/stream", accepted, () => new SseStream());
+      r.get("/ignored", { ...mapped, status: 205, response: { 205: response[201] } }, other);
+      r.get("/adapter", { ...mapped, response: { 200: PublicUser } }, other);
+      r.get("/unknown", { ...mapped, response: { 200: z.coerce.string() } }, other);
+      r.get("/default", { response }, other);
+      r.get("/strip", { response, responseMode: "strip" }, other);
+      r.get("/none", { response, responseMode: "none" }, other);
+    };
+    void _typeChecks;
+  });
+
+  test("compiled routes retain all documented statuses but only prepare the selected validator", async () => {
+    const conversions: string[] = [];
+    const schema = (name: string): StandardSchemaV1<unknown, unknown> => ({
+      "~standard": {
+        version: 1,
+        vendor: "test",
+        validate: (value) => ({ value }),
+        jsonSchema: {
+          input: () => ({}),
+          output: () => {
+            conversions.push(name);
+            return { type: "object", properties: { id: { type: "string" } } };
+          },
+        },
+      },
+    });
+    const response = { 200: schema("get"), 201: schema("post"), 400: schema("error") };
+    const Items = defineController("/items", (r) => {
+      r.post("/", { response, responseMode: "validate" }, () => ({ id: "1" }));
+    });
+    await using app = await HttpFactory.create({
+      providers: [Items],
+      imports: [HttpModule.forRoot()],
+    });
+    await app.bootstrap();
+    expect(app.server.routes[0]?.response).toEqual(response);
+    expect(conversions).toEqual(["post"]);
+    const res = await app.inject({ method: "POST", path: "/items" });
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({ id: "1" });
+  });
+
+  test("mapped responses keep the same contract with and without middleware", async () => {
+    const calls: string[] = [];
+    const selected = createSchemaAdapter(async (value, { route }) => {
+      calls.push(route.path);
+      await Promise.resolve();
+      return { value: { count: Number(value) } };
+    });
+    const unused = createSchemaAdapter(() => {
+      throw new Error("unexpected status");
+    });
+    const mapped = defineRouteSchemas({
+      response: { 200: unused, 202: selected, 400: unused },
+      responseMode: "validate",
+      status: 202,
+      responseHeaders: { "x-job": "queued" },
+    });
+    const pass: HttpMiddlewareFn = async (ctx, next) => {
+      ctx.cookies.set("seen", "yes");
+      const res = await next();
+      res.headers.set("x-layer", "yes");
+      return res;
+    };
+    const Jobs = defineController("/jobs", (r) => {
+      r.get("/plain", mapped, () => "42");
+      r.get("/chain", { ...mapped, middleware: [pass] }, async () => "42");
+      r.get("/missing", { ...mapped, status: 203 }, () => "untouched");
+      r.get("/raw", mapped, () => new Response("raw", { status: 201 }));
+    });
+    await using app = await HttpFactory.create(
+      {
+        providers: [Jobs],
+        imports: [HttpModule.forRoot({ server: { hostname: "127.0.0.1", port: 0 } })],
+      },
+      { logger: false },
+    );
+    const server = await app.listen();
+    for (const live of [false, true]) {
+      const get = (path: string) => (live ? fetch(new URL(path, server.url!)) : app.inject(path));
+      for (const path of ["/jobs/plain", "/jobs/chain"]) {
+        const res = await get(path);
+        expect(res.status).toBe(202);
+        expect(res.headers.get("x-job")).toBe("queued");
+        expect(await res.json()).toEqual({ count: 42 });
+        if (path === "/jobs/chain") {
+          expect(res.headers.get("x-layer")).toBe("yes");
+          expect(res.headers.get("set-cookie")).toContain("seen=yes");
+        }
+      }
+      const missing = await get("/jobs/missing");
+      expect(missing.status).toBe(203);
+      expect(await missing.text()).toBe("untouched");
+      const raw = await get("/jobs/raw");
+      expect(raw.status).toBe(201);
+      expect(raw.headers.get("x-job")).toBeNull();
+      expect(await raw.text()).toBe("raw");
+    }
+    expect(calls).toEqual(["/jobs/plain", "/jobs/chain", "/jobs/plain", "/jobs/chain"]);
+  });
+
+  test("managed streams bypass mapped JSON validation on fast and middleware routes", async () => {
+    const mapped = defineRouteSchemas({ responseMode: "validate", response: { 200: z.string() } });
+    const stream = () => new ManagedStream(new Response("stream").body!, { status: 202 });
+    const Routes = defineController("/streams", (r) => {
+      r.get("/fast", mapped, stream);
+      r.get("/chain", { ...mapped, middleware: [async (_ctx, next) => await next()] }, stream);
+    });
+    await using app = await HttpFactory.create({
+      providers: [Routes],
+      imports: [HttpModule.forRoot({ server: { hostname: "127.0.0.1", port: 0 } })],
+    });
+    const server = await app.listen();
+    for (const path of ["/streams/fast", "/streams/chain"]) {
+      for (const res of [await app.inject(path), await fetch(new URL(path, server.url!))]) {
+        expect(res.status).toBe(202);
+        expect(await res.text()).toBe("stream");
+      }
+    }
+  });
+
+  test("an unused adapter cannot change strip projection or empty responses", async () => {
+    const unused = createSchemaAdapter(() => {
+      throw new Error("unexpected error schema");
+    });
+    const response = { 200: z.object({ id: z.string() }), 400: unused };
+    const Items = defineController("/strip", (r) => {
+      r.get("/item", { response }, () => ({ id: "1", internal: true }));
+      r.get("/empty", { response, status: 200 }, () => null);
+      r.get("/absent", { response, status: 200 }, () => undefined);
+      r.get("/implicit", { response }, () => undefined);
+      r.get("/other", { response, status: 203 }, () => ({ other: true }));
+    });
+    await using app = await HttpFactory.create({
+      providers: [Items],
+      imports: [HttpModule.forRoot()],
+    });
+    for (const [path, status, body] of [
+      ["item", 200, '{"id":"1"}'],
+      ["empty", 200, ""],
+      ["absent", 200, ""],
+      ["implicit", 204, ""],
+      ["other", 203, '{"other":true}'],
+    ] as const) {
+      const res = await app.inject(`/strip/${path}`);
+      expect(res.status).toBe(status);
+      expect(await res.text()).toBe(body);
+    }
   });
 
   test("205 preserves headers and skips response validation with and without middleware", async () => {

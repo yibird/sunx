@@ -34,6 +34,7 @@ export function parseHttpServerOptions(options: HttpModuleOptions): ParsedHttpSe
     "session",
     "shutdown",
     "onError",
+    "onSettled",
     "timeout",
     "responseMode",
     "logRoutes",
@@ -57,6 +58,9 @@ export function parseHttpServerOptions(options: HttpModuleOptions): ParsedHttpSe
       "timeout",
       "allowDuringDrain",
     ]);
+  }
+  if (options.onSettled !== undefined && !isFunc(options.onSettled)) {
+    throw new HttpDefinitionError("HttpModuleOptions.onSettled must be a function.");
   }
   const timeout = options.timeout ?? 0;
   const shutdownTimeout = options.shutdown?.timeout ?? 10_000;

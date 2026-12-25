@@ -112,6 +112,19 @@ test("rejects controllers without decoration, without routes and with colliding 
   );
 });
 
+test("route collisions identify both modules even when controller names match", async () => {
+  const feature = (name: string) => {
+    const Items = defineController("/items", (r) => {
+      r.get("/", () => name);
+    });
+    return defineModule({ name, providers: [Items] });
+  };
+  await expectBootFailure(
+    { feature: defineModule({ imports: [feature("Catalog"), feature("Warehouse")] }) },
+    /Route collision: GET \/items .*\(Catalog\).*\(Warehouse\).*duplicate registration/,
+  );
+});
+
 test("rejects middleware without handle and invalid route timeouts", async () => {
   class NotMiddleware {}
   localMetadata(NotMiddleware);

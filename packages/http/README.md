@@ -5,8 +5,10 @@
 ## 从仓库根目录运行
 
 ```sh
-bun install
-bun --cwd packages/http run example   # 最小 GET/POST 示例
+bun install --frozen-lockfile
+bun run build                       # 示例使用本地构建的包入口
+bun test --cwd packages/http --timeout 10000 -t DOC-05 ./qa/contract-repros.ts  # 编译并运行下方状态映射示例
+bun --cwd packages/http run example   # 最小 GET/POST 示例，默认监听 3000
 ```
 
 按场景拆分的完整示例索引（路由、中间件、校验、错误、Cookie、SSE、WebSocket、Scope、超时等）见 [`examples/README.md`](./examples/README.md)。
@@ -71,7 +73,7 @@ console.log(server.url);          // http://localhost:3000/
 ```
 
 - `HttpFactory.create()` 返回 `HttpApp`，它本身就是 Core `Application`，额外提供 `use(...)`、`inject(...)`、`publish(...)`、`listen(port?)`、`enableShutdownHooks()`、`drain()`、`server`、`[Symbol.asyncDispose]()` 与幂等 `close()`。
-- `listen()` 返回 `HttpServer` 实例（附加 `server.app` 与幂等 `server.close()`）；并发启动或监听期间重复调用相同端口会复用同一实例。排空中、停止后或应用关闭中不能重新监听；需要重启时请新建应用。启动成功后默认通过 Logger 打印所有已注册的 HTTP / SSE / WebSocket 路由及 `Sunx HTTP server listening on <url>`（可通过 `HttpModule.forRoot({ logRoutes: false })` 或 `HttpFactory.create(root, { logRoutes: false })` 关闭路由打印；传 `logger: false` 可关闭默认控制台输出）。端口优先级：`listen(port)` > `HttpFactory.create({ port })` > `HttpModule` 的 `server.port`。`server.reusePort` 可透传给 `Bun.serve` 开启多进程端口复用。
+- `listen()` 返回 `HttpServer` 实例（附加 `server.app` 与幂等 `server.close()`）；并发启动或监听期间重复调用相同端口会复用同一实例。排空中、停止后或应用关闭中不能重新监听；需要重启时请新建应用。启动成功后默认通过 Logger 打印所有已注册的 HTTP / SSE / WebSocket 路由及 `Sunx HTTP server listening on <url>`（可通过 `HttpModule.forRoot({ logRoutes: false })` 或 `HttpFactory.create(root, { logRoutes: false })` 关闭路由打印；`logger: false` 关闭默认日志；若也要关闭开发环境的启动横幅，再传 `banner: false`）。端口优先级：`listen(port)` > `HttpFactory.create(root, { port })` > `HttpModule` 的 `server.port`。`server.reusePort` 可透传给 `Bun.serve` 开启多进程端口复用。
 - Controller 的声明模块必须进入依赖图（根模块导入，或写进 `HttpModuleOptions.imports`）。Controller 不需要导出给其他模块。
 - `HttpModule.forRoot({ prefix: "/api/v1" })` 可为所有已发现的 HTTP 路由自动拼接全局前缀；无端口单元测试直接调用 `app.inject("/api/v1/users")` 或 `server.fetch(request)`，懒编译路由且不占用 TCP 端口。
 
@@ -108,6 +110,45 @@ class ItemController {
 - 返回值：`Response` 原样；对象 JSON；字符串 `text/plain`；`null`/`undefined` 204；`SseStream` 转为 SSE 响应。
 - 默认成功状态：POST 201，其它 200；在路由声明的 `status` 中覆盖，`timeout` 覆盖全局超时，`responseHeaders` 覆盖响应头。
 - 除类 + 装饰器写法外，还支持函数式定义控制器 `defineController({ path, inject?, middleware?, includes?, excludes? }, (r, ...deps) => { r.get("/:id", (ctx) => ...); })`（或无依赖简写 `defineController("/items", (r) => ...)`），返回值可直接放入模块 `providers`，由 `HttpModule` 与 `OpenApiModule` 自动发现。带 `inject` 时 setup 在声明和实例化时各执行一次，必须同步且保持路由数量、顺序、方法、规范化路径、SSE 类型和显式名称一致；请在 Handler 内使用依赖，不要用注入值决定注册哪些路由。
+
+字面量路径在 `r.get("/:id", { middleware: [mw] }, handler)` 和 `r.get({ path: "/:id", middleware: [mw] }, handler)` 两种写法下都推导出必填的 `id: string`。`defineController("/org/:org", ...)` 的前缀也参与推导：子路由 `/users/:id` 同时拥有 `org` 和 `id`，`/info` 只有 `org`。显式声明 `params` Schema 时以其输出为准，动态 `string` 路径仍可使用索引。
+
+单路由显式使用 `responseMode: "validate"` 时，普通返回值按 Standard Schema 转换前的输入类型检查。例如 `response: z.object({ count: z.number() })` 不接受 `{ count: "1" }`。对 `{ 200: User, 201: Created, 400: Problem }` 映射，GET 默认检查 `User`、POST 默认检查 `Created`；显式 `status` 优先，`status: undefined` 与省略相同。声明 `400` 不表示可以将 `Problem` 作为成功结果返回。无法确定映射项、仅设置全局模式或使用 `strip`/`none` 时，不作这项收窄。显式 `Response` 仍原样返回。
+
+### 从函数式路由到状态映射
+
+```ts
+import { defineController, defineRouteSchemas, HttpFactory, HttpModule, type HttpHandler } from "@sunxjs/http";
+import { z } from "zod";
+
+const result = defineRouteSchemas({
+  responseMode: "validate",
+  response: {
+    200: z.object({ count: z.string().transform(Number).pipe(z.number()) }),
+    201: z.object({ created: z.string() }),
+    202: z.object({ job: z.string() }),
+    400: z.object({ error: z.string() }),
+  },
+});
+
+// 独立声明时指定方法，TypeScript 在这里就能检查 201 的返回结构。
+const create: HttpHandler<typeof result, "/", "POST"> = async () => ({ created: "42" });
+const Items = defineController("/items", (r) => {
+  r.get("/:id", result, (ctx) => ({ count: ctx.params.id }));
+  r.post("/", result, create);
+  r.post("/jobs/:id", { ...result, status: 202 }, (ctx) => ({ job: ctx.params.id }));
+});
+
+await using app = await HttpFactory.create({ providers: [Items], imports: [HttpModule.forRoot()] });
+for (const [method, path] of [["GET", "/items/42"], ["POST", "/items"], ["POST", "/items/jobs/42"]] as const) {
+  const res = await app.inject({ method, path });
+  console.log(res.status, await res.text());
+}
+```
+
+安装 Zod 4 后可直接运行，不监听端口。依次输出 `200 {"count":42}`、`201 {"created":"42"}`、`202 {"job":"42"}`。GET 处理器交给 Schema 的是字符串，客户端读取的是转换后的数值。
+
+内联处理器由 `r.get`、`r.post` 等推导方法。独立的 `HttpHandler<S, Path>` 默认不知道方法；需要提前检查映射时，传第三个类型参数或在 `S` 中指定 `status`。显式状态优先，未命中的映射不会借用其他状态的 Schema。省略状态时可返回空值生成 204；指定 200 后，只有相应 Schema 接受空值才可以返回空值。
 
 ## 请求上下文与 Cookie
 
@@ -344,7 +385,21 @@ const feature = defineModule({ providers: [AppErrorFilter] });
 HttpModule.forRoot({ onError: AppErrorFilter });
 ```
 
-- 处理器或过滤器自身抛错时回退通用 500，不会断开连接。
+- 过滤器自身抛错时回退通用 500。需要在过滤器里自定义响应头时，`error instanceof HttpError` 后使用 `error.toHeaders()`，得到可以直接传给 `ctx.json` 的独立 `Headers` 副本。
+
+### 观察最终响应
+
+中间件本身抛错时，外层 `await next()` 后面的代码可能不执行。要记录映射后的状态，可使用 `onSettled`，无需在日志中间件里再调用一次过滤器：
+
+```ts
+HttpModule.forRoot({
+  onSettled({ method, route, status, aborted, durationMs, requestId }) {
+    console.info({ method, route, status, aborted, durationMs, requestId });
+  },
+});
+```
+
+`inject()` 与真实 HTTP 都会通知。每个请求只通知一次：生成最终响应（包括 404、短路、超时）或客户端提前取消（`aborted: true, status: null`）。只读快照不包含请求体、查询参数或完整头部。`requestId` 来自最终响应的 `X-Request-Id`，不会自动生成。回调不用于改写响应；框架不等待其 Promise，回调异常不会改变请求结果。SSE 在响应创建时通知，不等待流结束。
 
 ## SSE
 
@@ -427,6 +482,15 @@ app.enableShutdownHooks({
 - 关闭超时以 `HttpShutdownTimeoutError` 报告并强制断开；Core 的 `closeTimeout` 是外层总时限。
 - `HttpServer.state`：`idle → starting → listening → draining → stopped`；停止后 `url`/`port` 清空。`drain()` 只排空传输，不销毁应用；未监听且没有在途请求或 SSE 时显式调用它是空操作。`app.close()` 才是最终关闭入口，即使从未监听，也会等待在途 `inject()` / `server.fetch()`，超时则中止并上报。关闭后不再安装进程信号监听器。
 - HTTP Server 在最终销毁阶段调用其 `SessionStore.dispose()` 一次，不在排空超时时重复关闭。同步和异步销毁失败均通过关闭 Promise 上报；共享外部客户端时请指定唯一所有者，避免再由其他 Provider 重复销毁。
+
+## Linux 生产模式验证
+
+```sh
+bun run build
+NODE_ENV=production bun packages/http/qa/linux-production.ts
+```
+
+该集成验证从已构建包启动本机回环子进程，并覆盖动态路由、多源输入校验、请求作用域释放、504、真实 SIGTERM 与优雅排空。它用于确认这条明确的进程生命周期契约，不替代目标 Linux 发行版、反向代理、TLS、多实例、长时间浸泡或生产流量验证。
 
 ## 基准
 

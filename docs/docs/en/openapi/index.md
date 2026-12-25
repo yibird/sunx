@@ -3,7 +3,16 @@
 `@sunxjs/openapi` generates **OpenAPI 3.1 / 3.2** specifications directly from `@sunxjs/http` route validation schemas (Zod, Valibot, ArkType, TypeBox, or custom `SchemaAdapter`), paired with pluggable Scalar / Swagger UI renderers and an offline CLI.
 
 - **Single Source of Truth**: Request parameters and bodies are derived straight from runtime `@sunxjs/http` schemas; responses document defaults, automatic `400 ValidationError`, and explicit `@ApiResponse` without adding runtime response validation overhead.
+- **Response-map contracts**: Under route-level `responseMode: "validate"`, the handler type selects the schema matching its fixed route status, or POST 201 / other methods 200. A documented 400 schema is not a successful handler alternative. If the status or mapped schema is not statically known, the handler result remains broad.
 - **Standard `DynamicModule` Wiring**: `OpenApiModule.forRoot()` and `OpenApiModule.forRootAsync()` return a standard `@sunxjs/core` `DynamicModule` that drops directly into `imports`.
+
+## Match the actual response
+
+If a route validates input and declares a business response schema for 400, the generator uses `anyOf` to document both that schema and `ValidationError`. An explicit 400 in `@ApiResponse` overrides both.
+
+A route's `response` schema contributes to the generated document. Automatic 204, 205 and 304 responses omit `content`; explicit `ApiResponse` declarations cannot attach a body schema to them. If an `ErrorFilter` changes the 400 envelope or a handler returns a download as a raw `Response`, declare the error schema or media type with `ApiResponse`. Neither can be inferred from arbitrary code.
+
+For a runnable authentication and file transfer example, see `evaluation/http/users.ts` in the repository. Follow the setup in `evaluation/http/REPORT.md`, then run `bun test --cwd evaluation/http ./users.test.ts` to compare the OpenAPI document with injection and loopback HTTP responses.
 
 ## 1. Zero-Boilerplate Setup (`OpenApiModule.forRoot`)
 

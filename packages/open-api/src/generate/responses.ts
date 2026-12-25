@@ -1,7 +1,7 @@
 import { isRecord } from "@sunxjs/core/internal";
 import { defaultStatusFor, HttpStatusText, type HttpSchema, type RouteInfo } from "@sunxjs/http";
 import { OpenApiDefinitionError } from "../errors.ts";
-import { apiResponsesFor, authRouteFor } from "../metadata.ts";
+import { apiResponsesFor, authRouteFor, type ApiResponseMeta } from "../metadata.ts";
 import type { JsonSchema, ResponseObject } from "../types.ts";
 import { refTo } from "./refs.ts";
 import { normalizeSchema, type SchemaStore } from "./schemas.ts";
@@ -62,27 +62,19 @@ const statusText = (status: number): string =>
   (HttpStatusText as Readonly<Record<number, string>>)[status] ??
   (status < 400 ? "Success" : "Error");
 
-/** 校验单条 `@ApiResponse` 状态码并生成 `ResponseObject`（1xx / 204 / 304 禁止声明响应体 Schema）。 */
+const isBodylessStatus = (status: number): boolean =>
+  status < 200 || status === 204 || status === 205 || status === 304;
+
 const responseForStatus = (
   status: number,
-  meta: {
-    readonly description?: string;
-    readonly schema?: HttpSchema | JsonSchema;
-    readonly contentType?: string;
-  },
+  meta: ApiResponseMeta,
   operationId: string,
   store: SchemaStore,
   warnings: Warnings,
   label: string,
 ): ResponseObject => {
-  if ((status < 200 || status === 204 || status === 304) && meta.schema !== undefined) {
-    throw new OpenApiDefinitionError(
-      `${label}: @ApiResponse(${status}) cannot declare a response schema.`,
-    );
-  }
-
   const description = meta.description ?? statusText(status);
-  if (meta.schema === undefined) return { description };
+  if (meta.schema === undefined || isBodylessStatus(status)) return { description };
 
   const converted = responseJsonSchema(meta.schema, `${label} response ${status}`, warnings);
   const normalized = normalizeSchema(converted, {
@@ -124,7 +116,7 @@ export const responsesFor = (
   const routeResponse = (route as unknown as Readonly<Record<string, unknown>>)["response"];
   if (routeResponse !== undefined) {
     if (hasStandardJsonSchema(routeResponse) || hasAdapterJsonSchema(routeResponse)) {
-      if (!sse && successStatus >= 200 && successStatus !== 204 && successStatus !== 304) {
+      if (!sse) {
         responses[String(successStatus)] = responseForStatus(
           successStatus,
           { schema: routeResponse as HttpSchema },
@@ -154,9 +146,13 @@ export const responsesFor = (
     inputSchemaKeys(route.jsonSchema).length > 0 || (route.jsonSchemaMissing?.length ?? 0) > 0;
   if (validates) {
     store.add(VALIDATION_ERROR, VALIDATION_ERROR_SCHEMA);
+    const declared = responses["400"]?.content?.["application/json"]?.schema;
+    const validation = refTo(VALIDATION_ERROR);
+    const schema = declared === undefined ? validation : { anyOf: [declared, validation] };
     responses["400"] = {
-      description: "A declared schema rejected the request",
-      content: { "application/json": { schema: refTo(VALIDATION_ERROR) } },
+      description:
+        declared === undefined ? "A declared schema rejected the request" : statusText(400),
+      content: { "application/json": { schema } },
     };
   }
 
@@ -172,6 +168,11 @@ export const responsesFor = (
       );
     }
     const status = Number(rawStatus);
+    if (meta.schema !== undefined && isBodylessStatus(status)) {
+      throw new OpenApiDefinitionError(
+        `${label}: @ApiResponse(${status}) cannot declare a response schema because this status has no response body.`,
+      );
+    }
     responses[rawStatus] = responseForStatus(status, meta, operationId, store, warnings, label);
   }
 

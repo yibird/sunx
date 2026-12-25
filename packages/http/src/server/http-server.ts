@@ -246,6 +246,58 @@ export class HttpServer {
     return new Response(null, res);
   }
 
+  // Observe the final dispatch result, not the middleware chain: timeout and error mapping sit outside it.
+  #observe<T extends Response | undefined>(
+    request: Request,
+    route: string | undefined,
+    run: () => T | Promise<T>,
+  ): T | Promise<T> {
+    const started = performance.now();
+    const { signal, method, url } = request;
+    const notify = this.#options.onSettled!;
+    let done = false;
+    const failed = (cause: unknown) => {
+      try {
+        this.#logger.error("HTTP onSettled hook failed", cause, { event: "http.onSettled.failed" });
+      } catch {
+        // A custom logger must not turn an observer failure into a request failure.
+      }
+    };
+    const finish = (response?: Response) => {
+      if (done) return;
+      done = true;
+      signal.removeEventListener("abort", abort);
+      try {
+        const result: unknown = notify(
+          Object.freeze({
+            method,
+            path: extractPathname(url),
+            route,
+            status: response?.status ?? null,
+            aborted: signal.aborted,
+            durationMs: performance.now() - started,
+            requestId: response?.headers.get("x-request-id") ?? undefined,
+          }),
+        );
+        if (isPromise(result)) void result.catch(failed);
+      } catch (cause) {
+        failed(cause);
+      }
+    };
+    const abort = () => finish();
+    if (signal.aborted) abort();
+    else signal.addEventListener("abort", abort, { once: true });
+    try {
+      const result = run();
+      if (result instanceof Promise) void result.then(finish, () => finish());
+      else finish(result);
+      return result;
+    } catch (cause) {
+      finish();
+      throw cause;
+    }
+  }
+
   /** Segment Trie fallback dispatcher for non-native routes, HEAD-to-GET fallback, and `fetch()`. */
   #dispatch(
     request: BunRequest,
@@ -291,14 +343,41 @@ export class HttpServer {
         this.#lastStaticRoute = undefined;
       }
     }
-    if (route === undefined)
-      return this.#dispatcher.handleUnmatched(
-        request,
-        method as HttpMethod,
-        path,
-        server,
-        remoteAddress,
+    if (this.#options.onSettled) {
+      return this.#observe(request, route?.info.path, () =>
+        this.#dispatchResolved(
+          request,
+          method as HttpMethod,
+          path,
+          route,
+          params,
+          server,
+          remoteAddress,
+        ),
       );
+    }
+    return this.#dispatchResolved(
+      request,
+      method as HttpMethod,
+      path,
+      route,
+      params,
+      server,
+      remoteAddress,
+    );
+  }
+
+  #dispatchResolved(
+    request: BunRequest,
+    method: HttpMethod,
+    path: string,
+    route: RouteRuntime | undefined,
+    params: Record<string, string> | undefined,
+    server?: Server<GatewaySocketData>,
+    remoteAddress?: string,
+  ): Response | Promise<Response> {
+    if (route === undefined)
+      return this.#dispatcher.handleUnmatched(request, method, path, server, remoteAddress);
     let injectedParams = false;
     if (params !== undefined && (server === undefined || !("params" in request))) {
       try {
@@ -311,7 +390,7 @@ export class HttpServer {
     return this.#dispatcher.handleRoute(
       route,
       request,
-      method as HttpMethod,
+      method,
       path,
       // When `request.params` is readable, let RequestContext read it directly instead of
       // allocating a ContextBag override for the same object.
@@ -519,7 +598,10 @@ export class HttpServer {
     const table: Record<string, Record<string, BunRouteHandler>> = Object.create(null);
     let hasTable = false;
     for (const { path, method, route } of nativeRoutes(this.#runtimes)) {
-      (table[path] ??= {})[method] = this.#dispatcher.buildNativeHandler(route, method);
+      const handler = this.#dispatcher.buildNativeHandler(route, method);
+      (table[path] ??= {})[method] = this.#options.onSettled
+        ? (req, srv) => this.#observe(req, route.info.path, () => handler(req, srv))
+        : handler;
       hasTable = true;
     }
     if (this.#gatewayRuntimes.length > 0) {

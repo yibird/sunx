@@ -44,7 +44,11 @@
 ## 输入校验
 
 - 路由声明直接作为 `@Get`/`@Post`/... 的第二个参数（或单参数 `{ path, ... }`）：`{ path?, params?, query?, headers?, body?, response?, responseMode?, status?, responseHeaders?, timeout?, preserveRawBody?, limits? }`。输入/输出源可以是 Standard Schema v1 兼容 schema，或 `createSchemaAdapter` 创建的 Adapter；装饰器执行时拒绝其他对象，并给出迁移错误提示。
-- `response` 支持单 `HttpSchema`（作用于当前路由默认/显式 2xx 成功状态码）或状态码映射表 `{ 200: SchemaA, 201: SchemaB }`。运行期策略由 `HttpModuleOptions.responseMode`（全局默认 `"strip"`）与 `RouteSchemas.responseMode`（单路由覆盖）共同控制：`"strip"` 按提取的 JSON Schema 预编译单趟白名单序列化器，自动剥离未声明敏感字段并直出 JSON；`"validate"` 先执行完整运行期响应校验（失败抛 `500` 且 `expose: false`），再按白名单序列化；`"none"` 仅用于 OpenAPI 生成，运行期零介入。
+- `response` 支持单 `HttpSchema`（作用于当前路由默认或显式指定的可带正文状态）或状态码映射表 `{ 200: SchemaA, 201: SchemaB }`。运行期策略由 `HttpModuleOptions.responseMode`（全局默认 `"strip"`）与 `RouteSchemas.responseMode`（单路由覆盖）共同控制：`"strip"` 按提取的 JSON Schema 预编译单趟白名单序列化器，自动剥离未声明敏感字段并直出 JSON；`"validate"` 先执行完整运行期响应校验（失败抛 `500` 且 `expose: false`），再按白名单序列化；`"none"` 仅用于 OpenAPI 生成，运行期零介入。
+- 函数式控制器合并字面量前缀（字符串或 `path`/`prefix` 选项）与子路由的参数和通配符，链式注册保留前缀，静态尾段不会额外开放任意键。动态 `string` 保留索引，显式 `params` Schema 优先。只有 `middleware` 等元数据的路由选项不会使路径类型退化。
+- 单条路由显式设置 `responseMode: "validate"` 时，普通同步或异步返回值按 Standard Schema 转换前的输入类型检查。对状态映射，先选显式 `status`，省略或明确为 `undefined` 时 POST 选 201，其余方法选 200；不会把文档中所有状态的返回结构合并成联合类型。独立处理器可用 `HttpHandler<S, Path, "POST">` 指定默认方法以检查 201；第三个类型参数可省略，原有 `HttpHandler<S, Path>` 不会猜测注册方法，仍可从 `S.status` 选择映射。方法类型不会更改实际注册方式。
+- 启动时检查整张响应映射的声明格式，保留完整 `RouteInfo.response` 供 OpenAPI 使用。普通返回值只为路由的显式或默认状态准备运行时序列化与校验，不调用其他状态的输出转换器。不能依赖转换器的执行次数来实现业务副作用。`strip` 命中可投影的 Schema 时，其他状态上缺少 JSON Schema 的 Adapter 不再触发校验路径：显式 200 返回 `null` 或 `undefined` 时正文为空，与单 Schema 一致，不再分别产生 JSON `null` 或 500。
+- 状态映射未命中、无法静态确定状态或映射项、仅全局设置模式、`strip`/`none`、输入不可推导的适配器不因此收窄。显式 `Response` 和无正文语义不变：省略状态时 `null`/`undefined` 可转为 204；显式指定 200 等带正文状态时，空值也必须符合对应 Schema 输入。这是类型层面的收紧，不是新增运行期校验。
 - 框架不包含验证器，也不依赖任何验证器包。Zod、Valibot、ArkType 等通过 Standard Schema 自动接入；用户自行安装。
 - 校验结果是处理器参数的顶层字段：`RouteContext<S, Path>` 的条件字段 `params` / `query` / `headers` / `body`。未声明的源保持原始形式（`params` 来自路径模板、`query` 是 `URLSearchParams`、`headers` 是 `Headers`、没有 `body`）；原始请求通过 `RouteContext.req` 读取。默认直接消费请求体，需保留原始体时启用 `preserveRawBody: true`；multipart 上传可通过 `limits` 约束 `maxFileSize` / `maxFiles` / `allowedMimeTypes`（超限返回 413/415）。中间件接收 `HttpContext`，始终看到校验前的原始值。
 - query 转普通对象：单值字符串、重复键数组；headers 键小写。未声明的输入源不读取、不解析。
@@ -75,7 +79,8 @@
 - `ErrorFilter` 是唯一的错误扩展点：继承它并重写 `handleError(error, ctx)`；默认实现输出 `{ statusCode, message, details? }`（传 `{ includeCode: true }` 且 `HttpError` 显式设置了 `code` 时附加 `code`），抛出 `Response` 直接透传，未知错误记录日志后返回通用 500，可通过 `super.handleError(error, ctx)` 复用。
 - `ErrorFilter` 在中间件链最内层终端内执行，保证错误日志携带外层追踪上下文且错误响应保留外层中间件响应头；外层仍保留安全兜底捕获中间件自身抛错。未匹配请求（404 / `OPTIONS` 预检）在存在全局中间件或自定义 `onError` 时走同一全局中间件与 `ErrorFilter` 管线。
 - `HttpModuleOptions.onError` 只接受继承 `ErrorFilter` 的类，不提供对象 mapper。类必须注册为唯一 class Provider，HttpServer 在启动期从容器解析，因此支持注入 Logger/Config 等依赖；未注册或多模块声明会导致启动失败。
-- 过滤器自身抛错时回退到通用 500，不会影响连接。
+- 过滤器自身抛错时回退到通用 500，不会影响连接。`HttpError.headers` 保留原始 Bun 输入；`error.toHeaders()` 每次返回独立可写的 Web `Headers`，无输入则返回空集合。
+- `HttpModuleOptions.onSettled(event: HttpSettledEvent)` 是可选的只读观察点。每次 HTTP 分发最多通知一次，取最终响应与客户端提前中止两者中先发生的结果。`method` 为请求方法，`path` 不含查询串，`route` 是命中模板或 `undefined`，`requestId` 取响应 `X-Request-Id`。无响应时 `status` 为 `null`，`aborted` 表示请求信号已取消；框架超时以实际映射后的状态为准。`durationMs` 从进入分派执行到该结果，不包含网络传输、流尾或后续资源清理。适用于注入、原生及回退 HTTP，非 WebSocket 升级。事件冻结，不等待观察者返回的 Promise。
 - 中间件与处理器抛出的错误走同一映射；已写入的 Cookie 会合并进成功、错误与 504 响应。
 
 ## Cookie 与内置 Session

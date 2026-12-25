@@ -2,7 +2,9 @@
 
 从 Sunx 路由已有的校验 Schema 生成 OpenAPI 3.1 / 3.2 文档，并提供可插拔的文档 UI（Scalar、Swagger UI 或自定义 Renderer）。
 
-请求侧以运行时 Schema 为唯一来源；响应侧只记录显式 `@ApiResponse`，不做响应校验。生成器本体同步；异步贡献者与 `forRootAsync` 使用异步入口，不需要容器、服务器或 `@sunxjs/transform` preload。
+请求侧以运行时 Schema 为唯一来源；响应侧自动读取路由的 `response`（单个 Schema 或状态码映射），有输入校验且声明业务 400 时用 `anyOf` 同时描述业务响应和 `ValidationError`。可用 `@ApiResponse` 按状态码补充或覆盖。1xx、204、205、304 仅生成说明，不能用 `@ApiResponse` 为其声明响应体 Schema。生成器不执行运行时响应校验。
+
+生成器本体同步；异步贡献者与 `forRootAsync` 使用异步入口，不需要容器、服务器或 `@sunxjs/transform` preload。
 
 可运行示例见 [`examples/basic.ts`](./examples/basic.ts)：
 
