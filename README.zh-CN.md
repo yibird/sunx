@@ -1,6 +1,6 @@
 <div align="center">
   <a href="https://yibird.github.io/sunx/" target="_blank" rel="noopener noreferrer">
-    <img src="./docs/docs/public/logo.svg" alt="Sunx Logo" width="88" height="88" />
+    <img src="https://yibird.github.io/sunx/logo.svg" alt="Sunx Logo" width="88" height="88" />
   </a>
   <h1>Sunx</h1>
   <p>基于 Bun + TypeScript 的模块化高性能后端基础设施框架（<code>@sunxjs/*</code>）</p>

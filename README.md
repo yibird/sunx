@@ -1,6 +1,6 @@
 <div align="center">
   <a href="https://yibird.github.io/sunx/en/" target="_blank" rel="noopener noreferrer">
-    <img src="./docs/docs/public/logo.svg" alt="Sunx Logo" width="88" height="88" />
+    <img src="https://yibird.github.io/sunx/logo.svg" alt="Sunx Logo" width="88" height="88" />
   </a>
   <h1>Sunx</h1>
   <p>Modular Backend Infrastructure at Bun Speed (<code>@sunxjs/*</code>)</p>
