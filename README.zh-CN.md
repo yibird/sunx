@@ -62,7 +62,9 @@
 | `@sunxjs/typeorm` | TypeORM 1.x 集成：TC39 Stage 3 实体装饰器、`BunSqliteDriver`、SQLite 串行队列与 `@Transactional()` |
 | `@sunxjs/testing` | 零依赖测试底座：`Test.createTestingModule()`、`overrideModule()`、自动 Mock、零端口 HTTP 客户端、随机端口 `TestServer`、事件录制与虚拟时钟 |
 
-全部 36 个核心、CLI、协议、按需 HTTP 中间件（`middlewares/*`）、数据、测试与基础设施包均已提供完整实现、类型契约、构建产物与高覆盖率测试。
+仓库共有 38 个 workspace 包，均构建 ESM 与 `.d.ts`。上表除 HTTP 核心外，还列出 16 个可独立安装的 `@sunxjs/http-*` 中间件包。
+
+[HTTP 状态映射示例](./packages/http/README.md#从函数式路由到状态映射) 无需监听端口，可直接验证 GET 默认 200、POST 默认 201 与显式 202 的响应。
 
 ## 快速开始
 

@@ -171,6 +171,8 @@ const routeSchema = defineRouteSchemas({ params: EvenIdParams });
 
 ## `defineRouteSchemas` and `RouteContext<S, Path>` Inference
 
+Functional controllers infer parameters from both the controller prefix and the child path. With `defineController("/org/:org", ...)`, `/info` has `org` and `/users/:id` has `org` and `id`. An explicit `params` schema takes precedence.
+
 `defineRouteSchemas` returns the exact object passed in with zero runtime overhead. Its sole purpose is preserving literal schema types via TypeScript `const` type parameters so `RouteContext<typeof schema, Path>` infers all four input sources accurately:
 
 | Input Source | When Schema Is Declared | When Schema Is Omitted | Raw Value Passed to Validator |
@@ -328,6 +330,12 @@ In `@sunxjs/http`, declaring `response` in `RouteSchemas` **does more than gener
 | `"strip"` (**Global default**) | Extracts the output JSON Schema at startup and compiles a fixed-property whitelist serializer that **emits the JSON string in a single pass**, stripping every undeclared property (including nested objects, arrays, nullable unions, `$defs`, and discriminated unions) | **Zero intermediate cloned objects**, stays on zero-middleware fast paths, prevents accidental data leaks at full speed |
 | `"validate"` | Executes full Standard Schema / `SchemaAdapter` runtime validation (including output transforms); on mismatch, throws an unexposed `500 Internal Server Error` (`expose: false`, logged as `http.error.hidden`), then serializes via the compiled whitelist | Strict contract enforcement for financial/core endpoints, integration tests, and canary rollouts |
 | `"none"` | Skips runtime projection and validation altogether, serializing directly with `JSON.stringify` | Pure OpenAPI documentation without runtime intervention |
+
+With an explicit route-level `responseMode: "validate"`, TypeScript checks ordinary sync and async results against the Standard Schema **input** (before transforms). For `{ 200: User, 201: Created, 400: Problem }`, GET selects `User` and POST selects `Created` by default. An explicit numeric `status` takes priority; `status: undefined` uses the method default. Documenting a 400 does not allow a GET handler to return `Problem` as a successful result.
+
+Inline handlers infer the method from registration. For a standalone handler, use `HttpHandler<typeof schemas, "/:id", "POST">` to check the 201 result at the point of assignment. Without the method, a standalone handler does not assume a default status, but it can still use `schemas.status`. The third type parameter does not change runtime registration.
+
+An unresolved map entry, a global mode alone or an adapter with unknown input does not narrow the result. An explicit `Response` still passes through. The runtime prepares only the selected status and falls back to normal serialization for an unmapped status. OpenAPI still reads the full map and omits automatic content for bodyless 204, 205 and 304 responses.
 
 Configure the global default via `HttpModule.forRoot({ responseMode: "strip" })` and override individual routes with `responseMode` as needed:
 

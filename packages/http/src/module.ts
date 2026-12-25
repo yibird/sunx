@@ -53,6 +53,19 @@ export interface HttpShutdownOptions {
   readonly timeout?: number;
   readonly allowDuringDrain?: (request: Request) => boolean;
 }
+export interface HttpSettledEvent {
+  readonly method: string;
+  readonly path: string;
+  /** Matched route template, absent for unmatched requests. */
+  readonly route: string | undefined;
+  /** Final response status, or null if the request ended before a response was available. */
+  readonly status: number | null;
+  readonly aborted: boolean;
+  readonly durationMs: number;
+  /** Value of the final response's X-Request-Id header, when present. */
+  readonly requestId: string | undefined;
+}
+
 export interface HttpModuleOptions {
   readonly imports?: readonly ModuleInput[];
   readonly prefix?: string;
@@ -65,6 +78,8 @@ export interface HttpModuleOptions {
   readonly session?: boolean | SessionOptions<object>;
   readonly shutdown?: HttpShutdownOptions;
   readonly onError?: ErrorFilterClass;
+  /** Once per dispatched HTTP request, on final response or earlier client cancellation. */
+  readonly onSettled?: (event: HttpSettledEvent) => void;
   readonly timeout?: number;
   /** 全局默认响应 Schema 运行期策略（`"strip"` | `"validate"` | `"none"`，默认 `"strip"`）。 */
   readonly responseMode?: ResponseSchemaMode;

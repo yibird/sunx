@@ -62,7 +62,9 @@ Explicit module boundaries, zero-reflection constructor dependency injection, de
 | `@sunxjs/typeorm` | TypeORM 1.x integration with TC39 Stage 3 entity decorators, `BunSqliteDriver`, SQLite turn serialization & `@Transactional()` |
 | `@sunxjs/testing` | Zero-dependency testing harness: `Test.createTestingModule()`, `overrideModule()`, auto-mocking, zero-port HTTP client, ephemeral `TestServer`, event recorder & virtual clock |
 
-All 36 core, CLI, transport, HTTP middleware (`middlewares/*`), data, testing, and infrastructure packages ship with full ESM + `.d.ts` builds, public API compatibility contracts, and test suites.
+All 38 workspace packages ship ESM + `.d.ts` builds. The table above lists the 16 independently installable `@sunxjs/http-*` middleware packages alongside the HTTP core.
+
+Try the [HTTP status-map example](./packages/http/README.md#从函数式路由到状态映射) without opening a port. It checks the default GET 200 and POST 201 responses and an explicit 202 override.
 
 ## Quick Start
 

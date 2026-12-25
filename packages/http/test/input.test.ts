@@ -1,8 +1,12 @@
 import { expect, test } from "bun:test";
 import {
   Controller,
+  defineController,
   defineRouteSchemas,
   Get,
+  type ControllerRouteBuilder,
+  type HttpHandler,
+  type HttpMiddlewareFn,
   type InferSchemaOutput,
   type RouteContext,
   type RouteParams,
@@ -43,6 +47,10 @@ type _Output = Assert<InferSchemaOutput<typeof NumberId> extends number ? true :
 type _Root = Assert<RouteParams<"/"> extends Readonly<Record<string, string>> ? true : false>;
 type _Single = Assert<RouteParams<"/users/:id"> extends { id: string } ? true : false>;
 type _Wildcard = Assert<RouteParams<"/files/*"> extends { "*": string } ? true : false>;
+type TenSegments = "/a/b/c/d/e/f/g/h/i/j";
+type FiftySegments = `${TenSegments}${TenSegments}${TenSegments}${TenSegments}${TenSegments}`;
+type LongParams = RouteParams<`${FiftySegments}/:id${FiftySegments}`>;
+type _LongPath = Assert<LongParams extends { id: string } ? true : false>;
 
 type UndefSchemas = RouteContext<
   { params: undefined; query: undefined; headers: undefined; body: undefined },
@@ -69,6 +77,56 @@ test("Input derives validated sources and raw path params from schema literals",
     void missing;
   };
   void _typeChecks;
+
+  const _builderPaths = (r: ControllerRouteBuilder, mw: HttpMiddlewareFn, dynamic: string) => {
+    const byId: HttpHandler<{}, "/users/:id"> = (ctx) => ctx.params.id;
+    r.get("/users/:id", { middleware: [mw] }, byId);
+    r.route("GET", { path: "/users/:id", status: 200 }, byId);
+    const create: HttpHandler<{ body: typeof CreateUser }> = (ctx) => ctx.body;
+    r.post({ path: "/users", body: CreateUser }, create);
+    r.route("POST", "/users", { body: CreateUser, middleware: [mw] }, create);
+    // @ts-expect-error A predeclared handler still requires a matching path.
+    r.get("/users/:other", { middleware: [mw] }, byId);
+    r.get("/users/:id", { middleware: [mw] }, (ctx) => {
+      // @ts-expect-error Middleware does not introduce new parameters.
+      void ctx.params.other;
+      return ctx.params.id satisfies string;
+    });
+    r.route("GET", "/users/:id/details", { metadata: [] }, (ctx) => {
+      // @ts-expect-error A static suffix does not introduce an index signature.
+      void ctx.params.details;
+      return ctx.params.id satisfies string;
+    });
+    // @ts-expect-error Static paths have no named parameters.
+    r.get("/users", (ctx) => ctx.params.id);
+    r.get(dynamic, (ctx) => ctx.params["id"] satisfies string | undefined);
+    r.get(`/users/${dynamic}`, (ctx) => ctx.params["id"] satisfies string | undefined);
+    r.get("/users/:id/files/*", (ctx) => ctx.params.id + ctx.params["*"]);
+    r.get("/proxy/*/:id", (ctx) => ctx.params["*"] + ctx.params.id);
+    r.get("/:id", { middleware: [mw], params: NumberId }, (ctx) => ({
+      id: ctx.params satisfies number,
+    }));
+    r.sse("/events/:id", { middleware: [mw] }, (ctx) => ctx.text(ctx.params.id));
+  };
+  void _builderPaths;
+
+  defineController("/org/:org", (r) => {
+    r.get((ctx) => ctx.params.org satisfies string)
+      .get("/users/:id", (ctx) => {
+        // @ts-expect-error A controller prefix does not permit arbitrary params.
+        void ctx.params.unknown;
+        return [ctx.params.org, ctx.params.id] satisfies [string, string];
+      })
+      .route("GET", { path: "/info" }, (ctx) => ctx.params.org satisfies string)
+      .sse("/events", (ctx) => ctx.text(ctx.params.org));
+  });
+  defineController({ path: "/org/:id" }, (r) => {
+    r.get({ path: "/info" }, (ctx) => ctx.params.id satisfies string);
+    r.get("/validated", Params, (ctx) => ({ id: ctx.params satisfies number }));
+  });
+  defineController({ prefix: "/org/:org" }, (r) => {
+    r.route("GET", "/users/:id", { metadata: [] }, (ctx) => ctx.params.org + ctx.params.id);
+  });
 });
 
 test("route decorators accept schemas directly and infer the handler input", () => {

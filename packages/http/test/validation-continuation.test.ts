@@ -18,6 +18,37 @@ function fixture(): HttpContext {
   } as HttpContext;
 }
 
+test("sync and suspended validation collect the same issues without consuming later sources twice", async () => {
+  for (const pause of [undefined, "params", "query", "headers", "body"]) {
+    const calls: string[] = [];
+    const schema = createSchemaAdapter((_, { source }) => {
+      calls.push(source);
+      const result = source === "query" ? { value: undefined } : { issues: [{ message: source }] };
+      return source === pause ? Promise.resolve(result) : result;
+    });
+    const validate = compileRouteValidator({
+      params: schema,
+      query: schema,
+      headers: schema,
+      body: schema,
+    });
+    const error = await Promise.resolve()
+      .then(() => validate(fixture()))
+      .catch((cause: unknown) => cause);
+    expect(error).toBeInstanceOf(HttpValidationError);
+    expect((error as HttpValidationError).issues.map((i) => i.source)).toEqual([
+      "params",
+      "headers",
+      "body",
+    ]);
+    expect(calls).toEqual(["params", "query", "headers", "body"]);
+  }
+  const empty = createSchemaAdapter(() => ({ value: undefined }));
+  const sync = compileRouteValidator({ params: empty, query: empty, headers: empty })(fixture());
+  expect(sync).not.toBeInstanceOf(Promise);
+  expect(Object.keys(sync)).toEqual(["params", "query", "headers"]);
+});
+
 test("async validation preserves issue order before and after suspension", async () => {
   const fail = createSchemaAdapter((_, { source }) => ({ issues: [{ message: source }] }));
   const later = createSchemaAdapter(async (_, { source }) => ({ issues: [{ message: source }] }));

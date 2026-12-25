@@ -4,6 +4,7 @@ export type {
   ControllerInput,
   HttpModuleAsyncOptions,
   HttpModuleOptions,
+  HttpSettledEvent,
   HttpShutdownOptions,
   MiddlewareEntry,
   MiddlewareInput,

@@ -3,7 +3,9 @@ import * as fc from "fast-check";
 import {
   compileRouteMatcher,
   joinRoutePath,
+  lastMatchedParams,
   matchCompiledRoute,
+  matchRouteFast,
   normalizePrefix,
 } from "../../src/routing/index.ts";
 
@@ -79,6 +81,38 @@ test("matcher precedence is static > param > wildcard regardless of registration
     expect(matchCompiledRoute(matcher, "GET", "/a/x/y")?.route.tag).toBe("wildcard");
     expect(matchCompiledRoute(matcher, "POST", "/a/b")).toBeUndefined();
     expect(matchCompiledRoute(matcher, "GET", "/b")).toBeUndefined();
+  }
+});
+
+test("both matcher entry points agree on root, backtracking, terminal params and wildcards", () => {
+  const paths = [
+    "/*",
+    "/files/*",
+    "/files/:id",
+    "/files/special/detail",
+    "/files/:id/info",
+    "/health",
+  ];
+  const matcher = compileRouteMatcher(
+    paths.map((path) => ({ info: { method: "GET" as const, path } })),
+  );
+  for (const [path, template, params] of [
+    ["/files/42", "/files/:id", { id: "42" }],
+    ["/files/special", "/files/:id", { id: "special" }],
+    ["/files/special/info", "/files/:id/info", { id: "special" }],
+    ["/files/special/detail", "/files/special/detail", undefined],
+    ["/files/", "/files/*", { "*": "" }],
+    ["/files/a%2Fb/sub", "/files/*", { "*": "a/b/sub" }],
+    ["/", "/*", { "*": "" }],
+    ["/health", "/health", undefined],
+  ] as const) {
+    const normal = matchCompiledRoute(matcher, "GET", path);
+    expect(normal?.route.info.path).toBe(template);
+    expect(normal?.params).toEqual(params);
+    expect(matchRouteFast(matcher, "GET", path)).toBe(normal?.route);
+    expect(lastMatchedParams).toEqual(params);
+    expect(matchRouteFast(matcher, "POST", path)).toBeUndefined();
+    expect(lastMatchedParams).toBeUndefined();
   }
 });
 

@@ -1,6 +1,6 @@
 // @sunxjs/transform-ignore
 import { HttpDefinitionError } from "../errors/index.ts";
-import type { RouteContext } from "../routing/types.ts";
+import type { HandlerReturn, RouteContext } from "../routing/types.ts";
 import type { HttpMethod } from "../types.ts";
 import { assertRouteSchemas } from "../validation/schema.ts";
 import type { RouteSchemas } from "../validation/types.ts";
@@ -54,29 +54,29 @@ export function resolveDecoratorArgs(
   );
 }
 
-export interface VerbDecorator {
+export interface VerbDecorator<Method extends HttpMethod = HttpMethod> {
   <const S extends RouteSchemas & { readonly path: string }>(
     schemas: S,
-  ): <H extends (ctx: RouteContext<S, S["path"]>) => unknown>(
+  ): <H extends (ctx: RouteContext<S, S["path"]>) => HandlerReturn<S, Method, unknown>>(
     value: H,
     meta: ClassMethodDecoratorContext,
   ) => H;
   <const Path extends string = "/", const S extends RouteSchemas = {}>(
     path?: Path,
     schemas?: S,
-  ): <H extends (ctx: RouteContext<S, Path>) => unknown>(
+  ): <H extends (ctx: RouteContext<S, Path>) => HandlerReturn<S, Method, unknown>>(
     value: H,
     meta: ClassMethodDecoratorContext,
   ) => H;
 }
 
-const verb = (method: HttpMethod): VerbDecorator => {
+const verb = <Method extends HttpMethod>(method: Method): VerbDecorator<Method> => {
   const label = `@${method[0]}${method.slice(1).toLowerCase()}`;
   return ((pathOrSchemas: string | RouteSchemas = "/", maybeSchemas?: RouteSchemas) => {
     const { path, schemas } = resolveDecoratorArgs(label, pathOrSchemas, maybeSchemas);
     return <H>(value: H, ctx: ClassMethodDecoratorContext): H =>
       registerRoute(method, path, schemas, false, value, ctx);
-  }) as VerbDecorator;
+  }) as VerbDecorator<Method>;
 };
 
 export const Get = verb("GET");

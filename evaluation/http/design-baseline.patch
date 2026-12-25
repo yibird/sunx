@@ -1,0 +1,153 @@
+diff --git a/src/server/compiler.ts b/src/server/compiler.ts
+index 589a0ae..c97d9ee 100644
+--- a/src/server/compiler.ts
++++ b/src/server/compiler.ts
+@@ -356,11 +356,10 @@ export async function compileHttpServer(deps: ServerCompileDeps): Promise<Server
+       const dup = routeKeys.get(sk);
+       if (dup) {
+         const ex = `${route.info.method} ${route.info.path}`;
+-        const owners = `${dup.controller}.${dup.handler} (${dup.module}) and ${name}.${route.info.handler} (${route.info.module})`;
+         throw new HttpDefinitionError(
+           dup.path === route.info.path
+-            ? `Route collision: ${ex} is declared by ${owners}. Check for duplicate registration.`
+-            : `Route collision: ${ex} conflicts with ${dup.method} ${dup.path} (declared by ${owners}). Parameter names do not distinguish routes.`,
++            ? `Route collision: ${ex} is declared by ${dup.controller}.${dup.handler} and ${name}.${route.info.handler}.`
++            : `Route collision: ${ex} conflicts with ${dup.method} ${dup.path} (declared by ${dup.controller}.${dup.handler} and ${name}.${route.info.handler}).`,
+         );
+       }
+       routeKeys.set(sk, route.info);
+diff --git a/src/server/route-compiler.ts b/src/server/route-compiler.ts
+index add3cbd..0906238 100644
+--- a/src/server/route-compiler.ts
++++ b/src/server/route-compiler.ts
+@@ -14,7 +14,6 @@ import {
+ import type { DiscoveredRoute } from "../routing/types.ts";
+ import { SseStream } from "../sse/stream.ts";
+ import type { HttpContext, HttpMiddleware } from "../types.ts";
+-import { isSchemaAdapter, isStandardSchema } from "../validation/schema.ts";
+ import type { RouteInput } from "../validation/types.ts";
+ import type { ServerCompileDeps } from "./compiler.ts";
+ import { RouteRuntimeRecord, type RouteRuntime } from "./types.ts";
+@@ -70,24 +69,10 @@ export function buildRouteRuntime(
+   const defaultStatus = isSse ? 200 : defaultStatusFor(route.info.method);
+   const preparedHeaders = prepareResponseHeaders(route.responseHeaders);
+   const effectiveResponseMode = schemas?.responseMode ?? deps.responseMode;
+-  // Only ordinary results use a route-selected schema. Raw responses and implicit 204s bypass it.
+-  let response = schemas?.response;
+-  if (
+-    response !== undefined &&
+-    !isSse &&
+-    effectiveResponseMode !== "none" &&
+-    !isStandardSchema(response) &&
+-    !isSchemaAdapter(response)
+-  ) {
+-    const code = status ?? defaultStatus;
+-    response = Object.prototype.propertyIsEnumerable.call(response, code)
+-      ? response[code]
+-      : undefined;
+-  }
+   const compiledResponse =
+-    response !== undefined && validation !== undefined
++    schemas?.response !== undefined && validation !== undefined
+       ? validation.compileResponseProcessor(
+-          response,
++          schemas.response,
+           effectiveResponseMode,
+           status,
+           defaultStatus,
+@@ -135,31 +120,27 @@ export function buildRouteRuntime(
+       ? validation!.compileRouteValidator(schemas)
+       : undefined;
+
+-  // An unmatched status leaves ordinary serialization to the caller. SSE ownership stays tier-specific.
+-  const renderValidated =
+-    asyncResponseProcessor &&
+-    ((out: unknown, ctx: HttpContext) => {
+-      const code = status ?? (out === null || out === undefined ? 204 : defaultStatus);
+-      if (isBodylessStatus(code)) return undefined;
+-      const serialized = asyncResponseProcessor(out, code, ctx);
+-      if (isThenableObject(serialized)) {
+-        return Promise.resolve(serialized).then((body) =>
+-          body === null
+-            ? serializeBody(out, preparedHeaders, status, defaultStatus)
+-            : buildSerializedJsonResponse(body, code, preparedHeaders),
+-        );
+-      }
+-      return serialized === null
+-        ? undefined
+-        : buildSerializedJsonResponse(serialized, code, preparedHeaders);
+-    });
+   const applyFastResponseValidation =
+-    fast && renderValidated
+-      ? (out: unknown, ctx: HttpContext) =>
+-          out instanceof Response || out instanceof SseStream
++    fast && asyncResponseProcessor !== undefined
++      ? (out: unknown, ctx: HttpContext): unknown => {
++          if (out instanceof Response || out instanceof SseStream) return out;
++          const resolvedStatus =
++            out === null || out === undefined ? (status ?? 204) : (status ?? defaultStatus);
++          if (isBodylessStatus(resolvedStatus)) return out;
++          const serialized = asyncResponseProcessor(out, resolvedStatus, ctx);
++          if (isThenableObject(serialized)) {
++            return Promise.resolve(serialized).then((body) =>
++              body === null
++                ? serializeBody(out, preparedHeaders, status, defaultStatus)
++                : buildSerializedJsonResponse(body, resolvedStatus, preparedHeaders),
++            );
++          }
++          return serialized === null
+             ? out
+-            : (renderValidated(out, ctx) ?? out)
++            : buildSerializedJsonResponse(serialized, resolvedStatus, preparedHeaders);
++        }
+       : undefined;
++
+   const wrapFastResult =
+     applyFastResponseValidation !== undefined
+       ? (raw: unknown, ctx: HttpContext): unknown =>
+@@ -223,10 +204,24 @@ export function buildRouteRuntime(
+       if (out instanceof Response) return out;
+       if (out instanceof SseStream)
+         return deps.trackSse(out, ctx as RequestContext, preparedHeaders?.raw);
+-      return (
+-        renderValidated?.(out, ctx) ??
+-        serializeBody(out, preparedHeaders, status, defaultStatus, syncResponseSerializer)
+-      );
++      if (asyncResponseProcessor !== undefined) {
++        const resolvedStatus =
++          out === null || out === undefined ? (status ?? 204) : (status ?? defaultStatus);
++        if (!isBodylessStatus(resolvedStatus)) {
++          const serialized = asyncResponseProcessor(out, resolvedStatus, ctx);
++          if (isThenableObject(serialized)) {
++            return Promise.resolve(serialized).then((body) =>
++              body === null
++                ? serializeBody(out, preparedHeaders, status, defaultStatus)
++                : buildSerializedJsonResponse(body, resolvedStatus, preparedHeaders),
++            );
++          }
++          if (serialized !== null) {
++            return buildSerializedJsonResponse(serialized, resolvedStatus, preparedHeaders);
++          }
++        }
++      }
++      return serializeBody(out, preparedHeaders, status, defaultStatus, syncResponseSerializer);
+     };
+     const catchRespond = (out: Promise<Response>, ctx: HttpContext): Promise<Response> =>
+       out.catch((e) => deps.mapError(e, ctx));
+diff --git a/src/server/settlement.ts b/src/server/settlement.ts
+index c0a8623..28163c7 100644
+--- a/src/server/settlement.ts
++++ b/src/server/settlement.ts
+@@ -334,7 +334,11 @@ export class RequestSettlement {
+         }
+         const route = slot.route!;
+         this._releaseSettleSlot(slot);
+-        return this._finishFastSlow(route, ctx, val);
++        try {
++          return this._finishAsync(route, ctx, val);
++        } catch (err) {
++          return this.finishError(ctx, err);
++        }
+       },
+       onChainOk: (r: Response): Response | Promise<Response> => {
+         const ctx = slot.ctx as RequestContext;

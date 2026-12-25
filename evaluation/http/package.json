@@ -1,0 +1,24 @@
+{
+  "name": "sunx-http-independent-evaluation",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@sunxjs/auth": "file:../../packages/auth",
+    "@sunxjs/core": "file:../../packages/core",
+    "@sunxjs/http": "file:../../packages/http",
+    "@sunxjs/http-cors": "file:../../middlewares/cors",
+    "@sunxjs/http-rate-limit": "file:../../middlewares/rate-limit",
+    "@sunxjs/openapi": "file:../../packages/open-api",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@sinclair/typebox": "0.34.52",
+    "elysia": "1.4.34",
+    "exact-mirror": "0.2.9",
+    "fastify": "5.12.10",
+    "file-type": "21.3.4",
+    "hono": "5.0.5",
+    "openapi-types": "12.1.3",
+    "typescript": "5.9.3"
+  }
+}

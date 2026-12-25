@@ -176,6 +176,33 @@ describe("generateDocument", () => {
     });
   });
 
+  test("keeps both business and validation 400 schemas unless ApiResponse overrides them", () => {
+    const response = { 400: schemaWith({ type: "string" }) };
+    @Controller("/errors")
+    class Errors {
+      @Get("/both", { query: Query, response, status: 400 })
+      both() {
+        return "busy";
+      }
+
+      @ApiResponse({ 400: { description: "Custom error", schema: { type: "integer" } } })
+      @Get("/custom", { query: Query, response })
+      custom() {
+        return null;
+      }
+    }
+    const { paths } = generateDocument({ ...info, controllers: [Errors] }).document;
+    expect(
+      paths["/errors/both"]?.get?.responses[400]?.content?.["application/json"]?.schema,
+    ).toEqual({
+      anyOf: [{ type: "string" }, { $ref: "#/components/schemas/ValidationError" }],
+    });
+    expect(paths["/errors/custom"]?.get?.responses[400]).toEqual({
+      description: "Custom error",
+      content: { "application/json": { schema: { type: "integer" } } },
+    });
+  });
+
   test("lifts $defs into components and references request bodies", () => {
     const create = document.paths["/users"]?.post;
     expect(create?.requestBody).toEqual({
@@ -250,24 +277,98 @@ test("class and method ApiDoc compose per field", () => {
   expect(find?.description).toBe("Reads one user.");
 });
 
-test("rejects response schemas on 204 and invalid statuses", () => {
+const bodylessRouteStatuses = [204, 205, 304] as const;
+const bodylessStatuses = [100, ...bodylessRouteStatuses] as const;
+
+test.each([200, 201, ...bodylessRouteStatuses])(
+  "documents a single route schema for status %i",
+  (status) => {
+    @Controller("/single")
+    class SingleController {
+      @Get("/", { status, response: PublicUser })
+      read() {
+        return null;
+      }
+    }
+
+    const { document } = generateDocument({ ...info, controllers: [SingleController] });
+    const response = document.paths["/single"]?.get?.responses[status];
+    if (status === 200 || status === 201) {
+      expect(response?.content?.["application/json"]?.schema).toEqual({
+        $ref: "#/components/schemas/PublicUser",
+      });
+    } else {
+      expect(response).toStrictEqual({ description: expect.any(String) });
+      expect(document.components.schemas).not.toHaveProperty("PublicUser");
+    }
+  },
+);
+
+test("keeps status map entries without converting bodyless schemas", () => {
+  @Controller("/mapped")
+  class MappedController {
+    @Get("/", {
+      response: {
+        100: opaque,
+        200: PublicUser,
+        201: PublicUser,
+        204: opaque,
+        205: opaque,
+        304: opaque,
+      },
+    })
+    read() {
+      return null;
+    }
+  }
+
+  const { document, warnings } = generateDocument({ ...info, controllers: [MappedController] });
+  const responses = document.paths["/mapped"]?.get?.responses;
+  for (const status of bodylessStatuses) {
+    expect(responses?.[status]).toStrictEqual({ description: expect.any(String) });
+  }
+  for (const status of [200, 201]) {
+    expect(responses?.[status]?.content?.["application/json"]?.schema).toEqual({
+      $ref: "#/components/schemas/PublicUser",
+    });
+  }
+  expect(warnings).toEqual([]);
+});
+
+test("preserves explicit descriptions for bodyless responses alongside response schemas", () => {
+  @Controller("/explicit")
+  class ExplicitController {
+    @ApiResponse(205, { description: "Reset the form" })
+    @ApiResponse(200, { schema: PublicUser })
+    @Get("/")
+    read() {
+      return null;
+    }
+  }
+
+  const { document } = generateDocument({ ...info, controllers: [ExplicitController] });
+  const responses = document.paths["/explicit"]?.get?.responses;
+  expect(responses?.[205]).toStrictEqual({ description: "Reset the form" });
+  expect(responses?.[200]?.content?.["application/json"]?.schema).toEqual({
+    $ref: "#/components/schemas/PublicUser",
+  });
+});
+
+test.each(bodylessStatuses)("rejects explicit response schemas on %i", (status) => {
   @Controller("/bad")
   class BadController {
-    @ApiResponse({ 204: { schema: PublicUser } })
+    @ApiResponse({ [status]: { schema: PublicUser } })
     @Get("/")
     bad() {
       return null;
     }
   }
-  const badFeature = defineModule({ name: "Bad", providers: [BadController] });
-  expect(() =>
-    generateDocument({
-      title: "API",
-      version: "1",
-      controllers: [{ controller: BadController, module: badFeature }],
-    }),
-  ).toThrow(/cannot declare a response schema/);
+  expect(() => generateDocument({ ...info, controllers: [BadController] })).toThrow(
+    `@ApiResponse(${status}) cannot declare a response schema`,
+  );
+});
 
+test("rejects invalid response statuses", () => {
   @Controller("/bad-status")
   class BadStatusController {
     @ApiResponse({ 42: { description: "Nope" } })

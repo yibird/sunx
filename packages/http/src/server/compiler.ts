@@ -356,10 +356,11 @@ export async function compileHttpServer(deps: ServerCompileDeps): Promise<Server
       const dup = routeKeys.get(sk);
       if (dup) {
         const ex = `${route.info.method} ${route.info.path}`;
+        const owners = `${dup.controller}.${dup.handler} (${dup.module}) and ${name}.${route.info.handler} (${route.info.module})`;
         throw new HttpDefinitionError(
           dup.path === route.info.path
-            ? `Route collision: ${ex} is declared by ${dup.controller}.${dup.handler} and ${name}.${route.info.handler}.`
-            : `Route collision: ${ex} conflicts with ${dup.method} ${dup.path} (declared by ${dup.controller}.${dup.handler} and ${name}.${route.info.handler}).`,
+            ? `Route collision: ${ex} is declared by ${owners}. Check for duplicate registration.`
+            : `Route collision: ${ex} conflicts with ${dup.method} ${dup.path} (declared by ${owners}). Parameter names do not distinguish routes.`,
         );
       }
       routeKeys.set(sk, route.info);

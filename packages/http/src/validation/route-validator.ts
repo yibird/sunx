@@ -42,7 +42,6 @@ function compileSourceValidator(schema: HttpSchema, source: SchemaSource): Compi
     fn.call(adapter, value, { source, request: ctx.request, route: ctx.route });
 }
 
-const VALIDATION_FAILED = Symbol("sunx.http.validationFailed");
 const VALIDATION_ERR_HEADERS = { "content-type": "application/json; charset=utf-8" } as const;
 
 function buildValidationErrorResponse(issues: readonly HttpValidationIssue[]): Response {
@@ -76,22 +75,6 @@ function collectIssues(
     }
   }
   return target;
-}
-
-function unwrapSyncStep(
-  res: unknown,
-  source: SchemaSource,
-  issuesRef: { list: HttpValidationIssue[] | undefined },
-): unknown {
-  if (!res || typeof res !== "object") throw invalidAdapterError(source);
-  const rawIssues = (res as { issues?: unknown }).issues;
-  if (rawIssues !== undefined) {
-    issuesRef.list = collectIssues(rawIssues, source, issuesRef.list);
-    return VALIDATION_FAILED;
-  }
-  const val = (res as { value?: unknown }).value;
-  if (val === undefined && !("value" in res)) throw invalidAdapterError(source);
-  return val;
 }
 
 function applyValidationResult(
@@ -194,7 +177,7 @@ export function compileRouteValidator(
 
   return (ctx: HttpContext): RouteInput | Promise<RouteInput> => {
     const input: Record<string, unknown> = {};
-    const issuesRef: { list: HttpValidationIssue[] | undefined } = { list: undefined };
+    let issues: HttpValidationIssue[] | undefined;
     if (pFn !== undefined) {
       const r0 = pFn(ctx.params, ctx);
       if (isThenableObject(r0)) {
@@ -209,11 +192,10 @@ export function compileRouteValidator(
           ctx,
           1,
           input,
-          issuesRef.list,
+          issues,
         );
       }
-      const v0 = unwrapSyncStep(r0, "params", issuesRef);
-      if (v0 !== VALIDATION_FAILED) input.params = v0;
+      issues = applyValidationResult(r0, "params", input, issues);
     }
     if (qFn !== undefined) {
       const r1 = qFn(readQueryObj(ctx), ctx);
@@ -229,11 +211,10 @@ export function compileRouteValidator(
           ctx,
           2,
           input,
-          issuesRef.list,
+          issues,
         );
       }
-      const v1 = unwrapSyncStep(r1, "query", issuesRef);
-      if (v1 !== VALIDATION_FAILED) input.query = v1;
+      issues = applyValidationResult(r1, "query", input, issues);
     }
     if (hFn !== undefined) {
       const r2 = hFn(headersToObj(ctx.headers), ctx);
@@ -249,11 +230,10 @@ export function compileRouteValidator(
           ctx,
           3,
           input,
-          issuesRef.list,
+          issues,
         );
       }
-      const v2 = unwrapSyncStep(r2, "headers", issuesRef);
-      if (v2 !== VALIDATION_FAILED) input.headers = v2;
+      issues = applyValidationResult(r2, "headers", input, issues);
     }
     if (bFn !== undefined) {
       return finishCompiledValidationAsync(
@@ -267,10 +247,10 @@ export function compileRouteValidator(
         ctx,
         3,
         input,
-        issuesRef.list,
+        issues,
       );
     }
-    if (issuesRef.list !== undefined) throw new HttpValidationError(issuesRef.list);
+    if (issues !== undefined) throw new HttpValidationError(issues);
     return input as RouteInput;
   };
 }
@@ -332,130 +312,99 @@ export function compileSyncInputRouteInvoker(
   const pFn = schemas.params ? compileSourceValidator(schemas.params, "params") : undefined;
   const qFn = schemas.query ? compileSourceValidator(schemas.query, "query") : undefined;
 
-  if (pFn !== undefined && qFn === undefined) {
+  if (pFn === undefined || qFn === undefined) {
+    const validate = pFn ?? qFn;
+    if (!validate) return undefined;
+    const source = pFn ? "params" : "query";
+    const makeInput = pFn ? createParamsOnlyHandlerInput : createQueryOnlyHandlerInput;
     return (ctx: RequestContext): unknown => {
-      const r0 = pFn(ctx.params, ctx);
-      if (isThenableObject(r0)) {
+      const result = validate(pFn ? ctx.params : readQueryObj(ctx), ctx);
+      if (isThenableObject(result)) {
         return finishCompiledValidationAsync(
-          r0,
-          "params",
+          result,
+          source,
           undefined,
           undefined,
           undefined,
           undefined,
           undefined,
           ctx,
-          1,
+          3,
           {},
           undefined,
         ).then((inp) => handlerFn(mkFallbackInput(ctx, inp)));
       }
-      if (!r0 || typeof r0 !== "object") throw invalidAdapterError("params");
-      const rawIssues = (r0 as { issues?: unknown }).issues;
+      if (!result || typeof result !== "object") throw invalidAdapterError(source);
+      const rawIssues = (result as { issues?: unknown }).issues;
       if (rawIssues !== undefined) {
-        const issues = collectIssues(rawIssues, "params", undefined);
+        const issues = collectIssues(rawIssues, source, undefined);
         if (directValidationResponse) return buildValidationErrorResponse(issues);
         throw new HttpValidationError(issues);
       }
-      const v0 = (r0 as { value?: unknown }).value;
+      const value = (result as { value?: unknown }).value;
+      if (value === undefined && !("value" in result)) throw invalidAdapterError(source);
+      return handlerFn(makeInput(ctx, value));
+    };
+  }
+
+  return (ctx: RequestContext): unknown => {
+    const r0 = pFn(ctx.params, ctx);
+    if (isThenableObject(r0)) {
+      return finishCompiledValidationAsync(
+        r0,
+        "params",
+        qFn,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        ctx,
+        1,
+        {},
+        undefined,
+      ).then((inp) => handlerFn(mkFallbackInput(ctx, inp)));
+    }
+    if (!r0 || typeof r0 !== "object") throw invalidAdapterError("params");
+    let issues: HttpValidationIssue[] | undefined;
+    let v0: unknown;
+    const iss0 = (r0 as { issues?: unknown }).issues;
+    if (iss0 !== undefined) {
+      issues = collectIssues(iss0, "params", undefined);
+    } else {
+      v0 = (r0 as { value?: unknown }).value;
       if (v0 === undefined && !("value" in r0)) throw invalidAdapterError("params");
-      return handlerFn(createParamsOnlyHandlerInput(ctx, v0));
-    };
-  }
+    }
 
-  if (pFn === undefined && qFn !== undefined) {
-    return (ctx: RequestContext): unknown => {
-      const r1 = qFn(readQueryObj(ctx), ctx);
-      if (isThenableObject(r1)) {
-        return finishCompiledValidationAsync(
-          r1,
-          "query",
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          ctx,
-          2,
-          {},
-          undefined,
-        ).then((inp) => handlerFn(mkFallbackInput(ctx, inp)));
-      }
-      if (!r1 || typeof r1 !== "object") throw invalidAdapterError("query");
-      const rawIssues = (r1 as { issues?: unknown }).issues;
-      if (rawIssues !== undefined) {
-        const issues = collectIssues(rawIssues, "query", undefined);
-        if (directValidationResponse) return buildValidationErrorResponse(issues);
-        throw new HttpValidationError(issues);
-      }
-      const v1 = (r1 as { value?: unknown }).value;
-      if (v1 === undefined && !("value" in r1)) throw invalidAdapterError("query");
-      return handlerFn(createQueryOnlyHandlerInput(ctx, v1));
-    };
-  }
-
-  if (pFn !== undefined && qFn !== undefined) {
-    return (ctx: RequestContext): unknown => {
-      const r0 = pFn(ctx.params, ctx);
-      if (isThenableObject(r0)) {
-        return finishCompiledValidationAsync(
-          r0,
-          "params",
-          qFn,
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          ctx,
-          1,
-          {},
-          undefined,
-        ).then((inp) => handlerFn(mkFallbackInput(ctx, inp)));
-      }
-      if (!r0 || typeof r0 !== "object") throw invalidAdapterError("params");
-      let issues: HttpValidationIssue[] | undefined;
-      let v0: unknown;
-      const iss0 = (r0 as { issues?: unknown }).issues;
-      if (iss0 !== undefined) {
-        issues = collectIssues(iss0, "params", undefined);
-      } else {
-        v0 = (r0 as { value?: unknown }).value;
-        if (v0 === undefined && !("value" in r0)) throw invalidAdapterError("params");
-      }
-
-      const r1 = qFn(readQueryObj(ctx), ctx);
-      if (isThenableObject(r1)) {
-        const partial: Record<string, unknown> = issues === undefined ? { params: v0 } : {};
-        return finishCompiledValidationAsync(
-          r1,
-          "query",
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          ctx,
-          2,
-          partial,
-          issues,
-        ).then((inp) => handlerFn(mkFallbackInput(ctx, inp)));
-      }
-      if (!r1 || typeof r1 !== "object") throw invalidAdapterError("query");
-      const iss1 = (r1 as { issues?: unknown }).issues;
-      if (iss1 !== undefined) {
-        issues = collectIssues(iss1, "query", issues);
-      }
-      if (issues !== undefined) {
-        if (directValidationResponse) return buildValidationErrorResponse(issues);
-        throw new HttpValidationError(issues);
-      }
-      const v1 = (r1 as { value?: unknown }).value;
-      if (v1 === undefined && !("value" in r1)) throw invalidAdapterError("query");
-      return handlerFn(createParamsQueryHandlerInput(ctx, v0, v1));
-    };
-  }
-
-  return undefined;
+    const r1 = qFn(readQueryObj(ctx), ctx);
+    if (isThenableObject(r1)) {
+      const partial: Record<string, unknown> = issues === undefined ? { params: v0 } : {};
+      return finishCompiledValidationAsync(
+        r1,
+        "query",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        ctx,
+        2,
+        partial,
+        issues,
+      ).then((inp) => handlerFn(mkFallbackInput(ctx, inp)));
+    }
+    if (!r1 || typeof r1 !== "object") throw invalidAdapterError("query");
+    const iss1 = (r1 as { issues?: unknown }).issues;
+    if (iss1 !== undefined) {
+      issues = collectIssues(iss1, "query", issues);
+    }
+    if (issues !== undefined) {
+      if (directValidationResponse) return buildValidationErrorResponse(issues);
+      throw new HttpValidationError(issues);
+    }
+    const v1 = (r1 as { value?: unknown }).value;
+    if (v1 === undefined && !("value" in r1)) throw invalidAdapterError("query");
+    return handlerFn(createParamsQueryHandlerInput(ctx, v0, v1));
+  };
 }
 
 /** One-shot helper compiling and executing `schemas` against `ctx`. */

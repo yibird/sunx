@@ -171,6 +171,8 @@ const routeSchema = defineRouteSchemas({ params: EvenIdParams });
 
 ## `defineRouteSchemas` 与 `RouteContext<S, Path>` 类型推导
 
+函数式控制器会合并控制器前缀和子路由的参数。例如 `defineController("/org/:org", ...)` 下，`/info` 有 `org`，`/users/:id` 同时有 `org` 和 `id`。显式声明 `params` Schema 时以其输出为准。
+
 `defineRouteSchemas` 在运行时原样返回传入对象，不增加任何运行时开销，唯一作用是利用 TypeScript `const` 类型参数保留 Schema 与路径选项的字面量类型，让 `RouteContext<typeof schema, Path>` 精确推导出全部四个输入源：
 
 | 输入源 | 声明了 Schema 时 | 未声明 Schema 时 | 传入验证器的原始形态 |
@@ -328,6 +330,12 @@ export class ProfileController {
 | `"strip"`（**全局默认**） | 从 Schema 提取输出 JSON Schema，启动期编译固定属性白名单序列化器，**单趟直接拼出 JSON 字符串**并自动剥离所有未声明字段（支持嵌套对象、数组、可空联合、`$defs` 与判别联合） | **零中间拷贝对象分配**、保持无中间件路由快路径，兼顾防敏感字段泄漏与高吞吐 |
 | `"validate"` | 先执行完整的 Standard Schema / `SchemaAdapter` 运行期校验（含输出转换）；若返回值违反契约，立即拦截并抛出隐藏细节的 `500 Internal Server Error`（`expose: false`，日志记录 `http.error.hidden`），随后再按白名单序列化 | 强契约金融/核心接口、集成测试与灰度校验期 |
 | `"none"` | 运行期完全跳过裁剪与校验，直接使用原生 `JSON.stringify` | 仅希望 `response` 服务于 OpenAPI 文档生成的极致透传场景 |
+
+路由显式设置 `responseMode: "validate"` 时，TypeScript 按 Standard Schema 的**输入类型**（转换前）检查同步和异步处理器的普通返回值。对 `{ 200: User, 201: Created, 400: Problem }`，GET 默认检查 `User`，POST 默认检查 `Created`，显式数字 `status` 优先，`status: undefined` 与省略相同。声明了 400 并不允许 GET 把 `Problem` 当作成功结果返回。
+
+内联处理器从注册方法推导状态。预先声明的处理器可写成 `HttpHandler<typeof schemas, "/:id", "POST">`，这样在赋值处就会检查 201 的结构。省略方法时，独立处理器不会猜测默认状态，但仍会使用 `schemas.status`。第三个类型参数不改变运行时注册方式。
+
+无法确定映射项、只设置全局模式或使用输入类型未知的 Adapter 时，保留宽返回类型。显式 `Response` 仍透传。运行时只为选中的状态准备处理器，未命中时按普通返回值处理。OpenAPI 仍能读取完整映射，自动生成时不为 204、205、304 声明正文。
 
 可通过 `HttpModule.forRoot({ responseMode: "strip" })` 设置全局默认模式，并在任意单条路由上通过 `responseMode` 按需覆盖：
 

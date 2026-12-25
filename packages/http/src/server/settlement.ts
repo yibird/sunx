@@ -334,30 +334,12 @@ export class RequestSettlement {
         }
         const route = slot.route!;
         this._releaseSettleSlot(slot);
-        try {
-          return this._finishAsync(route, ctx, val);
-        } catch (err) {
-          return this.finishError(ctx, err);
-        }
+        return this._finishFastSlow(route, ctx, val);
       },
       onChainOk: (r: Response): Response | Promise<Response> => {
         const ctx = slot.ctx as RequestContext;
         this._releaseSettleSlot(slot);
-        if (r instanceof Response) {
-          if (ctx.fastClose()) {
-            tracker.finishFast(ctx);
-            return r;
-          }
-          try {
-            return this.finalize(ctx, ctx.applyCookies(r));
-          } catch (err) {
-            return this.finishError(ctx, err);
-          }
-        }
-        return this.finishError(
-          ctx,
-          new HttpError(500, "HTTP middleware must return a Response.", { expose: false }),
-        );
+        return this._finishChainSlow(ctx, r);
       },
       onErr: (err: unknown): Response | Promise<Response> => {
         const ctx = slot.ctx as RequestContext;

@@ -148,6 +148,18 @@ function createDryRunProxy(): unknown {
 }
 
 export function defineController(setup: (r: ControllerRouteBuilder) => void): DefinedController;
+export function defineController<const Prefix extends string>(
+  prefix: Prefix,
+  setup: (r: ControllerRouteBuilder<Prefix>) => void,
+): DefinedController;
+export function defineController<
+  const D extends readonly ProviderDependency[] = readonly [],
+  const Prefix extends string = "",
+>(
+  options: DefineControllerOptions<D, Prefix>,
+  setup: (r: ControllerRouteBuilder<Prefix>, ...dependencies: ResolvedDependencies<D>) => void,
+): DefinedController;
+// Shared setup callbacks may intentionally know only their own relative paths.
 export function defineController(
   prefix: string,
   setup: (r: ControllerRouteBuilder) => void,

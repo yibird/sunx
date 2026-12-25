@@ -3,9 +3,18 @@
 `@sunxjs/openapi` 直接从 `@sunxjs/http` 路由已声明的校验 Schema（Zod / Valibot / ArkType / TypeBox / 自定义 `SchemaAdapter`）生成 **OpenAPI 3.1 / 3.2** 规范文档，并提供可插拔的 Scalar / Swagger UI 页面渲染器与离线 CLI 工具。
 
 - **单一真相来源**：请求侧直接复用 `@sunxjs/http` 路由校验 Schema，零重复定义；响应侧文档化默认状态码、`RouteInfo.response`（与运行时 `"strip"`/`"validate"` 序列化共用）、受保护路由自动生成的 `401`/`403`、自动 `400` `ValidationError` 以及显式 `@ApiResponse`（`@ApiResponse` 本身仅用于文档生成，不侵入运行时序列化）。
+- **响应状态映射契约**：路由显式启用 `responseMode: "validate"` 时，处理器类型按固定路由状态选对应 Schema；默认 POST 201、其它方法 200。文档中的 400 错误模型不是成功返回备选。无法静态确定状态或映射 Schema 时保留宽返回类型。
 - **标准 `DynamicModule` 接入**：`OpenApiModule.forRoot()` 与 `OpenApiModule.forRootAsync()` 直接返回 `@sunxjs/core` `DynamicModule`，直接放进根模块 `imports` 即可。
 
 ---
+
+## 对齐实际响应
+
+如果路由既有输入校验，又声明了业务 400 响应 Schema，生成器会用 `anyOf` 同时描述业务响应和 `ValidationError`。显式 `@ApiResponse` 中的 400 会覆盖这两种自动声明。
+
+路由 `response` 会参与生成文档，自动响应的 204、205、304 不带 `content`。显式 `ApiResponse` 不能为这些状态声明正文。如果 `ErrorFilter` 改写了 400，或处理器直接返回下载用的 `Response`，请用 `ApiResponse` 显式注明错误结构或下载媒体类型。生成器无法从过滤器或文件内容反推它们。
+
+仓库中的 `evaluation/http/users.ts` 是可运行的认证、上传和下载示例。按 `evaluation/http/REPORT.md` 末尾的命令安装独立依赖后，运行 `bun test --cwd evaluation/http ./users.test.ts`，同时核对注入与回环 HTTP 的响应和文档。
 
 ## 安装
 

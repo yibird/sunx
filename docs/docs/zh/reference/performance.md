@@ -12,7 +12,7 @@ Sunx 的高性能与低内存占用并非来自牺牲可读性的黑魔法，而
 
 ### `@sunxjs/core` 实测基准数据
 
-测试环境：**Bun 1.4.4** · **Intel Core i5-13400**（16 逻辑 CPU）· 预热后 5 次采样取中位数（脚本位于 `packages/core/bench/core.bench.ts`，可执行 `bun run bench` 复现）：
+历史测试环境：**Bun 1.4.4** · **Intel Core i5-13400**（16 逻辑 CPU）· 预热后 5 次采样取中位数。数据仅代表旧运行时，不代表当前要求 Bun `>=1.5.0` 的 HTTP 包。原 Core 基准脚本位于 `packages/core/bench/core.bench.ts`（`bun run bench`）；结果尚未在 Bun 1.5 上复测。
 
 | 基准项 | 吞吐量（中位数） | 说明 |
 |---|---:|---|
@@ -24,12 +24,12 @@ Sunx 的高性能与低内存占用并非来自牺牲可读性的黑魔法，而
 
 ## 2. Segment Trie 路由与低分配 HTTP 管线（`@sunxjs/http`）
 
-`@sunxjs/http` 在保留完整 DI、洋葱中间件、Standard Schema 校验与优雅停机的前提下，将核心源码收敛为 13 个高内聚模块，并通过一系列编译期与零分配热路径设计逼近原生 `Bun.serve`：
+`@sunxjs/http` 在启动时准备路由表和校验逻辑。对于响应状态映射，运行时只编译显式状态或方法默认状态对应的 Schema，OpenAPI 仍能读取完整映射。启动耗时与请求吞吐应分开测量。
 
-- **Bun 原生路由表 + JS Segment Trie 双层路由**：启动时把“规范 ASCII 静态路径”与“同 Method 下不与其他动态路由重叠的 `:param` 路径”直接注册进 `Bun.serve({ routes })`，由 Bun 原生（Rust）路由器完成匹配与参数提取，请求不再经过 JS 的 `request.url` 读取、路径切分与匹配；重叠参数、`*` 通配、非 ASCII 路径以及 Method 不一致的请求（如 HEAD 走 GET 处理器）自动回落 `fetch` 与 JS 匹配器。JS 侧静态路由使用每 Method 独立的 `Map`，动态路由使用按 Method 分片的 Segment Trie（共享 `Int32Array` 段偏移缓冲、单子静态节点 `onlyKey` 直比），2,500 条动态路由下比线性扫描快 **111.5×–152.4×**。两层路由由 `native-routes.property.test.ts` 保证优先级、解码、HEAD 与排空行为和 `app.inject()` / `server.fetch()` 100% 一致。
+- **Bun 原生路由表 + JS Segment Trie 双层路由**：启动时把“规范 ASCII 静态路径”与“同 Method 下不与其他动态路由重叠的 `:param` 路径”直接注册进 `Bun.serve({ routes })`，由 Bun 原生（Rust）路由器完成匹配与参数提取，请求不再经过 JS 的 `request.url` 读取、路径切分与匹配；重叠参数、`*` 通配、非 ASCII 路径以及 Method 不一致的请求（如 HEAD 走 GET 处理器）自动回落 `fetch` 与 JS 匹配器。JS 侧静态路由使用每 Method 独立的 `Map`，动态路由使用按 Method 分片的 Segment Trie（共享 `Int32Array` 段偏移缓冲、单子静态节点 `onlyKey` 直比），2,500 条动态路由下比线性扫描快 **111.5×–152.4×**。`app.inject()` 和 `server.fetch()` 走 JS 分派，不经过 TCP 解析。属性测试和回环测试核对覆盖到的优先级、解码、HEAD 和排空场景。测量时应分开报告原生命中和 JS 回退，不要将匹配器微基准直接换算成 HTTP 吞吐。
 - **三层特化原生处理器、零 `#private` FTL 逃逸分析与单槽融合中间件**：启动期按路由特性编译专用原生处理器（Tier 1 零参快路由直接 `rawHandler.call(controller)` 跳过 `RequestContext` 与包装闭包；Tier 2 快路由在编译期按同步函数与 `AsyncFunction` 拆分独立 `FunctionExecutable` 避免 JSC 内联缓存多态退化——同步路由内联 `ctx._bag === undefined` 零开销关闭，异步路由免 `try/catch` 与 `instanceof Response` 并通过每路由独立 `Tier2SettleSlot` 池内联递减追踪计数；Tier 3 无超时中间件路由将 `ChainSlot` 与 `AsyncSettleSlot` 融合为单个每路由 `FusedChainSlot`，对 `AsyncFunction` 中间件跳过冗余 `try/catch` 与 `Promise.resolve` 包装并直接调用控制器终端）。核心热路径类（`RequestContext`、`HandlerInput`、`HttpDispatcher`、`RequestTracker`、`RequestSettlement`）全部采用普通单态内联字段替代 ES `#private` 字段与私有品牌检查，并将可选 `params`/`remoteAddress` 迁入惰性 `ContextBag`，使 `RequestContext` 收缩至 6 个内联槽位并触发 JavaScriptCore FTL 标量替换（escape analysis）。
 - **共享 `RouteContextTemplate` 与单态 `_isTpl` 构造快路径**：每条路由在启动期共享不可变模板对象（持有 `route`、`method`、`path`、`moduleRef`、`serverRef`、`trustedProxies`、`dynamicMethod`、`tracker`），`RequestContext` 构造函数用 `_isTpl === true` 替代 `instanceof` 原型链遍历，且在原生路由构建期本地捕获 `RequestContext` 消除跨 ESM 模块活绑定解引用；未触碰任何惰性状态时内联完成关闭并跳过 Cookie/Scope/Abort 清理。
-- **三态惰性在途追踪 + 墙钟锚定 250ms 分桶超时轮**：在途异步请求通过 `RequestContext._trackIdx` 三态设计（`-2` 闲置 / `-1` 仅 O(1) 计数，**零数组写入与零 JSC 分代 GC 写屏障** / `>= 0` 仅在触碰 `scope`/`signal`/`onAbort` 时按需登记进 `#activeList`）兼顾精确 `activeRequests`/排空/中止语义与高并发零晋升开销；`< 1000ms` 超时使用精确 `.unref()` `setTimeout`，常见的 `>= 1000ms` 超时（默认 `30_000ms`）登记至以真实墙钟锚定的 250ms 分桶时间轮，取消为 O(1) 槽位池归还（带回调 token 防误杀），10,000 条在途请求下 `tick()` 维护较旧 `Set` 全扫提速 **468.5×**，多拍卡顿后单次 `tick()` 自动追赶。
+- **三态惰性在途追踪 + 墙钟锚定 250ms 分桶超时轮**：在途异步请求通过 `RequestContext._trackIdx` 三态设计（`-2` 闲置 / `-1` 仅 O(1) 计数，**零数组写入与零 JSC 分代 GC 写屏障** / `>= 0` 仅在触碰 `scope`/`signal`/`onAbort` 时按需登记进 `#activeList`）兼顾精确 `activeRequests`/排空/中止语义与高并发零晋升开销；`< 1000ms` 超时使用精确 `.unref()` `setTimeout`，显式配置的 `>= 1000ms` 超时（请求超时默认 `0`，即关闭）登记至以真实墙钟锚定的 250ms 分桶时间轮，取消为 O(1) 槽位池归还（带回调 token 防误杀），10,000 条在途请求下 `tick()` 维护较旧 `Set` 全扫提速 **468.5×**，多拍卡顿后单次 `tick()` 自动追赶。
 - **零常驻解析器开销与按需内置模块加载**：`@sunxjs/transform` 懒加载 `oxc-parser` 并为纯零参顶层类提供词法安全快路径，库源码标注 `// @sunxjs/transform-ignore`；`@sunxjs/core` 仅在调用 `loadConfig()` 时动态加载 `node:fs/promises` 与 `node:path`，大幅降低默认启动时间与 Ready/Peak RSS。
 - **被动式 `ctx.onAbort()`**：注册中止回调时**不会**主动创建 `AbortController`，仅在必要时挂载单一入站 `request.signal` 监听；最后一个回调取消且未访问 `ctx.signal` 时立即摘除监听。
 - **零克隆 `decodeBody()`**：输入校验解码请求体时默认直接消费 `request`，省去 `request.clone()` 带来的 2–3 倍内存拷贝；仅在路由显式开启 `preserveRawBody: true`（如 Webhook HMAC 验签场景）时才克隆请求体。
@@ -111,7 +111,7 @@ Sunx 的高性能与低内存占用并非来自牺牲可读性的黑魔法，而
 
 | 子系统 | 关键配置项 | 默认值 | 生产调优建议 |
 |---|---|---|---|
-| **HTTP 超时与请求限制** | `HttpModuleOptions.timeout`、`server.idleTimeout`、`server.maxRequestBodySize` | `timeout: 30_000`ms | 为上传/导出等长耗时路由单独设置路由级 `timeout`，避免拉高全局阈值；显式设置 `maxRequestBodySize` 防御超大请求体攻击 |
+| **HTTP 超时与请求限制** | `HttpModuleOptions.timeout`、`server.idleTimeout`、`server.maxRequestBodySize` | `timeout: 0`（关闭） | 按服务预算设置请求超时，为上传、导出等长耗时路由单独覆盖 `timeout`，并限制 `maxRequestBodySize` |
 | **优雅停机预算层级** | `shutdown.drainDelay`、`shutdown.timeout`、`ApplicationOptions.closeTimeout` | `drainDelay: 0`、`shutdown.timeout: 10_000`ms | 必须满足 **`drainDelay + shutdown.timeout < closeTimeout < K8s terminationGracePeriodSeconds`**；K8s 环境建议 `drainDelay` 设 `3_000`–`5_000`ms 供负载均衡摘流 |
 | **内存缓存上限** | `MemoryStore` 的 `maxEntries`、`sweepInterval`；多级缓存 `localBackfillTtl` | `maxEntries: 10_000`、`sweepInterval: 0` | 按单条值平均体积估算 `maxEntries`；若缓存较大对象且短 TTL 为主，可开启 `sweepInterval`（如 `60_000`ms）定期释放惰性过期内存 |
 | **幂等与限流内存界** | `MemoryIdempotencyStore.maxEntries`、`MemoryRateLimitStore.maxKeys` | 均为 `10_000` | 多实例部署优先切换为 `@sunxjs/idempotency/redis` 与 `@sunxjs/resilience/redis`；单实例高流量场景结合内存配额合理设定上限，避免无限增长 |

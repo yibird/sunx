@@ -8,10 +8,10 @@ import {
 import { HttpDefinitionError } from "../errors/index.ts";
 import type { MiddlewareInput } from "../module.ts";
 import type { SseResult } from "../sse/stream.ts";
-import type { HttpMethod, MetadataKey, RouteResult } from "../types.ts";
+import type { HttpMethod, MetadataKey } from "../types.ts";
 import { assertRouteSchemas } from "../validation/schema.ts";
 import type { RouteSchemas } from "../validation/types.ts";
-import type { RouteContext } from "./types.ts";
+import type { HandlerReturn, RouteContext } from "./types.ts";
 import { isArray, isFunc, isObject, isString, isSymbol } from "@sunxjs/core/internal";
 
 const VALID_METHODS = new Set<string>(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
@@ -38,9 +38,12 @@ interface DefineControllerBaseOptions<D extends readonly ProviderDependency[] = 
   readonly decorators?: readonly ControllerClassDecorator[];
 }
 
-export type DefineControllerOptions<D extends readonly ProviderDependency[] = readonly []> =
-  | (DefineControllerBaseOptions<D> & { readonly path?: string; readonly prefix?: never })
-  | (DefineControllerBaseOptions<D> & { readonly prefix?: string; readonly path?: never });
+export type DefineControllerOptions<
+  D extends readonly ProviderDependency[] = readonly [],
+  Prefix extends string = string,
+> =
+  | (DefineControllerBaseOptions<D> & { readonly path?: Prefix; readonly prefix?: never })
+  | (DefineControllerBaseOptions<D> & { readonly prefix?: Prefix; readonly path?: never });
 
 export interface FunctionalRouteOptions<Path extends string = string> extends RouteSchemas<Path> {
   readonly name?: string;
@@ -49,75 +52,95 @@ export interface FunctionalRouteOptions<Path extends string = string> extends Ro
   readonly decorators?: readonly RouteMethodDecorator[];
 }
 
-export interface RouteVerbMethod {
+type ChildPath<Prefix extends string, Path extends string> = Prefix extends "" | "/"
+  ? Path
+  : Path extends `/${string}`
+    ? `${Prefix}${Path}`
+    : `${Prefix}/${Path}`;
+
+// Compare reusable handlers by context and return value, not by the route's metadata.
+type BuilderHandler<
+  S extends RouteSchemas,
+  Path extends string,
+  Method extends HttpMethod = HttpMethod,
+> = (ctx: RouteContext<S, Path>) => HandlerReturn<S, Method>;
+
+export interface RouteVerbMethod<
+  Method extends HttpMethod = HttpMethod,
+  Prefix extends string = "",
+> {
+  (handler: BuilderHandler<{}, Prefix>): ControllerRouteBuilder<Prefix>;
+  <const S extends FunctionalRouteOptions & { readonly path: string }>(
+    options: S,
+    handler: NoInfer<BuilderHandler<S, ChildPath<Prefix, S["path"]>, Method>>,
+  ): ControllerRouteBuilder<Prefix>;
+  <const Path extends string>(
+    path: Path,
+    handler: BuilderHandler<{}, ChildPath<Prefix, Path>>,
+  ): ControllerRouteBuilder<Prefix>;
+  <const Path extends string, const S extends FunctionalRouteOptions>(
+    path: Path,
+    options: S,
+    handler: NoInfer<BuilderHandler<S, ChildPath<Prefix, Path>, Method>>,
+  ): ControllerRouteBuilder<Prefix>;
+}
+
+export interface SseRouteMethod<Prefix extends string = ""> {
   (
-    handler: (ctx: RouteContext<{}, "/">) => RouteResult | Promise<RouteResult>,
-  ): ControllerRouteBuilder;
+    handler: (ctx: RouteContext<{}, Prefix>) => SseResult | Promise<SseResult>,
+  ): ControllerRouteBuilder<Prefix>;
   <const S extends FunctionalRouteOptions & { readonly path: string }>(
     options: S,
-    handler: (ctx: RouteContext<S, S["path"]>) => RouteResult | Promise<RouteResult>,
-  ): ControllerRouteBuilder;
+    handler: (ctx: RouteContext<S, ChildPath<Prefix, S["path"]>>) => SseResult | Promise<SseResult>,
+  ): ControllerRouteBuilder<Prefix>;
   <const Path extends string>(
     path: Path,
-    handler: (ctx: RouteContext<{}, Path>) => RouteResult | Promise<RouteResult>,
-  ): ControllerRouteBuilder;
+    handler: (ctx: RouteContext<{}, ChildPath<Prefix, Path>>) => SseResult | Promise<SseResult>,
+  ): ControllerRouteBuilder<Prefix>;
   <const Path extends string, const S extends FunctionalRouteOptions>(
     path: Path,
     options: S,
-    handler: (ctx: RouteContext<S, Path>) => RouteResult | Promise<RouteResult>,
-  ): ControllerRouteBuilder;
+    handler: (ctx: RouteContext<S, ChildPath<Prefix, Path>>) => SseResult | Promise<SseResult>,
+  ): ControllerRouteBuilder<Prefix>;
 }
 
-export interface SseRouteMethod {
-  (handler: (ctx: RouteContext<{}, "/">) => SseResult | Promise<SseResult>): ControllerRouteBuilder;
-  <const S extends FunctionalRouteOptions & { readonly path: string }>(
+export interface ExplicitVerbMethod<Prefix extends string = ""> {
+  (method: HttpMethod, handler: BuilderHandler<{}, Prefix>): ControllerRouteBuilder<Prefix>;
+  <
+    const S extends FunctionalRouteOptions & { readonly path: string },
+    const Method extends HttpMethod = HttpMethod,
+  >(
+    method: Method,
     options: S,
-    handler: (ctx: RouteContext<S, S["path"]>) => SseResult | Promise<SseResult>,
-  ): ControllerRouteBuilder;
-  <const Path extends string>(
-    path: Path,
-    handler: (ctx: RouteContext<{}, Path>) => SseResult | Promise<SseResult>,
-  ): ControllerRouteBuilder;
-  <const Path extends string, const S extends FunctionalRouteOptions>(
-    path: Path,
-    options: S,
-    handler: (ctx: RouteContext<S, Path>) => SseResult | Promise<SseResult>,
-  ): ControllerRouteBuilder;
-}
-
-export interface ExplicitVerbMethod {
-  (
-    method: HttpMethod,
-    handler: (ctx: RouteContext<{}, "/">) => RouteResult | Promise<RouteResult>,
-  ): ControllerRouteBuilder;
-  <const S extends FunctionalRouteOptions & { readonly path: string }>(
-    method: HttpMethod,
-    options: S,
-    handler: (ctx: RouteContext<S, S["path"]>) => RouteResult | Promise<RouteResult>,
-  ): ControllerRouteBuilder;
+    handler: NoInfer<BuilderHandler<S, ChildPath<Prefix, S["path"]>, Method>>,
+  ): ControllerRouteBuilder<Prefix>;
   <const Path extends string>(
     method: HttpMethod,
     path: Path,
-    handler: (ctx: RouteContext<{}, Path>) => RouteResult | Promise<RouteResult>,
-  ): ControllerRouteBuilder;
-  <const Path extends string, const S extends FunctionalRouteOptions>(
-    method: HttpMethod,
+    handler: BuilderHandler<{}, ChildPath<Prefix, Path>>,
+  ): ControllerRouteBuilder<Prefix>;
+  <
+    const Path extends string,
+    const S extends FunctionalRouteOptions,
+    const Method extends HttpMethod = HttpMethod,
+  >(
+    method: Method,
     path: Path,
     options: S,
-    handler: (ctx: RouteContext<S, Path>) => RouteResult | Promise<RouteResult>,
-  ): ControllerRouteBuilder;
+    handler: NoInfer<BuilderHandler<S, ChildPath<Prefix, Path>, Method>>,
+  ): ControllerRouteBuilder<Prefix>;
 }
 
-export interface ControllerRouteBuilder {
-  readonly get: RouteVerbMethod;
-  readonly post: RouteVerbMethod;
-  readonly put: RouteVerbMethod;
-  readonly patch: RouteVerbMethod;
-  readonly delete: RouteVerbMethod;
-  readonly head: RouteVerbMethod;
-  readonly options: RouteVerbMethod;
-  readonly sse: SseRouteMethod;
-  readonly route: ExplicitVerbMethod;
+export interface ControllerRouteBuilder<Prefix extends string = ""> {
+  readonly get: RouteVerbMethod<"GET", Prefix>;
+  readonly post: RouteVerbMethod<"POST", Prefix>;
+  readonly put: RouteVerbMethod<"PUT", Prefix>;
+  readonly patch: RouteVerbMethod<"PATCH", Prefix>;
+  readonly delete: RouteVerbMethod<"DELETE", Prefix>;
+  readonly head: RouteVerbMethod<"HEAD", Prefix>;
+  readonly options: RouteVerbMethod<"OPTIONS", Prefix>;
+  readonly sse: SseRouteMethod<Prefix>;
+  readonly route: ExplicitVerbMethod<Prefix>;
 }
 
 export interface RecordedFunctionalRoute {
@@ -280,13 +303,13 @@ export function createRouteBuilder(
     };
 
   const builder: ControllerRouteBuilder = Object.freeze({
-    get: mkVerb("GET", false, "r.get") as RouteVerbMethod,
-    post: mkVerb("POST", false, "r.post") as RouteVerbMethod,
-    put: mkVerb("PUT", false, "r.put") as RouteVerbMethod,
-    patch: mkVerb("PATCH", false, "r.patch") as RouteVerbMethod,
-    delete: mkVerb("DELETE", false, "r.delete") as RouteVerbMethod,
-    head: mkVerb("HEAD", false, "r.head") as RouteVerbMethod,
-    options: mkVerb("OPTIONS", false, "r.options") as RouteVerbMethod,
+    get: mkVerb("GET", false, "r.get"),
+    post: mkVerb("POST", false, "r.post"),
+    put: mkVerb("PUT", false, "r.put"),
+    patch: mkVerb("PATCH", false, "r.patch"),
+    delete: mkVerb("DELETE", false, "r.delete"),
+    head: mkVerb("HEAD", false, "r.head"),
+    options: mkVerb("OPTIONS", false, "r.options"),
     sse: mkVerb("GET", true, "r.sse") as SseRouteMethod,
     route: ((rawMethod: unknown, ...rest: unknown[]): ControllerRouteBuilder => {
       if (!isString(rawMethod)) {

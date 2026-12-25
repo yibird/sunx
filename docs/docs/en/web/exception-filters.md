@@ -4,6 +4,26 @@ Every unhandled error in an HTTP application—whether thrown from a route handl
 
 ---
 
+## Record the final status
+
+`ErrorFilter` decides the error response. When forwarding headers from an `HttpError`, use `error.toHeaders()` for a writable copy accepted by `ResponseInit`.
+
+Code after `await next()` may not run if downstream middleware throws. To record the outcome without mapping errors yourself, use:
+
+```ts
+import { HttpModule } from "@sunxjs/http";
+
+HttpModule.forRoot({
+  onSettled({ method, route, status, durationMs, aborted, requestId }) {
+    console.info({ method, route, status, durationMs, aborted, requestId });
+  },
+});
+```
+
+Both injection and live HTTP notify at most once per dispatch. `route` is the matched template or `undefined`; `requestId` comes from the final response's `X-Request-Id`. If the client cancels first, `aborted` is `true` and `status` is `null`. A request timeout reports the mapped status (504 by default). The hook receives a frozen snapshot. The framework does not await its Promise, stream completion or socket delivery.
+
+Route collisions occur at startup, outside the request filter. `Route collision` identifies both controllers, handlers and module names. Give modules distinct `name` values if they generate identically named controllers. `/users/:id` and `/users/:userId` still collide for the same HTTP method; change the path or remove the duplicate registration.
+
 ## Default exception pipeline
 
 Errors raised inside a route execution chain are handled in three steps:
@@ -232,4 +252,4 @@ The class passed to `HttpModule.forRoot({ onError })` must extend `ErrorFilter` 
 2. **Error thrown inside `ErrorFilter`**: Logs `event: "http.errorFilter.failed"` with `method`, `path`, and the error object, and degrades safely to the generic `500` JSON response without crashing the process or hanging the connection.
 3. **`CookieJar` mutations still commit**: Even when a request fails with an error, validation failure, or timeout, `#safeCookies` applies any cookies queued by middleware (such as `@sunxjs/auth/http` clearing an invalid cookie on `401` when `clearOnUnauthorized` is enabled) to the error response. If applying cookies itself throws, the server logs `event: "http.cookies.applyFailed"` and still returns the error response.
 
-For middleware ordering, typed state keys, and the 7 built-in production middlewares, see [Middleware](/en/web/middleware-and-errors).
+For middleware ordering, typed state keys, and the 16 standalone HTTP middleware packages, see [Middleware](/en/web/middleware-and-errors).

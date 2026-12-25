@@ -14,6 +14,7 @@ import {
 import type { DiscoveredRoute } from "../routing/types.ts";
 import { SseStream } from "../sse/stream.ts";
 import type { HttpContext, HttpMiddleware } from "../types.ts";
+import { isSchemaAdapter, isStandardSchema } from "../validation/schema.ts";
 import type { RouteInput } from "../validation/types.ts";
 import type { ServerCompileDeps } from "./compiler.ts";
 import { RouteRuntimeRecord, type RouteRuntime } from "./types.ts";
@@ -69,10 +70,24 @@ export function buildRouteRuntime(
   const defaultStatus = isSse ? 200 : defaultStatusFor(route.info.method);
   const preparedHeaders = prepareResponseHeaders(route.responseHeaders);
   const effectiveResponseMode = schemas?.responseMode ?? deps.responseMode;
+  // Only ordinary results use a route-selected schema. Raw responses and implicit 204s bypass it.
+  let response = schemas?.response;
+  if (
+    response !== undefined &&
+    !isSse &&
+    effectiveResponseMode !== "none" &&
+    !isStandardSchema(response) &&
+    !isSchemaAdapter(response)
+  ) {
+    const code = status ?? defaultStatus;
+    response = Object.prototype.propertyIsEnumerable.call(response, code)
+      ? response[code]
+      : undefined;
+  }
   const compiledResponse =
-    schemas?.response !== undefined && validation !== undefined
+    response !== undefined && validation !== undefined
       ? validation.compileResponseProcessor(
-          schemas.response,
+          response,
           effectiveResponseMode,
           status,
           defaultStatus,
@@ -120,27 +135,31 @@ export function buildRouteRuntime(
       ? validation!.compileRouteValidator(schemas)
       : undefined;
 
+  // An unmatched status leaves ordinary serialization to the caller. SSE ownership stays tier-specific.
+  const renderValidated =
+    asyncResponseProcessor &&
+    ((out: unknown, ctx: HttpContext) => {
+      const code = status ?? (out === null || out === undefined ? 204 : defaultStatus);
+      if (isBodylessStatus(code)) return undefined;
+      const serialized = asyncResponseProcessor(out, code, ctx);
+      if (isThenableObject(serialized)) {
+        return Promise.resolve(serialized).then((body) =>
+          body === null
+            ? serializeBody(out, preparedHeaders, status, defaultStatus)
+            : buildSerializedJsonResponse(body, code, preparedHeaders),
+        );
+      }
+      return serialized === null
+        ? undefined
+        : buildSerializedJsonResponse(serialized, code, preparedHeaders);
+    });
   const applyFastResponseValidation =
-    fast && asyncResponseProcessor !== undefined
-      ? (out: unknown, ctx: HttpContext): unknown => {
-          if (out instanceof Response || out instanceof SseStream) return out;
-          const resolvedStatus =
-            out === null || out === undefined ? (status ?? 204) : (status ?? defaultStatus);
-          if (isBodylessStatus(resolvedStatus)) return out;
-          const serialized = asyncResponseProcessor(out, resolvedStatus, ctx);
-          if (isThenableObject(serialized)) {
-            return Promise.resolve(serialized).then((body) =>
-              body === null
-                ? serializeBody(out, preparedHeaders, status, defaultStatus)
-                : buildSerializedJsonResponse(body, resolvedStatus, preparedHeaders),
-            );
-          }
-          return serialized === null
+    fast && renderValidated
+      ? (out: unknown, ctx: HttpContext) =>
+          out instanceof Response || out instanceof SseStream
             ? out
-            : buildSerializedJsonResponse(serialized, resolvedStatus, preparedHeaders);
-        }
+            : (renderValidated(out, ctx) ?? out)
       : undefined;
-
   const wrapFastResult =
     applyFastResponseValidation !== undefined
       ? (raw: unknown, ctx: HttpContext): unknown =>
@@ -152,60 +171,44 @@ export function buildRouteRuntime(
   const directZero =
     fast && !hasInputSchema && zeroArgFn !== undefined && applyFastResponseValidation === undefined;
   let effectiveZeroArgFn = fast && !hasInputSchema ? zeroArgFn : undefined;
-  if (effectiveZeroArgFn !== undefined && applyFastResponseValidation !== undefined) {
-    if (respUsesCtx) {
-      effectiveZeroArgFn = undefined;
-    } else {
-      const baseZero = effectiveZeroArgFn;
-      effectiveZeroArgFn = () => {
-        const raw = baseZero();
-        return isThenableObject(raw)
-          ? Promise.resolve(raw).then((v) => applyFastResponseValidation(v, undefined as never))
-          : applyFastResponseValidation(raw, undefined as never);
-      };
-    }
+  if (effectiveZeroArgFn !== undefined && wrapFastResult !== undefined) {
+    const baseZero = effectiveZeroArgFn;
+    effectiveZeroArgFn = respUsesCtx
+      ? undefined
+      : () => wrapFastResult(baseZero(), undefined as never);
   }
 
   let effectiveInvoke: (input: HttpContext) => unknown = handlerFn;
   const directInvoke = fast && !hasInputSchema && wrapFastResult === undefined;
   if (fast) {
-    if (bodyOnlyInvoker !== undefined) {
-      effectiveInvoke =
-        wrapFastResult !== undefined
-          ? (ctx) => wrapFastResult(bodyOnlyInvoker(ctx as RequestContext), ctx)
-          : (ctx) => bodyOnlyInvoker(ctx as RequestContext);
-    } else if (syncInputInvoker !== undefined) {
-      effectiveInvoke =
-        wrapFastResult !== undefined
-          ? (ctx) => wrapFastResult(syncInputInvoker(ctx as RequestContext), ctx)
-          : (ctx) => syncInputInvoker(ctx as RequestContext);
+    const invokeInput = bodyOnlyInvoker ?? syncInputInvoker;
+    if (invokeInput !== undefined) {
+      effectiveInvoke = (ctx) => invokeInput(ctx as RequestContext);
     } else if (compiledValidator !== undefined) {
       if (zeroArgFn !== undefined) {
         const settleZero = (validated: PromiseLike<RouteInput>): Promise<unknown> =>
           Promise.resolve(validated).then(() => zeroArgFn());
-        const baseInvoke = (ctx: HttpContext) => {
+        effectiveInvoke = (ctx) => {
           const validated = compiledValidator(ctx);
           return isThenableObject(validated) ? settleZero(validated) : zeroArgFn();
         };
-        effectiveInvoke =
-          wrapFastResult !== undefined ? (ctx) => wrapFastResult(baseInvoke(ctx), ctx) : baseInvoke;
       } else {
         const mkInp = makeHandlerInput!;
         const settleInput = (
           validated: PromiseLike<RouteInput>,
           ctx: RequestContext,
         ): Promise<unknown> => Promise.resolve(validated).then((inp) => handlerFn(mkInp(ctx, inp)));
-        const baseInvoke = (ctx: HttpContext) => {
+        effectiveInvoke = (ctx) => {
           const validated = compiledValidator(ctx);
           return isThenableObject(validated)
             ? settleInput(validated, ctx as RequestContext)
             : handlerFn(mkInp(ctx as RequestContext, validated));
         };
-        effectiveInvoke =
-          wrapFastResult !== undefined ? (ctx) => wrapFastResult(baseInvoke(ctx), ctx) : baseInvoke;
       }
-    } else if (wrapFastResult !== undefined) {
-      effectiveInvoke = (ctx) => wrapFastResult(handlerFn(ctx), ctx);
+    }
+    if (wrapFastResult !== undefined) {
+      const invoke = effectiveInvoke;
+      effectiveInvoke = (ctx) => wrapFastResult(invoke(ctx), ctx);
     }
   }
 
@@ -220,24 +223,10 @@ export function buildRouteRuntime(
       if (out instanceof Response) return out;
       if (out instanceof SseStream)
         return deps.trackSse(out, ctx as RequestContext, preparedHeaders?.raw);
-      if (asyncResponseProcessor !== undefined) {
-        const resolvedStatus =
-          out === null || out === undefined ? (status ?? 204) : (status ?? defaultStatus);
-        if (!isBodylessStatus(resolvedStatus)) {
-          const serialized = asyncResponseProcessor(out, resolvedStatus, ctx);
-          if (isThenableObject(serialized)) {
-            return Promise.resolve(serialized).then((body) =>
-              body === null
-                ? serializeBody(out, preparedHeaders, status, defaultStatus)
-                : buildSerializedJsonResponse(body, resolvedStatus, preparedHeaders),
-            );
-          }
-          if (serialized !== null) {
-            return buildSerializedJsonResponse(serialized, resolvedStatus, preparedHeaders);
-          }
-        }
-      }
-      return serializeBody(out, preparedHeaders, status, defaultStatus, syncResponseSerializer);
+      return (
+        renderValidated?.(out, ctx) ??
+        serializeBody(out, preparedHeaders, status, defaultStatus, syncResponseSerializer)
+      );
     };
     const catchRespond = (out: Promise<Response>, ctx: HttpContext): Promise<Response> =>
       out.catch((e) => deps.mapError(e, ctx));

@@ -23,17 +23,13 @@ function entriesToObj(entries: Iterable<readonly [string, unknown]>): Record<str
   return out;
 }
 
-function decodeField(raw: string, plus: boolean, pct: boolean): string {
+function decodeField(raw: string, firstPlus: number, pct: boolean): string {
   let value = raw;
-  if (plus) {
-    // Single '+' (the common query case) avoids `replaceAll`'s regex/allocation path.
-    const first = value.indexOf("+");
-    if (first !== -1) {
-      value =
-        value.indexOf("+", first + 1) === -1
-          ? value.slice(0, first) + " " + value.slice(first + 1)
-          : value.replaceAll("+", " ");
-    }
+  if (firstPlus >= 0) {
+    value =
+      raw.indexOf("+", firstPlus + 1) === -1
+        ? raw.slice(0, firstPlus) + " " + raw.slice(firstPlus + 1)
+        : raw.replaceAll("+", " ");
   }
   return pct ? decodeURIComponent(value) : value;
 }
@@ -66,17 +62,18 @@ function scanQuery(url: string, start: number, end: number): Record<string, unkn
     // Single pass over each field tracks delimiters and escape presence without repeated scans.
     let amp = pos;
     let eq = -1;
-    let keyPlus = false;
+    let keyPlus = -1;
     let keyPct = false;
-    let valPlus = false;
+    let valPlus = -1;
     let valPct = false;
     while (amp < end) {
       const c = url.charCodeAt(amp);
       if (c === 38) break;
       if (c === 61 && eq === -1) eq = amp;
       else if (c === 43) {
-        if (eq === -1) keyPlus = true;
-        else valPlus = true;
+        if (eq === -1) {
+          if (keyPlus === -1) keyPlus = amp - pos;
+        } else if (valPlus === -1) valPlus = amp - eq - 1;
       } else if (c === 37) {
         if (eq === -1) keyPct = true;
         else valPct = true;
@@ -86,9 +83,9 @@ function scanQuery(url: string, start: number, end: number): Record<string, unkn
     if (amp > pos) {
       const split = eq === -1 ? amp : eq;
       let key = url.slice(pos, split);
-      if (keyPlus || keyPct) key = decodeField(key, keyPlus, keyPct);
+      if (keyPlus >= 0 || keyPct) key = decodeField(key, keyPlus, keyPct);
       let value = split === amp ? "" : url.slice(split + 1, amp);
-      if (valPlus || valPct) value = decodeField(value, valPlus, valPct);
+      if (valPlus >= 0 || valPct) value = decodeField(value, valPlus, valPct);
       const cur = out[key];
       if (cur === undefined) out[key] = value;
       else if (isArray(cur)) cur.push(value);
