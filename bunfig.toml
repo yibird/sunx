@@ -38,6 +38,7 @@ ignorePatterns = [
   ".cache/**",
   "bun.lock",
   "docs/docs/**",
+  "evaluation/**",
 ]
 
 [lint.categories]
