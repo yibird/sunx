@@ -7,7 +7,7 @@ import { localMetadata } from "./support.ts";
 class OneController {
   @Get("/")
   one() {
-    return 1;
+    return { id: 1 };
   }
 }
 localMetadata(OneController);
@@ -16,7 +16,7 @@ localMetadata(OneController);
 class TwoController {
   @Get("/")
   two() {
-    return 2;
+    return { id: 2 };
   }
 }
 localMetadata(TwoController);
@@ -28,7 +28,7 @@ localMetadata(NotAController);
 class ImportedController {
   @Get("/")
   imported() {
-    return 3;
+    return { id: 3 };
   }
 }
 localMetadata(ImportedController);

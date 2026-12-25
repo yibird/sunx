@@ -228,6 +228,7 @@ test("defineController validates options, route builders, and empty controllers 
   ).toThrow(HttpDefinitionError);
   expect(() =>
     defineController("/conflict-path", (r) => {
+      // @ts-expect-error Conflicting literal paths must also fail at registration from JS.
       r.get("/a", { path: "/b" }, () => "x");
     }),
   ).toThrow(HttpDefinitionError);

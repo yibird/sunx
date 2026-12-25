@@ -1,6 +1,11 @@
 // @sunxjs/transform-ignore
 import { HttpDefinitionError } from "../errors/index.ts";
-import type { RouteContext } from "../routing/types.ts";
+import type {
+  CheckedOptions,
+  HandlerResult,
+  HandlerReturn,
+  RouteContext,
+} from "../routing/types.ts";
 import type { HttpMethod } from "../types.ts";
 import { assertRouteSchemas } from "../validation/schema.ts";
 import type { RouteSchemas } from "../validation/types.ts";
@@ -54,29 +59,30 @@ export function resolveDecoratorArgs(
   );
 }
 
-export interface VerbDecorator {
+type DecorateHandler<S extends RouteSchemas, Path extends string, Status extends number> = <
+  H extends (ctx: RouteContext<S, Path>) => HandlerReturn<HandlerResult<S, Status> | void>,
+>(
+  value: H,
+  meta: ClassMethodDecoratorContext,
+) => H;
+
+export interface VerbDecorator<Status extends number = number> {
   <const S extends RouteSchemas & { readonly path: string }>(
-    schemas: S,
-  ): <H extends (ctx: RouteContext<S, S["path"]>) => unknown>(
-    value: H,
-    meta: ClassMethodDecoratorContext,
-  ) => H;
+    schemas: CheckedOptions<S>,
+  ): DecorateHandler<S, S["path"], Status>;
   <const Path extends string = "/", const S extends RouteSchemas = {}>(
     path?: Path,
-    schemas?: S,
-  ): <H extends (ctx: RouteContext<S, Path>) => unknown>(
-    value: H,
-    meta: ClassMethodDecoratorContext,
-  ) => H;
+    schemas?: CheckedOptions<S, RouteSchemas, Path>,
+  ): DecorateHandler<S, Path, Status>;
 }
 
-const verb = (method: HttpMethod): VerbDecorator => {
+const verb = <M extends HttpMethod>(method: M): VerbDecorator<M extends "POST" ? 201 : 200> => {
   const label = `@${method[0]}${method.slice(1).toLowerCase()}`;
   return ((pathOrSchemas: string | RouteSchemas = "/", maybeSchemas?: RouteSchemas) => {
     const { path, schemas } = resolveDecoratorArgs(label, pathOrSchemas, maybeSchemas);
     return <H>(value: H, ctx: ClassMethodDecoratorContext): H =>
       registerRoute(method, path, schemas, false, value, ctx);
-  }) as VerbDecorator;
+  }) as VerbDecorator<M extends "POST" ? 201 : 200>;
 };
 
 export const Get = verb("GET");

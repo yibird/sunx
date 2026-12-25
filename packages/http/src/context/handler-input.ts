@@ -78,12 +78,13 @@ export class HandlerInput implements HttpContext {
     input: RouteInput | undefined,
     checkBody = true,
     precompiled = false,
-    pRaw: unknown = UNSET,
-    qRaw: unknown = UNSET,
-    hRaw: unknown = UNSET,
+    pRaw?: unknown,
+    qRaw?: unknown,
+    hRaw?: unknown,
   ) {
     this._ctx = ctx;
     if (precompiled) {
+      // Only the factory can distinguish a missing source (UNSET) from a validated undefined.
       this._params = pRaw;
       this._query = qRaw;
       this._headers = hRaw;
@@ -216,9 +217,9 @@ class HandlerBodyInput extends HandlerInput {
     input: RouteInput | undefined,
     bodyVal: unknown,
     precompiled = false,
-    pRaw: unknown = UNSET,
-    qRaw: unknown = UNSET,
-    hRaw: unknown = UNSET,
+    pRaw?: unknown,
+    qRaw?: unknown,
+    hRaw?: unknown,
   ) {
     super(ctx, input, false, precompiled, pRaw, qRaw, hRaw);
     this.body = bodyVal;

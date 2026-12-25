@@ -42,7 +42,12 @@ import { discoverController } from "../routing/discovery.ts";
 import { normalizePrefix } from "../routing/path.ts";
 import type { SessionManager } from "../session/index.ts";
 import type { SseStream } from "../sse/stream.ts";
-import type { HttpContext, HttpMiddleware, HttpMiddlewareFn, RouteInfo } from "../types.ts";
+import type {
+  HttpContext,
+  RegisteredMiddleware as HttpMiddleware,
+  RegisteredMiddlewareFn,
+  RouteInfo,
+} from "../types.ts";
 import type { ResponseSchemaMode } from "../validation/types.ts";
 import { getGatewayMetadata } from "../ws/decorator.ts";
 import type { GatewayEntry, GatewayRuntime, GatewaySocketData } from "../ws/types.ts";
@@ -160,17 +165,20 @@ export async function resolveMiddleware(
         !classModules.has(inp as InjectionToken) &&
         !isEsClass(inp)
       ) {
-        const fn = inp as HttpMiddlewareFn<boolean>;
-        out.push({
+        const fn = inp as RegisteredMiddlewareFn;
+        const metadata = {
           name: fn.name,
           pathPrefix: fn.pathPrefix,
           matchMethods: fn.matchMethods,
           matchPaths: fn.matchPaths,
           drainExemptPaths: fn.drainExemptPaths,
           captureTransportBodyLength: fn.captureTransportBodyLength,
-          sync: fn.sync,
-          handle: fn,
-        });
+        };
+        out.push(
+          fn.sync
+            ? { ...metadata, sync: true, handle: fn }
+            : { ...metadata, sync: fn.sync, handle: fn },
+        );
         continue;
       }
     }

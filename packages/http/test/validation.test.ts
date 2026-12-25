@@ -460,7 +460,7 @@ test("async Standard Schema validation and binary bodies are supported", async (
   class AsyncController {
     @Get("/no-json", { query: noJsonSchema })
     noJson(ctx: RouteContext<{ query: typeof noJsonSchema }, "/no-json">) {
-      return ctx.query;
+      return ctx.json(ctx.query);
     }
 
     @Post("/standard", { body: asyncSchema })

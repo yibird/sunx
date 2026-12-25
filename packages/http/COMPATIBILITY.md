@@ -33,6 +33,13 @@
 - Controller/Gateway 实例通过 `MODULES.module(definition).resolve(...)` 解析，因此必须由该模块提供，**不要求**导出给其他模块；业务代码不应把 `MODULES` 当 Service Locator 使用。
 - Controller 支持类装饰器 `@Controller` 与函数式 `defineController` 两种写法，且必须至少声明一条路由；Gateway 必须使用 `@WebSocket` 并至少声明一个事件处理器。缺失、重复或路径冲突属于启动期 `HttpDefinitionError`。
 
+## TypeScript 调用约束（pre-1.0 迁移）
+
+- `HttpMiddleware` / `HttpMiddlewareFn` 默认使用普通模式，`next()` 返回 `Promise<Response>`。`sync: true` 使用 `<true>`，动态标记使用 `<boolean>`，两者都要处理 `Response | Promise<Response>`，可直接返回 `next()` 或 `await next()`。混合模式的对象数组使用 `readonly RegisteredMiddleware[]`，包含函数或 DI 条目的注册列表使用 `readonly MiddlewareInput[]`。严格模式下回调不能要求未检查的必填 Context 扩展。
+- 用 `defineRouteSchemas(...)` 或 `satisfies RouteSchemas` 保留具体 Schema。宽化为 `RouteSchemas` 后可能需要收窄；条件配置的源包含未校验的原始类型，条件 body 可缺席。已声明的 Schema 成功输出 `undefined` 时，顶层和 `valid` 都保留该值；原始值请读 `rawParams` / `searchParams` / `requestHeaders`。
+- 路由注册拒绝未知选项和冲突路径；函数式 `metadata` 字面量逐项按 `MetadataKey<T>` 校验。提取元组时保留具体键和值，避免提前宽化为 `MetadataEntry[]`。
+- 普通路由同步与异步返回值均需满足 `RouteResult`。如需返回布尔值或数字本身，请用 `ctx.json(value)`。路由显式指定 `responseMode: "validate"` 时，按有效状态码对应的 Standard Schema **输入** 类型检查普通返回值；转换后的输出交给运行时序列化。没有类型化输入的 Adapter、未映射状态、仅模块级配置和 `strip` / `none` 不增加此限制。显式 `Response`、SSE 和无正文状态保留原有处理。
+
 ## 路由与请求
 
 - `@Controller(prefix)` 会补前导 `/`、去掉尾部 `/`；方法路径与前缀合并后折叠重复 `/`、去掉尾部 `/`（根路径保持 `/`）。`@Controller` 与 `defineController` 均支持 `includes` 与 `excludes`（规则仅支持处理器方法名或以 `/` 开头的相对子路径；两者均为空或 `[]` 时不处理，同时非空时遵循 `tsconfig.json` 模式：先按 `includes` 圈定候选路由，再按 `excludes` 从中剔除）。请求路径不折叠斜杠，也不剥离尾部斜杠。`inject()` 和 TCP 共用 HTTP 匹配器，优先显式方法，`HEAD` 未命中时回退 `GET` 并省略响应体。WebSocket 升级仍由 Bun 处理。

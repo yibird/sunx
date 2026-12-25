@@ -33,7 +33,9 @@ export interface RouteInfo {
   readonly limits?: MultipartLimits;
   readonly response?: HttpSchema | Readonly<Record<number, HttpSchema>>;
 }
-export type RouteResult = Response | SseStream | object | string | null | undefined;
+// Promises must match the asynchronous branch, never the plain object branch.
+type RouteData = (object | Readonly<Record<string, unknown>>) & { readonly then?: never };
+export type RouteResult = Response | SseStream | RouteData | string | null | undefined;
 export type HttpNext = () => Promise<Response>;
 export type HttpSyncNext = () => Response | Promise<Response>;
 export interface HttpContext<P = Readonly<Record<string, string>>> {
@@ -106,12 +108,28 @@ export interface HttpMiddlewareMetadata {
   readonly sync?: boolean;
 }
 
-type NextFor<Sync extends boolean> = Sync extends false ? HttpNext : HttpSyncNext;
+type MiddlewareMode<Sync extends boolean> = true extends Sync
+  ? { readonly sync: Sync }
+  : { readonly sync?: false };
 
-export interface HttpMiddleware<Sync extends boolean = boolean> extends HttpMiddlewareMetadata {
-  readonly sync?: Sync;
-  handle(ctx: HttpContext, next: NextFor<Sync>): Response | Promise<Response>;
-}
+type MiddlewareCallback<Next extends HttpSyncNext> = (
+  ctx: HttpContext,
+  next: Next,
+) => Response | Promise<Response>;
+type NextFor<Sync extends boolean> = true extends Sync ? HttpSyncNext : HttpNext;
 
-export type HttpMiddlewareFn<Sync extends boolean = false> = HttpMiddleware<Sync>["handle"] &
-  HttpMiddlewareMetadata & { readonly sync?: Sync };
+// Function properties keep strict parameter variance, including for class implementations.
+export type HttpMiddleware<Sync extends boolean = false> = HttpMiddlewareMetadata &
+  MiddlewareMode<Sync> & { handle: MiddlewareCallback<NextFor<Sync>> };
+
+export type HttpMiddlewareFn<Sync extends boolean = false> = HttpMiddlewareMetadata &
+  MiddlewareMode<Sync> &
+  MiddlewareCallback<NextFor<Sync>>;
+
+export type RegisteredMiddleware = HttpMiddleware | HttpMiddleware<boolean>;
+// Keep inline functions contextually typed as the default mode while checking marked functions strictly.
+export type RegisteredMiddlewareFn =
+  | HttpMiddlewareFn
+  | (HttpMiddlewareFn<boolean> & {
+      <Next extends HttpSyncNext>(ctx: HttpContext, next: Next): Response | Promise<Response>;
+    });

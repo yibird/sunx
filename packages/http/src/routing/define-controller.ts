@@ -36,6 +36,7 @@ import {
   assertMetadataEntries,
   createRouteBuilder,
   isPlainObj,
+  type CheckedRegistration,
   type ControllerClassDecorator,
   type ControllerRouteBuilder,
   type DefineControllerOptions,
@@ -152,8 +153,11 @@ export function defineController(
   prefix: string,
   setup: (r: ControllerRouteBuilder) => void,
 ): DefinedController;
-export function defineController<const D extends readonly ProviderDependency[] = readonly []>(
-  options: DefineControllerOptions<D>,
+export function defineController<
+  const D extends readonly ProviderDependency[] = readonly [],
+  const S extends CheckedRegistration<S, DefineControllerOptions<D>> = DefineControllerOptions<D>,
+>(
+  options: DefineControllerOptions<D> & S,
   setup: (r: ControllerRouteBuilder, ...dependencies: ResolvedDependencies<D>) => void,
 ): DefinedController;
 export function defineController(

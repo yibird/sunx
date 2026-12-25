@@ -13,7 +13,7 @@ import {
 } from "../routing/response.ts";
 import type { DiscoveredRoute } from "../routing/types.ts";
 import { SseStream } from "../sse/stream.ts";
-import type { HttpContext, HttpMiddleware } from "../types.ts";
+import type { HttpContext, RegisteredMiddleware as HttpMiddleware } from "../types.ts";
 import type { RouteInput } from "../validation/types.ts";
 import type { ServerCompileDeps } from "./compiler.ts";
 import { RouteRuntimeRecord, type RouteRuntime } from "./types.ts";

@@ -1,6 +1,6 @@
 // @sunxjs/transform-ignore
 import { normalizePrefix } from "../routing/path.ts";
-import type { HttpMethod, HttpMiddleware } from "../types.ts";
+import type { HttpMethod, RegisteredMiddleware as HttpMiddleware } from "../types.ts";
 import { isNonEmptyString } from "@sunxjs/core/internal";
 
 export const usesBodyLimit = (mw: readonly HttpMiddleware[]): boolean =>

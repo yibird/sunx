@@ -7,7 +7,6 @@ import {
   UnauthorizedError,
   type HttpContext,
   type HttpMiddleware,
-  type HttpSyncNext,
 } from "@sunxjs/http";
 import {
   type BasicAuthOptions,
@@ -41,7 +40,7 @@ export function getBasicAuthUser(ctx: HttpContext): string | undefined {
  * - 每个请求均计算候选用户名与密码的 32 字节 SHA-256 摘要，并对**全部**静态凭据无短路执行双 `timingSafeEqual` 比对——包括未知用户名与格式错误的令牌——彻底消除基于时序的用户枚举侧信道
  * - 标记 `sync: true`：放行与拒绝路径全程零 `Promise` 分配
  */
-export function basicAuth(options: BasicAuthOptions): HttpMiddleware {
+export function basicAuth(options: BasicAuthOptions): HttpMiddleware<true> {
   assertOptionKeys(options);
   const compiledUsers = validateAndCompileCredentials(options);
   const userCount = compiledUsers.length;
@@ -74,7 +73,7 @@ export function basicAuth(options: BasicAuthOptions): HttpMiddleware {
     name: "sunx:http-basic-auth",
     sync: true,
     handle(ctx, next) {
-      if (skip?.(ctx)) return (next as HttpSyncNext)();
+      if (skip?.(ctx)) return next();
 
       const parsed = parseBasicHeader(ctx.headers.get("authorization"), maxHeaderBytes);
       // Always compute both SHA-256 digests and scan every entry without JS `&&` short-circuiting
@@ -93,7 +92,7 @@ export function basicAuth(options: BasicAuthOptions): HttpMiddleware {
 
       if (parsed.valid && matchedIndex !== -1) {
         ctx.set(BASIC_AUTH_USER_KEY, compiledUsers[matchedIndex]!.username);
-        return (next as HttpSyncNext)();
+        return next();
       }
 
       if (onUnauthorized) {

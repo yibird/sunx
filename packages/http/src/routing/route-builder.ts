@@ -11,13 +11,29 @@ import type { SseResult } from "../sse/stream.ts";
 import type { HttpMethod, MetadataKey, RouteResult } from "../types.ts";
 import { assertRouteSchemas } from "../validation/schema.ts";
 import type { RouteSchemas } from "../validation/types.ts";
-import type { RouteContext } from "./types.ts";
+import type { HandlerResult, HandlerReturn, SchemaRouteContext } from "./types.ts";
 import { isArray, isFunc, isObject, isString, isSymbol } from "@sunxjs/core/internal";
 
 const VALID_METHODS = new Set<string>(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
 const ROUTE_EXTRA_KEYS = new Set(["name", "middleware", "metadata", "decorators"]);
 
-export type MetadataEntry<T = any> = readonly [key: MetadataKey<T>, value: T];
+export type MetadataEntry<T = unknown> = readonly [key: MetadataKey<T>, value: T];
+
+type CheckEntry<E> = E extends readonly [MetadataKey<infer T>, unknown] ? MetadataEntry<T> : never;
+type CheckedEntries<M> = { readonly [I in keyof M]: CheckEntry<M[I]> };
+// Constrain only the supplied keys, keeping generic decorators and DI tuples inferable.
+export type CheckedRegistration<S, Shape = FunctionalRouteOptions> = object &
+  Shape & {
+    [K in keyof S]: K extends "metadata"
+      ? CheckedEntries<S[K]>
+      : K extends keyof Shape
+        ? unknown
+        : never;
+  };
+
+type MatchingPath<Path extends string, S> = Path &
+  (S extends { readonly path: string } ? (string extends Path ? unknown : S["path"]) : unknown);
+
 export type ControllerClassDecorator = (
   target: abstract new (...args: never[]) => object,
   context: ClassDecoratorContext,
@@ -49,68 +65,82 @@ export interface FunctionalRouteOptions<Path extends string = string> extends Ro
   readonly decorators?: readonly RouteMethodDecorator[];
 }
 
-export interface RouteVerbMethod {
-  (
-    handler: (ctx: RouteContext<{}, "/">) => RouteResult | Promise<RouteResult>,
-  ): ControllerRouteBuilder;
-  <const S extends FunctionalRouteOptions & { readonly path: string }>(
+type RawHandler<Path extends string> = (
+  ctx: SchemaRouteContext<{}, Path>,
+) => HandlerReturn<RouteResult>;
+
+// Raw routes never consult the status table. Share their signatures across verbs.
+interface RawVerbMethod {
+  (handler: RawHandler<"/">): ControllerRouteBuilder;
+  <const Path extends string>(path: Path, handler: RawHandler<Path>): ControllerRouteBuilder;
+}
+
+interface SchemaVerbMethod<Status extends number> {
+  <const S extends CheckedRegistration<S> & { readonly path: string }>(
     options: S,
-    handler: (ctx: RouteContext<S, S["path"]>) => RouteResult | Promise<RouteResult>,
+    handler: (ctx: SchemaRouteContext<S, S["path"]>) => HandlerReturn<HandlerResult<S, Status>>,
   ): ControllerRouteBuilder;
-  <const Path extends string>(
-    path: Path,
-    handler: (ctx: RouteContext<{}, Path>) => RouteResult | Promise<RouteResult>,
-  ): ControllerRouteBuilder;
-  <const Path extends string, const S extends FunctionalRouteOptions>(
-    path: Path,
+  <const Path extends string, const S extends CheckedRegistration<S>>(
+    path: MatchingPath<Path, NoInfer<S>>,
     options: S,
-    handler: (ctx: RouteContext<S, Path>) => RouteResult | Promise<RouteResult>,
+    handler: (ctx: SchemaRouteContext<S, Path>) => HandlerReturn<HandlerResult<S, Status>>,
   ): ControllerRouteBuilder;
 }
 
+export interface RouteVerbMethod<Status extends number = 200>
+  extends RawVerbMethod, SchemaVerbMethod<Status> {}
+
+type SseHandler<S extends RouteSchemas, Path extends string> = (
+  ctx: SchemaRouteContext<S, Path>,
+) => SseResult | Promise<SseResult>;
 export interface SseRouteMethod {
-  (handler: (ctx: RouteContext<{}, "/">) => SseResult | Promise<SseResult>): ControllerRouteBuilder;
-  <const S extends FunctionalRouteOptions & { readonly path: string }>(
+  (handler: SseHandler<{}, "/">): ControllerRouteBuilder;
+  <const Path extends string>(path: Path, handler: SseHandler<{}, Path>): ControllerRouteBuilder;
+  <const S extends CheckedRegistration<S> & { readonly path: string }>(
     options: S,
-    handler: (ctx: RouteContext<S, S["path"]>) => SseResult | Promise<SseResult>,
+    handler: SseHandler<S, S["path"]>,
   ): ControllerRouteBuilder;
-  <const Path extends string>(
-    path: Path,
-    handler: (ctx: RouteContext<{}, Path>) => SseResult | Promise<SseResult>,
-  ): ControllerRouteBuilder;
-  <const Path extends string, const S extends FunctionalRouteOptions>(
-    path: Path,
+  <const Path extends string, const S extends CheckedRegistration<S>>(
+    path: MatchingPath<Path, NoInfer<S>>,
     options: S,
-    handler: (ctx: RouteContext<S, Path>) => SseResult | Promise<SseResult>,
+    handler: SseHandler<S, Path>,
   ): ControllerRouteBuilder;
 }
 
 export interface ExplicitVerbMethod {
-  (
-    method: HttpMethod,
-    handler: (ctx: RouteContext<{}, "/">) => RouteResult | Promise<RouteResult>,
-  ): ControllerRouteBuilder;
-  <const S extends FunctionalRouteOptions & { readonly path: string }>(
-    method: HttpMethod,
-    options: S,
-    handler: (ctx: RouteContext<S, S["path"]>) => RouteResult | Promise<RouteResult>,
-  ): ControllerRouteBuilder;
+  (method: HttpMethod, handler: RawHandler<"/">): ControllerRouteBuilder;
   <const Path extends string>(
     method: HttpMethod,
     path: Path,
-    handler: (ctx: RouteContext<{}, Path>) => RouteResult | Promise<RouteResult>,
+    handler: RawHandler<Path>,
   ): ControllerRouteBuilder;
-  <const Path extends string, const S extends FunctionalRouteOptions>(
-    method: HttpMethod,
-    path: Path,
+  <
+    const S extends CheckedRegistration<S> & { readonly path: string },
+    M extends HttpMethod = HttpMethod,
+  >(
+    method: M,
     options: S,
-    handler: (ctx: RouteContext<S, Path>) => RouteResult | Promise<RouteResult>,
+    handler: (
+      ctx: SchemaRouteContext<S, S["path"]>,
+    ) => HandlerReturn<HandlerResult<S, M extends "POST" ? 201 : 200>>,
+  ): ControllerRouteBuilder;
+  <
+    const Path extends string,
+    const S extends CheckedRegistration<S>,
+    M extends HttpMethod = HttpMethod,
+  >(
+    method: M,
+    path: MatchingPath<Path, NoInfer<S>>,
+    options: S,
+    handler: (
+      ctx: SchemaRouteContext<S, Path>,
+    ) => HandlerReturn<HandlerResult<S, M extends "POST" ? 201 : 200>>,
   ): ControllerRouteBuilder;
 }
 
 export interface ControllerRouteBuilder {
   readonly get: RouteVerbMethod;
-  readonly post: RouteVerbMethod;
+  readonly post: RouteVerbMethod<201>;
   readonly put: RouteVerbMethod;
   readonly patch: RouteVerbMethod;
   readonly delete: RouteVerbMethod;
@@ -281,7 +311,7 @@ export function createRouteBuilder(
 
   const builder: ControllerRouteBuilder = Object.freeze({
     get: mkVerb("GET", false, "r.get") as RouteVerbMethod,
-    post: mkVerb("POST", false, "r.post") as RouteVerbMethod,
+    post: mkVerb("POST", false, "r.post") as RouteVerbMethod<201>,
     put: mkVerb("PUT", false, "r.put") as RouteVerbMethod,
     patch: mkVerb("PATCH", false, "r.patch") as RouteVerbMethod,
     delete: mkVerb("DELETE", false, "r.delete") as RouteVerbMethod,

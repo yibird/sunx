@@ -126,7 +126,7 @@ export class RouteRuntimeRecord {
   /** True when Tier 1 can call `rawHandler.call(controller)` directly (no response wrapper). */
   readonly directZero: boolean;
   /** Matched route middleware stack (set on non-SSE Tier 3 routes for fused native dispatch). */
-  readonly middlewares: readonly import("../types.ts").HttpMiddleware[] | undefined;
+  readonly middlewares: readonly import("../types.ts").RegisteredMiddleware[] | undefined;
   /** Compiled Tier 3 terminal handler (used by fused native dispatch when schemas/response hooks exist). */
   readonly terminal: MiddlewareHandler | undefined;
   /** True when Tier 3 fused dispatch can call `rawHandler` directly without an intermediate terminal closure. */
@@ -162,7 +162,7 @@ export class RouteRuntimeRecord {
     elideThis: boolean,
     directInvoke: boolean,
     directZero: boolean,
-    middlewares: readonly import("../types.ts").HttpMiddleware[] | undefined,
+    middlewares: readonly import("../types.ts").RegisteredMiddleware[] | undefined,
     terminal: MiddlewareHandler | undefined,
     directTerminal: boolean,
     terminalZeroArg: boolean,

@@ -62,7 +62,7 @@ async function handleInboundAndNext(
  * 透明解码入站 `Content-Type: application/msgpack` 请求体，并在客户端发送 `Accept: application/msgpack` 时将 JSON 响应紧凑编码为 `application/msgpack`。
  * 标记 `sync: true`：标准 JSON 请求（无 `msgpack` 请求头）直接走零 `Promise` 同步快速路径，零额外分配。
  */
-export function msgpack(options: MsgpackOptions = {}): HttpMiddleware {
+export function msgpack(options: MsgpackOptions = {}): HttpMiddleware<true> {
   assertOptionKeys(options);
   const maxBytes = options.maxBytes ?? 5 * 1024 * 1024;
   if (!Number.isInteger(maxBytes) || maxBytes <= 0) {
@@ -91,11 +91,11 @@ export function msgpack(options: MsgpackOptions = {}): HttpMiddleware {
 
       // Fast path: standard JSON / HTML / text requests allocate zero Promises!
       if (!hasInbound && !wantOutbound) {
-        return (next as HttpSyncNext)();
+        return next();
       }
 
       if (!hasInbound) {
-        const out = (next as HttpSyncNext)();
+        const out = next();
         if (out instanceof Response) {
           return transcodeJsonToMsgpack(out, ctx.method, outContentType);
         }

@@ -18,7 +18,7 @@ const headers = {
   "x-forwarded-for": "192.0.2.85, 198.51.100.32, 10.0.0.1",
 };
 const query = createSchemaAdapter((value) => ({ value: value as { q: string } }));
-const middleware: HttpMiddleware[] = Array.from({ length: 3 }, () => ({
+const middleware: HttpMiddleware<true>[] = Array.from({ length: 3 }, () => ({
   sync: true,
   handle(_ctx, next) {
     return next();

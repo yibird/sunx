@@ -15,6 +15,17 @@ import type {
 import { isArray, isBoolean, isFunc, isObject, isString } from "@sunxjs/core/internal";
 
 const SOURCES = ["params", "query", "headers", "body"] as const;
+const ROUTE_OPTIONS = new Set<string>([
+  ...SOURCES,
+  "path",
+  "response",
+  "responseMode",
+  "status",
+  "responseHeaders",
+  "timeout",
+  "preserveRawBody",
+  "limits",
+] satisfies (keyof RouteSchemas)[]);
 const EMPTY_MISSING: readonly SchemaSource[] = Object.freeze([]);
 const isObjOrFn = (v: unknown) => v !== null && (typeof v === "object" || isFunc(v));
 
@@ -66,6 +77,9 @@ export function assertRouteSchemas(schemas: RouteSchemas | undefined): void {
     throw new HttpDefinitionError(
       'Pass route schemas directly as the second decorator argument, e.g. @Get("/:id", { params: UserId }), not { schema: { ... } }.',
     );
+  }
+  for (const key of Object.keys(schemas)) {
+    if (!ROUTE_OPTIONS.has(key)) throw new HttpDefinitionError(`Unknown route option "${key}".`);
   }
   if (schemas.path !== undefined && !isString(schemas.path)) {
     throw new HttpDefinitionError("Route schemas.path must be a string.");
