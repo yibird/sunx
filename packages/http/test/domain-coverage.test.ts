@@ -27,6 +27,7 @@ import {
   type HttpContext,
   type HttpMiddleware,
   type HttpNext,
+  type HttpSyncNext,
   type RouteContext,
   type SchemaResult,
   type StandardSchemaV1,
@@ -363,9 +364,9 @@ describe("decorators & middleware composition domain coverage", () => {
 
     for (const sync of [true, false]) {
       for (const depth of [1, 2, 3, 4]) {
-        const mws: HttpMiddleware[] = Array.from({ length: depth }, () => ({
+        const mws: HttpMiddleware<boolean>[] = Array.from({ length: depth }, () => ({
           sync,
-          handle: (_c: HttpContext, next: HttpNext) => next(),
+          handle: (_c: HttpContext, next: HttpSyncNext) => next(),
         }));
         const chain = composeMiddleware(mws, () => new Response(`ok-${depth}`));
         const res = await chain(plainCtx);
@@ -379,9 +380,9 @@ describe("decorators & middleware composition domain coverage", () => {
 
         // Double next() at each layer:
         for (let target = 0; target < depth; target++) {
-          const badMws: HttpMiddleware[] = Array.from({ length: depth }, (_, idx) => ({
+          const badMws: HttpMiddleware<boolean>[] = Array.from({ length: depth }, (_, idx) => ({
             sync,
-            handle: async (_c: HttpContext, next: HttpNext) => {
+            handle: async (_c: HttpContext, next: HttpSyncNext) => {
               const first = await next();
               if (idx === target) await next();
               return first;
@@ -395,9 +396,9 @@ describe("decorators & middleware composition domain coverage", () => {
 
         // Sync throw at each layer (both unpooled plainCtx and pooled RequestContext):
         for (let target = 0; target < depth; target++) {
-          const errMws: HttpMiddleware[] = Array.from({ length: depth }, (_, idx) => ({
+          const errMws: HttpMiddleware<boolean>[] = Array.from({ length: depth }, (_, idx) => ({
             sync,
-            handle: (_c: HttpContext, next: HttpNext) => {
+            handle: (_c: HttpContext, next: HttpSyncNext) => {
               if (idx === target) throw new Error(`layer-${idx}`);
               return next();
             },
@@ -500,7 +501,7 @@ describe("functional routing, response, and matcher domain coverage", () => {
         Ctrl,
         {
           provide: SVC,
-          useValue: { greet: (p: string) => `hi:${p}` },
+          useValue: { greet: (p: string): string => `hi:${p}` },
         },
       ],
     })
@@ -554,7 +555,9 @@ describe("functional routing, response, and matcher domain coverage", () => {
     expect(() => b.get({} as never, () => "x")).toThrow(HttpDefinitionError);
     expect(() => b.get(123 as never, () => "x")).toThrow(HttpDefinitionError);
     expect(() => b.get(123 as never, {}, () => "x")).toThrow(HttpDefinitionError);
-    expect(() => b.get("/a", "bad" as never, () => "x")).toThrow(HttpDefinitionError);
+    // @ts-expect-error JS callers may supply non-object options.
+    expect(() => b.get("/a", "bad", () => "x")).toThrow(HttpDefinitionError);
+    // @ts-expect-error Conflicting paths must also fail when invoked from plain JS.
     expect(() => b.get("/a", { path: "/b" }, () => "x")).toThrow(HttpDefinitionError);
     expect(() => (b.get as unknown as () => void)()).toThrow(HttpDefinitionError);
     expect(() => b.get("/a", 123 as never)).toThrow(HttpDefinitionError);
@@ -839,7 +842,7 @@ describe("server compiler, native-routes, tracker, settlement, and websocket dom
       captureTransportBodyLength: true,
       handle: (_ctx, next) => next(),
     };
-    const syncCookieMw: HttpMiddleware = {
+    const syncCookieMw: HttpMiddleware<true> = {
       sync: true,
       handle: (ctx, _next) => {
         ctx.cookies.set("sync_mw", "1");
@@ -849,7 +852,7 @@ describe("server compiler, native-routes, tracker, settlement, and websocket dom
     const preFulfilledMw: HttpMiddleware = {
       handle: () => Promise.resolve(new Response("pre-fulfilled")),
     };
-    const syncThrowMw: HttpMiddleware = {
+    const syncThrowMw: HttpMiddleware<true> = {
       sync: true,
       handle: () => {
         throw new Error("sync-mw-throw");
@@ -966,9 +969,10 @@ describe("server compiler, native-routes, tracker, settlement, and websocket dom
         throw new Error("async-filter");
       }
 
+      // @ts-expect-error Exercise the runtime fallback for an invalid JS handler.
       @Get("/zero-bad-json")
       zeroBadJson() {
-        return Symbol("unserializable") as unknown;
+        return Symbol("unserializable");
       }
 
       @Get("/filter-invalid")
@@ -1031,10 +1035,11 @@ describe("server compiler, native-routes, tracker, settlement, and websocket dom
         return new Response("direct-fast-res");
       }
 
+      // @ts-expect-error A Promise cannot hide a non-serializable symbol.
       @Get("/fast-async-bad-json", { timeout: 0 })
       async fastAsyncBadJson() {
         await Bun.sleep(1);
-        return Symbol("bad-async") as unknown;
+        return Symbol("bad-async");
       }
 
       @Get("/sync-scope-throw", { timeout: 50 })

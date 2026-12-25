@@ -1,10 +1,5 @@
 // @sunxjs/transform-ignore
-import {
-  HttpDefinitionError,
-  type HttpContext,
-  type HttpMiddleware,
-  type HttpSyncNext,
-} from "@sunxjs/http";
+import { HttpDefinitionError, type HttpContext, type HttpMiddleware } from "@sunxjs/http";
 import {
   TIMING_STATE,
   assertToken,
@@ -69,7 +64,7 @@ function mutateHeaders(res: Response, apply: (h: Headers) => void): Response {
  * 使用 `Bun.nanoseconds()` 记录亚微秒级请求与自定义操作耗时，并输出浏览器 DevTools 原生可见的标准 `Server-Timing` 响应头。
  * 标记 `sync: true`，在同步路由上完整保留 Sunx 的零 `Promise` 同步快速路径。
  */
-export function timing(options: TimingOptions = {}): HttpMiddleware {
+export function timing(options: TimingOptions = {}): HttpMiddleware<true> {
   assertOptionKeys(options);
   const total = options.total !== false;
   const totalName = options.totalName ?? "total";
@@ -155,9 +150,9 @@ export function timing(options: TimingOptions = {}): HttpMiddleware {
     sync: true,
     handle(ctx, next) {
       const active = typeof enabledOpt === "function" ? enabledOpt(ctx) : enabledOpt;
-      if (!active) return (next as HttpSyncNext)();
+      if (!active) return next();
       const startNs = total ? Bun.nanoseconds() : 0;
-      const out = (next as HttpSyncNext)();
+      const out = next();
       if (out instanceof Response) {
         return applyHeader(ctx, out, startNs);
       }

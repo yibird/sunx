@@ -11,7 +11,7 @@ import {
   createMetadataKey,
   SetMetadata,
   type HttpContext,
-  type HttpMiddleware,
+  type RegisteredMiddleware,
   type RouteInfo,
 } from "@sunxjs/http";
 import type {
@@ -98,8 +98,8 @@ export interface IdempotentOptions {
 }
 
 /** 内部类级与方法级元数据键，使方法级 `@Idempotent` 可按字段覆盖类级 `@Idempotent`。 */
-export const IDEMPOTENCY_HANDLERS = new WeakSet<HttpMiddleware>();
-function requireMiddleware(route: RouteInfo, middleware: readonly HttpMiddleware[]): void {
+export const IDEMPOTENCY_HANDLERS = new WeakSet<RegisteredMiddleware>();
+function requireMiddleware(route: RouteInfo, middleware: readonly RegisteredMiddleware[]): void {
   if (
     !route.metadata.get(IDEMPOTENCY_SKIP_KEY) &&
     !middleware.some((mw) => IDEMPOTENCY_HANDLERS.has(mw))

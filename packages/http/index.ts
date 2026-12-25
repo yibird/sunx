@@ -176,6 +176,7 @@ export type {
   HttpSyncNext,
   MetadataKey,
   ReadonlyMetadataMap,
+  RegisteredMiddleware,
   RouteInfo,
   RouteResult,
   StateKey,

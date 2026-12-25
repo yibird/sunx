@@ -4,7 +4,6 @@ import {
   HttpDefinitionError,
   type HttpContext,
   type HttpMiddleware,
-  type HttpSyncNext,
 } from "@sunxjs/http";
 import { compileIpMatcher } from "./src/matcher.ts";
 
@@ -52,7 +51,7 @@ function assertOptionKeys(options: unknown): void {
  * 纳秒级 IP / CIDR 黑白名单过滤中间件（支持 IPv4 32 位无符号掩码、IPv6 128 位 `BigInt` 掩码与 `::ffff:a.b.c.d` 自动规范化）。
  * 标记 `sync: true`：放行请求全程保持零正则表达式与零 `Promise` 开销。
  */
-export function ipFilter(options: IpFilterOptions): HttpMiddleware {
+export function ipFilter(options: IpFilterOptions): HttpMiddleware<true> {
   assertOptionKeys(options);
   const hasAllow = options.allow !== undefined;
   const hasDeny = options.deny !== undefined;
@@ -88,14 +87,14 @@ export function ipFilter(options: IpFilterOptions): HttpMiddleware {
     name: "sunx:http-ip-filter",
     sync: true,
     handle(ctx, next) {
-      if (skip?.(ctx)) return (next as HttpSyncNext)();
+      if (skip?.(ctx)) return next();
       const ip = getIp ? getIp(ctx) : ctx.ip;
 
       if (!ip) {
         if (allowMatcher !== undefined || denyUnknown) {
           return reject(undefined, ctx);
         }
-        return (next as HttpSyncNext)();
+        return next();
       }
 
       if (denyMatcher !== undefined && denyMatcher.matches(ip)) {
@@ -104,7 +103,7 @@ export function ipFilter(options: IpFilterOptions): HttpMiddleware {
       if (allowMatcher !== undefined && !allowMatcher.matches(ip)) {
         return reject(ip, ctx);
       }
-      return (next as HttpSyncNext)();
+      return next();
     },
   };
 }

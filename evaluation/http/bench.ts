@@ -59,7 +59,7 @@ async function start(side: string, extra: boolean) {
       ] as const) {
         const middleware = Array.from(
           { length: depth },
-          (_, i): import("@sunxjs/http").HttpMiddleware => {
+          (_, i): import("@sunxjs/http").RegisteredMiddleware => {
             const decorate = (res: Response) => {
               res.headers.set(`x-layer-${i}`, "yes");
               return res;

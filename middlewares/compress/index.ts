@@ -1,10 +1,5 @@
 // @sunxjs/transform-ignore
-import {
-  HttpDefinitionError,
-  type HttpContext,
-  type HttpMiddleware,
-  type HttpSyncNext,
-} from "@sunxjs/http";
+import { HttpDefinitionError, type HttpContext, type HttpMiddleware } from "@sunxjs/http";
 import {
   type CompressionEncoding,
   type CompressOptions,
@@ -23,7 +18,7 @@ export { defaultCompressFilter, negotiateEncoding } from "./src/negotiation.ts";
  * 实现响应压缩中间件。
  * 标记 `sync: true`：无 `Accept-Encoding`、低于 `Content-Length` 阈值或不可压缩响应均保持零 `Promise` 同步返回。
  */
-export function compress(options: CompressOptions = {}): HttpMiddleware {
+export function compress(options: CompressOptions = {}): HttpMiddleware<true> {
   assertOptionKeys(options);
   const encodings = options.encodings ?? VALID_ENCODINGS;
   if (!Array.isArray(encodings) || encodings.length === 0) {
@@ -91,9 +86,9 @@ export function compress(options: CompressOptions = {}): HttpMiddleware {
     name: "sunx:http-compress",
     sync: true,
     handle(ctx, next) {
-      if (skip?.(ctx)) return (next as HttpSyncNext)();
+      if (skip?.(ctx)) return next();
       const encoding = negotiateEncoding(ctx.headers.get("accept-encoding"), encodings);
-      const out = (next as HttpSyncNext)();
+      const out = next();
       if (out instanceof Response) {
         return processResponse(ctx, out, encoding);
       }

@@ -2,7 +2,12 @@
 import { HttpDefinitionError } from "../errors/index.ts";
 import type { MiddlewareInput } from "../module.ts";
 import { normalizePrefix } from "../routing/path.ts";
-import type { HttpMethod, HttpMiddleware, MetadataKey, RouteInfo } from "../types.ts";
+import type {
+  HttpMethod,
+  RegisteredMiddleware as HttpMiddleware,
+  MetadataKey,
+  RouteInfo,
+} from "../types.ts";
 import type { RouteSchemas } from "../validation/index.ts";
 import { isArray, isNumber, isString } from "@sunxjs/core/internal";
 

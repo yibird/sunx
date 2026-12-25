@@ -8,16 +8,32 @@ import {
 import { HttpDefinitionError } from "../errors/index.ts";
 import type { MiddlewareInput } from "../module.ts";
 import type { SseResult } from "../sse/stream.ts";
-import type { HttpMethod, MetadataKey } from "../types.ts";
+import type { HttpMethod, MetadataKey, RouteResult } from "../types.ts";
 import { assertRouteSchemas } from "../validation/schema.ts";
 import type { RouteSchemas } from "../validation/types.ts";
-import type { HandlerReturn, RouteContext } from "./types.ts";
+import type { HandlerResult, HandlerReturn, SchemaRouteContext } from "./types.ts";
 import { isArray, isFunc, isObject, isString, isSymbol } from "@sunxjs/core/internal";
 
 const VALID_METHODS = new Set<string>(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
 const ROUTE_EXTRA_KEYS = new Set(["name", "middleware", "metadata", "decorators"]);
 
-export type MetadataEntry<T = any> = readonly [key: MetadataKey<T>, value: T];
+export type MetadataEntry<T = unknown> = readonly [key: MetadataKey<T>, value: T];
+
+type CheckEntry<E> = E extends readonly [MetadataKey<infer T>, unknown] ? MetadataEntry<T> : never;
+type CheckedEntries<M> = { readonly [I in keyof M]: CheckEntry<M[I]> };
+// Constrain only the supplied keys, keeping generic decorators and DI tuples inferable.
+export type CheckedRegistration<S, Shape = FunctionalRouteOptions> = object &
+  Shape & {
+    [K in keyof S]: K extends "metadata"
+      ? CheckedEntries<S[K]>
+      : K extends keyof Shape
+        ? unknown
+        : never;
+  };
+
+type MatchingPath<Path extends string, S> = Path &
+  (S extends { readonly path: string } ? (string extends Path ? unknown : S["path"]) : unknown);
+
 export type ControllerClassDecorator = (
   target: abstract new (...args: never[]) => object,
   context: ClassDecoratorContext,
@@ -58,76 +74,83 @@ type ChildPath<Prefix extends string, Path extends string> = Prefix extends "" |
     ? `${Prefix}${Path}`
     : `${Prefix}/${Path}`;
 
-// Compare reusable handlers by context and return value, not by the route's metadata.
-type BuilderHandler<
-  S extends RouteSchemas,
-  Path extends string,
-  Method extends HttpMethod = HttpMethod,
-> = (ctx: RouteContext<S, Path>) => HandlerReturn<S, Method>;
+type RawHandler<Path extends string> = (
+  ctx: SchemaRouteContext<{}, Path>,
+) => HandlerReturn<RouteResult>;
 
-export interface RouteVerbMethod<
-  Method extends HttpMethod = HttpMethod,
-  Prefix extends string = "",
-> {
-  (handler: BuilderHandler<{}, Prefix>): ControllerRouteBuilder<Prefix>;
-  <const S extends FunctionalRouteOptions & { readonly path: string }>(
-    options: S,
-    handler: NoInfer<BuilderHandler<S, ChildPath<Prefix, S["path"]>, Method>>,
-  ): ControllerRouteBuilder<Prefix>;
+// Infer from the registration, not a reusable handler. Keep the two checks independent.
+type BuilderHandler<S extends RouteSchemas, Path extends string, Method extends HttpMethod> = (
+  ctx: NoInfer<SchemaRouteContext<S, Path>>,
+) => NoInfer<HandlerReturn<HandlerResult<S, Method>>>;
+
+// Raw routes never consult the status table. Share their signatures across verbs.
+interface RawVerbMethod<Prefix extends string> {
+  (handler: RawHandler<Prefix>): ControllerRouteBuilder<Prefix>;
   <const Path extends string>(
     path: Path,
-    handler: BuilderHandler<{}, ChildPath<Prefix, Path>>,
-  ): ControllerRouteBuilder<Prefix>;
-  <const Path extends string, const S extends FunctionalRouteOptions>(
-    path: Path,
-    options: S,
-    handler: NoInfer<BuilderHandler<S, ChildPath<Prefix, Path>, Method>>,
+    handler: RawHandler<ChildPath<Prefix, Path>>,
   ): ControllerRouteBuilder<Prefix>;
 }
 
-export interface SseRouteMethod<Prefix extends string = ""> {
-  (
-    handler: (ctx: RouteContext<{}, Prefix>) => SseResult | Promise<SseResult>,
-  ): ControllerRouteBuilder<Prefix>;
-  <const S extends FunctionalRouteOptions & { readonly path: string }>(
+interface SchemaVerbMethod<Method extends HttpMethod, Prefix extends string> {
+  <const S extends CheckedRegistration<S> & { readonly path: string }>(
     options: S,
-    handler: (ctx: RouteContext<S, ChildPath<Prefix, S["path"]>>) => SseResult | Promise<SseResult>,
+    handler: BuilderHandler<S, ChildPath<Prefix, S["path"]>, Method>,
   ): ControllerRouteBuilder<Prefix>;
+  <const Path extends string, const S extends CheckedRegistration<S>>(
+    path: MatchingPath<Path, NoInfer<S>>,
+    options: S,
+    handler: BuilderHandler<S, ChildPath<Prefix, Path>, Method>,
+  ): ControllerRouteBuilder<Prefix>;
+}
+
+export interface RouteVerbMethod<Method extends HttpMethod = HttpMethod, Prefix extends string = "">
+  extends RawVerbMethod<Prefix>, SchemaVerbMethod<Method, Prefix> {}
+
+type SseHandler<S extends RouteSchemas, Path extends string> = (
+  ctx: SchemaRouteContext<S, Path>,
+) => SseResult | Promise<SseResult>;
+export interface SseRouteMethod<Prefix extends string = ""> {
+  (handler: SseHandler<{}, Prefix>): ControllerRouteBuilder<Prefix>;
   <const Path extends string>(
     path: Path,
-    handler: (ctx: RouteContext<{}, ChildPath<Prefix, Path>>) => SseResult | Promise<SseResult>,
+    handler: SseHandler<{}, ChildPath<Prefix, Path>>,
   ): ControllerRouteBuilder<Prefix>;
-  <const Path extends string, const S extends FunctionalRouteOptions>(
-    path: Path,
+  <const S extends CheckedRegistration<S> & { readonly path: string }>(
     options: S,
-    handler: (ctx: RouteContext<S, ChildPath<Prefix, Path>>) => SseResult | Promise<SseResult>,
+    handler: SseHandler<S, ChildPath<Prefix, S["path"]>>,
+  ): ControllerRouteBuilder<Prefix>;
+  <const Path extends string, const S extends CheckedRegistration<S>>(
+    path: MatchingPath<Path, NoInfer<S>>,
+    options: S,
+    handler: SseHandler<S, ChildPath<Prefix, Path>>,
   ): ControllerRouteBuilder<Prefix>;
 }
 
 export interface ExplicitVerbMethod<Prefix extends string = ""> {
-  (method: HttpMethod, handler: BuilderHandler<{}, Prefix>): ControllerRouteBuilder<Prefix>;
-  <
-    const S extends FunctionalRouteOptions & { readonly path: string },
-    const Method extends HttpMethod = HttpMethod,
-  >(
-    method: Method,
-    options: S,
-    handler: NoInfer<BuilderHandler<S, ChildPath<Prefix, S["path"]>, Method>>,
-  ): ControllerRouteBuilder<Prefix>;
+  (method: HttpMethod, handler: RawHandler<Prefix>): ControllerRouteBuilder<Prefix>;
   <const Path extends string>(
     method: HttpMethod,
     path: Path,
-    handler: BuilderHandler<{}, ChildPath<Prefix, Path>>,
+    handler: RawHandler<ChildPath<Prefix, Path>>,
   ): ControllerRouteBuilder<Prefix>;
   <
-    const Path extends string,
-    const S extends FunctionalRouteOptions,
+    const S extends CheckedRegistration<S> & { readonly path: string },
     const Method extends HttpMethod = HttpMethod,
   >(
     method: Method,
-    path: Path,
     options: S,
-    handler: NoInfer<BuilderHandler<S, ChildPath<Prefix, Path>, Method>>,
+    handler: BuilderHandler<S, ChildPath<Prefix, S["path"]>, Method>,
+  ): ControllerRouteBuilder<Prefix>;
+  <
+    const Path extends string,
+    const S extends CheckedRegistration<S>,
+    const Method extends HttpMethod = HttpMethod,
+  >(
+    method: Method,
+    path: MatchingPath<Path, NoInfer<S>>,
+    options: S,
+    handler: BuilderHandler<S, ChildPath<Prefix, Path>, Method>,
   ): ControllerRouteBuilder<Prefix>;
 }
 

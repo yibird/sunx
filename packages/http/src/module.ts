@@ -16,13 +16,13 @@ import { getControllerMetadata } from "./decorators/metadata.ts";
 import { HttpDefinitionError, type ErrorFilterClass } from "./errors/index.ts";
 import { HttpServer, type HttpServerSettings } from "./server/index.ts";
 import type { SessionOptions } from "./session/index.ts";
-import type { HttpMiddleware, HttpMiddlewareFn } from "./types.ts";
+import type { RegisteredMiddleware, RegisteredMiddlewareFn } from "./types.ts";
 import type { ResponseSchemaMode } from "./validation/index.ts";
 import type { GatewayInput } from "./ws/index.ts";
 import { isArray, isFunc, isString, isSymbol } from "@sunxjs/core/internal";
 
 export interface MiddlewareEntry {
-  readonly middleware: InjectionToken<HttpMiddleware>;
+  readonly middleware: InjectionToken<RegisteredMiddleware>;
   readonly module?: ModuleInput;
 }
 export interface ControllerEntry {
@@ -32,7 +32,10 @@ export interface ControllerEntry {
 }
 export type ControllerInput = InjectionToken<object> | ControllerEntry;
 export type MiddlewareInput =
-  InjectionToken<HttpMiddleware> | MiddlewareEntry | HttpMiddleware | HttpMiddlewareFn<boolean>;
+  | InjectionToken<RegisteredMiddleware>
+  | MiddlewareEntry
+  | RegisteredMiddleware
+  | RegisteredMiddlewareFn;
 export interface HttpShutdownOptions {
   readonly drainDelay?: number;
   readonly timeout?: number;

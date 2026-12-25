@@ -36,6 +36,7 @@ import {
   assertMetadataEntries,
   createRouteBuilder,
   isPlainObj,
+  type CheckedRegistration,
   type ControllerClassDecorator,
   type ControllerRouteBuilder,
   type DefineControllerOptions,
@@ -155,8 +156,10 @@ export function defineController<const Prefix extends string>(
 export function defineController<
   const D extends readonly ProviderDependency[] = readonly [],
   const Prefix extends string = "",
+  const S extends CheckedRegistration<S, DefineControllerOptions<D, Prefix>> =
+    DefineControllerOptions<D, Prefix>,
 >(
-  options: DefineControllerOptions<D, Prefix>,
+  options: DefineControllerOptions<D, Prefix> & S,
   setup: (r: ControllerRouteBuilder<Prefix>, ...dependencies: ResolvedDependencies<D>) => void,
 ): DefinedController;
 // Shared setup callbacks may intentionally know only their own relative paths.
@@ -164,8 +167,11 @@ export function defineController(
   prefix: string,
   setup: (r: ControllerRouteBuilder) => void,
 ): DefinedController;
-export function defineController<const D extends readonly ProviderDependency[] = readonly []>(
-  options: DefineControllerOptions<D>,
+export function defineController<
+  const D extends readonly ProviderDependency[] = readonly [],
+  const S extends CheckedRegistration<S, DefineControllerOptions<D>> = DefineControllerOptions<D>,
+>(
+  options: DefineControllerOptions<D> & S,
   setup: (r: ControllerRouteBuilder, ...dependencies: ResolvedDependencies<D>) => void,
 ): DefinedController;
 export function defineController(

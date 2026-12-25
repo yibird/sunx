@@ -7,7 +7,6 @@ import {
   HttpStatus,
   type HttpContext,
   type HttpMiddleware,
-  type HttpSyncNext,
 } from "@sunxjs/http";
 import { type ProxyOptions, assertOptionKeys } from "./src/options.ts";
 import {
@@ -39,7 +38,7 @@ const TIMEOUT_REASON = Symbol("sunx.http.proxy.timeout");
  * - 严格锁定上游 `Origin` 白名单并关闭服务端重定向跟随（`redirect: "manual"`），彻底阻断 SSRF
  * - 标记 `sync: true`：未命中 `prefix` 或 `skip` 的请求保持零 `Promise` 同步快速路径
  */
-export function proxy(options: ProxyOptions): HttpMiddleware {
+export function proxy(options: ProxyOptions): HttpMiddleware<true> {
   assertOptionKeys(options);
   const rawTarget = options.target;
   const isDynamicTarget = typeof rawTarget === "function";
@@ -284,11 +283,11 @@ export function proxy(options: ProxyOptions): HttpMiddleware {
       if (prefix !== "/") {
         const reqPath = ctx.path;
         if (reqPath !== prefix && !reqPath.startsWith(`${prefix}/`)) {
-          return (next as HttpSyncNext)();
+          return next();
         }
       }
       if (skip?.(ctx)) {
-        return (next as HttpSyncNext)();
+        return next();
       }
       return forwardAsync(ctx);
     },

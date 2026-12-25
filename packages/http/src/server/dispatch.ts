@@ -10,14 +10,14 @@ import {
 } from "../context/request-context.ts";
 import { HttpError, notFound, unavailable } from "../errors/index.ts";
 import { extractPathname, type MiddlewareHandler } from "../middleware/index.ts";
-import { canIgnoreNext, IGNORE_NEXT, NEXT_TWICE } from "../middleware/unpooled.ts";
+import { canIgnoreNext, compiledHandle, IGNORE_NEXT, NEXT_TWICE } from "../middleware/unpooled.ts";
 import type { HttpModuleOptions } from "../module.ts";
 import { canElideThis } from "../routing/discovery.ts";
 import { normalizePrefix } from "../routing/path.ts";
 import { serializeBody } from "../routing/response.ts";
 import type { SessionManager } from "../session/index.ts";
 import { isTrackedStream } from "../sse/runtime.ts";
-import type { HttpMethod, HttpMiddleware, HttpNext } from "../types.ts";
+import type { HttpMethod, RegisteredMiddleware as HttpMiddleware, HttpSyncNext } from "../types.ts";
 import type { GatewaySocketData } from "../ws/index.ts";
 import type { RequestSettlement } from "./settlement.ts";
 import { MAX_FREE, type RequestTracker } from "./tracker.ts";
@@ -152,16 +152,16 @@ interface FusedChainSlot {
   ctx: RequestContext | undefined;
   index: number;
   free: FusedChainSlot | undefined;
-  next: HttpNext;
+  next: HttpSyncNext;
   readonly onOk: (r: Response) => Response | Promise<Response>;
   readonly onErr: (err: unknown) => Response | Promise<Response>;
 }
 
-type MakeFusedStep = (slot: FusedChainSlot, downstream: HttpNext) => HttpNext;
+type MakeFusedStep = (slot: FusedChainSlot, downstream: HttpSyncNext) => HttpSyncNext;
 
 function compileFusedStep(
   current: HttpMiddleware,
-  handle: HttpMiddleware["handle"],
+  handle: ReturnType<typeof compiledHandle>,
   direct: boolean,
   index: number,
 ): MakeFusedStep {
@@ -169,44 +169,40 @@ function compileFusedStep(
   // Per ECMAScript §27.7.5.1, genuine AsyncFunctions never throw synchronously and always return a Promise.
   if (handle.constructor === AsyncFunction) {
     if (noThis) {
-      return (slot, downstream) =>
-        (() => {
-          if (slot.index >= index) return Promise.reject(new Error(NEXT_TWICE));
-          slot.index = index;
-          return handle(slot.ctx!, downstream) as Promise<Response>;
-        }) as HttpNext;
-    }
-    return (slot, downstream) =>
-      (() => {
+      return (slot, downstream) => () => {
         if (slot.index >= index) return Promise.reject(new Error(NEXT_TWICE));
         slot.index = index;
-        return handle.call(current, slot.ctx!, downstream) as Promise<Response>;
-      }) as HttpNext;
+        return handle(slot.ctx!, downstream) as Promise<Response>;
+      };
+    }
+    return (slot, downstream) => () => {
+      if (slot.index >= index) return Promise.reject(new Error(NEXT_TWICE));
+      slot.index = index;
+      return handle.call(current, slot.ctx!, downstream) as Promise<Response>;
+    };
   }
   if (noThis) {
-    return (slot, downstream) =>
-      (() => {
-        if (slot.index >= index) return Promise.reject(new Error(NEXT_TWICE));
-        slot.index = index;
-        try {
-          const out = handle(slot.ctx!, downstream);
-          return direct || out instanceof Promise ? out : Promise.resolve(out);
-        } catch (err) {
-          return Promise.reject(err);
-        }
-      }) as HttpNext;
-  }
-  return (slot, downstream) =>
-    (() => {
+    return (slot, downstream) => () => {
       if (slot.index >= index) return Promise.reject(new Error(NEXT_TWICE));
       slot.index = index;
       try {
-        const out = handle.call(current, slot.ctx!, downstream);
+        const out = handle(slot.ctx!, downstream);
         return direct || out instanceof Promise ? out : Promise.resolve(out);
       } catch (err) {
         return Promise.reject(err);
       }
-    }) as HttpNext;
+    };
+  }
+  return (slot, downstream) => () => {
+    if (slot.index >= index) return Promise.reject(new Error(NEXT_TWICE));
+    slot.index = index;
+    try {
+      const out = handle.call(current, slot.ctx!, downstream);
+      return direct || out instanceof Promise ? out : Promise.resolve(out);
+    } catch (err) {
+      return Promise.reject(err);
+    }
+  };
 }
 
 /**
@@ -225,7 +221,7 @@ function buildFusedNativeMiddlewareHandler(
   const mw = route.middlewares!;
   const len = mw.length;
   const first = mw[0]!;
-  const handles = mw.map((m) => m.handle);
+  const handles = mw.map(compiledHandle);
   const h0 = handles[0]!;
   const h0Async = h0.constructor === AsyncFunction;
   const h0MaySettleSync = h0Async && !containsAwait(h0);
@@ -272,7 +268,7 @@ function buildFusedNativeMiddlewareHandler(
       ctx: undefined,
       index: 0,
       free: undefined,
-      next: undefined as unknown as HttpNext,
+      next: IGNORE_NEXT,
       onOk: (r: Response): Response | Promise<Response> => {
         const c = slot.ctx!;
         slot.ctx = undefined;
@@ -298,78 +294,72 @@ function buildFusedNativeMiddlewareHandler(
         return settle.finishError(c, err);
       },
     };
-    let step: HttpNext;
+    let step: HttpSyncNext;
     if (directTerminal) {
       if (terminalZeroArg) {
-        step = (
-          terminalDirect
-            ? () => {
-                if (slot.index >= len) return Promise.reject(new Error(NEXT_TWICE));
-                slot.index = len;
-                try {
-                  const res = elideThis ? (rawFn as () => unknown)() : rawFn.call(ctrl);
-                  return res instanceof Response ? res : terminalSlow!(slot.ctx!, res);
-                } catch (err) {
-                  return mapError(err, slot.ctx!);
-                }
-              }
-            : () => {
-                if (slot.index >= len) return Promise.reject(new Error(NEXT_TWICE));
-                slot.index = len;
-                try {
-                  const res = elideThis ? (rawFn as () => unknown)() : rawFn.call(ctrl);
-                  if (res instanceof Response) return Promise.resolve(res);
-                  const out = terminalSlow!(slot.ctx!, res);
-                  return out instanceof Promise ? out : Promise.resolve(out);
-                } catch (err) {
-                  const mapped = mapError(err, slot.ctx!);
-                  return mapped instanceof Promise ? mapped : Promise.resolve(mapped);
-                }
-              }
-        ) as HttpNext;
-      } else {
-        step = (
-          terminalDirect
-            ? () => {
-                if (slot.index >= len) return Promise.reject(new Error(NEXT_TWICE));
-                slot.index = len;
-                try {
-                  const res = rawFn.call(ctrl, slot.ctx!);
-                  return res instanceof Response ? res : terminalSlow!(slot.ctx!, res);
-                } catch (err) {
-                  return mapError(err, slot.ctx!);
-                }
-              }
-            : () => {
-                if (slot.index >= len) return Promise.reject(new Error(NEXT_TWICE));
-                slot.index = len;
-                try {
-                  const res = rawFn.call(ctrl, slot.ctx!);
-                  if (res instanceof Response) return Promise.resolve(res);
-                  const out = terminalSlow!(slot.ctx!, res);
-                  return out instanceof Promise ? out : Promise.resolve(out);
-                } catch (err) {
-                  const mapped = mapError(err, slot.ctx!);
-                  return mapped instanceof Promise ? mapped : Promise.resolve(mapped);
-                }
-              }
-        ) as HttpNext;
-      }
-    } else {
-      step = (
-        terminalDirect
+        step = terminalDirect
           ? () => {
               if (slot.index >= len) return Promise.reject(new Error(NEXT_TWICE));
               slot.index = len;
-              return terminal(slot.ctx!);
+              try {
+                const res = elideThis ? (rawFn as () => unknown)() : rawFn.call(ctrl);
+                return res instanceof Response ? res : terminalSlow!(slot.ctx!, res);
+              } catch (err) {
+                return mapError(err, slot.ctx!);
+              }
             }
           : () => {
               if (slot.index >= len) return Promise.reject(new Error(NEXT_TWICE));
               slot.index = len;
-              const v = terminal(slot.ctx!);
-              return v instanceof Promise ? v : Promise.resolve(v);
+              try {
+                const res = elideThis ? (rawFn as () => unknown)() : rawFn.call(ctrl);
+                if (res instanceof Response) return Promise.resolve(res);
+                const out = terminalSlow!(slot.ctx!, res);
+                return out instanceof Promise ? out : Promise.resolve(out);
+              } catch (err) {
+                const mapped = mapError(err, slot.ctx!);
+                return mapped instanceof Promise ? mapped : Promise.resolve(mapped);
+              }
+            };
+      } else {
+        step = terminalDirect
+          ? () => {
+              if (slot.index >= len) return Promise.reject(new Error(NEXT_TWICE));
+              slot.index = len;
+              try {
+                const res = rawFn.call(ctrl, slot.ctx!);
+                return res instanceof Response ? res : terminalSlow!(slot.ctx!, res);
+              } catch (err) {
+                return mapError(err, slot.ctx!);
+              }
             }
-      ) as HttpNext;
+          : () => {
+              if (slot.index >= len) return Promise.reject(new Error(NEXT_TWICE));
+              slot.index = len;
+              try {
+                const res = rawFn.call(ctrl, slot.ctx!);
+                if (res instanceof Response) return Promise.resolve(res);
+                const out = terminalSlow!(slot.ctx!, res);
+                return out instanceof Promise ? out : Promise.resolve(out);
+              } catch (err) {
+                const mapped = mapError(err, slot.ctx!);
+                return mapped instanceof Promise ? mapped : Promise.resolve(mapped);
+              }
+            };
+      }
+    } else {
+      step = terminalDirect
+        ? () => {
+            if (slot.index >= len) return Promise.reject(new Error(NEXT_TWICE));
+            slot.index = len;
+            return terminal(slot.ctx!);
+          }
+        : () => {
+            if (slot.index >= len) return Promise.reject(new Error(NEXT_TWICE));
+            slot.index = len;
+            const v = terminal(slot.ctx!);
+            return v instanceof Promise ? v : Promise.resolve(v);
+          };
     }
     for (let i = steps.length - 1; i >= 0; i--) step = steps[i]!(slot, step);
     slot.next = step;

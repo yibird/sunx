@@ -13,7 +13,7 @@ import {
 } from "../routing/matcher.ts";
 import type { SessionManager } from "../session/index.ts";
 import { StreamRegistry, type TrackedStream } from "../sse/runtime.ts";
-import type { HttpMethod, HttpMiddleware, RouteInfo } from "../types.ts";
+import type { HttpMethod, RegisteredMiddleware as HttpMiddleware, RouteInfo } from "../types.ts";
 import type { ResponseSchemaMode } from "../validation/types.ts";
 import type { WebSocketRuntime } from "../ws/runtime.ts";
 import type { GatewayRuntime, GatewaySocketData } from "../ws/types.ts";

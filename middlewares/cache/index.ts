@@ -64,7 +64,7 @@ interface DeferrableContext {
  * - 支持内存 LRU（`MemoryResponseCacheStore`）与基于原生 `bun:sqlite` 的持久化存储（`SqliteResponseCacheStore`）
  * - 标记 `sync: true`：非 `GET`/`HEAD` 请求及同步存储的 `HIT` / `STALE` / `304` 响应全程零 `Promise` 开销
  */
-export function cache(options: HttpCacheOptions = {}): HttpMiddleware {
+export function cache(options: HttpCacheOptions = {}): HttpMiddleware<true> {
   assertKeys(options, ALLOWED_KEYS, "cache");
 
   const ttl = options.ttl ?? 60_000;
@@ -428,10 +428,10 @@ export function cache(options: HttpCacheOptions = {}): HttpMiddleware {
     sync: true,
     handle(ctx, next) {
       if ((ctx.method !== "GET" && ctx.method !== "HEAD") || skip?.(ctx)) {
-        return (next as HttpSyncNext)();
+        return next();
       }
       if (!cacheAuthenticated && ctx.headers.has("authorization")) {
-        const out = (next as HttpSyncNext)();
+        const out = next();
         return out instanceof Response
           ? mutateHeader(out, cacheHeader, "BYPASS")
           : out.then((r) => mutateHeader(r, cacheHeader, "BYPASS"));

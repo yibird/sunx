@@ -5,80 +5,66 @@ import type { HttpContext, HttpMethod, RouteInfo, RouteResult } from "../types.t
 import type { RouteSchemas, SchemaAdapter, StandardSchemaV1 } from "../validation/index.ts";
 
 export type InferSchemaOutput<S> =
-  S extends StandardSchemaV1<any, infer Output>
+  S extends StandardSchemaV1<unknown, infer Output>
     ? Output
     : S extends SchemaAdapter<infer Output>
       ? Output
       : unknown;
 
-type PrettifyReadonly<T> = { readonly [K in keyof T]: T[K] } & {};
+type SegmentKey<S extends string> = S extends `:${infer Name}` ? Name : S extends "*" ? "*" : never;
 
-type SegmentParams<Segment extends string> = string extends Segment
-  ? Readonly<Record<string, string>>
-  : Segment extends `:${infer Name}`
-    ? { readonly [K in Name]: string }
-    : Segment extends "*"
-      ? { readonly "*": string }
-      : {};
+// Accumulate keys once. Only a dynamic segment can open the key set.
+type ParseRouteParams<
+  Path extends string,
+  Keys extends string = never,
+> = Path extends `${infer Segment}/${infer Rest}`
+  ? string extends Segment
+    ? Readonly<Record<string, string>> & ParseRouteParams<Rest, Keys>
+    : ParseRouteParams<Rest, Keys | SegmentKey<Segment>>
+  : string extends Path
+    ? Readonly<Record<string, string>> & { readonly [K in Keys]: string }
+    : { readonly [K in Keys | SegmentKey<Path>]: string };
 
-type ParseRouteParams<Path extends string, Params> = Path extends `${infer Segment}/${infer Rest}`
-  ? ParseRouteParams<Rest, Params & SegmentParams<Segment>>
-  : PrettifyReadonly<Params & SegmentParams<Path>>;
+// Cache common suffixes after a literal prefix, without losing leading wildcards.
+export type RouteParams<Path extends string> = Path extends `/${infer Head}/${infer Rest}`
+  ? string extends Head
+    ? ParseRouteParams<Path>
+    : Head extends `:${string}` | "*"
+      ? ParseRouteParams<Path>
+      : ParseRouteParams<Rest> & {}
+  : string extends Path
+    ? Readonly<Record<string, string>>
+    : ParseRouteParams<Path>;
 
-export type RouteParams<Path extends string> = ParseRouteParams<Path, {}>;
+// Distribute over the schema, not its output: an installed validator can return undefined.
+type SourceValue<T, Raw> = T extends undefined ? Raw : InferSchemaOutput<T>;
+type Source<S, K extends PropertyKey, Raw = undefined> = K extends keyof S
+  ? SourceValue<S[K], Raw>
+  : Raw;
+type BodyView<S> = "body" extends keyof S
+  ? [S["body"]] extends [undefined]
+    ? {}
+    : undefined extends S["body"]
+      ? { readonly body?: Source<S, "body"> }
+      : { readonly body: Source<S, "body"> }
+  : {};
 
-type EffectivePath<S extends RouteSchemas, Path extends string> = string extends Path
-  ? S extends { readonly path: infer SP extends string }
-    ? SP
-    : string
-  : Path;
-
-type RouteContextObject<S extends RouteSchemas = {}, Path extends string = string> = Omit<
+type RouteContextObject<S extends RouteSchemas, Path extends string> = Omit<
   HttpContext,
   "params" | "query" | "headers" | "valid"
 > & {
-  readonly params: S extends { params: infer P }
-    ? [NonNullable<P>] extends [never]
-      ? RouteParams<EffectivePath<S, Path>>
-      : InferSchemaOutput<NonNullable<P>>
-    : RouteParams<EffectivePath<S, Path>>;
-  readonly query: S extends { query: infer Q }
-    ? [NonNullable<Q>] extends [never]
-      ? URLSearchParams
-      : InferSchemaOutput<NonNullable<Q>>
-    : URLSearchParams;
-  readonly headers: S extends { headers: infer H }
-    ? [NonNullable<H>] extends [never]
-      ? Headers
-      : InferSchemaOutput<NonNullable<H>>
-    : Headers;
-  readonly valid: {
-    readonly params: S extends { params: infer P }
-      ? [NonNullable<P>] extends [never]
-        ? undefined
-        : InferSchemaOutput<NonNullable<P>>
-      : undefined;
-    readonly query: S extends { query: infer Q }
-      ? [NonNullable<Q>] extends [never]
-        ? undefined
-        : InferSchemaOutput<NonNullable<Q>>
-      : undefined;
-    readonly headers: S extends { headers: infer H }
-      ? [NonNullable<H>] extends [never]
-        ? undefined
-        : InferSchemaOutput<NonNullable<H>>
-      : undefined;
-    readonly body: S extends { body: infer B }
-      ? [NonNullable<B>] extends [never]
-        ? undefined
-        : InferSchemaOutput<NonNullable<B>>
-      : undefined;
-  };
-} & (S extends { body: infer B }
-    ? [NonNullable<B>] extends [never]
-      ? {}
-      : { readonly body: InferSchemaOutput<NonNullable<B>> }
-    : {});
+  readonly params: Source<S, "params", RouteParams<Path>>;
+  readonly query: Source<S, "query", URLSearchParams>;
+  readonly headers: Source<S, "headers", Headers>;
+  readonly valid: { readonly [K in "params" | "query" | "headers" | "body"]: Source<S, K> };
+} & BodyView<S>;
+
+// Distribute over schemas once, resolving the fallback path only when one is declared.
+export type SchemaRouteContext<S extends RouteSchemas, Path extends string> = S extends {
+  readonly path: string;
+}
+  ? RouteContextObject<S, string extends Path ? S["path"] : Path>
+  : RouteContextObject<S, Path>;
 
 /**
  * 路由处理器接收的完整请求上下文类型（扩展自 `HttpContext`）。
@@ -92,7 +78,7 @@ export type RouteContext<
 > = SOrPath extends string
   ? RouteContextObject<{}, SOrPath>
   : SOrPath extends RouteSchemas
-    ? RouteContextObject<SOrPath, Path>
+    ? SchemaRouteContext<SOrPath, Path>
     : RouteContextObject<{}, Path>;
 
 type DefaultStatus<Method> = Method extends "POST" ? 201 : 200;
@@ -122,28 +108,36 @@ type ValidatedResponse<S, Method> = [S] extends [{ responseMode: "validate"; res
   : unknown;
 
 // Validation consumes the handler's value before any Standard Schema transforms.
-type HandlerResult<S, Method, Fallback> = [S] extends [{ status: 204 | 205 | 304 }]
-  ? Fallback
+export type HandlerResult<S, Method extends HttpMethod> = [S] extends [{ status: 204 | 205 | 304 }]
+  ? RouteResult
   : [ValidatedResponse<S, Method>] extends [StandardSchemaV1<infer Input, unknown>]
     ? unknown extends Input
-      ? Fallback
-      : | Input
+      ? RouteResult
+      : | (RouteResult & Input)
         | Response
         | TrackedStream
         | (S extends { status: number } ? never : null | undefined | void)
-    : Fallback;
+    : RouteResult;
 
-export type HandlerReturn<S, Method extends HttpMethod = HttpMethod, Fallback = RouteResult> =
-  HandlerResult<S, Method, Fallback> | Promise<HandlerResult<S, Method, Fallback>>;
+export type HandlerReturn<T> = T | Promise<T>;
 
 /** Set Method on a standalone handler to select the route's default response status. */
 export type HttpHandler<
   S extends RouteSchemas = {},
   Path extends string = string,
   Method extends HttpMethod = HttpMethod,
-> = (ctx: RouteContext<S, Path>) => HandlerReturn<S, Method>;
+> = (ctx: RouteContext<S, Path>) => HandlerReturn<HandlerResult<S, Method>>;
 
-export const defineRouteSchemas = <const S extends RouteSchemas>(schemas: S): S => schemas;
+export type CheckedOptions<S, Shape = RouteSchemas, Path extends string = string> = S &
+  Record<Exclude<keyof S, keyof Shape>, never> &
+  (S extends { readonly path: infer P extends string }
+    ? string extends P
+      ? unknown
+      : { readonly path: NoInfer<Path> }
+    : unknown);
+
+export const defineRouteSchemas = <const S extends RouteSchemas>(schemas: CheckedOptions<S>): S =>
+  schemas;
 
 export interface DiscoveredRoute {
   readonly info: RouteInfo;

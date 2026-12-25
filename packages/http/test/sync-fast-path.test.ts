@@ -161,7 +161,7 @@ describe("sync: true zero-Promise middleware fast path & context extension hooks
         });
       },
     };
-    const doubleNextMw: HttpMiddleware = {
+    const doubleNextMw: HttpMiddleware<true> = {
       sync: true,
       async handle(_ctx, next) {
         await next();

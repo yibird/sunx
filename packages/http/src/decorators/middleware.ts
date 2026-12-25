@@ -24,7 +24,7 @@ export function Middleware(...middlewares: readonly MiddlewareInput[]) {
   };
 }
 
-export function SetMetadata<T>(key: MetadataKey<T>, value: T) {
+export function SetMetadata<T>(key: MetadataKey<T>, value: NoInfer<T>) {
   return <Target>(
     target: Target,
     ctx: ClassDecoratorContext | ClassMethodDecoratorContext,

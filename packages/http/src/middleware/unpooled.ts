@@ -1,9 +1,14 @@
 // @sunxjs/transform-ignore
-import type { HttpContext, HttpMiddleware, HttpNext } from "../types.ts";
+import type { HttpContext, HttpMiddleware, RegisteredMiddleware, HttpNext } from "../types.ts";
 
 export type MiddlewareHandler = (ctx: HttpContext) => Response | Promise<Response>;
 
 export const NEXT_TWICE = "next() called multiple times.";
+
+// Compilers pair each handle with a continuation specialized for that same slot's sync flag.
+export function compiledHandle(middleware: RegisteredMiddleware): HttpMiddleware<true>["handle"] {
+  return middleware.handle as HttpMiddleware<true>["handle"];
+}
 
 /** Shared placeholder passed to middleware statically verified to ignore its `next` argument. */
 export const IGNORE_NEXT: HttpNext = () => Promise.reject(new Error(NEXT_TWICE));
@@ -45,7 +50,7 @@ export function canIgnoreNext(handle: Function): boolean {
 
 /** Standalone and nested chains do not own a tracker slot. */
 export function runUnpooled(
-  mw: readonly HttpMiddleware[],
+  mw: readonly RegisteredMiddleware[],
   syncFlags: readonly boolean[],
   handler: MiddlewareHandler,
   ctx: HttpContext,
@@ -55,26 +60,23 @@ export function runUnpooled(
     if (i <= index) return Promise.reject(new Error(NEXT_TWICE));
     index = i;
     if (i === mw.length) return handler(ctx);
-    const isSync = syncFlags[i]!;
-    return mw[i]!.handle(
-      ctx,
-      (isSync
-        ? () => {
-            try {
-              return dispatch(i + 1);
-            } catch (err) {
-              return Promise.reject(err);
-            }
-          }
-        : () => {
-            try {
-              const v = dispatch(i + 1);
-              return v instanceof Promise ? v : Promise.resolve(v);
-            } catch (err) {
-              return Promise.reject(err);
-            }
-          }) as HttpNext,
-    );
+    const current = mw[i]!;
+    if (current.sync && syncFlags[i]) {
+      return current.handle(ctx, () => {
+        try {
+          return dispatch(i + 1);
+        } catch (err) {
+          return Promise.reject(err);
+        }
+      });
+    }
+    return current.handle(ctx, () => {
+      try {
+        return Promise.resolve(dispatch(i + 1));
+      } catch (err) {
+        return Promise.reject(err);
+      }
+    });
   };
   try {
     return dispatch(0);

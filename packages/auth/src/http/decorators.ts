@@ -2,7 +2,7 @@ import {
   createMetadataKey,
   SetMetadata,
   type HttpContext,
-  type HttpMiddleware,
+  type RegisteredMiddleware,
   type MetadataKey,
   type RouteInfo,
 } from "@sunxjs/http";
@@ -20,9 +20,12 @@ import type {
 import { isArray, isFunc, isString } from "@sunxjs/core/internal";
 
 /** 追踪所有由 `@sunxjs/auth/http` 创建的中间件及其归属 realm，用于编译期防漏挂校验。 */
-export const HTTP_AUTH_MIDDLEWARE_REALMS = new WeakMap<HttpMiddleware, string>();
+export const HTTP_AUTH_MIDDLEWARE_REALMS = new WeakMap<RegisteredMiddleware, string>();
 
-function requireAuthMiddleware(route: RouteInfo, middleware: readonly HttpMiddleware[]): void {
+function requireAuthMiddleware(
+  route: RouteInfo,
+  middleware: readonly RegisteredMiddleware[],
+): void {
   const resolved = getHttpAuthRouteMetadata(route);
   if (!resolved || !resolved.required || resolved.public) return;
 

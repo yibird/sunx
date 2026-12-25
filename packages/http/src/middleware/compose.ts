@@ -1,8 +1,13 @@
 // @sunxjs/transform-ignore
 import { RequestContext, type PooledChainSlot } from "../context/request-context.ts";
-import type { HttpContext, HttpMiddleware, HttpNext } from "../types.ts";
+import type {
+  HttpContext,
+  RegisteredMiddleware as HttpMiddleware,
+  HttpSyncNext,
+} from "../types.ts";
 import {
   canIgnoreNext,
+  compiledHandle,
   IGNORE_NEXT,
   NEXT_TWICE,
   runUnpooled,
@@ -17,35 +22,33 @@ interface ChainPool {
   size: number;
 }
 
-type MakeStep = (slot: ChainSlot, downstream: HttpNext) => HttpNext;
+type MakeStep = (slot: ChainSlot, downstream: HttpSyncNext) => HttpSyncNext;
 
 // Capture route metadata once. Per-concurrency continuations retain only their slot and successor.
 function compileStep(
   current: HttpMiddleware,
-  handle: HttpMiddleware["handle"],
+  handle: ReturnType<typeof compiledHandle>,
   direct: boolean,
   index: number,
 ): MakeStep {
   // Per ECMAScript §27.7.5.1, genuine AsyncFunctions never throw synchronously and always return a Promise.
   if (handle.constructor === AsyncFunction) {
-    return (slot, downstream) =>
-      (() => {
-        if (slot.index >= index) return Promise.reject(new Error(NEXT_TWICE));
-        slot.index = index;
-        return handle.call(current, slot.ctx!, downstream) as Promise<Response>;
-      }) as HttpNext;
-  }
-  return (slot, downstream) =>
-    (() => {
+    return (slot, downstream) => () => {
       if (slot.index >= index) return Promise.reject(new Error(NEXT_TWICE));
       slot.index = index;
-      try {
-        const out = handle.call(current, slot.ctx!, downstream);
-        return direct || out instanceof Promise ? out : Promise.resolve(out);
-      } catch (err) {
-        return Promise.reject(err);
-      }
-    }) as HttpNext;
+      return handle.call(current, slot.ctx!, downstream) as Promise<Response>;
+    };
+  }
+  return (slot, downstream) => () => {
+    if (slot.index >= index) return Promise.reject(new Error(NEXT_TWICE));
+    slot.index = index;
+    try {
+      const out = handle.call(current, slot.ctx!, downstream);
+      return direct || out instanceof Promise ? out : Promise.resolve(out);
+    } catch (err) {
+      return Promise.reject(err);
+    }
+  };
 }
 
 /** One shared prototype for all routes. Each pool and its pre-bound next functions stay route-local. */
@@ -53,7 +56,7 @@ class ChainSlot implements PooledChainSlot {
   ctx: HttpContext | undefined;
   free: ChainSlot | undefined;
   index = 0;
-  readonly next: HttpNext;
+  readonly next: HttpSyncNext;
   readonly length: number;
   readonly pool: ChainPool;
 
@@ -65,28 +68,26 @@ class ChainSlot implements PooledChainSlot {
   ) {
     this.pool = pool;
     this.length = steps.length + 1;
-    let step = (
-      terminalDirect
-        ? () => {
-            if (this.index >= this.length) return Promise.reject(new Error(NEXT_TWICE));
-            this.index = this.length;
-            try {
-              return handler(this.ctx!);
-            } catch (err) {
-              return Promise.reject(err);
-            }
+    let step = terminalDirect
+      ? () => {
+          if (this.index >= this.length) return Promise.reject(new Error(NEXT_TWICE));
+          this.index = this.length;
+          try {
+            return handler(this.ctx!);
+          } catch (err) {
+            return Promise.reject(err);
           }
-        : () => {
-            if (this.index >= this.length) return Promise.reject(new Error(NEXT_TWICE));
-            this.index = this.length;
-            try {
-              const v = handler(this.ctx!);
-              return v instanceof Promise ? v : Promise.resolve(v);
-            } catch (err) {
-              return Promise.reject(err);
-            }
+        }
+      : () => {
+          if (this.index >= this.length) return Promise.reject(new Error(NEXT_TWICE));
+          this.index = this.length;
+          try {
+            const v = handler(this.ctx!);
+            return v instanceof Promise ? v : Promise.resolve(v);
+          } catch (err) {
+            return Promise.reject(err);
           }
-    ) as HttpNext;
+        };
     for (let i = steps.length - 1; i >= 0; i--) step = steps[i]!(this, step);
     this.next = step;
   }
@@ -115,7 +116,7 @@ export function composeMiddleware(
 ): MiddlewareHandler {
   if (mw.length === 0) return handler;
   const first = mw[0]!;
-  const handles = mw.map((m) => m.handle);
+  const handles = mw.map(compiledHandle);
   const handle = handles[0]!;
   if (canIgnoreNext(handle)) {
     if (handle.constructor === AsyncFunction) {

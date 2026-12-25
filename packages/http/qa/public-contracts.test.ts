@@ -169,7 +169,7 @@ test("a cache hit skips downstream, later misses run the same middleware normall
   const Stock = defineController("/stock", (r) => {
     r.get("/count", () => ({ count: ++calls }));
   });
-  const cache: HttpMiddleware = {
+  const cache: HttpMiddleware<true> = {
     sync: true,
     handle(ctx, next) {
       if (ctx.query.has("cached")) return ctx.json({ count: 0 });

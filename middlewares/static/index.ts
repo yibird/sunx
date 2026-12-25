@@ -9,7 +9,6 @@ import {
   NotFoundError,
   type HttpContext,
   type HttpMiddleware,
-  type HttpSyncNext,
 } from "@sunxjs/http";
 import { normalizeUrlPrefix, isInsideRoot, sameRealPath } from "./src/path.ts";
 import { matchesINM, parseSingleByteRange, ifRangeAllows } from "./src/conditional.ts";
@@ -76,7 +75,7 @@ function assertOptionKeys(options: unknown): void {
  * 通过 `Bun.file()` 直接从磁盘提供静态文件与单页应用（操作系统级零拷贝 `sendfile`，零 JS 缓冲区复制）。
  * 标记 `sync: true`，命中或透传均保留零 `Promise` 同步快速路径。
  */
-export function serveStatic(options: StaticOptions): HttpMiddleware {
+export function serveStatic(options: StaticOptions): HttpMiddleware<true> {
   assertOptionKeys(options);
   if (typeof options.root !== "string" || !options.root.trim()) {
     throw new HttpDefinitionError("serveStatic root must be a non-empty directory path.");
@@ -208,12 +207,12 @@ export function serveStatic(options: StaticOptions): HttpMiddleware {
       const reqPath = ctx.path;
       if (prefix !== "/") {
         if (reqPath !== prefix && !reqPath.startsWith(`${prefix}/`)) {
-          return (next as HttpSyncNext)();
+          return next();
         }
       }
 
       if (method !== "GET" && method !== "HEAD") {
-        if (fallthrough) return (next as HttpSyncNext)();
+        if (fallthrough) return next();
         return new Response(null, {
           status: 405,
           headers: { allow: "GET, HEAD" },
@@ -245,7 +244,7 @@ export function serveStatic(options: StaticOptions): HttpMiddleware {
         if (seg === "..") {
           depth--;
           if (depth < 0) {
-            if (fallthrough) return (next as HttpSyncNext)();
+            if (fallthrough) return next();
             throw new NotFoundError("Not Found");
           }
           continue;
@@ -257,7 +256,7 @@ export function serveStatic(options: StaticOptions): HttpMiddleware {
       if (hasDotfile) {
         if (dotfiles === "deny") throw new ForbiddenError("Access to dotfiles is forbidden.");
         if (dotfiles === "ignore") {
-          if (fallthrough) return (next as HttpSyncNext)();
+          if (fallthrough) return next();
           throw new NotFoundError("Not Found");
         }
       }
@@ -285,7 +284,7 @@ export function serveStatic(options: StaticOptions): HttpMiddleware {
       }
 
       if (hit === undefined) {
-        if (fallthrough) return (next as HttpSyncNext)();
+        if (fallthrough) return next();
         throw new NotFoundError("Not Found");
       }
 

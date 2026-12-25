@@ -13,7 +13,7 @@ import {
 } from "../routing/response.ts";
 import type { DiscoveredRoute } from "../routing/types.ts";
 import { isTrackedStream, prepareSseResult } from "../sse/runtime.ts";
-import type { HttpContext, HttpMiddleware } from "../types.ts";
+import type { HttpContext, RegisteredMiddleware as HttpMiddleware } from "../types.ts";
 import { isSchemaAdapter, isStandardSchema } from "../validation/schema.ts";
 import type { RouteInput } from "../validation/types.ts";
 import type { ServerCompileDeps } from "./compiler.ts";
