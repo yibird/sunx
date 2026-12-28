@@ -1,6 +1,6 @@
 {
   "name": "@sunxjs/cache",
-  "version": "0.0.4",
+  "version": "0.0.5",
   "description": "@sunxjs/core integrated cache with memory store and multi-level coordination",
   "keywords": [
     "sunx",

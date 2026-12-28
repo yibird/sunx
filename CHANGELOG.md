@@ -4,6 +4,30 @@ All notable changes to the `@sunxjs/*` packages will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and all `@sunxjs/*` packages follow [Semantic Versioning](https://semver.org/) under a fixed version group managed by Changesets.
 
+## [0.0.5] - 2026-12-28
+
+### Added
+
+- Add 2 new `@sunxjs/*` packages, expanding the monorepo to **40 packages**:
+  - `@sunxjs/devtools` — development-only visual inspector dashboard (DI graph, routes, traces, schedules, and live SSE logs).
+  - `@sunxjs/mcp` — Model Context Protocol (MCP) server support with DI, Standard Schema validation, Streamable HTTP, and stdio transports.
+- Add `cluster`, `pubsub`, `client`, and `hmr` capabilities to `@sunxjs/http`.
+- Add lossless dev HMR resource retention helpers in `@sunxjs/core`.
+- Add Memory, Redis, and PostgreSQL advisory distributed locks in `@sunxjs/schedule`.
+- Add TypeScript Fetch SDK and TanStack Query codegen (`--client`, `--tanstack`) in `@sunxjs/openapi`.
+- Add `add`, `routes`, `graph`, and `doctor` commands plus compile auto-transform in `@sunxjs/cli`.
+- Add `saas-api`, `realtime-collab`, and `monorepo-fullstack` reference examples.
+
+### Changed
+
+- Optimize `@sunxjs/http` runtime, tighten route/middleware contracts and handler/response schema types, gate readiness, and manage streaming resource lifetimes.
+- Preserve validated `undefined` values, reject unknown route options / mismatched metadata, and check context/continuation variance on middleware callbacks.
+- Upgrade GitHub Actions (`checkout@v7`, `upload-pages-artifact@v5`, `configure-pages@v6`), ignore standalone `evaluation/**` in root lint, and use the GitHub Pages logo URL in READMEs.
+
+### Fixed
+
+- Replace hardcoded local paths in `@sunxjs/openapi` (`codegen-client.test.ts`) and `@sunxjs/cli` (`workflow-commands.test.ts`) tests.
+
 ## [0.0.4] - 2026-12-24
 
 ### Added

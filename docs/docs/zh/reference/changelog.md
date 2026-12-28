@@ -6,6 +6,33 @@
 
 ---
 
+## v0.0.5 — 2026-12-28
+
+[查看 Git 标签 `v0.0.5`](https://github.com/yibird/sunx/releases/tag/v0.0.5)
+
+### 新增
+
+- **新增 2 个 `@sunxjs/*` 包**，Monorepo 扩展至 **40 个包**：
+  - `@sunxjs/devtools` — 开发期可视化检查面板（DI 依赖图、路由表、追踪、定时任务与实时 SSE 日志）。
+  - `@sunxjs/mcp` — Model Context Protocol（MCP）服务端支持（DI、Standard Schema 校验、Streamable HTTP 与 stdio 传输）。
+- **`@sunxjs/http`**：新增 `cluster`、`pubsub`、`client` 与 `hmr` 能力。
+- **`@sunxjs/core`**：新增开发期 HMR 无损资源保留辅助函数。
+- **`@sunxjs/schedule`**：新增 Memory、Redis 与 PostgreSQL Advisory 分布式锁。
+- **`@sunxjs/openapi`**：新增 TypeScript Fetch SDK 与 TanStack Query 代码生成（`--client`、`--tanstack`）。
+- **`@sunxjs/cli`**：新增 `add`、`routes`、`graph` 与 `doctor` 命令及编译自动转换。
+- **示例工程**：新增 `saas-api`、`realtime-collab` 与 `monorepo-fullstack` 完整示例。
+
+### 变更与优化
+
+- **`@sunxjs/http` 契约收紧与性能优化**：对齐处理器类型、响应 Schema 与请求结算；收紧路由与中间件类型契约（保留校验后的 `undefined`、拒绝未知路由选项与不匹配元数据、检查中间件上下文与 `next` 协变/逆变）；完善就绪门控与流式资源生命周期管理。
+- **CI 与文档**：升级 GitHub Actions（`checkout@v7`、`upload-pages-artifact@v5`、`configure-pages@v6`），根 `bun lint` 忽略独立评测目录 `evaluation/**`，`README.md` / `README.zh-CN.md` 改用 GitHub Pages Logo 直链。
+
+### 修复
+
+- 修复 `@sunxjs/openapi`（`codegen-client.test.ts`）与 `@sunxjs/cli`（`workflow-commands.test.ts`）测试中硬编码的本机路径。
+
+---
+
 ## v0.0.4 — 2026-12-24
 
 [查看 Git 标签 `v0.0.4`](https://github.com/yibird/sunx/releases/tag/v0.0.4)

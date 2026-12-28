@@ -1,6 +1,6 @@
 {
   "name": "@sunxjs/devtools",
-  "version": "0.0.4",
+  "version": "0.0.5",
   "description": "Development-only visual inspector dashboard for Sunx applications (DI graph, routes, traces, schedules, and live SSE logs)",
   "keywords": [
     "sunx",

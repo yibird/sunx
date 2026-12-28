@@ -1,6 +1,6 @@
 {
   "name": "@sunxjs/mcp",
-  "version": "0.0.4",
+  "version": "0.0.5",
   "description": "First-class Model Context Protocol (MCP) server support for Sunx with DI, Standard Schema validation, Streamable HTTP, and stdio transports",
   "keywords": [
     "sunx",

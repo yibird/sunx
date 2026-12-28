@@ -6,6 +6,33 @@ For the raw repository log, see [`CHANGELOG.md`](https://github.com/yibird/sunx/
 
 ---
 
+## v0.0.5 — 2026-12-28
+
+[GitHub Release `v0.0.5`](https://github.com/yibird/sunx/releases/tag/v0.0.5)
+
+### Added
+
+- **2 new `@sunxjs/*` packages**, expanding the monorepo to **40 packages**:
+  - `@sunxjs/devtools` — development-only visual inspector dashboard (DI graph, routes, traces, schedules, and live SSE logs).
+  - `@sunxjs/mcp` — Model Context Protocol (MCP) server support with DI, Standard Schema validation, Streamable HTTP, and stdio transports.
+- **`@sunxjs/http`**: Added `cluster`, `pubsub`, `client`, and `hmr` capabilities.
+- **`@sunxjs/core`**: Added lossless dev HMR resource retention helpers.
+- **`@sunxjs/schedule`**: Added Memory, Redis, and PostgreSQL advisory distributed locks.
+- **`@sunxjs/openapi`**: Added TypeScript Fetch SDK and TanStack Query codegen (`--client`, `--tanstack`).
+- **`@sunxjs/cli`**: Added `add`, `routes`, `graph`, and `doctor` commands plus compile auto-transform.
+- **Examples**: Added `saas-api`, `realtime-collab`, and `monorepo-fullstack` reference applications.
+
+### Changed
+
+- **`@sunxjs/http`**: Optimized runtime, tightened route and middleware contracts (preserve validated `undefined`, reject unknown route options and mismatched metadata, check middleware context/continuation variance), aligned handler types and response schemas, gated readiness, and managed streaming resource lifetimes.
+- **CI & Docs**: Upgraded GitHub Actions (`checkout@v7`, `upload-pages-artifact@v5`, `configure-pages@v6`), ignored standalone `evaluation/**` in root lint, and switched README logos to the GitHub Pages URL.
+
+### Fixed
+
+- Replaced hardcoded local paths in `@sunxjs/openapi` (`codegen-client.test.ts`) and `@sunxjs/cli` (`workflow-commands.test.ts`) tests.
+
+---
+
 ## v0.0.4 — 2026-12-24
 
 [GitHub Release `v0.0.4`](https://github.com/yibird/sunx/releases/tag/v0.0.4)
