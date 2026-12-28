@@ -4,6 +4,7 @@ import { findClassProviderModules, indexClassProviderModules } from "@sunxjs/cor
 import {
   isArray,
   isFunc,
+  isNonEmptyString,
   isNumber,
   isObject,
   isString,
@@ -27,6 +28,7 @@ import {
   isErrorFilterClass,
 } from "../errors/index.ts";
 import {
+  appliesToRequest,
   appliesToRoute,
   composeMiddleware,
   usesBodyLimit,
@@ -379,7 +381,8 @@ export async function compileHttpServer(deps: ServerCompileDeps): Promise<Server
       let matched: HttpMiddleware[] | undefined;
       for (let i = 0; i < routeMw.length; i++) {
         const m = routeMw[i]!;
-        if (!appliesToRoute(m, route.info.method, route.info.path)) matched ??= routeMw.slice(0, i);
+        if (!appliesToRoute(m, route.info.method, route.info.path, route.info))
+          matched ??= routeMw.slice(0, i);
         else matched?.push(m);
       }
       if (route.schemas !== undefined && validationHelpers === undefined) {
@@ -434,13 +437,34 @@ export async function compileHttpServer(deps: ServerCompileDeps): Promise<Server
   }
   const fallbackModuleRef = fb ?? refs.values().next().value;
   const unmatchedBodyLimit = usesBodyLimit(globalMw);
+  // Honor pathPrefix / matchPaths / matchMethods on unmatched requests (e.g. /graphql, /rpc, proxy)
+  // so route-scoped middlewares (like webhooks) never intercept unrelated unmatched paths.
+  const unmatchedMw = globalMw.map((mw): HttpMiddleware => {
+    if (
+      !isNonEmptyString(mw.pathPrefix) &&
+      mw.matchPaths === undefined &&
+      mw.matchMethods === undefined
+    ) {
+      return mw;
+    }
+    return {
+      handle(ctx, next) {
+        if (!appliesToRequest(mw, ctx.method, ctx.path)) return next();
+        return mw.handle(ctx, next);
+      },
+    };
+  });
   const unmatchedChain =
-    globalMw.length === 0 && deps.options.onError === undefined
+    unmatchedMw.length === 0 && deps.options.onError === undefined
       ? undefined
-      : composeMiddleware(globalMw, (ctx) => deps.mapError(new HttpError(404, "Not Found"), ctx), {
-          maxSize: deps.pools.maxPerRoute,
-          registry: deps.pools,
-        });
+      : composeMiddleware(
+          unmatchedMw,
+          (ctx) => deps.mapError(new HttpError(404, "Not Found"), ctx),
+          {
+            maxSize: deps.pools.maxPerRoute,
+            registry: deps.pools,
+          },
+        );
   return {
     errorFilter,
     drainAllowedPaths,

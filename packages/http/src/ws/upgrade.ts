@@ -17,10 +17,33 @@ export interface UpgradeHost {
   isAcceptingUpgrades(): boolean;
 }
 
+const EMPTY_PARAMS: Readonly<Record<string, string>> = Object.freeze({});
+
+function extractGatewayParams(req: BunRequest): Readonly<Record<string, string>> {
+  const raw = (req as { readonly params?: Record<string, string> }).params;
+  if (!raw || typeof raw !== "object") return EMPTY_PARAMS;
+  const keys = Object.keys(raw);
+  if (keys.length === 0) return EMPTY_PARAMS;
+  const out: Record<string, string> = {};
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i]!;
+    const val = raw[key];
+    if (typeof val === "string") {
+      try {
+        out[key] = decodeURIComponent(val);
+      } catch {
+        out[key] = val;
+      }
+    }
+  }
+  return Object.freeze(out);
+}
+
 /**
  * Handles the HTTP upgrade handshake for a `@WebSocket` route.
- * Runs the optional `@OnUpgrade` hook with lazy `query`/`cookies`/`ip`, rejects upgrades while
- * draining or stopped, and attaches frozen custom `UpgradeDecision.data` onto the socket payload.
+ * Runs the optional `@OnUpgrade` hook with lazy `query`/`cookies`/`ip`, extracts dynamic path
+ * `params`, rejects upgrades while draining or stopped, and attaches frozen custom
+ * `UpgradeDecision.data` and `params` onto the socket payload.
  */
 export async function handleGatewayUpgrade(
   host: UpgradeHost,
@@ -30,6 +53,7 @@ export async function handleGatewayUpgrade(
   srv: Server<GatewaySocketData>,
 ): Promise<Response | undefined> {
   if (!host.isAcceptingUpgrades()) return unavailable();
+  const params = extractGatewayParams(req);
   let customData: Readonly<Record<string, unknown>> | undefined;
   try {
     const upgradeFn = gw.upgrade;
@@ -43,6 +67,7 @@ export async function handleGatewayUpgrade(
         request: req,
         gateway: gw.name,
         path: gw.path,
+        params,
         headers: req.headers,
         get query() {
           return (query ??= parseQuery(req.url));
@@ -78,7 +103,7 @@ export async function handleGatewayUpgrade(
   // Re-check drain gate after async upgrade hook completes to avoid accepting during shutdown.
   if (!host.isAcceptingUpgrades()) return unavailable();
   return srv.upgrade(req, {
-    data: { gatewayId: gwId, data: customData },
+    data: { gatewayId: gwId, data: customData, params },
   })
     ? undefined
     : new Response("WebSocket upgrade failed", { status: 400 });

@@ -14,10 +14,14 @@ export type SocketEvent = "open" | "message" | "close" | "ping" | "pong";
 
 export type GatewayHandlerKind = SocketEvent | "upgrade";
 
-export interface UpgradeContext {
+export interface UpgradeContext<
+  P extends Readonly<Record<string, string>> = Readonly<Record<string, string>>,
+> {
   readonly request: BunRequest;
   readonly gateway: string;
   readonly path: string;
+  /** 动态 WebSocket 路径参数（如 `@WebSocket("/ws/rooms/:roomId")` 中的 `{ roomId }`）。 */
+  readonly params: P;
   readonly headers: Headers;
   readonly query: URLSearchParams;
   readonly cookies: CookieJar;
@@ -40,10 +44,13 @@ export type UpgradeResult<
 
 export interface SocketContext<
   D extends Readonly<Record<string, unknown>> = Readonly<Record<string, unknown>>,
+  P extends Readonly<Record<string, string>> = Readonly<Record<string, string>>,
 > {
   readonly ws: ServerWebSocket<unknown>;
   readonly gateway: string;
   readonly path: string;
+  /** 动态 WebSocket 路径参数（如 `@WebSocket("/ws/rooms/:roomId")` 中的 `{ roomId }`）。 */
+  readonly params: P;
   readonly data: Readonly<D>;
   readonly state: Map<symbol, unknown>;
   get<T>(key: StateKey<T>): T | undefined;
@@ -60,6 +67,7 @@ export interface GatewaySocketData {
   readonly gatewayId?: number;
   readonly gateway?: GatewayRuntime;
   readonly data?: Readonly<Record<string, unknown>>;
+  readonly params?: Readonly<Record<string, string>>;
 }
 
 export interface GatewayRuntime {

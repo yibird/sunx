@@ -97,6 +97,11 @@ export interface HttpMiddlewareMetadata {
   readonly matchMethods?: readonly HttpMethod[];
   /** 仅挂载到路径模板可能命中此列表中任一路径的已匹配路由。 */
   readonly matchPaths?: readonly string[];
+  /**
+   * 可选编译期路由裁剪谓词：返回 `false` 时该中间件不会挂载到对应路由上，
+   * 使注解型中间件（如 `@Idempotent`、`@RequireAuth`）在无关路由上保持零运行期开销并保留静态/快路径层级。
+   */
+  readonly matchRoute?: (route: RouteInfo) => boolean;
   /** 优雅停机排空期（`draining`）豁免 `503` 的请求路径列表（如 `["/livez"]`）。 */
   readonly drainExemptPaths?: readonly string[];
   /** 是否在进入中间件链前预先快照传输层 `Content-Length` 到 `ctx.transportBodyLength`。 */

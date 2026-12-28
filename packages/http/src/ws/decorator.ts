@@ -41,13 +41,15 @@ const wsEvent =
     return value;
   };
 
-export const OnUpgrade = wsEvent<(ctx: UpgradeContext) => UpgradeResult<any>>("upgrade");
-export const OnOpen = wsEvent<(ctx: SocketContext<any>) => void | Promise<void>>("open");
+export const OnUpgrade = wsEvent<(ctx: UpgradeContext<any>) => UpgradeResult<any>>("upgrade");
+export const OnOpen = wsEvent<(ctx: SocketContext<any, any>) => void | Promise<void>>("open");
 export const OnMessage =
-  wsEvent<(ctx: SocketContext<any>, data: any) => void | Promise<void>>("message");
+  wsEvent<(ctx: SocketContext<any, any>, data: any) => void | Promise<void>>("message");
 export const OnClose =
-  wsEvent<(ctx: SocketContext<any>, code: number, reason: string) => void | Promise<void>>("close");
+  wsEvent<(ctx: SocketContext<any, any>, code: number, reason: string) => void | Promise<void>>(
+    "close",
+  );
 export const OnPing =
-  wsEvent<(ctx: SocketContext<any>, data: Uint8Array) => void | Promise<void>>("ping");
+  wsEvent<(ctx: SocketContext<any, any>, data: Uint8Array) => void | Promise<void>>("ping");
 export const OnPong =
-  wsEvent<(ctx: SocketContext<any>, data: Uint8Array) => void | Promise<void>>("pong");
+  wsEvent<(ctx: SocketContext<any, any>, data: Uint8Array) => void | Promise<void>>("pong");

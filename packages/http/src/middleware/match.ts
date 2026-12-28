@@ -1,13 +1,21 @@
 // @sunxjs/transform-ignore
 import { normalizePrefix } from "../routing/path.ts";
-import type { HttpMethod, RegisteredMiddleware as HttpMiddleware } from "../types.ts";
-import { isNonEmptyString } from "@sunxjs/core/internal";
+import type { HttpMethod, RegisteredMiddleware as HttpMiddleware, RouteInfo } from "../types.ts";
+import { isFunc, isNonEmptyString } from "@sunxjs/core/internal";
 
 export const usesBodyLimit = (mw: readonly HttpMiddleware[]): boolean =>
   mw.some((m) => m.captureTransportBodyLength === true);
 
-/** Determines whether `mw` must run for the given route method and path template. */
-export function appliesToRoute(mw: HttpMiddleware, method: string, path: string): boolean {
+/** Determines whether `mw` must run for the given route method, path template, and optional `RouteInfo`. */
+export function appliesToRoute(
+  mw: HttpMiddleware,
+  method: string,
+  path: string,
+  route?: RouteInfo,
+): boolean {
+  if (route !== undefined && isFunc(mw.matchRoute) && !mw.matchRoute(route)) {
+    return false;
+  }
   const mwPrefix = mw.pathPrefix;
   if (isNonEmptyString(mwPrefix)) {
     const norm = normalizePrefix(mwPrefix);
@@ -40,6 +48,31 @@ export function appliesToRoute(mw: HttpMiddleware, method: string, path: string)
   }
   const prefix = path.slice(0, dyn);
   return matchPaths.some((p) => normalizePrefix(p).startsWith(prefix));
+}
+
+/**
+ * Determines whether `mw` applies to a concrete incoming HTTP request (e.g. `unmatchedChain`),
+ * honoring `matchMethods`, `pathPrefix`, and `matchPaths` without route-template regexes.
+ */
+export function appliesToRequest(mw: HttpMiddleware, method: string, path: string): boolean {
+  const methods = mw.matchMethods;
+  if (methods !== undefined && !methods.includes(method as HttpMethod)) {
+    return false;
+  }
+  const mwPrefix = mw.pathPrefix;
+  const hasPrefix = isNonEmptyString(mwPrefix);
+  const matchPaths = mw.matchPaths;
+  if (!hasPrefix && matchPaths === undefined) return true;
+  const normPath = normalizePrefix(path);
+  if (hasPrefix) {
+    const norm = normalizePrefix(mwPrefix);
+    if (norm !== "/" && normPath !== norm && !normPath.startsWith(`${norm}/`)) {
+      return false;
+    }
+  }
+  if (matchPaths === undefined) return true;
+  if (matchPaths.length === 0) return false;
+  return matchPaths.some((p) => normalizePrefix(p) === normPath);
 }
 
 /**

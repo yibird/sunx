@@ -37,6 +37,83 @@ test("bodyLimit rejects invalid options at configuration time", () => {
   expect(() => bodyLimit(null as never)).toThrow(HttpDefinitionError);
   expect(() => bodyLimit({ maxBytes: 16, typo: true } as never)).toThrow(/unknown option "typo"/i);
   expect(() => bodyLimit({ maxBytes: 0 })).toThrow(HttpDefinitionError);
+  expect(() => bodyLimit({ maxBytes: 16, skip: "yes" as never })).toThrow(HttpDefinitionError);
+});
+
+test("bodyLimit supports sync and async skip predicates", async () => {
+  const feature = defineModule({ name: "BodyLimitSkip", providers: [SampleController] });
+  const syncApp = await HttpFactory.create(
+    defineModule({
+      name: "RootSyncSkip",
+      imports: [
+        feature,
+        HttpModule.forRoot({
+          middleware: [
+            bodyLimit({
+              maxBytes: 8,
+              skip: (ctx) => ctx.headers.get("x-bypass-limit") === "1",
+            }),
+          ],
+        }),
+      ],
+    }),
+    { logger: false },
+  );
+  apps.push(syncApp);
+
+  const blocked = await syncApp.inject({
+    method: "POST",
+    path: "/api/items",
+    body: "0123456789abcdef",
+  });
+  expect(blocked.status).toBe(413);
+
+  const bypassed = await syncApp.inject({
+    method: "POST",
+    path: "/api/items",
+    headers: { "x-bypass-limit": "1" },
+    body: "0123456789abcdef",
+  });
+  expect(bypassed.status).toBe(201);
+  expect(await bypassed.json()).toEqual({
+    created: true,
+    size: 16,
+    text: "0123456789abcdef",
+  });
+
+  const asyncApp = await HttpFactory.create(
+    defineModule({
+      name: "RootAsyncSkip",
+      imports: [
+        feature,
+        HttpModule.forRoot({
+          middleware: [
+            bodyLimit({
+              maxBytes: 8,
+              skip: async (ctx) => ctx.headers.get("x-bypass-limit") === "async",
+            }),
+          ],
+        }),
+      ],
+    }),
+    { logger: false },
+  );
+  apps.push(asyncApp);
+
+  const asyncBypassed = await asyncApp.inject({
+    method: "POST",
+    path: "/api/items",
+    headers: { "x-bypass-limit": "async" },
+    body: "0123456789abcdef",
+  });
+  expect(asyncBypassed.status).toBe(201);
+
+  const asyncBlocked = await asyncApp.inject({
+    method: "POST",
+    path: "/api/items",
+    body: "0123456789abcdef",
+  });
+  expect(asyncBlocked.status).toBe(413);
 });
 
 test("bodyLimit rejects oversized Content-Length and chunked streams with 413 while leaving valid bodies unconsumed", async () => {

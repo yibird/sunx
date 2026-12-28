@@ -6,10 +6,12 @@ import type { StateKey } from "../types.ts";
 import type { GatewayRuntime, GatewaySocketData, SocketContext } from "./types.ts";
 
 const EMPTY_DATA: Readonly<Record<string, unknown>> = Object.freeze({});
+const EMPTY_PARAMS: Readonly<Record<string, string>> = Object.freeze({});
 
 class SocketRuntime implements SocketContext {
   readonly gateway: string;
   readonly path: string;
+  readonly params: Readonly<Record<string, string>>;
   readonly data: Readonly<Record<string, unknown>>;
   #state: Map<symbol, unknown> | undefined;
   #scope: ScopeContext | undefined;
@@ -22,6 +24,7 @@ class SocketRuntime implements SocketContext {
   ) {
     this.gateway = runtime.name;
     this.path = runtime.path;
+    this.params = ws.data.params ?? EMPTY_PARAMS;
     this.data = ws.data.data ?? EMPTY_DATA;
   }
   get signal(): AbortSignal {

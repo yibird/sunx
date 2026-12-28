@@ -5,8 +5,10 @@ import {
   HttpModule,
   OnMessage,
   OnOpen,
+  OnUpgrade,
   WebSocket,
   type SocketContext,
+  type UpgradeContext,
 } from "../index.ts";
 import {
   BroadcastChannelWebSocketPubSub,
@@ -206,5 +208,77 @@ test("BroadcastChannelWebSocketPubSub delivers cross-instance messages", async (
   } finally {
     a.close();
     b.close();
+  }
+});
+
+test("dynamic @WebSocket('/ws/rooms/:roomId/users/:userId') exposes decoded ctx.params in @OnUpgrade, @OnOpen, and @OnMessage", async () => {
+  let upgradeParams: Readonly<Record<string, string>> | undefined;
+
+  @WebSocket("/ws/rooms/:roomId/users/:userId")
+  class RoomUserGateway {
+    @OnUpgrade()
+    onUpgrade(ctx: UpgradeContext<{ readonly roomId: string; readonly userId: string }>) {
+      upgradeParams = ctx.params;
+      return { allow: true, data: { tag: `${ctx.params.roomId}:${ctx.params.userId}` } };
+    }
+
+    @OnOpen()
+    onOpen(
+      ctx: SocketContext<
+        { readonly tag: string },
+        { readonly roomId: string; readonly userId: string }
+      >,
+    ) {
+      ctx.send(JSON.stringify({ kind: "open", params: ctx.params, tag: ctx.data.tag }));
+    }
+
+    @OnMessage()
+    onMessage(
+      ctx: SocketContext<
+        { readonly tag: string },
+        { readonly roomId: string; readonly userId: string }
+      >,
+      msg: string | Uint8Array,
+    ) {
+      ctx.send(JSON.stringify({ kind: "msg", room: ctx.params.roomId, msg: String(msg) }));
+    }
+  }
+
+  const app = await HttpFactory.create(
+    defineModule({
+      name: "DynWsParamsRoot",
+      imports: [
+        HttpModule.forRoot({
+          logRoutes: false,
+          banner: false,
+          session: false,
+          server: { port: 0, hostname: "127.0.0.1" },
+        }),
+      ],
+      providers: [RoomUserGateway],
+    }),
+    { logger: false },
+  );
+  const srv = await app.listen(0);
+  const ws = new globalThis.WebSocket(`ws://127.0.0.1:${srv.port}/ws/rooms/room%20alpha/users/u-9`);
+  try {
+    const msgs: unknown[] = [];
+    await new Promise<void>((resolve, reject) => {
+      ws.onmessage = (e) => {
+        msgs.push(JSON.parse(String(e.data)));
+        if (msgs.length === 1) ws.send("ping");
+        if (msgs.length === 2) resolve();
+      };
+      ws.onerror = reject;
+    });
+
+    expect(upgradeParams).toEqual({ roomId: "room alpha", userId: "u-9" });
+    expect(msgs).toEqual([
+      { kind: "open", params: { roomId: "room alpha", userId: "u-9" }, tag: "room alpha:u-9" },
+      { kind: "msg", room: "room alpha", msg: "ping" },
+    ]);
+  } finally {
+    ws.close();
+    await app.close();
   }
 });

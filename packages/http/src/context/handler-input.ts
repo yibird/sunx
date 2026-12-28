@@ -9,6 +9,7 @@ import type { RouteInput } from "../validation/index.ts";
 import { HTTP_MODULE_REF, RequestContext } from "./request-context.ts";
 
 const UNSET = Symbol("sunx.http.unset");
+const RAW_HTTP_CONTEXT = Symbol.for("sunx:http:raw-context");
 const registeredContextProps = new Map<string, StateKey<unknown>>();
 const FORBIDDEN_CONTEXT_PROPS = new Set(["__proto__", "constructor", "prototype"]);
 
@@ -136,6 +137,10 @@ export class HandlerInput implements HttpContext {
   /** @internal */
   get [HTTP_MODULE_REF](): ModuleRef | undefined {
     return this._ctx[HTTP_MODULE_REF];
+  }
+  /** @internal Allows cross-package helpers (e.g. `@sunxjs/logger/http`) to unwrap `RequestContext`. */
+  get [RAW_HTTP_CONTEXT](): RequestContext {
+    return this._ctx;
   }
   get params() {
     return (this._params === UNSET ? this._ctx.params : this._params) as Readonly<

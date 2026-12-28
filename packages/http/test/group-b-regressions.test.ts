@@ -3,6 +3,7 @@ import { defineModule } from "@sunxjs/core";
 import { Type } from "@sinclair/typebox";
 import {
   Controller,
+  defineController,
   Get,
   HttpFactory,
   HttpModule,
@@ -257,4 +258,123 @@ test("SseStream enforces maxQueueSize backpressure in drop and error modes", asy
   // Initial comment already fills queue of size 1
   expect(() => errStream.send({ data: "overflow" })).toThrow(/maxQueueSize/);
   errStream.close();
+});
+
+test("unmatchedChain honors matchPaths, pathPrefix, and matchMethods so scoped middlewares never intercept sibling protocols", async () => {
+  const hits: string[] = [];
+
+  const webhookGuard: HttpMiddleware = {
+    matchPaths: ["/hooks/inbound"],
+    matchMethods: ["POST"],
+    async handle(ctx, next) {
+      hits.push(`webhook:${ctx.method}:${ctx.path}`);
+      if (ctx.headers.get("x-sig") !== "valid") {
+        return ctx.json({ error: "bad signature" }, { status: 401 });
+      }
+      return next();
+    },
+  };
+
+  const graphqlLike: HttpMiddleware = {
+    pathPrefix: "/graphql",
+    async handle(ctx, next) {
+      hits.push(`graphql:${ctx.path}`);
+      if (ctx.path === "/graphql" || ctx.path === "/graphql/") {
+        return ctx.json({ data: { ok: true } });
+      }
+      return next();
+    },
+  };
+
+  const rpcLike: HttpMiddleware = {
+    pathPrefix: "/rpc",
+    async handle(ctx) {
+      hits.push(`rpc:${ctx.path}`);
+      return ctx.json({ result: 42 });
+    },
+  };
+
+  @Controller("/healthz")
+  class HealthCtrl {
+    @Get("/")
+    ok() {
+      return { ok: true };
+    }
+  }
+  localMetadata(HealthCtrl);
+
+  const feature = defineModule({ name: "UnmatchedScopeMod", providers: [HealthCtrl] });
+  const { server } = await startHttp({
+    feature,
+    controllers: [HealthCtrl],
+    middleware: [webhookGuard, graphqlLike, rpcLike],
+  });
+
+  // POST /graphql must skip webhookGuard and reach graphqlLike
+  const gqlRes = await server.fetch({ method: "POST", path: "/graphql" });
+  expect(gqlRes.status).toBe(200);
+  expect(await gqlRes.json()).toEqual({ data: { ok: true } });
+
+  // POST /rpc/add must skip webhookGuard and graphqlLike and reach rpcLike
+  const rpcRes = await server.fetch({ method: "POST", path: "/rpc/add" });
+  expect(rpcRes.status).toBe(200);
+  expect(await rpcRes.json()).toEqual({ result: 42 });
+
+  // GET /hooks/inbound does not match matchMethods: ["POST"], so webhookGuard skips -> 404
+  const getHookRes = await server.fetch({ method: "GET", path: "/hooks/inbound" });
+  expect(getHookRes.status).toBe(404);
+
+  // POST /hooks/inbound matches webhookGuard -> 401 without valid signature
+  const postHookRes = await server.fetch({ method: "POST", path: "/hooks/inbound" });
+  expect(postHookRes.status).toBe(401);
+
+  expect(hits).toEqual(["graphql:/graphql", "rpc:/rpc/add", "webhook:POST:/hooks/inbound"]);
+});
+
+test("HttpMiddleware.matchRoute prunes annotation-scoped middlewares at compile time preserving static/fast route tiers", async () => {
+  const MARK = Symbol("test:guarded");
+  const hits: string[] = [];
+
+  const annotationMw: HttpMiddleware = {
+    matchRoute: (route) => (route.metadata as ReadonlyMap<symbol, unknown>).get(MARK) === true,
+    handle(ctx, next) {
+      hits.push(ctx.path);
+      return next();
+    },
+  };
+
+  const Ctrl = defineController({ name: "MatchRouteCtrl", path: "/" }, (r) => {
+    r.get("/healthz", { static: true }, () => ({ ok: true }));
+    r.get("/guarded", { metadata: [[MARK as never, true]] }, () => ({ guarded: true }));
+  });
+
+  const app = await HttpFactory.create(
+    defineModule({
+      name: "MatchRouteMod",
+      imports: [
+        HttpModule.forRoot({
+          logRoutes: false,
+          banner: false,
+          session: false,
+          middleware: [annotationMw],
+        }),
+      ],
+      providers: [Ctrl],
+    }),
+    { logger: false },
+  );
+  try {
+    await app.bootstrap();
+    const healthInfo = app.server.inspectRoutes().find((r) => r.path === "/healthz")!;
+    const guardedInfo = app.server.inspectRoutes().find((r) => r.path === "/guarded")!;
+    expect(healthInfo.tier).toBe("static");
+    expect(healthInfo.middlewareCount).toBe(0);
+    expect(guardedInfo.middlewareCount).toBe(1);
+
+    expect(await (await app.inject("/healthz")).json()).toEqual({ ok: true });
+    expect(await (await app.inject("/guarded")).json()).toEqual({ guarded: true });
+    expect(hits).toEqual(["/guarded"]);
+  } finally {
+    await app.close();
+  }
 });

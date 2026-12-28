@@ -67,13 +67,13 @@ type DecorateHandler<S extends RouteSchemas, Path extends string, Method extends
 ) => H;
 
 export interface VerbDecorator<Method extends HttpMethod = HttpMethod> {
-  <const S extends RouteSchemas & { readonly path: string }>(
-    schemas: CheckedOptions<S>,
-  ): DecorateHandler<S, S["path"], Method>;
   <const Path extends string = "/", const S extends RouteSchemas = {}>(
     path?: Path,
     schemas?: CheckedOptions<S, RouteSchemas, Path>,
   ): DecorateHandler<S, Path, Method>;
+  <const S extends RouteSchemas & { readonly path: string }>(
+    schemas: CheckedOptions<S>,
+  ): DecorateHandler<S, S["path"], Method>;
 }
 
 const verb = <Method extends HttpMethod>(method: Method): VerbDecorator<Method> => {

@@ -6,6 +6,17 @@ import { resolveDefaults } from "./options.ts";
 
 /** 生成与 `webhook()` 中间件各预设完全匹配的签名与请求头（适用于测试夹具与出站 Webhook 投递）。 */
 export function signWebhookPayload(input: SignWebhookInput): SignedWebhookResult {
+  if (!input || typeof input !== "object") {
+    throw new TypeError("signWebhookPayload() expects an input object.");
+  }
+  if (typeof input.payload !== "string" && !(input.payload instanceof Uint8Array)) {
+    if ("body" in input && (input as { body?: unknown }).body !== undefined) {
+      throw new TypeError(
+        'signWebhookPayload() requires "payload" (string | Uint8Array). Received "body" — did you mean "payload"?',
+      );
+    }
+    throw new TypeError('signWebhookPayload() requires "payload" to be a string or Uint8Array.');
+  }
   const preset = input.preset ?? "hmac";
   const algorithm = input.algorithm ?? "sha256";
   const cfg = resolveDefaults(preset, input);

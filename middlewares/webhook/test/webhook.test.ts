@@ -276,5 +276,8 @@ describe("@sunxjs/http-webhook", () => {
     expect(() => webhook({ secret: "k", preset: "bad" as never })).toThrow(HttpDefinitionError);
     expect(() => webhook({ secret: "k", toleranceSec: -1 })).toThrow(HttpDefinitionError);
     expect(() => webhook({ secret: "k", unknown: 1 } as never)).toThrow(HttpDefinitionError);
+    expect(() => signWebhookPayload({ secret: "k", body: '{"a":1}' } as never)).toThrow(
+      /did you mean "payload"/,
+    );
   });
 });
