@@ -284,6 +284,17 @@
         "@types/bun": "^1.5.0",
       },
     },
+    "packages/devtools": {
+      "name": "@sunxjs/devtools",
+      "version": "0.0.4",
+      "dependencies": {
+        "@sunxjs/core": "workspace:*",
+        "@sunxjs/http": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "^1.5.0",
+      },
+    },
     "packages/drizzle": {
       "name": "@sunxjs/drizzle",
       "version": "0.0.4",
@@ -394,6 +405,18 @@
         "@sunxjs/http",
         "@sunxjs/queue",
       ],
+    },
+    "packages/mcp": {
+      "name": "@sunxjs/mcp",
+      "version": "0.0.4",
+      "dependencies": {
+        "@sunxjs/core": "workspace:*",
+        "@sunxjs/http": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "^1.5.0",
+        "zod": "^4.6.7",
+      },
     },
     "packages/observability": {
       "name": "@sunxjs/observability",
@@ -852,6 +875,8 @@
 
     "@sunxjs/core": ["@sunxjs/core@workspace:packages/core"],
 
+    "@sunxjs/devtools": ["@sunxjs/devtools@workspace:packages/devtools"],
+
     "@sunxjs/drizzle": ["@sunxjs/drizzle@workspace:packages/drizzle"],
 
     "@sunxjs/email": ["@sunxjs/email@workspace:packages/email"],
@@ -895,6 +920,8 @@
     "@sunxjs/idempotency": ["@sunxjs/idempotency@workspace:packages/idempotency"],
 
     "@sunxjs/logger": ["@sunxjs/logger@workspace:packages/logger"],
+
+    "@sunxjs/mcp": ["@sunxjs/mcp@workspace:packages/mcp"],
 
     "@sunxjs/observability": ["@sunxjs/observability@workspace:packages/observability"],
 

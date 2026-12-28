@@ -266,11 +266,19 @@ import { authTelemetry } from "@sunxjs/observability/auth";
 import { idempotencyTelemetry } from "@sunxjs/observability/idempotency";
 import { resilienceTelemetry } from "@sunxjs/observability/resilience";
 import { sqlTelemetry } from "@sunxjs/observability/sql";
-import { OpenApiModule } from "@sunxjs/openapi";
+import { OpenApiModule, generateTypeScriptClient } from "@sunxjs/openapi";
+import { DevToolsModule } from "@sunxjs/devtools";
+import { defineMcpServer, McpModule } from "@sunxjs/mcp";
+import { createHttpClient, defineHttpContract } from "@sunxjs/http/client";
+import { MemoryWebSocketPubSub } from "@sunxjs/http/pubsub";
+import { hotServe } from "@sunxjs/http/hmr";
+import { MemoryScheduleLock } from "@sunxjs/schedule";
+import { retainDevResource } from "@sunxjs/core";
 import { defineProcedure, defineRpcRouter } from "@sunxjs/rpc";
 import { Sql, SqlModule, unwrapSql } from "@sunxjs/sql";
 import { createTestClock, Test } from "@sunxjs/testing";
 import { createTransformPlugin } from "@sunxjs/transform";
+void [generateTypeScriptClient, DevToolsModule, defineMcpServer, McpModule, createHttpClient, defineHttpContract, MemoryWebSocketPubSub, hotServe, MemoryScheduleLock, retainDevResource];
 
 // Verify subpath singleton identity (--splitting): @sunxjs/auth and @sunxjs/auth/http must share ALS & AuthError
 const smokeAuth = defineAuth({ realm: "smoke" });

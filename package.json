@@ -29,6 +29,8 @@
     "packages/prisma",
     "packages/typeorm",
     "packages/graphql",
+    "packages/devtools",
+    "packages/mcp",
     "middlewares/cors",
     "middlewares/csrf",
     "middlewares/helmet",
