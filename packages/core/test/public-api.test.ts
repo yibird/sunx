@@ -34,14 +34,19 @@ const RUNTIME_EXPORTS = [
   "createLogger",
   "createToken",
   "defineModule",
+  "disposeDevResources",
   "findClassProviderModules",
+  "getDevResource",
   "indexClassProviderModules",
   "inject",
+  "isDevHmrEnabled",
   "loadConfig",
   "loadEnvConfig",
   "packageLogger",
   "provideFactory",
   "readModuleDefinition",
+  "retainDevResource",
+  "retainDevResourceSync",
 ].sort();
 
 test("the runtime public API is a reviewed, fixed surface", () => {

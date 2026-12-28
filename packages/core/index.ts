@@ -76,6 +76,14 @@ export type {
   StandardSchemaV1,
 } from "./src/config/types.ts";
 
+export {
+  disposeDevResources,
+  getDevResource,
+  isDevHmrEnabled,
+  retainDevResource,
+  retainDevResourceSync,
+} from "./src/dev-hmr.ts";
+
 export { createLogger, LOGGER, packageLogger } from "./src/logger.ts";
 export type { LogContext, Logger, LoggerOptions, LogLevel } from "./src/logger.ts";
 
