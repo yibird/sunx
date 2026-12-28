@@ -44,8 +44,8 @@ export interface ApplicationOptions<C extends Config<any> = Config, E extends ob
   readonly mocker?: ProviderMocker;
   /** 结构化诊断回调；回调异常会被隔离，不影响容器。 */
   readonly diagnostics?: (event: DiagnosticEvent) => void;
-  /** 自定义 Logger；默认是静默的控制台实现。诊断事件按 debug / error 级别转发给该实例。 */
-  readonly logger?: Logger;
+  /** 自定义 Logger；默认是静默的控制台实现，传入 `false` 同样显式静默。诊断事件按 debug / error 级别转发给该实例。 */
+  readonly logger?: Logger | false;
   /** 整个关闭流程的时限（毫秒）。超时会以 `ShutdownTimeoutError` 报告未完成的阶段。 */
   readonly closeTimeout?: number;
   /** 配置文件加载选项或预构建 `Config`（或其派生类）实例；`init()` 时加载并全局注册 `Config`（及派生类 Token）。 */
@@ -180,7 +180,10 @@ export function createApp<C extends Config<any> = Config, E extends object = Eve
   const providedConfig = isConfigInstance(suppliedConfig) ? suppliedConfig : undefined;
   let configInstance: Config<any> | undefined = providedConfig;
   // Core 是内核库，默认不向控制台输出；需要日志时传入 createLogger() 或由 LoggerModule 覆盖 LOGGER。
-  let activeLogger: Logger = options.logger ?? createLogger({ level: "silent" });
+  let activeLogger: Logger =
+    options.logger === false || options.logger === undefined
+      ? createLogger({ level: "silent" })
+      : options.logger;
   const events =
     options.events ??
     createEventBus<E>({

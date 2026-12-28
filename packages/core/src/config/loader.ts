@@ -6,7 +6,38 @@ import { mergeConfig } from "./merge.ts";
 import { normalizeEnvironments, loadEnvConfig } from "./environment.ts";
 import { normalizeExtensions, loadFile } from "./files.ts";
 import { validateWithSchema } from "./schema.ts";
-import { isFunc } from "../internal/is.ts";
+import { isBoolean, isFunc, isString } from "../internal/is.ts";
+import { isPlainObject } from "../internal/object.ts";
+
+const KNOWN_LOAD_OPTIONS = new Set<string>([
+  "directory",
+  "environment",
+  "extensions",
+  "optional",
+  "env",
+  "schema",
+  "as",
+]);
+
+function assertLoadOptions(options: unknown): asserts options is ConfigLoadOptions {
+  if (!isPlainObject(options)) {
+    throw new ConfigError("loadConfig() options must be a plain object.");
+  }
+  for (const key of Object.keys(options)) {
+    if (!KNOWN_LOAD_OPTIONS.has(key)) {
+      throw new ConfigError(`Unknown option "${key}" in loadConfig().`);
+    }
+  }
+  if (options.directory !== undefined && !isString(options.directory)) {
+    throw new ConfigError('loadConfig() option "directory" must be a string.');
+  }
+  if (options.optional !== undefined && !isBoolean(options.optional)) {
+    throw new ConfigError('loadConfig() option "optional" must be a boolean.');
+  }
+  if (options.env !== undefined && !isBoolean(options.env) && !isPlainObject(options.env)) {
+    throw new ConfigError('loadConfig() option "env" must be a boolean or plain object.');
+  }
+}
 
 /**
  * 按目录加载配置：先按扩展名顺序读取 `config.*`，再按激活环境顺序读取
@@ -17,6 +48,7 @@ export async function loadConfig<
   T extends object = Record<string, unknown>,
   C extends Config<T> = Config<T>,
 >(options: ConfigLoadOptions<T, C> = {}): Promise<LoadedConfig<T, C>> {
+  assertLoadOptions(options);
   const Target = options.as ?? (Config as unknown as ConfigConstructor<T, C>);
   if (
     !isFunc(Target) ||

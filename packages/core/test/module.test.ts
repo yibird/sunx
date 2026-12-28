@@ -255,3 +255,56 @@ test("a missing dependency is diagnosed at init with its full alias path", async
     await app.close();
   }
 });
+
+test("ProviderNotFoundError hints when the token is exported or defined in another module", async () => {
+  const AUTH_SVC = createToken<string>("AuthService");
+  const PRIVATE_SVC = createToken<string>("PrivateService");
+
+  const authMod = defineModule({
+    name: "AuthModule",
+    providers: [
+      { provide: AUTH_SVC, useValue: "auth" },
+      { provide: PRIVATE_SVC, useValue: "secret" },
+    ],
+    exports: [AUTH_SVC],
+  });
+
+  const missingImport = defineModule({
+    name: "HttpAuthModule",
+    providers: [{ provide: "mw", inject: [AUTH_SVC], useFactory: (a: string) => a }],
+  });
+
+  const appExported = createApp({
+    name: "Root",
+    imports: [authMod, missingImport],
+  });
+  try {
+    await expect(appExported.init()).rejects.toMatchObject({
+      name: "ProviderNotFoundError",
+      message: expect.stringContaining(
+        'Hint: "AuthService" is exported by module "AuthModule". Import it into "HttpAuthModule" or configure it with { global: true }.',
+      ),
+    });
+  } finally {
+    await appExported.close();
+  }
+
+  const missingPrivate = defineModule({
+    name: "ConsumerModule",
+    providers: [{ provide: "usePrivate", inject: [PRIVATE_SVC], useFactory: (p: string) => p }],
+  });
+  const appPrivate = createApp({
+    name: "Root",
+    imports: [authMod, missingPrivate],
+  });
+  try {
+    await expect(appPrivate.init()).rejects.toMatchObject({
+      name: "ProviderNotFoundError",
+      message: expect.stringContaining(
+        'Hint: "PrivateService" is registered privately in module "AuthModule".',
+      ),
+    });
+  } finally {
+    await appPrivate.close();
+  }
+});

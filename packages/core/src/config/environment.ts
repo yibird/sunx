@@ -3,11 +3,58 @@ import { isPlainObject } from "../internal/object.ts";
 import { ConfigError } from "../error.ts";
 import type { ConfigEnvironment, ConfigEnvOptions } from "./types.ts";
 import { FORBIDDEN_KEYS } from "./merge.ts";
-import { isString } from "../internal/is.ts";
+import { isArray, isBoolean, isFunc, isString } from "../internal/is.ts";
 
 const ENVIRONMENT_PATTERN = /^[A-Za-z0-9_-]+$/;
 /** 有限十进制数字模式：避免将空串、十六进制、带前导零的编号误转为数字。 */
 const DECIMAL_PATTERN = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/;
+const KNOWN_ENV_OPTIONS = new Set<string>([
+  "prefix",
+  "separator",
+  "lowercase",
+  "coerce",
+  "source",
+  "parseKey",
+]);
+
+function assertEnvOptions(options: unknown): asserts options is ConfigEnvOptions {
+  if (!isPlainObject(options)) {
+    throw new ConfigError("loadEnvConfig() options must be a plain object.");
+  }
+  for (const key of Object.keys(options)) {
+    if (KNOWN_ENV_OPTIONS.has(key)) continue;
+    if (key === "env") {
+      throw new ConfigError('Unknown option "env" in loadEnvConfig(). Did you mean "source"?');
+    }
+    if (key === "schema") {
+      throw new ConfigError(
+        'Unknown option "schema" in loadEnvConfig(). Pass "schema" to loadConfig() instead.',
+      );
+    }
+    throw new ConfigError(`Unknown option "${key}" in loadEnvConfig().`);
+  }
+  if (options.prefix !== undefined && !isString(options.prefix)) {
+    throw new ConfigError('loadEnvConfig() option "prefix" must be a string.');
+  }
+  if (options.separator !== undefined && !isString(options.separator)) {
+    throw new ConfigError('loadEnvConfig() option "separator" must be a string.');
+  }
+  if (options.lowercase !== undefined && !isBoolean(options.lowercase)) {
+    throw new ConfigError('loadEnvConfig() option "lowercase" must be a boolean.');
+  }
+  if (options.coerce !== undefined && !isBoolean(options.coerce)) {
+    throw new ConfigError('loadEnvConfig() option "coerce" must be a boolean.');
+  }
+  if (options.parseKey !== undefined && !isFunc(options.parseKey)) {
+    throw new ConfigError('loadEnvConfig() option "parseKey" must be a function.');
+  }
+  if (
+    options.source !== undefined &&
+    (options.source === null || typeof options.source !== "object" || isArray(options.source))
+  ) {
+    throw new ConfigError('loadEnvConfig() option "source" must be an object.');
+  }
+}
 
 export function normalizeEnvironments(
   environment: ConfigEnvironment | undefined,
@@ -42,6 +89,7 @@ function coerceEnvValue(raw: string): unknown {
  * 可独立使用，或通过 `loadConfig({ env })` 自动叠加在配置文件之上。
  */
 export function loadEnvConfig(options: ConfigEnvOptions = {}): Record<string, unknown> {
+  assertEnvOptions(options);
   const source = options.source ?? process.env;
   const prefix = options.prefix ?? "";
   const separator = options.separator ?? "__";

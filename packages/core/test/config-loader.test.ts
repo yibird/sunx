@@ -677,3 +677,17 @@ test("loadConfig validates merged configuration via validator functions and Stan
     await app.close();
   });
 });
+
+test("loadEnvConfig and loadConfig reject unknown options with actionable errors", async () => {
+  expect(() => loadEnvConfig({ env: { APP_PORT: "3000" } } as never)).toThrow(
+    /Unknown option "env" in loadEnvConfig\(\)\. Did you mean "source"\?/,
+  );
+  expect(() => loadEnvConfig({ schema: {} } as never)).toThrow(
+    /Unknown option "schema" in loadEnvConfig\(\)\. Pass "schema" to loadConfig\(\) instead\./,
+  );
+  expect(() => loadEnvConfig({ bogus: true } as never)).toThrow(ConfigError);
+  expect(() => loadEnvConfig(null as never)).toThrow(ConfigError);
+
+  await expect(loadConfig({ bogus: true } as never)).rejects.toThrow(ConfigError);
+  await expect(loadConfig({ env: "bad" as never })).rejects.toThrow(ConfigError);
+});

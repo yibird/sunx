@@ -10,7 +10,7 @@ import {
   ProviderNotReadyError,
   ScopeViolationError,
 } from "../../error.ts";
-import { providerName } from "../../module/lookup.ts";
+import { providerName, providerNotFoundHint } from "../../module/lookup.ts";
 import type { CompiledGraph, CompiledModule, CompiledProvider } from "../../module/graph.ts";
 import { getTokenName } from "../../token.ts";
 import { enterInjection, leaveInjection } from "../inject.ts";
@@ -409,7 +409,10 @@ export class ProviderResolver {
       if (privateOwner)
         throw new ProviderNotExportedError(name, module.name, [], privateOwner.name);
       target = this.host.graph.mock?.(token);
-      if (!target) throw new ProviderNotFoundError(name, module.name);
+      if (!target) {
+        const hint = providerNotFoundHint(this.host.graph.modules, module, token, name);
+        throw new ProviderNotFoundError(name, module.name, [], hint);
+      }
       module.visible.set(token, target);
     }
     if (target.scope === "scoped") {

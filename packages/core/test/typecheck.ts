@@ -4,6 +4,7 @@ import {
   createEventBus,
   createToken,
   defineModule,
+  Global,
   inject,
   loadConfig,
   LOGGER,
@@ -48,6 +49,16 @@ defineModule({ providers: [{ provide: COUNT, useFactory: () => "not a number" }]
 // @ts-expect-error @Module 同样校验类型化 Token 的 Provider 兼容性。
 @Module({ providers: [{ provide: COUNT, useValue: "bad" }] })
 class InvalidModule {}
+
+// @Global() @Module() 内无显式返回类型标注的 useFactory 不应触发 TS7023。
+const SETTINGS = createToken<{ readonly currency: string; readonly taxRate: number }>("settings");
+@Global()
+@Module({
+  providers: [{ provide: SETTINGS, useFactory: () => ({ currency: "CNY", taxRate: 0.06 }) }],
+  exports: [SETTINGS],
+})
+class GlobalFactoryModule {}
+void GlobalFactoryModule;
 
 // 校验强类型 Config<T> 与派生子类 AppConfig。
 interface AppConfigValues {

@@ -13,7 +13,7 @@ import { isArray, isBoolean, isFunc } from "../internal/is.ts";
 
 /** 保留模块定义的类型和对象身份；重复导入同一对象会共享模块，调用本函数不会注册或创建实例。 */
 export function defineModule<const T extends ModuleDefinition>(
-  definition: T & CheckedModule<T>,
+  definition: T & CheckedModule<NoInfer<T>>,
 ): T {
   return definition;
 }
@@ -98,7 +98,7 @@ export function readModuleDefinition(input: ModuleInput): ModuleDefinition {
  * ```
  */
 export function Module<const O extends ModuleOptions = {}>(
-  options: O & CheckedModule<O> = {} as O & CheckedModule<O>,
+  options: O & CheckedModule<NoInfer<O>> = {} as O & CheckedModule<NoInfer<O>>,
 ): <T extends ModuleConstructor>(target: T, _context?: ClassDecoratorContext) => T {
   if (options === null || typeof options !== "object" || isArray(options)) {
     throw new ModuleDefinitionError("Module options must be an object.");

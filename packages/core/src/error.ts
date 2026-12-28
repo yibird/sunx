@@ -11,9 +11,9 @@ export class AppError extends Error {
 
 /** 找不到当前模块可见的 Provider 时抛出。 */
 export class ProviderNotFoundError extends AppError {
-  constructor(tokenName: string, moduleName: string, path: readonly string[] = []) {
+  constructor(tokenName: string, moduleName: string, path: readonly string[] = [], hint?: string) {
     super(
-      `Cannot resolve provider "${tokenName}" in module "${moduleName}".${path.length ? `\nResolution path:\n  ${path.join("\n  -> ")}` : ""}`,
+      `Cannot resolve provider "${tokenName}" in module "${moduleName}".${path.length ? `\nResolution path:\n  ${path.join("\n  -> ")}` : ""}${hint ? `\nHint: ${hint}` : ""}`,
     );
   }
 }

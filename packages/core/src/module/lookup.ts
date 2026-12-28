@@ -26,6 +26,34 @@ export function tryLookup(
   return { found: false, provider: undefined, privateOwner };
 }
 
+/** 扫描应用模块图，为跨模块不可见的 Provider 生成可操作的导入或 `global: true` 修复提示。 */
+export function providerNotFoundHint(
+  modules: readonly CompiledModule[],
+  targetModule: CompiledModule,
+  token: InjectionToken,
+  tokenName: string,
+): string | undefined {
+  const exporters: string[] = [];
+  const privateOwners: string[] = [];
+  for (const mod of modules) {
+    if (mod === targetModule || mod.name === "Core") continue;
+    if (mod.exported.has(token)) {
+      if (!exporters.includes(mod.name)) exporters.push(mod.name);
+    } else if (mod.local.has(token)) {
+      if (!privateOwners.includes(mod.name)) privateOwners.push(mod.name);
+    }
+  }
+  if (exporters.length > 0) {
+    const list = exporters.map((n) => `"${n}"`).join(", ");
+    return `"${tokenName}" is exported by module ${list}. Import it into "${targetModule.name}" or configure it with { global: true }.`;
+  }
+  if (privateOwners.length > 0) {
+    const list = privateOwners.map((n) => `"${n}"`).join(", ");
+    return `"${tokenName}" is registered privately in module ${list}. Export it and import that module into "${targetModule.name}" (or mark it { global: true }).`;
+  }
+  return undefined;
+}
+
 /** 在模块的可见范围内查找 Provider；导入但未导出的 Token 会得到专门的错误。 */
 export function lookup(
   module: CompiledModule,

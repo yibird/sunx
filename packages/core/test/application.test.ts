@@ -316,3 +316,10 @@ test("the graph snapshot records module imports", async () => {
   ]);
   await app.close();
 });
+
+test("createApp accepts logger: false to explicitly disable logging (aligned with HttpFactory.create)", async () => {
+  const app = createApp(defineModule({ name: "SilentRoot" }), { logger: false });
+  await app.init();
+  expect(app.logger.level).toBe("silent");
+  await app.close();
+});

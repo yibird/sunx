@@ -36,7 +36,7 @@ import {
   CompiledModuleRecord,
   type CompiledGraph,
 } from "./graph.ts";
-import { providerName, tryLookup } from "./lookup.ts";
+import { providerName, providerNotFoundHint, tryLookup } from "./lookup.ts";
 import { toCompiledInput, validateProvider } from "./provider.ts";
 import { isArray, isBoolean, isFunc, isObject, isString } from "../internal/is.ts";
 
@@ -267,12 +267,14 @@ export class ModuleCompiler {
           if (dependency === undefined) {
             const name = getTokenName(input.token);
             const path = [...stack.map(providerName), `${provider.module.name}.${name}`];
-            throw new ProviderNotFoundError(name, provider.module.name, path);
+            const hint = providerNotFoundHint(this.moduleOrder, provider.module, input.token, name);
+            throw new ProviderNotFoundError(name, provider.module.name, path, hint);
           }
         } else {
           const name = getTokenName(input.token);
           const path = [...stack.map(providerName), `${provider.module.name}.${name}`];
-          throw new ProviderNotFoundError(name, provider.module.name, path);
+          const hint = providerNotFoundHint(this.moduleOrder, provider.module, input.token, name);
+          throw new ProviderNotFoundError(name, provider.module.name, path, hint);
         }
         provider.dependencies.push(dependency);
         if (!dependency) continue;

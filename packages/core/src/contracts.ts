@@ -42,37 +42,26 @@ type HasTypedTarget<T> =
     : T extends abstract new (...args: never[]) => unknown
       ? true
       : false;
-/** 编译期核对单条 Provider 的值/工厂返回值/别名目标/类构造器是否与类型化 Token 或类 Token 兼容。 */
-type ValidateProvider<P> = P extends {
-  readonly provide: infer Token;
-  readonly useValue: infer Value;
-}
+/**
+ * 编译期核对单条 Provider 的值/工厂返回值/别名目标/类构造器是否与类型化 Token 或类 Token 兼容。
+ * 仅从 `provide` Token 推导目标约束而不回引用 `useFactory` 自身返回类型，避免 `@Module()` 中无标注工厂触发 TS7023。
+ */
+type ValidateProvider<P> = P extends { readonly provide: infer Token; readonly useValue: unknown }
   ? HasTypedTarget<Token> extends true
-    ? [Value] extends [TokenValue<Token>]
-      ? P
-      : never
+    ? ValueProvider<TokenValue<Token>>
     : P
-  : P extends { readonly provide: infer Token; readonly useClass: infer Ctor }
+  : P extends { readonly provide: infer Token; readonly useClass: unknown }
     ? HasTypedTarget<Token> extends true
-      ? Ctor extends abstract new (...args: never[]) => infer Instance
-        ? [Instance] extends [TokenValue<Token>]
-          ? P
-          : never
-        : never
+      ? ClassProvider<TokenValue<Token>>
       : P
-    : P extends {
-          readonly provide: infer Token;
-          readonly useFactory: (...args: any[]) => infer Result;
-        }
+    : P extends { readonly provide: infer Token; readonly useFactory: unknown }
       ? HasTypedTarget<Token> extends true
-        ? [Awaited<Result>] extends [TokenValue<Token>]
-          ? P
-          : never
+        ? FactoryProvider<TokenValue<Token>>
         : P
       : P extends { readonly provide: infer Token; readonly useAlias: infer Alias }
         ? HasTypedTarget<Token> extends true
           ? [TokenValue<Alias>] extends [TokenValue<Token>]
-            ? P
+            ? AliasProvider<TokenValue<Token>>
             : never
           : P
         : P;
@@ -81,10 +70,11 @@ type ValidateProviders<P extends readonly ProviderLike[]> = {
   readonly [K in keyof P]: ValidateProvider<P[K]>;
 };
 /** 保留 providers 元组的推导，逐项核对类型化 Token 的值、类、工厂返回值和别名目标；此校验不产生运行时代码。 */
-export type CheckedModule<T extends ModuleDefinition> = T &
-  (T extends { readonly providers: infer P extends readonly ProviderLike[] }
-    ? { readonly providers: ValidateProviders<P> }
-    : unknown);
+export type CheckedModule<T extends ModuleDefinition> = T extends {
+  readonly providers: infer P extends readonly ProviderLike[];
+}
+  ? { readonly providers: ValidateProviders<P> }
+  : unknown;
 
 /** 描述一个构造参数；索引必须完整、唯一。无法转为运行时 Token 的参数由 Transform 明确标记为 unresolved。 */
 export type DependencyDescriptor =
