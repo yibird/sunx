@@ -183,13 +183,10 @@ export function createMultiProtocolGateway(upstreamTarget = "http://127.0.0.1:65
           middleware: [
             compress({ threshold: 256 }),
             msgpack(),
-            // Note (0.0.5 bug): HttpServer unmatchedChain ignores middleware.matchPaths, causing webhook()
-            // to intercept GraphQL/RPC/Proxy routes with 401; skip() scopes it cleanly on 0.0.5.
-            webhook({
-              secret: GATEWAY_WEBHOOK_SECRET,
-              preset: "stripe",
-              skip: (ctx) => ctx.path !== "/hooks/inbound",
-            }),
+            {
+              ...webhook({ secret: GATEWAY_WEBHOOK_SECRET, preset: "stripe" }),
+              matchPaths: ["/hooks/inbound"],
+            },
             proxy({ prefix: "/upstream", stripPrefix: true, target: upstreamTarget }),
           ],
         }),

@@ -8,18 +8,18 @@
     "typecheck": "bun check"
   },
   "dependencies": {
-    "@sunxjs/core": "^0.0.5",
-    "@sunxjs/http": "^0.0.5",
-    "@sunxjs/http-basic-auth": "^0.0.5",
-    "@sunxjs/http-cache": "^0.0.5",
-    "@sunxjs/http-cors": "^0.0.5",
-    "@sunxjs/http-csrf": "^0.0.5",
-    "@sunxjs/http-etag": "^0.0.5",
-    "@sunxjs/http-health": "^0.0.5",
-    "@sunxjs/http-helmet": "^0.0.5",
-    "@sunxjs/http-static": "^0.0.5",
-    "@sunxjs/http-timing": "^0.0.5",
-    "@sunxjs/storage": "^0.0.5"
+    "@sunxjs/core": "^0.0.6",
+    "@sunxjs/http": "^0.0.6",
+    "@sunxjs/http-basic-auth": "^0.0.6",
+    "@sunxjs/http-cache": "^0.0.6",
+    "@sunxjs/http-cors": "^0.0.6",
+    "@sunxjs/http-csrf": "^0.0.6",
+    "@sunxjs/http-etag": "^0.0.6",
+    "@sunxjs/http-health": "^0.0.6",
+    "@sunxjs/http-helmet": "^0.0.6",
+    "@sunxjs/http-static": "^0.0.6",
+    "@sunxjs/http-timing": "^0.0.6",
+    "@sunxjs/storage": "^0.0.6"
   },
   "devDependencies": {
     "@types/bun": "^1.5.0"

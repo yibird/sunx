@@ -22,9 +22,6 @@ export function createObservabilityApp() {
       defineModule({
         name: "ObservabilityDemo",
         imports: [
-          // Note: @sunxjs/observability@0.0.5 root barrel eagerly re-exports optional peer adapters
-          // (queue/schedule/http) and has no subpath for ObservabilityModule, so this example lists
-          // @sunxjs/queue and @sunxjs/schedule in package.json as a documented 0.0.5 workaround.
           ObservabilityModule.forRoot(prom, { autoInstrument: true }),
           HttpModule.forRoot({ logRoutes: false, banner: false, session: false }),
         ],

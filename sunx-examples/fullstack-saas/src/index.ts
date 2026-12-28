@@ -44,7 +44,7 @@ import { health } from "@sunxjs/http-health";
 import { helmet } from "@sunxjs/http-helmet";
 import { rateLimit } from "@sunxjs/http-rate-limit";
 import { timing } from "@sunxjs/http-timing";
-import { IdempotencyMiddleware, IdempotencyModule, Idempotent } from "@sunxjs/idempotency";
+import { IdempotencyModule, Idempotent } from "@sunxjs/idempotency";
 import { createStructuredLogger, LoggerModule, MemoryTransport } from "@sunxjs/logger";
 import { getRequestLogger, getRequestTrace, httpLogging } from "@sunxjs/logger/http";
 import {
@@ -182,9 +182,8 @@ export async function createFullstackSaasApp() {
   const storageDir = mkdtempSync(join(tmpdir(), "sunx-fullstack-saas-"));
   const db = drizzleInMemory({ relations, setup: initSchema });
   const emailTransport = new MemoryEmailTransport();
-  const logMemory = new MemoryTransport();
-  // Note (0.0.5 bug): trailing "_" in prefix produces double underscore ("saas__http_*"), so use "saas".
-  const prom = createPrometheusTelemetry({ prefix: "saas" });
+  const logMemory = new MemoryTransport({ maxEntries: 1000 });
+  const prom = createPrometheusTelemetry({ prefix: "saas_" });
   const logger = createStructuredLogger({
     level: "info",
     transports: [logMemory],
@@ -248,14 +247,13 @@ export async function createFullstackSaasApp() {
     }
 
     async fetchPricingDiscount(sku: string): Promise<{ discountBps: number; degraded: boolean }> {
-      // Note (0.0.5 type bug): @sunxjs/resilience compose(fallback, retry, timeout) widens return type to unknown.
-      return (await pricingPolicy.execute(async () => {
+      return pricingPolicy.execute(async () => {
         pricingHits++;
         if (sku === "FLAKY_DEGRADED") {
           throw new Error("upstream-pricing-down");
         }
         return { discountBps: sku.startsWith("PRO") ? 1000 : 0, degraded: false };
-      })) as { discountBps: number; degraded: boolean };
+      });
     }
 
     @Transactional()
@@ -292,9 +290,7 @@ export async function createFullstackSaasApp() {
         throw new BadRequestError("Simulated downstream ledger failure (tx must roll back)");
       }
 
-      // Note (0.0.5 bug): enqueueing to MemoryQueueDriver directly inside @Transactional() leaks
-      // Drizzle's finished ALS transaction context into the background worker (TransactionFinishedError).
-      // Enqueueing in afterCommit() both avoids uncommitted-read races and works around 0.0.5 ALS leakage.
+      // Enqueue in afterCommit() so background fulfillment only runs after transaction commits
       this.txHost.afterCommit(async () => {
         await this.cache.del(`orders:user:${input.userId}`);
         await this.queues.queue("fulfillment").enqueue("issue-receipt", {
@@ -388,9 +384,10 @@ export async function createFullstackSaasApp() {
     @Post(loginRoute)
     @saasHttpAuth.Public()
     async login(ctx: RouteContext<typeof loginRoute>) {
-      // Note (0.0.5 bug): getRequestLogger(ctx) misses on validated RouteContext (HandlerInput wrapper);
-      // fallback to structured logger (which reads traceId automatically via AsyncLocalStorage).
-      const reqLog = getRequestLogger(ctx) ?? logger;
+      const reqLog = getRequestLogger(ctx);
+      if (!reqLog) {
+        throw new Error("Expected getRequestLogger(ctx) to resolve on validated route");
+      }
       reqLog.info("auth login attempt", {
         userId: ctx.valid.body.userId,
         password: ctx.valid.body.password,
@@ -544,7 +541,6 @@ export async function createFullstackSaasApp() {
             bodyLimit({ maxBytes: 128 * 1024 }),
             rateLimit({ limit: 500, window: 60_000 }),
             etag(),
-            IdempotencyMiddleware,
           ],
         }),
       ],

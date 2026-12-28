@@ -107,12 +107,13 @@ test("multi-protocol gateway serves REST, GraphQL, RPC, MCP, OpenAPI, DevTools, 
     expect(proxied.status).toBe(200);
     expect(await proxied.json()).toEqual({ upstreamPath: "/ping" });
 
-    // 8. OpenAPI JSON & DevTools HTML/API coexist cleanly
+    // 8. OpenAPI JSON & DevTools HTML/API coexist cleanly (internal /__sunx & /mcp excluded in 0.0.6)
     const oapi = await fetch(`${base}/openapi.json`);
     expect(oapi.status).toBe(200);
-    expect(
-      ((await oapi.json()) as { paths: Record<string, unknown> }).paths["/api/notes"],
-    ).toBeDefined();
+    const oapiDoc = (await oapi.json()) as { paths: Record<string, unknown> };
+    expect(oapiDoc.paths["/api/notes"]).toBeDefined();
+    expect(Object.keys(oapiDoc.paths).some((p) => p.startsWith("/__sunx"))).toBe(false);
+    expect(Object.keys(oapiDoc.paths).some((p) => p.startsWith("/mcp"))).toBe(false);
 
     const devtools = await fetch(`${base}/__sunx`);
     expect(devtools.status).toBe(200);

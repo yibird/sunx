@@ -8,9 +8,9 @@
     "typecheck": "bun check"
   },
   "dependencies": {
-    "@sunxjs/core": "^0.0.5",
-    "@sunxjs/drizzle": "^0.0.5",
-    "@sunxjs/sql": "^0.0.5",
+    "@sunxjs/core": "^0.0.6",
+    "@sunxjs/drizzle": "^0.0.6",
+    "@sunxjs/sql": "^0.0.6",
     "drizzle-orm": "1.0.0-rc.6"
   },
   "devDependencies": {

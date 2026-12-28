@@ -8,6 +8,7 @@ test("observability auto-instruments HTTP and renders Prometheus metrics", async
 
   expect((await app.inject("/api/work")).status).toBe(200);
   const metrics = await (await app.inject("/metrics")).text();
-  expect(metrics).toContain("sunx_demo_");
+  expect(metrics).toContain("sunx_demo_http_server_requests");
+  expect(metrics).not.toContain("sunx_demo__");
   expect(metrics).toContain("/api/work");
 });

@@ -8,9 +8,9 @@
     "typecheck": "bun check"
   },
   "dependencies": {
-    "@sunxjs/core": "^0.0.5",
-    "@sunxjs/http": "^0.0.5",
-    "@sunxjs/resilience": "^0.0.5"
+    "@sunxjs/core": "^0.0.6",
+    "@sunxjs/http": "^0.0.6",
+    "@sunxjs/resilience": "^0.0.6"
   },
   "devDependencies": {
     "@types/bun": "^1.5.0"

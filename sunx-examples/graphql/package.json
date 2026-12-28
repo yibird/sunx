@@ -8,9 +8,9 @@
     "typecheck": "bun check"
   },
   "dependencies": {
-    "@sunxjs/core": "^0.0.5",
-    "@sunxjs/graphql": "^0.0.5",
-    "@sunxjs/http": "^0.0.5",
+    "@sunxjs/core": "^0.0.6",
+    "@sunxjs/graphql": "^0.0.6",
+    "@sunxjs/http": "^0.0.6",
     "graphql": "17.1.0",
     "graphql-ws": "6.5.0"
   },

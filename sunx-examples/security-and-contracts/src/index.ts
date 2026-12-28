@@ -21,12 +21,7 @@ import { ipFilter } from "@sunxjs/http-ip-filter";
 import { proxy } from "@sunxjs/http-proxy";
 import { rateLimit } from "@sunxjs/http-rate-limit";
 import { getWebhook, signWebhookPayload, webhook } from "@sunxjs/http-webhook";
-import {
-  IdempotencyMiddleware,
-  IdempotencyModule,
-  Idempotent,
-  MemoryIdempotencyStore,
-} from "@sunxjs/idempotency";
+import { IdempotencyModule, Idempotent, MemoryIdempotencyStore } from "@sunxjs/idempotency";
 import { generateTypeScriptClient, OpenApiExplorer, OpenApiModule } from "@sunxjs/openapi";
 import { createRpcClient, defineProcedure, defineRpcRouter, RpcModule } from "@sunxjs/rpc";
 import { Type } from "@sinclair/typebox";
@@ -232,28 +227,27 @@ export async function createSecurityApp() {
     rpcStreamCleanedUp += 1;
   });
 
-  const userAuthMod = AuthModule.forRealm(userAuth, {
-    resolveRoles: (_sub, s) => [s.data.role],
-    resolvePermissions: (_sub, s) =>
-      s.data.role === "vip" ? (["order:read", "order:write"] as const) : (["order:read"] as const),
-  });
-  const adminAuthMod = AuthModule.forRealm(adminAuth, {
-    resolveRoles: () => ["superadmin"] as const,
-    resolvePermissions: () => ["admin:*", "order:*"] as const,
-  });
-
   const app = await HttpFactory.create(
     defineModule({
       name: "SecurityAppRoot",
       imports: [
-        userAuthMod,
-        adminAuthMod,
+        AuthModule.forRealm(userAuth, {
+          global: true,
+          resolveRoles: (_sub, s) => [s.data.role],
+          resolvePermissions: (_sub, s) =>
+            s.data.role === "vip"
+              ? (["order:read", "order:write"] as const)
+              : (["order:read"] as const),
+        }),
+        AuthModule.forRealm(adminAuth, {
+          global: true,
+          resolveRoles: () => ["superadmin"] as const,
+          resolvePermissions: () => ["admin:*", "order:*"] as const,
+        }),
         HttpAuthModule.forRealm(userAuth, {
-          imports: [userAuthMod],
           cookie: { name: "usr_sid", secret: "user-realm-cookie-secret-2026" },
         }),
         HttpAuthModule.forRealm(adminAuth, {
-          imports: [adminAuthMod],
           cookie: { name: "adm_sid", secret: "admin-realm-cookie-secret-2026" },
         }),
         IdempotencyModule.forRoot({
@@ -282,26 +276,8 @@ export async function createSecurityApp() {
           session: false,
           middleware: [
             helmet(),
-            (() => {
-              // Workaround for 0.0.5 unmatchedChain ignoring pathPrefix (fixed in workspace 0.0.6-rc)
-              // Note: bodyLimit also lacks a built-in `skip` option unlike other HTTP middlewares
-              const bl = bodyLimit({ maxBytes: 256 });
-              return {
-                pathPrefix: "/public",
-                handle(ctx: HttpContext, next: () => Promise<Response>) {
-                  return ctx.path.startsWith("/public") ? bl.handle(ctx, next) : next();
-                },
-              };
-            })(),
-            {
-              ...rateLimit({
-                limit: 4,
-                window: 10_000,
-                skip: (ctx) => ctx.path !== "/public/info",
-              }),
-              matchPaths: ["/public/info"],
-            },
-            IdempotencyMiddleware,
+            { ...bodyLimit({ maxBytes: 256 }), pathPrefix: "/public" },
+            { ...rateLimit({ limit: 4, window: 10_000 }), matchPaths: ["/public/info"] },
           ],
           server: { port: 0, hostname: "127.0.0.1" },
         }),
@@ -345,12 +321,7 @@ export async function createEdgeDefenseApp(upstreamUrl: string, webhookSecret: s
           session: false,
           middleware: [
             {
-              // Workaround for 0.0.5 unmatchedChain ignoring pathPrefix/matchPaths (fixed in workspace 0.0.6-rc)
-              ...ipFilter({
-                allow: ["10.0.0.0/8", "127.0.0.1"],
-                deny: ["10.0.0.99"],
-                skip: (ctx) => !ctx.path.startsWith("/internal"),
-              }),
+              ...ipFilter({ allow: ["10.0.0.0/8", "127.0.0.1"], deny: ["10.0.0.99"] }),
               pathPrefix: "/internal",
             },
             {
@@ -360,7 +331,6 @@ export async function createEdgeDefenseApp(upstreamUrl: string, webhookSecret: s
                 signatureHeader: "x-webhook-sig",
                 timestampHeader: "x-webhook-ts",
                 toleranceSec: 60,
-                skip: (ctx) => ctx.path !== "/hooks/events",
               }),
               matchPaths: ["/hooks/events"],
             },

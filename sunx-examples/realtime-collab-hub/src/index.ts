@@ -12,13 +12,11 @@ import {
   OnClose,
   OnMessage,
   OnOpen,
-  OnUpgrade,
   Post,
   SseStream,
   WebSocket,
   type HttpContext,
   type SocketContext,
-  type UpgradeContext,
 } from "@sunxjs/http";
 import { MemoryWebSocketPubSub } from "@sunxjs/http/pubsub";
 import { basicAuth, getBasicAuthUser } from "@sunxjs/http-basic-auth";
@@ -167,29 +165,26 @@ export async function createRealtimeCollabHub() {
     }));
   });
 
-  @WebSocket("/ws/rooms")
+  @WebSocket("/ws/rooms/:roomId")
   class CollabRoomGateway {
     static inject = [];
 
-    @OnUpgrade()
-    onUpgrade(ctx: UpgradeContext) {
-      const roomId = ctx.query.get("room") ?? "lobby";
-      return { allow: true, data: { roomId } };
-    }
-
     @OnOpen()
-    onOpen(ctx: SocketContext<{ roomId: string }>) {
+    onOpen(ctx: SocketContext<Record<string, unknown>, { readonly roomId: string }>) {
       metrics.wsConnections += 1;
-      const room = `room:${ctx.data.roomId}`;
+      const room = `room:${ctx.params.roomId}`;
       ctx.ws.subscribe(room);
-      ctx.send(JSON.stringify({ type: "joined", room: ctx.data.roomId }));
+      ctx.send(JSON.stringify({ type: "joined", room: ctx.params.roomId }));
     }
 
     @OnMessage()
-    onMessage(ctx: SocketContext<{ roomId: string }>, raw: string | Uint8Array) {
+    onMessage(
+      ctx: SocketContext<Record<string, unknown>, { readonly roomId: string }>,
+      raw: string | Uint8Array,
+    ) {
       const text = typeof raw === "string" ? raw : new TextDecoder().decode(raw);
-      const room = `room:${ctx.data.roomId}`;
-      ctx.ws.publish(room, JSON.stringify({ type: "message", room: ctx.data.roomId, text }));
+      const room = `room:${ctx.params.roomId}`;
+      ctx.ws.publish(room, JSON.stringify({ type: "message", room: ctx.params.roomId, text }));
     }
 
     @OnClose()
@@ -225,19 +220,11 @@ export async function createRealtimeCollabHub() {
             cors({ origin: ["https://collab.sunx.dev"], credentials: true }),
             health({ checks: { storage: () => isReady } }),
             {
-              // Workaround for 0.0.5 unmatchedChain ignoring pathPrefix (fixed in workspace 0.0.6-rc)
-              ...basicAuth({
-                users: { ops: "ops-pass-2026" },
-                realm: "Ops",
-                skip: (ctx) => !ctx.path.startsWith("/ops"),
-              }),
+              ...basicAuth({ users: { ops: "ops-pass-2026" }, realm: "Ops" }),
               pathPrefix: "/ops",
             },
             {
-              ...csrf({
-                trustedOrigins: ["https://collab.sunx.dev"],
-                skip: (ctx) => !ctx.path.startsWith("/api"),
-              }),
+              ...csrf({ trustedOrigins: ["https://collab.sunx.dev"] }),
               pathPrefix: "/api",
             },
             {

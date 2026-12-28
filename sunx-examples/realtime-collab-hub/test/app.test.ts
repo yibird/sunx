@@ -155,7 +155,7 @@ describe("realtime-collab-hub (WS rooms, SSE abort, Session+CSRF, Multipart+Stor
       const connectWs = (room: string) =>
         new Promise<{ ws: WebSocket; msgs: string[] }>((resolve, reject) => {
           const msgs: string[] = [];
-          const ws = new WebSocket(`${wsBase}/ws/rooms?room=${encodeURIComponent(room)}`);
+          const ws = new WebSocket(`${wsBase}/ws/rooms/${encodeURIComponent(room)}`);
           ws.addEventListener("message", (ev) => {
             msgs.push(String(ev.data));
             if (msgs.length === 1) resolve({ ws, msgs });

@@ -197,10 +197,10 @@
 
 ---
 
-> **修复进度更新（Round 1 12 项 + Round 2 9 项 + Round 3 6 项 = 27/27 已在当前仓库工作区全部完成修复并验证通过）**：
-> - 第四节（Round 1 单模块 12 项）、第六节（Round 2 多模块/压测 9 项）与第七节（Round 3 生产边界/安全/SDK 6 项）共 **27 项问题** 均已在当前仓库 `master` 工作区完成源码修复并补齐回归测试。
-> - 全仓 `bun run verify` 一次性全绿：**40/40 包构建成功**、`fmt:check`（1,421 文件 0 错误）、`lint:check`（1,157 文件 0 警告）、`typecheck`（41 工作区 0 错误）、`docs:typecheck`（8 文件 0 错误）、**1,676 tests pass / 0 fail（36,249 assertions）**、`pack:check`（40/40 tarball + publint + 外部消费者 + 零可选 peer 冒烟全过）。
-> - `sunx-examples/` 仍指向已发布的 npm `^0.0.5`（46/46 通过），待下个版本（`0.0.6`）发布后即可统一升级依赖版本并移除示例中的临时 workaround。
+> **修复与发版完成更新（Round 1 12 项 + Round 2 9 项 + Round 3 6 项 = 27/27 全部修复并随 `v0.0.6` 正式发布至 npm）**：
+> - 第四节（Round 1 单模块 12 项）、第六节（Round 2 多模块/压测 9 项）与第七节（Round 3 生产边界/安全/SDK 6 项）共 **27 项问题** 已全部修复并通过全仓 `bun run verify`（40/40 包构建、`fmt:check` 1,421 文件、`lint:check` 1,157 文件、`typecheck` 41 工作区、**1,676 tests pass / 0 fail**、`pack:check` 40/40 全绿）。
+> - 全部 40 个 `@sunxjs/*@0.0.6` 包已发布至 npm 官方仓库并推送 `v0.0.6` 标签。
+> - `sunx-examples/` 全部 **46 个独立项目**已统一升级至 `^0.0.6`，移除全部 `0.0.5` 临时 workaround（`observability` 零可选 peer 独立安装、纯 `pathPrefix`/`matchPaths`、动态 `@WebSocket("/ws/rooms/:roomId")` `ctx.params`、自动挂载 `IdempotencyMiddleware` 与跨用户隔离、`AuthModule.forRealm({ global: true })`、OpenAPI SDK 严格 `bun check`、无强转 `resilience.compose()`、校验路由 `getRequestLogger(ctx)`、`createApp({ logger: false })`），直接从 npm 安装并 **46 / 46 全部通过**。
 
 ---
 

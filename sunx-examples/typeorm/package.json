@@ -8,8 +8,8 @@
     "typecheck": "bun check"
   },
   "dependencies": {
-    "@sunxjs/core": "^0.0.5",
-    "@sunxjs/typeorm": "^0.0.5",
+    "@sunxjs/core": "^0.0.6",
+    "@sunxjs/typeorm": "^0.0.6",
     "typeorm": "^1.1.4"
   },
   "devDependencies": {

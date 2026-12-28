@@ -166,9 +166,24 @@ test("fullstack-saas exercises 18+ Sunx modules end-to-end in one real backend a
     expect(recRes.status).toBe(201);
     expect(await recRes.json()).toEqual({ reconciledCount: 1 });
 
+    // Cross-user idempotency isolation (0.0.6): admin reusing member's Idempotency-Key creates admin's own order
+    const adminOrderRes = await app.inject({
+      method: "POST",
+      path: "/api/orders",
+      headers: {
+        authorization: `Bearer ${adminLogin.token}`,
+        "idempotency-key": "idem-order-1",
+      },
+      json: { sku: "ADMIN-PLAN", amountCents: 1500 },
+    });
+    expect(adminOrderRes.status).toBe(201);
+    const adminOrder = (await adminOrderRes.json()) as { id: string; userId: string };
+    expect(adminOrder.userId).toBe("u-admin");
+    expect(adminOrder.id).not.toBe(order1.id);
+
     // 9. Scheduled reconciliation job trigger
     await app.get(Scheduler).trigger("reconcile-orders");
-    expect(ctx.getReconciledCount()).toBe(1);
+    expect(ctx.getReconciledCount()).toBe(2);
 
     // 10. OpenAPI document + TypeScript SDK generation
     const sdk = await ctx.generateSdk();

@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   createApp,
-  createLogger,
   createToken,
   defineModule,
   EVENT_BUS,
@@ -188,7 +187,7 @@ export async function createWorkerSystem() {
         NightlyJobs,
       ],
     }),
-    { logger: createLogger({ level: "silent" }) },
+    { logger: false },
   );
 
   await app.init();
@@ -229,7 +228,7 @@ export async function runFourOrmMatrix(rowCount = 50) {
         name: "SqlMatrix",
         imports: [SqlModule.forRoot({ adapter: "sqlite", filename: ":memory:" })],
       }),
-      { logger: createLogger({ level: "silent" }) },
+      { logger: false },
     );
     await sqlApp.init();
     const sql = sqlApp.get(Sql);
@@ -301,7 +300,7 @@ export async function runFourOrmMatrix(rowCount = 50) {
         imports: [DrizzleModule.forRoot({ db })],
         providers: [DrizzleRepo],
       }),
-      { logger: createLogger({ level: "silent" }) },
+      { logger: false },
     );
     await dApp.init();
     const repo = dApp.get(DrizzleRepo);
@@ -349,7 +348,7 @@ export async function runFourOrmMatrix(rowCount = 50) {
         ],
         providers: [PrismaRepo],
       }),
-      { logger: createLogger({ level: "silent" }) },
+      { logger: false },
     );
     await pApp.init();
     const repo = pApp.get(PrismaRepo);
@@ -410,7 +409,7 @@ export async function runFourOrmMatrix(rowCount = 50) {
         ],
         providers: [TypeOrmRepo],
       }),
-      { logger: createLogger({ level: "silent" }) },
+      { logger: false },
     );
     await tApp.init();
     const repo = tApp.get(TypeOrmRepo);

@@ -8,8 +8,8 @@
     "typecheck": "bun check"
   },
   "dependencies": {
-    "@sunxjs/cache": "^0.0.5",
-    "@sunxjs/core": "^0.0.5"
+    "@sunxjs/cache": "^0.0.6",
+    "@sunxjs/core": "^0.0.6"
   },
   "devDependencies": {
     "@types/bun": "^1.5.0"

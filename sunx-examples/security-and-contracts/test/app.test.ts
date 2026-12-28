@@ -362,10 +362,7 @@ describe("security-and-contracts (Multi-Realm Auth, DoS/SSRF/XFF/Webhook/GraphQL
       expect(ticks).toEqual([1, 2]);
       expect(sec.stats().rpcStreamCleanedUp).toBe(1);
 
-      // 3. OpenAPI generated TypeScript SDK contains typed routes
-      // Note: On @sunxjs/openapi@0.0.5, generated methods without query/headers schemas reference
-      // `input?.query` and `input?.headers` unconditionally (causing TS2339 under strict tsc —
-      // recorded as a Round 3 P0 codegen finding in EVALUATION.md).
+      // 3. OpenAPI generated TypeScript SDK contains typed routes and passes strict bun check (0.0.6)
       const sdkCode = sec.generateClientSource();
       expect(sdkCode).toContain("export function createApiClient");
       expect(sdkCode).toContain("/payments");
@@ -391,9 +388,7 @@ describe("security-and-contracts (Multi-Realm Auth, DoS/SSRF/XFF/Webhook/GraphQL
           }),
         );
         const tc = Bun.spawnSync([process.execPath, "check"], { cwd: tmpDir });
-        // Documented 0.0.5 defect: assert we detect the exact TS2339 so upgrading to 0.0.6+ flips this
-        const out = tc.stdout.toString();
-        expect(tc.exitCode === 0 || out.includes("TS2339")).toBe(true);
+        expect(tc.exitCode).toBe(0);
       } finally {
         rmSync(tmpDir, { recursive: true, force: true });
       }
