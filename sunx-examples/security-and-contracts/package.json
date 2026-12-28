@@ -1,0 +1,32 @@
+{
+  "name": "sunx-example-security-and-contracts",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bun run src/index.ts",
+    "test": "bun test ./test",
+    "typecheck": "bun check"
+  },
+  "dependencies": {
+    "@sinclair/typebox": "0.34.52",
+    "@sunxjs/auth": "^0.0.5",
+    "@sunxjs/core": "^0.0.5",
+    "@sunxjs/graphql": "^0.0.5",
+    "@sunxjs/http": "^0.0.5",
+    "@sunxjs/http-body-limit": "^0.0.5",
+    "@sunxjs/http-helmet": "^0.0.5",
+    "@sunxjs/http-ip-filter": "^0.0.5",
+    "@sunxjs/http-proxy": "^0.0.5",
+    "@sunxjs/http-rate-limit": "^0.0.5",
+    "@sunxjs/http-webhook": "^0.0.5",
+    "@sunxjs/idempotency": "^0.0.5",
+    "@sunxjs/openapi": "^0.0.5",
+    "@sunxjs/rpc": "^0.0.5",
+    "graphql": "17.1.0",
+    "graphql-ws": "6.5.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0"
+  }
+}

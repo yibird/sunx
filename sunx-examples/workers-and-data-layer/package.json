@@ -1,0 +1,29 @@
+{
+  "name": "sunx-example-workers-and-data-layer",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bun run src/index.ts",
+    "test": "bun test ./test",
+    "typecheck": "bun check"
+  },
+  "dependencies": {
+    "@prisma/orm-sqlite": "8.0.0-rc.29",
+    "@sunxjs/cache": "^0.0.5",
+    "@sunxjs/core": "^0.0.5",
+    "@sunxjs/drizzle": "^0.0.5",
+    "@sunxjs/email": "^0.0.5",
+    "@sunxjs/prisma": "^0.0.5",
+    "@sunxjs/queue": "^0.0.5",
+    "@sunxjs/resilience": "^0.0.5",
+    "@sunxjs/schedule": "^0.0.5",
+    "@sunxjs/sql": "^0.0.5",
+    "@sunxjs/testing": "^0.0.5",
+    "@sunxjs/typeorm": "^0.0.5",
+    "drizzle-orm": "1.0.0-rc.6",
+    "typeorm": "^1.1.4"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0"
+  }
+}

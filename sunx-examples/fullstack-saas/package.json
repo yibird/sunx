@@ -1,0 +1,41 @@
+{
+  "name": "sunx-example-fullstack-saas",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bun run src/index.ts",
+    "test": "bun test ./test",
+    "typecheck": "bun check"
+  },
+  "dependencies": {
+    "@sinclair/typebox": "0.34.52",
+    "@sunxjs/auth": "^0.0.5",
+    "@sunxjs/cache": "^0.0.5",
+    "@sunxjs/core": "^0.0.5",
+    "@sunxjs/drizzle": "^0.0.5",
+    "@sunxjs/email": "^0.0.5",
+    "@sunxjs/http": "^0.0.5",
+    "@sunxjs/http-body-limit": "^0.0.5",
+    "@sunxjs/http-cors": "^0.0.5",
+    "@sunxjs/http-etag": "^0.0.5",
+    "@sunxjs/http-health": "^0.0.5",
+    "@sunxjs/http-helmet": "^0.0.5",
+    "@sunxjs/http-rate-limit": "^0.0.5",
+    "@sunxjs/http-timing": "^0.0.5",
+    "@sunxjs/idempotency": "^0.0.5",
+    "@sunxjs/logger": "^0.0.5",
+    "@sunxjs/observability": "^0.0.5",
+    "@sunxjs/openapi": "^0.0.5",
+    "@sunxjs/queue": "^0.0.5",
+    "@sunxjs/resilience": "^0.0.5",
+    "@sunxjs/schedule": "^0.0.5",
+    "@sunxjs/sql": "^0.0.5",
+    "@sunxjs/storage": "^0.0.5",
+    "@sunxjs/testing": "^0.0.5",
+    "drizzle-orm": "1.0.0-rc.6",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0"
+  }
+}

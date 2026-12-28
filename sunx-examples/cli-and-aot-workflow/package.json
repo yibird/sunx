@@ -1,0 +1,19 @@
+{
+  "name": "sunx-example-cli-and-aot-workflow",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bun run src/index.ts",
+    "test": "bun test ./test",
+    "typecheck": "bun check"
+  },
+  "dependencies": {
+    "@sunxjs/cli": "^0.0.5",
+    "@sunxjs/core": "^0.0.5",
+    "@sunxjs/http": "^0.0.5"
+  },
+  "devDependencies": {
+    "@sunxjs/transform": "^0.0.5",
+    "@types/bun": "^1.5.0"
+  }
+}

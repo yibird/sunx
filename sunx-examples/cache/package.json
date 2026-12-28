@@ -1,0 +1,17 @@
+{
+  "name": "sunx-example-cache",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bun run src/index.ts",
+    "test": "bun test ./test",
+    "typecheck": "bun check"
+  },
+  "dependencies": {
+    "@sunxjs/cache": "^0.0.5",
+    "@sunxjs/core": "^0.0.5"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0"
+  }
+}
