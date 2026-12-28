@@ -355,6 +355,7 @@ describe("@sunxjs/auth/http and @sunxjs/auth/rpc integration", () => {
         request: req,
         gateway: "OrdersGateway",
         path: "/ws/orders",
+        params: {},
         headers: req.headers,
         query: new URL(url).searchParams,
         cookies: new CookieJar(req),

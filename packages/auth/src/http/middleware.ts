@@ -5,7 +5,7 @@ import {
   type DynamicModule,
   type TypedToken,
 } from "@sunxjs/core";
-import type { HttpContext, HttpMiddleware, HttpNext } from "@sunxjs/http";
+import type { HttpContext, HttpMiddleware, HttpNext, RouteInfo } from "@sunxjs/http";
 import { runWithAuthContext } from "../context.ts";
 import type { AuthSchema } from "../contracts.ts";
 import type { AuthDefinition } from "../define-auth.ts";
@@ -74,6 +74,22 @@ export class HttpAuthMiddleware implements HttpMiddleware {
         enumerable: false,
       });
     }
+  }
+
+  /**
+   * 编译期路由裁剪：
+   * - 若路由明确归属其他 realm，直接跳过当前 realm 的中间件；
+   * - 若关闭 `resolveOptionalSession`，未受保护或标注 `@Public()` 的路由在编译期完全跳过，保留静态/快路径层级。
+   */
+  matchRoute(route: RouteInfo): boolean {
+    const routeAuth = getHttpAuthRouteMetadata(route);
+    const belongsToOtherRealm =
+      routeAuth?.realm !== undefined && routeAuth.realm !== this.#service.realm;
+    if (belongsToOtherRealm) return false;
+    if (this.#resolveOptionalSession) return true;
+    return routeAuth?.public === true
+      ? false
+      : routeAuth?.required === true || this.#defaultProtected;
   }
 
   async handle(ctx: HttpContext, next: HttpNext): Promise<Response> {

@@ -341,4 +341,107 @@ describe("@sunxjs/auth Group B regressions", () => {
     await server.close();
     await svc.close();
   });
+
+  it("writes HTTP session under cross-package Symbol.for('sunx:auth:http:session') state key", () => {
+    const state = new Map<symbol, unknown>();
+    const fakeCtx = {
+      get: (k: symbol) => state.get(k),
+      set: (k: symbol, v: unknown) => {
+        state.set(k, v);
+      },
+      state,
+    };
+    const session = {
+      sessionId: "sess-1",
+      realm: "default",
+      subjectId: "user-42",
+      data: {},
+      createdAt: 1,
+      lastActiveAt: 1,
+      expiresAt: 2,
+    };
+    // Verify LAST_HTTP_SESSION_KEY uses the well-known global symbol
+    state.set(Symbol.for("sunx:auth:http:session"), session);
+    expect(getHttpSession(fakeCtx as never)?.subjectId).toBe("user-42");
+  });
+
+  it("supports global: true on AuthModule.forRealm/forRealmAsync and compile-time matchRoute pruning on HttpAuthMiddleware", async () => {
+    const { defineModule, Injectable } = await import("@sunxjs/core");
+    const { defineController, HttpFactory, HttpModule } = await import("@sunxjs/http");
+    const { AuthModule, defineAuth } = await import("../index.ts");
+    const { createHttpAuth, HttpAuthModule } = await import("../src/http/index.ts");
+
+    const userDef = defineAuth({ realm: "user" });
+    const adminDef = defineAuth({ realm: "admin" });
+    const userHttp = createHttpAuth(userDef);
+    const adminHttp = createHttpAuth(adminDef);
+
+    @Injectable(userDef.token)
+    @Controller("/u")
+    @userHttp.RequireAuth()
+    class UserCtrl {
+      constructor(readonly auth: unknown) {}
+      @Get("/me")
+      me() {
+        return { ok: true };
+      }
+    }
+
+    @Injectable(adminDef.token)
+    @Controller("/a")
+    @adminHttp.RequireAuth()
+    class AdminCtrl {
+      constructor(readonly auth: unknown) {}
+      @Get("/vault")
+      vault() {
+        return { ok: true };
+      }
+    }
+
+    const PublicCtrl = defineController({ name: "PubCtrl", path: "/" }, (r) => {
+      r.get("/healthz", { static: true }, () => ({ ok: true }));
+    });
+
+    // Separate feature module imports NO auth module directly — relies on global: true on forRealm & forRealmAsync!
+    const featureMod = defineModule({
+      name: "FeatureMod",
+      providers: [UserCtrl, AdminCtrl, PublicCtrl],
+    });
+
+    const app = await HttpFactory.create(
+      defineModule({
+        name: "GlobalRealmRoot",
+        imports: [
+          AuthModule.forRealm(userDef, { global: true }),
+          AuthModule.forRealmAsync(adminDef, { global: true, useFactory: () => ({}) }),
+          HttpAuthModule.forRealm(userDef, { resolveOptionalSession: false }),
+          HttpAuthModule.forRealm(adminDef, { resolveOptionalSession: false }),
+          HttpModule.forRoot({ logRoutes: false, banner: false, session: false }),
+          featureMod,
+        ],
+      }),
+      { logger: false },
+    );
+
+    try {
+      await app.bootstrap();
+      const inspected = app.server.inspectRoutes();
+      const healthz = inspected.find((r) => r.path === "/healthz")!;
+      const userMe = inspected.find((r) => r.path === "/u/me")!;
+      const adminVault = inspected.find((r) => r.path === "/a/vault")!;
+
+      // Unprotected static /healthz compiles with 0 auth middlewares -> stays in "static" tier!
+      expect(healthz.tier).toBe("static");
+      expect(healthz.middlewareCount).toBe(0);
+      // Each realm route mounts ONLY its own realm's HttpAuthMiddleware (1 instead of 2)!
+      expect(userMe.middlewareCount).toBe(1);
+      expect(adminVault.middlewareCount).toBe(1);
+
+      expect(await (await app.inject("/healthz")).json()).toEqual({ ok: true });
+      expect((await app.inject("/u/me")).status).toBe(401);
+      expect((await app.inject("/a/vault")).status).toBe(401);
+    } finally {
+      await app.close();
+    }
+  });
 });

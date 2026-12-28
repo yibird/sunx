@@ -42,12 +42,18 @@ export type AuthModuleAsyncOptions<
 export type AuthRealmModuleOptions<TSchema extends AuthSchema = AuthSchema> = Omit<
   AuthServiceOptions<TSchema>,
   "auth"
->;
+> & {
+  /** 是否注册为受控全局模块，默认 `false`。 */
+  readonly global?: boolean;
+};
 
 export type AuthRealmModuleAsyncOptions<
   TSchema extends AuthSchema = AuthSchema,
   D extends readonly ProviderDependency[] = readonly [],
-> = AsyncModuleConfig<AuthRealmModuleOptions<TSchema> | undefined | void, D>;
+> = AsyncModuleConfig<Omit<AuthServiceOptions<TSchema>, "auth"> | undefined | void, D> & {
+  /** 是否注册为受控全局模块，默认 `false`。 */
+  readonly global?: boolean;
+};
 
 const AUTH_OPTIONS = createToken<AuthModuleOptions<any>>("sunx:auth:options");
 const AUTH_BASE_MODULE = defineModule({ name: "AuthModule" });
@@ -177,7 +183,9 @@ export class AuthModule {
         "AuthModule.forRealm requires an AuthDefinition created by defineAuth().",
       );
     }
-    const merged: AuthServiceOptions<TSchema> = { ...options, auth };
+    assertBooleanOption(options.global, `AuthModule.forRealm(${auth.realm}) global`);
+    const { global, ...serviceOptions } = options;
+    const merged: AuthServiceOptions<TSchema> = { ...serviceOptions, auth };
     validateAuthServiceOptions(merged);
 
     const optionsToken = createToken<AuthServiceOptions<TSchema>>(
@@ -188,6 +196,7 @@ export class AuthModule {
     return {
       module: realmBase,
       rootToken: auth.token,
+      ...(global === true ? { global: true } : {}),
       providers: [
         { provide: optionsToken, useValue: merged },
         {
@@ -224,6 +233,7 @@ export class AuthModule {
       );
     }
     assertAsyncOptions(`AuthModule.forRealmAsync(${auth.realm})`, options);
+    assertBooleanOption(options.global, `AuthModule.forRealmAsync(${auth.realm}) global`);
 
     const optionsToken = createToken<AuthServiceOptions<TSchema>>(
       `sunx:auth:realm-options:${auth.realm}`,
@@ -233,6 +243,7 @@ export class AuthModule {
     return {
       module: realmBase,
       rootToken: auth.token,
+      ...(options.global === true ? { global: true } : {}),
       imports: [...(options.imports ?? [])],
       providers: [
         {

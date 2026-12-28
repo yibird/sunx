@@ -26,7 +26,8 @@ import type {
 import { isFunc, isString } from "@sunxjs/core/internal";
 
 const REALM_HTTP_STATE_KEYS = new Map<string, StateKey<AuthSession<any>>>();
-const LAST_HTTP_SESSION_KEY = createStateKey<AuthSession<any>>("sunx.auth.http.session");
+/** 跨包共享的当前 HTTP 已认证会话 StateKey（供 `@sunxjs/idempotency` 等中间件零依赖读取）。 */
+const LAST_HTTP_SESSION_KEY = Symbol.for("sunx:auth:http:session") as StateKey<AuthSession<any>>;
 
 function getRealmHttpStateKey(realm: string): StateKey<AuthSession<any>> {
   let key = REALM_HTTP_STATE_KEYS.get(realm);
