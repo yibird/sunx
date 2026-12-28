@@ -26,6 +26,7 @@ export {
 
 export { generateDocument, generateDocumentAsync } from "./src/generate/document.ts";
 export { type GenerateDocumentOptions } from "./src/generate/contracts.ts";
+export { generateTypeScriptClient, type GenerateClientOptions } from "./src/codegen/client.ts";
 export { toYaml } from "./src/yaml.ts";
 
 export type { AssetPackage } from "./src/assets.ts";

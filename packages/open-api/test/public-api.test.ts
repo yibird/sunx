@@ -26,6 +26,7 @@ const ROOT_RUNTIME_EXPORTS = [
   "embedJson",
   "generateDocument",
   "generateDocumentAsync",
+  "generateTypeScriptClient",
   "isOpenApiDocsRoute",
   "readDocument",
   "registerJsonSchemaConverter",

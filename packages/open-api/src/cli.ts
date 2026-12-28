@@ -4,6 +4,7 @@ import { isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
 import { generateDocumentAsync } from "./generate/document.ts";
 import { type GenerateDocumentOptions } from "./generate/contracts.ts";
+import { generateTypeScriptClient } from "./codegen/client.ts";
 import { toYaml } from "./yaml.ts";
 
 type OutputFormat = "json" | "yaml";
@@ -16,6 +17,8 @@ interface ParsedArgs {
   readonly format: OutputFormat | undefined;
   readonly stdout: boolean;
   readonly exportName: string | undefined;
+  readonly client: string | undefined;
+  readonly tanstack: boolean;
   readonly help: boolean;
 }
 
@@ -31,6 +34,8 @@ const usage = `Usage: sunx-openapi <entry> [options]
                       modules and document info; no container or server is created.
   --export=<name>     Use a specific named export.
   --out=<file>        Output path. Default openapi.json / openapi.yaml.
+  --client=<file>     Also generate a zero-dependency TypeScript Fetch SDK.
+  --tanstack          Include TanStack Query helper factories in --client output.
   --format=<fmt>      json or yaml. Inferred from --out extension otherwise.
   --yaml / --json     Shorthand for --format.
   --stdout            Write the document to stdout.
@@ -60,6 +65,8 @@ const parseArgs = (argv: readonly string[]): ParsedArgs => {
   let format: OutputFormat | undefined;
   let stdout = false;
   let exportName: string | undefined;
+  let client: string | undefined;
+  let tanstack = false;
   let help = false;
   let positionalOnly = false;
 
@@ -84,6 +91,19 @@ const parseArgs = (argv: readonly string[]): ParsedArgs => {
       }
       if (arg === "--json") {
         format = "json";
+        continue;
+      }
+      if (arg === "--tanstack") {
+        tanstack = true;
+        continue;
+      }
+      if (arg === "--client" || arg.startsWith("--client=")) {
+        const parsed = flagValue(argv, index, "client");
+        if (parsed.value === undefined || parsed.value.trim() === "") {
+          throw new Error("--client requires a file path.");
+        }
+        client = parsed.value;
+        index = parsed.next;
         continue;
       }
       if (arg === "--out" || arg.startsWith("--out=")) {
@@ -122,7 +142,7 @@ const parseArgs = (argv: readonly string[]): ParsedArgs => {
   if (format === undefined && out !== undefined && /\.ya?ml$/i.test(out)) {
     format = "yaml";
   }
-  return { entry, out, format, stdout, exportName, help };
+  return { entry, out, format, stdout, exportName, client, tanstack, help };
 };
 
 const isExplicitPath = (entry: string): boolean =>
@@ -207,6 +227,11 @@ export async function run(argv: readonly string[]): Promise<number> {
     console.log(
       `wrote ${out} (${(bytes / 1024).toFixed(1)} KiB, ${Object.keys(document.paths).length} paths)`,
     );
+    if (parsed.client !== undefined) {
+      const sdk = generateTypeScriptClient(document, { tanstackQuery: parsed.tanstack });
+      const sdkBytes = await Bun.write(parsed.client, sdk);
+      console.log(`wrote ${parsed.client} (${(sdkBytes / 1024).toFixed(1)} KiB TypeScript SDK)`);
+    }
     return 0;
   } catch (error) {
     console.error(errorMessage(error));
