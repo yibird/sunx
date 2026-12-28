@@ -14,6 +14,11 @@ bun add @sunxjs/graphql graphql
 bun add graphql-ws
 ```
 
+:::tip 与 NestJS 的两个关键差异
+1. **方法级 `@Args`**：TC39 Stage 3 标准装饰器不支持参数装饰器，`@Args("id", () => ID)` 写在方法上方并按声明顺序绑定到形参（写在参数位置会报 `TS1206`）。
+2. **`providers` 自动发现 vs `resolvers`**：Code-First `@Resolver()` 类放到模块 `providers` 即可自动发现（或用 `resolverClasses` 显式指定）；`GraphQLModule.forRoot({ resolvers })` 仅用于 Schema-First 的普通解析器映射对象。
+:::
+
 ## 快速开始（Code-First）
 
 ```ts

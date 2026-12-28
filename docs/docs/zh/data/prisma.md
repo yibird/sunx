@@ -237,8 +237,13 @@ try {
 
 // 与 @sunxjs/http-health health() 集成
 // SQLite 自动使用 codecId: "sqlite/integer@1"，Postgres 自动使用 "pg/int4@1"
+// 约定：健康时 resolve void（undefined），异常时 reject
 const check = prismaCheck(db);
 ```
+
+:::info SQLite `CONTRACT.SIGNATURE_MISSING` 说明
+`@prisma/orm-sqlite` 8.x 在对未执行 Prisma 迁移（尚未写入 contract signature 元数据行）的数据库执行建连/校验时，上游运行时可能输出 `CONTRACT.SIGNATURE_MISSING` 提示日志，但普通表 CRUD 仍可执行。生产环境请使用 Prisma 迁移初始化库结构与签名。
+:::
 
 ## 常用 API 速查
 

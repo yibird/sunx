@@ -112,6 +112,7 @@ Sunx 的高性能与低内存占用并非来自牺牲可读性的黑魔法，而
 | 子系统 | 关键配置项 | 默认值 | 生产调优建议 |
 |---|---|---|---|
 | **HTTP 超时与请求限制** | `HttpModuleOptions.timeout`、`server.idleTimeout`、`server.maxRequestBodySize` | `timeout: 0`（关闭） | 按服务预算设置请求超时，为上传、导出等长耗时路由单独覆盖 `timeout`，并限制 `maxRequestBodySize` |
+| **HTTP 无状态轻量化** | `HttpModuleOptions.session` | 默认开启（`MemorySessionStore`） | 纯无状态 REST / 微服务 API（如 Bearer Token / JWT 认证）建议显式配置 `session: false`，可跳过内置 Session Store 与 Cookie 签名路径，降低冷启动耗时与空载 RSS |
 | **优雅停机预算层级** | `shutdown.drainDelay`、`shutdown.timeout`、`ApplicationOptions.closeTimeout` | `drainDelay: 0`、`shutdown.timeout: 10_000`ms | 必须满足 **`drainDelay + shutdown.timeout < closeTimeout < K8s terminationGracePeriodSeconds`**；K8s 环境建议 `drainDelay` 设 `3_000`–`5_000`ms 供负载均衡摘流 |
 | **内存缓存上限** | `MemoryStore` 的 `maxEntries`、`sweepInterval`；多级缓存 `localBackfillTtl` | `maxEntries: 10_000`、`sweepInterval: 0` | 按单条值平均体积估算 `maxEntries`；若缓存较大对象且短 TTL 为主，可开启 `sweepInterval`（如 `60_000`ms）定期释放惰性过期内存 |
 | **幂等与限流内存界** | `MemoryIdempotencyStore.maxEntries`、`MemoryRateLimitStore.maxKeys` | 均为 `10_000` | 多实例部署优先切换为 `@sunxjs/idempotency/redis` 与 `@sunxjs/resilience/redis`；单实例高流量场景结合内存配额合理设定上限，避免无限增长 |

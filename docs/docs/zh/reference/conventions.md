@@ -258,3 +258,22 @@ log.error('Schedule "nightly" failed.', error, {
 - **运行时导出快照**：每个包都维护 `test/public-api.test.ts`，固化全部运行时导出符号与异常类；新增、删除或重命名公开导出必须同步更新快照测试与文档。
 - **稳定内建 Token Key**：`Symbol.for("sunx:deps")`（Transform 元数据协议 v1）、`Symbol.for("sunx:module")`（`@Module` 类模块识别协议）、类 Token `Config` 以及 `sunx:logger`、`sunx:events`、`sunx:modules`、`sunx:application-lifecycle` 的运行时 key 属于跨包强契约，变更视作破坏性变更。
 - **字段演进原则**：为事件载荷、错误对象或日志上下文新增字段属于向后兼容变更；重命名或删除已有字段需要主版本变更或明确的弃用迁移期。
+
+## 5. 跨包模块可见性（`global`）与高频选项速查
+
+### `global` 默认策略
+
+| 默认值 | 所属模块 | 适用说明 |
+| --- | --- | --- |
+| `global: true` | `DrizzleModule`、`PrismaModule`、`TypeOrmModule`、`ObservabilityModule`、`LoggerModule`、`DevToolsModule` | 全应用横切基础设施，默认对所有兄弟模块可见，可传 `global: false` 收紧。 |
+| `global: false` | `AuthModule`、`SqlModule`、`StorageModule`、`EmailModule`、`CacheModule`、`IdempotencyModule`、`RpcModule`、`GraphQLModule`、`HttpModule`、`QueueModule`、`ScheduleModule`、`ResilienceModule` | 遵循显式模块边界；需要跨模块共享时可显式 `imports` 或配置 `global: true`。当依赖位于其他模块但不可见时，`ProviderNotFoundError` 会自动给出模块名与 `{ global: true }` 提示。 |
+
+### 高频跨包易混点速查（含 NestJS / tRPC 迁移对照）
+
+- **配置加载（`@sunxjs/core`）**：`loadEnvConfig({ source, prefix, coerce })` 的环境变量源对象叫 `source`（非 `env`），Schema 校验请传给 `loadConfig({ env, schema })`；未知键会立即抛出 `ConfigError`。
+- **HTTP 单参数路由装饰器（`@sunxjs/http`）**：`@Post(opts)` / `@Get(opts)` 传单对象时必须包含 `path` 字段（推荐 `as const`）。
+- **GraphQL 装饰器与发现（`@sunxjs/graphql`）**：基于 TC39 Stage 3 装饰器（不支持参数装饰器），`@Args("id", () => ID)` 写在方法上方按顺序对应参数；`@Resolver()` 类由 `providers` 自动发现（或传 `resolverClasses`），`resolvers` 仅用于 Schema-First 映射对象。
+- **RPC 挂载路径（`@sunxjs/rpc`）**：`RpcModule.forRoot({ router, prefix: "/rpc" })` 主选项为 `prefix`（同时兼容别名 `path`）；客户端按 tRPC 风格调用 `client.proc.query(...)` / `client.proc.mutate(...)` / `client.proc.stream(...)`。
+- **Drizzle 数据源（`@sunxjs/drizzle`）**：原始 `Bun.SQL` / `bun:sqlite` 传 `client`，已构造的 Drizzle 数据库实例（如 `drizzleInMemory()`、`withReplicas()`）请传 `db`。
+- **Storage 多磁盘（`@sunxjs/storage`）**：默认磁盘名字段为 `default`（非 `defaultDisk`）；`disks` 的每项既支持 `{ driver, ... }` 配置对象，也支持直接传入 `Storage` 或 `StorageDriver` 实例。
+- **测试事件录制（`@sunxjs/testing`）**：`createEventRecorder(app.events)` 会直接拦截目标 `EventBus` 的 `emit()` / `emitAsync()`，调用 `dispose()` 自动还原原方法而不清空应用监听器。
