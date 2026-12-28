@@ -7,7 +7,10 @@ const RUNTIME_EXPORTS = [
   "DuplicateScheduleError",
   "SCHEDULE_EVENTS",
   "Interval",
+  "MemoryScheduleLock",
   "Once",
+  "PostgresAdvisoryScheduleLock",
+  "RedisScheduleLock",
   "ScheduleConfigurationError",
   "ScheduleDefinitionError",
   "ScheduleError",
@@ -19,6 +22,7 @@ const RUNTIME_EXPORTS = [
   "ScheduleTimeoutError",
   "Scheduler",
   "createScheduler",
+  "hashScheduleLockKey",
 ].sort();
 
 test("@sunxjs/schedule runtime public API is fixed", () => {
