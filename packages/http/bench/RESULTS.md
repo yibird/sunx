@@ -71,7 +71,7 @@
 
 1. **三态惰性 `RequestTracker`（`src/server/tracker.ts`、`src/context/request-context.ts`）**：高并发消融显示，把 1,000 条同时在途的 `RequestContext` 全部推入老生代 `#activeList` 会触发 JavaScriptCore 分代 GC 写屏障（`rememberedSet`）与 Eden→Old 晋升抖动（`p95 2,039 → 1,481 ns`）。将 `_trackIdx` 升级为三态：`-2`（未计入/已完成）、`-1`（仅 O(1) 递增 `#count`，**零数组写入、零 GC 写屏障**）、`>= 0`（仅当处理器/中间件实际触碰 `ctx.scope`、`ctx.signal` 或 `ctx.onAbort()` 时才按需登记进 `#activeList`，`beginFast`/`begin` 同时检查 `req.hasBag` 兼容 `await` 前同步注册）。`RequestTracker` 持有 `aborted`/`abortReason`/`disposed` 标志供上下文懒查询，确保 `activeRequests`、`drain()`、`abortAll()` 与 `#teardown()` 行为完全等价（由 `test/property/native-routes.property.test.ts` 的 `LazyTrackerController` 用例验证）。
 2. **`#settleFast` / `#settleChain` 从 `async/await` 改回 `.then()`（`src/server/settlement.ts`）**：`bun:jsc` 在 `c=1000` 下实测，外层 `async` 包装会在堆中同时钉住 1,000 个 `JSAsyncGenerator` 状态机（`objsΔ = 51,516`、`p95 = 2,471 ns`、`heap = 5.8 MiB`）；改为直接返回 `Promise.then()` 回调后存活对象数下降 **48.3%**（`objsΔ = 26,618`、`p95 = 2,039 ns`、`heap = 4.8 MiB`）。
-3. **原生 `GET` 路由零 FFI 方法读取（`src/context/request-context.ts`、`src/server/route-compiler.ts`）**：为原生 `GET` 路由模板增加 `dynamicMethod: true`，仅当用户代码实际读取 `ctx.method` 时才读取 `this.request.method`，彻底消除 Tier 2 原生 `GET`（如 `GET /users/:id`）每请求的 `req.method !== "GET"` Zig FFI 开销；Bun 原生 `HEAD` 回退剥体语义不受影响。
+3. **原生 `GET` 路由零 FFI 方法读取（`src/context/request-context.ts`、`src/server/route-compiler.ts`）**：为原生 `GET` 路由模板增加 `dynamicMethod: true`，仅当用户代码实际读取 `ctx.method` 时才读取 `this.request.method`，彻底消除 Tier 2 原生 `GET`（如 `GET /users/:id`）每请求的 `req.method !== "GET"` FFI 开销；Bun 原生 `HEAD` 回退剥体语义不受影响。
 
 **1. 同机受控 `c=1000` 实时 TCP 诊断（5 轮 × 2s，0 错误，含服务端 `CPU µs/req` 与峰值 RSS）**
 
@@ -96,7 +96,7 @@
 
 针对上一轮（`02:30:30Z`）在 `c=50` 端到端实测中吞吐落后 `@dunx/http` 且 Ready/Peak RSS 偏高（`47.1 / 72.5 MiB`）的问题，本轮基于同机交错 A/B + 服务端 `CPU µs/req` 与分模块 RSS 归因，落地 6 项直接命中端到端热路径与常驻内存的结构性改造（公开 API、路由语义与 `INVARIANTS.md` 全不变量保持 100% 等价）：
 
-1. **三层特化 `Bun.serve({ routes })` 原生路由处理器（`src/server/dispatch.ts`）**：`nativeRoutes()` 将规范 ASCII 静态路径与同 Method 无重叠 `:param` 路径直接注册到 Bun 原生（Zig）路由表，重叠参数、`*` 通配、非 ASCII 路径与保留参数名（`__proto__`/`constructor`/`prototype`）继续走 JS Segment Trie，保证 TCP 与 `app.inject()` 100% 语义等价（由 `test/property/native-routes.property.test.ts` 120 组随机属性测试守护）。按路由类型编译 3 档专用处理器：
+1. **三层特化 `Bun.serve({ routes })` 原生路由处理器（`src/server/dispatch.ts`）**：`nativeRoutes()` 将规范 ASCII 静态路径与同 Method 无重叠 `:param` 路径直接注册到 Bun 原生（Rust）路由表，重叠参数、`*` 通配、非 ASCII 路径与保留参数名（`__proto__`/`constructor`/`prototype`）继续走 JS Segment Trie，保证 TCP 与 `app.inject()` 100% 语义等价（由 `test/property/native-routes.property.test.ts` 120 组随机属性测试守护）。按路由类型编译 3 档专用处理器：
    - **Tier 1（零参快路由，如 `GET /json`）**：单布尔 `#draining` 检查 + 预绑定 `invokeZero()` + `instanceof Response` 直出，跳过 `req.method` FFI 与 `RequestContext` 构造；
    - **Tier 2（带上下文快路由，如 `GET /users/:id`、`POST /echo`）**：非 `GET` 跳过 `req.method` FFI，零拷贝直读 Bun 原生 `req.params`（消除每请求 `Object.create(null)` 与循环复制），同步返回 `Response` 走 `ctx.fastClose()` 直出；
    - **Tier 3（中间件/Schema 路由，如 `GET /mw`）**：无 Schema/SSE 终端直接透传 `Response`，异步收尾改用零闭包 `async/await`（`#awaitFast` / `#awaitChain`）替代每请求 2 个 `.then()` 闭包。

@@ -16,7 +16,12 @@ import {
   normalizeIssue,
   readQueryObj,
 } from "./input-parsers.ts";
-import { isStandardSchema } from "./schema.ts";
+import {
+  DEFAULT_ROUTE_POOL_MAX,
+  trimFreelist,
+  type PoolRegistry,
+} from "../server/pool-registry.ts";
+import { FAST_SCHEMA_CHECK, isStandardSchema } from "./schema.ts";
 import type {
   HttpSchema,
   HttpValidationIssue,
@@ -255,36 +260,45 @@ export function compileRouteValidator(
   };
 }
 
+type FastCheckFn = (value: unknown) => boolean;
+
+function getFastCheck(schema: HttpSchema | undefined): FastCheckFn | undefined {
+  if (!schema || typeof schema !== "object") return undefined;
+  const fn = (schema as unknown as Record<symbol, unknown>)[FAST_SCHEMA_CHECK];
+  return typeof fn === "function" ? (fn as FastCheckFn) : undefined;
+}
+
+export interface BodyInvokerPoolOptions {
+  readonly maxSize: number;
+  readonly registry?: PoolRegistry;
+}
+
+interface BodyInvokeSlot {
+  ctx: RequestContext | undefined;
+  free: BodyInvokeSlot | undefined;
+  readonly onOk: (body: unknown) => unknown;
+  readonly onErr: (cause: unknown) => unknown;
+}
+
 /**
- * Single-Promise specialized invoker for `body`-only routes (`POST` / `PUT` / `PATCH`).
- * Decodes body, validates schema, builds lazy-`valid` `HandlerBodyInput`, and invokes `handlerFn`
- * inside one async frame—eliminating `.then()` Promise chaining, closure allocation, and `{ body }` wrapper alloc.
+ * Zero-`JSAsyncGenerator` pooled `.then()` invoker for `body`-only routes (`POST` / `PUT` / `PATCH`).
+ * Uses optional `[FAST_SCHEMA_CHECK]` (e.g. TypeBox without transforms) to bypass `{ value }` wrapper
+ * allocation when the decoded body already satisfies the schema verbatim.
  */
 export function compileBodyOnlyRouteInvoker(
   schemas: RouteInputSchemas,
   handlerFn: (input: HttpContext) => unknown,
   directValidationResponse = false,
-): (ctx: RequestContext) => Promise<unknown> {
-  const bFn = compileSourceValidator(schemas.body!, "body");
+  poolOpts?: BodyInvokerPoolOptions,
+): (ctx: RequestContext) => unknown {
+  const bSchema = schemas.body!;
+  const bFn = compileSourceValidator(bSchema, "body");
+  const fastCheck = getFastCheck(bSchema);
   const preserveRawBody = schemas.preserveRawBody;
   const limits = schemas.limits;
-  return async (ctx: RequestContext): Promise<unknown> => {
-    let body: unknown;
-    try {
-      body = await decodeBody(ctx.request, preserveRawBody, limits, ctx);
-    } catch (cause) {
-      if (cause instanceof HttpError) throw cause;
-      const issues: readonly HttpValidationIssue[] = [
-        {
-          source: "body",
-          message: cause instanceof BodyDecodeError ? cause.message : "Invalid request body",
-        },
-      ];
-      if (directValidationResponse) return buildValidationErrorResponse(issues);
-      throw new HttpValidationError(issues);
-    }
-    let res = bFn(body, ctx);
-    if (isThenableObject(res)) res = await res;
+  const maxSize = poolOpts?.maxSize ?? DEFAULT_ROUTE_POOL_MAX;
+
+  const handleValidated = (ctx: RequestContext, res: unknown): unknown => {
     if (!res || typeof res !== "object") throw invalidAdapterError("body");
     const rawIssues = (res as { issues?: unknown }).issues;
     if (rawIssues !== undefined) {
@@ -296,11 +310,73 @@ export function compileBodyOnlyRouteInvoker(
     if (val === undefined && !("value" in res)) throw invalidAdapterError("body");
     return handlerFn(createBodyOnlyHandlerInput(ctx, val));
   };
+
+  let poolHead: BodyInvokeSlot | undefined;
+  let poolSize = 0;
+  poolOpts?.registry?.register((keep) => {
+    const trimmed = trimFreelist(poolHead, keep);
+    poolHead = trimmed.head;
+    poolSize = trimmed.size;
+  });
+
+  const release = (s: BodyInvokeSlot): void => {
+    s.ctx = undefined;
+    if (poolSize < maxSize) {
+      s.free = poolHead;
+      poolHead = s;
+      poolSize++;
+    }
+  };
+
+  const createSlot = (): BodyInvokeSlot => {
+    const slot: BodyInvokeSlot = {
+      ctx: undefined,
+      free: undefined,
+      onOk: (body: unknown): unknown => {
+        const ctx = slot.ctx!;
+        release(slot);
+        if (fastCheck !== undefined && fastCheck(body)) {
+          return handlerFn(createBodyOnlyHandlerInput(ctx, body));
+        }
+        const res = bFn(body, ctx);
+        if (isThenableObject(res)) {
+          return Promise.resolve(res).then((resolved) => handleValidated(ctx, resolved));
+        }
+        return handleValidated(ctx, res);
+      },
+      onErr: (cause: unknown): unknown => {
+        release(slot);
+        if (cause instanceof HttpError) throw cause;
+        const issues: readonly HttpValidationIssue[] = [
+          {
+            source: "body",
+            message: cause instanceof BodyDecodeError ? cause.message : "Invalid request body",
+          },
+        ];
+        if (directValidationResponse) return buildValidationErrorResponse(issues);
+        throw new HttpValidationError(issues);
+      },
+    };
+    return slot;
+  };
+
+  return (ctx: RequestContext): unknown => {
+    let slot = poolHead;
+    if (slot !== undefined) {
+      poolHead = slot.free;
+      slot.free = undefined;
+      poolSize--;
+    } else {
+      slot = createSlot();
+    }
+    slot.ctx = ctx;
+    return decodeBody(ctx.request, preserveRawBody, limits, ctx).then(slot.onOk, slot.onErr);
+  };
 }
 
 /**
  * Direct zero-`RouteInput`-allocation invoker for common `params` / `query` / `params + query` routes.
- * Passes validated values straight into `HandlerInput` (constructing `ctx.valid` lazily only on access).
+ * Passes validated values straight into `HandlerInput` and leverages `[FAST_SCHEMA_CHECK]` when present.
  */
 export function compileSyncInputRouteInvoker(
   schemas: RouteInputSchemas,
@@ -311,14 +387,21 @@ export function compileSyncInputRouteInvoker(
   if (schemas.body !== undefined || schemas.headers !== undefined) return undefined;
   const pFn = schemas.params ? compileSourceValidator(schemas.params, "params") : undefined;
   const qFn = schemas.query ? compileSourceValidator(schemas.query, "query") : undefined;
+  const pFast = getFastCheck(schemas.params);
+  const qFast = getFastCheck(schemas.query);
 
   if (pFn === undefined || qFn === undefined) {
     const validate = pFn ?? qFn;
     if (!validate) return undefined;
+    const fast = pFn ? pFast : qFast;
     const source = pFn ? "params" : "query";
     const makeInput = pFn ? createParamsOnlyHandlerInput : createQueryOnlyHandlerInput;
     return (ctx: RequestContext): unknown => {
-      const result = validate(pFn ? ctx.params : readQueryObj(ctx), ctx);
+      const raw = pFn ? ctx.params : readQueryObj(ctx);
+      if (fast !== undefined && fast(raw)) {
+        return handlerFn(makeInput(ctx, raw));
+      }
+      const result = validate(raw, ctx);
       if (isThenableObject(result)) {
         return finishCompiledValidationAsync(
           result,
@@ -348,34 +431,43 @@ export function compileSyncInputRouteInvoker(
   }
 
   return (ctx: RequestContext): unknown => {
-    const r0 = pFn(ctx.params, ctx);
-    if (isThenableObject(r0)) {
-      return finishCompiledValidationAsync(
-        r0,
-        "params",
-        qFn,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        ctx,
-        1,
-        {},
-        undefined,
-      ).then((inp) => handlerFn(mkFallbackInput(ctx, inp)));
-    }
-    if (!r0 || typeof r0 !== "object") throw invalidAdapterError("params");
     let issues: HttpValidationIssue[] | undefined;
     let v0: unknown;
-    const iss0 = (r0 as { issues?: unknown }).issues;
-    if (iss0 !== undefined) {
-      issues = collectIssues(iss0, "params", undefined);
+    const rawParams = ctx.params;
+    if (pFast !== undefined && pFast(rawParams)) {
+      v0 = rawParams;
     } else {
-      v0 = (r0 as { value?: unknown }).value;
-      if (v0 === undefined && !("value" in r0)) throw invalidAdapterError("params");
+      const r0 = pFn(rawParams, ctx);
+      if (isThenableObject(r0)) {
+        return finishCompiledValidationAsync(
+          r0,
+          "params",
+          qFn,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          ctx,
+          1,
+          {},
+          undefined,
+        ).then((inp) => handlerFn(mkFallbackInput(ctx, inp)));
+      }
+      if (!r0 || typeof r0 !== "object") throw invalidAdapterError("params");
+      const iss0 = (r0 as { issues?: unknown }).issues;
+      if (iss0 !== undefined) {
+        issues = collectIssues(iss0, "params", undefined);
+      } else {
+        v0 = (r0 as { value?: unknown }).value;
+        if (v0 === undefined && !("value" in r0)) throw invalidAdapterError("params");
+      }
     }
 
-    const r1 = qFn(readQueryObj(ctx), ctx);
+    const rawQuery = readQueryObj(ctx);
+    if (issues === undefined && qFast !== undefined && qFast(rawQuery)) {
+      return handlerFn(createParamsQueryHandlerInput(ctx, v0, rawQuery));
+    }
+    const r1 = qFn(rawQuery, ctx);
     if (isThenableObject(r1)) {
       const partial: Record<string, unknown> = issues === undefined ? { params: v0 } : {};
       return finishCompiledValidationAsync(

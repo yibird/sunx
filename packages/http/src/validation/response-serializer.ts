@@ -34,6 +34,119 @@ interface CompiledObjectProp {
   readonly encode: JsonValueEncoder;
 }
 
+const IDENT_KEY_RE = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+const UNSAFE_DOT_KEYS = new Set(["__proto__", "constructor", "prototype", "toString", "valueOf"]);
+const MAX_JIT_PROPS = 64;
+
+const canUseCodegen = ((): boolean => {
+  try {
+    return (new Function("return 1") as () => number)() === 1;
+  } catch {
+    return false;
+  }
+})();
+
+function propExpr(key: string): string {
+  return IDENT_KEY_RE.test(key) && !UNSAFE_DOT_KEYS.has(key)
+    ? `obj.${key}`
+    : `obj[${JSON.stringify(key)}]`;
+}
+
+/**
+ * Compiles a flat whitelist object serializer via `new Function` for `3..64` properties.
+ * Inlines primitive encoders and uses static property access while preserving exact parity
+ * with the loop encoder (missing/`undefined` skipping, `toJSON()`, CSP-safe fallback).
+ */
+function compileJitObjectEncoder(
+  props: readonly CompiledObjectProp[],
+): JsonValueEncoder | undefined {
+  if (!canUseCodegen || props.length < 3 || props.length > MAX_JIT_PROPS) return undefined;
+  try {
+    const paramNames: string[] = [
+      "unwrapToJson",
+      "isArray",
+      "strEnc",
+      "numEnc",
+      "boolEnc",
+      "nullEnc",
+      "jsonStringify",
+    ];
+    const paramValues: unknown[] = [
+      unwrapToJson,
+      isArray,
+      encodeJsonString,
+      encodeJsonNumber,
+      encodeJsonBoolean,
+      encodeJsonNull,
+      JSON.stringify,
+    ];
+    const lines: string[] = [
+      "return function(raw) {",
+      "  const obj = unwrapToJson(raw);",
+      '  if (typeof obj !== "object" || obj === null || isArray(obj)) return jsonStringify(obj);',
+      '  let out = "";',
+    ];
+    for (let i = 0; i < props.length; i++) {
+      const p = props[i]!;
+      const vVar = `v${i}`;
+      const eVar = `s${i}`;
+      const access = propExpr(p.key);
+      const pfLit = JSON.stringify(`{${p.prefixFirst}`);
+      const pnLit = JSON.stringify(p.prefixNext);
+      lines.push(`  const ${vVar} = ${access};`);
+      lines.push(`  if (${vVar} !== undefined) {`);
+      const enc = p.encode;
+      if (enc === encodeJsonString) {
+        lines.push(`    const ${eVar} = strEnc(${vVar});`);
+        lines.push(
+          `    if (${eVar} !== undefined) out = out.length === 0 ? ${pfLit} + ${eVar} : out + ${pnLit} + ${eVar};`,
+        );
+      } else if (enc === encodeJsonNumber) {
+        lines.push(
+          `    const ${eVar} = typeof ${vVar} === "number" ? (Number.isFinite(${vVar}) ? ${vVar} : "null") : numEnc(${vVar});`,
+        );
+        lines.push(
+          `    if (${eVar} !== undefined) out = out.length === 0 ? ${pfLit} + ${eVar} : out + ${pnLit} + ${eVar};`,
+        );
+      } else if (enc === encodeJsonBoolean) {
+        lines.push(
+          `    const ${eVar} = typeof ${vVar} === "boolean" ? (${vVar} ? "true" : "false") : boolEnc(${vVar});`,
+        );
+        lines.push(
+          `    if (${eVar} !== undefined) out = out.length === 0 ? ${pfLit} + ${eVar} : out + ${pnLit} + ${eVar};`,
+        );
+      } else if (enc === encodeJsonNull) {
+        lines.push(`    const ${eVar} = ${vVar} === null ? "null" : nullEnc(${vVar});`);
+        lines.push(
+          `    if (${eVar} !== undefined) out = out.length === 0 ? ${pfLit} + ${eVar} : out + ${pnLit} + ${eVar};`,
+        );
+      } else if (enc === encodeFallback) {
+        lines.push(`    const ${eVar} = jsonStringify(${vVar});`);
+        lines.push(
+          `    if (${eVar} !== undefined) out = out.length === 0 ? ${pfLit} + ${eVar} : out + ${pnLit} + ${eVar};`,
+        );
+      } else {
+        const fnParam = `f${paramNames.length}`;
+        paramNames.push(fnParam);
+        paramValues.push(enc);
+        lines.push(`    const ${eVar} = ${fnParam}(${vVar});`);
+        lines.push(
+          `    if (${eVar} !== undefined) out = out.length === 0 ? ${pfLit} + ${eVar} : out + ${pnLit} + ${eVar};`,
+        );
+      }
+      lines.push("  }");
+    }
+    lines.push('  return out.length === 0 ? "{}" : out + "}";');
+    lines.push("};");
+    const factory = new Function(...paramNames, lines.join("\n")) as (
+      ...args: unknown[]
+    ) => JsonValueEncoder;
+    return factory(...paramValues);
+  } catch {
+    return undefined;
+  }
+}
+
 /** Invokes `.toJSON()` on objects that define it, matching `JSON.stringify` semantics. */
 function unwrapToJson(raw: unknown): unknown {
   if (isObject(raw)) {
@@ -416,6 +529,8 @@ function compileValueEncoder(
           return e1 !== undefined ? `${pf1Only}${e1}}` : "{}";
         };
       }
+      const jit = compileJitObjectEncoder(props);
+      if (jit !== undefined) return jit;
       return (raw: unknown): string | undefined => {
         const obj = unwrapToJson(raw);
         if (typeof obj !== "object" || obj === null || isArray(obj)) {

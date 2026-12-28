@@ -6,6 +6,11 @@ import type {
   HttpSyncNext,
 } from "../types.ts";
 import {
+  DEFAULT_ROUTE_POOL_MAX,
+  trimFreelist,
+  type PoolRegistry,
+} from "../server/pool-registry.ts";
+import {
   canIgnoreNext,
   compiledHandle,
   IGNORE_NEXT,
@@ -14,12 +19,17 @@ import {
   type MiddlewareHandler,
 } from "./unpooled.ts";
 
-const MAX_CHAIN_POOL = 2_048;
 const AsyncFunction = (async () => {}).constructor;
+
+export interface ComposePoolOptions {
+  readonly maxSize: number;
+  readonly registry?: PoolRegistry;
+}
 
 interface ChainPool {
   head: ChainSlot | undefined;
   size: number;
+  readonly maxSize: number;
 }
 
 type MakeStep = (slot: ChainSlot, downstream: HttpSyncNext) => HttpSyncNext;
@@ -101,7 +111,7 @@ class ChainSlot implements PooledChainSlot {
       return;
     }
     const pool = this.pool;
-    if (pool.size < MAX_CHAIN_POOL) {
+    if (pool.size < pool.maxSize) {
       this.free = pool.head;
       pool.head = this;
       pool.size++;
@@ -113,6 +123,7 @@ class ChainSlot implements PooledChainSlot {
 export function composeMiddleware(
   mw: readonly HttpMiddleware[],
   handler: MiddlewareHandler,
+  poolOpts?: ComposePoolOptions,
 ): MiddlewareHandler {
   if (mw.length === 0) return handler;
   const first = mw[0]!;
@@ -136,7 +147,13 @@ export function composeMiddleware(
     steps.push(compileStep(mw[i]!, handles[i]!, sync[i - 1]!, i));
   }
   const terminalDirect = sync[mw.length - 1] === true;
-  const pool: ChainPool = { head: undefined, size: 0 };
+  const maxSize = poolOpts?.maxSize ?? DEFAULT_ROUTE_POOL_MAX;
+  const pool: ChainPool = { head: undefined, size: 0, maxSize };
+  poolOpts?.registry?.register((keep) => {
+    const trimmed = trimFreelist(pool.head, keep);
+    pool.head = trimmed.head;
+    pool.size = trimmed.size;
+  });
 
   if (handle.constructor === AsyncFunction) {
     return (ctx) => {

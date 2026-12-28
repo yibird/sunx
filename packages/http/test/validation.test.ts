@@ -495,6 +495,91 @@ test("async Standard Schema validation and binary bodies are supported", async (
   expect(noJson.jsonSchema).toBeUndefined();
 });
 
+test("TypeBox fast-check path, coercion/default fallback, transform decode, and concurrent body-only POSTs", async () => {
+  const { Type } = await import("@sinclair/typebox");
+  const { typebox } = await import("../src/validation/typebox.ts");
+  const { FAST_SCHEMA_CHECK } = await import("../src/validation/schema.ts");
+
+  const PlainBody = typebox(
+    Type.Object({
+      id: Type.String(),
+      count: Type.Number(),
+      role: Type.String({ default: "member" }),
+    }),
+  );
+  const TransformedBody = typebox(
+    Type.Object({
+      code: Type.Transform(Type.String())
+        .Decode((s) => s.toUpperCase())
+        .Encode((s) => s.toLowerCase()),
+    }),
+  );
+
+  expect(typeof (PlainBody as unknown as Record<symbol, unknown>)[FAST_SCHEMA_CHECK]).toBe(
+    "function",
+  );
+  expect(
+    (TransformedBody as unknown as Record<symbol, unknown>)[FAST_SCHEMA_CHECK],
+  ).toBeUndefined();
+
+  @Controller("/tb-fast")
+  class TbFastController {
+    @Post("/plain", { body: PlainBody })
+    async plain(ctx: RouteContext<{ body: typeof PlainBody }, "/plain">) {
+      await Bun.sleep(1);
+      return ctx.body;
+    }
+
+    @Post("/transform", { body: TransformedBody })
+    transform(ctx: RouteContext<{ body: typeof TransformedBody }, "/transform">) {
+      return ctx.body;
+    }
+  }
+  localMetadata(TbFastController);
+  const { server } = await started(TbFastController);
+  const base = server.url!.replace(/\/$/, "");
+
+  // Fast-check exact match + concurrent slot isolation
+  const concurrent = await Promise.all(
+    Array.from({ length: 24 }, (_, i) =>
+      fetch(`${base}/tb-fast/plain`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ id: `u-${i}`, count: i, role: "admin" }),
+      }).then((r) => r.json() as Promise<{ id: string; count: number; role: string }>),
+    ),
+  );
+  for (let i = 0; i < concurrent.length; i++) {
+    expect(concurrent[i]).toEqual({ id: `u-${i}`, count: i, role: "admin" });
+  }
+
+  // Fallback to Value.Default / Value.Convert when fast-check returns false
+  const coerced = await fetch(`${base}/tb-fast/plain`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ id: "u-coerced", count: "42", extra: "stripped" }),
+  });
+  expect(coerced.status).toBe(201);
+  expect(await coerced.json()).toEqual({ id: "u-coerced", count: 42, role: "member" });
+
+  // Invalid JSON body decode error
+  const badJson = await fetch(`${base}/tb-fast/plain`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{invalid",
+  });
+  expect(badJson.status).toBe(400);
+
+  // Transform schema bypasses fast-check and runs Decode
+  const transformed = await fetch(`${base}/tb-fast/transform`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ code: "abc" }),
+  });
+  expect(transformed.status).toBe(201);
+  expect(await transformed.json()).toEqual({ code: "ABC" });
+});
+
 test("invalid route schemas are rejected at decoration time", () => {
   expect(() => {
     @Controller("/invalid-schema")

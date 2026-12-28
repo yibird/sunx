@@ -101,6 +101,26 @@ export interface InjectRequestOptions {
  * fixed `Structure` across all routes. Secondary context templates (`injectTpl`, `liveHeadTpl`,
  * `injectHeadTpl`) are allocated lazily only when that dispatch path is actually exercised.
  */
+/** Diagnostic snapshot describing a compiled HTTP route and its dispatch tier. */
+export interface RouteInspection {
+  readonly method: HttpMethod;
+  readonly path: string;
+  readonly controller: string;
+  readonly handler: string;
+  readonly sse: boolean;
+  readonly tier: "static" | "tier1" | "tier2" | "tier3";
+  readonly middlewareCount: number;
+  readonly timeout: number;
+  readonly hasValidation: boolean;
+}
+
+/** Pre-rendered immutable byte snapshot for `static: true` constant GET/HEAD routes. */
+export interface StaticRouteEntry {
+  readonly body: Uint8Array;
+  readonly status: number;
+  readonly headers: [string, string][];
+}
+
 export class RouteRuntimeRecord {
   readonly info: RouteInfo;
   readonly timeout: number;
@@ -142,6 +162,7 @@ export class RouteRuntimeRecord {
   readonly captureBodyLength: boolean;
   /** Prebuilt context template for live TCP traffic on the route's declared HTTP method. */
   readonly liveTpl: RouteContextTemplate;
+  staticEntry: StaticRouteEntry | undefined = undefined;
   injectTpl: RouteContextTemplate | undefined = undefined;
   liveHeadTpl: RouteContextTemplate | undefined = undefined;
   injectHeadTpl: RouteContextTemplate | undefined = undefined;

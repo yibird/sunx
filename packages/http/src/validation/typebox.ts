@@ -2,7 +2,7 @@
 import type { StaticDecode, TSchema } from "@sinclair/typebox";
 import { TypeCompiler } from "@sinclair/typebox/compiler";
 import { Value } from "@sinclair/typebox/value";
-import { createSchemaAdapter } from "./schema.ts";
+import { createFastSchemaAdapter } from "./schema.ts";
 import type { JsonSchema, SchemaIssue, SchemaPathSegment } from "./types.ts";
 import { isArray, isError } from "@sunxjs/core/internal";
 
@@ -41,7 +41,7 @@ function hasTypeBoxTransform(node: unknown, seen = new Set<object>()): boolean {
 export function typebox<const T extends TSchema>(schema: T) {
   const compiled = TypeCompiler.Compile(schema);
   const hasTransform = hasTypeBoxTransform(schema);
-  return createSchemaAdapter<StaticDecode<T>>(
+  return createFastSchemaAdapter<StaticDecode<T>>(
     (value) => {
       try {
         if (compiled.Check(value)) {
@@ -86,6 +86,19 @@ export function typebox<const T extends TSchema>(schema: T) {
       if (issues.length === 0) issues.push({ message: "Invalid TypeBox value" });
       return { issues };
     },
-    { jsonSchema: schema as unknown as JsonSchema },
+    {
+      jsonSchema: schema as unknown as JsonSchema,
+      ...(hasTransform
+        ? {}
+        : {
+            fastCheck(value: unknown): boolean {
+              try {
+                return compiled.Check(value);
+              } catch {
+                return false;
+              }
+            },
+          }),
+    },
   );
 }

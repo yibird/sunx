@@ -358,7 +358,7 @@ export class SessionManager {
 }
 
 /** Shared stateless fallback manager for standalone `RequestContext` instances in unit tests. */
-export const DEFAULT_STANDALONE_SESSION_MANAGER = new SessionManager();
+export const DEFAULT_STANDALONE_SESSION_MANAGER = /* @__PURE__ */ new SessionManager();
 
 export function createSessionManager(config?: boolean | SessionOptions<object>): SessionManager {
   return new SessionManager(config);

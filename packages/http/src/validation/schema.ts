@@ -23,6 +23,7 @@ const ROUTE_OPTIONS = new Set<string>([
   "status",
   "responseHeaders",
   "timeout",
+  "static",
   "preserveRawBody",
   "limits",
 ] satisfies (keyof RouteSchemas)[]);
@@ -30,6 +31,9 @@ const EMPTY_MISSING: readonly SchemaSource[] = Object.freeze([]);
 const isObjOrFn = (v: unknown) => v !== null && (typeof v === "object" || isFunc(v));
 
 const vendorJsonSchemaConverters = new Map<string, JsonSchemaConverterFn>();
+
+/** @internal Optional zero-allocation boolean fast-check attached to pure non-transform adapters (e.g. TypeBox). */
+export const FAST_SCHEMA_CHECK = Symbol.for("sunx:http:fast-check");
 
 /** Checks whether a value is a plain JSON Schema object (non-null, non-array object). */
 export const isJsonSchemaObject = (val: unknown): val is JsonSchema =>
@@ -63,6 +67,28 @@ export const createSchemaAdapter = <T>(
     validate,
     ...(options.jsonSchema === undefined ? {} : { jsonSchema: options.jsonSchema }),
   });
+
+/** @internal Creates a frozen `SchemaAdapter` with an optional non-enumerable `FAST_SCHEMA_CHECK` hook. */
+export function createFastSchemaAdapter<T>(
+  validate: SchemaAdapter<T>["validate"],
+  options: {
+    readonly jsonSchema?: JsonSchema;
+    readonly fastCheck?: (value: unknown) => boolean;
+  } = {},
+): SchemaAdapter<T> {
+  const adapter: SchemaAdapter<T> = {
+    "~sunx.schema": "adapter" as const,
+    validate,
+    ...(options.jsonSchema === undefined ? {} : { jsonSchema: options.jsonSchema }),
+  };
+  if (options.fastCheck !== undefined) {
+    Object.defineProperty(adapter, FAST_SCHEMA_CHECK, {
+      enumerable: false,
+      value: options.fastCheck,
+    });
+  }
+  return Object.freeze(adapter);
+}
 
 /**
  * Validates route schema declarations eagerly at boot time so malformed options, status codes,
@@ -128,6 +154,9 @@ export function assertRouteSchemas(schemas: RouteSchemas | undefined): void {
   }
   if (schemas.timeout !== undefined && (!Number.isFinite(schemas.timeout) || schemas.timeout < 0)) {
     throw new HttpDefinitionError("Route timeout must be a non-negative finite number.");
+  }
+  if (schemas.static !== undefined && !isBoolean(schemas.static)) {
+    throw new HttpDefinitionError("Route static must be a boolean.");
   }
   if (schemas.preserveRawBody !== undefined && !isBoolean(schemas.preserveRawBody)) {
     throw new HttpDefinitionError("Route preserveRawBody must be a boolean.");

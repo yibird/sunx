@@ -106,6 +106,11 @@ export interface RouteSchemas<Path extends string = string> {
   readonly status?: HttpStatusCode | (number & {});
   readonly responseHeaders?: Bun.HeadersInit;
   readonly timeout?: number;
+  /**
+   * 显式声明为纯常量同步 GET/HEAD 端点：启动期预渲染一次并在无全局中间件/无 `onSettled` 时
+   * 直接注册为 `Bun.serve({ routes })` 原生静态 `Response`（零 JS 唤醒）。
+   */
+  readonly static?: boolean;
   readonly preserveRawBody?: boolean;
   readonly limits?: MultipartLimits;
 }

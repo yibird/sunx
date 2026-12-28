@@ -1,5 +1,6 @@
 // @sunxjs/transform-ignore
 import type { PooledChainSlot } from "../context/request-context.ts";
+import { DEFAULT_SHARED_POOL_MAX, trimFreelist } from "./pool-registry.ts";
 import type { TrackedRequest, WheelSlot } from "./types.ts";
 
 /** Threshold below which timeouts use native `setTimeout` instead of the 250ms coarse wheel. */
@@ -7,7 +8,7 @@ export const COARSE_MS = 1_000;
 /** Granularity of each timeout wheel bucket in milliseconds. */
 export const TICK_MS = 250;
 /** Maximum pooled free nodes retained by `RequestTracker` and `HttpServer` settle pools. */
-export const MAX_FREE = 4_096;
+export const MAX_FREE = DEFAULT_SHARED_POOL_MAX;
 /** Power-of-two ring buffer size (256 * 250ms = 64s full revolution). */
 const RING_SIZE = 256;
 const RING_MASK = RING_SIZE - 1;
@@ -328,6 +329,13 @@ export class RequestTracker<T extends TrackedRequest = TrackedRequest> {
         this._release(entry);
       }
     };
+  }
+
+  /** Trims the pooled `WheelSlot` freelist down to at most `keep` nodes. */
+  shrinkFreePool(keep: number): void {
+    const trimmed = trimFreelist(this._free, keep);
+    this._free = trimmed.head;
+    this._freeSize = trimmed.size;
   }
 
   /** Clears all tracked requests, cancels the wheel ticker, and releases pooled slots. */

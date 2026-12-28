@@ -53,10 +53,12 @@ import { getGatewayMetadata } from "../ws/decorator.ts";
 import type { GatewayEntry, GatewayRuntime, GatewaySocketData } from "../ws/types.ts";
 import {
   buildRouteRuntime,
+  compileStaticRouteEntry,
   loadValidationHelpers,
   type LazyValidationHelpers,
 } from "./route-compiler.ts";
 import type { RequestTracker } from "./tracker.ts";
+import type { PoolRegistry } from "./pool-registry.ts";
 import {
   AUTO_MIDDLEWARE,
   TELEMETRY_SOURCE,
@@ -79,6 +81,7 @@ export interface ServerCompileDeps {
   readonly telemetryMiddleware: readonly HttpMiddleware[];
   readonly serverRef: { current: Server<GatewaySocketData> | undefined };
   readonly tracker: RequestTracker<RequestContext>;
+  readonly pools: PoolRegistry;
   readonly sessionManager: SessionManager;
   readonly currentErrorFilter: ErrorFilter | undefined;
   readonly mapError: (error: unknown, ctx: HttpContext) => Response | Promise<Response>;
@@ -382,9 +385,23 @@ export async function compileHttpServer(deps: ServerCompileDeps): Promise<Server
       if (route.schemas !== undefined && validationHelpers === undefined) {
         validationHelpers = await loadValidationHelpers();
       }
-      runtimes.push(
-        buildRouteRuntime(deps, ref, route, matched ?? routeMw, route.timeout, validationHelpers),
+      const runtime = buildRouteRuntime(
+        deps,
+        ref,
+        route,
+        matched ?? routeMw,
+        route.timeout,
+        validationHelpers,
       );
+      if (
+        route.schemas?.static === true &&
+        runtime.fast &&
+        runtime.directZero &&
+        deps.options.onSettled === undefined
+      ) {
+        runtime.staticEntry = await compileStaticRouteEntry(route, runtime);
+      }
+      runtimes.push(runtime);
     }
   }
 
@@ -420,7 +437,10 @@ export async function compileHttpServer(deps: ServerCompileDeps): Promise<Server
   const unmatchedChain =
     globalMw.length === 0 && deps.options.onError === undefined
       ? undefined
-      : composeMiddleware(globalMw, (ctx) => deps.mapError(new HttpError(404, "Not Found"), ctx));
+      : composeMiddleware(globalMw, (ctx) => deps.mapError(new HttpError(404, "Not Found"), ctx), {
+          maxSize: deps.pools.maxPerRoute,
+          registry: deps.pools,
+        });
   return {
     errorFilter,
     drainAllowedPaths,

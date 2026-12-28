@@ -818,4 +818,84 @@ describe("Response Schema runtime projection, validation, and fast serialization
       Function.prototype.toString = origToString;
     }
   });
+
+  test("JIT whitelist serializer handles 3+, nested, array, optional, non-identifier keys, and toJSON parity", async () => {
+    const Dto = typebox(
+      Type.Object({
+        id: Type.String(),
+        count: Type.Number(),
+        active: Type.Boolean(),
+        note: Type.Optional(Type.String()),
+        "a-b": Type.Optional(Type.String()),
+        'x"y': Type.Optional(Type.Number()),
+        nested: Type.Optional(
+          Type.Object({
+            tag: Type.String(),
+            flag: Type.Boolean(),
+            rank: Type.Number(),
+          }),
+        ),
+        items: Type.Optional(
+          Type.Array(
+            Type.Object({
+              k: Type.String(),
+              v: Type.Number(),
+              ok: Type.Boolean(),
+            }),
+          ),
+        ),
+      }),
+    );
+
+    const { compileResponseProcessor } = await import("../src/validation/response-serializer.ts");
+    const enc = compileResponseProcessor(Dto, "strip", 200, 200, false)!.syncSerializer!;
+
+    const full = {
+      id: 'u"1\n\\',
+      count: Number.POSITIVE_INFINITY,
+      active: false,
+      note: "hello",
+      "a-b": "dash",
+      'x"y': 7,
+      nested: { tag: "t", flag: true, rank: 2, secret: "drop" },
+      items: [
+        { k: "a", v: 1, ok: true, leak: "drop" },
+        { k: "b", v: Number.NaN, ok: false, leak: "drop" },
+      ],
+      topSecret: "drop",
+    };
+    const expectedFull = {
+      id: 'u"1\n\\',
+      count: null,
+      active: false,
+      note: "hello",
+      "a-b": "dash",
+      'x"y': 7,
+      nested: { tag: "t", flag: true, rank: 2 },
+      items: [
+        { k: "a", v: 1, ok: true },
+        { k: "b", v: null, ok: false },
+      ],
+    };
+    expect(enc(full, 200)).toBe(JSON.stringify(expectedFull));
+
+    // All optional fields omitted / undefined
+    expect(enc({ secret: 1 }, 200)).toBe("{}");
+    expect(enc({ id: undefined, count: undefined, active: undefined }, 200)).toBe("{}");
+
+    // toJSON() override
+    expect(
+      enc(
+        {
+          id: "wrong",
+          toJSON: () => ({ id: "right", count: 3, active: true, extra: "drop" }),
+        },
+        200,
+      ),
+    ).toBe(JSON.stringify({ id: "right", count: 3, active: true }));
+
+    // Non-object / array fallback
+    expect(enc("raw", 200)).toBe('"raw"');
+    expect(enc(null, 200)).toBe("null");
+  });
 });

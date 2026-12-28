@@ -4,8 +4,19 @@ import { HttpDefinitionError } from "../errors/index.ts";
 import type { HttpModuleOptions } from "../module.ts";
 import { assertOptionKeys } from "../option-keys.ts";
 import { normalizePrefix } from "../routing/path.ts";
-import { createSessionManager, type SessionManager } from "../session/index.ts";
+import {
+  createSessionManager,
+  DISABLED_SESSION_MANAGER,
+  type SessionManager,
+} from "../session/index.ts";
 import type { ResponseSchemaMode } from "../validation/index.ts";
+import type { WebSocketPubSubAdapter } from "../ws/pubsub.ts";
+import {
+  DEFAULT_IDLE_SHRINK_MS,
+  DEFAULT_ROUTE_LOW_WATER,
+  DEFAULT_ROUTE_POOL_MAX,
+  type NormalizedPoolConfig,
+} from "./pool-registry.ts";
 import { checkPort } from "./utils.ts";
 import { isBoolean, isFunc, isString } from "@sunxjs/core/internal";
 
@@ -19,7 +30,9 @@ export interface ParsedHttpServerOptions {
   readonly banner: boolean;
   readonly drainDelay: number;
   readonly shutdownTimeout: number;
+  readonly pool: NormalizedPoolConfig;
   readonly sessionManager: SessionManager;
+  readonly wsPubSub: WebSocketPubSubAdapter | undefined;
 }
 
 export function parseHttpServerOptions(options: HttpModuleOptions): ParsedHttpServerOptions {
@@ -33,6 +46,8 @@ export function parseHttpServerOptions(options: HttpModuleOptions): ParsedHttpSe
     "server",
     "session",
     "shutdown",
+    "pool",
+    "websocket",
     "onError",
     "onSettled",
     "timeout",
@@ -58,6 +73,34 @@ export function parseHttpServerOptions(options: HttpModuleOptions): ParsedHttpSe
       "timeout",
       "allowDuringDrain",
     ]);
+  }
+  if (options.pool !== undefined) {
+    assertOptionKeys("HttpModule.pool", options.pool, [
+      "maxPerRoute",
+      "idleLowWater",
+      "idleShrinkMs",
+    ]);
+  }
+  if (options.websocket !== undefined) {
+    assertOptionKeys("HttpModule.websocket", options.websocket, ["pubsub"]);
+    const ps = options.websocket.pubsub;
+    if (ps !== undefined && (!isFunc(ps.publish) || !isFunc(ps.subscribe))) {
+      throw new HttpDefinitionError(
+        "HttpModule.websocket.pubsub must implement publish() and subscribe().",
+      );
+    }
+  }
+  const maxPerRoute = options.pool?.maxPerRoute ?? DEFAULT_ROUTE_POOL_MAX;
+  const idleLowWater = options.pool?.idleLowWater ?? DEFAULT_ROUTE_LOW_WATER;
+  const idleShrinkMs = options.pool?.idleShrinkMs ?? DEFAULT_IDLE_SHRINK_MS;
+  if (!Number.isInteger(maxPerRoute) || maxPerRoute < 0) {
+    throw new HttpDefinitionError("pool.maxPerRoute must be a non-negative integer.");
+  }
+  if (!Number.isInteger(idleLowWater) || idleLowWater < 0) {
+    throw new HttpDefinitionError("pool.idleLowWater must be a non-negative integer.");
+  }
+  if (!Number.isFinite(idleShrinkMs) || idleShrinkMs < 0) {
+    throw new HttpDefinitionError("pool.idleShrinkMs must be a non-negative number.");
   }
   if (options.onSettled !== undefined && !isFunc(options.onSettled)) {
     throw new HttpDefinitionError("HttpModuleOptions.onSettled must be a function.");
@@ -108,6 +151,11 @@ export function parseHttpServerOptions(options: HttpModuleOptions): ParsedHttpSe
     banner: options.banner ?? (env !== "production" && env !== "test"),
     drainDelay,
     shutdownTimeout,
-    sessionManager: createSessionManager(options.session),
+    pool: { maxPerRoute, idleLowWater: Math.min(idleLowWater, maxPerRoute), idleShrinkMs },
+    sessionManager:
+      options.session === false
+        ? (DISABLED_SESSION_MANAGER as unknown as SessionManager)
+        : createSessionManager(options.session),
+    wsPubSub: options.websocket?.pubsub,
   };
 }

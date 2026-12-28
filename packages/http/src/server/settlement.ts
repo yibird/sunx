@@ -8,6 +8,7 @@ import { serializeBody } from "../routing/response.ts";
 import { isTrackedStream, type TrackedStream } from "../sse/runtime.ts";
 import type { HttpContext } from "../types.ts";
 import { MAX_FREE, type RequestTracker } from "./tracker.ts";
+import { trimFreelist } from "./pool-registry.ts";
 import type { AsyncSettleSlot, RouteRuntime, WheelSlot } from "./types.ts";
 
 /**
@@ -60,6 +61,13 @@ export class RequestSettlement {
 
   setErrorFilter(filter: ErrorFilter): void {
     this._errorFilter = filter;
+  }
+
+  /** Trims the shared `AsyncSettleSlot` freelist down to at most `keep` nodes. */
+  shrinkFreePool(keep: number): void {
+    const trimmed = trimFreelist(this._freeSettle, keep);
+    this._freeSettle = trimmed.head;
+    this._freeSettleSize = trimmed.size;
   }
 
   logDispose = (p: Promise<void> | undefined): void => {

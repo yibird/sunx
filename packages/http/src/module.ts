@@ -14,10 +14,11 @@ import type { ModuleInput, ModuleRegistry, ProviderDependency, ProviderLike } fr
 import type { ResolvedDependencies } from "@sunxjs/core";
 import { getControllerMetadata } from "./decorators/metadata.ts";
 import { HttpDefinitionError, type ErrorFilterClass } from "./errors/index.ts";
-import { HttpServer, type HttpServerSettings } from "./server/index.ts";
+import { HttpServer, type HttpPoolOptions, type HttpServerSettings } from "./server/index.ts";
 import type { SessionOptions } from "./session/index.ts";
 import type { RegisteredMiddleware, RegisteredMiddlewareFn } from "./types.ts";
 import type { ResponseSchemaMode } from "./validation/index.ts";
+import type { HttpWebSocketOptions } from "./ws/pubsub.ts";
 import type { GatewayInput } from "./ws/index.ts";
 import { isArray, isFunc, isString, isSymbol } from "@sunxjs/core/internal";
 
@@ -65,6 +66,10 @@ export interface HttpModuleOptions {
   /** 内置服务端 Session 配置（不传或 `true` 默认启用惰性 `MemorySessionStore`；传 `false` 禁用）。 */
   readonly session?: boolean | SessionOptions<object>;
   readonly shutdown?: HttpShutdownOptions;
+  /** 可选对象池上限与空闲收缩策略（降低多路由突发流量后的稳态 RSS）。 */
+  readonly pool?: HttpPoolOptions;
+  /** 可选 WebSocket 扩展配置（例如跨进程 `pubsub` 适配器）。 */
+  readonly websocket?: HttpWebSocketOptions;
   readonly onError?: ErrorFilterClass;
   /** Once per dispatched HTTP request, on final response or earlier client cancellation. */
   readonly onSettled?: (event: HttpSettledEvent) => void;
@@ -79,7 +84,7 @@ export interface HttpModuleOptions {
 export type HttpModuleAsyncOptions<D extends readonly ProviderDependency[] = readonly []> =
   AsyncModuleConfig<Omit<HttpModuleOptions, "imports"> | undefined | void, D>;
 
-export const HTTP_OPTIONS = createToken<HttpModuleOptions>("sunx:http:options");
+export const HTTP_OPTIONS = /* @__PURE__ */ createToken<HttpModuleOptions>("sunx:http:options");
 
 function controllerFromProvider(p: ProviderLike): InjectionToken<object> | undefined {
   let token: unknown, value: unknown;
@@ -127,7 +132,7 @@ export function controllersFromModules(
   return Object.freeze(entries);
 }
 
-const HTTP_BASE = defineModule({ name: "HttpModule" });
+const HTTP_BASE = /* @__PURE__ */ defineModule({ name: "HttpModule" });
 
 function buildModule(
   imports: readonly ModuleInput[] | undefined,

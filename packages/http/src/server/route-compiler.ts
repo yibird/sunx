@@ -8,16 +8,18 @@ import { composeMiddleware, usesBodyLimit, type MiddlewareHandler } from "../mid
 import {
   buildSerializedJsonResponse,
   isBodylessStatus,
-  serializeBody,
+  normalizeResult,
   prepareResponseHeaders,
+  serializeBody,
 } from "../routing/response.ts";
 import type { DiscoveredRoute } from "../routing/types.ts";
 import { isTrackedStream, prepareSseResult } from "../sse/runtime.ts";
+import { HttpDefinitionError } from "../errors/index.ts";
 import type { HttpContext, RegisteredMiddleware as HttpMiddleware } from "../types.ts";
 import { isSchemaAdapter, isStandardSchema } from "../validation/schema.ts";
 import type { RouteInput } from "../validation/types.ts";
 import type { ServerCompileDeps } from "./compiler.ts";
-import { RouteRuntimeRecord, type RouteRuntime } from "./types.ts";
+import { RouteRuntimeRecord, type RouteRuntime, type StaticRouteEntry } from "./types.ts";
 
 export interface LazyValidationHelpers {
   readonly compileHandlerInputFactory: typeof import("../context/handler-input.ts").compileHandlerInputFactory;
@@ -118,7 +120,10 @@ export function buildRouteRuntime(
     !isSse && deps.options.onError === undefined && deps.currentErrorFilter === undefined;
   const bodyOnlyInvoker =
     isBodyOnlySchema && schemas
-      ? validation!.compileBodyOnlyRouteInvoker(schemas, handlerFn, directValidationResponse)
+      ? validation!.compileBodyOnlyRouteInvoker(schemas, handlerFn, directValidationResponse, {
+          maxSize: deps.pools.maxPerRoute,
+          registry: deps.pools,
+        })
       : undefined;
   const syncInputInvoker =
     schemas && zeroArgFn === undefined && makeHandlerInput !== undefined
@@ -286,7 +291,14 @@ export function buildRouteRuntime(
         };
       }
     } else if (bodyOnlyInvoker !== undefined) {
-      terminal = (ctx) => settleThenableRespond(bodyOnlyInvoker(ctx as RequestContext), ctx);
+      terminal = (ctx) => {
+        try {
+          const res = bodyOnlyInvoker(ctx as RequestContext);
+          return isThenableObject(res) ? settleThenableRespond(res, ctx) : finishRespond(ctx, res);
+        } catch (e) {
+          return deps.mapError(e, ctx);
+        }
+      };
     } else if (syncInputInvoker !== undefined) {
       terminal = (ctx) => {
         try {
@@ -320,7 +332,10 @@ export function buildRouteRuntime(
         }
       };
     }
-    chain = composeMiddleware(mw, terminal);
+    chain = composeMiddleware(mw, terminal, {
+      maxSize: deps.pools.maxPerRoute,
+      registry: deps.pools,
+    });
   }
 
   const liveTpl = createRouteContextTemplate(
@@ -359,4 +374,54 @@ export function buildRouteRuntime(
     !fast && usesBodyLimit(mw),
     liveTpl,
   );
+}
+
+/**
+ * Evaluates a `static: true` constant GET/HEAD route once during boot and snapshots its bytes,
+ * status, and headers for Bun native static `Response` registration and `app.inject()` parity.
+ */
+export async function compileStaticRouteEntry(
+  route: DiscoveredRoute,
+  runtime: RouteRuntime,
+): Promise<StaticRouteEntry> {
+  const { method, path, controller, handler } = route.info;
+  if (method !== "GET" && method !== "HEAD") {
+    throw new HttpDefinitionError(
+      `Route "${method} ${path}" (${controller}.${handler}) cannot use static: true; only GET and HEAD are supported.`,
+    );
+  }
+  let raw: unknown;
+  try {
+    raw = route.elideThis ? route.rawHandler() : route.rawHandler.call(route.controller);
+  } catch (cause) {
+    throw new HttpDefinitionError(
+      `Static route "${method} ${path}" (${controller}.${handler}) threw during pre-rendering.`,
+      { cause },
+    );
+  }
+  if (isThenableObject(raw) || isTrackedStream(raw)) {
+    throw new HttpDefinitionError(
+      `Static route "${method} ${path}" (${controller}.${handler}) must return a synchronous constant value, not a Promise or stream.`,
+    );
+  }
+  const res = normalizeResult(
+    raw as never,
+    runtime.preparedHeaders,
+    runtime.status,
+    runtime.defaultStatus,
+    runtime.syncResponseSerializer,
+  );
+  const body =
+    method === "HEAD" || res.body === null
+      ? new Uint8Array(0)
+      : new Uint8Array(await res.arrayBuffer());
+  const headers: [string, string][] = [];
+  res.headers.forEach((value, key) => {
+    headers.push([key, value]);
+  });
+  return {
+    body,
+    status: res.status,
+    headers,
+  };
 }

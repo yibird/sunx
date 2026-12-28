@@ -1,4 +1,5 @@
 // @sunxjs/transform-ignore
+export { DISABLED_SESSION_MANAGER, type DisabledSessionManager } from "./disabled.ts";
 export { getSession, HttpSession } from "./http-session.ts";
 export {
   createSessionManager,

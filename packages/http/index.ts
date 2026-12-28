@@ -20,9 +20,11 @@ export type {
 
 export { HttpServer } from "./src/server/index.ts";
 export type {
+  HttpPoolOptions,
   HttpServerSettings,
   HttpServerState,
   InjectRequestOptions,
+  RouteInspection,
   TrustedProxiesOption,
 } from "./src/server/index.ts";
 
@@ -64,6 +66,11 @@ export type {
   UpgradeDecision,
   UpgradeResult,
 } from "./src/ws/types.ts";
+export type {
+  HttpWebSocketOptions,
+  WebSocketPubSubAdapter,
+  WebSocketPubSubMessage,
+} from "./src/ws/pubsub.ts";
 
 export { ManagedStream } from "./src/managed-stream.ts";
 export { Sse } from "./src/sse/decorator.ts";

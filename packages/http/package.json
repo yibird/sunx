@@ -39,6 +39,22 @@
     "./typebox": {
       "types": "./dist/src/validation/typebox.d.ts",
       "default": "./dist/src/validation/typebox.js"
+    },
+    "./cluster": {
+      "types": "./dist/src/cluster.d.ts",
+      "default": "./dist/src/cluster.js"
+    },
+    "./pubsub": {
+      "types": "./dist/src/ws/pubsub.d.ts",
+      "default": "./dist/src/ws/pubsub.js"
+    },
+    "./client": {
+      "types": "./dist/src/client.d.ts",
+      "default": "./dist/src/client.js"
+    },
+    "./hmr": {
+      "types": "./dist/src/hmr.d.ts",
+      "default": "./dist/src/hmr.js"
     }
   },
   "files": [

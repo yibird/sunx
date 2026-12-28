@@ -15,12 +15,14 @@ import type { SessionManager } from "../session/index.ts";
 import { StreamRegistry, type TrackedStream } from "../sse/runtime.ts";
 import type { HttpMethod, RegisteredMiddleware as HttpMiddleware, RouteInfo } from "../types.ts";
 import type { ResponseSchemaMode } from "../validation/types.ts";
+import type { WebSocketPubSubAdapter } from "../ws/pubsub.ts";
 import type { WebSocketRuntime } from "../ws/runtime.ts";
 import type { GatewayRuntime, GatewaySocketData } from "../ws/types.ts";
 import { compileHttpServer } from "./compiler.ts";
 import { HttpDispatcher } from "./dispatch.ts";
 import { nativeRoutes } from "./native-routes.ts";
 import { parseHttpServerOptions } from "./options.ts";
+import { DEFAULT_SHARED_LOW_WATER, PoolRegistry } from "./pool-registry.ts";
 import { RequestSettlement } from "./settlement.ts";
 import { RequestTracker } from "./tracker.ts";
 import {
@@ -32,10 +34,17 @@ import {
   type HttpServerSettings,
   type HttpServerState,
   type InjectRequestOptions,
+  type RouteInspection,
   type RouteRuntime,
 } from "./types.ts";
 import { checkPort, toInjectRequest } from "./utils.ts";
 import { isBoolean, isFunc, isPromise } from "@sunxjs/core/internal";
+
+function toPubSubPayload(data: string | ArrayBufferView | ArrayBuffer): string | Uint8Array {
+  if (typeof data === "string") return data;
+  if (data instanceof ArrayBuffer) return new Uint8Array(data.slice(0));
+  return new Uint8Array(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength));
+}
 
 /**
  * Bun-native HTTP & WebSocket server hosting `@sunxjs/http` routes, middleware, SSE, and gateways.
@@ -58,7 +67,11 @@ export class HttpServer {
   readonly #drainDelay: number;
   readonly #shutdownTimeout: number;
   readonly #tracker = new RequestTracker<RequestContext>();
+  readonly #pools: PoolRegistry;
   readonly #sessionManager: SessionManager;
+  readonly #wsPubSub: WebSocketPubSubAdapter | undefined;
+  readonly #nodeId = crypto.randomUUID();
+  #wsPubSubUnsubscribe: (() => void | Promise<void>) | undefined;
   readonly #settle: RequestSettlement;
   readonly #dispatcher: HttpDispatcher;
   #websocket: WebSocketRuntime | undefined;
@@ -76,6 +89,16 @@ export class HttpServer {
   #routes: readonly RouteInfo[] = [];
   #runtimes: readonly RouteRuntime[] = [];
   #gatewayRuntimes: readonly GatewayRuntime[] = [];
+  #nativeRouteTable: Record<string, Record<string, BunRouteHandler | Response>> | undefined =
+    undefined;
+  #staticNativeRoutes:
+    | Array<{
+        readonly path: string;
+        readonly method: HttpMethod;
+        readonly handler: BunRouteHandler;
+        readonly route: RouteRuntime;
+      }>
+    | undefined = undefined;
   #routeMatcher: CompiledRouteMatcher<RouteRuntime> | undefined = undefined;
   #lastStaticUrl: string | undefined = undefined;
   #lastStaticMethod: string | undefined = undefined;
@@ -111,14 +134,19 @@ export class HttpServer {
     this.#drainDelay = parsed.drainDelay;
     this.#shutdownTimeout = parsed.shutdownTimeout;
     this.#sessionManager = parsed.sessionManager;
+    this.#wsPubSub = parsed.wsPubSub;
+    this.#pools = new PoolRegistry(parsed.pool);
+    this.#pools.register((keep) => this.#tracker.shrinkFreePool(keep), DEFAULT_SHARED_LOW_WATER);
     this.#settle = new RequestSettlement(logger, this.#tracker, (stream, ctx, headers) =>
       this.#trackStream(stream, ctx, headers),
     );
+    this.#pools.register((keep) => this.#settle.shrinkFreePool(keep), DEFAULT_SHARED_LOW_WATER);
     this.#dispatcher = new HttpDispatcher(
       options,
       this.#trustedProxies,
       this.#timeout,
       this.#tracker,
+      this.#pools,
       this.#sessionManager,
       this.#settle,
       this.#serverRef,
@@ -174,6 +202,33 @@ export class HttpServer {
     return this.#tracker.size;
   }
 
+  /** Manually trims all shared and per-route freelist pools to `lowWater` (or configured default). */
+  shrinkPools(lowWater?: number): void {
+    this.#pools.shrinkAll(lowWater);
+  }
+
+  /** Returns diagnostic inspection metadata (including dispatch tier) for all compiled routes. */
+  inspectRoutes(): readonly RouteInspection[] {
+    return this.#runtimes.map((rt) => ({
+      method: rt.info.method,
+      path: rt.info.path,
+      controller: rt.info.controller,
+      handler: rt.info.handler,
+      sse: rt.info.sse,
+      tier:
+        rt.staticEntry !== undefined
+          ? "static"
+          : rt.fast
+            ? rt.invokeZero !== undefined
+              ? "tier1"
+              : "tier2"
+            : "tier3",
+      middlewareCount: rt.middlewares?.length ?? 0,
+      timeout: rt.timeout,
+      hasValidation: rt.info.jsonSchema !== undefined || rt.info.response !== undefined,
+    }));
+  }
+
   use(...middlewares: readonly MiddlewareInput[]): this {
     if (this.#state !== "idle" || this.#compiled || this.#compiling !== undefined) {
       throw new HttpDefinitionError(
@@ -214,7 +269,43 @@ export class HttpServer {
   }
 
   publish(topic: string, data: string | ArrayBufferView | ArrayBuffer, compress?: boolean): number {
-    return this.#server ? this.#server.publish(topic, data as never, compress) : 0;
+    const localCount = this.#server ? this.#server.publish(topic, data as never, compress) : 0;
+    if (this.#wsPubSub !== undefined && this.#server !== undefined) {
+      const payload = toPubSubPayload(data);
+      void Promise.resolve(
+        this.#wsPubSub.publish({
+          origin: this.#nodeId,
+          topic,
+          payload,
+          ...(compress === undefined ? {} : { compress }),
+        }),
+      ).catch((cause) => {
+        this.#logger.error("WebSocket pub/sub publish failed", cause, {
+          event: "http.ws.pubsubPublishFailed",
+          topic,
+        });
+      });
+    }
+    return localCount;
+  }
+
+  /** Publishes locally and awaits cross-process WebSocket pub/sub fan-out. */
+  async publishAll(
+    topic: string,
+    data: string | ArrayBufferView | ArrayBuffer,
+    compress?: boolean,
+  ): Promise<number> {
+    const localCount = this.#server ? this.#server.publish(topic, data as never, compress) : 0;
+    if (this.#wsPubSub !== undefined && this.#server !== undefined) {
+      const payload = toPubSubPayload(data);
+      await this.#wsPubSub.publish({
+        origin: this.#nodeId,
+        topic,
+        payload,
+        ...(compress === undefined ? {} : { compress }),
+      });
+    }
+    return localCount;
   }
 
   /** Dispatches an in-process request (`app.inject()` / unit tests), mirroring live TCP behavior. */
@@ -429,6 +520,7 @@ export class HttpServer {
       if (this.#state !== "starting" || this.#drainRequested) return;
       this.#state = "listening";
       this.#dispatcher.gated = false;
+      this.#activateStaticNativeRoutes();
     });
     this.lifecycle.signal.addEventListener(
       "abort",
@@ -510,6 +602,7 @@ export class HttpServer {
     this.#dispatcher.gated = true;
     this.#tracker.draining = true;
     this.#state = "draining";
+    this.#deactivateStaticNativeRoutes();
     // Publish the shared promise before a stream close callback can re-enter drain/dispose.
     return (this.#shutdown = (this.#starting ?? Promise.resolve()).then(() =>
       this.#drainInternal(),
@@ -522,11 +615,15 @@ export class HttpServer {
     includePendingCleanups: boolean,
   ): Promise<void> {
     if (this.#tracker.disposed) return;
+    this.#pools.clearAll();
     this.#streams?.closeAll(reason);
     const contexts = this.#tracker.active();
     this.#tracker.disposed = true;
     this.#tracker.clear();
+    const unsub = this.#wsPubSubUnsubscribe;
+    this.#wsPubSubUnsubscribe = undefined;
     const results = await Promise.allSettled([
+      unsub ? Promise.resolve().then(() => unsub()) : Promise.resolve(),
       this.#websocket?.dispose(socketReason, includePendingCleanups),
       ...contexts.map(async (c) => c.dispose()),
     ]);
@@ -567,6 +664,7 @@ export class HttpServer {
       telemetryMiddleware: this.#telemetryMiddleware,
       serverRef: this.#serverRef,
       tracker: this.#tracker,
+      pools: this.#pools,
       sessionManager: this.#sessionManager,
       currentErrorFilter: this.#settle.errorFilter,
       mapError: this.#settle.mapError,
@@ -595,15 +693,34 @@ export class HttpServer {
   async #start(): Promise<void> {
     const startedAt = performance.now();
     await this.#ensureCompiled();
-    const table: Record<string, Record<string, BunRouteHandler>> = Object.create(null);
+    const table: Record<string, Record<string, BunRouteHandler | Response>> = Object.create(null);
+    const staticEntries: Array<{
+      readonly path: string;
+      readonly method: HttpMethod;
+      readonly handler: BunRouteHandler;
+      readonly route: RouteRuntime;
+    }> = [];
     let hasTable = false;
     for (const { path, method, route } of nativeRoutes(this.#runtimes)) {
       const handler = this.#dispatcher.buildNativeHandler(route, method);
-      (table[path] ??= {})[method] = this.#options.onSettled
-        ? (req, srv) => this.#observe(req, route.info.path, () => handler(req, srv))
-        : handler;
+      if (route.staticEntry !== undefined && this.#options.onSettled === undefined) {
+        staticEntries.push({ path, method, handler, route });
+        const entry = route.staticEntry;
+        (table[path] ??= {})[method] = this.#dispatcher.gated
+          ? handler
+          : new Response(method === "HEAD" || entry.body.byteLength === 0 ? null : entry.body, {
+              status: entry.status,
+              headers: entry.headers,
+            });
+      } else {
+        (table[path] ??= {})[method] = this.#options.onSettled
+          ? (req, srv) => this.#observe(req, route.info.path, () => handler(req, srv))
+          : handler;
+      }
       hasTable = true;
     }
+    this.#nativeRouteTable = hasTable ? table : undefined;
+    this.#staticNativeRoutes = staticEntries.length > 0 ? staticEntries : undefined;
     if (this.#gatewayRuntimes.length > 0) {
       const { WebSocketRuntime } = await import("../ws/runtime.ts");
       this.#websocket = new WebSocketRuntime(
@@ -632,11 +749,20 @@ export class HttpServer {
       fetch: this.#dispatch.bind(this),
     };
     this.#server = Bun.serve<GatewaySocketData>(
-      this.#websocket ? { ...options, websocket: this.#websocket.handler } : options,
+      this.#websocket
+        ? ({ ...options, websocket: this.#websocket.handler } as never)
+        : (options as never),
     );
     this.#serverRef.current = this.#server;
     this.#url = this.#server.url.href;
     this.#port = this.#server.port;
+    if (this.#wsPubSub !== undefined) {
+      this.#wsPubSubUnsubscribe = await this.#wsPubSub.subscribe((msg) => {
+        if (msg.origin === this.#nodeId || !this.#server) return;
+        this.#server.publish(msg.topic, msg.payload as never, msg.compress);
+      });
+    }
+    this.#pools.startIdleShrink(() => this.#tracker.size === 0);
     if (this.#logRoutes) {
       for (const r of this.#routes) {
         const verb = r.sse ? "SSE" : r.method;
@@ -662,6 +788,40 @@ export class HttpServer {
         if (this.#state === "listening") this.#announceListening(startedAt);
       });
     } else if (!this.#drainRequested) this.#announceListening(startedAt);
+  }
+
+  #activateStaticNativeRoutes(): void {
+    const server = this.#server;
+    const table = this.#nativeRouteTable;
+    const entries = this.#staticNativeRoutes;
+    if (!server || !table || !entries || this.#drainRequested) return;
+    for (const item of entries) {
+      const entry = item.route.staticEntry!;
+      (table[item.path] ??= {})[item.method] = new Response(
+        item.method === "HEAD" || entry.body.byteLength === 0 ? null : entry.body,
+        { status: entry.status, headers: entry.headers },
+      );
+    }
+    server.reload({
+      routes: table as never,
+      fetch: this.#dispatch.bind(this) as never,
+      ...(this.#websocket ? { websocket: this.#websocket.handler } : {}),
+    } as never);
+  }
+
+  #deactivateStaticNativeRoutes(): void {
+    const server = this.#server;
+    const table = this.#nativeRouteTable;
+    const entries = this.#staticNativeRoutes;
+    if (!server || !table || !entries) return;
+    for (const item of entries) {
+      (table[item.path] ??= {})[item.method] = item.handler;
+    }
+    server.reload({
+      routes: table as never,
+      fetch: this.#dispatch.bind(this) as never,
+      ...(this.#websocket ? { websocket: this.#websocket.handler } : {}),
+    } as never);
   }
 
   #announceListening(startedAt: number): void {

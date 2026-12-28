@@ -6,6 +6,7 @@ import type { CompiledTrustedProxies } from "../context/ip.ts";
 import {
   createRouteContextTemplate,
   RequestContext,
+  type PooledChainSlot,
   type RouteContextTemplate,
 } from "../context/request-context.ts";
 import { HttpError, notFound, unavailable } from "../errors/index.ts";
@@ -19,23 +20,37 @@ import type { SessionManager } from "../session/index.ts";
 import { isTrackedStream } from "../sse/runtime.ts";
 import type { HttpMethod, RegisteredMiddleware as HttpMiddleware, HttpSyncNext } from "../types.ts";
 import type { GatewaySocketData } from "../ws/index.ts";
+import { trimFreelist, type PoolRegistry } from "./pool-registry.ts";
 import type { RequestSettlement } from "./settlement.ts";
-import { MAX_FREE, type RequestTracker } from "./tracker.ts";
+import type { RequestTracker } from "./tracker.ts";
 import type { BunRouteHandler, RouteRuntime } from "./types.ts";
 import { unmatchedInfo } from "./utils.ts";
 
 const AsyncFunction = (async () => {}).constructor;
-const MAX_CHAIN_POOL = 2_048;
 
 /**
  * Conservative static check used only to decide whether to probe a promise with `Bun.peek`.
- * An `async` function that executes an `await` can never resolve synchronously before returning,
- * so skipping the probe keeps the pending path identical to the baseline hot path. False positives
- * (comments/strings) merely skip the optimization.
+ * An `async` function containing `await` rarely resolves synchronously before returning.
  */
 function containsAwait(fn: Function): boolean {
   const src = Function.prototype.toString.call(fn);
   return src.includes("[native code]") || /\bawait\b/.test(src);
+}
+
+function fastFinishResponse(
+  val: unknown,
+  ctx: RequestContext,
+  tracker: RequestTracker<RequestContext>,
+): Response | undefined {
+  if (val instanceof Response && ctx._bag === undefined && ctx._chainSlot === undefined) {
+    ctx._closed = true;
+    ctx._trackIdx = -2;
+    if (tracker._count > 0 && --tracker._count === 0 && tracker._idleResolve !== undefined) {
+      tracker._resolveIdle();
+    }
+    return val;
+  }
+  return undefined;
 }
 
 interface Tier2SettleSlot {
@@ -45,18 +60,23 @@ interface Tier2SettleSlot {
   readonly onErr: (err: unknown) => Response | Promise<Response>;
 }
 
-function createTier2SlotFactory(
+interface Tier2SlotPool {
+  head: Tier2SettleSlot | undefined;
+  size: number;
+  readonly maxSize: number;
+  create(): Tier2SettleSlot;
+}
+
+function createTier2SlotPool(
   route: RouteRuntime,
   settle: RequestSettlement,
   tracker: RequestTracker<RequestContext>,
-): {
-  head: Tier2SettleSlot | undefined;
-  size: number;
-  create(): Tier2SettleSlot;
-} {
-  const pool = {
-    head: undefined as Tier2SettleSlot | undefined,
+  pools: PoolRegistry,
+): Tier2SlotPool {
+  const pool: Tier2SlotPool = {
+    head: undefined,
     size: 0,
+    maxSize: pools.maxPerRoute,
     create(): Tier2SettleSlot {
       const s: Tier2SettleSlot = {
         ctx: undefined,
@@ -64,24 +84,17 @@ function createTier2SlotFactory(
         onOk: (val: unknown): Response | Promise<Response> => {
           const c = s.ctx!;
           s.ctx = undefined;
-          if (pool.size < MAX_FREE) {
+          if (pool.size < pool.maxSize) {
             s.free = pool.head;
             pool.head = s;
             pool.size++;
           }
-          if (val instanceof Response && c._bag === undefined && c._chainSlot === undefined) {
-            c._closed = true;
-            c._trackIdx = -2;
-            if (tracker._count > 0 && --tracker._count === 0 && tracker._idleResolve !== undefined)
-              tracker._resolveIdle();
-            return val;
-          }
-          return settle._finishFastSlow(route, c, val);
+          return fastFinishResponse(val, c, tracker) ?? settle._finishFastSlow(route, c, val);
         },
         onErr: (err: unknown): Response | Promise<Response> => {
           const c = s.ctx!;
           s.ctx = undefined;
-          if (pool.size < MAX_FREE) {
+          if (pool.size < pool.maxSize) {
             s.free = pool.head;
             pool.head = s;
             pool.size++;
@@ -92,69 +105,95 @@ function createTier2SlotFactory(
       return s;
     },
   };
+  pools.register((keep) => {
+    const trimmed = trimFreelist(pool.head, keep);
+    pool.head = trimmed.head;
+    pool.size = trimmed.size;
+  });
   return pool;
 }
 
-/**
- * Route-local monomorphic async settlement pool for untimed Tier 2 routes.
- * Captures `route`, `settle`, and `tracker` once per route so each request pays zero closure
- * allocations, zero `#private` brand checks, and inline fast-close + counter decrement.
- */
-function createTier2SettlePool(
+function settleWithTier2Pool(
+  pool: Tier2SlotPool,
+  res: Promise<unknown>,
+  ctx: RequestContext,
+): Response | Promise<Response> {
+  let slot = pool.head;
+  if (slot !== undefined) {
+    pool.head = slot.free;
+    slot.free = undefined;
+    pool.size--;
+  } else {
+    slot = pool.create();
+  }
+  slot.ctx = ctx;
+  return res.then(slot.onOk, slot.onErr);
+}
+
+/** Shared route-local async settler for untimed Tier 1/2 routes (with optional `Bun.peek`). */
+function createTier2SettleFn(
   route: RouteRuntime,
   settle: RequestSettlement,
   tracker: RequestTracker<RequestContext>,
+  pools: PoolRegistry,
   peekFulfilled = false,
 ): (res: Promise<unknown>, ctx: RequestContext) => Response | Promise<Response> {
-  const pool = createTier2SlotFactory(route, settle, tracker);
+  const pool = createTier2SlotPool(route, settle, tracker, pools);
   if (!peekFulfilled) {
-    return (res, ctx) => {
-      let slot = pool.head;
-      if (slot !== undefined) {
-        pool.head = slot.free;
-        slot.free = undefined;
-        pool.size--;
-      } else {
-        slot = pool.create();
-      }
-      slot.ctx = ctx;
-      return res.then(slot.onOk, slot.onErr);
-    };
+    return (res, ctx) => settleWithTier2Pool(pool, res, ctx);
   }
   return (res, ctx) => {
-    // Async handlers that contain no `await` can resolve before returning (`peek` exposes
-    // fulfilled promises synchronously), avoiding a pooled `.then()` continuation.
     if (peek.status(res) === "fulfilled") {
       const val = peek(res);
-      if (val instanceof Response && ctx._bag === undefined && ctx._chainSlot === undefined) {
-        ctx._closed = true;
-        ctx._trackIdx = -2;
-        if (tracker._count > 0 && --tracker._count === 0 && tracker._idleResolve !== undefined)
-          tracker._resolveIdle();
-        return val;
-      }
-      return settle._finishFastSlow(route, ctx, val);
+      return fastFinishResponse(val, ctx, tracker) ?? settle._finishFastSlow(route, ctx, val);
     }
-    let slot = pool.head;
-    if (slot !== undefined) {
-      pool.head = slot.free;
-      slot.free = undefined;
-      pool.size--;
-    } else {
-      slot = pool.create();
-    }
-    slot.ctx = ctx;
-    return res.then(slot.onOk, slot.onErr);
+    return settleWithTier2Pool(pool, res, ctx);
   };
 }
 
-interface FusedChainSlot {
+/** Shared slow-path handler for sync-typed Tier 2 routes returning Promises, thenables, or bodies. */
+function createTier2SlowHandler(
+  dispatcher: HttpDispatcher,
+  route: RouteRuntime,
+  settle: RequestSettlement,
+  tracker: RequestTracker<RequestContext>,
+  pools: PoolRegistry,
+  timeout: number,
+  peekFulfilled: boolean,
+): (ctx: RequestContext, res: unknown) => Response | Promise<Response> {
+  if (timeout === 0) {
+    const settleAsync = createTier2SettleFn(route, settle, tracker, pools, peekFulfilled);
+    return (ctx, res) => {
+      if (res instanceof Promise) {
+        ctx._trackIdx = -1;
+        tracker._count++;
+        if (ctx._bag !== undefined && ctx._bag.lifecycle !== undefined) tracker.track(ctx);
+        return settleAsync(res, ctx);
+      }
+      return dispatcher._finishNativeFastNonPromise(route, ctx, res);
+    };
+  }
+  return (ctx, res) => {
+    if (res instanceof Promise) {
+      if (peekFulfilled && peek.status(res) === "fulfilled") {
+        const val = peek(res);
+        return fastFinishResponse(val, ctx, tracker) ?? settle._finishFastSlow(route, ctx, val);
+      }
+      tracker.beginFast(ctx);
+      return settle.fastWithTimeout(res, route, ctx, timeout);
+    }
+    return dispatcher._finishNativeFastNonPromise(route, ctx, res);
+  };
+}
+
+interface FusedChainSlot extends PooledChainSlot {
   ctx: RequestContext | undefined;
   index: number;
   free: FusedChainSlot | undefined;
   next: HttpSyncNext;
   readonly onOk: (r: Response) => Response | Promise<Response>;
   readonly onErr: (err: unknown) => Response | Promise<Response>;
+  release(): void;
 }
 
 type MakeFusedStep = (slot: FusedChainSlot, downstream: HttpSyncNext) => HttpSyncNext;
@@ -166,38 +205,26 @@ function compileFusedStep(
   index: number,
 ): MakeFusedStep {
   const noThis = canElideThis(handle);
-  // Per ECMAScript §27.7.5.1, genuine AsyncFunctions never throw synchronously and always return a Promise.
   if (handle.constructor === AsyncFunction) {
-    if (noThis) {
-      return (slot, downstream) => () => {
-        if (slot.index >= index) return Promise.reject(new Error(NEXT_TWICE));
-        slot.index = index;
-        return handle(slot.ctx!, downstream) as Promise<Response>;
-      };
-    }
-    return (slot, downstream) => () => {
-      if (slot.index >= index) return Promise.reject(new Error(NEXT_TWICE));
-      slot.index = index;
-      return handle.call(current, slot.ctx!, downstream) as Promise<Response>;
-    };
-  }
-  if (noThis) {
-    return (slot, downstream) => () => {
-      if (slot.index >= index) return Promise.reject(new Error(NEXT_TWICE));
-      slot.index = index;
-      try {
-        const out = handle(slot.ctx!, downstream);
-        return direct || out instanceof Promise ? out : Promise.resolve(out);
-      } catch (err) {
-        return Promise.reject(err);
-      }
-    };
+    return noThis
+      ? (slot, downstream) => () => {
+          if (slot.index >= index) return Promise.reject(new Error(NEXT_TWICE));
+          slot.index = index;
+          return handle(slot.ctx!, downstream) as Promise<Response>;
+        }
+      : (slot, downstream) => () => {
+          if (slot.index >= index) return Promise.reject(new Error(NEXT_TWICE));
+          slot.index = index;
+          return handle.call(current, slot.ctx!, downstream) as Promise<Response>;
+        };
   }
   return (slot, downstream) => () => {
     if (slot.index >= index) return Promise.reject(new Error(NEXT_TWICE));
     slot.index = index;
     try {
-      const out = handle.call(current, slot.ctx!, downstream);
+      const out = noThis
+        ? handle(slot.ctx!, downstream)
+        : handle.call(current, slot.ctx!, downstream);
       return direct || out instanceof Promise ? out : Promise.resolve(out);
     } catch (err) {
       return Promise.reject(err);
@@ -205,11 +232,47 @@ function compileFusedStep(
   };
 }
 
+function buildTerminalStep(
+  slot: FusedChainSlot,
+  route: RouteRuntime,
+  len: number,
+  terminalDirect: boolean,
+  mapError: RequestSettlement["mapError"],
+): HttpSyncNext {
+  const { directTerminal, terminalZeroArg, rawHandler, controller, elideThis, terminalSlow } =
+    route;
+  const terminal = route.terminal!;
+  if (!directTerminal) {
+    return () => {
+      if (slot.index >= len) return Promise.reject(new Error(NEXT_TWICE));
+      slot.index = len;
+      const v = terminal(slot.ctx!);
+      return terminalDirect || v instanceof Promise ? v : Promise.resolve(v);
+    };
+  }
+  return () => {
+    if (slot.index >= len) return Promise.reject(new Error(NEXT_TWICE));
+    slot.index = len;
+    try {
+      const res = terminalZeroArg
+        ? elideThis
+          ? (rawHandler as () => unknown)()
+          : rawHandler.call(controller)
+        : rawHandler.call(controller, slot.ctx!);
+      if (res instanceof Response) return terminalDirect ? res : Promise.resolve(res);
+      const out = terminalSlow!(slot.ctx!, res);
+      return terminalDirect || out instanceof Promise ? out : Promise.resolve(out);
+    } catch (err) {
+      const mapped = mapError(err, slot.ctx!);
+      return terminalDirect || mapped instanceof Promise ? mapped : Promise.resolve(mapped);
+    }
+  };
+}
+
 /**
- * Compiles a single-slot fused native Tier 3 middleware handler (`timeout === 0`).
- * Fuses `ChainSlot` + `AsyncSettleSlot` into one route-local pooled `FusedChainSlot`, skips
- * redundant `RequestContext` / `_trackIdx` / `_chainSlot` guards, specializes `AsyncFunction`
- * steps, and invokes direct controller terminals with zero extra closure hops.
+ * Compiles a single-slot fused native Tier 3 middleware handler for both `timeout === 0`
+ * and `timeout > 0`. Synchronous responses and `Bun.peek`-fulfilled promises bypass
+ * `WheelSlot` allocation and `new Promise(...)` timeout wrapping completely (lazy timeout).
  */
 function buildFusedNativeMiddlewareHandler(
   dispatcher: HttpDispatcher,
@@ -217,6 +280,8 @@ function buildFusedNativeMiddlewareHandler(
   method: HttpMethod,
   settle: RequestSettlement,
   tracker: RequestTracker<RequestContext>,
+  pools: PoolRegistry,
+  timeout: number,
 ): BunRouteHandler {
   const mw = route.middlewares!;
   const len = mw.length;
@@ -233,20 +298,18 @@ function buildFusedNativeMiddlewareHandler(
     steps.push(compileFusedStep(mw[i]!, handles[i]!, sync[i - 1]!, i));
   }
   const liveTpl = route.liveTpl;
-  const Ctx = RequestContext;
   const capBody = route.captureBodyLength;
   const isGet = method === "GET";
-  const directTerminal = route.directTerminal;
-  const terminalZeroArg = route.terminalZeroArg;
-  const rawFn = route.rawHandler;
-  const ctrl = route.controller;
-  const elideThis = route.elideThis;
-  const terminalSlow = route.terminalSlow;
-  const terminal = route.terminal!;
-  const mapError = settle.mapError;
+  const maxPool = pools.maxPerRoute;
 
   let poolHead: FusedChainSlot | undefined;
   let poolSize = 0;
+
+  pools.register((keep) => {
+    const trimmed = trimFreelist(poolHead, keep);
+    poolHead = trimmed.head;
+    poolSize = trimmed.size;
+  });
 
   const releaseSlot = (s: FusedChainSlot): void => {
     if (s.ctx === undefined) return;
@@ -256,7 +319,7 @@ function buildFusedNativeMiddlewareHandler(
       s.index = len;
       return;
     }
-    if (poolSize < MAX_CHAIN_POOL) {
+    if (poolSize < maxPool) {
       s.free = poolHead;
       poolHead = s;
       poolSize++;
@@ -269,24 +332,11 @@ function buildFusedNativeMiddlewareHandler(
       index: 0,
       free: undefined,
       next: IGNORE_NEXT,
+      release: () => releaseSlot(slot),
       onOk: (r: Response): Response | Promise<Response> => {
         const c = slot.ctx!;
-        slot.ctx = undefined;
-        if (slot.index !== len) {
-          slot.index = len;
-        } else if (poolSize < MAX_CHAIN_POOL) {
-          slot.free = poolHead;
-          poolHead = slot;
-          poolSize++;
-        }
-        if (r instanceof Response && c._bag === undefined && c._chainSlot === undefined) {
-          c._closed = true;
-          c._trackIdx = -2;
-          if (tracker._count > 0 && --tracker._count === 0 && tracker._idleResolve !== undefined)
-            tracker._resolveIdle();
-          return r;
-        }
-        return settle._finishChainSlow(c, r);
+        releaseSlot(slot);
+        return fastFinishResponse(r, c, tracker) ?? settle._finishChainSlow(c, r);
       },
       onErr: (err: unknown): Response | Promise<Response> => {
         const c = slot.ctx!;
@@ -294,75 +344,23 @@ function buildFusedNativeMiddlewareHandler(
         return settle.finishError(c, err);
       },
     };
-    let step: HttpSyncNext;
-    if (directTerminal) {
-      if (terminalZeroArg) {
-        step = terminalDirect
-          ? () => {
-              if (slot.index >= len) return Promise.reject(new Error(NEXT_TWICE));
-              slot.index = len;
-              try {
-                const res = elideThis ? (rawFn as () => unknown)() : rawFn.call(ctrl);
-                return res instanceof Response ? res : terminalSlow!(slot.ctx!, res);
-              } catch (err) {
-                return mapError(err, slot.ctx!);
-              }
-            }
-          : () => {
-              if (slot.index >= len) return Promise.reject(new Error(NEXT_TWICE));
-              slot.index = len;
-              try {
-                const res = elideThis ? (rawFn as () => unknown)() : rawFn.call(ctrl);
-                if (res instanceof Response) return Promise.resolve(res);
-                const out = terminalSlow!(slot.ctx!, res);
-                return out instanceof Promise ? out : Promise.resolve(out);
-              } catch (err) {
-                const mapped = mapError(err, slot.ctx!);
-                return mapped instanceof Promise ? mapped : Promise.resolve(mapped);
-              }
-            };
-      } else {
-        step = terminalDirect
-          ? () => {
-              if (slot.index >= len) return Promise.reject(new Error(NEXT_TWICE));
-              slot.index = len;
-              try {
-                const res = rawFn.call(ctrl, slot.ctx!);
-                return res instanceof Response ? res : terminalSlow!(slot.ctx!, res);
-              } catch (err) {
-                return mapError(err, slot.ctx!);
-              }
-            }
-          : () => {
-              if (slot.index >= len) return Promise.reject(new Error(NEXT_TWICE));
-              slot.index = len;
-              try {
-                const res = rawFn.call(ctrl, slot.ctx!);
-                if (res instanceof Response) return Promise.resolve(res);
-                const out = terminalSlow!(slot.ctx!, res);
-                return out instanceof Promise ? out : Promise.resolve(out);
-              } catch (err) {
-                const mapped = mapError(err, slot.ctx!);
-                return mapped instanceof Promise ? mapped : Promise.resolve(mapped);
-              }
-            };
-      }
-    } else {
-      step = terminalDirect
-        ? () => {
-            if (slot.index >= len) return Promise.reject(new Error(NEXT_TWICE));
-            slot.index = len;
-            return terminal(slot.ctx!);
-          }
-        : () => {
-            if (slot.index >= len) return Promise.reject(new Error(NEXT_TWICE));
-            slot.index = len;
-            const v = terminal(slot.ctx!);
-            return v instanceof Promise ? v : Promise.resolve(v);
-          };
-    }
+    let step = buildTerminalStep(slot, route, len, terminalDirect, settle.mapError);
     for (let i = steps.length - 1; i >= 0; i--) step = steps[i]!(slot, step);
     slot.next = step;
+    return slot;
+  };
+
+  const acquireSlot = (ctx: RequestContext): FusedChainSlot => {
+    let slot = poolHead;
+    if (slot !== undefined) {
+      poolHead = slot.free;
+      slot.free = undefined;
+      poolSize--;
+    } else {
+      slot = createSlot();
+    }
+    slot.ctx = ctx;
+    slot.index = 0;
     return slot;
   };
 
@@ -376,107 +374,51 @@ function buildFusedNativeMiddlewareHandler(
       srv,
     );
 
+  const callFirst = (ctx: RequestContext, next: HttpSyncNext) =>
+    h0ElideThis ? h0(ctx, next) : h0.call(first, ctx, next);
+
   if (h0Async) {
-    if (capBody) {
-      return (req, srv) => {
-        if (dispatcher.gated) return onDrain(req, srv);
-        const ctx = new Ctx(req, liveTpl, undefined, undefined, true);
-        ctx._trackIdx = -1;
-        tracker._count++;
-        let slot = poolHead;
-        if (slot !== undefined) {
-          poolHead = slot.free;
-          slot.free = undefined;
-          poolSize--;
-        } else {
-          slot = createSlot();
-        }
-        slot.ctx = ctx;
-        slot.index = 0;
-        const out = (
-          h0ElideThis ? h0(ctx, slot.next) : h0.call(first, ctx, slot.next)
-        ) as Promise<Response>;
-        if (h0MaySettleSync && peek.status(out) === "fulfilled")
-          return slot.onOk(peek(out) as Response);
-        return out.then(slot.onOk, slot.onErr);
-      };
-    }
-    if (h0ElideThis) {
-      return (req, srv) => {
-        if (dispatcher.gated) return onDrain(req, srv);
-        const ctx = new Ctx(req, liveTpl);
-        ctx._trackIdx = -1;
-        tracker._count++;
-        let slot = poolHead;
-        if (slot !== undefined) {
-          poolHead = slot.free;
-          slot.free = undefined;
-          poolSize--;
-        } else {
-          slot = createSlot();
-        }
-        slot.ctx = ctx;
-        slot.index = 0;
-        const out = h0(ctx, slot.next) as Promise<Response>;
-        if (h0MaySettleSync && peek.status(out) === "fulfilled")
-          return slot.onOk(peek(out) as Response);
-        return out.then(slot.onOk, slot.onErr);
-      };
-    }
     return (req, srv) => {
       if (dispatcher.gated) return onDrain(req, srv);
-      const ctx = new Ctx(req, liveTpl);
+      const ctx = capBody
+        ? new RequestContext(req, liveTpl, undefined, undefined, true)
+        : new RequestContext(req, liveTpl);
       ctx._trackIdx = -1;
       tracker._count++;
-      let slot = poolHead;
-      if (slot !== undefined) {
-        poolHead = slot.free;
-        slot.free = undefined;
-        poolSize--;
-      } else {
-        slot = createSlot();
-      }
-      slot.ctx = ctx;
-      slot.index = 0;
-      const out = h0.call(first, ctx, slot.next) as Promise<Response>;
-      if (h0MaySettleSync && peek.status(out) === "fulfilled")
+      const slot = acquireSlot(ctx);
+      const out = callFirst(ctx, slot.next) as Promise<Response>;
+      if (h0MaySettleSync && peek.status(out) === "fulfilled") {
         return slot.onOk(peek(out) as Response);
+      }
+      if (timeout > 0) {
+        ctx._chainSlot = slot;
+        return settle.chainWithTimeout(out, ctx, timeout);
+      }
       return out.then(slot.onOk, slot.onErr);
     };
   }
 
   return (req, srv) => {
     if (dispatcher.gated) return onDrain(req, srv);
-    const ctx = capBody ? new Ctx(req, liveTpl, undefined, undefined, true) : new Ctx(req, liveTpl);
+    const ctx = capBody
+      ? new RequestContext(req, liveTpl, undefined, undefined, true)
+      : new RequestContext(req, liveTpl);
     ctx._trackIdx = -3;
-    let slot = poolHead;
-    if (slot !== undefined) {
-      poolHead = slot.free;
-      slot.free = undefined;
-      poolSize--;
-    } else {
-      slot = createSlot();
-    }
-    slot.ctx = ctx;
-    slot.index = 0;
+    const slot = acquireSlot(ctx);
     try {
-      let out = h0ElideThis ? h0(ctx, slot.next) : h0.call(first, ctx, slot.next);
+      let out = callFirst(ctx, slot.next);
       if (out instanceof Response) {
         releaseSlot(slot);
         if (ctx._bag === undefined && ctx._chainSlot === undefined) {
           ctx._closed = true;
           return out;
         }
-        if (ctx.fastClose()) {
-          if (ctx._chainSlot !== undefined) {
-            const cs = ctx._chainSlot;
-            ctx._chainSlot = undefined;
-            cs.release();
-          }
-          return out;
-        }
+        if (ctx.fastClose()) return out;
         tracker.beginFast(ctx);
-        return settle.finalize(ctx, ctx.applyCookies(out));
+        const done = settle.finalize(ctx, ctx.applyCookies(out));
+        return timeout > 0 && done instanceof Promise
+          ? settle.withTimeout(done, ctx, timeout)
+          : done;
       }
       if (!(out instanceof Promise)) {
         if (!isThenableObject(out)) {
@@ -485,20 +427,34 @@ function buildFusedNativeMiddlewareHandler(
         }
         out = Promise.resolve(out);
       }
+      if (timeout > 0) {
+        // Lazy timeout: only allocate WheelSlot when middleware returns a genuinely pending Promise.
+        if (peek.status(out as Promise<Response>) === "fulfilled") {
+          const val = peek(out as Promise<Response>);
+          releaseSlot(slot);
+          if (val instanceof Response && ctx.fastClose()) return val;
+          tracker.beginFast(ctx);
+          const done = settle._finishChainSlow(ctx, val);
+          return done instanceof Promise ? settle.withTimeout(done, ctx, timeout) : done;
+        }
+        ctx._chainSlot = slot;
+        tracker.beginFast(ctx);
+        return settle.chainWithTimeout(out as Promise<Response>, ctx, timeout);
+      }
       tracker.beginFast(ctx);
       return (out as Promise<Response>).then(slot.onOk, slot.onErr);
     } catch (err) {
       releaseSlot(slot);
       tracker.beginFast(ctx);
-      return settle.finishError(ctx, err);
+      const work = settle.finishError(ctx, err);
+      return timeout > 0 && work instanceof Promise ? settle.withTimeout(work, ctx, timeout) : work;
     }
   };
 }
 
 /**
  * Native handler for middleware routes whose first middleware statically ignores `next()`.
- * Skips per-route slot/closure-chain setup and settles its Response/Promise through the shared
- * middleware settlement pool while preserving chain error semantics.
+ * Supports both `timeout === 0` and lazy `timeout > 0` without slot/closure-chain setup.
  */
 function buildIgnoreNextNativeMiddlewareHandler(
   dispatcher: HttpDispatcher,
@@ -506,6 +462,7 @@ function buildIgnoreNextNativeMiddlewareHandler(
   method: HttpMethod,
   settle: RequestSettlement,
   tracker: RequestTracker<RequestContext>,
+  timeout: number,
 ): BunRouteHandler {
   const first = route.middlewares![0]!;
   const h0 = first.handle;
@@ -513,7 +470,6 @@ function buildIgnoreNextNativeMiddlewareHandler(
   const h0MaySettleSync = h0Async && !containsAwait(h0);
   const h0ElideThis = canElideThis(h0);
   const liveTpl = route.liveTpl;
-  const Ctx = RequestContext;
   const capBody = route.captureBodyLength;
   const isGet = method === "GET";
   const onDrain = (req: BunRequest, srv: Server<GatewaySocketData>) =>
@@ -525,39 +481,34 @@ function buildIgnoreNextNativeMiddlewareHandler(
       undefined,
       srv,
     );
+  const callFirst = (ctx: RequestContext) =>
+    h0ElideThis ? h0(ctx, IGNORE_NEXT) : h0.call(first, ctx, IGNORE_NEXT);
 
   if (h0Async) {
     return (req, srv) => {
       if (dispatcher.gated) return onDrain(req, srv);
       const ctx = capBody
-        ? new Ctx(req, liveTpl, undefined, undefined, true)
-        : new Ctx(req, liveTpl);
+        ? new RequestContext(req, liveTpl, undefined, undefined, true)
+        : new RequestContext(req, liveTpl);
       ctx._trackIdx = -1;
       tracker._count++;
-      const out = (
-        h0ElideThis ? h0(ctx, IGNORE_NEXT) : h0.call(first, ctx, IGNORE_NEXT)
-      ) as Promise<Response>;
+      const out = callFirst(ctx) as Promise<Response>;
       if (h0MaySettleSync && peek.status(out) === "fulfilled") {
         const val = peek(out);
-        if (val instanceof Response && ctx._bag === undefined && ctx._chainSlot === undefined) {
-          ctx._closed = true;
-          ctx._trackIdx = -2;
-          if (tracker._count > 0 && --tracker._count === 0 && tracker._idleResolve !== undefined)
-            tracker._resolveIdle();
-          return val;
-        }
-        return settle._finishChainSlow(ctx, val);
+        return fastFinishResponse(val, ctx, tracker) ?? settle._finishChainSlow(ctx, val);
       }
-      return settle.chain(out, ctx);
+      return timeout > 0 ? settle.chainWithTimeout(out, ctx, timeout) : settle.chain(out, ctx);
     };
   }
 
   return (req, srv) => {
     if (dispatcher.gated) return onDrain(req, srv);
-    const ctx = capBody ? new Ctx(req, liveTpl, undefined, undefined, true) : new Ctx(req, liveTpl);
+    const ctx = capBody
+      ? new RequestContext(req, liveTpl, undefined, undefined, true)
+      : new RequestContext(req, liveTpl);
     ctx._trackIdx = -3;
     try {
-      let out: unknown = h0ElideThis ? h0(ctx, IGNORE_NEXT) : h0.call(first, ctx, IGNORE_NEXT);
+      let out: unknown = callFirst(ctx);
       if (out instanceof Response) {
         if (ctx._bag === undefined && ctx._chainSlot === undefined) {
           ctx._closed = true;
@@ -565,7 +516,10 @@ function buildIgnoreNextNativeMiddlewareHandler(
         }
         if (ctx.fastClose()) return out;
         tracker.beginFast(ctx);
-        return settle.finalize(ctx, ctx.applyCookies(out));
+        const done = settle.finalize(ctx, ctx.applyCookies(out));
+        return timeout > 0 && done instanceof Promise
+          ? settle.withTimeout(done, ctx, timeout)
+          : done;
       }
       if (!(out instanceof Promise)) {
         if (!isThenableObject(out)) {
@@ -574,10 +528,13 @@ function buildIgnoreNextNativeMiddlewareHandler(
         out = Promise.resolve(out);
       }
       tracker.beginFast(ctx);
-      return settle.chain(out as Promise<Response>, ctx);
+      return timeout > 0
+        ? settle.chainWithTimeout(out as Promise<Response>, ctx, timeout)
+        : settle.chain(out as Promise<Response>, ctx);
     } catch (err) {
       tracker.beginFast(ctx);
-      return settle.finishError(ctx, err);
+      const work = settle.finishError(ctx, err);
+      return timeout > 0 && work instanceof Promise ? settle.withTimeout(work, ctx, timeout) : work;
     }
   };
 }
@@ -586,9 +543,8 @@ function buildIgnoreNextNativeMiddlewareHandler(
  * Hot-path route dispatcher & native `Bun.serve({ routes })` handler compiler for `HttpServer`.
  *
  * Keeps Tier 1 (`invokeZero`), Tier 2 (`fast`, split by sync vs `AsyncFunction`), and Tier 3
- * (single-slot fused middleware runner) handlers compact and monomorphic for JSC DFG/FTL inlining
- * while sharing drain admission, unmatched 404 middleware execution, and context template
- * resolution with `HttpServer.fetch()`.
+ * (single-slot fused middleware runner, both `timeout === 0` and lazy `timeout > 0`) compact
+ * and monomorphic for JSC DFG/FTL inlining.
  */
 export class HttpDispatcher {
   /** @internal Plain inline fields avoid ES `#private` brand checks inside native route closures. */
@@ -596,6 +552,7 @@ export class HttpDispatcher {
   readonly _trustedProxies: CompiledTrustedProxies;
   readonly _timeout: number;
   readonly _tracker: RequestTracker<RequestContext>;
+  readonly _pools: PoolRegistry;
   readonly _sessionManager: SessionManager;
   readonly _settle: RequestSettlement;
   readonly _serverRef: { current: Server<GatewaySocketData> | undefined };
@@ -611,6 +568,7 @@ export class HttpDispatcher {
     trustedProxies: CompiledTrustedProxies,
     timeout: number,
     tracker: RequestTracker<RequestContext>,
+    pools: PoolRegistry,
     sessionManager: SessionManager,
     settle: RequestSettlement,
     serverRef: { current: Server<GatewaySocketData> | undefined },
@@ -619,6 +577,7 @@ export class HttpDispatcher {
     this._trustedProxies = trustedProxies;
     this._timeout = timeout;
     this._tracker = tracker;
+    this._pools = pools;
     this._sessionManager = sessionManager;
     this._settle = settle;
     this._serverRef = serverRef;
@@ -631,14 +590,12 @@ export class HttpDispatcher {
   buildNativeHandler(route: RouteRuntime, method: HttpMethod): BunRouteHandler {
     const settle = this._settle;
     const tracker = this._tracker;
+    const pools = this._pools;
     const liveTpl = route.liveTpl;
-    const Ctx = RequestContext;
     const timeout = route.timeout;
     const isGet = method === "GET";
 
     // Tier 1: zero-arg fast route (e.g. GET /hello, GET /json, POST /hello, POST /json).
-    // All cold paths (draining, error mapping, non-Response normalization) are outlined so the
-    // hot closure stays tiny for rapid JSC DFG/FTL tier-up and inlining.
     if (route.invokeZero !== undefined) {
       const onDrainZero = (req: BunRequest, srv: Server<GatewaySocketData>) =>
         this.handleRoute(route, req, req.method as HttpMethod, undefined, undefined, srv);
@@ -650,65 +607,39 @@ export class HttpDispatcher {
       if (route.directZero) {
         const rawFn = route.rawHandler;
         const ctrl = route.controller;
+        const callZero = route.elideThis ? (rawFn as () => unknown) : () => rawFn.call(ctrl);
         if (rawFn.constructor === AsyncFunction) {
+          const maySettleSync = !containsAwait(rawFn);
           if (timeout === 0) {
-            const settleAsync = createTier2SettlePool(
-              route,
-              settle,
-              tracker,
-              !containsAwait(rawFn),
-            );
-            if (route.elideThis) {
-              const fn = rawFn as () => Promise<unknown>;
-              return (req, srv) => {
-                if (this.gated) return onDrainZero(req, srv);
-                const ctx = new Ctx(req, liveTpl);
-                ctx._trackIdx = -1;
-                tracker._count++;
-                return settleAsync(fn(), ctx);
-              };
-            }
+            const settleAsync = createTier2SettleFn(route, settle, tracker, pools, maySettleSync);
             return (req, srv) => {
               if (this.gated) return onDrainZero(req, srv);
-              const ctx = new Ctx(req, liveTpl);
+              const ctx = new RequestContext(req, liveTpl);
               ctx._trackIdx = -1;
               tracker._count++;
-              return settleAsync(rawFn.call(ctrl) as Promise<unknown>, ctx);
+              return settleAsync(callZero() as Promise<unknown>, ctx);
             };
           }
           return (req, srv) => {
             if (this.gated) return onDrainZero(req, srv);
-            const ctx = new Ctx(req, liveTpl);
+            const ctx = new RequestContext(req, liveTpl);
             ctx._trackIdx = -1;
             tracker._count++;
-            return settle.fastWithTimeout(
-              route.elideThis
-                ? (rawFn as () => Promise<unknown>)()
-                : (rawFn.call(ctrl) as Promise<unknown>),
-              route,
-              ctx,
-              timeout,
-            );
-          };
-        }
-        if (route.elideThis) {
-          const fn = rawFn as () => unknown;
-          return (req, srv) => {
-            if (this.gated) return onDrainZero(req, srv);
-            let res: unknown;
-            try {
-              res = fn();
-            } catch (err) {
-              return onFailZero(req, srv, err);
+            const p = callZero() as Promise<unknown>;
+            if (maySettleSync && peek.status(p) === "fulfilled") {
+              const val = peek(p);
+              return (
+                fastFinishResponse(val, ctx, tracker) ?? settle._finishFastSlow(route, ctx, val)
+              );
             }
-            return res instanceof Response ? res : onFinishZero(req, srv, res);
+            return settle.fastWithTimeout(p, route, ctx, timeout);
           };
         }
         return (req, srv) => {
           if (this.gated) return onDrainZero(req, srv);
           let res: unknown;
           try {
-            res = rawFn.call(ctrl);
+            res = callZero();
           } catch (err) {
             return onFailZero(req, srv, err);
           }
@@ -747,133 +678,63 @@ export class HttpDispatcher {
       if (route.directInvoke) {
         const rawFn = route.rawHandler;
         const ctrl = route.controller;
-        // Dedicated AsyncFunction branch: separate FunctionExecutable (no sync/async IC pollution),
-        // zero try/catch, zero instanceof Response, pre-armed _trackIdx = -1.
+        const callFast = route.elideThis
+          ? (rawFn as (ctx: RequestContext) => unknown)
+          : (ctx: RequestContext) => rawFn.call(ctrl, ctx);
         if (rawFn.constructor === AsyncFunction) {
+          const maySettleSync = !containsAwait(rawFn);
           if (timeout === 0) {
-            if (containsAwait(rawFn)) {
-              // Exact baseline pending path: zero probes and inline slot acquisition.
-              const pool = createTier2SlotFactory(route, settle, tracker);
-              if (route.elideThis) {
-                const fn = rawFn as (ctx: RequestContext) => Promise<unknown>;
-                return (req, srv) => {
-                  if (this.gated) return onDrainFast(req, srv);
-                  const ctx = new Ctx(req, liveTpl);
-                  ctx._trackIdx = -1;
-                  tracker._count++;
-                  let slot = pool.head;
-                  if (slot !== undefined) {
-                    pool.head = slot.free;
-                    slot.free = undefined;
-                    pool.size--;
-                  } else {
-                    slot = pool.create();
-                  }
-                  slot.ctx = ctx;
-                  return fn(ctx).then(slot.onOk, slot.onErr);
-                };
-              }
+            if (!maySettleSync) {
+              const pool = createTier2SlotPool(route, settle, tracker, pools);
               return (req, srv) => {
                 if (this.gated) return onDrainFast(req, srv);
-                const ctx = new Ctx(req, liveTpl);
+                const ctx = new RequestContext(req, liveTpl);
                 ctx._trackIdx = -1;
                 tracker._count++;
-                let slot = pool.head;
-                if (slot !== undefined) {
-                  pool.head = slot.free;
-                  slot.free = undefined;
-                  pool.size--;
-                } else {
-                  slot = pool.create();
-                }
-                slot.ctx = ctx;
-                return (rawFn.call(ctrl, ctx) as Promise<unknown>).then(slot.onOk, slot.onErr);
+                return settleWithTier2Pool(pool, callFast(ctx) as Promise<unknown>, ctx);
               };
             }
-            // Await-free async handlers can resolve synchronously (`peek` fast settlement).
-            const settleAsync = createTier2SettlePool(route, settle, tracker, true);
-            if (route.elideThis) {
-              const fn = rawFn as (ctx: RequestContext) => Promise<unknown>;
-              return (req, srv) => {
-                if (this.gated) return onDrainFast(req, srv);
-                const ctx = new Ctx(req, liveTpl);
-                ctx._trackIdx = -1;
-                tracker._count++;
-                return settleAsync(fn(ctx), ctx);
-              };
-            }
+            const settleAsync = createTier2SettleFn(route, settle, tracker, pools, true);
             return (req, srv) => {
               if (this.gated) return onDrainFast(req, srv);
-              const ctx = new Ctx(req, liveTpl);
+              const ctx = new RequestContext(req, liveTpl);
               ctx._trackIdx = -1;
               tracker._count++;
-              return settleAsync(rawFn.call(ctrl, ctx) as Promise<unknown>, ctx);
+              return settleAsync(callFast(ctx) as Promise<unknown>, ctx);
             };
           }
           return (req, srv) => {
             if (this.gated) return onDrainFast(req, srv);
-            const ctx = new Ctx(req, liveTpl);
+            const ctx = new RequestContext(req, liveTpl);
             ctx._trackIdx = -1;
             tracker._count++;
-            return settle.fastWithTimeout(
-              rawFn.call(ctrl, ctx) as Promise<unknown>,
-              route,
-              ctx,
-              timeout,
-            );
+            const p = callFast(ctx) as Promise<unknown>;
+            // Lazy timeout: skip WheelSlot & Promise wrapper when async handler already fulfilled.
+            if (maySettleSync && peek.status(p) === "fulfilled") {
+              const val = peek(p);
+              return (
+                fastFinishResponse(val, ctx, tracker) ?? settle._finishFastSlow(route, ctx, val)
+              );
+            }
+            return settle.fastWithTimeout(p, route, ctx, timeout);
           };
         }
 
-        const onSlowFast =
-          timeout === 0
-            ? (() => {
-                const settleAsync = createTier2SettlePool(route, settle, tracker);
-                return (ctx: RequestContext, res: unknown) => {
-                  if (res instanceof Promise) {
-                    ctx._trackIdx = -1;
-                    tracker._count++;
-                    if (ctx._bag !== undefined && ctx._bag.lifecycle !== undefined)
-                      tracker.track(ctx);
-                    return settleAsync(res, ctx);
-                  }
-                  return this._finishNativeFastNonPromise(route, ctx, res);
-                };
-              })()
-            : (ctx: RequestContext, res: unknown) => {
-                if (res instanceof Promise) {
-                  tracker.beginFast(ctx);
-                  return settle.fastWithTimeout(res, route, ctx, timeout);
-                }
-                return this._finishNativeFastNonPromise(route, ctx, res);
-              };
-
-        if (route.elideThis) {
-          const fn = rawFn as (ctx: RequestContext) => unknown;
-          return (req, srv) => {
-            if (this.gated) return onDrainFast(req, srv);
-            const ctx = new Ctx(req, liveTpl);
-            let res: unknown;
-            try {
-              res = fn(ctx);
-            } catch (err) {
-              return onErrFast(ctx, err);
-            }
-            if (res instanceof Response) {
-              if (ctx._bag === undefined && ctx._chainSlot === undefined) {
-                ctx._closed = true;
-                return res;
-              }
-              return onDirtyFast(ctx, res);
-            }
-            return onSlowFast(ctx, res);
-          };
-        }
+        const onSlowFast = createTier2SlowHandler(
+          this,
+          route,
+          settle,
+          tracker,
+          pools,
+          timeout,
+          false,
+        );
         return (req, srv) => {
           if (this.gated) return onDrainFast(req, srv);
-          const ctx = new Ctx(req, liveTpl);
+          const ctx = new RequestContext(req, liveTpl);
           let res: unknown;
           try {
-            res = rawFn.call(ctrl, ctx);
+            res = callFast(ctx);
           } catch (err) {
             return onErrFast(ctx, err);
           }
@@ -889,36 +750,18 @@ export class HttpDispatcher {
       }
 
       const invoke = route.invoke;
-      const onSlowValidated =
-        timeout === 0
-          ? (() => {
-              const settleAsync = createTier2SettlePool(
-                route,
-                settle,
-                tracker,
-                !containsAwait(route.rawHandler),
-              );
-              return (ctx: RequestContext, res: unknown) => {
-                if (res instanceof Promise) {
-                  ctx._trackIdx = -1;
-                  tracker._count++;
-                  if (ctx._bag !== undefined && ctx._bag.lifecycle !== undefined)
-                    tracker.track(ctx);
-                  return settleAsync(res, ctx);
-                }
-                return this._finishNativeFastNonPromise(route, ctx, res);
-              };
-            })()
-          : (ctx: RequestContext, res: unknown) => {
-              if (res instanceof Promise) {
-                tracker.beginFast(ctx);
-                return settle.fastWithTimeout(res, route, ctx, timeout);
-              }
-              return this._finishNativeFastNonPromise(route, ctx, res);
-            };
+      const onSlowValidated = createTier2SlowHandler(
+        this,
+        route,
+        settle,
+        tracker,
+        pools,
+        timeout,
+        !containsAwait(route.rawHandler),
+      );
       return (req, srv) => {
         if (this.gated) return onDrainFast(req, srv);
-        const ctx = new Ctx(req, liveTpl);
+        const ctx = new RequestContext(req, liveTpl);
         let res: unknown;
         try {
           res = invoke(ctx);
@@ -936,15 +779,30 @@ export class HttpDispatcher {
       };
     }
 
-    // Tier 3: untimed middleware route — short-circuit or single-slot fused runner (e.g. GET /mw).
-    if (route.middlewares !== undefined && timeout === 0) {
+    // Tier 3: non-SSE middleware route — single-slot fused runner for both timeout === 0 & > 0.
+    if (route.middlewares !== undefined) {
       if (canIgnoreNext(route.middlewares[0]!.handle)) {
-        return buildIgnoreNextNativeMiddlewareHandler(this, route, method, settle, tracker);
+        return buildIgnoreNextNativeMiddlewareHandler(
+          this,
+          route,
+          method,
+          settle,
+          tracker,
+          timeout,
+        );
       }
-      return buildFusedNativeMiddlewareHandler(this, route, method, settle, tracker);
+      return buildFusedNativeMiddlewareHandler(
+        this,
+        route,
+        method,
+        settle,
+        tracker,
+        pools,
+        timeout,
+      );
     }
 
-    // Tier 3 fallback: SSE routes or timed middleware routes (`timeout > 0`).
+    // Tier 3 fallback: SSE routes (which always have `timeout === 0`).
     const chain = route.chain!;
     const capBody = route.captureBodyLength;
     return (req, srv) => {
@@ -1026,6 +884,14 @@ export class HttpDispatcher {
       ? this._allowedDuringDrain(req, method, path ?? extractPathname(req.url))
       : false;
     if (draining && !allow) return unavailable();
+
+    if (route.staticEntry !== undefined) {
+      const entry = route.staticEntry;
+      return new Response(method === "HEAD" || entry.body.byteLength === 0 ? null : entry.body, {
+        status: entry.status,
+        headers: entry.headers,
+      });
+    }
 
     const invokeZero = route.invokeZero;
     if (invokeZero !== undefined) {
