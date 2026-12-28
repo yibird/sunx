@@ -180,3 +180,78 @@ export const AppModule = CustomRoot;
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("routes --json and graph --json silence noisy app stdout and auto-register @sunxjs/transform without --preload", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "sunx-cli-clean-json-"));
+  const coreEntry = resolve(import.meta.dir, "../../core/dist/index.js").replaceAll("\\", "/");
+  const httpEntry = resolve(import.meta.dir, "../../http/dist/index.js").replaceAll("\\", "/");
+  const cliBin = resolve(import.meta.dir, "../src/cli.ts");
+  try {
+    mkdirSync(join(dir, "src"), { recursive: true });
+    await Bun.write(
+      join(dir, "package.json"),
+      JSON.stringify({ name: "noisy-demo", type: "module" }),
+    );
+    await Bun.write(
+      join(dir, "src", "app.module.ts"),
+      `import { Injectable, Module } from "${coreEntry}";
+import { Controller, Get, HttpModule } from "${httpEntry}";
+
+@Injectable()
+class GreetingService {
+  onModuleInit() {
+    process.stdout.write("NOISY_INIT_STDOUT\\n");
+    console.log("NOISY_CONSOLE_LOG");
+  }
+  onModuleDestroy() {
+    process.stdout.write("NOISY_DESTROY_STDOUT\\n");
+  }
+  greet() {
+    return "hi";
+  }
+}
+
+@Injectable()
+@Controller("/greet")
+class GreetingController {
+  constructor(private readonly svc: GreetingService) {}
+  @Get("/")
+  index() {
+    return { message: this.svc.greet() };
+  }
+}
+
+@Module({
+  imports: [HttpModule.forRoot({ logRoutes: true, banner: false, session: false })],
+  providers: [GreetingService, GreetingController],
+})
+export class AppModule {}
+`,
+    );
+
+    // Run CLI in a fresh bun subprocess WITHOUT --preload @sunxjs/transform/preload
+    const routesProc = Bun.spawnSync(["bun", cliBin, "routes", "--json"], { cwd: dir });
+    const routesOut = routesProc.stdout.toString();
+    expect(routesProc.exitCode).toBe(0);
+    expect(routesOut).not.toContain("NOISY_");
+    const parsedRoutes = JSON.parse(routesOut) as { routes: Array<{ path: string }> };
+    expect(parsedRoutes.routes.some((r) => r.path === "/greet")).toBe(true);
+
+    const graphProc = Bun.spawnSync(["bun", cliBin, "graph", "--format", "json"], { cwd: dir });
+    const graphOut = graphProc.stdout.toString();
+    expect(graphProc.exitCode).toBe(0);
+    expect(graphOut).not.toContain("NOISY_");
+    const parsedGraph = JSON.parse(graphOut) as {
+      modules: Array<{ name: string }>;
+      edges: Array<{ from: string; to: string }>;
+    };
+    expect(parsedGraph.modules.some((m) => m.name === "AppModule")).toBe(true);
+    expect(
+      parsedGraph.edges.some(
+        (e) => e.from.includes("GreetingController") && e.to.includes("GreetingService"),
+      ),
+    ).toBe(true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -188,6 +188,15 @@ test("decorator @McpServer supports DI, Zod validation, URI templates, prompts, 
     headers: { "mcp-session-id": sessionId! },
   });
   expect(delRes.status).toBe(204);
+
+  // McpHttpController routes must carry cross-package OpenAPI exclusion symbol
+  const mcpRoutes = app.server.routes.filter((r) => r.path === "/mcp");
+  expect(mcpRoutes.length).toBe(3);
+  for (const r of mcpRoutes) {
+    expect(
+      (r.metadata as ReadonlyMap<symbol, unknown>).get(Symbol.for("sunx:openapi:exclude")),
+    ).toBe(true);
+  }
 });
 
 test("JSON-RPC error codes, tool exceptions, duplicate guards, and malformed HTTP payloads", async () => {

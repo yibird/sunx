@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import {
   ProviderNotReadyError,
   ScopeViolationError,
@@ -51,6 +52,13 @@ import {
 import { handleJobDelivery } from "./worker-loop.ts";
 import type { JobDeliveryContext } from "./worker-context.ts";
 import { isFunc, isString } from "@sunxjs/core/internal";
+
+/**
+ * 捕获顶层干净的 `AsyncLocalStorage` 上下文快照，确保队列 Worker 消费任务时
+ * 完全脱离生产者侧的请求上下文（如 Drizzle `@Transactional()` 事务、HTTP Trace、Auth 会话），
+ * 防止内存驱动在 `enqueue()` 唤醒消费者时向后台任务泄漏已关闭事务或请求态 ALS。
+ */
+const DETACHED_WORKER_CONTEXT = AsyncLocalStorage.snapshot();
 
 /**
  * 队列核心运行时管理器。
@@ -537,7 +545,8 @@ export class QueueManager
     try {
       const subscription = await this.#driver.consume(
         worker.queue,
-        (delivery) => handleJobDelivery(this.#deliveryCtx, worker, delivery),
+        (delivery) =>
+          DETACHED_WORKER_CONTEXT(() => handleJobDelivery(this.#deliveryCtx, worker, delivery)),
         { concurrency: worker.concurrency },
       );
       worker.subscription = subscription;

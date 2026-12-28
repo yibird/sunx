@@ -80,6 +80,15 @@ test("DevToolsModule serves dashboard HTML, overview, routes, traces, graph, and
     logs: { message: string }[];
   };
   expect(logsRes.logs[0]?.message).toBe("hello log");
+
+  // DevTools routes must carry cross-package OpenAPI exclusion symbol so /__sunx never pollutes openapi.json
+  const devToolsRoutes = app.server.routes.filter((r) => r.path.startsWith("/__sunx"));
+  expect(devToolsRoutes.length).toBeGreaterThan(0);
+  for (const r of devToolsRoutes) {
+    expect(
+      (r.metadata as ReadonlyMap<symbol, unknown>).get(Symbol.for("sunx:openapi:exclude")),
+    ).toBe(true);
+  }
 });
 
 test("DevToolsCollector enforces ring-buffer bounds and isolates throwing SSE subscribers", () => {

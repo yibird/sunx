@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { createEventBus } from "@sunxjs/core";
 import { MemoryStore } from "@sunxjs/cache";
 import { MemoryQueueDriver } from "@sunxjs/queue";
 import {
@@ -143,6 +144,29 @@ describe("createEventRecorder()", () => {
     await expect(pendingDispose).rejects.toThrow(TestingAssertionError);
     recorder.bus.emit("order.created", { id: "after-dispose" });
     expect(listenerCalled).toBe(false);
+  });
+
+  test("taps an existing EventBus so direct bus.emit() is recorded and restored on dispose()", async () => {
+    const existing = createEventBus<{ "demo.evt": { n: number } }>();
+    const seen: number[] = [];
+    existing.on("demo.evt", (p) => {
+      seen.push(p.n);
+    });
+
+    const recorder = createEventRecorder(existing);
+    existing.emit("demo.evt", { n: 1 });
+    await existing.emitAsync("demo.evt", { n: 2 });
+    recorder.bus.emit("demo.evt", { n: 3 });
+
+    expect(recorder.count("demo.evt")).toBe(3);
+    expect(recorder.of("demo.evt")).toEqual([{ n: 1 }, { n: 2 }, { n: 3 }]);
+    expect(seen).toEqual([1, 2, 3]);
+
+    recorder.dispose();
+    existing.emit("demo.evt", { n: 4 });
+    expect(recorder.count("demo.evt")).toBe(0);
+    // Existing app listeners remain intact after recorder disposal
+    expect(seen).toEqual([1, 2, 3, 4]);
   });
 });
 

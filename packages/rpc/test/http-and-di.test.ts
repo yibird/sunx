@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { defineModule, Injectable, type Disposable } from "@sunxjs/core";
+import { createApp, defineModule, Injectable, type Disposable } from "@sunxjs/core";
 import { Controller, Get, HttpFactory, HttpModule } from "@sunxjs/http";
 import { cors } from "@sunxjs/http-cors";
 import { defineProcedure, defineRpcRouter, RpcMiddleware, RpcModule, RpcServer } from "../index.ts";
@@ -209,6 +209,44 @@ describe("@sunxjs/rpc integration with @sunxjs/core DI & @sunxjs/http", () => {
       expect(await cRes.json()).toEqual({ sum: 15 });
     } finally {
       await app.close();
+    }
+  });
+
+  test("accepts path as a compatible alias of prefix and rejects conflicting prefix/path", async () => {
+    const router = defineRpcRouter({
+      ping: defineProcedure.query(() => ({ pong: true })),
+    });
+    const app = await HttpFactory.create(
+      defineModule({
+        name: "RpcPathAlias",
+        imports: [
+          RpcModule.forRoot({ router, path: "/api/rpc" }),
+          HttpModule.forRoot({ logRoutes: false, banner: false, session: false }),
+        ],
+      }),
+      { logger: false },
+    );
+    try {
+      const res = await app.inject({
+        method: "GET",
+        path: "/api/rpc/ping",
+      });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ result: { pong: true } });
+    } finally {
+      await app.close();
+    }
+
+    const badApp = createApp(
+      defineModule({
+        name: "RpcConflict",
+        imports: [RpcModule.forRoot({ router, prefix: "/rpc", path: "/api-rpc" })],
+      }),
+    );
+    try {
+      await expect(badApp.init()).rejects.toThrow(/conflicting "prefix"/);
+    } finally {
+      await badApp.close();
     }
   });
 });

@@ -44,6 +44,11 @@ class UserService {
 export class AppModule {}
 ```
 
+## 注意事项
+
+- **`prismaCheck(client)` 语义**：返回 `() => Promise<void>`（与 `@sunxjs/http-health` `health({ checks })` 对齐）——健康时 resolve `undefined`，异常时 reject，而非返回 `{ status: "ok" }`。
+- **SQLite `CONTRACT.SIGNATURE_MISSING`**：在 `@prisma/orm-sqlite` 8.x 中，若数据库尚未通过 Prisma 迁移写入 contract signature 元数据行，开启 `verifyConnection: true` 或首次查询时上游可能输出 `CONTRACT.SIGNATURE_MISSING` 诊断日志；请通过 Prisma 迁移初始化目标库，或在纯内存测试场景中关注该日志行为。
+
 ## 命令
 
 ```bash

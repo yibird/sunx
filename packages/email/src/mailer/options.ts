@@ -30,6 +30,11 @@ export function prepareMailerOptions(options: MailerOptions): PreparedMailerOpti
   if (typeof options !== "object" || options === null || isArray(options)) {
     throw new EmailConfigurationError("Mailer options must be an object.");
   }
+  if ("defaults" in options && (options as { defaults?: unknown }).defaults !== undefined) {
+    throw new EmailConfigurationError(
+      'Unknown option "defaults" in MailerOptions. Pass "from", "replyTo", or "headers" at the top level instead.',
+    );
+  }
 
   if (options.transport !== undefined) {
     assertTransport(options.transport);

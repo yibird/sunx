@@ -38,6 +38,26 @@ export function normalizeCacheOptions(options: CacheOptions<unknown> = {}): Norm
 
   const local = options.local;
   const remote = options.remote;
+  if (
+    local &&
+    typeof local === "object" &&
+    "ttl" in local &&
+    (local as { ttl?: unknown }).ttl !== undefined
+  ) {
+    throw new CacheConfigurationError(
+      'Unknown option "local.ttl" in CacheOptions. Use "local.defaultTtl" instead.',
+    );
+  }
+  if (
+    remote &&
+    typeof remote === "object" &&
+    "ttl" in remote &&
+    (remote as { ttl?: unknown }).ttl !== undefined
+  ) {
+    throw new CacheConfigurationError(
+      'Unknown option "remote.ttl" in CacheOptions. Use top-level "defaultTtl" or pass { ttl } per write.',
+    );
+  }
   const localEnabled = local?.enabled ?? true;
   const remoteEnabled = remote?.enabled ?? remote?.store !== undefined;
   const localOwnsOption = assertOptionalBoolean(local?.ownsStore, "local.ownsStore");

@@ -114,6 +114,14 @@ export class CircuitBreakerPolicy implements ResiliencePolicy {
 
   constructor(options: CircuitBreakerOptions = {}) {
     assertObject(options, "CircuitBreakerOptions must be an object.");
+    if (
+      "resetTimeout" in options &&
+      (options as { resetTimeout?: unknown }).resetTimeout !== undefined
+    ) {
+      throw new ResilienceConfigurationError(
+        'Unknown option "resetTimeout" in CircuitBreakerOptions. Use "openDuration" instead.',
+      );
+    }
     this.name = assertPolicyName(options.name, "circuit-breaker");
 
     const hasRateRule =

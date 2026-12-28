@@ -12,6 +12,12 @@ export interface RpcServerOptions<TRouter extends RpcRouter<any> = RpcRouter<any
   readonly router: TRouter;
   /** HTTP 挂载前缀，默认 `"/rpc"`。 */
   readonly prefix?: string;
+  /**
+   * `prefix` 的兼容别名（与 `GraphQLModule` / `DevToolsModule` / `McpModule` 的 `path` 选项对齐）；
+   * 若同时配置 `prefix` 与 `path` 且规范化后不同将抛出 `RpcConfigurationError`。
+   * @deprecated 请优先使用 `prefix`。
+   */
+  readonly path?: string;
   /** 是否允许 `@sunxjs/http` 自动挂载 `RpcMiddleware`（默认 `true`）。 */
   readonly autoMount?: boolean;
   /** 负载编解码器，默认 `JsonRpcCodec`。 */

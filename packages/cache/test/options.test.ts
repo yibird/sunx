@@ -69,6 +69,8 @@ test("invalid cache configurations fail closed at creation", async () => {
     { failures: { onReadError: "ignore" as never } },
     { failures: { onWriteError: "log" as never } },
     { failures: { onNotifyError: "maybe" as never } },
+    { local: { ttl: 1000 } as never },
+    { remote: { store: validStore(), ttl: 1000 } as never },
   ];
 
   for (const options of invalid) {

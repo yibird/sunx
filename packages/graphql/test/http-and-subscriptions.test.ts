@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { createApp, Injectable, Module } from "@sunxjs/core";
-import { HttpFactory, HttpModule } from "@sunxjs/http";
+import { Controller, Get, HttpFactory, HttpModule } from "@sunxjs/http";
 import {
   Args,
   GraphQLMiddleware,
@@ -236,6 +236,61 @@ describe("GraphQL HTTP transport, GraphiQL, SSE & graphql-ws subscriptions", () 
       expect(closeCode).toBe(1009);
       await wsHandler.close(ws);
       pubsub.close();
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("exposes pathPrefix on GraphQLMiddleware so sibling REST routes skip GraphQL middleware on hot path", async () => {
+    @Injectable()
+    @Resolver()
+    class PingResolver {
+      @Query(String)
+      ping(): string {
+        return "pong";
+      }
+    }
+
+    @Injectable()
+    @Controller("/healthz")
+    class HealthController {
+      @Get("/")
+      check() {
+        return { ok: true };
+      }
+    }
+
+    @Module({
+      imports: [
+        HttpModule.forRoot({ logRoutes: false, banner: false, session: false }),
+        GraphQLModule.forRoot({ path: "/graphql" }),
+      ],
+      providers: [PingResolver, HealthController],
+    })
+    class CoHostedApp {}
+
+    const app = await HttpFactory.create(CoHostedApp, { logger: false });
+    try {
+      await app.bootstrap();
+      const mw = app.get(GraphQLMiddleware);
+      const server = app.get(GraphQLServer);
+      expect(mw.pathPrefix).toBe("/graphql");
+      expect(server.middleware().pathPrefix).toBe("/graphql");
+
+      // /healthz must compile with 0 middleware (GraphQLMiddleware excluded by pathPrefix)
+      const healthRoute = app.server.inspectRoutes().find((r) => r.path === "/healthz");
+      expect(healthRoute).toBeDefined();
+      expect(healthRoute!.middlewareCount).toBe(0);
+
+      // REST and GraphQL both work cleanly
+      expect(await (await app.inject("/healthz")).json()).toEqual({ ok: true });
+      const gqlRes = await app.inject({
+        method: "POST",
+        path: "/graphql",
+        json: { query: "{ ping }" },
+      });
+      expect(gqlRes.status).toBe(200);
+      expect(await gqlRes.json()).toEqual({ data: { ping: "pong" } });
     } finally {
       await app.close();
     }

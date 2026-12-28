@@ -1117,4 +1117,37 @@ describe("StorageModule", () => {
     expect(readerAcquired).toBe(false);
     expect(cancelled).toBe(true);
   });
+
+  test("StorageManager and StorageModule accept bare StorageDriver instances in disks and reject defaultDisk typo", async () => {
+    const primaryDriver = new MemoryStorageDriver();
+    const tempDriver = new MemoryStorageDriver();
+
+    expect(() =>
+      StorageModule.forRoot({
+        defaultDisk: "primary",
+        disks: { primary: primaryDriver, temp: tempDriver },
+      } as never),
+    ).toThrow(/Use "default" instead/);
+
+    const app = createApp({
+      name: "DirectDriversApp",
+      imports: [
+        StorageModule.forRoot({
+          default: "primary",
+          disks: {
+            primary: primaryDriver,
+            temp: tempDriver,
+          },
+        }),
+      ],
+    });
+    apps.push(app);
+    await app.init();
+
+    const manager = app.get(StorageManager);
+    await manager.disk("primary").put("hello.txt", "world");
+    expect(await manager.disk("primary").getText("hello.txt")).toBe("world");
+    await manager.disk("temp").put("tmp.txt", "ephemeral");
+    expect(await manager.disk("temp").getText("tmp.txt")).toBe("ephemeral");
+  });
 });

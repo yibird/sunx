@@ -301,6 +301,18 @@ describe("DrizzleModule configuration & DI", () => {
       DrizzleModule.forRoot({ client: new Database(":memory:"), bogus: true } as any),
     ).toThrow(DrizzleConfigurationError);
 
+    const inMemDb = drizzleInMemory({ relations });
+    try {
+      expect(() => DrizzleModule.forRoot({ client: inMemDb as any })).toThrow(
+        /Pass it via "db" instead of "client"/,
+      );
+    } finally {
+      inMemDb.close();
+    }
+    expect(() => DrizzleModule.forRoot({ client: { fake: true } as any })).toThrow(
+      /Bun\.SQL or bun:sqlite Database/,
+    );
+
     expect(() => DrizzleModule.forRoot({} as any)).toThrow(DrizzleConfigurationError);
     expect(() =>
       DrizzleModule.forRoot({

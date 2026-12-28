@@ -124,4 +124,11 @@ describe("@sunxjs/graphql Stage 1 upgrades", () => {
       await manualApp.close();
     }
   });
+
+  it("rejects passing resolver classes array to Schema-First resolvers option with clear hint", () => {
+    class SampleResolver {}
+    expect(() => GraphQLModule.forRoot({ resolvers: [SampleResolver] as never })).toThrow(
+      /resolverClasses/,
+    );
+  });
 });

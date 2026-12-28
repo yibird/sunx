@@ -28,6 +28,22 @@ export async function handleGraph(rest: readonly string[], io: CliIo): Promise<n
       format = "dot";
       continue;
     }
+    if (arg === "--format" || arg.startsWith("--format=")) {
+      const parsed = readFlagValue(rest, i, arg);
+      if (
+        parsed.value !== "ascii" &&
+        parsed.value !== "json" &&
+        parsed.value !== "mermaid" &&
+        parsed.value !== "dot"
+      ) {
+        throw new CliUsageError(
+          `Invalid --format value "${parsed.value}" for "sunx graph". Expected ascii, json, mermaid, or dot.`,
+        );
+      }
+      format = parsed.value;
+      i = parsed.next;
+      continue;
+    }
     if (arg === "--entry" || arg.startsWith("--entry=")) {
       const parsed = readFlagValue(rest, i, arg);
       entry = parsed.value;

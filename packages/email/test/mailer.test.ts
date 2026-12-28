@@ -118,6 +118,7 @@ describe("Mailer configuration, send, sendBatch, and templates", () => {
     const badOptions: unknown[] = [
       null,
       [],
+      { defaults: { from: "noreply@example.com" } },
       { transport: {} },
       { transport: { name: "" } },
       { transport: { name: "x" } },

@@ -50,10 +50,18 @@ export interface ResiliencePolicySnapshot {
   readonly metrics?: Readonly<Record<string, unknown>>;
 }
 
+/**
+ * 仅供类型系统提取策略额外返回类型（如 `FallbackPolicy` / `ResiliencePipeline`），
+ * 防止无额外返回值的策略（如 `RetryPolicy`、`TimeoutPolicy`）在 `compose()` 中把返回类型退化为 `unknown`。
+ * @internal
+ */
+export declare const RESILIENCE_EXTRA_RETURN: unique symbol;
+
 /** 统一弹性策略协议：所有内置策略与组合管线均实现该接口。 */
 export interface ResiliencePolicy<TExtraReturn = never> {
   readonly name: string;
   readonly kind: ResiliencePolicyKind;
+  readonly [RESILIENCE_EXTRA_RETURN]?: () => TExtraReturn;
   execute<T>(
     fn: (context: ResilienceContext) => T | Promise<T>,
     options?: ExecuteOptions,

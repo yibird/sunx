@@ -1,5 +1,6 @@
 import type {
   ExecuteOptions,
+  RESILIENCE_EXTRA_RETURN,
   ResilienceContext,
   ResiliencePolicy,
   ResiliencePolicySnapshot,
@@ -8,13 +9,20 @@ import { ResilienceConfigurationError } from "../errors.ts";
 import { assertPolicyName, getNeverAbortedSignal, throwIfAborted } from "../internal/utils.ts";
 import { isArray, isFunc } from "@sunxjs/core/internal";
 
-type PolicyExtraReturn<P> = P extends ResiliencePolicy<infer E> ? E : never;
+type PolicyExtraReturn<P> = P extends { readonly [RESILIENCE_EXTRA_RETURN]: () => infer E }
+  ? E
+  : P extends ResiliencePolicy<infer E>
+    ? unknown extends E
+      ? never
+      : E
+    : never;
 
 /**
  * 组合弹性管线：将多个 `ResiliencePolicy` 按从外到内顺序嵌套执行，
  * 自动透传合并后的 `AbortSignal` 与外层 `attempt`（例如外层 `Retry` + 内层单次 `Timeout`）。
  */
 export class ResiliencePipeline<TExtraReturn = never> implements ResiliencePolicy<TExtraReturn> {
+  declare readonly [RESILIENCE_EXTRA_RETURN]: () => TExtraReturn;
   readonly name: string;
   readonly kind = "pipeline" as const;
   readonly #policies: readonly ResiliencePolicy<any>[];

@@ -64,6 +64,68 @@ function pickRootModule(exported: Record<string, unknown>, exportName?: string):
   throw new CliError('Module file must export "AppModule", "default", or specify --export <name>.');
 }
 
+const TRANSFORM_PRELOADED = Symbol.for("sunx:transform:preloaded");
+
+/**
+ * 在 CLI 动态加载用户应用模块前自动注册 `@sunxjs/transform` Bun 插件（幂等），
+ * 确保即使未通过 `bun --preload @sunxjs/transform/preload` 启动，带 `@Injectable()` 装饰器的模块也能正常解析。
+ */
+export async function ensureTransformPlugin(projectRoot: string): Promise<void> {
+  const g = globalThis as Record<PropertyKey, unknown>;
+  if (g[TRANSFORM_PRELOADED] || typeof Bun === "undefined" || typeof Bun.plugin !== "function") {
+    return;
+  }
+  let spec: string;
+  try {
+    spec = pathToFileURL(Bun.resolveSync("@sunxjs/transform", projectRoot)).href;
+  } catch {
+    try {
+      spec = pathToFileURL(Bun.resolveSync("@sunxjs/transform", import.meta.dir)).href;
+    } catch {
+      return;
+    }
+  }
+  try {
+    const mod = (await import(spec)) as {
+      createTransformPlugin?: () => Parameters<typeof Bun.plugin>[0];
+    };
+    if (typeof mod.createTransformPlugin === "function") {
+      g[TRANSFORM_PRELOADED] = true;
+      Bun.plugin(mod.createTransformPlugin());
+    }
+  } catch {
+    // 项目未安装 @sunxjs/transform 或未使用类装饰器时静默回退
+  }
+}
+
+/**
+ * 临时静默应用启动与销毁阶段的 `process.stdout` / `console.{log,info,debug,warn}` 输出，
+ * 避免业务侧 `LoggerModule`（如 `ConsoleTransport`）污染 `sunx routes --json` / `sunx graph --format json` 的标准输出。
+ */
+export async function withMutedAppStdout<T>(fn: () => Promise<T>): Promise<T> {
+  const origWrite = process.stdout.write;
+  const con = globalThis.console as unknown as Record<string, unknown>;
+  const origLog = con.log;
+  const origInfo = con.info;
+  const origDebug = con.debug;
+  const origWarn = con.warn;
+  const noop = () => {};
+  process.stdout.write = (() => true) as typeof process.stdout.write;
+  con.log = noop;
+  con.info = noop;
+  con.debug = noop;
+  con.warn = noop;
+  try {
+    return await fn();
+  } finally {
+    process.stdout.write = origWrite;
+    con.log = origLog;
+    con.info = origInfo;
+    con.debug = origDebug;
+    con.warn = origWarn;
+  }
+}
+
 /** Loads an application module, bootstraps routes without binding a port, and prints dispatch tiers. */
 export async function inspectProjectRoutes(
   options: InspectRoutesOptions,
@@ -71,61 +133,67 @@ export async function inspectProjectRoutes(
 ): Promise<InspectRoutesResult> {
   const { config, projectRoot } = await loadCliConfig(io.cwd, options.configPath);
   const file = resolveModuleFile(projectRoot, config.sourceRoot, options.entry);
-  const exported = (await import(pathToFileURL(file).href)) as Record<string, unknown>;
-  const rootModule = pickRootModule(exported, options.exportName);
 
-  const httpSpec = (() => {
-    try {
-      return pathToFileURL(Bun.resolveSync("@sunxjs/http", projectRoot)).href;
-    } catch {
-      return "@sunxjs/http";
-    }
-  })();
-  const httpMod = (await import(httpSpec)) as unknown as {
-    HttpFactory: {
-      create: (
-        root: unknown,
-        opts?: { logger?: false },
-      ) => Promise<{
-        bootstrap: () => Promise<void>;
-        close: () => Promise<void>;
-        server: {
-          inspectRoutes: () => readonly RouteRow[];
-          gatewayPaths: readonly string[];
-        };
-      }>;
+  const { routes, gateways } = await withMutedAppStdout(async () => {
+    await ensureTransformPlugin(projectRoot);
+    const exported = (await import(pathToFileURL(file).href)) as Record<string, unknown>;
+    const rootModule = pickRootModule(exported, options.exportName);
+
+    const httpSpec = (() => {
+      try {
+        return pathToFileURL(Bun.resolveSync("@sunxjs/http", projectRoot)).href;
+      } catch {
+        return "@sunxjs/http";
+      }
+    })();
+    const httpMod = (await import(httpSpec)) as unknown as {
+      HttpFactory: {
+        create: (
+          root: unknown,
+          opts?: { logger?: false },
+        ) => Promise<{
+          bootstrap: () => Promise<void>;
+          close: () => Promise<void>;
+          server: {
+            inspectRoutes: () => readonly RouteRow[];
+            gatewayPaths: readonly string[];
+          };
+        }>;
+      };
     };
-  };
 
-  const app = await httpMod.HttpFactory.create(rootModule, { logger: false });
-  try {
-    await app.bootstrap();
-    const routes = app.server.inspectRoutes();
-    const gateways = app.server.gatewayPaths;
-
-    if (options.json) {
-      io.stdout(JSON.stringify({ routes, gateways }, null, 2));
-    } else if (routes.length === 0 && gateways.length === 0) {
-      io.stdout("No HTTP routes or WebSocket gateways registered.");
-    } else {
-      const mW = Math.max(6, ...routes.map((r) => (r.sse ? 3 : r.method.length)));
-      const pW = Math.max(4, ...routes.map((r) => r.path.length));
-      const tW = Math.max(4, ...routes.map((r) => r.tier.length));
-      const header = `${"METHOD".padEnd(mW)}  ${"PATH".padEnd(pW)}  ${"TIER".padEnd(tW)}  MW  TIMEOUT  HANDLER`;
-      io.stdout(header);
-      io.stdout("-".repeat(header.length));
-      for (const r of routes) {
-        const verb = r.sse ? "SSE" : r.method;
-        io.stdout(
-          `${verb.padEnd(mW)}  ${r.path.padEnd(pW)}  ${r.tier.padEnd(tW)}  ${String(r.middlewareCount).padStart(2)}  ${String(r.timeout).padStart(7)}  ${r.controller}.${r.handler}`,
-        );
-      }
-      for (const gw of gateways) {
-        io.stdout(`${"WS".padEnd(mW)}  ${gw.padEnd(pW)}  ${"ws".padEnd(tW)}   -        -  gateway`);
-      }
+    const app = await httpMod.HttpFactory.create(rootModule, { logger: false });
+    try {
+      await app.bootstrap();
+      return {
+        routes: [...app.server.inspectRoutes()],
+        gateways: [...app.server.gatewayPaths],
+      };
+    } finally {
+      await app.close();
     }
-    return { routes, gateways };
-  } finally {
-    await app.close();
+  });
+
+  if (options.json) {
+    io.stdout(JSON.stringify({ routes, gateways }, null, 2));
+  } else if (routes.length === 0 && gateways.length === 0) {
+    io.stdout("No HTTP routes or WebSocket gateways registered.");
+  } else {
+    const mW = Math.max(6, ...routes.map((r) => (r.sse ? 3 : r.method.length)));
+    const pW = Math.max(4, ...routes.map((r) => r.path.length));
+    const tW = Math.max(4, ...routes.map((r) => r.tier.length));
+    const header = `${"METHOD".padEnd(mW)}  ${"PATH".padEnd(pW)}  ${"TIER".padEnd(tW)}  MW  TIMEOUT  HANDLER`;
+    io.stdout(header);
+    io.stdout("-".repeat(header.length));
+    for (const r of routes) {
+      const verb = r.sse ? "SSE" : r.method;
+      io.stdout(
+        `${verb.padEnd(mW)}  ${r.path.padEnd(pW)}  ${r.tier.padEnd(tW)}  ${String(r.middlewareCount).padStart(2)}  ${String(r.timeout).padStart(7)}  ${r.controller}.${r.handler}`,
+      );
+    }
+    for (const gw of gateways) {
+      io.stdout(`${"WS".padEnd(mW)}  ${gw.padEnd(pW)}  ${"ws".padEnd(tW)}   -        -  gateway`);
+    }
   }
+  return { routes, gateways };
 }

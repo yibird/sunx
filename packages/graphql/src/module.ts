@@ -20,6 +20,7 @@ import { GraphQLConfigurationError } from "./errors.ts";
 import { GraphQLSchemaHost } from "./server/schema-host.ts";
 import { GraphQLServer } from "./server/index.ts";
 import {
+  assertValidResolversOption,
   type GraphQLHttpContextLike,
   type GraphQLHttpMiddleware,
   type GraphQLServerOptions,
@@ -48,9 +49,11 @@ export type GraphQLModuleAsyncOptions<D extends readonly ProviderDependency[] = 
  */
 @Injectable(GraphQLServer)
 export class GraphQLMiddleware implements GraphQLHttpMiddleware {
+  readonly pathPrefix: string;
   readonly #handler: GraphQLHttpMiddleware;
 
   constructor(server: GraphQLServer) {
+    this.pathPrefix = server.path;
     this.#handler = server.middleware();
     if (server.autoMount === false) {
       Object.defineProperty(this, AUTO_MIDDLEWARE, {
@@ -139,6 +142,7 @@ export class GraphQLModule {
     }
     assertBooleanOption(options.global, "GraphQLModule.forRoot() global");
     assertBooleanOption(options.autoMount, "GraphQLModule.forRoot() autoMount");
+    assertValidResolversOption(options.resolvers);
     return buildDynamicModule(options.imports, options.global === true, {
       provide: GRAPHQL_OPTIONS,
       useValue: options,

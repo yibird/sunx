@@ -11,7 +11,7 @@ import {
   type ProviderLike,
   type ScopeContext,
 } from "@sunxjs/core";
-import { defineController, type MiddlewareInput } from "@sunxjs/http";
+import { defineController, type MetadataKey, type MiddlewareInput } from "@sunxjs/http";
 import { createMcpHttpHandlers } from "./http-transport.ts";
 import type { McpProtocolHost } from "./protocol.ts";
 import { isAnyMcpServerClass, McpRegistry } from "./registry.ts";
@@ -40,6 +40,7 @@ export const MCP_REGISTRY = createToken<McpRegistry>("sunx:mcp:registry");
 export const MCP_HOST = createToken<McpProtocolHost>("sunx:mcp:host");
 
 const MCP_BASE = defineModule({ name: "McpModule" });
+const OPENAPI_EXCLUDE_META_KEY = Symbol.for("sunx:openapi:exclude") as MetadataKey<boolean>;
 
 export class McpModule {
   /** Registers an MCP server runtime with optional Streamable HTTP endpoint mounted on `@sunxjs/http`. */
@@ -95,6 +96,7 @@ export class McpModule {
           name: "McpHttpController",
           path: mountPath,
           inject: [MCP_HOST],
+          metadata: [[OPENAPI_EXCLUDE_META_KEY, true]],
           ...(options.middleware ? { middleware: options.middleware } : {}),
         },
         (r, host) => {

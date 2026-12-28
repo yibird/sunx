@@ -7,7 +7,29 @@ import type {
 } from "@sunxjs/core";
 import { SQL } from "bun";
 import { DrizzleConfigurationError } from "./errors.ts";
-import { isBoolean } from "@sunxjs/core/internal";
+import { isBoolean, isFunc } from "@sunxjs/core/internal";
+
+function isDrizzleInstanceLike(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false;
+  const candidate = value as {
+    readonly $client?: unknown;
+    readonly _?: { readonly fullSchema?: unknown; readonly schema?: unknown } | null;
+  };
+  if (candidate.$client !== undefined) return true;
+  return (
+    candidate._ !== undefined &&
+    candidate._ !== null &&
+    typeof candidate._ === "object" &&
+    ("fullSchema" in candidate._ || "schema" in candidate._)
+  );
+}
+
+function isSupportedRawClient(value: unknown): boolean {
+  if (value instanceof SQL) return true;
+  if (!value || typeof value !== "object") return false;
+  const c = value as { exec?: unknown; prepare?: unknown; query?: unknown; close?: unknown };
+  return isFunc(c.exec) && isFunc(c.prepare) && isFunc(c.query) && isFunc(c.close);
+}
 
 type ClassConstructor<T> = new (...args: never[]) => T;
 export type DrizzleFactoryFn = (options: Record<string, unknown>) => object;
@@ -128,5 +150,17 @@ export function validateSourceCount(options: DrizzleModuleOptions, hasOuterSql: 
     throw new DrizzleConfigurationError(
       'autoCloseConnection: true cannot be used with "sql" (SqlModule owns the shared pool).',
     );
+  }
+  if (options.client !== undefined) {
+    if (isDrizzleInstanceLike(options.client)) {
+      throw new DrizzleConfigurationError(
+        'DrizzleModule "client" received a Drizzle database instance. Pass it via "db" instead of "client".',
+      );
+    }
+    if (options.drizzle === undefined && !isSupportedRawClient(options.client)) {
+      throw new DrizzleConfigurationError(
+        'DrizzleModule "client" must be a Bun.SQL or bun:sqlite Database instance. For a prebuilt Drizzle database, pass it via "db"; for a custom driver, pass "drizzle".',
+      );
+    }
   }
 }

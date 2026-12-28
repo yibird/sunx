@@ -4,13 +4,16 @@ import { EmailModule, Mailer, MemoryEmailTransport } from "@sunxjs/email";
 import {
   BadRequestError,
   Controller,
+  createSchemaAdapter,
   Get,
   HttpError,
   HttpFactory,
   HttpModule,
   NotFoundError,
+  Post,
   UnprocessableEntityError,
   type HttpContext,
+  type RouteContext,
   type StateKey,
 } from "@sunxjs/http";
 import {
@@ -568,6 +571,75 @@ describe("@sunxjs/logger/http middleware", () => {
     expect(logger.closed).toBe(false);
     await app.close();
     expect(logger.closed).toBe(true);
+  });
+
+  it("resolves getRequestLogger(ctx) and getRequestTrace(ctx) on schema-validated routes (HandlerInput wrapper)", async () => {
+    const memory = new MemoryTransport();
+    const logger = createStructuredLogger({ level: "info", transports: [memory] });
+
+    const bodySchema = createSchemaAdapter<{ readonly title: string }>((input) => {
+      if (
+        typeof input === "object" &&
+        input !== null &&
+        typeof (input as Record<string, unknown>).title === "string"
+      ) {
+        return { value: { title: (input as { title: string }).title } };
+      }
+      return { issues: [{ message: "title required" }] };
+    });
+
+    @Controller("/validated")
+    class ValidatedController {
+      @Post("/items", { body: bodySchema })
+      create(ctx: RouteContext<{ body: typeof bodySchema }>) {
+        const reqLogger = getRequestLogger(ctx);
+        const trace = getRequestTrace(ctx);
+        reqLogger?.info("Validated handler log", {
+          event: "validated.created",
+          title: ctx.body.title,
+        });
+        return {
+          title: ctx.body.title,
+          hasLogger: reqLogger !== undefined,
+          requestId: trace?.requestId ?? null,
+          traceId: trace?.traceId ?? null,
+        };
+      }
+    }
+
+    const app = await HttpFactory.create(
+      defineModule({
+        name: "ValidatedLoggerApp",
+        imports: [HttpModule.forRoot({ controllers: [ValidatedController] })],
+        providers: [ValidatedController],
+      }),
+      { logger },
+    );
+    app.use(httpLogging(logger, { exposeRequestIdHeader: true }));
+
+    try {
+      const res = await app.inject({
+        method: "POST",
+        path: "/validated/items",
+        headers: { "x-request-id": "req-validated-1" },
+        json: { title: "hello" },
+      });
+      expect(res.status).toBe(201);
+      const body = (await res.json()) as {
+        title: string;
+        hasLogger: boolean;
+        requestId: string | null;
+        traceId: string | null;
+      };
+      expect(body.title).toBe("hello");
+      expect(body.hasLogger).toBe(true);
+      expect(body.requestId).toBe("req-validated-1");
+      expect(isValidTraceId(body.traceId)).toBe(true);
+      expect(memory.findByEvent("validated.created").length).toBe(1);
+    } finally {
+      await app.close();
+      await logger.close();
+    }
   });
 });
 

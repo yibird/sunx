@@ -198,7 +198,16 @@ export const securityFor = (
   return Object.freeze([Object.freeze({ [defaultScheme]: Object.freeze([]) })]);
 };
 
-export const isHidden = (route: RouteInfo): boolean => route.metadata.get(API_HIDDEN) === true;
+/**
+ * 跨包 OpenAPI 隐藏约定符号：框架内部控制器（如 `@sunxjs/devtools`、`@sunxjs/mcp`）
+ * 可在 `defineController({ metadata: [[Symbol.for("sunx:openapi:exclude"), true]] })` 中声明，
+ * 无需依赖 `@sunxjs/openapi` 即可从生成的文档与标签中自动排除。
+ */
+export const OPENAPI_EXCLUDE_META_KEY = Symbol.for("sunx:openapi:exclude");
+
+export const isHidden = (route: RouteInfo): boolean =>
+  route.metadata.get(API_HIDDEN) === true ||
+  (route.metadata as ReadonlyMap<symbol, unknown>).get(OPENAPI_EXCLUDE_META_KEY) === true;
 
 export const isOpenApiDocsRoute = (route: RouteInfo): boolean =>
   route.metadata.get(OPENAPI_DOCS) === true;

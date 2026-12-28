@@ -13,12 +13,14 @@ import {
 import {
   Controller,
   createSchemaAdapter,
+  defineController,
   Get,
   HttpModule,
   HttpServer,
   Post,
   type HttpContext,
   type JsonSchema,
+  type MetadataKey,
   type RouteInfo,
   type StandardSchemaV1,
 } from "@sunxjs/http";
@@ -911,5 +913,33 @@ describe("Multi-content-type requestBody support", () => {
     expect(Object.keys(document.paths["/by-limits"]?.post?.requestBody?.content ?? {})).toEqual([
       "multipart/form-data",
     ]);
+  });
+
+  test("excludes controllers marked with cross-package Symbol.for('sunx:openapi:exclude') from paths and tags", () => {
+    const EXCLUDE_KEY = Symbol.for("sunx:openapi:exclude") as MetadataKey<boolean>;
+    const InternalDevTools = defineController(
+      { name: "DevToolsController", path: "/__sunx", metadata: [[EXCLUDE_KEY, true]] },
+      (r) => {
+        r.get("/", () => "ui");
+        r.get("/api/routes", () => ({ routes: [] }));
+      },
+    );
+    const InternalMcp = defineController(
+      { name: "McpHttpController", path: "/mcp", metadata: [[EXCLUDE_KEY, true]] },
+      (r) => {
+        r.post("/", () => ({ jsonrpc: "2.0" }));
+      },
+    );
+    const PublicCtrl = defineController({ name: "OrdersController", path: "/orders" }, (r) => {
+      r.get("/", () => []);
+    });
+
+    const { document } = generateDocument({
+      title: "Clean API",
+      version: "1.0.0",
+      controllers: [InternalDevTools, InternalMcp, PublicCtrl],
+    });
+    expect(Object.keys(document.paths)).toEqual(["/orders"]);
+    expect((document.tags ?? []).map((t) => t.name)).toEqual(["Orders"]);
   });
 });

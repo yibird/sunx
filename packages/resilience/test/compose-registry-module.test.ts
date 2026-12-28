@@ -337,4 +337,50 @@ describe("ResilienceRegistry & ResilienceModule", () => {
       ResilienceModule.forRootAsync({ useFactory: () => ({}), imports: "bad" as never }),
     ).toThrow(ResilienceConfigurationError);
   });
+
+  test("compose() and pipeline() preserve exact return type union with fallback/retry/timeout without widening to unknown", async () => {
+    type Primary = { readonly ok: true; readonly source: "primary" };
+    type Degraded = { readonly ok: false; readonly source: "fallback" };
+    type AssertExact<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never;
+
+    const guarded = compose(
+      fallback({ handler: (): Degraded => ({ ok: false, source: "fallback" }) }),
+      retry({ maxAttempts: 2, baseDelay: 1, jitter: "none" }),
+      timeout(50),
+    );
+    const res1 = await guarded.execute(async (): Promise<Primary> => ({
+      ok: true,
+      source: "primary",
+    }));
+    const _check1: AssertExact<typeof res1, Primary | Degraded> = true;
+    expect(_check1).toBe(true);
+    expect(res1.ok).toBe(true);
+    expect(res1.source).toBe("primary");
+
+    const res2 = await guarded.execute(async (): Promise<Primary> => {
+      throw new Error("boom");
+    });
+    expect(res2.ok).toBe(false);
+    expect(res2.source).toBe("fallback");
+
+    // Policies without fallback must NOT widen T to unknown
+    const noFallback = compose(
+      retry({ maxAttempts: 2, baseDelay: 1, jitter: "none" }),
+      timeout(50),
+    );
+    const num = await noFallback.execute(async () => 42);
+    const _check2: AssertExact<typeof num, number> = true;
+    expect(_check2).toBe(true);
+    expect(num + 1).toBe(43);
+
+    // Nested compose preserves inner pipeline's fallback type
+    const nested = compose(guarded, bulkhead({ maxConcurrent: 2 }));
+    const res3 = await nested.execute(async (): Promise<Primary> => ({
+      ok: true,
+      source: "primary",
+    }));
+    const _check3: AssertExact<typeof res3, Primary | Degraded> = true;
+    expect(_check3).toBe(true);
+    expect(res3.source).toBe("primary");
+  });
 });

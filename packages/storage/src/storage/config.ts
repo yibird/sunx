@@ -80,6 +80,22 @@ export function assertPositiveInteger(
   return resolved;
 }
 
+/** 判断对象是否满足 `StorageDriver` 最小运行时契约（用于多磁盘配置直接接收驱动实例）。 */
+export function isStorageDriver(value: unknown): value is StorageDriver {
+  if (typeof value !== "object" || value === null) return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    isString(candidate.name) &&
+    candidate.name.trim().length > 0 &&
+    isFunc(candidate.put) &&
+    isFunc(candidate.get) &&
+    isFunc(candidate.stat) &&
+    isFunc(candidate.exists) &&
+    isFunc(candidate.delete) &&
+    isFunc(candidate.list)
+  );
+}
+
 function assertDriver(driver: StorageDriver): void {
   if (typeof driver !== "object" || driver === null) {
     throw new StorageConfigurationError(

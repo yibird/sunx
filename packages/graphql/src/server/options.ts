@@ -17,11 +17,13 @@ import type { SchemaFirstResolversMap } from "../schema-builder/index.ts";
 
 export interface GraphQLHttpContextLike {
   readonly request: Request;
+  readonly path?: string;
   user?: unknown;
   readonly state?: unknown;
 }
 
 export interface GraphQLHttpMiddleware {
+  readonly pathPrefix?: string;
   handle(ctx: GraphQLHttpContextLike, next: () => Promise<Response>): Promise<Response>;
 }
 
@@ -96,4 +98,19 @@ export function normalizePath(path?: string): string {
   }
   if (raw.length > 1 && raw.endsWith("/")) return raw.slice(0, -1);
   return raw;
+}
+
+/** 急切校验 `resolvers` 选项：明确拒绝误传 `@Resolver()` 类数组或非对象。 */
+export function assertValidResolversOption(resolvers: unknown): void {
+  if (resolvers === undefined) return;
+  if (Array.isArray(resolvers) || typeof resolvers === "function") {
+    throw new GraphQLConfigurationError(
+      'GraphQLModule "resolvers" expects a Schema-First resolver map object, not resolver classes. @Resolver() classes are auto-discovered from module providers, or pass them via "resolverClasses".',
+    );
+  }
+  if (typeof resolvers !== "object" || resolvers === null) {
+    throw new GraphQLConfigurationError(
+      'GraphQLModule "resolvers" must be a plain Schema-First resolver map object.',
+    );
+  }
 }

@@ -48,10 +48,11 @@ export interface EventRecorder<Events extends object = EventMap> {
   dispose(): void;
 }
 
-/** 创建带历史录制与断言方法的 `EventBus` 包装器。 */
+/** 创建带历史录制与断言方法的 `EventBus` 包装器。传入已有 `EventBus` 时同步拦截其 `emit()` / `emitAsync()`，调用 `dispose()` 还原。 */
 export function createEventRecorder<Events extends object = EventMap>(
   base?: EventBus<Events>,
 ): EventRecorder<Events> {
+  const ownsBus = base === undefined;
   const inner = base ?? createEventBus<Events>();
   const records: RecordedEvent[] = [];
   const byEvent = new Map<string, RecordedEvent[]>();
@@ -100,16 +101,52 @@ export function createEventRecorder<Events extends object = EventMap>(
     }
   };
 
+  let tappedBase = false;
+  let restoreBase: (() => void) | undefined;
+  if (!ownsBus) {
+    const emitDesc = Object.getOwnPropertyDescriptor(inner, "emit");
+    const emitAsyncDesc = Object.getOwnPropertyDescriptor(inner, "emitAsync");
+    const canTapEmit =
+      (!emitDesc || emitDesc.writable || emitDesc.configurable) &&
+      (!emitAsyncDesc || emitAsyncDesc.writable || emitAsyncDesc.configurable) &&
+      !Object.isFrozen(inner);
+    if (canTapEmit) {
+      const origEmit = inner.emit.bind(inner);
+      const origEmitAsync = inner.emitAsync.bind(inner);
+      const wrappedEmit: EventBus<Events>["emit"] = (event, payload) => {
+        record(event, payload);
+        origEmit(event, payload);
+      };
+      const wrappedEmitAsync: EventBus<Events>["emitAsync"] = async (event, payload) => {
+        record(event, payload);
+        await origEmitAsync(event, payload);
+      };
+      inner.emit = wrappedEmit;
+      inner.emitAsync = wrappedEmitAsync;
+      tappedBase = true;
+      restoreBase = () => {
+        if (inner.emit === wrappedEmit) {
+          if (emitDesc) Object.defineProperty(inner, "emit", emitDesc);
+          else delete (inner as Partial<EventBus<Events>>).emit;
+        }
+        if (inner.emitAsync === wrappedEmitAsync) {
+          if (emitAsyncDesc) Object.defineProperty(inner, "emitAsync", emitAsyncDesc);
+          else delete (inner as Partial<EventBus<Events>>).emitAsync;
+        }
+      };
+    }
+  }
+
   const bus: EventBus<Events> = {
     on: (event, handler) => inner.on(event, handler),
     once: (event, handler) => inner.once(event, handler),
     off: (event, handler) => inner.off(event, handler),
     emit(event, payload) {
-      record(event, payload);
+      if (!tappedBase) record(event, payload);
       inner.emit(event, payload);
     },
     async emitAsync(event, payload) {
-      record(event, payload);
+      if (!tappedBase) record(event, payload);
       await inner.emitAsync(event, payload);
     },
     clear() {
@@ -227,7 +264,13 @@ export function createEventRecorder<Events extends object = EventMap>(
       cancelWaiters("EventRecorder disposed");
       records.length = 0;
       byEvent.clear();
-      inner.clear();
+      if (restoreBase) {
+        restoreBase();
+        restoreBase = undefined;
+        tappedBase = false;
+      } else if (ownsBus) {
+        inner.clear();
+      }
     },
   };
 }

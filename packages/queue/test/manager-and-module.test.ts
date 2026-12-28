@@ -1629,3 +1629,28 @@ test("QueueModule.forRootAsync accepts optional() dependency and QueueManager su
   expect(injectedLogger).toBeDefined();
   await app.close();
 });
+
+test("MemoryQueueDriver worker execution detaches from producer AsyncLocalStorage (prevents tx/auth ALS leak)", async () => {
+  const producerAls = new AsyncLocalStorage<{ readonly txId: string }>();
+  const observedInWorker: Array<{ readonly txId: string } | undefined> = [];
+
+  const manager = createQueueManager({ driver: new MemoryQueueDriver() });
+  manager.registerWorker<{ readonly orderId: string }>("isolated-q", async () => {
+    observedInWorker.push(producerAls.getStore());
+  });
+  await manager.start();
+
+  try {
+    // 1. Producer enqueues inside active AsyncLocalStorage (e.g. Drizzle @Transactional or HTTP request)
+    await producerAls.run({ txId: "tx-finished-1" }, async () => {
+      await manager.queue<{ readonly orderId: string }>("isolated-q").enqueue("notify", {
+        orderId: "ord-1",
+      });
+    });
+
+    await waitForCondition(() => observedInWorker.length === 1);
+    expect(observedInWorker[0]).toBeUndefined();
+  } finally {
+    await manager.stop();
+  }
+});

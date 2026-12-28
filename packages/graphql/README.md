@@ -27,6 +27,10 @@ bun add @sunxjs/graphql graphql
 bun add graphql-ws
 ```
 
+> **从 NestJS 迁移注意**：
+> 1. 本包基于 **TC39 Stage 3 标准装饰器**（不支持参数装饰器），请将 `@Args("id", () => ID)` 写在**方法上方**（按从上到下顺序对应方法参数），而非写在参数位置。
+> 2. Code-First `@Resolver()` 类只需放进模块 `providers` 即可自动发现（或通过 `resolverClasses` 显式列出）；`resolvers` 选项仅用于 Schema-First 映射对象。
+
 ## 快速开始
 
 ```ts

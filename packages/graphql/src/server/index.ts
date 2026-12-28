@@ -29,7 +29,12 @@ import { DocumentCache } from "../document-cache.ts";
 import { getResolverClassMetadata } from "../metadata/registry.ts";
 import { buildGraphQLSchema, loadGraphQL } from "../schema-builder/index.ts";
 import { createGraphQLWsHandler, type GraphQLWsHandler } from "../ws-transport.ts";
-import { type GraphQLHttpMiddleware, type GraphQLServerOptions, normalizePath } from "./options.ts";
+import {
+  assertValidResolversOption,
+  type GraphQLHttpMiddleware,
+  type GraphQLServerOptions,
+  normalizePath,
+} from "./options.ts";
 import { safeEmit, safeLog } from "./diagnostics.ts";
 import { detectOperationType } from "./operation.ts";
 import { GraphQLSchemaHost } from "./schema-host.ts";
@@ -73,6 +78,7 @@ export class GraphQLServer implements OnModuleInit, OnModuleDestroy {
     if (options.autoMount !== undefined && !isBoolean(options.autoMount)) {
       throw new GraphQLConfigurationError("GraphQLServer autoMount must be a boolean.");
     }
+    assertValidResolversOption(options.resolvers);
     this.#options = options;
     this.#modules = modules;
     this.schemaHost = schemaHost;
@@ -525,9 +531,10 @@ export class GraphQLServer implements OnModuleInit, OnModuleDestroy {
   /** 创建可挂载到 `@sunxjs/http` 的 HTTP 中间件。 */
   middleware(): GraphQLHttpMiddleware {
     return {
+      pathPrefix: this.path,
       handle: async (ctx, next) => {
-        const url = new URL(ctx.request.url);
-        if (!this.matchesPath(url.pathname)) {
+        const pathname = ctx.path ?? new URL(ctx.request.url).pathname;
+        if (!this.matchesPath(pathname)) {
           return next();
         }
         return this.handle(ctx.request, ctx);

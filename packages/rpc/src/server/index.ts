@@ -82,7 +82,18 @@ export class RpcServer<TRouter extends RpcRouter<any> = RpcRouter<any>>
       throw new RpcConfigurationError("RpcServer autoMount must be a boolean.");
     }
     this.#table = flattenRpcRouter(options.router);
-    this.prefix = normalizePrefix(options.prefix);
+    if (options.prefix !== undefined && options.path !== undefined) {
+      const normalizedPrefix = normalizePrefix(options.prefix);
+      const normalizedPath = normalizePrefix(options.path);
+      if (normalizedPrefix !== normalizedPath) {
+        throw new RpcConfigurationError(
+          `RpcServer received conflicting "prefix" ("${options.prefix}") and "path" ("${options.path}") options.`,
+        );
+      }
+      this.prefix = normalizedPrefix;
+    } else {
+      this.prefix = normalizePrefix(options.prefix ?? options.path);
+    }
     this.autoMount = options.autoMount ?? true;
     this.codec = options.codec ?? defaultJsonRpcCodec;
     if (

@@ -19,6 +19,7 @@ import {
 } from "@sunxjs/core/internal";
 import { StorageConfigurationError } from "./errors.ts";
 import { DEFAULT_MAX_KEY_LENGTH, normalizeStoragePrefix } from "./key.ts";
+import { isStorageDriver } from "./storage/config.ts";
 import {
   createStorageManager,
   Storage,
@@ -90,6 +91,11 @@ function assertModuleOptions(config: unknown): asserts config is StorageModuleOp
     throw new StorageConfigurationError("StorageModule options must be a plain object.");
   }
   if ("disks" in config && config.disks !== undefined) {
+    if ("defaultDisk" in config && config.defaultDisk !== undefined) {
+      throw new StorageConfigurationError(
+        'Unknown option "defaultDisk" in StorageModule options. Use "default" instead.',
+      );
+    }
     if (!isRecord(config.disks)) {
       throw new StorageConfigurationError("StorageManager requires a non-empty disks map.");
     }
@@ -104,7 +110,7 @@ function assertModuleOptions(config: unknown): asserts config is StorageModuleOp
         throw new StorageConfigurationError(`Invalid storage disk name "${rawName}".`);
       }
       names.add(name);
-      if (!(diskConfig instanceof Storage)) {
+      if (!(diskConfig instanceof Storage) && !isStorageDriver(diskConfig)) {
         assertStorageOptionsShape(diskConfig as StorageOptions, `Storage disk "${name}" options`);
       }
     }

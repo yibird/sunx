@@ -163,6 +163,7 @@ describe("HedgePolicy", () => {
     expect(() => new HedgePolicy(null as never)).toThrow(ResilienceConfigurationError);
     expect(() => hedge({ delay: -1 })).toThrow(ResilienceConfigurationError);
     expect(() => hedge({ delay: 10, maxHedges: 0 })).toThrow(ResilienceConfigurationError);
+    expect(() => fallback({ value: () => "x" } as never)).toThrow(/received "value"/);
     await expect(policy.execute(null as never)).rejects.toThrow(ResilienceConfigurationError);
   });
 });

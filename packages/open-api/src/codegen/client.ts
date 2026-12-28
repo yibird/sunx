@@ -205,7 +205,7 @@ async function __request<T>(
   path: string,
   input?: {
     query?: Record<string, unknown>;
-    headers?: Record<string, string>;
+    headers?: Record<string, string | undefined>;
     body?: unknown;
     signal?: AbortSignal;
   },
@@ -213,7 +213,9 @@ async function __request<T>(
   const url = __buildUrl(opts.baseUrl, path, input?.query);
   const headers = new Headers(opts.headers);
   if (input?.headers) {
-    for (const [k, v] of Object.entries(input.headers)) headers.set(k, v);
+    for (const [k, v] of Object.entries(input.headers)) {
+      if (v !== undefined) headers.set(k, String(v));
+    }
   }
   let body: BodyInit | undefined;
   if (input?.body !== undefined) {
@@ -293,7 +295,11 @@ async function __request<T>(
           (p) =>
             `readonly ${JSON.stringify(p.name)}${p.required ? "" : "?"}: ${schemaToTs(p.schema)};`,
         );
-        argFields.push(`readonly headers${anyReq ? "" : "?"}: { ${fields.join(" ")} };`);
+        argFields.push(
+          `readonly headers${anyReq ? "" : "?"}: { ${fields.join(" ")} readonly [key: string]: string | number | boolean | undefined; };`,
+        );
+      } else {
+        argFields.push("readonly headers?: Readonly<Record<string, string>>;");
       }
       if (reqBody) {
         if (reqBody.required) hasRequiredArg = true;
@@ -316,8 +322,8 @@ async function __request<T>(
       methods.push(
         `    async ${opName}(${paramSig}): Promise<${returnType}> {
       return __request<${returnType}>(options, ${JSON.stringify(method.toUpperCase())}, ${pathExpr}, {
-        query: input?.query as Record<string, unknown> | undefined,
-        headers: input?.headers as Record<string, string> | undefined,
+        query: ${queryParams.length > 0 ? "input?.query as Record<string, unknown> | undefined" : "undefined"},
+        headers: input?.headers as Record<string, string | undefined> | undefined,
         body: ${reqBody ? "input?.body" : "undefined"},
         signal: input?.signal,
       });
@@ -327,12 +333,15 @@ async function __request<T>(
       if (options.tanstackQuery) {
         const cap = sanitizeTypeName(opName);
         if (method === "get" || method === "head") {
+          const keyParts = [JSON.stringify(opName)];
+          if (pathParams.length > 0) keyParts.push("input?.params");
+          if (queryParams.length > 0) keyParts.push("input?.query");
           tanstackHelpers.push(
             `export function ${opName}QueryOptions(client: ReturnType<typeof ${clientName}>, ${paramSig}) {
   return {
-    queryKey: [${JSON.stringify(opName)}, input?.params, input?.query] as const,
+    queryKey: [${keyParts.join(", ")}] as const,
     queryFn: ({ signal }: { signal?: AbortSignal }) =>
-      client.${opName}({ ...(input as never), signal } as never),
+      client.${opName}({ ...(input ?? {}), ...(signal === undefined ? {} : { signal }) }),
   };
 }`,
           );

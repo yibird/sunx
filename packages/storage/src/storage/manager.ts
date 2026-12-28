@@ -5,9 +5,10 @@ import {
   type OnApplicationShutdown,
   type OnModuleDestroy,
 } from "@sunxjs/core";
-import type { StorageObserver } from "../contracts.ts";
+import type { StorageDriver, StorageObserver } from "../contracts.ts";
 import { StorageClosedError, StorageConfigurationError } from "../errors.ts";
 import {
+  isStorageDriver,
   normalizeObservers,
   normalizeStorageConfig,
   TELEMETRY_ATTACH,
@@ -20,8 +21,8 @@ import { isArray, isFunc, isString } from "@sunxjs/core/internal";
 export interface StorageManagerOptions<Disks extends string = string> {
   /** 默认磁盘名称；仅配置单个磁盘或存在 `"default"` 磁盘时可省略。 */
   readonly default?: NoInfer<Disks>;
-  /** 命名磁盘配置表，每项可为 `StorageOptions` 或已构造的 `Storage` 实例。 */
-  readonly disks: Readonly<Record<Disks, StorageOptions | Storage>>;
+  /** 命名磁盘配置表，每项可为 `StorageOptions`、已构造的 `Storage` 实例或 `StorageDriver` 实例。 */
+  readonly disks: Readonly<Record<Disks, StorageOptions | Storage | StorageDriver>>;
   /** 全局默认观测器（未显式配置观测器的磁盘自动继承）。 */
   readonly observer?: StorageObserver;
   /** 全局默认多观测器列表（与 `observer` 合并，未显式配置观测器的磁盘自动继承）。 */
@@ -53,7 +54,19 @@ export class StorageManager<Disks extends string = string>
       throw new StorageConfigurationError("StorageManager requires a non-empty disks map.");
     }
 
-    const entries = Object.entries(options.disks) as [string, StorageOptions | Storage][];
+    if (
+      "defaultDisk" in options &&
+      (options as { defaultDisk?: unknown }).defaultDisk !== undefined
+    ) {
+      throw new StorageConfigurationError(
+        'Unknown option "defaultDisk" in StorageManagerOptions. Use "default" instead.',
+      );
+    }
+
+    const entries = Object.entries(options.disks) as [
+      string,
+      StorageOptions | Storage | StorageDriver,
+    ][];
     if (entries.length === 0) {
       throw new StorageConfigurationError("StorageManager requires at least one disk.");
     }
@@ -71,6 +84,12 @@ export class StorageManager<Disks extends string = string>
       }
       if (diskConfig instanceof Storage) {
         this.#disks.set(name, diskConfig);
+      } else if (isStorageDriver(diskConfig)) {
+        const storage = new Storage(
+          normalizeStorageConfig({ driver: diskConfig }, scopedBaseLogger, baseObservers),
+        );
+        this.#disks.set(name, storage);
+        this.#ownedDisks.add(storage);
       } else {
         if (typeof diskConfig !== "object" || diskConfig === null) {
           throw new StorageConfigurationError(`Storage disk "${name}" options must be an object.`);

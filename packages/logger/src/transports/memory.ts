@@ -17,7 +17,10 @@ export interface MemoryTransportOptions {
   readonly level?: LogLevel;
   /** 可选的单端格式化器。 */
   readonly format?: LogFormat;
-  /** 最多保留的日志条数（超出后淘汰最旧记录）；缺省不限制。 */
+  /**
+   * 最多保留的日志条数（启用固定容量环形缓冲，超出后淘汰最旧记录）；缺省不限制。
+   * 在长生命周期开发/调试或压测进程中，强烈建议显式配置（如 `maxEntries: 1000`）以防止内存无限增长。
+   */
   readonly maxEntries?: number;
 }
 

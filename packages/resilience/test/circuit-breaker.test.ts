@@ -222,6 +222,7 @@ describe("CircuitBreakerPolicy", () => {
     expect(() => circuitBreaker({ failureRateThreshold: 1.5 })).toThrow(
       ResilienceConfigurationError,
     );
+    expect(() => circuitBreaker({ resetTimeout: 1000 } as never)).toThrow(/openDuration/);
     await expect(circuitBreaker().execute(null as never)).rejects.toThrow(
       ResilienceConfigurationError,
     );

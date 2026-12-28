@@ -2,7 +2,7 @@ import { pathToFileURL } from "node:url";
 import { loadCliConfig } from "../config.ts";
 import { CliError } from "../errors.ts";
 import type { CliIo } from "../io.ts";
-import { resolveModuleFile } from "./routes.ts";
+import { ensureTransformPlugin, resolveModuleFile, withMutedAppStdout } from "./routes.ts";
 
 export type GraphFormat = "ascii" | "mermaid" | "dot" | "json";
 
@@ -99,35 +99,43 @@ export async function inspectProjectGraph(
 ): Promise<GraphSnapshot> {
   const { config, projectRoot } = await loadCliConfig(io.cwd, options.configPath);
   const file = resolveModuleFile(projectRoot, config.sourceRoot, options.entry);
-  const exported = (await import(pathToFileURL(file).href)) as Record<string, unknown>;
-  const rootModule = pickRootModule(exported, options.exportName);
 
-  const coreSpec = (() => {
-    try {
-      return pathToFileURL(Bun.resolveSync("@sunxjs/core", projectRoot)).href;
-    } catch {
-      return "@sunxjs/core";
-    }
-  })();
-  const coreMod = (await import(coreSpec)) as unknown as {
-    createApp: (root: unknown) => {
-      init: () => Promise<void>;
-      close: () => Promise<void>;
-      graph: () => GraphSnapshot;
+  const snap = await withMutedAppStdout(async () => {
+    await ensureTransformPlugin(projectRoot);
+    const exported = (await import(pathToFileURL(file).href)) as Record<string, unknown>;
+    const rootModule = pickRootModule(exported, options.exportName);
+
+    const coreSpec = (() => {
+      try {
+        return pathToFileURL(Bun.resolveSync("@sunxjs/core", projectRoot)).href;
+      } catch {
+        return "@sunxjs/core";
+      }
+    })();
+    const coreMod = (await import(coreSpec)) as unknown as {
+      createApp: (
+        root: unknown,
+        opts?: { logger?: false },
+      ) => {
+        init: () => Promise<void>;
+        close: () => Promise<void>;
+        graph: () => GraphSnapshot;
+      };
     };
-  };
 
-  const app = coreMod.createApp(rootModule);
-  try {
-    await app.init();
-    const snap = app.graph();
-    const fmt = options.format ?? "ascii";
-    if (fmt === "json") io.stdout(JSON.stringify(snap, null, 2));
-    else if (fmt === "mermaid") io.stdout(formatMermaid(snap));
-    else if (fmt === "dot") io.stdout(formatDot(snap));
-    else io.stdout(formatAscii(snap));
-    return snap;
-  } finally {
-    await app.close();
-  }
+    const app = coreMod.createApp(rootModule, { logger: false });
+    try {
+      await app.init();
+      return app.graph();
+    } finally {
+      await app.close();
+    }
+  });
+
+  const fmt = options.format ?? "ascii";
+  if (fmt === "json") io.stdout(JSON.stringify(snap, null, 2));
+  else if (fmt === "mermaid") io.stdout(formatMermaid(snap));
+  else if (fmt === "dot") io.stdout(formatDot(snap));
+  else io.stdout(formatAscii(snap));
+  return snap;
 }

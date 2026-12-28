@@ -16,6 +16,7 @@ import {
   type HttpContext,
   type HttpMiddleware,
   type HttpNext,
+  type MetadataKey,
 } from "@sunxjs/http";
 import { DevToolsCollector, type DevToolsScheduleAdapter } from "./collector.ts";
 import { renderDevToolsHtml } from "./dashboard-html.ts";
@@ -68,6 +69,7 @@ function createTraceMiddleware(collector: DevToolsCollector, basePath: string): 
 }
 
 const DEVTOOLS_BASE = defineModule({ name: "DevToolsModule" });
+const OPENAPI_EXCLUDE_META_KEY = Symbol.for("sunx:openapi:exclude") as MetadataKey<boolean>;
 
 export class DevToolsModule {
   /**
@@ -92,7 +94,11 @@ export class DevToolsModule {
     const dashboardHtml = renderDevToolsHtml(basePath);
 
     const DevToolsController = defineController(
-      { name: "DevToolsController", path: basePath },
+      {
+        name: "DevToolsController",
+        path: basePath,
+        metadata: [[OPENAPI_EXCLUDE_META_KEY, true]],
+      },
       (r) => {
         // Attach trace middleware globally once routes compile via HttpServer reference
         r.get("/", () => html(dashboardHtml));

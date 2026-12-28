@@ -274,3 +274,143 @@ export const openapi = {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("generated TypeScript SDK (with tanstackQuery) passes strict bun check and supports per-request headers", async () => {
+  const mixedDoc: OpenApiDocument = {
+    openapi: "3.1.0",
+    info: { title: "Strict SDK Check", version: "1.0.0" },
+    tags: [],
+    components: { schemas: {} },
+    paths: {
+      "/healthz": {
+        get: {
+          operationId: "healthz",
+          responses: {
+            "200": {
+              description: "OK",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    required: ["ok"],
+                    properties: { ok: { type: "boolean" } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      "/orders": {
+        post: {
+          operationId: "createOrder",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["sku"],
+                  properties: { sku: { type: "string" } },
+                },
+              },
+            },
+          },
+          responses: {
+            "201": {
+              description: "Created",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    required: ["id"],
+                    properties: { id: { type: "string" } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      "/orders/{id}": {
+        get: {
+          operationId: "getOrder",
+          parameters: [
+            { name: "id", in: "path", required: true, schema: { type: "string" } },
+            { name: "expand", in: "query", required: false, schema: { type: "string" } },
+            { name: "x-tenant", in: "header", required: false, schema: { type: "string" } },
+          ],
+          responses: {
+            "200": {
+              description: "OK",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    required: ["id"],
+                    properties: { id: { type: "string" } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  };
+
+  const sdkCode = generateTypeScriptClient(mixedDoc, { tanstackQuery: true });
+  const dir = mkdtempSync(join(tmpdir(), "sunx-openapi-strict-sdk-"));
+  const file = join(dir, "client.ts");
+  try {
+    await Bun.write(file, sdkCode);
+    await Bun.write(
+      join(dir, "tsconfig.json"),
+      JSON.stringify({
+        compilerOptions: {
+          target: "ESNext",
+          module: "Preserve",
+          moduleResolution: "bundler",
+          noEmit: true,
+          strict: true,
+          noUncheckedIndexedAccess: true,
+          skipLibCheck: true,
+          lib: ["ESNext", "DOM"],
+        },
+        include: ["client.ts"],
+      }),
+    );
+
+    const tc = Bun.spawnSync([process.execPath, "check"], { cwd: dir });
+    if (tc.exitCode !== 0) {
+      throw new Error(
+        `Generated SDK failed strict check:\n${tc.stdout.toString()}\n${tc.stderr.toString()}`,
+      );
+    }
+    expect(tc.exitCode).toBe(0);
+
+    // Runtime check: per-request headers (e.g. Idempotency-Key) work even on routes without header schema
+    const seenKeys: Array<string | null> = [];
+    const mod = (await import(pathToFileURL(file).href)) as {
+      createApiClient: (opts: { baseUrl: string; fetch: (r: Request) => Promise<Response> }) => {
+        createOrder: (input: {
+          body: { sku: string };
+          headers?: Readonly<Record<string, string>>;
+        }) => Promise<{ id: string }>;
+      };
+    };
+    const api = mod.createApiClient({
+      baseUrl: "http://sdk.local",
+      fetch: async (req) => {
+        seenKeys.push(req.headers.get("idempotency-key"));
+        return Response.json({ id: "ord-1" }, { status: 201 });
+      },
+    });
+    expect(
+      await api.createOrder({ body: { sku: "book" }, headers: { "Idempotency-Key": "k-123" } }),
+    ).toEqual({ id: "ord-1" });
+    expect(seenKeys).toEqual(["k-123"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

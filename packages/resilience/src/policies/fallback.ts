@@ -1,6 +1,7 @@
 import { isFunc, isRecord } from "@sunxjs/core/internal";
 import type {
   ExecuteOptions,
+  RESILIENCE_EXTRA_RETURN,
   ResilienceContext,
   ResiliencePolicy,
   ResiliencePolicySnapshot,
@@ -40,6 +41,7 @@ export interface FallbackPolicyOptions<TFallback = unknown> extends ResilienceRu
  * 降级回退策略：主逻辑失败时平滑执行兜底逻辑（如返回陈旧缓存、空列表或默认响应）。
  */
 export class FallbackPolicy<TFallback = unknown> implements ResiliencePolicy<TFallback> {
+  declare readonly [RESILIENCE_EXTRA_RETURN]: () => TFallback;
   readonly name: string;
   readonly kind = "fallback" as const;
 
@@ -54,6 +56,11 @@ export class FallbackPolicy<TFallback = unknown> implements ResiliencePolicy<TFa
       throw new ResilienceConfigurationError("FallbackPolicy options must be an object.");
     }
     if (!isFunc(options.handler)) {
+      if ("value" in options) {
+        throw new ResilienceConfigurationError(
+          'FallbackPolicy requires a "handler" function (received "value"). Use fallback(() => value) or fallback({ handler: () => value }).',
+        );
+      }
       throw new ResilienceConfigurationError("FallbackPolicy requires a handler function.");
     }
     if (options.shouldFallback !== undefined && !isFunc(options.shouldFallback)) {
