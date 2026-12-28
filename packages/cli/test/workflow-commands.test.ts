@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { runCli, type CliIo } from "../index.ts";
 
 function makeIo(cwd: string) {
@@ -98,8 +98,8 @@ test("sunx doctor detects version skew, missing preload, and missing tsconfig st
 
 test("sunx routes and sunx graph support ASCII, Mermaid, DOT, JSON, WS gateways, and custom --export", async () => {
   const dir = mkdtempSync(join(tmpdir(), "sunx-cli-inspect-"));
-  const coreEntry = "c:/workspace/Web/project/sunx/packages/core/dist/index.js";
-  const httpEntry = "c:/workspace/Web/project/sunx/packages/http/dist/index.js";
+  const coreEntry = resolve(import.meta.dir, "../../core/dist/index.js").replaceAll("\\", "/");
+  const httpEntry = resolve(import.meta.dir, "../../http/dist/index.js").replaceAll("\\", "/");
   try {
     mkdirSync(join(dir, "src"), { recursive: true });
     await Bun.write(

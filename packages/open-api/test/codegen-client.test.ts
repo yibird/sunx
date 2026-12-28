@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { generateDocument, generateTypeScriptClient, type OpenApiDocument } from "../index.ts";
 import { run } from "../src/cli.ts";
@@ -248,10 +248,11 @@ test("sunx-openapi CLI writes both OpenAPI JSON and TS SDK via --client --tansta
   const entry = join(dir, "openapi.config.ts");
   const outJson = join(dir, "openapi.json");
   const outClient = join(dir, "sdk.ts");
+  const httpEntry = pathToFileURL(resolve(import.meta.dir, "../../http/dist/index.js")).href;
   try {
     await Bun.write(
       entry,
-      `import { defineController } from "c:/workspace/Web/project/sunx/packages/http/dist/index.js";
+      `import { defineController } from "${httpEntry}";
 const PingCtrl = defineController({ name: "PingCtrl", path: "/ping" }, (r) => {
   r.get("/", () => ({ ok: true }));
 });
