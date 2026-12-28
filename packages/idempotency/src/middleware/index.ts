@@ -5,6 +5,7 @@ import {
   type HttpMiddleware,
   type HttpNext,
   type RouteInfo,
+  type StateKey,
 } from "@sunxjs/http";
 import type { SerializedHttpResponse } from "../contracts.ts";
 import {
@@ -35,8 +36,13 @@ import {
   type IdempotencyMiddlewareOptions,
 } from "./context.ts";
 import { mapIdempotencyErrorToHttp } from "./errors.ts";
-import { isFunc } from "@sunxjs/core/internal";
+import { isFunc, isString } from "@sunxjs/core/internal";
 
+const AUTO_MIDDLEWARE = Symbol.for("sunx:http:auto-middleware");
+const AUTH_HTTP_SESSION_KEY = Symbol.for("sunx:auth:http:session") as StateKey<{
+  readonly realm?: unknown;
+  readonly subjectId?: unknown;
+}>;
 const DEFAULT_HEADER = "idempotency-key";
 const DEFAULT_REPLAYED_HEADER = "Idempotency-Replayed";
 const DEFAULT_MAX_BODY_BYTES = 1_048_576; // 1 MiB
@@ -82,6 +88,18 @@ function setIdempotencyContext(ctx: HttpContext, value: HttpIdempotencyContext):
   }
 }
 
+function resolveAuthScope(ctx: HttpContext): string | undefined {
+  const session = isFunc(ctx.get)
+    ? ctx.get(AUTH_HTTP_SESSION_KEY)
+    : (ctx.state.get(AUTH_HTTP_SESSION_KEY) as
+        { readonly realm?: unknown; readonly subjectId?: unknown } | undefined);
+  if (!session || typeof session !== "object") return undefined;
+  const subjectId = session.subjectId;
+  if (!isString(subjectId) || subjectId.length === 0) return undefined;
+  const realm = isString(session.realm) && session.realm.length > 0 ? session.realm : "default";
+  return `auth:${encodeURIComponent(realm)}/${encodeURIComponent(subjectId)}`;
+}
+
 /**
  * HTTP 幂等中间件：
  * - 以 `@Injectable` 类 Provider 形式由 `IdempotencyModule` 导出，可直接传入
@@ -101,6 +119,17 @@ export class IdempotencyMiddleware implements HttpMiddleware {
     this.#service = service;
     this.#defaults = defaults;
     IDEMPOTENCY_HANDLERS.add(this);
+    if (defaults.autoMount === false) {
+      Object.defineProperty(this, AUTO_MIDDLEWARE, {
+        value: { enabled: false, order: 150 },
+        enumerable: false,
+      });
+    }
+  }
+
+  /** 编译期裁剪：仅挂载到声明了 `@Idempotent`（且未标注 `@SkipIdempotency()`）的路由，无关路由零开销。 */
+  matchRoute(route: RouteInfo): boolean {
+    return this.#resolveRouteConfig(route) !== null;
   }
 
   #resolveRouteConfig(route: RouteInfo): CachedRouteConfig | null {
@@ -118,6 +147,7 @@ export class IdempotencyMiddleware implements HttpMiddleware {
       headerName: opts.header ?? DEFAULT_HEADER,
       required: opts.required ?? true,
       scopeByRoute: opts.scopeByRoute ?? true,
+      scopeByAuth: opts.scopeByAuth ?? true,
       maxKeyLength: opts.maxKeyLength ?? this.#service.maxKeyLength,
       maxBodyBytes: opts.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES,
       maxResponseBytes: opts.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES,
@@ -146,6 +176,7 @@ export class IdempotencyMiddleware implements HttpMiddleware {
       headerName,
       required,
       scopeByRoute,
+      scopeByAuth,
       maxKeyLength,
       maxBodyBytes,
       maxResponseBytes,
@@ -188,11 +219,22 @@ export class IdempotencyMiddleware implements HttpMiddleware {
       mapIdempotencyErrorToHttp(error, retryAfterSeconds);
     }
 
-    // 2. 存储键作用域组合（`ctx.path` 在 @sunxjs/http 中已是路由模板，见 RequestContext 构造）
+    // 2. 存储键作用域组合（含路由模板隔离，以及自定义 scope 或默认已认证主体隔离）
+    let principalScope: string | undefined;
+    if (opts.scope !== undefined) {
+      const resolvedScope = await opts.scope(ctx);
+      if (resolvedScope !== null && resolvedScope !== undefined) {
+        const trimmedScope = resolvedScope.trim();
+        if (trimmedScope.length > 0) principalScope = trimmedScope;
+      }
+    } else if (scopeByAuth) {
+      principalScope = resolveAuthScope(ctx);
+    }
     const storageKey = buildStorageKey({
       rawKey,
       ...(opts.keyPrefix === undefined ? {} : { keyPrefix: opts.keyPrefix }),
       ...(scopeByRoute ? { routeScope: `${ctx.method}:${ctx.path}` } : {}),
+      ...(principalScope === undefined ? {} : { scope: principalScope }),
     });
 
     // 3. 计算请求指纹（默认开启，保护同一 Key 不同 Payload 的误用）
@@ -395,6 +437,11 @@ export class IdempotencyMiddleware implements HttpMiddleware {
     }
   }
 }
+
+Object.defineProperty(IdempotencyMiddleware, AUTO_MIDDLEWARE, {
+  value: { enabled: true, order: 150 },
+  enumerable: false,
+});
 
 /** 创建独立 `IdempotencyMiddleware` 实例的便捷工厂函数（无需 DI 模块也可直接使用）。 */
 export function createIdempotencyMiddleware(

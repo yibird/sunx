@@ -636,4 +636,176 @@ describe("@sunxjs/idempotency HTTP integration", () => {
       await server.close();
     }
   });
+
+  it("auto-mounts after auth (order 150 > 100), isolates keys per authenticated subject, and supports custom scope / scopeByAuth: false / autoMount: false", async () => {
+    const AUTO_MIDDLEWARE = Symbol.for("sunx:http:auto-middleware");
+    const AUTH_SESSION_KEY = Symbol.for("sunx:auth:http:session");
+    const order: string[] = [];
+    let createRuns = 0;
+    let sharedRuns = 0;
+    let tenantRuns = 0;
+
+    @Injectable()
+    class MockAuthMiddleware {
+      handle(ctx: HttpContext, next: () => Promise<Response>) {
+        order.push("auth");
+        const token = ctx.headers.get("authorization");
+        if (!token) {
+          throw new HttpError(401, "Unauthorized");
+        }
+        const subjectId = token.replace(/^Bearer\s+/i, "");
+        ctx.set(AUTH_SESSION_KEY as never, { realm: "default", subjectId });
+        return next();
+      }
+    }
+    Object.defineProperty(MockAuthMiddleware, AUTO_MIDDLEWARE, {
+      value: { enabled: true, order: 100 },
+      enumerable: false,
+    });
+
+    @Injectable()
+    @Controller("/secure")
+    class SecureOrdersController {
+      @Post("/orders")
+      @Idempotent()
+      create(ctx: HttpContext) {
+        order.push("handler");
+        createRuns += 1;
+        const session = ctx.get(AUTH_SESSION_KEY as never) as { subjectId: string };
+        return { owner: session.subjectId, seq: createRuns };
+      }
+
+      @Post("/shared")
+      @Idempotent({ scopeByAuth: false })
+      shared(ctx: HttpContext) {
+        sharedRuns += 1;
+        const session = ctx.get(AUTH_SESSION_KEY as never) as { subjectId: string };
+        return { owner: session.subjectId, seq: sharedRuns };
+      }
+
+      @Post("/tenant")
+      @Idempotent({ scope: (ctx) => ctx.headers.get("x-tenant-id") })
+      tenant(ctx: HttpContext) {
+        tenantRuns += 1;
+        return { tenant: ctx.headers.get("x-tenant-id"), seq: tenantRuns };
+      }
+    }
+
+    const store = new MemoryIdempotencyStore();
+    // Notice: IdempotencyMiddleware is NOT passed in HttpModule.forRoot({ middleware: [...] }) — auto-mounted!
+    const app = await HttpFactory.create(
+      defineModule({
+        name: "AutoMountAuthIdempotencyApp",
+        imports: [
+          HttpModule.forRoot({ logRoutes: false, banner: false, session: false }),
+          IdempotencyModule.forRoot({ store }),
+        ],
+        providers: [MockAuthMiddleware, SecureOrdersController],
+      }),
+      { logger: false },
+    );
+
+    try {
+      await app.bootstrap();
+
+      // 1. Unauthenticated request must fail with 401 BEFORE idempotency runs (even without Idempotency-Key)
+      const unauth = await app.inject({ method: "POST", path: "/secure/orders" });
+      expect(unauth.status).toBe(401);
+      expect(createRuns).toBe(0);
+
+      // Verify IdempotencyMiddleware compiles only onto @Idempotent routes (zero overhead elsewhere)
+      const idempMw = app.get(IdempotencyMiddleware);
+      const ordersRoute = app.server.routes.find((r) => r.path === "/secure/orders")!;
+      expect(idempMw.matchRoute(ordersRoute)).toBe(true);
+      expect(idempMw.matchRoute({ ...ordersRoute, metadata: new Map() as never })).toBe(false);
+
+      // 2. User A creates order with Idempotency-Key "same-key"
+      const userA1 = await app.inject({
+        method: "POST",
+        path: "/secure/orders",
+        headers: { authorization: "Bearer alice", "Idempotency-Key": "same-key" },
+        json: { item: "book" },
+      });
+      expect(userA1.status).toBe(201);
+      expect(await userA1.json()).toEqual({ owner: "alice", seq: 1 });
+
+      // 3. User A replays same key -> replayed from cache
+      const userA2 = await app.inject({
+        method: "POST",
+        path: "/secure/orders",
+        headers: { authorization: "Bearer alice", "Idempotency-Key": "same-key" },
+        json: { item: "book" },
+      });
+      expect(userA2.status).toBe(201);
+      expect(userA2.headers.get("idempotency-replayed")).toBe("true");
+      expect(await userA2.json()).toEqual({ owner: "alice", seq: 1 });
+
+      // 4. User B uses the EXACT SAME Idempotency-Key -> isolated! Must NOT receive alice's response!
+      const userB1 = await app.inject({
+        method: "POST",
+        path: "/secure/orders",
+        headers: { authorization: "Bearer bob", "Idempotency-Key": "same-key" },
+        json: { item: "laptop" },
+      });
+      expect(userB1.status).toBe(201);
+      expect(userB1.headers.get("idempotency-replayed")).toBeNull();
+      expect(await userB1.json()).toEqual({ owner: "bob", seq: 2 });
+      expect(createRuns).toBe(2);
+
+      // 5. scopeByAuth: false opts out of auth isolation
+      const sharedA = await app.inject({
+        method: "POST",
+        path: "/secure/shared",
+        headers: { authorization: "Bearer alice", "Idempotency-Key": "shared-k" },
+        json: { x: 1 },
+      });
+      expect(await sharedA.json()).toEqual({ owner: "alice", seq: 1 });
+      const sharedB = await app.inject({
+        method: "POST",
+        path: "/secure/shared",
+        headers: { authorization: "Bearer bob", "Idempotency-Key": "shared-k" },
+        json: { x: 1 },
+      });
+      expect(sharedB.headers.get("idempotency-replayed")).toBe("true");
+      expect(await sharedB.json()).toEqual({ owner: "alice", seq: 1 });
+      expect(sharedRuns).toBe(1);
+
+      // 6. Custom scope(ctx) isolates by tenant header
+      const t1 = await app.inject({
+        method: "POST",
+        path: "/secure/tenant",
+        headers: { authorization: "Bearer alice", "x-tenant-id": "t1", "Idempotency-Key": "tk" },
+        json: { x: 1 },
+      });
+      const t2 = await app.inject({
+        method: "POST",
+        path: "/secure/tenant",
+        headers: { authorization: "Bearer alice", "x-tenant-id": "t2", "Idempotency-Key": "tk" },
+        json: { x: 1 },
+      });
+      expect(await t1.json()).toEqual({ tenant: "t1", seq: 1 });
+      expect(await t2.json()).toEqual({ tenant: "t2", seq: 2 });
+      expect(tenantRuns).toBe(2);
+    } finally {
+      await app.close();
+    }
+
+    // 7. autoMount: false disables automatic mounting so startup rejects missing middleware
+    const disabledApp = await HttpFactory.create(
+      defineModule({
+        name: "DisabledAutoMountApp",
+        imports: [
+          HttpModule.forRoot({ logRoutes: false, banner: false, session: false }),
+          IdempotencyModule.forRoot({ autoMount: false }),
+        ],
+        providers: [SecureOrdersController],
+      }),
+      { logger: false },
+    );
+    try {
+      await expect(disabledApp.bootstrap()).rejects.toThrow(/IdempotencyMiddleware/);
+    } finally {
+      await disabledApp.close();
+    }
+  });
 });

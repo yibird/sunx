@@ -83,13 +83,14 @@ export function normalizeIdempotencyKey(rawKey: string, maxKeyLength: number): s
 }
 
 /**
- * 组合内部存储键：按可选 `keyPrefix` 与路由范围隔离，
- * 避免不同端点使用相同客户端 Key 时发生碰撞。
+ * 组合内部存储键：按可选 `keyPrefix`、路由范围与调用主体作用域隔离，
+ * 避免不同端点或不同认证用户使用相同客户端 Key 时发生碰撞。
  */
 export function buildStorageKey(parts: {
   readonly rawKey: string;
   readonly keyPrefix?: string;
   readonly routeScope?: string;
+  readonly scope?: string;
 }): string {
   const segments: string[] = [];
   if (parts.keyPrefix !== undefined && parts.keyPrefix.length > 0) {
@@ -97,6 +98,9 @@ export function buildStorageKey(parts: {
   }
   if (parts.routeScope !== undefined && parts.routeScope.length > 0) {
     segments.push(parts.routeScope);
+  }
+  if (parts.scope !== undefined && parts.scope.length > 0) {
+    segments.push(parts.scope);
   }
   segments.push(parts.rawKey);
   return segments.join(":");

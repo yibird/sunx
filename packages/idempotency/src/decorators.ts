@@ -32,6 +32,11 @@ export type IdempotencyFingerprintResolver = (
   ctx: HttpContext,
 ) => string | undefined | Promise<string | undefined>;
 
+/** 自定义幂等键作用域解析器（如按租户、认证主体或自定义维度隔离）。 */
+export type IdempotencyScopeResolver = (
+  ctx: HttpContext,
+) => string | null | undefined | Promise<string | null | undefined>;
+
 /** `@Idempotent(...)` 装饰器与 HTTP 中间件共享的配置项。 */
 export interface IdempotentOptions {
   /**
@@ -48,6 +53,17 @@ export interface IdempotentOptions {
    * 若用户自定义 `key` 已全局唯一并希望跨路由共享，可设为 `false`。
    */
   readonly scopeByRoute?: boolean;
+  /**
+   * 是否在存在已认证会话（如 `@sunxjs/auth` 挂载的 `AuthSession`）时自动按主体隔离幂等键，
+   * 防止不同用户使用相同 `Idempotency-Key` 发生跨用户响应重放泄露；默认 `true`。
+   * 未认证请求不受影响；若同时提供 `scope`，优先使用自定义 `scope`。
+   */
+  readonly scopeByAuth?: boolean;
+  /**
+   * 自定义作用域解析器（如返回租户 ID 或用户 ID）；返回非空字符串时纳入存储键隔离。
+   * 提供该函数时优先生效（不再叠加默认 `scopeByAuth`）。
+   */
+  readonly scope?: IdempotencyScopeResolver;
   /** 是否强制要求提供幂等键；默认 `true`（缺失返回 400）。设为 `false` 时缺失将直接放行。 */
   readonly required?: boolean;
   /** 完成后缓存结果的有效期（毫秒），默认继承服务配置（24 小时）。 */
@@ -149,6 +165,15 @@ export function validateIdempotentOptions(options: unknown): void {
   }
   if (options.scopeByRoute !== undefined && !isBoolean(options.scopeByRoute)) {
     throw new IdempotencyConfigurationError("@Idempotent scopeByRoute must be a boolean.");
+  }
+  if (options.scopeByAuth !== undefined && !isBoolean(options.scopeByAuth)) {
+    throw new IdempotencyConfigurationError("@Idempotent scopeByAuth must be a boolean.");
+  }
+  if (options.scope !== undefined && !isFunc(options.scope)) {
+    throw new IdempotencyConfigurationError("@Idempotent scope must be a function.");
+  }
+  if (options.autoMount !== undefined && !isBoolean(options.autoMount)) {
+    throw new IdempotencyConfigurationError("IdempotencyMiddleware autoMount must be a boolean.");
   }
   if (options.required !== undefined && !isBoolean(options.required)) {
     throw new IdempotencyConfigurationError("@Idempotent required must be a boolean.");

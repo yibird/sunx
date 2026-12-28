@@ -17,6 +17,7 @@ export interface CachedRouteConfig {
   readonly headerName: string;
   readonly required: boolean;
   readonly scopeByRoute: boolean;
+  readonly scopeByAuth: boolean;
   readonly maxKeyLength: number;
   readonly maxBodyBytes: number;
   readonly maxResponseBytes: number;
@@ -45,6 +46,11 @@ export interface HttpIdempotencyContext {
 
 /** `IdempotencyMiddleware` 全局默认选项（可被类级与方法级 `@Idempotent(...)` 覆盖）。 */
 export interface IdempotencyMiddlewareOptions extends IdempotentOptions {
+  /**
+   * 是否允许 `@sunxjs/http` 自动挂载 `IdempotencyMiddleware`（默认 `true`，排序权重 `150`，
+   * 位于 `HttpAuthMiddleware` `100` 之后、协议中间件 `200` 之前）。
+   */
+  readonly autoMount?: boolean;
   /** 可选日志器（记录跳过超大响应或流式响应等告警）。 */
   readonly logger?: Logger;
 }

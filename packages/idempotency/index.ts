@@ -84,6 +84,7 @@ export {
 export type {
   IdempotencyFingerprintResolver,
   IdempotencyKeyResolver,
+  IdempotencyScopeResolver,
   IdempotentOptions,
 } from "./src/decorators.ts";
 
