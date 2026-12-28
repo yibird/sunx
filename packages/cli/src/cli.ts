@@ -9,6 +9,10 @@ import { handleNew } from "./flags/new.ts";
 import { handleGenerate } from "./flags/generate.ts";
 import { handleStart } from "./flags/start.ts";
 import { handleBuild } from "./flags/build.ts";
+import { handleAdd } from "./flags/add.ts";
+import { handleRoutes } from "./flags/routes.ts";
+import { handleGraph } from "./flags/graph.ts";
+import { handleDoctor } from "./flags/doctor.ts";
 
 /** Runs the Sunx CLI programmatically with injectable I/O, returning a POSIX exit code. */
 export async function runCli(
@@ -53,8 +57,16 @@ export async function runCli(
       }
       case "new":
         return await handleNew(rest, io);
+      case "add":
+        return await handleAdd(rest, io);
       case "generate":
         return await handleGenerate(rest, io);
+      case "routes":
+        return await handleRoutes(rest, io);
+      case "graph":
+        return await handleGraph(rest, io);
+      case "doctor":
+        return await handleDoctor(rest, io);
       case "start":
         return await handleStart(rest, false, io);
       case "dev":

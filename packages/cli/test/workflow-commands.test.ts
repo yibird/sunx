@@ -1,0 +1,182 @@
+import { expect, test } from "bun:test";
+import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { runCli, type CliIo } from "../index.ts";
+
+function makeIo(cwd: string) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const io: CliIo = {
+    cwd,
+    env: { NO_COLOR: "1" },
+    stdout: (line) => out.push(line),
+    stderr: (line) => err.push(line),
+  };
+  return { io, out, err };
+}
+
+test("sunx add supports --list, --dry-run, multiple features, idempotency, and unknown feature error", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "sunx-cli-add-"));
+  try {
+    mkdirSync(join(dir, "src"), { recursive: true });
+    await Bun.write(join(dir, "package.json"), JSON.stringify({ name: "demo", type: "module" }));
+    const appModPath = join(dir, "src", "app.module.ts");
+    const original = `import { defineModule } from "@sunxjs/core";\nimport { HttpModule } from "@sunxjs/http";\n\nexport const AppModule = defineModule({\n  name: "App",\n  imports: [HttpModule.forRoot()],\n});\n`;
+    await Bun.write(appModPath, original);
+
+    const listRun = makeIo(dir);
+    expect(await runCli(["add", "--list"], listRun.io)).toBe(0);
+    expect(listRun.out.join("\n")).toContain("@sunxjs/mcp");
+    expect(listRun.out.join("\n")).toContain("@sunxjs/devtools");
+
+    const badRun = makeIo(dir);
+    expect(await runCli(["add", "nonexistent-feature"], badRun.io)).toBe(1);
+    expect(badRun.err.join("\n")).toContain("Available:");
+
+    const dryRun = makeIo(dir);
+    expect(await runCli(["add", "cors", "openapi", "--dry-run"], dryRun.io)).toBe(0);
+    expect(dryRun.out.join("\n")).toContain("@sunxjs/http-cors");
+    expect(dryRun.out.join("\n")).toContain("OpenApiModule");
+    expect(await Bun.file(appModPath).text()).toBe(original);
+
+    const multiRun = makeIo(dir);
+    expect(
+      await runCli(
+        ["add", "cors", "helmet", "openapi", "devtools", "mcp", "--skip-install"],
+        multiRun.io,
+      ),
+    ).toBe(0);
+    const updated = await Bun.file(appModPath).text();
+    expect(updated).toContain('import { McpModule } from "@sunxjs/mcp";');
+    expect(updated).toContain('import { DevToolsModule } from "@sunxjs/devtools";');
+    expect(updated).toContain('import { OpenApiModule } from "@sunxjs/openapi";');
+
+    // Re-running add mcp --skip-install must be idempotent (no duplicate import line)
+    const idemRun = makeIo(dir);
+    expect(await runCli(["add", "mcp", "--skip-install"], idemRun.io)).toBe(0);
+    const afterIdem = await Bun.file(appModPath).text();
+    expect(afterIdem.split('"@sunxjs/mcp"').length - 1).toBe(1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("sunx doctor detects version skew, missing preload, and missing tsconfig strict", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "sunx-cli-doctor-"));
+  try {
+    mkdirSync(join(dir, "src"), { recursive: true });
+    await Bun.write(
+      join(dir, "package.json"),
+      JSON.stringify({
+        name: "demo",
+        dependencies: { "@sunxjs/core": "0.0.4", "@sunxjs/http": "0.0.3" },
+      }),
+    );
+    await Bun.write(join(dir, "sunx.json"), JSON.stringify({ transform: true }));
+    await Bun.write(
+      join(dir, "tsconfig.json"),
+      JSON.stringify({ compilerOptions: { strict: false } }),
+    );
+    await Bun.write(join(dir, "src", "main.ts"), "export {};\n");
+
+    const { io, out } = makeIo(dir);
+    expect(await runCli(["doctor", "--json"], io)).toBe(0);
+    const report = JSON.parse(out.join("\n")) as {
+      ok: boolean;
+      checks: { name: string; status: string }[];
+    };
+    expect(report.ok).toBe(true);
+    expect(report.checks.find((c) => c.name === "bun-version")?.status).toBe("pass");
+    expect(report.checks.find((c) => c.name === "version-alignment")?.status).toBe("warn");
+    expect(report.checks.find((c) => c.name === "transform-preload")?.status).toBe("warn");
+    expect(report.checks.find((c) => c.name === "tsconfig-strict")?.status).toBe("warn");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("sunx routes and sunx graph support ASCII, Mermaid, DOT, JSON, WS gateways, and custom --export", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "sunx-cli-inspect-"));
+  const coreEntry = "c:/workspace/Web/project/sunx/packages/core/dist/index.js";
+  const httpEntry = "c:/workspace/Web/project/sunx/packages/http/dist/index.js";
+  try {
+    mkdirSync(join(dir, "src"), { recursive: true });
+    await Bun.write(
+      join(dir, "package.json"),
+      JSON.stringify({ name: "inspect-demo", type: "module" }),
+    );
+    await Bun.write(
+      join(dir, "src", "app.module.ts"),
+      `import { defineModule } from "${coreEntry}";
+import { defineController, HttpModule, OnMessage, WebSocket } from "${httpEntry}";
+
+const DemoCtrl = defineController({ name: "DemoCtrl", path: "/demo" }, (r) => {
+  r.get("/ping", { static: true }, () => ({ ok: true }));
+  r.get("/hi", () => "hello");
+});
+
+@WebSocket("/ws")
+class WsGw {
+  static inject = [];
+  @OnMessage()
+  onMessage() {}
+}
+
+export const CustomRoot = defineModule({
+  name: "InspectApp",
+  imports: [HttpModule.forRoot({ logRoutes: false, banner: false, session: false })],
+  providers: [DemoCtrl, WsGw],
+});
+export const AppModule = CustomRoot;
+`,
+    );
+
+    // JSON routes + WS gateway
+    const routesRun = makeIo(dir);
+    expect(await runCli(["routes", "--json"], routesRun.io)).toBe(0);
+    const routesJson = JSON.parse(routesRun.out.join("\n")) as {
+      routes: { path: string; tier: string }[];
+      gateways: string[];
+    };
+    expect(routesJson.routes.find((r) => r.path === "/demo/ping")?.tier).toBe("static");
+    expect(routesJson.routes.find((r) => r.path === "/demo/hi")?.tier).toBe("tier1");
+    expect(routesJson.gateways).toContain("/ws");
+
+    // Default ASCII table includes WS row
+    const asciiRoutes = makeIo(dir);
+    expect(
+      await runCli(
+        ["routes", "--entry", "src/app.module.ts", "--export", "CustomRoot"],
+        asciiRoutes.io,
+      ),
+    ).toBe(0);
+    expect(asciiRoutes.out.join("\n")).toContain("/demo/ping");
+    expect(asciiRoutes.out.join("\n")).toContain("WS");
+
+    // Graph formats
+    const mermaidRun = makeIo(dir);
+    expect(await runCli(["graph", "--mermaid"], mermaidRun.io)).toBe(0);
+    expect(mermaidRun.out.join("\n")).toContain("graph TD");
+
+    const dotRun = makeIo(dir);
+    expect(await runCli(["graph", "--dot"], dotRun.io)).toBe(0);
+    expect(dotRun.out.join("\n")).toContain("digraph SunxGraph");
+
+    const jsonGraph = makeIo(dir);
+    expect(await runCli(["graph", "--json"], jsonGraph.io)).toBe(0);
+    expect(
+      (JSON.parse(jsonGraph.out.join("\n")) as { modules: unknown[] }).modules.length,
+    ).toBeGreaterThan(0);
+
+    const asciiGraph = makeIo(dir);
+    expect(await runCli(["graph"], asciiGraph.io)).toBe(0);
+    expect(asciiGraph.out.join("\n")).toContain("InspectApp");
+
+    // Missing entry error
+    const missingRun = makeIo(dir);
+    expect(await runCli(["routes", "--entry", "src/does-not-exist.ts"], missingRun.io)).toBe(1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

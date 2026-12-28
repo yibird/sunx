@@ -150,7 +150,16 @@ export async function buildProject(
   const sourcemap: SourcemapMode = options.sourcemap ?? config.build?.sourcemap ?? "none";
   const target = options.target ?? config.build?.target ?? "bun";
   const external = options.external ?? config.build?.external ?? [];
-  const transform = options.transform ?? config.transform ?? false;
+  let transform = options.transform ?? config.transform;
+  if (transform === undefined && compile) {
+    try {
+      Bun.resolveSync("@sunxjs/transform", projectRoot);
+      transform = true;
+    } catch {
+      transform = false;
+    }
+  }
+  const useTransform = transform ?? false;
   const assets = config.build?.assets ?? [];
 
   if (aot && bytecode) {
@@ -176,7 +185,7 @@ export async function buildProject(
   mkdirSync(outdir, { recursive: true });
 
   const plugins: Bun.BunPlugin[] = [];
-  if (transform) {
+  if (useTransform) {
     plugins.push(await loadTransformPlugin(projectRoot));
   }
 

@@ -12,6 +12,7 @@ export interface SunxGenerateConfig {
 
 export interface SunxStartConfig {
   readonly port?: number;
+  readonly hot?: boolean;
   readonly envFile?: readonly string[];
 }
 
@@ -134,6 +135,9 @@ function assertValidConfig(raw: unknown, source: string): SunxCliConfig {
       throw new CliConfigError(
         `Config "start.port" in "${source}" must be an integer between 1 and 65535.`,
       );
+    }
+    if (raw.start.hot !== undefined && typeof raw.start.hot !== "boolean") {
+      throw new CliConfigError(`Config "start.hot" in "${source}" must be a boolean.`);
     }
     if (raw.start.envFile !== undefined && !isStringArray(raw.start.envFile)) {
       throw new CliConfigError(

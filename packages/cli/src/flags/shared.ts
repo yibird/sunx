@@ -12,3 +12,21 @@ export function flagName(arg: string): string {
   const eq = arg.indexOf("=");
   return eq === -1 ? arg : arg.slice(0, eq);
 }
+
+export function readFlagValue(
+  argv: readonly string[],
+  index: number,
+  arg: string,
+): { readonly value: string; readonly next: number } {
+  const eq = arg.indexOf("=");
+  if (eq !== -1) {
+    const val = arg.slice(eq + 1);
+    if (!val) throw new CliUsageError(`Option "${arg.slice(0, eq)}" requires a value.`);
+    return { value: val, next: index };
+  }
+  const nextVal = argv[index + 1];
+  if (nextVal === undefined || nextVal.startsWith("-")) {
+    throw new CliUsageError(`Option "${arg}" requires a value.`);
+  }
+  return { value: nextVal, next: index + 1 };
+}

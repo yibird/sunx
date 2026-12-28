@@ -34,6 +34,23 @@ export type { StartProjectOptions } from "./src/commands/start.ts";
 export { buildProject } from "./src/commands/build.ts";
 export type { BuildProjectOptions, BuildProjectResult } from "./src/commands/build.ts";
 
+export { addFeatures, FEATURE_CATALOG } from "./src/commands/add.ts";
+export type { AddFeaturesOptions, AddFeaturesResult, FeatureSpec } from "./src/commands/add.ts";
+
+export { inspectProjectRoutes } from "./src/commands/routes.ts";
+export type { InspectRoutesOptions, InspectRoutesResult, RouteRow } from "./src/commands/routes.ts";
+
+export { inspectProjectGraph } from "./src/commands/graph.ts";
+export type { GraphFormat, GraphSnapshot, InspectGraphOptions } from "./src/commands/graph.ts";
+
+export { runDoctor } from "./src/commands/doctor.ts";
+export type {
+  DoctorCheck,
+  DoctorOptions,
+  DoctorReport,
+  DoctorStatus,
+} from "./src/commands/doctor.ts";
+
 export { collectEnvironmentInfo, printEnvironmentInfo } from "./src/commands/info.ts";
 export type { EnvironmentInfo } from "./src/commands/info.ts";
 

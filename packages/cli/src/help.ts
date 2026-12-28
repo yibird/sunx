@@ -1,10 +1,25 @@
-type CommandName = "new" | "generate" | "start" | "dev" | "build" | "info" | "help";
+type CommandName =
+  | "new"
+  | "add"
+  | "generate"
+  | "routes"
+  | "graph"
+  | "doctor"
+  | "start"
+  | "dev"
+  | "build"
+  | "info"
+  | "help";
 
 export const COMMAND_ALIASES: Readonly<Record<string, CommandName>> = {
   new: "new",
   n: "new",
+  add: "add",
   generate: "generate",
   g: "generate",
+  routes: "routes",
+  graph: "graph",
+  doctor: "doctor",
   start: "start",
   dev: "dev",
   build: "build",
@@ -17,7 +32,13 @@ export const ROOT_HELP = `Usage: sunx <command> [options]
 
 Create:
   new, n <name>              Create a new Sunx project (e.g. bunx @sunxjs/cli new my-app)
+  add <features...>          Install and wire official @sunxjs/* integrations
   generate, g <type> <name>  Generate Feature-First files and register modules
+
+Inspect:
+  routes                     List compiled HTTP routes, dispatch tiers, and WS gateways
+  graph                      Print DI module dependency graph (ASCII, Mermaid, DOT, JSON)
+  doctor                     Check Bun version, config, preload alignment, and strict mode
 
 Run:
   start                      Run the app directly with Bun (no compile step)
@@ -95,6 +116,42 @@ Options:
   --outdir <dir>             Output directory (default: dist)
   --external <pkg>           Keep package external (repeatable)
   --[no-]transform           Enable/disable @sunxjs/transform plugin
+  -c, --config <file>        Path to sunx.config.ts / sunx.json
+  -h, --help                 Show help`,
+
+  add: `Usage: sunx add <feature...> [options]
+
+Options:
+  -l, --list                 List available official @sunxjs/* integrations
+  --skip-install             Wire module imports without running bun add
+  -d, --dry-run              Preview installs and app.module.ts changes
+  -c, --config <file>        Path to sunx.config.ts / sunx.json
+  -h, --help                 Show help`,
+
+  routes: `Usage: sunx routes [options]
+
+Options:
+  --entry <file>             Module entry file (default: src/app.module.ts)
+  --export <name>            Named root module export (default: AppModule / default)
+  --json                     Emit machine-readable JSON
+  -c, --config <file>        Path to sunx.config.ts / sunx.json
+  -h, --help                 Show help`,
+
+  graph: `Usage: sunx graph [options]
+
+Options:
+  --entry <file>             Module entry file (default: src/app.module.ts)
+  --export <name>            Named root module export (default: AppModule / default)
+  --mermaid                  Render as a Mermaid flowchart
+  --dot                      Render as Graphviz DOT
+  --json                     Emit machine-readable JSON
+  -c, --config <file>        Path to sunx.config.ts / sunx.json
+  -h, --help                 Show help`,
+
+  doctor: `Usage: sunx doctor [options]
+
+Options:
+  --json                     Emit machine-readable JSON report
   -c, --config <file>        Path to sunx.config.ts / sunx.json
   -h, --help                 Show help`,
 

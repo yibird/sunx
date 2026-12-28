@@ -91,6 +91,7 @@ export async function startProject(options: StartProjectOptions, io: CliIo): Pro
   }
 
   const { config, projectRoot } = await loadCliConfig(io.cwd, options.configPath);
+  const useHot = options.hot ?? (options.watch ? false : (config.start?.hot ?? false));
   const entryPath = resolveEntryPath(projectRoot, config.sourceRoot, config.entryFile);
 
   const envFiles =
@@ -100,7 +101,7 @@ export async function startProject(options: StartProjectOptions, io: CliIo): Pro
 
   const bunArgs: string[] = [];
   if (options.watch) bunArgs.push("--watch");
-  if (options.hot) bunArgs.push("--hot");
+  if (useHot) bunArgs.push("--hot");
   if (config.transform === true && !hasTransformPreload(projectRoot)) {
     bunArgs.push(`--preload=${TRANSFORM_PRELOAD}`);
   }
@@ -124,7 +125,10 @@ export async function startProject(options: StartProjectOptions, io: CliIo): Pro
     bunArgs.push(...options.appArgs);
   }
 
-  const env: Record<string, string | undefined> = { ...io.env };
+  const env: Record<string, string | undefined> = {
+    ...io.env,
+    ...(useHot ? { SUNX_HMR: "1" } : {}),
+  };
   const resolvedPort = options.port ?? config.start?.port;
   if (resolvedPort !== undefined) {
     if (!Number.isInteger(resolvedPort) || resolvedPort <= 0 || resolvedPort > 65535) {
