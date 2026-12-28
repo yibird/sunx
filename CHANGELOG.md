@@ -4,6 +4,34 @@ All notable changes to the `@sunxjs/*` packages will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and all `@sunxjs/*` packages follow [Semantic Versioning](https://semver.org/) under a fixed version group managed by Changesets.
 
+## [0.0.6] - 2026-12-28
+
+### Added
+
+- Add compile-time `HttpMiddleware.matchRoute?(route: RouteInfo): boolean` pruning hook in `@sunxjs/http`, implemented by `IdempotencyMiddleware` and `HttpAuthMiddleware` to eliminate middleware overhead on non-matching static/fast routes.
+- Add decoded dynamic route `params` to `UpgradeContext` and `SocketContext` for `@WebSocket("/ws/rooms/:id")` gateways in `@sunxjs/http`.
+- Add `global?: boolean` support to `AuthModule.forRealm()` and `AuthModule.forRealmAsync()` in `@sunxjs/auth`.
+- Add `AUTO_MIDDLEWARE` (`order: 150`, after `HttpAuthMiddleware` `100`), default per-subject `scopeByAuth: true` isolation, custom `scope(ctx)`, and `autoMount` to `IdempotencyMiddleware` in `@sunxjs/idempotency`.
+- Add `logger: false` support to `createApp()` in `@sunxjs/core`, `skip` predicate support to `@sunxjs/http-body-limit`, `--format <ascii|json|mermaid|dot>` flag to `sunx graph`, and `path` alias to `RpcModule.forRoot()`.
+- Add 46 standalone consumer verification projects under `sunx-examples/`.
+
+### Changed
+
+- Decouple `@sunxjs/observability` root entry from static runtime imports of optional peers (`@sunxjs/http`, `@sunxjs/schedule`, `@sunxjs/queue`) and enforce zero-optional-peer consumer verification in `scripts/verify-pack.ts`.
+- Expose `pathPrefix: server.path` and prefer `ctx.path` in `@sunxjs/graphql` `GraphQLMiddleware`, restoring native static/fast-path throughput for sibling REST routes.
+- Auto-register `@sunxjs/transform` (idempotently) and silence noisy application stdout during `sunx routes` and `sunx graph` inspection.
+- Exclude internal `@sunxjs/devtools` (`/__sunx/*`) and `@sunxjs/mcp` (`/mcp`) routes from `@sunxjs/openapi` via cross-package `Symbol.for("sunx:openapi:exclude")`.
+- Accept direct `StorageDriver` instances in `StorageModule.forRoot({ disks })` and fail-closed on unknown/mismatched options across `@sunxjs/core`, `@sunxjs/drizzle`, `@sunxjs/cache`, `@sunxjs/email`, `@sunxjs/graphql`, `@sunxjs/resilience`, and `@sunxjs/http-webhook`.
+
+### Fixed
+
+- Honor `pathPrefix`, `matchPaths`, and `matchMethods` on `@sunxjs/http` `unmatchedChain` so scoped middlewares never intercept `/graphql`, `/rpc`, static assets, or reverse proxy routes.
+- Unwrap `HandlerInput` (`Symbol.for("sunx:http:raw-context")`) in `@sunxjs/logger/http` `getRequestLogger()` and `getRequestTrace()` so schema-validated routes resolve request logger/trace cleanly.
+- Detach `@sunxjs/queue` worker deliveries from producer `AsyncLocalStorage` using `AsyncLocalStorage.snapshot()`, preventing finished Drizzle transactions or request auth sessions from leaking into background workers.
+- Fix `@sunxjs/openapi` `generateTypeScriptClient()` (including `tanstackQuery: true`) so generated SDKs pass strict `bun check` (`TS2339`/`TS2698`) and accept per-request `headers`.
+- Fix `@sunxjs/resilience` `compose()` / `pipeline()` return type inference so `FallbackPolicy` unions no longer widen to `Promise<unknown>`.
+- Fix `@sunxjs/observability` Prometheus metric prefix normalization to avoid double underscores (`saas__http_*`), `@sunxjs/core` `useFactory` TS7023 inference and cross-module `ProviderNotFoundError` hints, and `@sunxjs/testing` `createEventRecorder(existingBus)` direct `emit()` interception.
+
 ## [0.0.5] - 2026-12-28
 
 ### Added

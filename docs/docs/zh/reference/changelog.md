@@ -6,6 +6,36 @@
 
 ---
 
+## v0.0.6 — 2026-12-28
+
+[查看 Git 标签 `v0.0.6`](https://github.com/yibird/sunx/releases/tag/v0.0.6)
+
+### 新增
+
+- **`@sunxjs/http`**：新增中间件编译期路由裁剪钩子 `matchRoute?(route: RouteInfo): boolean`（`IdempotencyMiddleware` 与 `HttpAuthMiddleware` 已接入，非目标静态/快路径路由恢复零中间件开销）；为动态 `@WebSocket("/ws/rooms/:id")` 网关的 `UpgradeContext` 与 `SocketContext` 补齐 URI 解码后的 `params`。
+- **`@sunxjs/auth`**：`AuthModule.forRealm()` / `forRealmAsync()` 支持 `global?: boolean`，多账号体系可在多模块应用内全局共享。
+- **`@sunxjs/idempotency`**：支持 `AUTO_MIDDLEWARE` 自动挂载（排序权重 `150`，严格位于 `HttpAuthMiddleware` `100` 之后），默认开启 `scopeByAuth: true` 按已认证主体隔离幂等键并新增自定义 `scope(ctx)` 与 `autoMount`。
+- **易用性对齐**：`@sunxjs/core` `createApp()` 支持 `logger: false`；`@sunxjs/http-body-limit` 补齐同步/异步 `skip`；`@sunxjs/cli` `sunx graph` 支持 `--format <ascii|json|mermaid|dot>`；`@sunxjs/rpc` 支持 `path` 别名；新增 46 个独立消费者验证工程 `sunx-examples/`。
+
+### 变更与优化
+
+- **`@sunxjs/observability`**：彻底移除根入口对可选 peer（`@sunxjs/http`、`@sunxjs/schedule`、`@sunxjs/queue`）的静态运行时导入，并在 `pack:check` 增加零可选 peer 独立安装冒烟门禁。
+- **`@sunxjs/graphql`**：`GraphQLMiddleware` 声明 `pathPrefix: server.path` 并优先读取 `ctx.path`，恢复同端口 REST 路由静态/快路径吞吐。
+- **`@sunxjs/cli` & `@sunxjs/transform`**：`@sunxjs/transform/preload` 改为幂等注册；`sunx routes` / `sunx graph` 加载模块前自动注册转换插件并在启动/销毁期静默应用 `stdout` 噪音，确保 `--json` 输出纯净。
+- **`@sunxjs/devtools` & `@sunxjs/mcp`**：通过零硬依赖跨包符号 `Symbol.for("sunx:openapi:exclude")` 默认从 `@sunxjs/openapi` 文档与 SDK 中排除内部路由（`/__sunx/*`、`/mcp`）。
+- **配置 Fail-Closed 收敛**：支持向 `StorageModule.forRoot({ disks })` 直接传入 `StorageDriver`，并补全 `core`、`drizzle`、`cache`、`email`、`graphql`、`resilience`、`http-webhook` 的未知/误配字段急切校验与提示。
+
+### 修复
+
+- 修复 `@sunxjs/http` `unmatchedChain` 忽略 `pathPrefix`/`matchPaths`/`matchMethods` 导致作用域中间件误拦 `/graphql`、`/rpc`、静态资源与反向代理的问题。
+- 修复 `@sunxjs/logger/http` `getRequestLogger()` 与 `getRequestTrace()` 在 Schema 校验路由（`HandlerInput`）上返回 `undefined` 的问题。
+- 修复 `@sunxjs/queue` 内存驱动唤醒 Worker 时继承生产者 `AsyncLocalStorage`（导致 Drizzle `TransactionFinishedError` 与请求上下文泄漏）的问题。
+- 修复 `@sunxjs/openapi` `generateTypeScriptClient()`（含 `tanstackQuery: true`）在严格 `bun check` 下触发 `TS2339` / `TS2698` 且不支持按请求传 `headers` 的问题。
+- 修复 `@sunxjs/resilience` `compose()` / `pipeline()` 结合 `fallback` / `retry` / `timeout` 时返回类型退化为 `Promise<unknown>` 的问题。
+- 修复 `@sunxjs/observability` Prometheus `prefix` 尾下划线拼接双下划线（`saas__http_*`）、`@sunxjs/core` `useFactory` TS7023 推导与跨模块 `ProviderNotFoundError` 提示，以及 `@sunxjs/testing` `createEventRecorder(existingBus)` 拦截直发 `emit()` 的问题。
+
+---
+
 ## v0.0.5 — 2026-12-28
 
 [查看 Git 标签 `v0.0.5`](https://github.com/yibird/sunx/releases/tag/v0.0.5)

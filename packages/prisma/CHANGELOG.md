@@ -1,5 +1,13 @@
 # @sunxjs/prisma
 
+## 0.0.6
+
+### Patch Changes
+
+- Updated dependencies
+  - @sunxjs/core@0.0.6
+  - @sunxjs/sql@0.0.6
+
 ## 0.0.5
 
 ### Patch Changes

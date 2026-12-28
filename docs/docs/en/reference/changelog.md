@@ -6,6 +6,36 @@ For the raw repository log, see [`CHANGELOG.md`](https://github.com/yibird/sunx/
 
 ---
 
+## v0.0.6 — 2026-12-28
+
+[GitHub Release `v0.0.6`](https://github.com/yibird/sunx/releases/tag/v0.0.6)
+
+### Added
+
+- **`@sunxjs/http`**: Added compile-time `HttpMiddleware.matchRoute?(route: RouteInfo): boolean` pruning hook (adopted by `IdempotencyMiddleware` and `HttpAuthMiddleware` to keep non-matching static/fast routes at zero middleware overhead) and decoded dynamic route `params` on `@WebSocket` `UpgradeContext` and `SocketContext`.
+- **`@sunxjs/auth`**: Added `global?: boolean` support to `AuthModule.forRealm()` and `AuthModule.forRealmAsync()`.
+- **`@sunxjs/idempotency`**: Added `AUTO_MIDDLEWARE` (`order: 150`, strictly after `HttpAuthMiddleware` `100`), default per-subject `scopeByAuth: true` key isolation, custom `scope(ctx)`, and `autoMount`.
+- **Ergonomics**: Added `logger: false` to `createApp()`, sync/async `skip` to `@sunxjs/http-body-limit`, `--format <ascii|json|mermaid|dot>` to `sunx graph`, `path` alias to `RpcModule.forRoot()`, and 46 standalone consumer verification projects under `sunx-examples/`.
+
+### Changed
+
+- **`@sunxjs/observability`**: Removed static runtime imports of optional peers (`@sunxjs/http`, `@sunxjs/schedule`, `@sunxjs/queue`) from the root entry and added a zero-optional-peer consumer audit to `pack:check`.
+- **`@sunxjs/graphql`**: Exposed `pathPrefix: server.path` on `GraphQLMiddleware` and preferred `ctx.path`, restoring fast/static throughput on co-hosted REST routes.
+- **`@sunxjs/cli` & `@sunxjs/transform`**: Made `@sunxjs/transform/preload` idempotent; `sunx routes` and `sunx graph` now auto-register `@sunxjs/transform` and silence noisy application stdout for clean `--json` output.
+- **`@sunxjs/devtools` & `@sunxjs/mcp`**: Excluded internal `/__sunx/*` and `/mcp` routes from `@sunxjs/openapi` using `Symbol.for("sunx:openapi:exclude")`.
+- **Fail-Closed Validation**: Allowed direct `StorageDriver` instances in `StorageModule.forRoot({ disks })` and added eager option validation across `@sunxjs/core`, `@sunxjs/drizzle`, `@sunxjs/cache`, `@sunxjs/email`, `@sunxjs/graphql`, `@sunxjs/resilience`, and `@sunxjs/http-webhook`.
+
+### Fixed
+
+- Fixed `@sunxjs/http` `unmatchedChain` ignoring `pathPrefix`/`matchPaths`/`matchMethods`, preventing scoped middlewares from intercepting `/graphql`, `/rpc`, static assets, or proxy routes.
+- Fixed `@sunxjs/logger/http` `getRequestLogger()` and `getRequestTrace()` returning `undefined` on schema-validated routes (`HandlerInput`).
+- Fixed `@sunxjs/queue` workers inheriting producer `AsyncLocalStorage` (preventing Drizzle `TransactionFinishedError` and auth context leaks) via `AsyncLocalStorage.snapshot()`.
+- Fixed `@sunxjs/openapi` `generateTypeScriptClient()` (including `tanstackQuery: true`) strict `bun check` errors (`TS2339`/`TS2698`) and added per-request `headers` support.
+- Fixed `@sunxjs/resilience` `compose()` / `pipeline()` widening fallback return unions to `Promise<unknown>`.
+- Fixed `@sunxjs/observability` Prometheus double-underscore metric prefixes (`saas__http_*`), `@sunxjs/core` `useFactory` TS7023 inference and cross-module `ProviderNotFoundError` hints, and `@sunxjs/testing` `createEventRecorder(existingBus)` interception.
+
+---
+
 ## v0.0.5 — 2026-12-28
 
 [GitHub Release `v0.0.5`](https://github.com/yibird/sunx/releases/tag/v0.0.5)
