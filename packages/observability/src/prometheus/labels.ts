@@ -7,7 +7,9 @@ export function compareCodePoint(a: string, b: string): number {
 
 /** 将指标名清洗为合法 Prometheus 指标标识（`[a-zA-Z_:][a-zA-Z0-9_:]*`）。 */
 export function sanitizeMetricName(name: string, prefix?: string): string {
-  const combined = prefix !== undefined ? `${prefix}_${name}` : name;
+  const cleanPrefix =
+    prefix !== undefined ? prefix.replace(/[^a-zA-Z0-9_:]/g, "_").replace(/_+$/g, "") : "";
+  const combined = cleanPrefix.length > 0 ? `${cleanPrefix}_${name.replace(/^_+/g, "")}` : name;
   const replaced = combined.replace(/[^a-zA-Z0-9_:]/g, "_");
   return /^[0-9]/.test(replaced) ? `_${replaced}` : replaced;
 }

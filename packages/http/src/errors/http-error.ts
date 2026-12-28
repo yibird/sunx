@@ -10,6 +10,9 @@ export interface HttpErrorOptions {
   readonly code?: string;
 }
 
+/** 跨包零硬依赖识别 `HttpError`（及其子类）的稳定符号标记，供 `@sunxjs/observability` 等桥接包使用。 */
+const HTTP_ERROR_BRAND = Symbol.for("sunx:http:error");
+
 export class HttpError extends Error {
   readonly status: number;
   readonly details: unknown;
@@ -34,6 +37,11 @@ export class HttpError extends Error {
     return new Headers(this.headers);
   }
 }
+
+Object.defineProperty(HttpError.prototype, HTTP_ERROR_BRAND, {
+  value: true,
+  enumerable: false,
+});
 
 function withUnexposedDefault(options?: HttpErrorOptions): HttpErrorOptions {
   return options === undefined

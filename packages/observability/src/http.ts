@@ -1,5 +1,5 @@
 import { isFunc, isObject, silenceRejection } from "@sunxjs/core/internal";
-import { HttpError, type HttpContext, type HttpMiddleware, type HttpNext } from "@sunxjs/http";
+import type { HttpContext, HttpMiddleware, HttpNext } from "@sunxjs/http";
 import { tagTelemetrySource } from "./internal.ts";
 import {
   safeTelemetry,
@@ -8,6 +8,30 @@ import {
   type TelemetrySpan,
   type TelemetryStartSpanOptions,
 } from "./telemetry.ts";
+
+const HTTP_ERROR_BRAND = Symbol.for("sunx:http:error");
+
+/**
+ * 零运行时依赖地识别 `@sunxjs/http` `HttpError` 及其子类（同时兼容旧版无符号标记实例与多副本隔离场景）。
+ */
+function isHttpErrorLike(value: unknown): value is Error & { readonly status: number } {
+  if (!(value instanceof Error)) return false;
+  const candidate = value as unknown as {
+    readonly [HTTP_ERROR_BRAND]?: unknown;
+    readonly status?: unknown;
+    readonly toHeaders?: unknown;
+  };
+  if (candidate[HTTP_ERROR_BRAND] === true && typeof candidate.status === "number") {
+    return true;
+  }
+  return (
+    typeof candidate.status === "number" &&
+    Number.isInteger(candidate.status) &&
+    candidate.status >= 400 &&
+    candidate.status <= 599 &&
+    isFunc(candidate.toHeaders)
+  );
+}
 
 /** `httpTelemetry()` 中间件的可选配置项。 */
 export interface HttpTelemetryOptions {
@@ -39,7 +63,7 @@ function outcomeOf(status: number): "success" | "client_error" | "server_error" 
  * - Web 标准 `AbortSignal.timeout()` 会以 `TimeoutError` 中止信号。
  */
 function isTimeoutReason(reason: unknown): boolean {
-  if (reason instanceof HttpError) {
+  if (isHttpErrorLike(reason)) {
     return reason.status === 408 || reason.status === 504;
   }
   return isObject(reason) && (reason as { name?: unknown }).name === "TimeoutError";
@@ -284,7 +308,7 @@ export function httpTelemetry(
         // 若上游因超时或客户端断开中止请求且 next() 永久挂起，通过被动中止钩子兜底结束 Span 防止泄漏。
         const onAbort = (reason?: unknown): void => {
           const timedOut = isTimeoutReason(reason);
-          const status = reason instanceof HttpError ? reason.status : undefined;
+          const status = isHttpErrorLike(reason) ? reason.status : undefined;
           finalize(
             outcomeAttributes(routeObj, method, route, timedOut ? "timeout" : "aborted", status),
             timedOut,
@@ -310,7 +334,7 @@ export function httpTelemetry(
           finalize(responseAttributes(routeObj, method, route, status), status >= 500);
           return response;
         } catch (error) {
-          if (error instanceof HttpError) {
+          if (isHttpErrorLike(error)) {
             const status = error.status;
             const isServerError = status >= 500;
             finalize(

@@ -1,5 +1,9 @@
 import type { EventBus } from "@sunxjs/core";
-import { QUEUE_EVENTS, type QueueObservationKind, type QueueObserver } from "@sunxjs/queue";
+import type {
+  QUEUE_EVENTS as QueueEventsMap,
+  QueueObservationKind,
+  QueueObserver,
+} from "@sunxjs/queue";
 import { createBoundedCache, tagTelemetrySource } from "../internal.ts";
 import { safeTelemetry, type Telemetry, type TelemetryAttributes } from "../telemetry.ts";
 import {
@@ -12,6 +16,19 @@ import {
   type JobMetricCaches,
   recordJobMetrics,
 } from "./metrics.ts";
+
+/** 与 `@sunxjs/queue` 编译期对齐的稳定事件名常量，避免可选 peer 在运行期被静态引入。 */
+const QUEUE_EVENTS = Object.freeze({
+  JobEnqueued: "queue.job.enqueued",
+  JobStarted: "queue.job.started",
+  JobCompleted: "queue.job.completed",
+  JobRetrying: "queue.job.retrying",
+  JobFailed: "queue.job.failed",
+  JobDeadLettered: "queue.job.deadLettered",
+  JobTimedOut: "queue.job.timedOut",
+  WorkerStarted: "queue.worker.started",
+  WorkerStopped: "queue.worker.stopped",
+} as const) satisfies typeof QueueEventsMap;
 
 export type { QueueTelemetryOptions } from "./metrics.ts";
 

@@ -18,6 +18,7 @@ interface PackageManifest {
   readonly bin?: Readonly<Record<string, string>>;
   readonly dependencies?: Readonly<Record<string, string>>;
   readonly peerDependencies?: Readonly<Record<string, string>>;
+  readonly peerDependenciesMeta?: Readonly<Record<string, { readonly optional?: boolean }>>;
   readonly optionalDependencies?: Readonly<Record<string, string>>;
 }
 
@@ -156,6 +157,44 @@ try {
       const text = await Bun.file(join(pkgRoot, rel)).text();
       if (/(?:from|import)\s*\(?["']\.\.?\/[^"']+?\.ts["']/.test(text)) {
         failures.push(`[${packedPkg.name}] Raw .ts relative import found in ${rel}`);
+      }
+    }
+
+    // Validate root entry "." does not statically import optional peerDependencies
+    const optionalPeers = Object.entries(packedPkg.peerDependenciesMeta ?? {})
+      .filter(([, meta]) => meta?.optional === true)
+      .map(([name]) => name);
+    const rootExport = packedPkg.exports?.["."];
+    const rootEntryRel =
+      typeof rootExport === "string"
+        ? rootExport
+        : typeof rootExport?.default === "string"
+          ? rootExport.default
+          : undefined;
+    if (optionalPeers.length > 0 && rootEntryRel) {
+      const visited = new Set<string>();
+      const queue: string[] = [resolve(pkgRoot, rootEntryRel)];
+      while (queue.length > 0) {
+        const current = queue.pop()!;
+        if (visited.has(current) || !existsSync(current)) continue;
+        visited.add(current);
+        const code = await Bun.file(current).text();
+        for (const match of code.matchAll(
+          /^\s*(?:import|export)\s+[^;]*?from\s+["']([^"']+)["']/gm,
+        )) {
+          const spec = match[1]!;
+          if (spec.startsWith(".")) {
+            queue.push(resolve(current, "..", spec));
+            continue;
+          }
+          for (const peer of optionalPeers) {
+            if (spec === peer || spec.startsWith(`${peer}/`)) {
+              failures.push(
+                `[${packedPkg.name}] Root entry transitively static-imports optional peer "${peer}" via ${relative(pkgRoot, current)}`,
+              );
+            }
+          }
+        }
       }
     }
 
@@ -565,6 +604,75 @@ console.log("Consumer runtime smoke passed: @Global + zero-arg class + DRY route
     );
   }
   console.log("  ✓ Packed @sunxjs/cli (--help & new --dry-run) passed");
+
+  // 5. Minimal isolated consumer test for @sunxjs/observability WITHOUT any optional peers installed
+  const obsOnlyDir = join(tempRoot, "consumer-obs-only");
+  mkdirSync(obsOnlyDir, { recursive: true });
+  const obsOnlyDeps = {
+    "@sunxjs/core": `file:${packedTarballs.get("@sunxjs/core")}`,
+    "@sunxjs/observability": `file:${packedTarballs.get("@sunxjs/observability")}`,
+  };
+  await Bun.write(
+    join(obsOnlyDir, "package.json"),
+    JSON.stringify(
+      {
+        name: "sunxjs-obs-only-smoke",
+        private: true,
+        type: "module",
+        dependencies: obsOnlyDeps,
+        overrides: obsOnlyDeps,
+      },
+      null,
+      2,
+    ) + "\n",
+  );
+  await Bun.write(
+    join(obsOnlyDir, "smoke.ts"),
+    `import { createApp, defineModule } from "@sunxjs/core";
+import {
+  createPrometheusTelemetry,
+  httpTelemetry,
+  ObservabilityModule,
+  queueTelemetry,
+  scheduleTelemetry,
+  TELEMETRY,
+} from "@sunxjs/observability";
+
+const prom = createPrometheusTelemetry({ prefix: "iso" });
+const app = createApp(
+  defineModule({
+    name: "IsoObs",
+    imports: [ObservabilityModule.forRoot(prom)],
+  }),
+);
+await app.init();
+if (app.get(TELEMETRY) !== prom) throw new Error("TELEMETRY mismatch");
+if (
+  typeof httpTelemetry(prom).handle !== "function" ||
+  typeof queueTelemetry(prom).record !== "function" ||
+  typeof scheduleTelemetry(app.events, prom) !== "function"
+) {
+  throw new Error("Observability adapters failed without optional peers");
+}
+prom.counter("iso.ok", 1);
+if (!prom.render().includes("iso_ok")) throw new Error("Prometheus render failed");
+await app.close();
+console.log("Minimal @sunxjs/observability consumer (zero optional peers) passed");
+`,
+  );
+  const obsInstall = await exec([process.execPath, "install", "--no-cache"], obsOnlyDir);
+  if (obsInstall.code !== 0) {
+    throw new Error(
+      `Isolated @sunxjs/observability install failed:\n${obsInstall.stdout}\n${obsInstall.stderr}`,
+    );
+  }
+  const obsRun = await exec([process.execPath, "smoke.ts"], obsOnlyDir);
+  if (obsRun.code !== 0) {
+    throw new Error(
+      `Isolated @sunxjs/observability runtime failed:\n${obsRun.stdout}\n${obsRun.stderr}`,
+    );
+  }
+  console.log(`  ✓ ${obsRun.stdout.trim()}`);
 
   console.log(
     `\nAll ${rootPkg.workspaces.length} packages passed tarball audit, publint, and external consumer verification!`,

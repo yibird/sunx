@@ -217,3 +217,32 @@ test("composeTelemetry fans out metrics/spans with isolation and ObservabilityMo
   expect(app.get(observability.TELEMETRY)).toBe(composed);
   await app.close();
 });
+
+test("@sunxjs/observability has zero static runtime imports of optional peerDependencies", async () => {
+  const { join } = await import("node:path");
+  const pkgRoot = join(import.meta.dir, "..");
+  const optionalPeers = Object.entries(pkg.peerDependenciesMeta ?? {})
+    .filter(([, meta]) => (meta as { optional?: boolean })?.optional === true)
+    .map(([name]) => name);
+  expect(optionalPeers.length).toBeGreaterThan(0);
+
+  const files = ["index.ts"];
+  for await (const rel of new Bun.Glob("src/**/*.ts").scan(pkgRoot)) {
+    files.push(rel);
+  }
+  const violations: string[] = [];
+  for (const rel of files) {
+    const code = await Bun.file(join(pkgRoot, rel)).text();
+    for (const peer of optionalPeers) {
+      const escaped = peer.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const re = new RegExp(
+        `^\\s*(?:import|export)\\s+(?!type\\b)[^;]*?from\\s+["']${escaped}(?:/[^"']*)?["']`,
+        "gm",
+      );
+      if (re.test(code)) {
+        violations.push(`${rel} -> ${peer}`);
+      }
+    }
+  }
+  expect(violations).toEqual([]);
+});

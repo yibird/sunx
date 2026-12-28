@@ -297,3 +297,23 @@ test("createPrometheusTelemetry integrates with HttpFactory, Cache and Mailer an
     await mailer.close();
   }
 });
+
+test("createPrometheusTelemetry trims trailing separators from prefix to avoid double underscores", () => {
+  const withTrailing = createPrometheusTelemetry({ prefix: "saas_" });
+  withTrailing.counter("http.server.requests", 2);
+  withTrailing.histogram("http.server.duration", 12);
+
+  const withoutTrailing = createPrometheusTelemetry({ prefix: "saas" });
+  withoutTrailing.counter("http.server.requests", 2);
+
+  const multiSep = createPrometheusTelemetry({ prefix: "saas___" });
+  multiSep.counter("_internal.hits", 1);
+
+  const out = withTrailing.render();
+  expect(out).toContain("# TYPE saas_http_server_requests counter");
+  expect(out).toContain("saas_http_server_requests 2");
+  expect(out).toContain("# TYPE saas_http_server_duration histogram");
+  expect(out).not.toContain("saas__");
+  expect(withoutTrailing.render()).toContain("saas_http_server_requests 2");
+  expect(multiSep.render()).toContain("saas_internal_hits 1");
+});

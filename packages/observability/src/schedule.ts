@@ -1,8 +1,28 @@
 import type { EventBus } from "@sunxjs/core";
-import { SCHEDULE_EVENTS } from "@sunxjs/schedule";
+import type { SCHEDULE_EVENTS as ScheduleEventsMap } from "@sunxjs/schedule";
 import { createBoundedCache, tagTelemetrySource } from "./internal.ts";
 import { safeTelemetry, type Telemetry, type TelemetryAttributes } from "./telemetry.ts";
 import { isFiniteNumber, isNonEmptyString, isObject } from "@sunxjs/core/internal";
+
+/** 与 `@sunxjs/schedule` 编译期对齐的稳定事件名常量，避免可选 peer 在运行期被静态引入。 */
+const SCHEDULE_EVENTS = Object.freeze({
+  ScheduleSkipped: "schedule.skipped",
+  ScheduleSucceeded: "schedule.succeeded",
+  ScheduleFailed: "schedule.failed",
+  ScheduleTimedOut: "schedule.timedOut",
+  SchedulerStarted: "scheduler.started",
+  SchedulerStopping: "scheduler.stopping",
+  SchedulerStopped: "scheduler.stopped",
+} as const) satisfies Pick<
+  typeof ScheduleEventsMap,
+  | "ScheduleSkipped"
+  | "ScheduleSucceeded"
+  | "ScheduleFailed"
+  | "ScheduleTimedOut"
+  | "SchedulerStarted"
+  | "SchedulerStopping"
+  | "SchedulerStopped"
+>;
 
 const LIFECYCLE_ATTRS = Object.freeze({
   started: Object.freeze({ "scheduler.action": "started" }),
