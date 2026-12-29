@@ -1,6 +1,7 @@
 // @sunxjs/transform-ignore
 import { createHmac, timingSafeEqual } from "node:crypto";
 import {
+  ConflictError,
   createStateKey,
   defineContextProperty,
   HttpDefinitionError,
@@ -8,7 +9,12 @@ import {
   type HttpContext,
   type HttpMiddleware,
 } from "@sunxjs/http";
-import type { WebhookSecret, WebhookContext, WebhookOptions } from "./src/types.ts";
+import type {
+  WebhookSecret,
+  WebhookContext,
+  WebhookOptions,
+  WebhookReplayStore,
+} from "./src/types.ts";
 import { UTF8_ENCODER, normalizeSecretBytes, decodeDigestStrict } from "./src/encoding.ts";
 import { assertOptionKeys, resolveDefaults } from "./src/options.ts";
 import {
@@ -27,6 +33,7 @@ export type {
   WebhookEncoding,
   WebhookContext,
   WebhookOptions,
+  WebhookReplayStore,
   SignWebhookInput,
   SignedWebhookResult,
 } from "./src/types.ts";
@@ -47,10 +54,44 @@ export function getWebhook(ctx: HttpContext): WebhookContext | undefined {
   return ctx.get(WEBHOOK_STATE_KEY);
 }
 
+function createMemoryReplayStore(nowFn: () => number, maxEntries: number): WebhookReplayStore {
+  const entries = new Map<string, number>();
+
+  const sweepExpired = (now: number): void => {
+    for (const [k, exp] of entries) {
+      if (exp <= now) entries.delete(k);
+    }
+  };
+
+  return {
+    claim(key: string, ttlMs: number): boolean {
+      const now = nowFn();
+      const existing = entries.get(key);
+      if (existing !== undefined) {
+        if (existing > now) return false;
+        entries.delete(key);
+      }
+      if (entries.size >= maxEntries) {
+        sweepExpired(now);
+        while (entries.size >= maxEntries) {
+          const oldest = entries.keys().next().value;
+          if (oldest === undefined) break;
+          entries.delete(oldest);
+        }
+      }
+      entries.set(key, now + ttlMs);
+      return true;
+    },
+    release(key: string): void {
+      entries.delete(key);
+    },
+  };
+}
+
 /**
  * 使用 `node:crypto` `timingSafeEqual` 对完全一致的原始请求体字节验证入站 Webhook 签名：
  * - 支持多密钥无缝轮换（常量时间遍历候选密钥，无字节级短路时序泄漏）
- * - 强制执行防重放时间戳容忍窗口（默认 ±300 秒）
+ * - 强制执行防重放时间戳容忍窗口（默认 ±300 秒）与同窗口投递级防重放去重
  * - 通过 `ctx.webhook` 暴露已验签上下文，并通过 `ctx.setRawBody()` 兼容下游 Schema 校验
  */
 export function webhook(options: WebhookOptions): HttpMiddleware {
@@ -95,6 +136,28 @@ export function webhook(options: WebhookOptions): HttpMiddleware {
   if (skip !== undefined && typeof skip !== "function") {
     throw new HttpDefinitionError("webhook skip must be a function.");
   }
+  const replayMaxEntries = options.replayMaxEntries ?? 10_000;
+  if (!Number.isInteger(replayMaxEntries) || replayMaxEntries <= 0) {
+    throw new HttpDefinitionError("webhook replayMaxEntries must be a positive integer.");
+  }
+  const replayProtection = options.replayProtection ?? true;
+  let replayStore: WebhookReplayStore | undefined;
+  if (replayProtection === true) {
+    replayStore = createMemoryReplayStore(nowFn, replayMaxEntries);
+  } else if (replayProtection !== false) {
+    if (
+      typeof replayProtection !== "object" ||
+      replayProtection === null ||
+      typeof replayProtection.claim !== "function" ||
+      typeof replayProtection.release !== "function"
+    ) {
+      throw new HttpDefinitionError(
+        "webhook replayProtection must be a boolean or implement { claim(), release() }.",
+      );
+    }
+    replayStore = replayProtection;
+  }
+  const replayTtlMs = Math.max(toleranceSec, 300) * 1_000;
 
   return {
     name: "sunx:http-webhook",
@@ -206,7 +269,29 @@ export function webhook(options: WebhookOptions): HttpMiddleware {
       ctx.set(WEBHOOK_STATE_KEY, whCtx);
       ctx.setRawBody?.(rawBody);
 
-      return next();
+      if (replayStore === undefined) {
+        return next();
+      }
+
+      const replayKey =
+        extracted.id !== undefined
+          ? `id:${preset}:${extracted.id}`
+          : `sig:${preset}:${extracted.rawTimestamp ?? ""}:${matchedSignature}`;
+      const claimed = await replayStore.claim(replayKey, replayTtlMs);
+      if (!claimed) {
+        throw new ConflictError("Duplicate webhook replay detected.");
+      }
+
+      try {
+        const res = await next();
+        if (res.status >= 500) {
+          await replayStore.release(replayKey);
+        }
+        return res;
+      } catch (err) {
+        await replayStore.release(replayKey);
+        throw err;
+      }
     },
   };
 }

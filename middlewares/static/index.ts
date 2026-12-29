@@ -1,5 +1,5 @@
 // @sunxjs/transform-ignore
-import { existsSync, realpathSync, statSync, type Stats } from "node:fs";
+import { existsSync, lstatSync, realpathSync, statSync, type Stats } from "node:fs";
 import { join, resolve } from "node:path";
 import {
   BadRequestError,
@@ -10,7 +10,7 @@ import {
   type HttpContext,
   type HttpMiddleware,
 } from "@sunxjs/http";
-import { normalizeUrlPrefix, isInsideRoot, sameRealPath } from "./src/path.ts";
+import { normalizeUrlPrefix, isInsideRoot } from "./src/path.ts";
 import { matchesINM, parseSingleByteRange, ifRangeAllows } from "./src/conditional.ts";
 
 export type DotfilesPolicy = "ignore" | "deny" | "allow";
@@ -163,38 +163,48 @@ export function serveStatic(options: StaticOptions): HttpMiddleware<true> {
     candidatePath: string,
   ): { readonly fullPath: string; readonly stat: Stats } | undefined => {
     if (!isInsideRoot(baseRoot, candidatePath)) return undefined;
-    const st = statSync(candidatePath, { throwIfNoEntry: false });
+    if (followSymlinks) {
+      const st = statSync(candidatePath, { throwIfNoEntry: false });
+      if (!st) return undefined;
+      if (st.isDirectory()) {
+        for (let i = 0; i < indexList.length; i++) {
+          const idxCandidate = join(candidatePath, indexList[i]!);
+          const idxStat = statSync(idxCandidate, { throwIfNoEntry: false });
+          if (idxStat?.isFile()) return { fullPath: idxCandidate, stat: idxStat };
+        }
+        return undefined;
+      }
+      return st.isFile() ? { fullPath: candidatePath, stat: st } : undefined;
+    }
+
+    // 默认禁止软链接模式：基于已解析的 baseRoot 逐段 lstatSync 校验（跳过热路径 realpathSync 系统调用）。
+    const rel = candidatePath.slice(baseRoot.length).replace(/^[/\\]+/, "");
+    let cur = baseRoot;
+    let st: Stats | undefined;
+    if (rel.length === 0) {
+      st = lstatSync(baseRoot, { throwIfNoEntry: false });
+      if (!st || st.isSymbolicLink()) return undefined;
+    } else {
+      const parts = rel.split(/[/\\]/);
+      for (let i = 0; i < parts.length; i++) {
+        cur = join(cur, parts[i]!);
+        st = lstatSync(cur, { throwIfNoEntry: false });
+        if (!st || st.isSymbolicLink()) return undefined;
+        if (i < parts.length - 1 && !st.isDirectory()) return undefined;
+      }
+    }
     if (!st) return undefined;
     if (st.isDirectory()) {
       for (let i = 0; i < indexList.length; i++) {
-        const idxCandidate = join(candidatePath, indexList[i]!);
-        const idxStat = statSync(idxCandidate, { throwIfNoEntry: false });
-        if (idxStat?.isFile()) {
-          return verifySymlink(baseRoot, idxCandidate, idxStat);
+        const idxCandidate = join(cur, indexList[i]!);
+        const idxStat = lstatSync(idxCandidate, { throwIfNoEntry: false });
+        if (idxStat && !idxStat.isSymbolicLink() && idxStat.isFile()) {
+          return { fullPath: idxCandidate, stat: idxStat };
         }
       }
       return undefined;
     }
-    if (!st.isFile()) return undefined;
-    return verifySymlink(baseRoot, candidatePath, st);
-  };
-
-  const verifySymlink = (
-    baseRoot: string,
-    filePath: string,
-    st: Stats,
-  ): { readonly fullPath: string; readonly stat: Stats } | undefined => {
-    if (followSymlinks) return { fullPath: filePath, stat: st };
-    let realTarget: string;
-    try {
-      realTarget = realpathSync(filePath);
-    } catch {
-      return undefined;
-    }
-    if (!isInsideRoot(baseRoot, realTarget) || !sameRealPath(realTarget, filePath)) {
-      return undefined;
-    }
-    return { fullPath: realTarget, stat: st };
+    return st.isFile() ? { fullPath: cur, stat: st } : undefined;
   };
 
   return {

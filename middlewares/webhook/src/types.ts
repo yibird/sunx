@@ -47,6 +47,21 @@ export interface WebhookOptions {
   readonly now?: () => number;
   /** 按请求跳过 Webhook 验签的谓词。 */
   readonly skip?: (ctx: HttpContext) => boolean;
+  /**
+   * 投递级防重放去重（防止同一签名或事件 ID 在容忍窗口内被并发双击或重放执行两次）：
+   * - 默认 `true`（使用有界 LRU 内存存储，TTL 跟随 `toleranceSec` 且至少 300 秒）；
+   * - 传 `false` 关闭内置去重；也可传入自定义 `WebhookReplayStore`（如 Redis）。
+   */
+  readonly replayProtection?: boolean | WebhookReplayStore;
+  /** 内置内存重放表最大条目数，默认 `10_000`。 */
+  readonly replayMaxEntries?: number;
+}
+
+export interface WebhookReplayStore {
+  /** 原子占位指定重放键；返回 `true` 表示首次投递放行，`false` 表示重复投递/在途并发。 */
+  claim(key: string, ttlMs: number): boolean | Promise<boolean>;
+  /** 当下游处理抛出异常或返回 5xx 时释放占位，允许 Webhook 提供方安全重试。 */
+  release(key: string): void | Promise<void>;
 }
 
 export interface SignWebhookInput {

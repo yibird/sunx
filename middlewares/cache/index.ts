@@ -17,6 +17,7 @@ import { readBodyWithinLimit } from "./src/body.ts";
 
 export type {
   CacheHitStatus,
+  MemoryResponseCacheStoreOptions,
   ResponseCacheEntry,
   ResponseCacheStore,
   SqliteCacheStoreOptions,
@@ -30,6 +31,7 @@ const ALLOWED_KEYS = [
   "ttl",
   "swr",
   "maxBytes",
+  "maxTotalBytes",
   "maxEntries",
   "vary",
   "keyGenerator",
@@ -78,6 +80,10 @@ export function cache(options: HttpCacheOptions = {}): HttpMiddleware<true> {
   const maxBytes = options.maxBytes ?? 5 * 1024 * 1024;
   if (!Number.isInteger(maxBytes) || maxBytes <= 0) {
     throw new HttpDefinitionError("cache maxBytes must be a positive integer.");
+  }
+  const maxTotalBytes = options.maxTotalBytes;
+  if (maxTotalBytes !== undefined && (!Number.isInteger(maxTotalBytes) || maxTotalBytes <= 0)) {
+    throw new HttpDefinitionError("cache maxTotalBytes must be a positive integer.");
   }
   const maxEntries = options.maxEntries ?? 1_000;
   if (!Number.isInteger(maxEntries) || maxEntries <= 0) {
@@ -150,7 +156,12 @@ export function cache(options: HttpCacheOptions = {}): HttpMiddleware<true> {
       ? typeof options.sqlite === "string"
         ? new SqliteResponseCacheStore({ path: options.sqlite, maxEntries })
         : new SqliteResponseCacheStore({ maxEntries, ...options.sqlite })
-      : new MemoryResponseCacheStore(maxEntries));
+      : new MemoryResponseCacheStore({ maxEntries, maxTotalBytes }));
+
+  const storeMaxTotalBytes =
+    store instanceof MemoryResponseCacheStore ? store.maxTotalBytes : undefined;
+  const effectiveMaxBytes =
+    storeMaxTotalBytes !== undefined ? Math.min(maxBytes, storeMaxTotalBytes) : maxBytes;
 
   const inflight = new Map<string, Promise<FlightOutcome>>();
 
@@ -184,7 +195,7 @@ export function cache(options: HttpCacheOptions = {}): HttpMiddleware<true> {
       return { cacheable: false };
     }
     const cl = res.headers.get("content-length");
-    if (cl !== null && Number.isFinite(Number(cl)) && Number(cl) > maxBytes) {
+    if (cl !== null && Number.isFinite(Number(cl)) && Number(cl) > effectiveMaxBytes) {
       return { cacheable: false };
     }
 
@@ -218,7 +229,7 @@ export function cache(options: HttpCacheOptions = {}): HttpMiddleware<true> {
     | { readonly stored: true; readonly entry: ResponseCacheEntry }
     | { readonly stored: false; readonly passthroughResponse: Response }
   > => {
-    const readResult = await readBodyWithinLimit(res.body, maxBytes);
+    const readResult = await readBodyWithinLimit(res.body, effectiveMaxBytes);
     if (readResult.overflow) {
       const bypassHeaders = new Headers(res.headers);
       if (cacheHeader !== false) bypassHeaders.set(cacheHeader, "BYPASS");

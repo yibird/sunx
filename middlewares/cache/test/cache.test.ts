@@ -329,4 +329,151 @@ describe("@sunxjs/http-cache", () => {
     );
     expect(() => cache({ unknownKey: true } as never)).toThrow(HttpDefinitionError);
   });
+
+  test("M04: MemoryResponseCacheStore and cache() enforce optional maxTotalBytes budget with LRU, replacement, expiration, and oversized handling", async () => {
+    const makeEntry = (size: number, storedAt: number, staleUntil: number) => ({
+      status: 200,
+      statusText: "OK",
+      headers: [["content-type", "text/plain"]] as Array<[string, string]>,
+      body: new Uint8Array(size),
+      etag: `W/"${size}-${storedAt}"`,
+      storedAt,
+      freshUntil: storedAt + 10_000,
+      staleUntil,
+    });
+
+    // 1. Validation
+    expect(() => new MemoryResponseCacheStore({ maxTotalBytes: 0 })).toThrow(HttpDefinitionError);
+    expect(() => new MemoryResponseCacheStore({ maxTotalBytes: -5 })).toThrow(HttpDefinitionError);
+    expect(() => new MemoryResponseCacheStore({ maxTotalBytes: 1.5 })).toThrow(HttpDefinitionError);
+    expect(() => cache({ maxTotalBytes: 0 })).toThrow(HttpDefinitionError);
+
+    // 2. LRU eviction by total byte budget
+    const store = new MemoryResponseCacheStore({ maxEntries: 10, maxTotalBytes: 100 });
+    store.set("/a", makeEntry(40, 1_000, 50_000));
+    store.set("/b", makeEntry(40, 1_000, 50_000));
+    expect(store.usedBytes).toBe(80);
+
+    // Touch /a so /b becomes LRU
+    expect(store.get("/a")).toBeDefined();
+
+    // Insert /c (40B): 80 + 40 > 100 -> evicts /b (40B), keeps /a + /c = 80B
+    store.set("/c", makeEntry(40, 1_000, 50_000));
+    expect(store.get("/b")).toBeUndefined();
+    expect(store.get("/a")).toBeDefined();
+    expect(store.get("/c")).toBeDefined();
+    expect(store.usedBytes).toBe(80);
+
+    // 3. Replacement updates usedBytes accurately (shrink and grow)
+    store.set("/a", makeEntry(10, 1_000, 50_000));
+    expect(store.usedBytes).toBe(50);
+    store.set("/a", makeEntry(80, 1_000, 50_000)); // 50 - 10 + 80 = 120 > 100 -> evicts /c
+    expect(store.get("/c")).toBeUndefined();
+    expect(store.get("/a")?.body.byteLength).toBe(80);
+    expect(store.usedBytes).toBe(80);
+
+    // 4. Expired entries are reclaimed before evicting live entries
+    store.clear();
+    expect(store.usedBytes).toBe(0);
+    store.set("/live", makeEntry(50, 1_000, 50_000));
+    store.set("/expiring", makeEntry(50, 1_000, 2_000));
+    expect(store.usedBytes).toBe(100);
+    // At storedAt = 3_000, /expiring is staleUntil <= 3_000; inserting /new (40B) must drop /expiring and keep /live!
+    store.set("/new", makeEntry(40, 3_000, 50_000));
+    expect(store.get("/live")).toBeDefined();
+    expect(store.get("/expiring")).toBeUndefined();
+    expect(store.get("/new")).toBeDefined();
+    expect(store.usedBytes).toBe(90);
+
+    // 5. Oversized entry (> maxTotalBytes): not cached, does not evict other live entries,
+    //    and removes stale value if replacing an existing key.
+    store.set("/huge", makeEntry(150, 3_000, 50_000));
+    expect(store.get("/huge")).toBeUndefined();
+    expect(store.get("/live")).toBeDefined();
+    expect(store.get("/new")).toBeDefined();
+    expect(store.usedBytes).toBe(90);
+
+    store.set("/new", makeEntry(150, 3_000, 50_000));
+    expect(store.get("/new")).toBeUndefined();
+    expect(store.get("/live")).toBeDefined();
+    expect(store.usedBytes).toBe(50);
+
+    // 6. delete / prune / close keep usedBytes exact
+    store.set("/tmp", makeEntry(20, 3_000, 4_000));
+    expect(store.usedBytes).toBe(70);
+    store.prune(5_000);
+    expect(store.usedBytes).toBe(50);
+    expect(store.delete("/live")).toBe(true);
+    expect(store.usedBytes).toBe(0);
+
+    // 7. Middleware integration: cache({ maxTotalBytes }) bypasses oversized responses without evicting live ones
+    const mw = cache({ maxTotalBytes: 20, ttl: 10_000, swr: 0 });
+    const reqSmall = new Request("http://localhost/small");
+    const smallMiss = await mw.handle(
+      { method: "GET", request: reqSmall, headers: reqSmall.headers } as unknown as HttpContext,
+      () => Promise.resolve(new Response("1234567890", { status: 200 })),
+    );
+    expect(smallMiss.headers.get("x-cache")).toBe("MISS");
+
+    const reqBig = new Request("http://localhost/big");
+    const bigBypass = await mw.handle(
+      { method: "GET", request: reqBig, headers: reqBig.headers } as unknown as HttpContext,
+      () => Promise.resolve(new Response("x".repeat(30), { status: 200 })),
+    );
+    expect(bigBypass.headers.get("x-cache")).toBe("BYPASS");
+    expect(await bigBypass.text()).toBe("x".repeat(30));
+
+    // /small must still be a synchronous HIT
+    const smallHit = mw.handle(
+      { method: "GET", request: reqSmall, headers: reqSmall.headers } as unknown as HttpContext,
+      (() => {
+        throw new Error("should hit cache");
+      }) as never,
+    );
+    expect(smallHit instanceof Response).toBe(true);
+    expect((smallHit as Response).headers.get("x-cache")).toBe("HIT");
+
+    // 8. Custom MemoryResponseCacheStore with maxTotalBytes applies its budget to reading & BYPASS too
+    const customStore = new MemoryResponseCacheStore({ maxEntries: 10, maxTotalBytes: 20 });
+    expect(customStore.maxTotalBytes).toBe(20);
+    const customMw = cache({ store: customStore, ttl: 10_000, swr: 0 });
+    const reqCustomSmall = new Request("http://localhost/custom-small");
+    const customSmallRes = await customMw.handle(
+      {
+        method: "GET",
+        request: reqCustomSmall,
+        headers: reqCustomSmall.headers,
+      } as unknown as HttpContext,
+      () => Promise.resolve(new Response("1234567890", { status: 200 })),
+    );
+    expect(customSmallRes.headers.get("x-cache")).toBe("MISS");
+    expect(customStore.usedBytes).toBe(10);
+
+    // Oversized (> 20B) streaming response with custom MemoryResponseCacheStore must BYPASS & keep /custom-small live
+    const reqCustomBig = new Request("http://localhost/custom-big");
+    const customBigRes = await customMw.handle(
+      {
+        method: "GET",
+        request: reqCustomBig,
+        headers: reqCustomBig.headers,
+      } as unknown as HttpContext,
+      () =>
+        Promise.resolve(
+          new Response(
+            new ReadableStream<Uint8Array>({
+              start(controller) {
+                controller.enqueue(new TextEncoder().encode("0123456789"));
+                controller.enqueue(new TextEncoder().encode("abcdefghijk")); // 21 bytes > 20
+                controller.close();
+              },
+            }),
+            { status: 200 },
+          ),
+        ),
+    );
+    expect(customBigRes.headers.get("x-cache")).toBe("BYPASS");
+    expect(await customBigRes.text()).toBe("0123456789abcdefghijk");
+    expect(customStore.usedBytes).toBe(10);
+    expect(customStore.get("/custom-small")).toBeDefined();
+  });
 });

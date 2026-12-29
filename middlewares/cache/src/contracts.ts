@@ -22,6 +22,13 @@ export interface ResponseCacheStore {
   close?(): void | Promise<void>;
 }
 
+export interface MemoryResponseCacheStoreOptions {
+  /** 最大缓存条目数（默认 `1_000`）。 */
+  readonly maxEntries?: number;
+  /** 可选总字节预算（按 `entry.body.byteLength` 计；超出时优先清理过期条目再按 LRU 淘汰）。 */
+  readonly maxTotalBytes?: number;
+}
+
 export interface SqliteCacheStoreOptions {
   /** SQLite 数据库文件路径（默认 `":memory:"`；传入文件路径时自动创建父目录）。 */
   readonly path?: string;
@@ -42,6 +49,8 @@ export interface HttpCacheOptions {
   readonly swr?: number;
   /** 允许缓存的最大响应体字节数（默认 `5 MiB`，超出则零截断流式透传并标记 `BYPASS`）。 */
   readonly maxBytes?: number;
+  /** 默认内存存储的可选总字节预算（按 `entry.body.byteLength` 计，超出时优先清理过期条目再按 LRU 淘汰）。 */
+  readonly maxTotalBytes?: number;
   /** 默认存储的最大缓存条目数（默认 `1_000`）。 */
   readonly maxEntries?: number;
   /** 参与缓存键计算的额外请求头列表（如 `["accept-language", "accept-encoding"]`）。 */

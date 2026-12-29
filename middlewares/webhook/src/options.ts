@@ -14,6 +14,8 @@ const ALLOWED_KEYS = [
   "maxBytes",
   "now",
   "skip",
+  "replayProtection",
+  "replayMaxEntries",
 ] as const;
 
 export function assertOptionKeys(options: unknown): void {

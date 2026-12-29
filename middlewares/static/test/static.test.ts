@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Module } from "@sunxjs/core";
@@ -12,6 +12,31 @@ import {
   type HttpContext,
 } from "@sunxjs/http";
 import { serveStatic } from "../index.ts";
+
+function probeSymlinkPermission(type: "file" | "dir" | "junction"): boolean {
+  const probeDir = mkdtempSync(join(tmpdir(), "sunx-static-probe-"));
+  try {
+    const target = join(probeDir, type === "file" ? "target.txt" : "target-dir");
+    if (type === "file") {
+      writeFileSync(target, "ok");
+    } else {
+      mkdirSync(target, { recursive: true });
+    }
+    const linkPath = join(probeDir, "link");
+    symlinkSync(target, linkPath, type);
+    return lstatSync(linkPath).isSymbolicLink();
+  } catch (err) {
+    const code = (err as { code?: string }).code;
+    if (code === "EPERM" || code === "EACCES") return false;
+    throw err;
+  } finally {
+    rmSync(probeDir, { recursive: true, force: true });
+  }
+}
+
+const DIR_LINK_TYPE: "dir" | "junction" = process.platform === "win32" ? "junction" : "dir";
+const CAN_CREATE_FILE_SYMLINK = probeSymlinkPermission("file");
+const CAN_CREATE_DIR_SYMLINK = probeSymlinkPermission(DIR_LINK_TYPE);
 
 let rootDir = "";
 let outsideDir = "";
@@ -27,10 +52,15 @@ beforeAll(() => {
   writeFileSync(join(rootDir, "docs", "index.html"), "<h1>Docs Index</h1>");
   writeFileSync(join(rootDir, ".env"), "SECRET=1");
   writeFileSync(join(outsideDir, "secret.txt"), "TOP_SECRET");
-  try {
-    symlinkSync(join(outsideDir, "secret.txt"), join(rootDir, "leak.txt"));
-  } catch {
-    /* Windows without developer mode may disallow file symlinks */
+  if (CAN_CREATE_FILE_SYMLINK) {
+    const fileLink = join(rootDir, "leak.txt");
+    symlinkSync(join(outsideDir, "secret.txt"), fileLink, "file");
+    expect(lstatSync(fileLink).isSymbolicLink()).toBe(true);
+  }
+  if (CAN_CREATE_DIR_SYMLINK) {
+    const dirLink = join(rootDir, "leak-dir");
+    symlinkSync(outsideDir, dirLink, DIR_LINK_TYPE);
+    expect(lstatSync(dirLink).isSymbolicLink()).toBe(true);
   }
 });
 
@@ -161,7 +191,7 @@ describe("@sunxjs/http-static", () => {
     const missingAsset = await app.inject({ method: "GET", path: "/assets/missing.js" });
     expect(missingAsset.status).toBe(404);
 
-    // 6. Security: dotfiles, path traversal, backslash traversal, symlink escape
+    // 6. Security: dotfiles, path traversal, backslash traversal
     const dot = await app.inject({ method: "GET", path: "/.env" });
     expect(dot.status).toBe(403);
 
@@ -171,11 +201,56 @@ describe("@sunxjs/http-static", () => {
     const winTraversal = await app.inject({ method: "GET", path: "/..%5csecret.txt" });
     expect(winTraversal.status).toBe(400);
 
-    const symlinkLeak = await app.inject({ method: "GET", path: "/leak.txt" });
-    expect(symlinkLeak.status).toBe(404);
-
     await app.close();
   });
+
+  test.skipIf(!CAN_CREATE_DIR_SYMLINK)(
+    "blocks intermediate directory symlinks by default and serves them when followSymlinks is true",
+    async () => {
+      const dirLink = join(rootDir, "leak-dir");
+      expect(lstatSync(dirLink).isSymbolicLink()).toBe(true);
+
+      const deniedMw = serveStatic({ root: rootDir, followSymlinks: false });
+      const deniedOut = deniedMw.handle(
+        { method: "GET", path: "/leak-dir/secret.txt", headers: new Headers() } as HttpContext,
+        (() => new Response("miss", { status: 404 })) as never,
+      );
+      expect((await deniedOut).status).toBe(404);
+
+      const allowedMw = serveStatic({ root: rootDir, followSymlinks: true });
+      const allowedOut = allowedMw.handle(
+        { method: "GET", path: "/leak-dir/secret.txt", headers: new Headers() } as HttpContext,
+        (() => new Response("miss", { status: 404 })) as never,
+      );
+      const allowedRes = await allowedOut;
+      expect(allowedRes.status).toBe(200);
+      expect(await allowedRes.text()).toBe("TOP_SECRET");
+    },
+  );
+
+  test.skipIf(!CAN_CREATE_FILE_SYMLINK)(
+    "blocks file symlinks by default and serves them when followSymlinks is true",
+    async () => {
+      const fileLink = join(rootDir, "leak.txt");
+      expect(lstatSync(fileLink).isSymbolicLink()).toBe(true);
+
+      const deniedMw = serveStatic({ root: rootDir, followSymlinks: false });
+      const deniedOut = deniedMw.handle(
+        { method: "GET", path: "/leak.txt", headers: new Headers() } as HttpContext,
+        (() => new Response("miss", { status: 404 })) as never,
+      );
+      expect((await deniedOut).status).toBe(404);
+
+      const allowedMw = serveStatic({ root: rootDir, followSymlinks: true });
+      const allowedOut = allowedMw.handle(
+        { method: "GET", path: "/leak.txt", headers: new Headers() } as HttpContext,
+        (() => new Response("miss", { status: 404 })) as never,
+      );
+      const allowedRes = await allowedOut;
+      expect(allowedRes.status).toBe(200);
+      expect(await allowedRes.text()).toBe("TOP_SECRET");
+    },
+  );
 
   test("validates configuration eagerly", () => {
     expect(() => serveStatic({ root: "" })).toThrow(HttpDefinitionError);
