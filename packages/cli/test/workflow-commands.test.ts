@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { runCli, type CliIo } from "../index.ts";
+import { resolvePackageFromProjectOrCli } from "../src/commands/routes.ts";
 
 function makeIo(cwd: string) {
   const out: string[] = [];
@@ -251,6 +253,68 @@ export class AppModule {}
         (e) => e.from.includes("GreetingController") && e.to.includes("GreetingService"),
       ),
     ).toBe(true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("resolvePackageFromProjectOrCli prefers project and ancestor node_modules over CLI fallback", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "sunx-cli-resolve-precedence-"));
+  try {
+    const ancestorCoreDir = join(dir, "node_modules", "@sunxjs", "core");
+    const nestedAppDir = join(dir, "apps", "api");
+    const projectHttpDir = join(nestedAppDir, "node_modules", "@sunxjs", "http");
+
+    mkdirSync(ancestorCoreDir, { recursive: true });
+    mkdirSync(projectHttpDir, { recursive: true });
+
+    await Bun.write(
+      join(dir, "package.json"),
+      JSON.stringify({ name: "monorepo-root", private: true, type: "module" }),
+    );
+    await Bun.write(
+      join(ancestorCoreDir, "package.json"),
+      JSON.stringify({ name: "@sunxjs/core", version: "0.0.0-ancestor", main: "./index.js" }),
+    );
+    const ancestorCoreEntry = join(ancestorCoreDir, "index.js");
+    await Bun.write(ancestorCoreEntry, 'export const source = "ancestor";\n');
+
+    await Bun.write(
+      join(nestedAppDir, "package.json"),
+      JSON.stringify({ name: "nested-api", type: "module" }),
+    );
+    await Bun.write(
+      join(projectHttpDir, "package.json"),
+      JSON.stringify({ name: "@sunxjs/http", version: "0.0.0-project", main: "./index.js" }),
+    );
+    const projectHttpEntry = join(projectHttpDir, "index.js");
+    await Bun.write(projectHttpEntry, 'export const source = "project";\n');
+
+    // Direct project node_modules takes precedence over CLI fallback
+    const resolvedHttp = resolvePackageFromProjectOrCli("@sunxjs/http", nestedAppDir);
+    expect(resolvedHttp).toBeDefined();
+    expect(realpathSync(fileURLToPath(resolvedHttp!))).toBe(realpathSync(projectHttpEntry));
+
+    // Ancestor node_modules takes precedence over CLI fallback
+    const resolvedCore = resolvePackageFromProjectOrCli("@sunxjs/core", nestedAppDir);
+    expect(resolvedCore).toBeDefined();
+    expect(realpathSync(fileURLToPath(resolvedCore!))).toBe(realpathSync(ancestorCoreEntry));
+
+    // Package absent from project and ancestor node_modules falls back to CLI's own copy (never global cache)
+    const resolvedTransform = resolvePackageFromProjectOrCli("@sunxjs/transform", nestedAppDir);
+    const expectedCliTransform = resolve(import.meta.dir, "../../transform/dist/index.js");
+    expect(resolvedTransform).toBeDefined();
+    expect(realpathSync(fileURLToPath(resolvedTransform!))).toBe(
+      realpathSync(expectedCliTransform),
+    );
+
+    // When neither project nor CLI dir has real node_modules for a package, return undefined (never Bun global cache)
+    const isolatedCliDir = join(dir, "isolated-cli");
+    mkdirSync(isolatedCliDir, { recursive: true });
+    expect(resolvePackageFromProjectOrCli("@sunxjs/transform", nestedAppDir, isolatedCliDir)).toBe(
+      undefined,
+    );
+    expect(resolvePackageFromProjectOrCli("@sunxjs/http", dir, isolatedCliDir)).toBe(undefined);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

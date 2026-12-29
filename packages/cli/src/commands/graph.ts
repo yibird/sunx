@@ -2,7 +2,12 @@ import { pathToFileURL } from "node:url";
 import { loadCliConfig } from "../config.ts";
 import { CliError } from "../errors.ts";
 import type { CliIo } from "../io.ts";
-import { ensureTransformPlugin, resolveModuleFile, withMutedAppStdout } from "./routes.ts";
+import {
+  ensureTransformPlugin,
+  resolveModuleFile,
+  resolvePackageFromProjectOrCli,
+  withMutedAppStdout,
+} from "./routes.ts";
 
 export type GraphFormat = "ascii" | "mermaid" | "dot" | "json";
 
@@ -101,17 +106,16 @@ export async function inspectProjectGraph(
   const file = resolveModuleFile(projectRoot, config.sourceRoot, options.entry);
 
   const snap = await withMutedAppStdout(async () => {
+    const coreSpec = resolvePackageFromProjectOrCli("@sunxjs/core", projectRoot);
+    if (!coreSpec) {
+      throw new CliError(
+        '"@sunxjs/core" is required for `sunx graph`, but it is not installed in this project. Run `bun add @sunxjs/core` first.',
+      );
+    }
     await ensureTransformPlugin(projectRoot);
     const exported = (await import(pathToFileURL(file).href)) as Record<string, unknown>;
     const rootModule = pickRootModule(exported, options.exportName);
 
-    const coreSpec = (() => {
-      try {
-        return pathToFileURL(Bun.resolveSync("@sunxjs/core", projectRoot)).href;
-      } catch {
-        return "@sunxjs/core";
-      }
-    })();
     const coreMod = (await import(coreSpec)) as unknown as {
       createApp: (
         root: unknown,

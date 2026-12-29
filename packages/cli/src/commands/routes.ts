@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { loadCliConfig } from "../config.ts";
 import { CliError } from "../errors.ts";
@@ -66,6 +66,35 @@ function pickRootModule(exported: Record<string, unknown>, exportName?: string):
 
 const TRANSFORM_PRELOADED = Symbol.for("sunx:transform:preloaded");
 
+function resolveInstalledPackage(pkgName: string, startDir: string): string | undefined {
+  let dir = resolve(startDir);
+  const pkgSegments = pkgName.split("/");
+  while (true) {
+    if (existsSync(join(dir, "node_modules", ...pkgSegments))) {
+      try {
+        return pathToFileURL(Bun.resolveSync(pkgName, startDir)).href;
+      } catch {
+        return undefined;
+      }
+    }
+    const parent = dirname(dir);
+    if (parent === dir) return undefined;
+    dir = parent;
+  }
+}
+
+/**
+ * 优先从项目目录解析真实安装的依赖，随后仅回退到 CLI 自身真实安装的 `node_modules` 依赖；
+ * 绝不触发裸 specifier 解析或 Bun 全局自动安装缓存，缺失时返回 `undefined`。
+ */
+export function resolvePackageFromProjectOrCli(
+  pkgName: string,
+  projectRoot: string,
+  cliDir: string = import.meta.dir,
+): string | undefined {
+  return resolveInstalledPackage(pkgName, projectRoot) ?? resolveInstalledPackage(pkgName, cliDir);
+}
+
 /**
  * 在 CLI 动态加载用户应用模块前自动注册 `@sunxjs/transform` Bun 插件（幂等），
  * 确保即使未通过 `bun --preload @sunxjs/transform/preload` 启动，带 `@Injectable()` 装饰器的模块也能正常解析。
@@ -75,16 +104,8 @@ export async function ensureTransformPlugin(projectRoot: string): Promise<void> 
   if (g[TRANSFORM_PRELOADED] || typeof Bun === "undefined" || typeof Bun.plugin !== "function") {
     return;
   }
-  let spec: string;
-  try {
-    spec = pathToFileURL(Bun.resolveSync("@sunxjs/transform", projectRoot)).href;
-  } catch {
-    try {
-      spec = pathToFileURL(Bun.resolveSync("@sunxjs/transform", import.meta.dir)).href;
-    } catch {
-      return;
-    }
-  }
+  const spec = resolvePackageFromProjectOrCli("@sunxjs/transform", projectRoot);
+  if (!spec) return;
   try {
     const mod = (await import(spec)) as {
       createTransformPlugin?: () => Parameters<typeof Bun.plugin>[0];
@@ -135,17 +156,16 @@ export async function inspectProjectRoutes(
   const file = resolveModuleFile(projectRoot, config.sourceRoot, options.entry);
 
   const { routes, gateways } = await withMutedAppStdout(async () => {
+    const httpSpec = resolvePackageFromProjectOrCli("@sunxjs/http", projectRoot);
+    if (!httpSpec) {
+      throw new CliError(
+        '"@sunxjs/http" is required for `sunx routes`, but it is not installed in this project. Run `bun add @sunxjs/http @sunxjs/core` first.',
+      );
+    }
     await ensureTransformPlugin(projectRoot);
     const exported = (await import(pathToFileURL(file).href)) as Record<string, unknown>;
     const rootModule = pickRootModule(exported, options.exportName);
 
-    const httpSpec = (() => {
-      try {
-        return pathToFileURL(Bun.resolveSync("@sunxjs/http", projectRoot)).href;
-      } catch {
-        return "@sunxjs/http";
-      }
-    })();
     const httpMod = (await import(httpSpec)) as unknown as {
       HttpFactory: {
         create: (
