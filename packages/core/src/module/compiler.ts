@@ -437,13 +437,7 @@ export class ModuleCompiler {
   private visit(originalDef: ModuleInput): CompiledModule {
     const { effective: def, matchedKey } = this.resolveModuleOverride(originalDef);
     if (matchedKey !== undefined) this.usedModuleOverrides.add(matchedKey);
-    const classDefinition = moduleClassDefinition(def);
-    const definition = classDefinition ?? (def as ModuleDefinition);
-    if (!definition || typeof definition !== "object" || isArray(definition)) {
-      throw new ModuleDefinitionError(
-        "Expected a module definition or a class decorated with @Module.",
-      );
-    }
+    const definition = readModuleDefinition(def);
     if (this.importing.has(def)) {
       const labelOf = (input: ModuleInput): string => {
         const clsDef = moduleClassDefinition(input);

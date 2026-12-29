@@ -80,6 +80,12 @@ export function moduleClassDefinition(value: unknown): ModuleDefinition | undefi
 export function readModuleDefinition(input: ModuleInput): ModuleDefinition {
   const classDefinition = moduleClassDefinition(input);
   if (classDefinition) return classDefinition;
+  if (isFunc(input)) {
+    const label = (input as { name?: string }).name || "<anonymous>";
+    throw new ModuleDefinitionError(
+      `Class "${label}" is not a valid module because it is missing @Module(...) metadata. Decorate it with @Module({ ... }) or pass a defineModule({ ... }) object instead.`,
+    );
+  }
   if (input && typeof input === "object" && !isArray(input)) return input as ModuleDefinition;
   throw new ModuleDefinitionError(
     "Expected a module definition or a class decorated with @Module.",

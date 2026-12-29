@@ -2,9 +2,9 @@
 import { errorMessage } from "./internal/error.ts";
 import { DEPENDENCIES_METADATA, type ProviderDependency } from "./contracts.ts";
 import { DependencyMetadataError } from "./error.ts";
-import { NO_DECORATOR_DEPENDENCIES } from "./injectable.ts";
+import { isEmptyDecoratorDependencies, NO_DECORATOR_DEPENDENCIES } from "./injectable.ts";
 import { isOptionalDependency, isToken } from "./token.ts";
-import { isProvablyZeroArgClass } from "./container/constructor.ts";
+import { isProvablyZeroArgClass, requiredConstructorArity } from "./container/constructor.ts";
 import { isArray, isFunc, isNumber, isString } from "./internal/is.ts";
 
 /**
@@ -33,10 +33,10 @@ export function readClassDependencies(
     // 空装饰器是标记，不覆盖 Transform 的签名；用户手写的空 static inject 仍需完整校验。
     if (
       declared !== undefined &&
-      !(declared === NO_DECORATOR_DEPENDENCIES && Object.hasOwn(type, DEPENDENCIES_METADATA))
+      !(isEmptyDecoratorDependencies(declared) && Object.hasOwn(type, DEPENDENCIES_METADATA))
     ) {
       if (!isArray(declared)) throw fail("static inject must be an array of runtime tokens.");
-      if (declared.length < type.length)
+      if (declared.length < requiredConstructorArity(type))
         throw fail("static inject is missing required constructor parameters.");
       const dependencies: ProviderDependency[] = new Array(declared.length);
       // 显式按索引遍历，避免 `forEach` 跳过稀疏数组空洞（如 `[Repo, , Logger]`）。
@@ -79,7 +79,7 @@ export function readClassDependencies(
   if (!("dependencies" in metadata) || !isArray(metadata.dependencies))
     throw fail("Expected a dependencies array.");
   const entries: readonly unknown[] = metadata.dependencies;
-  if (entries.length < type.length)
+  if (entries.length < requiredConstructorArity(type))
     throw fail("Metadata is missing required constructor parameters.");
   const dependencies: ProviderDependency[] = new Array(entries.length);
   for (const item of entries) {

@@ -3,7 +3,29 @@ import type { ProviderDependency, ResolvedDependencies } from "./contracts.ts";
 import { ProviderRegistrationError } from "./error.ts";
 import { isConstructor, isOptionalDependency, isToken } from "./token.ts";
 
-export const NO_DECORATOR_DEPENDENCIES: readonly ProviderDependency[] = Object.freeze([]);
+const EMPTY_DECORATOR_DEPENDENCIES = Symbol.for("sunx:empty-decorator-inject");
+
+const emptyDecoratorDependencies: ProviderDependency[] = [];
+Object.defineProperty(emptyDecoratorDependencies, EMPTY_DECORATOR_DEPENDENCIES, {
+  value: true,
+  enumerable: false,
+  configurable: false,
+  writable: false,
+});
+
+export const NO_DECORATOR_DEPENDENCIES: readonly ProviderDependency[] = Object.freeze(
+  emptyDecoratorDependencies,
+);
+
+/** 跨实例识别 `@Injectable()` 无参装饰器生成的空依赖标记，区分用户手写的 `static inject = []`。 */
+export function isEmptyDecoratorDependencies(value: unknown): boolean {
+  return (
+    value === NO_DECORATOR_DEPENDENCIES ||
+    (Array.isArray(value) &&
+      value.length === 0 &&
+      (value as unknown as Record<symbol, unknown>)[EMPTY_DECORATOR_DEPENDENCIES] === true)
+  );
+}
 
 /**
  * 在类上显式声明构造依赖，无需 Transform preload。

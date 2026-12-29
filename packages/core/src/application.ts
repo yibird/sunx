@@ -2,6 +2,7 @@ import { Config } from "./config/config.ts";
 import { loadConfig } from "./config/loader.ts";
 import type { ConfigLoadOptions } from "./config/types.ts";
 import type {
+  CheckedModuleInput,
   InjectionToken,
   ModuleInput,
   ModuleOverride,
@@ -18,8 +19,7 @@ import {
   AppError,
   ApplicationStateError,
   ConfigError,
-  ProviderNotReadyError,
-  ScopeViolationError,
+  ProviderRegistrationError,
   ShutdownTimeoutError,
 } from "./error.ts";
 import { createEventBus, EVENT_BUS, type EventBus, type EventMap } from "./event.ts";
@@ -119,9 +119,12 @@ async function within<T>(
   const remaining = deadline - Date.now();
   if (remaining <= 0) throw new ShutdownTimeoutError(phase, ms);
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const task = run();
+  // 超时后若原任务迟到拒绝，避免产生未处理的 Promise Rejection。
+  task.catch(() => {});
   try {
     return await Promise.race([
-      run(),
+      task,
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new ShutdownTimeoutError(phase, ms)), remaining);
       }),
@@ -135,9 +138,29 @@ function isConfigInstance(value: unknown): value is Config<any> {
   return value instanceof Config;
 }
 
+const VALID_LOG_LEVELS = new Set<string>(["debug", "info", "warn", "error", "silent"]);
+
+function isLoggerLike(value: unknown): value is Logger {
+  if (!value || typeof value !== "object") return false;
+  const candidate = value as Partial<Logger>;
+  return (
+    typeof candidate.level === "string" &&
+    VALID_LOG_LEVELS.has(candidate.level) &&
+    isFunc(candidate.debug) &&
+    isFunc(candidate.info) &&
+    isFunc(candidate.warn) &&
+    isFunc(candidate.error) &&
+    isFunc(candidate.child)
+  );
+}
+
 /** 为根模块建立独立的应用边界；即使复用同一份模块定义，不同应用也不会共享单例或覆盖。 */
-export function createApp<C extends Config<any> = Config, E extends object = EventMap>(
-  rootDefinition: ModuleInput,
+export function createApp<
+  C extends Config<any> = Config,
+  E extends object = EventMap,
+  const M extends ModuleInput = ModuleInput,
+>(
+  rootDefinition: M & CheckedModuleInput<NoInfer<M>>,
   options: ApplicationOptions<C, E> = {},
 ): Application<C, E> {
   if (
@@ -151,6 +174,7 @@ export function createApp<C extends Config<any> = Config, E extends object = Eve
   /** `injector` 仅在 `init()` 全部完成后对外暴露；`registryInjector` 在 `init()` 期间提前供 `MODULES` 集成包使用。 */
   let injector: Injector | undefined;
   let registryInjector: Injector | undefined;
+  let shutdownPromise: Promise<void> | undefined;
   let stopping: Promise<void> | undefined;
   let closing: Promise<void> | undefined;
   const moduleRegistry: ModuleRegistry = {
@@ -305,20 +329,20 @@ export function createApp<C extends Config<any> = Config, E extends object = Eve
         created = new Injector(graph, dynamicDiagnostics ? injectorDiagnostics : undefined);
         registryInjector = created;
         await created.initSingletons();
-        if (hasCustomLoggerProvider && rootLoggerProvider.scope === "singleton") {
-          try {
-            const resolvedLogger = created.get(LOGGER);
-            if (resolvedLogger && typeof resolvedLogger === "object") {
-              activeLogger = resolvedLogger;
-            }
-          } catch (error) {
-            if (
-              !(error instanceof ProviderNotReadyError) &&
-              !(error instanceof ScopeViolationError)
-            ) {
-              throw error;
-            }
+        if (hasCustomLoggerProvider) {
+          if (rootLoggerProvider.scope !== "singleton") {
+            throw new ProviderRegistrationError(
+              `Custom LOGGER provider must have scope "singleton" (received "${rootLoggerProvider.scope}"). Register LOGGER as a singleton so Application.logger can adopt it consistently.`,
+            );
           }
+          // 统一通过异步 resolve(LOGGER) 接管自定义 Logger（覆盖 eager/lazy 与 sync/async 单例），避免静默丢日志。
+          const resolvedLogger = await created.resolve(LOGGER);
+          if (!isLoggerLike(resolvedLogger)) {
+            throw new ProviderRegistrationError(
+              "Custom LOGGER provider resolved to an invalid Logger instance (expected an object with valid level and debug/info/warn/error/child methods).",
+            );
+          }
+          activeLogger = resolvedLogger;
         }
         await created.moduleInit();
         injector = created;
@@ -386,52 +410,137 @@ export function createApp<C extends Config<any> = Config, E extends object = Eve
       }
     },
 
-    async stop() {
-      if (starting || state !== "running" || !injector)
-        throw new ApplicationStateError(`Cannot stop application in state "${state}".`);
+    stop() {
+      if (stopping) return stopping;
+      if (starting || state !== "running" || !injector) {
+        return Promise.reject(
+          new ApplicationStateError(`Cannot stop application in state "${state}".`),
+        );
+      }
       const activeInjector = injector;
-      abortLifecycle();
-      transition("stopping");
+      const { promise: gate, resolve: releaseGate } = Promise.withResolvers<void>();
+      // 在 abortLifecycle() 触发同步回调重入前先发布共享 shutdownPromise 与 stopping，
+      // 确保并发或重入的 stop()/close() 共享同一个关闭阶段与异常且不会提前进入 destroy。
+      const runShutdown = (async () => {
+        await gate;
+        await activeInjector.shutdown();
+      })();
+      runShutdown.catch(() => {});
+      shutdownPromise = runShutdown;
+
       const errors: unknown[] = [];
-      const run = (async () => {
+      const stopRun = (async () => {
         try {
-          await activeInjector.shutdown();
+          await runShutdown;
         } catch (cause) {
           errors.push(cause);
         } finally {
           stopping = undefined;
+          if (shutdownPromise === runShutdown) shutdownPromise = undefined;
+          if (!closing && (state as ApplicationState) === "stopping") {
+            transition("stopped");
+          }
         }
+        if (errors.length) throw new AggregateError(errors, "Errors while stopping application.");
       })();
-      stopping = run;
-      await run;
-      if ((state as ApplicationState) === "stopping") transition("stopped");
-      if (errors.length) throw new AggregateError(errors, "Errors while stopping application.");
+      stopping = stopRun;
+
+      transition("stopping");
+      try {
+        abortLifecycle();
+      } finally {
+        releaseGate();
+      }
+      return stopRun;
     },
 
     close() {
+      if (closing) return closing;
       if (state === "initializing" || starting) {
         return Promise.reject(
           new ApplicationStateError(`Cannot close application in state "${state}".`),
         );
       }
-      if (closing) return closing;
       const activeInjector = injector;
-      const inFlightStop = stopping;
+      const wasRunning = state === "running" && activeInjector !== undefined;
+      const inFlightShutdown = shutdownPromise;
       const timeout = options.closeTimeout;
       const deadline = timeout === undefined ? undefined : Date.now() + timeout;
-      abortLifecycle();
-      if (state !== "stopping") transition("stopping");
-      closing = (async () => {
+      const { promise: gate, resolve: releaseGate } = Promise.withResolvers<void>();
+
+      // 若在 running 状态先调用 close()，同样在 abortLifecycle() 触发同步回调重入前发布共享
+      // shutdownPromise 与 in-flight stopping Promise，且 shutdown 阶段共享同一个带 deadline 的结果：
+      // 超时后 stop() 与 close() 均及时拒绝 ShutdownTimeoutError，晚落定不改变结果；
+      // 若 shutdown 在时限内完成，后续 destroy/flush 超时仅影响 close()，不会传播给已完成的 stop()。
+      // 共享仅在关闭阶段进行中生效，关闭完成后保留对已停止应用的非法 stop() 校验。
+      const ownedShutdown =
+        inFlightShutdown === undefined && activeInjector !== undefined
+          ? (() => {
+              const p = (async () => {
+                await gate;
+                await within(deadline, timeout, "running shutdown hooks", () =>
+                  activeInjector.shutdown(),
+                );
+              })();
+              p.catch(() => {});
+              return p;
+            })()
+          : undefined;
+      const sharedShutdown = inFlightShutdown ?? ownedShutdown;
+      if (ownedShutdown !== undefined) {
+        shutdownPromise = ownedShutdown;
+      }
+
+      let sharedStop: Promise<void> | undefined;
+      if (wasRunning && stopping === undefined && sharedShutdown !== undefined) {
+        sharedStop = (async () => {
+          const stopErrors: unknown[] = [];
+          try {
+            await sharedShutdown;
+          } catch (cause) {
+            if (cause instanceof ShutdownTimeoutError) throw cause;
+            stopErrors.push(cause);
+          } finally {
+            if (stopping === sharedStop) stopping = undefined;
+            if (ownedShutdown !== undefined && shutdownPromise === ownedShutdown) {
+              shutdownPromise = undefined;
+            }
+          }
+          if (stopErrors.length) {
+            throw new AggregateError(stopErrors, "Errors while stopping application.");
+          }
+        })();
+        sharedStop.catch(() => {});
+        stopping = sharedStop;
+      }
+
+      // 在 abortLifecycle() 触发同步回调重入前先发布共享 closing，保证幂等且按序执行。
+      const closeRun = (async () => {
+        await gate;
         try {
           const errors: unknown[] = [];
           if (activeInjector) {
-            // 若 `stop()` 正在执行关闭钩子，先等待其落定，避免 destroy/closeScopes 与 shutdown 并发冲突。
-            const phases: ReadonlyArray<readonly [string, () => Promise<void>]> = [
-              ["running shutdown hooks", () => inFlightStop ?? activeInjector.shutdown()],
+            // 若 `stop()` 或先行 `close()` 正在执行关闭钩子，共享其 shutdownPromise，等待落定并共享异常，避免提前 destroy。
+            try {
+              if (ownedShutdown !== undefined) {
+                await ownedShutdown;
+              } else {
+                await within(
+                  deadline,
+                  timeout,
+                  "running shutdown hooks",
+                  () => sharedShutdown ?? activeInjector.shutdown(),
+                );
+              }
+            } catch (cause) {
+              if (cause instanceof ShutdownTimeoutError) throw cause;
+              errors.push(cause);
+            }
+            const remainingPhases: ReadonlyArray<readonly [string, () => Promise<void>]> = [
               ["disposing scopes", () => activeInjector.closeScopes()],
               ["destroying providers", () => activeInjector.destroy()],
             ];
-            for (const [phase, run] of phases) {
+            for (const [phase, run] of remainingPhases) {
               try {
                 await within(deadline, timeout, phase, run);
               } catch (cause) {
@@ -449,6 +558,10 @@ export function createApp<C extends Config<any> = Config, E extends object = Eve
           }
           throw cause;
         } finally {
+          if (sharedStop !== undefined && stopping === sharedStop) stopping = undefined;
+          if (ownedShutdown !== undefined && shutdownPromise === ownedShutdown) {
+            shutdownPromise = undefined;
+          }
           // 无论正常结束还是关闭超时，都必须解除容器引用并清空事件总线，防止句柄滞留与内存泄漏。
           injector = undefined;
           registryInjector = undefined;
@@ -456,14 +569,24 @@ export function createApp<C extends Config<any> = Config, E extends object = Eve
           const flush = (activeLogger as { flush?: unknown }).flush;
           if (isFunc(flush)) {
             try {
-              await (flush as () => unknown).call(activeLogger);
+              await within(deadline, timeout, "flushing logger", async () => {
+                await (flush as () => unknown).call(activeLogger);
+              });
             } catch {
-              // Logger 刷盘属于旁路能力，失败不掩盖关闭结果，且绝不关闭外部传入的 Logger。
+              // Logger 刷盘属于旁路能力，失败或超过整体 closeTimeout 均不掩盖关闭结果，且绝不关闭外部传入的 Logger。
             }
           }
         }
       })();
-      return closing;
+      closing = closeRun;
+
+      if (state !== "stopping") transition("stopping");
+      try {
+        abortLifecycle();
+      } finally {
+        releaseGate();
+      }
+      return closeRun;
     },
 
     [Symbol.asyncDispose]() {

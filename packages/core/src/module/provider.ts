@@ -2,6 +2,7 @@
 import type { Provider, ProviderDependency } from "../contracts.ts";
 import { ProviderRegistrationError } from "../error.ts";
 import { getTokenName, isConstructor, isOptionalDependency, isToken } from "../token.ts";
+import { requiredConstructorArity } from "../container/constructor.ts";
 import type { CompiledInput } from "./graph.ts";
 import { isArray, isBoolean, isFunc } from "../internal/is.ts";
 
@@ -61,12 +62,18 @@ export function validateProvider(p: Provider, moduleName: string): void {
   if (hasAlias && !isToken((p as { useAlias: unknown }).useAlias)) fail("invalid alias token");
   if ("useClass" in p) {
     if (!isConstructor(p.useClass)) fail("invalid useClass constructor");
-    if (p.inject !== undefined && p.inject.length < p.useClass.length)
-      fail(`missing inject tokens for ${getTokenName(p.provide)}`);
+    const requiredArgs = requiredConstructorArity(p.useClass);
+    if (p.inject !== undefined && p.inject.length < requiredArgs)
+      fail(
+        `missing inject tokens for ${getTokenName(p.provide)} (inject has ${p.inject.length}, but ${p.useClass.name || "useClass"} constructor requires ${requiredArgs} parameter(s); optional parameters like "arg?: T" still count toward Function.length at runtime — list { token, optional: true } in inject or use a default value)`,
+      );
   }
   if ("useFactory" in p) {
     if (!isFunc(p.useFactory)) fail("expected a factory function");
-    if ((p.inject?.length ?? 0) < p.useFactory.length)
-      fail(`missing inject tokens for ${getTokenName(p.provide)}`);
+    const provided = p.inject?.length ?? 0;
+    if (provided < p.useFactory.length)
+      fail(
+        `missing inject tokens for ${getTokenName(p.provide)} (inject has ${provided}, but useFactory declares ${p.useFactory.length} parameter(s); TypeScript optional parameters like "arg?: T" still count toward Function.length at runtime — list { token, optional: true } in inject or use a default value like "arg = undefined")`,
+      );
   }
 }

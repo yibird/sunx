@@ -150,6 +150,163 @@ test("user module overriding LOGGER becomes app.logger and receives diagnostics 
   expect(entries.some((line) => line.includes("application.state.changed"))).toBe(true);
   await app.close();
   expect(flushed).toEqual([1]);
+
+  // M08: Lazy async singleton LOGGER must be adopted consistently (never silently dropping logs)
+  const asyncEntries: string[] = [];
+  let asyncFlushed = 0;
+  const lazyAsyncLogger = {
+    level: "debug" as const,
+    debug: (m: string) => void asyncEntries.push(`d:${m}`),
+    info: (m: string) => void asyncEntries.push(`i:${m}`),
+    warn: (m: string) => void asyncEntries.push(`w:${m}`),
+    error: (m: string) => void asyncEntries.push(`e:${m}`),
+    child() {
+      return this;
+    },
+    async flush() {
+      asyncFlushed++;
+    },
+  };
+  const lazyAsyncApp = createApp(
+    defineModule({
+      providers: [
+        {
+          provide: LOGGER,
+          eager: false,
+          useFactory: async () => {
+            await Bun.sleep(5);
+            return lazyAsyncLogger;
+          },
+        },
+      ],
+    }),
+  );
+  await lazyAsyncApp.init();
+  expect(lazyAsyncApp.logger).toBe(lazyAsyncLogger);
+  expect(lazyAsyncApp.get(LOGGER)).toBe(lazyAsyncLogger);
+  expect(asyncEntries.some((line) => line.includes("application.state.changed"))).toBe(true);
+  await lazyAsyncApp.close();
+  expect(asyncFlushed).toBe(1);
+
+  // M08: Non-singleton LOGGER or invalid LOGGER value fails fast with clear ProviderRegistrationError
+  const scopedLoggerApp = createApp({
+    providers: [{ provide: LOGGER, scope: "scoped", useFactory: () => customLogger }],
+  });
+  await expect(scopedLoggerApp.init()).rejects.toMatchObject({
+    name: "ProviderRegistrationError",
+    message: expect.stringContaining('scope "singleton"'),
+  });
+  await scopedLoggerApp.close();
+
+  const incompleteLoggers: readonly unknown[] = [
+    {},
+    // Missing level
+    {
+      debug() {},
+      info() {},
+      warn() {},
+      error() {},
+      child() {
+        return this;
+      },
+    },
+    // Invalid level
+    {
+      level: "verbose",
+      debug() {},
+      info() {},
+      warn() {},
+      error() {},
+      child() {
+        return this;
+      },
+    },
+    // Missing child
+    {
+      level: "info",
+      debug() {},
+      info() {},
+      warn() {},
+      error() {},
+    },
+    // Non-function child
+    {
+      level: "info",
+      debug() {},
+      info() {},
+      warn() {},
+      error() {},
+      child: "invalid",
+    },
+  ];
+  for (const candidate of incompleteLoggers) {
+    const invalidLoggerApp = createApp({
+      providers: [{ provide: LOGGER, useValue: candidate as never }],
+    });
+    await expect(invalidLoggerApp.init()).rejects.toMatchObject({
+      name: "ProviderRegistrationError",
+      message: expect.stringContaining("invalid Logger instance"),
+    });
+    await invalidLoggerApp.close();
+  }
+});
+
+test("factory inject: undefined enforces no-injection while preserving default params and optional inject boundary", async () => {
+  const OUT = createToken<string>("factory:out");
+  const OPT = createToken<string>("factory:opt");
+
+  // Default parameter has Function.length === 0 and works with explicit inject: undefined
+  const defaultParamApp = createApp({
+    providers: [
+      {
+        provide: OUT,
+        inject: undefined,
+        useFactory: (fallback = "default-ok") => fallback,
+      },
+    ],
+  });
+  try {
+    await defaultParamApp.init();
+    expect(defaultParamApp.get(OUT)).toBe("default-ok");
+  } finally {
+    await defaultParamApp.close();
+  }
+
+  // TS optional param (arg?: string) still has Function.length === 1 at runtime and is rejected without inject
+  const optionalWithoutInjectApp = createApp({
+    providers: [
+      {
+        provide: OUT,
+        inject: undefined,
+        useFactory: (opt?: string) => opt ?? "fallback",
+      },
+    ],
+  });
+  try {
+    await expect(optionalWithoutInjectApp.init()).rejects.toMatchObject({
+      name: "ProviderRegistrationError",
+      message: expect.stringContaining("Function.length"),
+    });
+  } finally {
+    await optionalWithoutInjectApp.close();
+  }
+
+  // Explicit optional dependency in inject allows TS optional param cleanly
+  const optionalWithInjectApp = createApp({
+    providers: [
+      {
+        provide: OUT,
+        inject: [{ token: OPT, optional: true }],
+        useFactory: (opt?: string) => opt ?? "from-optional",
+      },
+    ],
+  });
+  try {
+    await optionalWithInjectApp.init();
+    expect(optionalWithInjectApp.get(OUT)).toBe("from-optional");
+  } finally {
+    await optionalWithInjectApp.close();
+  }
 });
 
 test("zero-arg base classes omit @Injectable while default/destructured/rest params still require metadata", async () => {

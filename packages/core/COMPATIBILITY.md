@@ -75,7 +75,8 @@ Token 的运行时 key 改变属于破坏性变更；`@sunxjs/transform` 与 Cor
 - 默认扩展名及顺序：`.json`、`.yaml`、`.yml`、`.js`、`.mjs`、`.cjs`、`.ts`、`.mts`、`.cts`。
 - 对象深度合并，数组和标量由后加载文件替换；启用 `env` 时环境变量叠加在文件之上，`schema` 在合并完成后校验。
 - 默认目录为 `process.cwd()`；环境名仅允许字母、数字、`_`、`-`。设置 `optional: true` 时允许缺失目录或零文件；启用 `env` 时允许零文件。
-- `Config<T>` 提供只读 `values: T`、1~3 段编译期校验的 `get(path)` 与收窄为 `NonNullable` 的 `getOrThrow(path)`（仅对 `undefined` / `null` 抛 `ConfigError`，保留 `false`、`0`、`""`）；结合 `as: AppConfig` 子类同时注册 `Config` 与子类 Token。
+- `Config<T>` 提供只读 `values: T`、1~5 段编译期校验的 `get(path)` 与收窄为 `NonNullable` 的 `getOrThrow(path)`（仅对 `undefined` / `null` 抛 `ConfigError`，保留 `false`、`0`、`""`）；结合 `as: AppConfig` 子类同时注册 `Config` 与子类 Token。
+- 引用与只读边界：`new Config(values)` 保留调用方传入的对象引用（含共享非循环 DAG 原引用）且不执行运行期深冻结（`readonly values` 为编译期只读约束，调用方传入后不得再原地修改）；`loadConfig()` 允许共享非循环（DAG）输入但按分支分别深度克隆普通对象与数组（合并或覆盖其中一支不会串改另一支或原始模块导出，`Date`/`Map` 等非普通对象保留原引用）；`new Config()`、`loadConfig()` 与 `mergeConfig()` 均通过祖先栈检测普通对象/数组循环引用并抛出 `ConfigError`。
 - YAML 依赖 Bun 内置 `Bun.YAML`；`schema` 兼容 Standard Schema v1 及校验函数，Core 不增加第三方运行时依赖。
 
 这些约定属于公共行为；调整默认文件名、合并规则或格式顺序需要记录为兼容性变更。
@@ -84,8 +85,11 @@ Token 的运行时 key 改变属于破坏性变更；`@sunxjs/transform` 与 Cor
 
 - `app.get()` 只同步读取已落定的 Value/Singleton（可同步创建依赖已就绪的 lazy Singleton）；Scoped、Transient 必须通过 `scope.resolve()` 直接获取，不能直接调用 `app.resolve()` 或 `ModuleRef.resolve()`。异步 Singleton 可使用 `app.resolve()`。
 - `inject()` 只在容器同步构造类实例期间可用，遵守声明模块的可见性；它是显式逃生口，不是自动属性注入，字段依赖不进入编译期依赖图。优先使用构造函数参数或 Provider 的显式 `inject`。
-- 类 Provider 的构造依赖解析优先级为：Provider `inject` > 类静态 `inject` / `@Injectable(...)` > Transform 元数据。裸 `@Injectable()` 不覆盖 Transform 签名；显式传入的 Token 或手写 `static inject` 仍优先。静态声明不需要 Transform preload。
-- `close()` 幂等；关闭超时不会伪装成已释放；关闭结束时非破坏性地调用可选 `logger.flush?.()`（绝不关闭外部 Logger，失败被隔离）。
+- 类 Provider 的构造依赖解析优先级为：Provider `inject` > 类静态 `inject` / `@Injectable(...)` > Transform 元数据。裸 `@Injectable()` 携带 `Symbol.for("sunx:empty-decorator-inject")` 跨副本标记而不覆盖 Transform 签名；旧版未携带该标记的 `@sunxjs/core` 副本无法与显式手写的 `static inject = []` 区分，Core 明确不放松显式空数组校验。对省略自身构造器的派生类（`Child extends Base` 隐式转发 `super(...args)`），`static inject`、裸 `@Injectable()`、Transform 元数据与 `useClass.inject` 均会沿原型链校验首个非隐式转发祖先的必需形参数量，防止必需依赖静默变为 `undefined`；显式 `constructor() { super(value); }`、默认参数构造器与无源码 `[native code]` 编译类保持兼容。静态声明不需要 Transform preload。
+- `createApp()` 直接传入模块对象字面量时与 `defineModule()`、`@Module()` 共享同等编译期校验（`CheckedModuleInput`），拒绝类型化 Token 的值/类/别名/原始工厂 `inject` 参数与返回值不匹配，同时保留 `ModuleClass`、`DynamicModule`、显式泛型 `createApp<AppConfig, AppEvents>(...)` 与 `provideFactory()` 正常用法。原始工厂显式传入 `inject: undefined` 与省略 `inject` 同等走无注入约束；受 TypeScript 无法区分函数可选形参 `(arg?: T)` 与默认参数 `(arg = def)` 静态类型的限制，编译期保留合法默认值写法，运行期由 `Function.length` 对未在 `inject` 中声明的 `arg?: T` 抛出 `ProviderRegistrationError`（需改用 `{ token, optional: true }` 或显式默认值）。
+- `ModuleConstructor` 保留任意构造参数签名（`abstract new (...args: never[]) => object`），使带构造参数的 `@Module` 装饰器类可正常传入 `createApp()` 与 `imports`；受 TypeScript 装饰器无法改写类静态类型的语言限制，未装饰普通类（无论是否带构造参数）无法在编译期与 `@Module` 类区分，运行期 `readModuleDefinition()` 与模块编译器会抛出包含类名与 `@Module` / `defineModule` 修复提示的 `ModuleDefinitionError`。
+- 根模块覆盖内建 `LOGGER` Token 时，`init()` 统一通过异步 `resolve(LOGGER)` 接管（覆盖 `eager: false` 惰性及异步工厂单例），不会因异步未就绪静默丢日志；非 `singleton` 作用域或解析结果未满足完整 `Logger` 契约（合法 `level` 与 `debug/info/warn/error/child` 方法）的自定义 `LOGGER` 会立即抛出 `ProviderRegistrationError`。
+- `close()` 幂等（含 `abort` 回调同步重入），与并发或同步重入的 `stop()`（无论 `stop()` 先行还是 `running` 状态下 `close()` 先行）均共享同一关闭钩子阶段及其异常并保证不会提前 `destroy()`；`running` 态先调用 `close()` 时双方共享带 `closeTimeout` deadline 的 shutdown 结果（超时后 `stop()` 与 `close()` 均及时拒绝 `ShutdownTimeoutError`，晚落定不改结果；若 shutdown 在时限内完成，后续 `destroy`/`flush` 超时不会传播给已完成 `stop()`）。共享仅在关闭阶段进行中生效，应用进入 `stopped`/`failed` 后再次调用 `stop()` 仍抛 `ApplicationStateError`。`onApplicationShutdown` / `onModuleDestroy` 钩子不得 `await` 自身负责完成的 `app.close()` 或 `app.stop()` Promise（会产生自等待死锁，仅受 `closeTimeout` 有界打断）；关闭超时不会伪装成已释放；关闭结束时非破坏性地调用可选 `logger.flush?.()`，同样受整体 `closeTimeout` 约束（绝不关闭外部 Logger，失败与超时均被隔离且不覆盖原始关闭异常）。
 - `Application` 与 `ScopeContext` 实现标准 `[Symbol.asyncDispose]()`，分别委托给 `close()` 与 `dispose()`；容器实例释放按 `dispose()` > `[Symbol.asyncDispose]()` > `[Symbol.dispose]()` 优先级至多执行一次。
 - `Config`/`LOGGER`/`EVENT_BUS`/`MODULES` 为内建注入 Token，模块本地 Provider 可以遮蔽它们。
 - `MODULES.module(definition)` 只供框架集成包解析模块私有 Controller/中间件、创建模块级作用域；应用编译完成前调用会抛 `ApplicationStateError`，应用关闭后不可用。

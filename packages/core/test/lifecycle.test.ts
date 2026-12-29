@@ -645,3 +645,243 @@ test("Application.close flushes buffered loggers after final state transition wi
   await expect(failingClose.close()).rejects.toBeInstanceOf(AggregateError);
   expect(flushAttempts).toBe(2);
 });
+
+test("H01/H03: synchronous abort reentrancy into stop()/close() shares promises, errors, and never prematurely destroys", async () => {
+  // 1. Reentrant close() inside abort listener returns the exact same shared close promise
+  {
+    const events: string[] = [];
+    const gate = Promise.withResolvers<void>();
+    let reentrantClose: Promise<void> | undefined;
+    const app = createApp({
+      providers: [
+        {
+          provide: "svc",
+          inject: [APPLICATION_LIFECYCLE],
+          useFactory(lifecycle: ApplicationLifecycle) {
+            lifecycle.signal.addEventListener("abort", () => {
+              events.push("abort");
+              reentrantClose = app.close();
+            });
+            return {
+              async onApplicationShutdown() {
+                events.push("shutdown:start");
+                await gate.promise;
+                events.push("shutdown:end");
+              },
+              onModuleDestroy() {
+                events.push("destroy");
+              },
+            };
+          },
+        },
+      ],
+    });
+    await app.init();
+    await app.start();
+    const outerClose = app.close();
+    expect(reentrantClose).toBe(outerClose);
+    await Promise.resolve();
+    expect(events).toEqual(["abort", "shutdown:start"]);
+    gate.resolve();
+    await outerClose;
+    expect(events).toEqual(["abort", "shutdown:start", "shutdown:end", "destroy"]);
+    expect(app.state).toBe("stopped");
+  }
+
+  // 2. Reentrant close() triggered synchronously from stop()'s abort listener waits for shutdown and shares shutdown error
+  {
+    const events: string[] = [];
+    const gate = Promise.withResolvers<void>();
+    let reentrantClose: Promise<void> | undefined;
+    const app = createApp({
+      providers: [
+        {
+          provide: "svc",
+          inject: [APPLICATION_LIFECYCLE],
+          useFactory(lifecycle: ApplicationLifecycle) {
+            lifecycle.signal.addEventListener("abort", () => {
+              events.push("abort");
+              reentrantClose = app.close();
+            });
+            return {
+              async onApplicationShutdown() {
+                events.push("shutdown:start");
+                await gate.promise;
+                events.push("shutdown:fail");
+                throw new Error("shutdown-boom");
+              },
+              onModuleDestroy() {
+                events.push("destroy");
+              },
+            };
+          },
+        },
+      ],
+    });
+    await app.init();
+    await app.start();
+    const stopPromise = app.stop();
+    expect(reentrantClose).toBeDefined();
+    await Promise.resolve();
+    // destroy must NOT have run while shutdown is still pending
+    expect(events).toEqual(["abort", "shutdown:start"]);
+    gate.resolve();
+    await expect(stopPromise).rejects.toBeInstanceOf(AggregateError);
+    await expect(reentrantClose!).rejects.toBeInstanceOf(AggregateError);
+    expect(events).toEqual(["abort", "shutdown:start", "shutdown:fail", "destroy"]);
+    expect(app.state).toBe("stopped");
+  }
+
+  // 3. Concurrent stop() and close() share shutdown errors and keep state "stopping" until destroy finishes
+  {
+    const events: string[] = [];
+    const shutdownGate = Promise.withResolvers<void>();
+    const destroyGate = Promise.withResolvers<void>();
+    const app = createApp({
+      providers: [
+        {
+          provide: "svc",
+          useFactory: () => ({
+            async onApplicationShutdown() {
+              events.push("shutdown:start");
+              await shutdownGate.promise;
+              events.push("shutdown:fail");
+              throw new Error("concurrent-shutdown-error");
+            },
+            async onModuleDestroy() {
+              events.push("destroy:start");
+              await destroyGate.promise;
+              events.push("destroy:end");
+            },
+          }),
+        },
+      ],
+    });
+    await app.init();
+    await app.start();
+    const stopP = app.stop();
+    const closeP = app.close();
+    await Promise.resolve();
+    expect(events).toEqual(["shutdown:start"]);
+    shutdownGate.resolve();
+    await expect(stopP).rejects.toBeInstanceOf(AggregateError);
+    // close() is still destroying; app must still be "stopping", not prematurely "stopped"
+    expect(app.state).toBe("stopping");
+    destroyGate.resolve();
+    await expect(closeP).rejects.toBeInstanceOf(AggregateError);
+    expect(events).toEqual(["shutdown:start", "shutdown:fail", "destroy:start", "destroy:end"]);
+    expect(app.state).toBe("stopped");
+  }
+
+  // 4. Reentrant stop() inside stop()'s abort listener returns the exact same shared stop promise
+  {
+    let shutdownCalls = 0;
+    const gate = Promise.withResolvers<void>();
+    let reentrantStop: Promise<void> | undefined;
+    const app = createApp({
+      providers: [
+        {
+          provide: "svc",
+          inject: [APPLICATION_LIFECYCLE],
+          useFactory(lifecycle: ApplicationLifecycle) {
+            lifecycle.signal.addEventListener("abort", () => {
+              reentrantStop = app.stop();
+            });
+            return {
+              async onApplicationShutdown() {
+                shutdownCalls++;
+                await gate.promise;
+              },
+            };
+          },
+        },
+      ],
+    });
+    await app.init();
+    await app.start();
+    const outerStop = app.stop();
+    expect(reentrantStop).toBe(outerStop);
+    gate.resolve();
+    await outerStop;
+    expect(shutdownCalls).toBe(1);
+    expect(app.state).toBe("stopped");
+    await app.close();
+  }
+
+  // 5. close() first on a running app -> synchronous abort listener calls stop():
+  //    shares in-flight shutdown (both succeed or share AggregateError) and preserves post-stop rejection.
+  for (const shouldFail of [false, true]) {
+    const events: string[] = [];
+    const gate = Promise.withResolvers<void>();
+    let reentrantStop: Promise<void> | undefined;
+    const app = createApp({
+      providers: [
+        {
+          provide: "svc",
+          inject: [APPLICATION_LIFECYCLE],
+          useFactory(lifecycle: ApplicationLifecycle) {
+            lifecycle.signal.addEventListener("abort", () => {
+              events.push("abort");
+              reentrantStop = app.stop();
+            });
+            return {
+              async onApplicationShutdown() {
+                events.push("shutdown:start");
+                await gate.promise;
+                events.push(shouldFail ? "shutdown:fail" : "shutdown:end");
+                if (shouldFail) throw new Error("close-first-shutdown-error");
+              },
+              onModuleDestroy() {
+                events.push("destroy");
+              },
+            };
+          },
+        },
+      ],
+    });
+    await app.init();
+    await app.start();
+
+    const closeP = app.close();
+    expect(reentrantStop).toBeDefined();
+    await Promise.resolve();
+    // Shutdown started once and destroy has NOT run yet while shutdown is pending.
+    expect(events).toEqual(["abort", "shutdown:start"]);
+    gate.resolve();
+
+    if (shouldFail) {
+      await expect(reentrantStop!).rejects.toBeInstanceOf(AggregateError);
+      await expect(closeP).rejects.toBeInstanceOf(AggregateError);
+      expect(events).toEqual(["abort", "shutdown:start", "shutdown:fail", "destroy"]);
+    } else {
+      await expect(reentrantStop!).resolves.toBeUndefined();
+      await expect(closeP).resolves.toBeUndefined();
+      expect(events).toEqual(["abort", "shutdown:start", "shutdown:end", "destroy"]);
+    }
+    expect(app.state).toBe("stopped");
+    // Post-close stop() must still reject with ApplicationStateError!
+    await expect(app.stop()).rejects.toBeInstanceOf(ApplicationStateError);
+  }
+
+  // 6. close() on an initialized (never started) app: stop() inside abort listener still rejects.
+  {
+    let reentrantStop: Promise<void> | undefined;
+    const app = createApp({
+      providers: [
+        {
+          provide: "svc",
+          inject: [APPLICATION_LIFECYCLE],
+          useFactory(lifecycle: ApplicationLifecycle) {
+            lifecycle.signal.addEventListener("abort", () => {
+              reentrantStop = app.stop();
+            });
+            return {};
+          },
+        },
+      ],
+    });
+    await app.init();
+    await app.close();
+    await expect(reentrantStop!).rejects.toBeInstanceOf(ApplicationStateError);
+  }
+});

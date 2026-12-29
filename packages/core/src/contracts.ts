@@ -43,8 +43,69 @@ type HasTypedTarget<T> =
       ? true
       : false;
 /**
- * 编译期核对单条 Provider 的值/工厂返回值/别名目标/类构造器是否与类型化 Token 或类 Token 兼容。
- * 仅从 `provide` Token 推导目标约束而不回引用 `useFactory` 自身返回类型，避免 `@Module()` 中无标注工厂触发 TS7023。
+ * 原始工厂 `inject` 参数检查映射：
+ * - `TypedToken<T>`、类构造器及对应的 `{ token, optional: true }` 严格校验参数类型；
+ * - 无类型字符串/普通 symbol Token 在运行时无静态值类型信息，允许调用方显式标注参数类型（如 `(port: number) => ...`）。
+ */
+type CheckedFactoryDependency<D extends ProviderDependency> = D extends {
+  readonly token: infer T;
+  readonly optional: true;
+}
+  ? HasTypedTarget<T> extends true
+    ? TokenValue<T> | undefined
+    : any
+  : HasTypedTarget<D> extends true
+    ? TokenValue<D>
+    : any;
+
+type CheckedFactoryDependencies<D extends readonly ProviderDependency[]> = {
+  [K in keyof D]: CheckedFactoryDependency<D[K]>;
+};
+
+/**
+ * 校验原始工厂 Provider 的 `inject` 参数元组与返回值类型：
+ * - 当 `inject` 为字面量元组（或未声明 `inject` 的对象字面量）时，按 `CheckedFactoryDependencies<D>` 校验 `useFactory` 参数与返回值；
+ * - 当 `inject` 已宽化为数组（如 `provideFactory()` 返回的 `FactoryProvider`）时，仅校验返回值与类型化 Token 兼容。
+ */
+type ValidateFactoryProvider<P, Token> =
+  HasTypedTarget<Token> extends true
+    ? ValidateFactoryWithTarget<P, TokenValue<Token>>
+    : ValidateFactoryWithTarget<P, unknown>;
+
+type ValidateFactoryWithTarget<P, Target> = P extends {
+  readonly inject: infer D extends readonly ProviderDependency[];
+}
+  ? number extends D["length"]
+    ? FactoryProvider<Target>
+    : {
+        readonly provide: InjectionToken<Target>;
+        readonly useFactory: (
+          ...dependencies: CheckedFactoryDependencies<D>
+        ) => Target | Promise<Target>;
+        readonly inject?: readonly ProviderDependency[];
+        readonly scope?: ProviderScope;
+        readonly eager?: boolean;
+      }
+  : "inject" extends keyof P
+    ? [P["inject"]] extends [undefined]
+      ? {
+          readonly provide: InjectionToken<Target>;
+          readonly useFactory: () => Target | Promise<Target>;
+          readonly inject?: undefined;
+          readonly scope?: ProviderScope;
+          readonly eager?: boolean;
+        }
+      : FactoryProvider<Target>
+    : {
+        readonly provide: InjectionToken<Target>;
+        readonly useFactory: () => Target | Promise<Target>;
+        readonly scope?: ProviderScope;
+        readonly eager?: boolean;
+      };
+
+/**
+ * 编译期核对单条 Provider 的值/工厂参数与返回值/别名目标/类构造器是否与类型化 Token 或类 Token 兼容。
+ * 仅从 `provide` Token 与 `inject` 元组推导约束而不回引用 `useFactory` 自身返回类型，避免 `@Module()` 中无标注工厂触发 TS7023。
  */
 type ValidateProvider<P> = P extends { readonly provide: infer Token; readonly useValue: unknown }
   ? HasTypedTarget<Token> extends true
@@ -55,9 +116,7 @@ type ValidateProvider<P> = P extends { readonly provide: infer Token; readonly u
       ? ClassProvider<TokenValue<Token>>
       : P
     : P extends { readonly provide: infer Token; readonly useFactory: unknown }
-      ? HasTypedTarget<Token> extends true
-        ? FactoryProvider<TokenValue<Token>>
-        : P
+      ? ValidateFactoryProvider<P, Token>
       : P extends { readonly provide: infer Token; readonly useAlias: infer Alias }
         ? HasTypedTarget<Token> extends true
           ? [TokenValue<Alias>] extends [TokenValue<Token>]
@@ -65,16 +124,33 @@ type ValidateProvider<P> = P extends { readonly provide: infer Token; readonly u
             : never
           : P
         : P;
-/** 逐项映射 `providers` 元组，保留字面量精度同时触发类型不匹配报错。 */
-type ValidateProviders<P extends readonly ProviderLike[]> = {
-  readonly [K in keyof P]: ValidateProvider<P[K]>;
-};
-/** 保留 providers 元组的推导，逐项核对类型化 Token 的值、类、工厂返回值和别名目标；此校验不产生运行时代码。 */
+/** 逐项映射 `providers` 元组（对含扩展运算符的变长元组安全降级为元素联合数组），保留字面量精度同时触发类型不匹配报错。 */
+type ValidateProviders<P extends readonly ProviderLike[]> = number extends P["length"]
+  ? readonly ValidateProvider<P[number]>[]
+  : {
+      readonly [K in keyof P]: ValidateProvider<P[K]>;
+    };
+type IsProviderValid<P> = P extends unknown
+  ? [P] extends [ValidateProvider<P>]
+    ? true
+    : false
+  : never;
+type AllProvidersValid<P extends readonly ProviderLike[]> =
+  false extends IsProviderValid<P[number]> ? false : true;
+/** 保留 providers 元组的推导，逐项核对类型化 Token 的值、类、工厂参数与返回值及别名目标；合法时退化为 `unknown` 避免干扰变长元组推导，不产生运行时代码。 */
 export type CheckedModule<T extends ModuleDefinition> = T extends {
   readonly providers: infer P extends readonly ProviderLike[];
 }
-  ? { readonly providers: ValidateProviders<P> }
+  ? AllProvidersValid<P> extends true
+    ? unknown
+    : { readonly providers: ValidateProviders<P> }
   : unknown;
+/** 针对 `ModuleInput` 的编译期校验：模块对象字面量应用 `CheckedModule`，`@Module` 类构造器与宽化定义保持兼容。 */
+export type CheckedModuleInput<T extends ModuleInput> = T extends ModuleConstructor
+  ? unknown
+  : T extends ModuleDefinition
+    ? CheckedModule<T>
+    : unknown;
 
 /** 描述一个构造参数；索引必须完整、唯一。无法转为运行时 Token 的参数由 Transform 明确标记为 unresolved。 */
 export type DependencyDescriptor =

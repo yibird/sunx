@@ -1,6 +1,7 @@
 // @sunxjs/transform-ignore
 import { ConfigError } from "../error.ts";
 import { isArray } from "../internal/is.ts";
+import { assertNoCircularConfigValue } from "./merge.ts";
 
 /**
  * 当中间路径段允许为 `null` 或 `undefined` 时，运行时 `readPath()` 统一返回 `undefined`；
@@ -69,13 +70,18 @@ function readPath(values: object, path: string): unknown {
  * 注意：路径重载按深度显式展开而非递归条件类型，以避免破坏 `Config<T>` 的类型方差导致 `app.get(Config)` 推导失败。
  */
 export class Config<T extends object = Record<string, unknown>> {
-  /** 完整的只读配置对象，适合直接属性访问、解构或读取超过 5 层的深层嵌套字段。 */
+  /**
+   * 完整的只读配置对象视图，适合直接属性访问、解构或读取超过 5 层的深层嵌套字段。
+   * 注意：`new Config(values)` 保留调用方传入的同一对象引用（不执行运行期深冻结），
+   * 调用方传入后应将其视为只读快照；由 `loadConfig()` 加载的普通对象与数组已深度克隆以隔离原始模块导出。
+   */
   readonly values: T;
 
   constructor(values: T) {
     if (typeof values !== "object" || values === null || isArray(values)) {
       throw new ConfigError("Config values must be a non-null plain object.");
     }
+    assertNoCircularConfigValue(values);
     this.values = values;
   }
 

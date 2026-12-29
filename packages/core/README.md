@@ -115,8 +115,8 @@ try {
 }
 ```
 
-- 两种写法等价：`defineModule({...})` 返回普通定义对象；`@Module({...})` 装饰类，模块名取类名。两者可互相导入、导出和混用。
-- `@Module` 的类身份就是模块身份，重复导入同一个类只创建一份单例；支持动态模块 `{ module: SomeModuleClass }`、整体 re-export 和 `app.module(SomeModuleClass)`。
+- 两种写法等价：`defineModule({...})` 返回普通定义对象；`@Module({...})` 装饰类，模块名取类名。两者可互相导入、导出和混用；直接传对象字面量给 `createApp({...})` 时同样在编译期校验类型化 Token 与原始工厂的 `inject` 参数/返回值。
+- `@Module` 的类身份就是模块身份，重复导入同一个类只创建一份单例；支持动态模块 `{ module: SomeModuleClass }`、整体 re-export 和 `app.module(SomeModuleClass)`。模块类仅作为元数据载体（可声明任意构造函数签名），因 TypeScript 装饰器不改写类静态类型，未装饰的普通类在运行期会收到明确指向 `@Module` / `defineModule` 的 `ModuleDefinitionError`。
 - 类值在运行时暴露只读静态 `imports/providers/exports`，但 TypeScript 类声明不会自动合并这些字段；需要读取定义视图时使用 `readModuleDefinition(SomeModuleClass)`。
 - `defineModule` 的 `name` 是可选项，只用于日志、诊断和路由描述等可读输出；模块身份由定义对象/类引用决定，不是名称。省略或匿名类在诊断中显示 `<anonymous>`。
 - 基础设施包的 `forRootAsync()` 可复用 `AsyncModuleConfig<Options, Deps>`：`imports` 引入工厂依赖，`inject` 按顺序传入，`useFactory` 可同步或异步返回选项。

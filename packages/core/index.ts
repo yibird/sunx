@@ -7,6 +7,8 @@ export { DEPENDENCIES_METADATA, provideFactory } from "./src/contracts.ts";
 export type {
   AliasProvider,
   AsyncModuleConfig,
+  CheckedModule,
+  CheckedModuleInput,
   ClassProvider,
   ClassDependencyMetadata,
   DependencyDescriptor,

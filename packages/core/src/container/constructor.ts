@@ -1,6 +1,6 @@
 // @sunxjs/transform-ignore
 import { DEPENDENCIES_METADATA } from "../contracts.ts";
-import { NO_DECORATOR_DEPENDENCIES } from "../injectable.ts";
+import { isEmptyDecoratorDependencies } from "../injectable.ts";
 import { isFunc } from "../internal/is.ts";
 
 function isIdentChar(ch: number): boolean {
@@ -108,12 +108,13 @@ function isEsClassConstructor(fn: Function): boolean {
 /**
  * 类自身构造器签名分类：
  * - `0`：非类，或声明了带参数的 `constructor(...)`（含默认值、解构、剩余参数）；
- * - `1`：显式声明了空形参表 `constructor()`；
- * - `2`：未显式声明 `constructor`（基类隐式无参，派生类隐式转发 `super(...args)`）。
+ * - `1`：显式声明了空形参表 `constructor()` 或带 `ZERO_ARG_CLASS_METADATA` 标记；
+ * - `2`：源码确认为未显式声明 `constructor`（基类隐式无参，派生类隐式转发 `super(...args)`）；
+ * - `3`：`[native code]` 派生类且 `length === 0`（无源码，无法区分显式 `constructor(){super(...)}` 与隐式转发）。
  */
-const OWN_CTOR_KIND_CACHE = new WeakMap<Function, 0 | 1 | 2>();
+const OWN_CTOR_KIND_CACHE = new WeakMap<Function, 0 | 1 | 2 | 3>();
 
-function inspectOwnConstructor(type: Function): 0 | 1 | 2 {
+function inspectOwnConstructor(type: Function): 0 | 1 | 2 | 3 {
   const cached = OWN_CTOR_KIND_CACHE.get(type);
   if (cached !== undefined) return cached;
   if (Object.getOwnPropertyDescriptor(type, ZERO_ARG_CLASS_METADATA)?.value === true) {
@@ -124,10 +125,10 @@ function inspectOwnConstructor(type: Function): 0 | 1 | 2 {
     OWN_CTOR_KIND_CACHE.set(type, 0);
     return 0;
   }
-  let kind: 0 | 1 | 2 = 0;
+  let kind: 0 | 1 | 2 | 3 = 0;
   const source = String(Function.prototype.toString.call(type));
   if (source.includes("[native code]")) {
-    kind = type.length === 0 ? (Object.getPrototypeOf(type) === Function.prototype ? 1 : 2) : 0;
+    kind = type.length === 0 ? (Object.getPrototypeOf(type) === Function.prototype ? 1 : 3) : 0;
     OWN_CTOR_KIND_CACHE.set(type, kind);
     return kind;
   }
@@ -206,9 +207,31 @@ function inspectOwnConstructor(type: Function): 0 | 1 | 2 {
 }
 
 /**
+ * 计算类构造实际需要的最少必需形参数量：
+ * - 类自身声明了构造器（`ownKind === 0 | 1`）或无源码可检（`ownKind === 3`）时取 `type.length`，
+ *   避免误杀显式 `constructor() { super(value); }`、默认参数构造器或 `--no-compile-function-source` 编译产物；
+ * - 类自身经源码确认省略了 `constructor`（`ownKind === 2`）会隐式转发 `super(...args)`，沿原型链向上找到首个
+ *   非隐式转发祖先并返回其 `proto.length`（基类使用默认参数时 `proto.length === 0`）。
+ */
+export function requiredConstructorArity(type: Function): number {
+  if (type.length > 0) return type.length;
+  if (inspectOwnConstructor(type) !== 2) return type.length;
+
+  let proto: unknown = Object.getPrototypeOf(type);
+  while (proto && proto !== Function.prototype) {
+    if (!isFunc(proto)) return 0;
+    if (proto.length > 0) return proto.length;
+    if (inspectOwnConstructor(proto) !== 2) return proto.length;
+    proto = Object.getPrototypeOf(proto);
+  }
+  return 0;
+}
+
+/**
  * 判断无自有元数据的类（含派生类）是否可严格证明为零参数构造：
  * - 类自身显式声明 `constructor()`（`kind === 1`）时直接为零参数；
- * - 类自身省略 `constructor`（`kind === 2`）时沿原型链逐层核验祖先构造器，禁止祖先声明非空依赖元数据或带参构造器。
+ * - 类自身省略 `constructor`（`kind === 2`）或无源码派生类（`kind === 3`）时沿原型链逐层核验祖先构造器，
+ *   禁止祖先声明非空依赖元数据或带参构造器。
  */
 export function isProvablyZeroArgClass(type: Function): boolean {
   if (type.length !== 0) return false;
@@ -222,7 +245,7 @@ export function isProvablyZeroArgClass(type: Function): boolean {
     if (Object.hasOwn(proto, DEPENDENCIES_METADATA)) return false;
     if (Object.hasOwn(proto, "inject")) {
       const desc = Object.getOwnPropertyDescriptor(proto, "inject");
-      if (!desc || desc.get || desc.value !== NO_DECORATOR_DEPENDENCIES) return false;
+      if (!desc || desc.get || !isEmptyDecoratorDependencies(desc.value)) return false;
     }
     const protoKind = inspectOwnConstructor(proto);
     if (protoKind === 0) return false;

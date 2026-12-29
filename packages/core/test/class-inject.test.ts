@@ -78,4 +78,57 @@ test("explicit inject validates missing and invalid entries", async () => {
     message: expect.stringContaining("optional dependencies"),
   });
   await invalid.close();
+
+  // L02: Factory optional parameter error explains Function.length & actionable fixes
+  const optFactoryApp = createApp({
+    providers: [
+      { provide: "a", useValue: "hello" },
+      {
+        provide: "out",
+        inject: ["a"],
+        useFactory: (a: string, b?: number) => `${a}-${b ?? 0}`,
+      },
+    ],
+  });
+  await expect(optFactoryApp.init()).rejects.toMatchObject({
+    name: "ProviderRegistrationError",
+    message: expect.stringMatching(/inject has 1.*declares 2.*optional.*default value/s),
+  });
+  await optFactoryApp.close();
+
+  // M09: Plain undecorated classes (both zero-arg and parameterized) give actionable runtime diagnostics,
+  // while @Module classes with constructor parameters work cleanly in createApp() and imports.
+  class PlainUndecoratedClass {}
+  class PlainParameterizedClass {
+    constructor(public name: string) {}
+  }
+  const plainModApp = createApp(PlainUndecoratedClass);
+  await expect(plainModApp.init()).rejects.toMatchObject({
+    name: "ModuleDefinitionError",
+    message: expect.stringMatching(/PlainUndecoratedClass.*@Module.*defineModule/),
+  });
+  await plainModApp.close();
+
+  const paramModApp = createApp(PlainParameterizedClass);
+  await expect(paramModApp.init()).rejects.toMatchObject({
+    name: "ModuleDefinitionError",
+    message: expect.stringMatching(/PlainParameterizedClass.*@Module.*defineModule/),
+  });
+  await paramModApp.close();
+
+  const { Module, createToken, defineModule } = await import("../index.ts");
+  const REPORT_TOK = createToken<string>("report");
+  @Module({ providers: [{ provide: REPORT_TOK, useValue: "ok" }], exports: [REPORT_TOK] })
+  class ReportsModule {
+    constructor(public name: string) {}
+  }
+  const directReportsApp = createApp(ReportsModule);
+  await directReportsApp.init();
+  expect(directReportsApp.get(REPORT_TOK)).toBe("ok");
+  await directReportsApp.close();
+
+  const importedReportsApp = createApp(defineModule({ imports: [ReportsModule] }));
+  await importedReportsApp.init();
+  expect(importedReportsApp.get(REPORT_TOK)).toBe("ok");
+  await importedReportsApp.close();
 });

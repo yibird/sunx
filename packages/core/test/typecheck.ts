@@ -125,6 +125,78 @@ const _badPort: string = typedCfg.get("http.port");
 // @ts-expect-error 类 Token 的 useValue 必须兼容类类型。
 defineModule({ providers: [{ provide: CounterService, useValue: "not-a-service" }] });
 
+// H07: createApp 直接传模块对象字面量同 defineModule 校验，且校验原始工厂的 inject 参数与返回值。
+createApp({ providers: [{ provide: COUNT, useValue: 1 }] });
+createApp({
+  providers: [
+    { provide: NAME, useValue: "sunx" },
+    { provide: COUNT, inject: [NAME], useFactory: (s: string) => s.length },
+  ],
+});
+createApp({
+  providers: [
+    {
+      provide: COUNT,
+      inject: [{ token: NAME, optional: true }],
+      useFactory: (s: string | undefined) => s?.length ?? 0,
+    },
+  ],
+});
+// @ts-expect-error H07: createApp 对象字面量拒绝 token<number> 绑定 string。
+createApp({ providers: [{ provide: COUNT, useValue: "bad" }] });
+// @ts-expect-error H07: 原始工厂 inject 参数类型与 useFactory 形参不匹配。
+createApp({ providers: [{ provide: COUNT, inject: [NAME], useFactory: (n: number) => n }] });
+// @ts-expect-error H07: 原始工厂返回值类型与 provide Token 不匹配。
+createApp({ providers: [{ provide: COUNT, inject: [NAME], useFactory: (s: string) => s }] });
+createApp({
+  providers: [
+    {
+      provide: COUNT,
+      inject: [{ token: NAME, optional: true }],
+      // @ts-expect-error H07: 原始工厂可选依赖必须接受 undefined。
+      useFactory: (s: string) => s.length,
+    },
+  ],
+});
+// @ts-expect-error H07: 省略 inject 时原始工厂不得声明必填形参。
+createApp({ providers: [{ provide: COUNT, useFactory: (missing: number) => missing }] });
+createApp({
+  // @ts-expect-error H07: 显式 inject: undefined 同等走无注入约束，不得声明必填形参。
+  providers: [{ provide: COUNT, inject: undefined, useFactory: (missing: number) => missing }],
+});
+defineModule({
+  // @ts-expect-error H07: defineModule 中显式 inject: undefined 同样拒绝必填形参。
+  providers: [{ provide: COUNT, inject: undefined, useFactory: (missing: number) => missing }],
+});
+// H07: 无注入与显式 inject: undefined 均保留合法默认参数写法（TS 无法静态区分可选与默认值，运行期由 Function.length 区分）。
+createApp({
+  providers: [
+    { provide: COUNT, inject: undefined, useFactory: (fallback = 42) => fallback },
+    {
+      provide: COUNT,
+      inject: [{ token: NAME, optional: true }],
+      useFactory: (opt?: string) => (opt ? opt.length : 0),
+    },
+  ],
+});
+// @ts-expect-error H07: defineModule 同样校验原始工厂 inject 参数类型。
+defineModule({ providers: [{ provide: COUNT, inject: [NAME], useFactory: (n: number) => n }] });
+
+// H07: 保持 ModuleClass、动态模块、显式泛型与 provideFactory 等正常用法。
+@Module({ providers: [{ provide: COUNT, useValue: 7 }] })
+class ValidClassModule {}
+createApp(ValidClassModule);
+createApp<AppConfig>(ValidClassModule);
+createApp({ module: ValidClassModule, providers: [{ provide: NAME, useValue: "dyn" }] });
+
+// M09: 带构造参数的 @Module 类在 createApp 与 imports 中保持完全兼容，不得误伤装饰器。
+@Module({ providers: [{ provide: COUNT, useValue: 9 }] })
+class ReportsModule {
+  constructor(public name: string) {}
+}
+createApp(ReportsModule);
+defineModule({ imports: [ReportsModule] });
+
 // 校验 provideFactory 自动推导 inject（含可选依赖）与返回类型校验
 const typedFactory = provideFactory({
   provide: COUNT,

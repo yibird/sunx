@@ -88,3 +88,71 @@ test("prototype keys are not treated as configuration and non-object values are 
   expect(() => new Config([] as never)).toThrow(ConfigError);
   expect(() => new Config("bad" as never)).toThrow(ConfigError);
 });
+
+test("M07: rejects circular plain objects/arrays with ConfigError while preserving shared non-circular DAG objects", async () => {
+  // 1. Shared non-circular (DAG) objects and arrays are preserved cleanly
+  const shared = { host: "db.internal", port: 5432 };
+  const sharedArr = ["a", "b"];
+  const dag = { primary: shared, replica: shared, listA: sharedArr, listB: sharedArr };
+  const dagCfg = new Config(dag);
+  expect(dagCfg.values).toBe(dag);
+  expect(dagCfg.values.primary).toBe(dagCfg.values.replica);
+  expect(dagCfg.values.listA).toBe(dagCfg.values.listB);
+  expect(dagCfg.get("primary.host")).toBe("db.internal");
+  expect(dagCfg.get("replica.port")).toBe(5432);
+
+  // 2. Direct circular object and circular array throw ConfigError (never RangeError)
+  const circularObj: Record<string, unknown> = { name: "loop" };
+  circularObj.self = circularObj;
+  expect(() => new Config(circularObj)).toThrow(ConfigError);
+
+  const circularArr: unknown[] = [];
+  circularArr.push(circularArr);
+  expect(() => new Config({ items: circularArr })).toThrow(ConfigError);
+
+  // 3. loadConfig() rejects circular JS config exports with ConfigError and clones shared DAG objects cleanly
+  const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { loadConfig } = await import("../index.ts");
+
+  const dir = mkdtempSync(join(tmpdir(), "sunx-config-m07-"));
+  try {
+    writeFileSync(
+      join(dir, "config.mjs"),
+      "export const shared = { host: 'db' }; export const sharedList = ['x']; export default { a: shared, b: shared, listA: sharedList, listB: sharedList };",
+    );
+    const loadedDag = await loadConfig<{
+      a: { host: string };
+      b: { host: string };
+      listA: string[];
+      listB: string[];
+    }>({ directory: dir });
+    expect(loadedDag.config.get("a.host")).toBe("db");
+    expect(loadedDag.config.get("b.host")).toBe("db");
+    // loadConfig allows shared non-circular DAG input but clones each branch separately
+    expect(loadedDag.values.a).not.toBe(loadedDag.values.b);
+    expect(loadedDag.values.listA).not.toBe(loadedDag.values.listB);
+
+    writeFileSync(
+      join(dir, "config.override.mjs"),
+      "export default { a: { host: 'override-db' } };",
+    );
+    const overridden = await loadConfig<{ a: { host: string }; b: { host: string } }>({
+      directory: dir,
+      environment: "override",
+    });
+    expect(overridden.config.get("a.host")).toBe("override-db");
+    expect(overridden.config.get("b.host")).toBe("db");
+
+    writeFileSync(
+      join(dir, "config.circ.mjs"),
+      "const loop = { x: 1 }; loop.self = loop; export default loop;",
+    );
+    await expect(loadConfig({ directory: dir, environment: "circ" })).rejects.toBeInstanceOf(
+      ConfigError,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
