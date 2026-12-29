@@ -174,6 +174,7 @@ export type {
 } from "./src/validation/index.ts";
 
 export type {
+  ContextStateMap,
   HttpContext,
   HttpMethod,
   HttpMiddleware,

@@ -15,7 +15,16 @@ export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | 
 declare const metadataBrand: unique symbol;
 declare const stateBrand: unique symbol;
 export type MetadataKey<T = unknown> = symbol & { readonly [metadataBrand]: T };
-export type StateKey<T = unknown> = symbol & { readonly [stateBrand]: T };
+/** 不变类型化状态键：阻止通过 `ctx.set<unknown>(numKey, "wrong")` 显式宽化绕过值类型校验。 */
+export type StateKey<T = unknown> = symbol & { readonly [stateBrand]: (value: T) => T };
+type PlainStateKey = symbol & { readonly [stateBrand]?: never };
+/** 请求/连接状态表：对 `StateKey<T>` 强类型校验读写值，同时保留普通 `symbol` 键的自由访问。 */
+export interface ContextStateMap extends Omit<Map<symbol, unknown>, "get" | "set"> {
+  get<T>(key: StateKey<T>): T | undefined;
+  get(key: PlainStateKey): unknown;
+  set<T>(key: StateKey<T>, value: NoInfer<T>): this;
+  set(key: PlainStateKey, value: unknown): this;
+}
 export interface ReadonlyMetadataMap extends ReadonlyMap<MetadataKey, unknown> {
   get<T>(key: MetadataKey<T>): T | undefined;
 }
@@ -70,11 +79,11 @@ export interface HttpContext<P = Readonly<Record<string, string>>> {
     readonly body?: unknown;
   }>;
   readonly route: RouteInfo;
-  readonly state: Map<symbol, unknown>;
+  readonly state: ContextStateMap;
   get<T>(key: StateKey<T>): T | undefined;
-  has(key: StateKey<unknown>): boolean;
-  set<T>(key: StateKey<T>, value: T): void;
-  delete(key: StateKey<unknown>): boolean;
+  has<T>(key: StateKey<T>): boolean;
+  set<T>(key: StateKey<T>, value: NoInfer<T>): void;
+  delete<T>(key: StateKey<T>): boolean;
   readonly cookies: CookieJar;
   readonly session: HttpSession;
   readonly ip: string | undefined;

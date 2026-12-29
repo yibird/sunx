@@ -10,7 +10,7 @@ import { HTTP_MODULE_REF, RequestContext } from "./request-context.ts";
 
 const UNSET = Symbol("sunx.http.unset");
 const RAW_HTTP_CONTEXT = Symbol.for("sunx:http:raw-context");
-const registeredContextProps = new Map<string, StateKey<unknown>>();
+const registeredContextProps = new Map<string, StateKey<any>>();
 const FORBIDDEN_CONTEXT_PROPS = new Set(["__proto__", "constructor", "prototype"]);
 
 /**
@@ -198,13 +198,13 @@ export class HandlerInput implements HttpContext {
   get<T>(k: StateKey<T>) {
     return this._ctx.get(k);
   }
-  has(k: StateKey<unknown>) {
+  has<T>(k: StateKey<T>) {
     return this._ctx.has(k);
   }
-  set<T>(k: StateKey<T>, v: T) {
+  set<T>(k: StateKey<T>, v: NoInfer<T>) {
     this._ctx.set(k, v);
   }
-  delete(k: StateKey<unknown>) {
+  delete<T>(k: StateKey<T>) {
     return this._ctx.delete(k);
   }
   onAbort(l: (r?: unknown) => void) {

@@ -9,7 +9,7 @@ import {
   type HttpSession,
   type SessionManager,
 } from "../session/index.ts";
-import type { HttpContext, HttpMethod, RouteInfo, StateKey } from "../types.ts";
+import type { ContextStateMap, HttpContext, HttpMethod, RouteInfo, StateKey } from "../types.ts";
 import type { RouteInput } from "../validation/index.ts";
 import {
   parseContentLength,
@@ -410,19 +410,19 @@ export class RequestContext<P = Readonly<Record<string, string>>> implements Htt
     bag.session = session;
     bag.sessionManagedAsync = managedAsync;
   }
-  get state(): Map<symbol, unknown> {
-    return ((this._bag ??= new ContextBag()).state ??= new Map());
+  get state(): ContextStateMap {
+    return ((this._bag ??= new ContextBag()).state ??= new Map()) as ContextStateMap;
   }
   get<T>(key: StateKey<T>): T | undefined {
     return this._bag?.state?.get(key) as T | undefined;
   }
-  has(key: StateKey<unknown>): boolean {
+  has<T>(key: StateKey<T>): boolean {
     return this._bag?.state?.has(key) ?? false;
   }
-  set<T>(key: StateKey<T>, value: T): void {
-    this.state.set(key, value);
+  set<T>(key: StateKey<T>, value: NoInfer<T>): void {
+    ((this._bag ??= new ContextBag()).state ??= new Map()).set(key, value);
   }
-  delete(key: StateKey<unknown>): boolean {
+  delete<T>(key: StateKey<T>): boolean {
     return this._bag?.state?.delete(key) ?? false;
   }
   get deferred(): boolean {

@@ -4,6 +4,7 @@ import type {
   Application,
   ApplicationOptions,
   ApplicationState,
+  CheckedModuleInput,
   DependencyGraphSnapshot,
   EventBus,
   EventMap,
@@ -410,8 +411,12 @@ class HttpApplication<
 }
 
 export class HttpFactory {
-  static async create<C extends Config<any> = Config, E extends object = EventMap>(
-    root: ModuleInput,
+  static async create<
+    C extends Config<any> = Config,
+    E extends object = EventMap,
+    const M extends ModuleInput = ModuleInput,
+  >(
+    root: M & CheckedModuleInput<NoInfer<M>>,
     options: HttpFactoryOptions<C, E> = {},
   ): Promise<HttpApp<C, E>> {
     assertOptionKeys("HttpFactory.create", options, [

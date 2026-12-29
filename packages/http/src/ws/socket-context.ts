@@ -2,7 +2,7 @@
 import type { ServerWebSocket } from "bun";
 import type { ScopeContext } from "@sunxjs/core";
 import { HttpDefinitionError } from "../errors/index.ts";
-import type { StateKey } from "../types.ts";
+import type { ContextStateMap, StateKey } from "../types.ts";
 import type { GatewayRuntime, GatewaySocketData, SocketContext } from "./types.ts";
 
 const EMPTY_DATA: Readonly<Record<string, unknown>> = Object.freeze({});
@@ -34,19 +34,19 @@ class SocketRuntime implements SocketContext {
     }
     return this.#abort.signal;
   }
-  get state(): Map<symbol, unknown> {
-    return (this.#state ??= new Map());
+  get state(): ContextStateMap {
+    return (this.#state ??= new Map()) as ContextStateMap;
   }
   get<T>(k: StateKey<T>): T | undefined {
     return this.#state?.get(k) as T | undefined;
   }
-  has(k: StateKey<unknown>): boolean {
+  has<T>(k: StateKey<T>): boolean {
     return this.#state?.has(k) ?? false;
   }
-  set<T>(k: StateKey<T>, v: T): void {
-    this.state.set(k, v);
+  set<T>(k: StateKey<T>, v: NoInfer<T>): void {
+    (this.#state ??= new Map()).set(k, v);
   }
-  delete(k: StateKey<unknown>): boolean {
+  delete<T>(k: StateKey<T>): boolean {
     return this.#state?.delete(k) ?? false;
   }
   get scope(): ScopeContext {

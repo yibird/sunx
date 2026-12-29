@@ -82,6 +82,7 @@ export class SessionManager {
   readonly #saveUninitialized: boolean;
   readonly #genId: ((ctx: HttpContext) => string) | undefined;
   readonly #skip: ((ctx: HttpContext) => boolean | Promise<boolean>) | undefined;
+  readonly #commitLocks = new Map<string, Promise<void>>();
   #store: SessionStore<object> | undefined;
 
   constructor(config?: boolean | SessionOptions<object>) {
@@ -256,7 +257,18 @@ export class SessionManager {
         const oldId = obsolete[i]!;
         if (oldId !== sess.id) void store.delete(oldId);
       }
-      void store.set(sess.id, snapshotSessionRecord(meta, Date.now() + this.#ttl), this.#ttl);
+      let latestStored: SessionRecord<object> | undefined;
+      if (meta.persisted && !meta.cleared && !meta.regenerated) {
+        const current = store.get(sess.id);
+        if (!isThenableObject(current) && current !== undefined && current.expiresAt > Date.now()) {
+          latestStored = current;
+        }
+      }
+      void store.set(
+        sess.id,
+        snapshotSessionRecord(meta, Date.now() + this.#ttl, latestStored),
+        this.#ttl,
+      );
       this.#writeCookie(ctx, sess.id);
       return;
     }
@@ -273,6 +285,25 @@ export class SessionManager {
     }
   }
 
+  async #withCommitLock<T>(id: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.#commitLocks.get(id) ?? Promise.resolve();
+    let release!: () => void;
+    const current = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const tail = prev.then(() => current);
+    this.#commitLocks.set(id, tail);
+    await prev;
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (this.#commitLocks.get(id) === tail) {
+        this.#commitLocks.delete(id);
+      }
+    }
+  }
+
   async commitAsync(ctx: HttpContext, sess: HttpSession): Promise<void> {
     const meta = getSessionCommitState(sess);
     if (!meta) return;
@@ -280,9 +311,11 @@ export class SessionManager {
     const obsolete = meta.obsoleteIds;
 
     if (sess.isDestroyed) {
-      for (let i = 0; i < obsolete.length; i++) {
-        await store.delete(obsolete[i]!);
-      }
+      await this.#withCommitLock(sess.id, async () => {
+        for (let i = 0; i < obsolete.length; i++) {
+          await store.delete(obsolete[i]!);
+        }
+      });
       this.#deleteCookie(ctx);
       return;
     }
@@ -290,23 +323,47 @@ export class SessionManager {
     const shouldSave =
       meta.dataChanged || (sess.isNew && this.#saveUninitialized) || meta.regenerated;
     if (shouldSave) {
-      for (let i = 0; i < obsolete.length; i++) {
-        const oldId = obsolete[i]!;
-        if (oldId !== sess.id) await store.delete(oldId);
-      }
-      await store.set(sess.id, snapshotSessionRecord(meta, Date.now() + this.#ttl), this.#ttl);
+      await this.#withCommitLock(sess.id, async () => {
+        for (let i = 0; i < obsolete.length; i++) {
+          const oldId = obsolete[i]!;
+          if (oldId !== sess.id) await store.delete(oldId);
+        }
+        let latestStored: SessionRecord<object> | undefined;
+        if (meta.persisted && !meta.cleared && !meta.regenerated) {
+          const loaded = store.get(sess.id);
+          const current = isThenableObject(loaded) ? await loaded : loaded;
+          if (current !== undefined && current.expiresAt > Date.now()) {
+            latestStored = current;
+          }
+        }
+        await store.set(
+          sess.id,
+          snapshotSessionRecord(meta, Date.now() + this.#ttl, latestStored),
+          this.#ttl,
+        );
+      });
       this.#writeCookie(ctx, sess.id);
       return;
     }
 
     const shouldTouch = !sess.isNew && (meta.touched || this.#rolling);
     if (shouldTouch) {
-      const expiresAt = Date.now() + this.#ttl;
-      if (store.touch) {
-        await store.touch(sess.id, expiresAt, this.#ttl);
-      } else {
-        await store.set(sess.id, snapshotSessionRecord(meta, expiresAt), this.#ttl);
-      }
+      await this.#withCommitLock(sess.id, async () => {
+        const expiresAt = Date.now() + this.#ttl;
+        if (store.touch) {
+          await store.touch(sess.id, expiresAt, this.#ttl);
+        } else {
+          let latestStored: SessionRecord<object> | undefined;
+          if (meta.persisted && !meta.cleared && !meta.regenerated) {
+            const loaded = store.get(sess.id);
+            const current = isThenableObject(loaded) ? await loaded : loaded;
+            if (current !== undefined && current.expiresAt > Date.now()) {
+              latestStored = current;
+            }
+          }
+          await store.set(sess.id, snapshotSessionRecord(meta, expiresAt, latestStored), this.#ttl);
+        }
+      });
       this.#writeCookie(ctx, sess.id);
     }
   }

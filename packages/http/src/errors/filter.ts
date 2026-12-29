@@ -15,8 +15,8 @@ export class ErrorFilter {
   readonly #logger: Logger | undefined;
   readonly #includeCode: boolean;
   constructor(
-    loggerOrOptions?: Logger | ErrorFilterOptions,
-    options?: Omit<ErrorFilterOptions, "logger">,
+    loggerOrOptions: Logger | ErrorFilterOptions | undefined = undefined,
+    options: Omit<ErrorFilterOptions, "logger"> | undefined = undefined,
   ) {
     const isLogger = isObject(loggerOrOptions) && isFunc((loggerOrOptions as Logger).error);
     this.#logger = isLogger

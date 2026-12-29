@@ -38,6 +38,8 @@
 - `HttpMiddleware` / `HttpMiddlewareFn` 默认使用普通模式，`next()` 返回 `Promise<Response>`。`sync: true` 使用 `<true>`，动态标记使用 `<boolean>`，两者都要处理 `Response | Promise<Response>`，可直接返回 `next()` 或 `await next()`。混合模式的对象数组使用 `readonly RegisteredMiddleware[]`，包含函数或 DI 条目的注册列表使用 `readonly MiddlewareInput[]`。严格模式下回调不能要求未检查的必填 Context 扩展。
 - 用 `defineRouteSchemas(...)` 或 `satisfies RouteSchemas` 保留具体 Schema。宽化为 `RouteSchemas` 后可能需要收窄；条件配置的源包含未校验的原始类型，条件 body 可缺席。已声明的 Schema 成功输出 `undefined` 时，顶层和 `valid` 都保留该值；原始值请读 `rawParams` / `searchParams` / `requestHeaders`。
 - 路由注册拒绝未知选项和冲突路径；函数式 `metadata` 字面量逐项按 `MetadataKey<T>` 校验。提取元组时保留具体键和值，避免提前宽化为 `MetadataEntry[]`。
+- `StateKey<T>` 为不变品牌类型，阻止通过 `ctx.set<unknown>(typedKey, ...)` 显式宽化绕过值类型校验；`ctx.state`（`ContextStateMap`）对 `StateKey<T>` 强类型校验 `get`/`set`，同时保留普通未品牌 `symbol` 键的自由访问。
+- `defineController` 的 `setup` 回调在编译期与运行期均拒绝 `async` 函数及返回 `PromiseLike` 的回调（异步逻辑应写在具体路由处理器内）；`HttpFactory.create()` 直接传入模块对象字面量时同样执行 Core 的 `CheckedModuleInput` 编译期校验。
 - 普通路由同步与异步返回值均需满足 `RouteResult`。如需返回布尔值或数字本身，请用 `ctx.json(value)`。路由显式指定 `responseMode: "validate"` 时，按有效状态码对应的 Standard Schema **输入** 类型检查普通返回值；转换后的输出交给运行时序列化。没有类型化输入的 Adapter、未映射状态、仅模块级配置和 `strip` / `none` 不增加此限制。显式 `Response`、SSE 和无正文状态保留原有处理。
 
 ## 路由与请求

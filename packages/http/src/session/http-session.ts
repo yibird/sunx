@@ -12,6 +12,11 @@ export interface SessionCommitState {
   dataChanged: boolean;
   touched: boolean;
   regenerated: boolean;
+  cleared: boolean;
+  setKeys: Set<string> | undefined;
+  deletedKeys: Set<string> | undefined;
+  flashSetKeys: Set<string> | undefined;
+  flashDeletedKeys: Set<string> | undefined;
   obsoleteIds: string[];
   data: Record<string, unknown>;
   flash: Record<string, unknown> | undefined;
@@ -25,12 +30,51 @@ export function getSessionCommitState(
   return commitMeta.get(session);
 }
 
-export function snapshotSessionRecord(state: SessionCommitState, expiresAt: number): SessionRecord {
+export function snapshotSessionRecord(
+  state: SessionCommitState,
+  expiresAt: number,
+  latestStored?: SessionRecord<object>,
+): SessionRecord {
   const payload = Object.create(null) as Record<string, unknown>;
-  for (const key of Object.keys(state.data)) payload[key] = state.data[key];
-  if (state.flash && Object.keys(state.flash).length > 0) {
-    const flashCopy = Object.create(null) as Record<string, unknown>;
-    for (const key of Object.keys(state.flash)) flashCopy[key] = state.flash[key];
+  let flashCopy: Record<string, unknown> | undefined;
+
+  if (latestStored !== undefined && !state.cleared && !state.regenerated && state.persisted) {
+    // Merge only keys mutated by this request onto the latest persisted record so
+    // concurrent same-session requests writing disjoint keys never lose updates.
+    const latest = sanitizeObject(latestStored.data);
+    const latestRawFlash = latest[FLASH_BUCKET_KEY];
+    if (FLASH_BUCKET_KEY in latest) delete latest[FLASH_BUCKET_KEY];
+    for (const key of Object.keys(latest)) payload[key] = latest[key];
+    if (state.deletedKeys) {
+      for (const key of state.deletedKeys) delete payload[key];
+    }
+    if (state.setKeys) {
+      for (const key of state.setKeys) {
+        if (Object.hasOwn(state.data, key)) payload[key] = state.data[key];
+      }
+    }
+    if (isRecord(latestRawFlash)) {
+      const sanitizedLatestFlash = sanitizeObject(latestRawFlash);
+      if (Object.keys(sanitizedLatestFlash).length > 0) flashCopy = sanitizedLatestFlash;
+    }
+    if (flashCopy && state.flashDeletedKeys) {
+      for (const key of state.flashDeletedKeys) delete flashCopy[key];
+    }
+    if (state.flash && state.flashSetKeys) {
+      flashCopy ??= Object.create(null) as Record<string, unknown>;
+      for (const key of state.flashSetKeys) {
+        if (Object.hasOwn(state.flash, key)) flashCopy[key] = state.flash[key];
+      }
+    }
+  } else {
+    for (const key of Object.keys(state.data)) payload[key] = state.data[key];
+    if (state.flash && Object.keys(state.flash).length > 0) {
+      flashCopy = Object.create(null) as Record<string, unknown>;
+      for (const key of Object.keys(state.flash)) flashCopy[key] = state.flash[key];
+    }
+  }
+
+  if (flashCopy && Object.keys(flashCopy).length > 0) {
     payload[FLASH_BUCKET_KEY] = flashCopy;
   }
   return { data: payload, expiresAt };
@@ -84,6 +128,11 @@ export class HttpSession<T extends object = SessionData> {
       dataChanged: false,
       touched: false,
       regenerated: false,
+      cleared: false,
+      setKeys: undefined,
+      deletedKeys: undefined,
+      flashSetKeys: undefined,
+      flashDeletedKeys: undefined,
       obsoleteIds: [],
       data: sanitized,
       flash,
@@ -125,6 +174,8 @@ export class HttpSession<T extends object = SessionData> {
     this.#assertActive();
     assertSafeKey(key);
     this.#state.data[key] = value;
+    (this.#state.setKeys ??= new Set()).add(key);
+    this.#state.deletedKeys?.delete(key);
     this.#dirty = true;
     this.#state.dataChanged = true;
     return this;
@@ -134,6 +185,8 @@ export class HttpSession<T extends object = SessionData> {
     this.#assertActive();
     if (!Object.hasOwn(this.#state.data, key)) return false;
     delete this.#state.data[key];
+    (this.#state.deletedKeys ??= new Set()).add(key);
+    this.#state.setKeys?.delete(key);
     this.#dirty = true;
     this.#state.dataChanged = true;
     return true;
@@ -145,6 +198,11 @@ export class HttpSession<T extends object = SessionData> {
     const hadFlash = this.#state.flash !== undefined && Object.keys(this.#state.flash).length > 0;
     this.#state.data = Object.create(null) as Record<string, unknown>;
     this.#state.flash = undefined;
+    this.#state.cleared = true;
+    this.#state.setKeys?.clear();
+    this.#state.deletedKeys?.clear();
+    this.#state.flashSetKeys?.clear();
+    this.#state.flashDeletedKeys?.clear();
     if (hadData || hadFlash) {
       this.#dirty = true;
       this.#state.dataChanged = true;
@@ -201,6 +259,8 @@ export class HttpSession<T extends object = SessionData> {
     this.#assertActive();
     assertSafeKey(key);
     (this.#state.flash ??= Object.create(null) as Record<string, unknown>)[key] = value;
+    (this.#state.flashSetKeys ??= new Set()).add(key);
+    this.#state.flashDeletedKeys?.delete(key);
     this.#dirty = true;
     this.#state.dataChanged = true;
     return this;
@@ -219,6 +279,8 @@ export class HttpSession<T extends object = SessionData> {
     if (!this.#state.flash || !Object.hasOwn(this.#state.flash, key)) return undefined;
     const value = this.#state.flash[key] as V;
     delete this.#state.flash[key];
+    (this.#state.flashDeletedKeys ??= new Set()).add(key);
+    this.#state.flashSetKeys?.delete(key);
     this.#dirty = true;
     this.#state.dataChanged = true;
     return value;

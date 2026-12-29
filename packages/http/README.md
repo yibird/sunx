@@ -156,11 +156,13 @@ for (const [method, path] of [["GET", "/items/42"], ["POST", "/items"], ["POST",
 
 ```ts
 const USER_ID = createStateKey<string>("userId");
+const RAW_NOTE = Symbol("rawNote");
 const COOKIE_SECRETS = [process.env.COOKIE_SECRET_CURRENT!, process.env.COOKIE_SECRET_PREVIOUS!];
 
 @Get("/demo/:id")
 demo(ctx: RouteContext<"/demo/:id">) {
-  ctx.set(USER_ID, ctx.params.id);           // 类型化共享状态，底层复用 ctx.state
+  ctx.set(USER_ID, ctx.params.id);           // 不变类型化共享状态，ctx.state.set(USER_ID, ...) 同样强类型校验
+  ctx.state.set(RAW_NOTE, "arbitrary");      // 普通未品牌 symbol 键保留自由读写
   const incoming = ctx.cookies.get("session");
   const verified = ctx.cookies.getSigned("uid", COOKIE_SECRETS); // HMAC-SHA256 恒定时间验签
   ctx.cookies.set("theme", "dark", { httpOnly: true, sameSite: "lax" });

@@ -148,38 +148,55 @@ function createDryRunProxy(): unknown {
   return proxy;
 }
 
-export function defineController(setup: (r: ControllerRouteBuilder) => void): DefinedController;
-export function defineController<const Prefix extends string>(
+/** 拒绝在 `defineController` setup 回调中返回 Promise/Thenable（含 `async` 函数），保留同步 `void` 与链式返回。 */
+type SyncSetupResult<R> = 0 extends 1 & R
+  ? unknown
+  : Extract<R, PromiseLike<unknown>> extends never
+    ? unknown
+    : never;
+
+export function defineController<R = void>(
+  setup: (r: ControllerRouteBuilder) => R & SyncSetupResult<NoInfer<R>>,
+): DefinedController;
+export function defineController<const Prefix extends string, R = void>(
   prefix: Prefix,
-  setup: (r: ControllerRouteBuilder<Prefix>) => void,
+  setup: (r: ControllerRouteBuilder<Prefix>) => R & SyncSetupResult<NoInfer<R>>,
 ): DefinedController;
 export function defineController<
   const D extends readonly ProviderDependency[] = readonly [],
   const Prefix extends string = "",
   const S extends CheckedRegistration<S, DefineControllerOptions<D, Prefix>> =
     DefineControllerOptions<D, Prefix>,
+  R = void,
 >(
   options: DefineControllerOptions<D, Prefix> & S,
-  setup: (r: ControllerRouteBuilder<Prefix>, ...dependencies: ResolvedDependencies<D>) => void,
+  setup: (
+    r: ControllerRouteBuilder<Prefix>,
+    ...dependencies: ResolvedDependencies<D>
+  ) => R & SyncSetupResult<NoInfer<R>>,
 ): DefinedController;
 // Shared setup callbacks may intentionally know only their own relative paths.
-export function defineController(
+export function defineController<R = void>(
   prefix: string,
-  setup: (r: ControllerRouteBuilder) => void,
+  setup: (r: ControllerRouteBuilder) => R & SyncSetupResult<NoInfer<R>>,
 ): DefinedController;
 export function defineController<
   const D extends readonly ProviderDependency[] = readonly [],
   const S extends CheckedRegistration<S, DefineControllerOptions<D>> = DefineControllerOptions<D>,
+  R = void,
 >(
   options: DefineControllerOptions<D> & S,
-  setup: (r: ControllerRouteBuilder, ...dependencies: ResolvedDependencies<D>) => void,
+  setup: (
+    r: ControllerRouteBuilder,
+    ...dependencies: ResolvedDependencies<D>
+  ) => R & SyncSetupResult<NoInfer<R>>,
 ): DefinedController;
 export function defineController(
   first:
     | string
     | DefineControllerOptions<readonly ProviderDependency[]>
-    | ((r: ControllerRouteBuilder) => void),
-  maybeSetup?: (r: ControllerRouteBuilder, ...deps: any[]) => void,
+    | ((r: ControllerRouteBuilder) => unknown),
+  maybeSetup?: (r: ControllerRouteBuilder, ...deps: any[]) => unknown,
 ): DefinedController {
   let prefix = "/";
   let explicitControllerName: string | undefined;

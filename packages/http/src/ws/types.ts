@@ -2,7 +2,7 @@
 import type { BunRequest, ServerWebSocket } from "bun";
 import type { InjectionToken, ModuleInput, ModuleRef, ScopeContext } from "@sunxjs/core";
 import type { CookieJar } from "../cookies/index.ts";
-import type { StateKey } from "../types.ts";
+import type { ContextStateMap, StateKey } from "../types.ts";
 
 export interface GatewayEntry {
   readonly gateway: InjectionToken<object>;
@@ -52,11 +52,11 @@ export interface SocketContext<
   /** 动态 WebSocket 路径参数（如 `@WebSocket("/ws/rooms/:roomId")` 中的 `{ roomId }`）。 */
   readonly params: P;
   readonly data: Readonly<D>;
-  readonly state: Map<symbol, unknown>;
+  readonly state: ContextStateMap;
   get<T>(key: StateKey<T>): T | undefined;
-  has(key: StateKey<unknown>): boolean;
-  set<T>(key: StateKey<T>, value: T): void;
-  delete(key: StateKey<unknown>): boolean;
+  has<T>(key: StateKey<T>): boolean;
+  set<T>(key: StateKey<T>, value: NoInfer<T>): void;
+  delete<T>(key: StateKey<T>): boolean;
   readonly scope: ScopeContext;
   readonly signal: AbortSignal;
   send(data: string | Uint8Array | ArrayBuffer): void;
