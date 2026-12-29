@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createApp, defineModule } from "@sunxjs/core";
+import { createApp, createEventBus, defineModule } from "@sunxjs/core";
 import {
   hashScheduleLockKey,
   MemoryScheduleLock,
@@ -257,6 +257,299 @@ describe("schedule distributed locks", () => {
     } finally {
       await n1.app.close();
       await n2.app.close();
+    }
+  });
+
+  test("M02: wrapper skip awaits async lease.release() before settling and preserves timeout behavior", async () => {
+    // 1. Wrapper skips next() with async lease.release(): trigger() must wait for release before resolving.
+    let held = false;
+    let releaseStarted = false;
+    let releaseFinished = false;
+    let unblockRelease!: () => void;
+    const releaseGate = new Promise<void>((resolve) => {
+      unblockRelease = resolve;
+    });
+
+    const lock = {
+      async acquire() {
+        if (held) return null;
+        held = true;
+        return {
+          async release() {
+            releaseStarted = true;
+            await releaseGate;
+            held = false;
+            releaseFinished = true;
+          },
+        };
+      },
+    };
+
+    const { createScheduler } = await import("../index.ts");
+    const events = createEventBus();
+    const scheduler = createScheduler({
+      autoStart: false,
+      keepAlive: false,
+      events,
+      wrapExecution: async (_ctx, _next) => {
+        // Deliberately skip calling next()
+        return undefined as never;
+      },
+    });
+    scheduler.add(
+      { id: "wrapped-locked", kind: "interval", milliseconds: 60_000, enabled: false, lock },
+      () => {},
+    );
+
+    let triggerSettled = false;
+    const runPromise = scheduler.trigger("wrapped-locked").then((res) => {
+      triggerSettled = true;
+      return res;
+    });
+
+    // Give microtasks time to enter lease.release()
+    await Bun.sleep(15);
+    expect(releaseStarted).toBe(true);
+    expect(releaseFinished).toBe(false);
+    expect(triggerSettled).toBe(false);
+
+    unblockRelease();
+    const result = await runPromise;
+    expect(releaseFinished).toBe(true);
+    expect(held).toBe(false);
+    expect(result.status).toBe("skipped");
+    expect(result.skipReason).toBe("wrapper");
+
+    // Immediate re-acquire succeeds because lease.release() completed before trigger() settled.
+    const nextLease = await lock.acquire();
+    expect(nextLease).not.toBeNull();
+    held = false;
+
+    // 2. Timeout behavior preserved when lease.release() hangs longer than task timeout.
+    let unblockHangingRelease!: () => void;
+    const hangingGate = new Promise<void>((resolve) => {
+      unblockHangingRelease = resolve;
+    });
+    let skippedEventCount = 0;
+    let timedOutEventCount = 0;
+    events.on(SCHEDULE_EVENTS.ScheduleSkipped, () => {
+      skippedEventCount++;
+    });
+    events.on(SCHEDULE_EVENTS.ScheduleTimedOut, () => {
+      timedOutEventCount++;
+    });
+    scheduler.add(
+      {
+        id: "wrapped-timeout",
+        kind: "interval",
+        milliseconds: 60_000,
+        enabled: false,
+        timeout: 30,
+        lock: {
+          async acquire() {
+            return {
+              async release() {
+                await hangingGate;
+              },
+            };
+          },
+        },
+      },
+      () => {},
+    );
+
+    const timedOutResult = await scheduler.trigger("wrapped-timeout");
+    expect(timedOutResult.status).toBe("timed-out");
+    expect(timedOutEventCount).toBe(1);
+
+    // Unblock hanging release afterwards: must not emit duplicate skipped event or throw.
+    unblockHangingRelease();
+    await Bun.sleep(15);
+    expect(skippedEventCount).toBe(0);
+
+    await scheduler.dispose();
+  });
+
+  test("M02 review: releases lock exactly once and awaits physical completion on wrapper-reject-after-timeout/dispose and late acquire", async () => {
+    const { createScheduler } = await import("../index.ts");
+    const { createLogger } = await import("@sunxjs/core");
+    const silentLogger = createLogger({ level: "silent" });
+
+    // 1. Wrapper does NOT call next(), task times out, THEN wrapper rejects:
+    //    task must run 0 times, lease.release() must run exactly once, and stop() must wait for release.
+    {
+      let taskRuns = 0;
+      let releaseCalls = 0;
+      let releaseDone = false;
+      const rejectWrapper = Promise.withResolvers<void>();
+      const releaseGate = Promise.withResolvers<void>();
+
+      const scheduler = createScheduler({
+        autoStart: false,
+        keepAlive: false,
+        logger: silentLogger,
+        wrapExecution: async (_ctx, _next) => {
+          await rejectWrapper.promise;
+          throw new Error("late-wrapper-reject");
+        },
+      });
+      scheduler.add(
+        {
+          id: "timeout-then-reject",
+          kind: "interval",
+          milliseconds: 60_000,
+          enabled: false,
+          timeout: 20,
+          lock: {
+            async acquire() {
+              return {
+                async release() {
+                  releaseCalls++;
+                  await releaseGate.promise;
+                  releaseDone = true;
+                },
+              };
+            },
+          },
+        },
+        () => {
+          taskRuns++;
+        },
+      );
+
+      const res = await scheduler.trigger("timeout-then-reject");
+      expect(res.status).toBe("timed-out");
+
+      // Reject wrapper after timeout -> must enter releaseOnce() and hold physical completion until release resolves
+      rejectWrapper.resolve();
+      await Bun.sleep(15);
+      expect(releaseCalls).toBe(1);
+      expect(taskRuns).toBe(0);
+
+      let stopSettled = false;
+      const stopP = scheduler.stop({ timeout: 2_000 }).then(() => {
+        stopSettled = true;
+      });
+      await Bun.sleep(15);
+      expect(stopSettled).toBe(false);
+      expect(releaseDone).toBe(false);
+
+      releaseGate.resolve();
+      await stopP;
+      expect(stopSettled).toBe(true);
+      expect(releaseDone).toBe(true);
+      expect(releaseCalls).toBe(1);
+      expect(taskRuns).toBe(0);
+      await scheduler.dispose();
+    }
+
+    // 2. Wrapper does NOT call next(), scheduler.dispose() runs, THEN wrapper rejects:
+    //    lease.release() must still run exactly once and task must never run.
+    {
+      let taskRuns = 0;
+      let releaseCalls = 0;
+      const rejectWrapper = Promise.withResolvers<void>();
+      const scheduler = createScheduler({
+        autoStart: false,
+        keepAlive: false,
+        logger: silentLogger,
+        wrapExecution: async (_ctx, _next) => {
+          await rejectWrapper.promise;
+          throw new Error("reject-after-dispose");
+        },
+      });
+      scheduler.add(
+        {
+          id: "dispose-then-reject",
+          kind: "interval",
+          milliseconds: 60_000,
+          enabled: false,
+          lock: {
+            async acquire() {
+              return {
+                async release() {
+                  releaseCalls++;
+                },
+              };
+            },
+          },
+        },
+        () => {
+          taskRuns++;
+        },
+      );
+
+      void scheduler.trigger("dispose-then-reject");
+      await Bun.sleep(10);
+      await scheduler.dispose();
+      rejectWrapper.resolve();
+      await Bun.sleep(15);
+      expect(releaseCalls).toBe(1);
+      expect(taskRuns).toBe(0);
+    }
+
+    // 3. Late lock.acquire() resolving after timeout: task runs 0 times, lease.release() runs once,
+    //    and stop() waits for lease.release() before physical completion.
+    {
+      let taskRuns = 0;
+      let releaseCalls = 0;
+      let releaseDone = false;
+      const acquireGate = Promise.withResolvers<void>();
+      const releaseGate = Promise.withResolvers<void>();
+
+      const scheduler = createScheduler({
+        autoStart: false,
+        keepAlive: false,
+        logger: silentLogger,
+      });
+      scheduler.add(
+        {
+          id: "late-acquire",
+          kind: "interval",
+          milliseconds: 60_000,
+          enabled: false,
+          timeout: 20,
+          lock: {
+            async acquire() {
+              await acquireGate.promise;
+              return {
+                async release() {
+                  releaseCalls++;
+                  await releaseGate.promise;
+                  releaseDone = true;
+                },
+              };
+            },
+          },
+        },
+        () => {
+          taskRuns++;
+        },
+      );
+
+      const res = await scheduler.trigger("late-acquire");
+      expect(res.status).toBe("timed-out");
+
+      acquireGate.resolve();
+      await Bun.sleep(15);
+      expect(releaseCalls).toBe(1);
+      expect(taskRuns).toBe(0);
+
+      let stopSettled = false;
+      const stopP = scheduler.stop({ timeout: 2_000 }).then(() => {
+        stopSettled = true;
+      });
+      await Bun.sleep(15);
+      expect(stopSettled).toBe(false);
+      expect(releaseDone).toBe(false);
+
+      releaseGate.resolve();
+      await stopP;
+      expect(stopSettled).toBe(true);
+      expect(releaseDone).toBe(true);
+      expect(releaseCalls).toBe(1);
+      expect(taskRuns).toBe(0);
+      await scheduler.dispose();
     }
   });
 });

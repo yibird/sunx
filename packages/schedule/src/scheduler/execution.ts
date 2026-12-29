@@ -222,6 +222,14 @@ export class ScheduleExecution implements ScheduleRunnerHost {
 
     entry.stats.runs = Math.max(0, entry.stats.runs - 1);
     entry.stats.skipped++;
+    if (
+      entry.definition.kind === "once" &&
+      entry.onceTerminal === undefined &&
+      entry.activeRuns.size === 0
+    ) {
+      // 一次性任务因锁被占用或包装钩子跳过而从未实际执行时，复位 onceStarted，允许后续正常触发。
+      entry.onceStarted = false;
+    }
     this.emit(SCHEDULE_EVENTS.ScheduleSkipped, {
       id: entry.definition.id,
       runId: run.runId,

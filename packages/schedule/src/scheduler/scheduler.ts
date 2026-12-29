@@ -127,11 +127,12 @@ export class Scheduler
     });
   }
 
-  /** @internal 供 `@sunxjs/observability` 等桥接包挂载事件订阅钩子，按 source 去重并在停机后自动退订。 */
+  /** @internal 供 `@sunxjs/observability` 等桥接包挂载事件订阅钩子，按 source 去重并在停机或释放后自动退订。 */
   [TELEMETRY_ATTACH](attach: (events: EventBus) => (() => void) | void): void {
     if (!isFunc(attach)) {
       throw new ScheduleConfigurationError("Schedule telemetry attach hook must be a function.");
     }
+    if (this.#disposed || this.#state === "stopped") return;
     const source = (attach as unknown as Record<PropertyKey, unknown>)[TELEMETRY_SOURCE];
     if (source !== undefined) {
       this.#telemetrySources ??= new Set();
@@ -392,6 +393,29 @@ export class Scheduler
       this.#abortRun(run);
     }
     this.#activeRuns.clear();
+    this.#clearTelemetry();
+  }
+
+  #clearTelemetry(): void {
+    const unsubs = this.#telemetryUnsubscribers;
+    this.#telemetryUnsubscribers = undefined;
+    if (this.#telemetrySources !== undefined) {
+      this.#telemetrySources.clear();
+      this.#telemetrySources = undefined;
+    }
+    if (this.#telemetryHooks !== undefined) {
+      this.#telemetryHooks.clear();
+      this.#telemetryHooks = undefined;
+    }
+    if (unsubs !== undefined) {
+      for (const unsub of unsubs) {
+        try {
+          unsub();
+        } catch {
+          // 遥测退订失败不得阻断调度器关闭或释放流程。
+        }
+      }
+    }
   }
 
   #unavailable(): boolean {
@@ -617,17 +641,7 @@ export class Scheduler
       });
     } finally {
       for (const entry of entries) entry.task = undefined;
-      if (this.#telemetryUnsubscribers !== undefined) {
-        const unsubs = this.#telemetryUnsubscribers;
-        this.#telemetryUnsubscribers = undefined;
-        for (const unsub of unsubs) {
-          try {
-            unsub();
-          } catch {
-            // 遥测退订失败不得阻断调度器关闭流程。
-          }
-        }
-      }
+      this.#clearTelemetry();
       this.#state = "stopped";
     }
   }

@@ -56,3 +56,51 @@ test("Scheduler exposes telemetry kind, deduplicates attached hooks, and unsubsc
   await scheduler.stop();
   expect(unsubCalls).toBe(1);
 });
+
+test("M01: Scheduler.dispose() and stop() share idempotent telemetry cleanup and prevent post-teardown leaks", async () => {
+  // 1. Direct dispose() without prior stop() must unsubscribe telemetry exactly once.
+  const s1 = createScheduler({ autoStart: false, keepAlive: false });
+  let unsub1 = 0;
+  const hook1 = (events: { on(name: string, fn: () => void): () => void }) => {
+    const off = events.on(SCHEDULE_EVENTS.ScheduleSucceeded, () => {});
+    return () => {
+      unsub1++;
+      off();
+    };
+  };
+  const attach1 = (s1 as unknown as Record<PropertyKey, (h: unknown) => void>)[ATTACH]!;
+  attach1.call(s1, hook1);
+
+  await s1.dispose();
+  expect(unsub1).toBe(1);
+  // Idempotent repeat dispose() / stop() must not double-unsubscribe.
+  await s1.dispose();
+  await s1.stop();
+  expect(unsub1).toBe(1);
+
+  // Attaching after dispose() must not subscribe or leak.
+  let lateCalled = 0;
+  attach1.call(s1, () => {
+    lateCalled++;
+    return () => {};
+  });
+  expect(lateCalled).toBe(0);
+
+  // 2. stop() followed by dispose() must unsubscribe telemetry once (shared idempotent teardown).
+  const s2 = createScheduler({ autoStart: false, keepAlive: false });
+  let unsub2 = 0;
+  const hook2 = (events: { on(name: string, fn: () => void): () => void }) => {
+    const off = events.on(SCHEDULE_EVENTS.ScheduleSucceeded, () => {});
+    return () => {
+      unsub2++;
+      off();
+    };
+  };
+  const attach2 = (s2 as unknown as Record<PropertyKey, (h: unknown) => void>)[ATTACH]!;
+  attach2.call(s2, hook2);
+  await s2.start();
+  await s2.stop();
+  expect(unsub2).toBe(1);
+  await s2.dispose();
+  expect(unsub2).toBe(1);
+});

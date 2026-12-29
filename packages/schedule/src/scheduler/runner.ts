@@ -56,6 +56,7 @@ export function executeWithWrapper(
   onSkipped?: () => void | Promise<void>,
 ): void {
   let invoked = false;
+  let abandoned = false;
   let taskSettled = false;
   let taskFailed = false;
   let taskError: unknown;
@@ -63,6 +64,10 @@ export function executeWithWrapper(
 
   const invokeTask = (): Promise<void> => {
     if (taskPromise !== undefined) return taskPromise;
+    if (abandoned) {
+      taskPromise = Promise.resolve();
+      return taskPromise;
+    }
     invoked = true;
     let output: unknown;
     try {
@@ -96,6 +101,16 @@ export function executeWithWrapper(
       return;
     }
     if (!invoked && (run.timedOut || host.isDisposed())) {
+      abandoned = true;
+      if (onSkipped) {
+        void Promise.resolve()
+          .then(() => onSkipped())
+          .catch(() => undefined)
+          .then(() => {
+            host.settle(entry, run, true, undefined);
+          });
+        return;
+      }
       host.settle(entry, run, true, undefined);
       return;
     }
@@ -129,13 +144,20 @@ export function executeWithWrapper(
   void Promise.resolve(wrapped).then(
     () => {
       if (!invoked) {
+        abandoned = true;
         host.logDebug(
           "schedule.wrapExecutionSkippedNext",
           `Schedule "${entry.definition.id}" wrapExecution hook completed without calling next(); skipping run.`,
           { schedule: entry.definition.id, runId: run.runId },
         );
         if (onSkipped) {
-          void Promise.resolve(onSkipped()).catch(() => undefined);
+          void Promise.resolve()
+            .then(() => onSkipped())
+            .catch(() => undefined)
+            .then(() => {
+              host.settleSkipped(entry, run, "wrapper");
+            });
+          return;
         }
         host.settleSkipped(entry, run, "wrapper");
         return;
@@ -180,22 +202,28 @@ export function executeWithLock(
         host.settleSkipped(entry, run, "lock");
         return;
       }
+      let releasePromise: Promise<void> | undefined;
+      const releaseOnce = (): Promise<void> => {
+        if (releasePromise === undefined) {
+          releasePromise = releaseLock(host, entry, run, lease);
+        }
+        return releasePromise;
+      };
       if (run.timedOut || host.isDisposed()) {
-        void releaseLock(host, entry, run, lease);
-        host.settle(entry, run, true, undefined);
+        void releaseOnce().then(() => {
+          host.settle(entry, run, true, undefined);
+        });
         return;
       }
       const guardedTask: ScheduleTask = async (taskContext) => {
         try {
           await task(taskContext);
         } finally {
-          await releaseLock(host, entry, run, lease);
+          await releaseOnce();
         }
       };
       if (wrapExecution !== undefined) {
-        executeWithWrapper(host, entry, run, guardedTask, context, wrapExecution, () =>
-          releaseLock(host, entry, run, lease),
-        );
+        executeWithWrapper(host, entry, run, guardedTask, context, wrapExecution, releaseOnce);
         return;
       }
       let output: unknown;
