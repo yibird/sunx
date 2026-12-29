@@ -281,21 +281,24 @@ export class AuthService<TSchema extends AuthSchema = AuthSchema>
     const store = this.#sessions.requireStore();
     const startedAt = performance.now();
     try {
-      const existing = await this.#sessions.callStore("getSession", () =>
-        store.getSession(this.realm, sessionId),
-      );
-      const deleted = await this.#sessions.callStore("deleteSession", () =>
-        store.deleteSession(this.realm, sessionId, existing?.subjectId),
-      );
-      if (deleted) {
-        this.#telemetry.emit(AUTH_EVENTS.SessionLoggedOut, {
-          realm: this.realm,
-          sessionId,
-          ...(existing?.subjectId === undefined ? {} : { subjectId: existing.subjectId }),
-          ...(existing?.device === undefined ? {} : { device: existing.device }),
-          timestamp: this.#clock.now(),
-        });
-      }
+      const deleted = await this.#sessions.withSessionLock(sessionId, async () => {
+        const existing = await this.#sessions.callStore("getSession", () =>
+          store.getSession(this.realm, sessionId),
+        );
+        const removed = await this.#sessions.callStore("deleteSession", () =>
+          store.deleteSession(this.realm, sessionId, existing?.subjectId),
+        );
+        if (removed) {
+          this.#telemetry.emit(AUTH_EVENTS.SessionLoggedOut, {
+            realm: this.realm,
+            sessionId,
+            ...(existing?.subjectId === undefined ? {} : { subjectId: existing.subjectId }),
+            ...(existing?.device === undefined ? {} : { device: existing.device }),
+            timestamp: this.#clock.now(),
+          });
+        }
+        return removed;
+      });
       this.#telemetry.observe("logout", "success", startedAt);
       return deleted;
     } catch (error) {
@@ -319,31 +322,35 @@ export class AuthService<TSchema extends AuthSchema = AuthSchema>
     this.#assertOpen();
     this.#assertStatefulOperation("logoutAll");
     const store = this.#sessions.requireStore();
-    const sessions = await this.#sessions.callStore("listSubjectSessions", () =>
-      store.listSubjectSessions(this.realm, subjectId),
-    );
-    const targets =
-      options.device === undefined
-        ? sessions
-        : sessions.filter((rec) => rec.device === options.device);
-    let count = 0;
-    const now = this.#clock.now();
-    for (const rec of targets) {
-      const deleted = await this.#sessions.callStore("deleteSession", () =>
-        store.deleteSession(this.realm, rec.sessionId, rec.subjectId),
+    return this.#sessions.withSubjectLoginLock(subjectId, async () => {
+      const sessions = await this.#sessions.callStore("listSubjectSessions", () =>
+        store.listSubjectSessions(this.realm, subjectId),
       );
-      if (deleted) {
-        count++;
-        this.#telemetry.emit(AUTH_EVENTS.SessionLoggedOut, {
-          realm: this.realm,
-          sessionId: rec.sessionId,
-          subjectId: rec.subjectId,
-          ...(rec.device === undefined ? {} : { device: rec.device }),
-          timestamp: now,
-        });
+      const targets =
+        options.device === undefined
+          ? sessions
+          : sessions.filter((rec) => rec.device === options.device);
+      let count = 0;
+      const now = this.#clock.now();
+      for (const rec of targets) {
+        const deleted = await this.#sessions.withSessionLock(rec.sessionId, () =>
+          this.#sessions.callStore("deleteSession", () =>
+            store.deleteSession(this.realm, rec.sessionId, rec.subjectId),
+          ),
+        );
+        if (deleted) {
+          count++;
+          this.#telemetry.emit(AUTH_EVENTS.SessionLoggedOut, {
+            realm: this.realm,
+            sessionId: rec.sessionId,
+            subjectId: rec.subjectId,
+            ...(rec.device === undefined ? {} : { device: rec.device }),
+            timestamp: now,
+          });
+        }
       }
-    }
-    return count;
+      return count;
+    });
   }
 
   async kickout(
@@ -355,26 +362,47 @@ export class AuthService<TSchema extends AuthSchema = AuthSchema>
     const store = this.#sessions.requireStore();
     const startedAt = performance.now();
     try {
-      const sessions = await this.#sessions.callStore("listSubjectSessions", () =>
-        store.listSubjectSessions(this.realm, subjectId),
-      );
-      const targets =
-        options.device === undefined
-          ? sessions
-          : sessions.filter((rec) => rec.device === options.device);
-      const now = this.#clock.now();
-      for (const rec of targets) {
-        await this.#sessions.writeRevokedTombstone(store, rec, "kicked", now);
-        this.#telemetry.emit(AUTH_EVENTS.SessionKicked, {
-          realm: this.realm,
-          sessionId: rec.sessionId,
-          subjectId: rec.subjectId,
-          ...(rec.device === undefined ? {} : { device: rec.device }),
-          timestamp: now,
-        });
-      }
+      const kickedCount = await this.#sessions.withSubjectLoginLock(subjectId, async () => {
+        const sessions = await this.#sessions.callStore("listSubjectSessions", () =>
+          store.listSubjectSessions(this.realm, subjectId),
+        );
+        const targets =
+          options.device === undefined
+            ? sessions
+            : sessions.filter((rec) => rec.device === options.device);
+        const now = this.#clock.now();
+        let count = 0;
+        for (const rec of targets) {
+          const kicked = await this.#sessions.withSessionLock(rec.sessionId, async () => {
+            const latest = await this.#sessions.callStore("getSession", () =>
+              store.getSession(this.realm, rec.sessionId),
+            );
+            if (
+              !latest ||
+              latest.status !== "active" ||
+              now >= latest.expiresAt ||
+              (latest.activeExpiresAt !== undefined && now >= latest.activeExpiresAt)
+            ) {
+              return false;
+            }
+            await this.#sessions.writeRevokedTombstone(store, latest, "kicked", now);
+            return true;
+          });
+          if (kicked) {
+            count++;
+            this.#telemetry.emit(AUTH_EVENTS.SessionKicked, {
+              realm: this.realm,
+              sessionId: rec.sessionId,
+              subjectId: rec.subjectId,
+              ...(rec.device === undefined ? {} : { device: rec.device }),
+              timestamp: now,
+            });
+          }
+        }
+        return count;
+      });
       this.#telemetry.observe("kickout", "success", startedAt);
-      return targets.length;
+      return kickedCount;
     } catch (error) {
       this.#telemetry.observe("kickout", "error", startedAt, undefined, error);
       throw error;
@@ -385,27 +413,29 @@ export class AuthService<TSchema extends AuthSchema = AuthSchema>
     this.#assertOpen();
     this.#assertStatefulOperation("kickoutSession");
     const store = this.#sessions.requireStore();
-    const now = this.#clock.now();
-    const existing = await this.#sessions.callStore("getSession", () =>
-      store.getSession(this.realm, sessionId),
-    );
-    if (
-      !existing ||
-      existing.status !== "active" ||
-      now >= existing.expiresAt ||
-      (existing.activeExpiresAt !== undefined && now >= existing.activeExpiresAt)
-    ) {
-      return false;
-    }
-    await this.#sessions.writeRevokedTombstone(store, existing, "kicked", now);
-    this.#telemetry.emit(AUTH_EVENTS.SessionKicked, {
-      realm: this.realm,
-      sessionId: existing.sessionId,
-      subjectId: existing.subjectId,
-      ...(existing.device === undefined ? {} : { device: existing.device }),
-      timestamp: now,
+    return this.#sessions.withSessionLock(sessionId, async () => {
+      const now = this.#clock.now();
+      const existing = await this.#sessions.callStore("getSession", () =>
+        store.getSession(this.realm, sessionId),
+      );
+      if (
+        !existing ||
+        existing.status !== "active" ||
+        now >= existing.expiresAt ||
+        (existing.activeExpiresAt !== undefined && now >= existing.activeExpiresAt)
+      ) {
+        return false;
+      }
+      await this.#sessions.writeRevokedTombstone(store, existing, "kicked", now);
+      this.#telemetry.emit(AUTH_EVENTS.SessionKicked, {
+        realm: this.realm,
+        sessionId: existing.sessionId,
+        subjectId: existing.subjectId,
+        ...(existing.device === undefined ? {} : { device: existing.device }),
+        timestamp: now,
+      });
+      return true;
     });
-    return true;
   }
 
   async getSession(sessionId: string): Promise<AuthSession<TSchema> | undefined> {
@@ -451,30 +481,32 @@ export class AuthService<TSchema extends AuthSchema = AuthSchema>
     this.#assertOpen();
     this.#assertStatefulOperation("updateSessionData");
     const store = this.#sessions.requireStore();
-    const now = this.#clock.now();
-    const existing = await this.#sessions.callStore("getSession", () =>
-      store.getSession(this.realm, sessionId),
-    );
-    if (
-      !existing ||
-      existing.status !== "active" ||
-      now >= existing.expiresAt ||
-      (existing.activeExpiresAt !== undefined && now >= existing.activeExpiresAt)
-    ) {
-      return undefined;
-    }
-    const nextData = isFunc(updater)
-      ? updater(existing.data as Readonly<TSchema["data"]>)
-      : { ...existing.data, ...updater };
-    const updated: AuthSessionRecord = Object.freeze({
-      ...existing,
-      data: Object.freeze({ ...nextData }),
+    return this.#sessions.withSessionLock(sessionId, async () => {
+      const now = this.#clock.now();
+      const existing = await this.#sessions.callStore("getSession", () =>
+        store.getSession(this.realm, sessionId),
+      );
+      if (
+        !existing ||
+        existing.status !== "active" ||
+        now >= existing.expiresAt ||
+        (existing.activeExpiresAt !== undefined && now >= existing.activeExpiresAt)
+      ) {
+        return undefined;
+      }
+      const nextData = isFunc(updater)
+        ? updater(existing.data as Readonly<TSchema["data"]>)
+        : { ...existing.data, ...updater };
+      const updated: AuthSessionRecord = Object.freeze({
+        ...existing,
+        data: Object.freeze({ ...nextData }),
+      });
+      const remainingPhysicalTtl = Math.max(1, existing.expiresAt - now + this.#tombstoneTtl);
+      await this.#sessions.callStore("setSession", () =>
+        store.setSession(updated, remainingPhysicalTtl),
+      );
+      return toPublicSession<TSchema>(updated);
     });
-    const remainingPhysicalTtl = Math.max(1, existing.expiresAt - now + this.#tombstoneTtl);
-    await this.#sessions.callStore("setSession", () =>
-      store.setSession(updated, remainingPhysicalTtl),
-    );
-    return toPublicSession<TSchema>(updated);
   }
 
   getRoles(session: AuthSession<TSchema>): Promise<readonly TSchema["role"][]> {

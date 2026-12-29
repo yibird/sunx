@@ -51,6 +51,7 @@ export class SessionTokens<TSchema extends AuthSchema> {
   constructor(private readonly host: SessionTokensHost<TSchema>) {}
 
   readonly #loginLocks = new Map<string, Promise<void>>();
+  readonly #sessionLocks = new Map<string, Promise<void>>();
 
   async loginLocked(
     subjectId: TSchema["subjectId"],
@@ -443,20 +444,32 @@ export class SessionTokens<TSchema extends AuthSchema> {
   }
 
   async withSubjectLoginLock<T>(subjectId: string, fn: () => Promise<T>): Promise<T> {
-    const prev = this.#loginLocks.get(subjectId) ?? Promise.resolve();
+    return this.#withKeyLock(this.#loginLocks, subjectId, fn);
+  }
+
+  async withSessionLock<T>(sessionId: string, fn: () => Promise<T>): Promise<T> {
+    return this.#withKeyLock(this.#sessionLocks, sessionId, fn);
+  }
+
+  async #withKeyLock<T>(
+    locks: Map<string, Promise<void>>,
+    key: string,
+    fn: () => Promise<T>,
+  ): Promise<T> {
+    const prev = locks.get(key) ?? Promise.resolve();
     let release!: () => void;
     const current = new Promise<void>((resolve) => {
       release = resolve;
     });
     const tail = prev.then(() => current);
-    this.#loginLocks.set(subjectId, tail);
+    locks.set(key, tail);
     await prev;
     try {
       return await fn();
     } finally {
       release();
-      if (this.#loginLocks.get(subjectId) === tail) {
-        this.#loginLocks.delete(subjectId);
+      if (locks.get(key) === tail) {
+        locks.delete(key);
       }
     }
   }
