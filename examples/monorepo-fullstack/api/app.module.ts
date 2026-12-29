@@ -11,19 +11,36 @@ interface Todo {
 @Injectable()
 export class TodoStore {
   readonly #items: Todo[] = [{ id: "1", title: "Ship Sunx v0.1", done: false }];
+  readonly #idempotentCreates = new Map<string, Todo>();
+  readonly #idempotentToggles = new Map<string, Todo>();
+  #nextId = 2;
+
   list() {
     return this.#items;
   }
-  create(title: string) {
-    const item = { id: String(this.#items.length + 1), title, done: false };
+  create(title: string, idempotencyKey?: string) {
+    const key = idempotencyKey?.trim();
+    if (key) {
+      const existing = this.#idempotentCreates.get(key);
+      if (existing) return existing;
+    }
+    const item = { id: String(this.#nextId++), title, done: false };
     this.#items.push(item);
+    if (key) this.#idempotentCreates.set(key, item);
     return item;
   }
-  toggle(id: string) {
+  toggle(id: string, idempotencyKey?: string) {
+    const key = idempotencyKey?.trim();
+    if (key) {
+      const existing = this.#idempotentToggles.get(`${id}:${key}`);
+      if (existing) return existing;
+    }
     const item = this.#items.find((t) => t.id === id);
     if (!item) return undefined;
     item.done = !item.done;
-    return item;
+    const snapshot = { ...item };
+    if (key) this.#idempotentToggles.set(`${id}:${key}`, snapshot);
+    return snapshot;
   }
 }
 
@@ -31,11 +48,11 @@ export const TodoController = defineController(
   { name: "TodoController", path: "/api/todos", inject: [TodoStore] },
   (r, store) => {
     r.get("/", () => store.list());
-    r.post("/", { body: z.object({ title: z.string().min(1) }) }, ({ valid }) =>
-      store.create(valid.body.title),
+    r.post("/", { body: z.object({ title: z.string().min(1) }) }, (ctx) =>
+      store.create(ctx.valid.body.title, ctx.headers.get("idempotency-key") ?? undefined),
     );
-    r.patch("/:id", ({ params }) => {
-      const updated = store.toggle(params.id);
+    r.patch("/:id", (ctx) => {
+      const updated = store.toggle(ctx.params.id, ctx.headers.get("idempotency-key") ?? undefined);
       return (
         updated ??
         new Response(JSON.stringify({ error: "not found" }), {

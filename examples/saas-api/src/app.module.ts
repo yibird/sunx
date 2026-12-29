@@ -20,16 +20,37 @@ export class UsersStore {
   readonly #items = new Map<string, UserRecord>([
     ["u-1", { id: "u-1", name: "Ada", email: "ada@example.com" }],
   ]);
+  readonly #byEmail = new Map<string, UserRecord>([
+    ["ada@example.com", { id: "u-1", name: "Ada", email: "ada@example.com" }],
+  ]);
+  readonly #byIdempotencyKey = new Map<string, UserRecord>();
+  #nextId = 2;
 
   list(): UserRecord[] {
     return [...this.#items.values()];
   }
 
-  create(input: { name: string; email: string }): UserRecord {
-    const id = `u-${this.#items.size + 1}`;
+  create(
+    input: { name: string; email: string },
+    idempotencyKey?: string,
+  ): { readonly record: UserRecord; readonly created: boolean } {
+    const trimmedKey = idempotencyKey?.trim();
+    if (trimmedKey) {
+      const replayed = this.#byIdempotencyKey.get(trimmedKey);
+      if (replayed) return { record: replayed, created: false };
+    }
+    const emailKey = input.email.trim().toLowerCase();
+    const existingByEmail = this.#byEmail.get(emailKey);
+    if (existingByEmail) {
+      if (trimmedKey) this.#byIdempotencyKey.set(trimmedKey, existingByEmail);
+      return { record: existingByEmail, created: false };
+    }
+    const id = `u-${this.#nextId++}`;
     const record: UserRecord = { id, ...input };
     this.#items.set(id, record);
-    return record;
+    this.#byEmail.set(emailKey, record);
+    if (trimmedKey) this.#byIdempotencyKey.set(trimmedKey, record);
+    return { record, created: true };
   }
 
   get(id: string): UserRecord | undefined {
@@ -54,7 +75,23 @@ export const UsersController = defineController(
     r.post(
       "/",
       { body: z.object({ name: z.string().min(1), email: z.string().email() }) },
-      ({ valid }) => store.create(valid.body),
+      (ctx) => {
+        const key = ctx.headers.get("idempotency-key") ?? undefined;
+        const { record, created } = store.create(ctx.valid.body, key);
+        if (!created && !key) {
+          return new Response(JSON.stringify({ error: "Email already exists", user: record }), {
+            status: 409,
+            headers: { "content-type": "application/json" },
+          });
+        }
+        return new Response(JSON.stringify(record), {
+          status: created ? 201 : 200,
+          headers: {
+            "content-type": "application/json",
+            ...(created ? {} : { "idempotency-replayed": "true" }),
+          },
+        });
+      },
     );
   },
 );
@@ -73,7 +110,7 @@ export const UsersMcpServer = defineMcpServer(
         description: "Create a workspace user",
         inputSchema: z.object({ name: z.string(), email: z.string().email() }),
       },
-      (args: { name: string; email: string }) => store.create(args),
+      (args: { name: string; email: string }) => store.create(args).record,
     );
   },
 );
