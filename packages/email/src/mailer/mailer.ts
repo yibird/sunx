@@ -160,9 +160,12 @@ export class Mailer<Templates extends EmailTemplateMap = EmailTemplateMap>
         "send",
         async () => {
           this.#assertOpen();
-          const normalized = this.#delivery.applyBeforeSend(
+          let normalized = this.#delivery.applyBeforeSend(
             await normalizeMessage(message, this.#defaults, this.#limits),
           );
+          if (this.#retry.maxAttempts > 1 && normalized.idempotencyKey === undefined) {
+            normalized = Object.freeze({ ...normalized, idempotencyKey: crypto.randomUUID() });
+          }
           recipientCount = countRecipients(normalized);
           const result = await this.#delivery.executeWithRetry(
             "send",
@@ -280,7 +283,10 @@ export class Mailer<Templates extends EmailTemplateMap = EmailTemplateMap>
               while (!hasError) {
                 const index = nextIndex++;
                 if (index >= normalizedList.length) return;
-                const item = normalizedList[index]!;
+                let item = normalizedList[index]!;
+                if (this.#retry.maxAttempts > 1 && item.idempotencyKey === undefined) {
+                  item = Object.freeze({ ...item, idempotencyKey: crypto.randomUUID() });
+                }
                 try {
                   orderedResults[index] = await this.#delivery.executeWithRetry(
                     "send",
