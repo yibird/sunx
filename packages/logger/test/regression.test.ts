@@ -1406,4 +1406,205 @@ describe("@sunxjs/logger regressions", () => {
     runCase("console");
     runCase("memory");
   });
+
+  it("H04: incrementally cleans up dead WeakRefs for ephemeral child() and template() while keeping live instances rebindable", async () => {
+    const mem = new MemoryTransport();
+    const root = createStructuredLogger({
+      level: "info",
+      base: { service: "h04-test" },
+      transports: [mem],
+    });
+
+    // Keep one live child and one live template strongly referenced across GC cycles.
+    const liveChild = root.child({ component: "live" });
+    const livePkgChild = root.child({ package: "http" });
+    const liveTemplate = root.template("info", ["step"]);
+
+    // Baseline after warming up logger and GC.
+    Bun.gc(true);
+    await Bun.sleep(10);
+    Bun.gc(true);
+    const baselineHeap = process.memoryUsage().heapUsed;
+
+    // Create 30,000 ephemeral children and 10,000 ephemeral templates without ever calling setLevel().
+    for (let round = 0; round < 20; round++) {
+      for (let i = 0; i < 1_500; i++) {
+        root.child({ reqId: `r-${round}-${i}` });
+      }
+      for (let i = 0; i < 500; i++) {
+        root.template("info", ["k"]);
+      }
+      if (round % 4 === 3) {
+        Bun.gc(true);
+        await Bun.sleep(5);
+      }
+    }
+
+    Bun.gc(true);
+    await Bun.sleep(20);
+    Bun.gc(true);
+    // One more registration burst to ensure incremental pruning runs even if FinalizationRegistry is delayed.
+    for (let i = 0; i < 128; i++) {
+      root.child({ reqId: `tail-${i}` });
+    }
+    Bun.gc(true);
+    await Bun.sleep(20);
+    Bun.gc(true);
+
+    const afterHeap = process.memoryUsage().heapUsed;
+    const retainedBytes = afterHeap - baselineHeap;
+    // Before H04 fix, 40k dead WeakRefs in state.instances retain >3.5 MB permanently until setLevel().
+    expect(retainedBytes).toBeLessThan(1_800_000);
+
+    // Live child, package child, and template MUST still respond to setLevel / setPackageLevel / close.
+    mem.clear();
+    liveChild.debug("hidden-before");
+    livePkgChild.debug("pkg-hidden-before");
+    liveTemplate("before", "1");
+    expect(mem.entries.length).toBe(1);
+
+    root.setLevel("debug");
+    liveChild.debug("visible-after-debug");
+    expect(mem.entries.some((e) => e.message === "visible-after-debug")).toBe(true);
+
+    root.setPackageLevel("http", "error");
+    livePkgChild.info("pkg-suppressed");
+    livePkgChild.error("pkg-visible");
+    expect(mem.entries.some((e) => e.message === "pkg-suppressed")).toBe(false);
+    expect(mem.entries.some((e) => e.message === "pkg-visible")).toBe(true);
+
+    root.setLevel("error");
+    liveTemplate("suppressed-tpl", "2");
+    expect(mem.entries.some((e) => e.message === "suppressed-tpl")).toBe(false);
+
+    await root.close();
+    const countAfterClose = mem.entries.length;
+    liveChild.error("after-close");
+    livePkgChild.error("after-close-pkg");
+    expect(mem.entries.length).toBe(countAfterClose);
+  });
+
+  it("H08: FileTransport UTF-8 rope accounts exact UTF-8 bytes for CJK, emoji, ASCII, in-flight, and failed backlog", async () => {
+    const dir = await makeTempDir();
+    const dummyEntry = {
+      level: "info" as const,
+      timestamp: "2026-01-01T00:00:00.000Z",
+      message: "",
+      context: {},
+    };
+
+    // 1. Two lines of 200 CJK chars (200 * 3 + 1 = 601 UTF-8 bytes each; 2 lines = 1202 > 1024).
+    const cjkPath = join(dir, "cjk.log");
+    const cjkDropped: unknown[] = [];
+    const cjkTransport = new FileTransport({
+      path: cjkPath,
+      maxBufferBytes: 1024,
+      highWaterMark: 1024,
+      flushInterval: 0,
+      onError: (err) => cjkDropped.push(err),
+    });
+    const cjkLine = "汉".repeat(200);
+    expect(Buffer.byteLength(`${cjkLine}\n`, "utf8")).toBe(601);
+    cjkTransport.write(cjkLine, dummyEntry);
+    cjkTransport.write(cjkLine, dummyEntry);
+    await cjkTransport.close();
+    expect(cjkTransport.droppedCount).toBe(1);
+    expect(cjkDropped.length).toBeGreaterThanOrEqual(1);
+    const cjkLines = (await readFile(cjkPath, "utf8")).trim().split("\n");
+    expect(cjkLines).toEqual([cjkLine]);
+
+    // 1b. Same 2 x 200 CJK lines via StructuredLogger fast direct raw writer ([INTERNAL_SYNC_RAW_WRITER]).
+    const syncRawPath = join(dir, "cjk-sync-raw.log");
+    const syncRawTransport = new FileTransport({
+      path: syncRawPath,
+      maxBufferBytes: 1024,
+      highWaterMark: 1024,
+      flushInterval: 0,
+      onError: () => {},
+    });
+    const syncRawLogger = createStructuredLogger({
+      level: "info",
+      transports: [syncRawTransport],
+      useAsyncContext: false,
+      format: (entry) => entry.message,
+    });
+    syncRawLogger.info(cjkLine);
+    syncRawLogger.info(cjkLine);
+    await syncRawLogger.close();
+    expect(syncRawTransport.droppedCount).toBe(1);
+    expect((await readFile(syncRawPath, "utf8")).trim().split("\n")).toEqual([cjkLine]);
+
+    // 2. Emoji lines (150 * 4 + 1 = 601 UTF-8 bytes each, UTF-16 .length = 301).
+    const emojiPath = join(dir, "emoji.log");
+    const emojiTransport = new FileTransport({
+      path: emojiPath,
+      maxBufferBytes: 1024,
+      highWaterMark: 1024,
+      flushInterval: 0,
+      onError: () => {},
+    });
+    const emojiLine = "😀".repeat(150);
+    expect(Buffer.byteLength(`${emojiLine}\n`, "utf8")).toBe(601);
+    emojiTransport.write(emojiLine, dummyEntry);
+    emojiTransport.write(emojiLine, dummyEntry);
+    await emojiTransport.close();
+    expect(emojiTransport.droppedCount).toBe(1);
+    expect((await readFile(emojiPath, "utf8")).trim().split("\n")).toEqual([emojiLine]);
+
+    // 3. Exact ASCII boundary: 2 x 512 bytes = 1024 fits; 3rd byte drops.
+    const asciiPath = join(dir, "ascii.log");
+    const asciiTransport = new FileTransport({
+      path: asciiPath,
+      maxBufferBytes: 1024,
+      highWaterMark: 1024,
+      flushInterval: 0,
+      onError: () => {},
+    });
+    const ascii511 = "a".repeat(511);
+    expect(Buffer.byteLength(`${ascii511}\n`, "utf8")).toBe(512);
+    asciiTransport.write(ascii511, dummyEntry);
+    asciiTransport.write(ascii511, dummyEntry);
+    asciiTransport.write("x", dummyEntry);
+    await asciiTransport.close();
+    expect(asciiTransport.droppedCount).toBe(1);
+    expect((await readFile(asciiPath, "utf8")).trim().split("\n")).toEqual([ascii511, ascii511]);
+
+    // 4. In-flight UTF-8 accounting: start flushing 1st 601-byte CJK line, immediately enqueue 2nd 601-byte CJK line.
+    const inFlightPath = join(dir, "inflight.log");
+    const inFlightTransport = new FileTransport({
+      path: inFlightPath,
+      maxBufferBytes: 1024,
+      highWaterMark: 512, // line 1 (601 bytes) triggers immediate drain so it moves to #inFlightBytes
+      flushInterval: 0,
+      onError: () => {},
+    });
+    inFlightTransport.write(cjkLine, dummyEntry); // immediately starts #drainLoop with 601 in-flight bytes
+    inFlightTransport.write(cjkLine, dummyEntry); // 601 in-flight + 601 incoming = 1202 > 1024 -> must drop!
+    await inFlightTransport.close();
+    expect(inFlightTransport.droppedCount).toBe(1);
+    expect((await readFile(inFlightPath, "utf8")).trim().split("\n")).toEqual([cjkLine]);
+
+    // 5. Failed backlog (#failedBufs) + subsequent UTF-8 rope writes enforce 1024-byte budget accurately.
+    const missingParent = join(dir, "missing-subdir");
+    const failedPath = join(missingParent, "backlog.log");
+    const failedTransport = new FileTransport({
+      path: failedPath,
+      mkdir: false,
+      maxBufferBytes: 1024,
+      highWaterMark: 1024,
+      flushInterval: 0,
+      onError: () => {},
+    });
+    failedTransport.write(cjkLine, dummyEntry); // 601 bytes queued
+    await expect(failedTransport.flush()).rejects.toThrow(); // fails ENOENT -> 601-byte Buffer preserved in #failedBufs
+    failedTransport.write(cjkLine, dummyEntry); // 601 (#failedBufs) + 601 (incoming) = 1202 > 1024 -> dropped!
+    expect(failedTransport.droppedCount).toBe(1);
+    const smallAscii = "ok-line"; // 8 bytes -> 601 + 8 = 609 <= 1024 -> accepted!
+    failedTransport.write(smallAscii, dummyEntry);
+    expect(failedTransport.droppedCount).toBe(1);
+    const { mkdir } = await import("node:fs/promises");
+    await mkdir(missingParent, { recursive: true });
+    await failedTransport.close();
+    expect((await readFile(failedPath, "utf8")).trim().split("\n")).toEqual([cjkLine, smallAscii]);
+  });
 });

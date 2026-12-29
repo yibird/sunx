@@ -25,6 +25,7 @@ import {
   type Rebindable,
   type RootLoggerState,
   rebindAll,
+  registerRebindable,
   reportInternalError,
 } from "./state.ts";
 import { copyAndPreSanitizeInto, copyContextInto, evaluateProviders } from "./context.ts";
@@ -93,6 +94,8 @@ export function createStructuredLogger(options: StructuredLoggerOptions = {}): S
     level: initialLevel,
     version: 0,
     instances: new Set(),
+    addsSincePrune: 0,
+    pruneIter: undefined,
     packageLevels,
     base,
     hasBase,
@@ -142,6 +145,9 @@ function buildLoggerInstance(
     state.closed = true;
     state.version++;
     rebindAll(state);
+    state.instances.clear();
+    state.pruneIter = undefined;
+    state.addsSincePrune = 0;
 
     const runClose = (async () => {
       const errors: unknown[] = [];
@@ -327,7 +333,7 @@ function buildLoggerInstance(
     enumerable: false,
   });
 
-  state.instances.add(new WeakRef(instance as unknown as Rebindable));
+  registerRebindable(state, instance as unknown as Rebindable);
   rebind();
 
   return instance;

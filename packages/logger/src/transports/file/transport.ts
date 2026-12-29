@@ -51,6 +51,7 @@ export class FileTransport implements LogTransport {
 
   // 无轮转模式 Rope 批处理缓冲
   #bufStr = "";
+  #bufBytes = 0;
   #failedBufs: Uint8Array[] = [];
 
   #queuedBytes = 0;
@@ -147,9 +148,11 @@ export class FileTransport implements LogTransport {
       const hwm = this.#highWaterMark;
       this[INTERNAL_SYNC_RAW_WRITER] = (lineWithEol: string): void => {
         if (this.#closing || this.#closed) return;
-        if (this.#queuedBytes + this.#inFlightBytes + lineWithEol.length * 3 <= maxBytes) {
+        const bytes = Buffer.byteLength(lineWithEol, "utf8");
+        if (this.#queuedBytes + this.#inFlightBytes + bytes <= maxBytes) {
           this.#bufStr += lineWithEol;
-          this.#queuedBytes += lineWithEol.length;
+          this.#bufBytes += bytes;
+          this.#queuedBytes += bytes;
           if (this.#queuedBytes >= hwm) {
             if (this.#drainPromise === undefined) this.#triggerDrain();
           } else if (!this.#drainScheduled && this.#drainPromise === undefined) {
@@ -157,7 +160,13 @@ export class FileTransport implements LogTransport {
           }
           return;
         }
-        this.#writeDirect(lineWithEol, true);
+        this.#droppedCount++;
+        this.#reportError(
+          new LoggerTransportError(
+            `FileTransport buffer limit (${maxBytes} bytes) exceeded; dropping log record.`,
+            { transport: this.name },
+          ),
+        );
       };
     }
 
@@ -191,14 +200,6 @@ export class FileTransport implements LogTransport {
     return this.#useRope
       ? this.#bufStr.length > 0 || this.#failedBufs.length > 0
       : this.#queue.length > 0;
-  }
-
-  #failedBytes(): number {
-    let total = 0;
-    for (let i = 0; i < this.#failedBufs.length; i++) {
-      total += this.#failedBufs[i]!.byteLength;
-    }
-    return total;
   }
 
   write(formatted: string, _entry: LogEntry): void {
@@ -242,23 +243,10 @@ export class FileTransport implements LogTransport {
     const text = alreadyHasEol ? input : `${input}${this.#eol}`;
 
     if (this.#useRope) {
-      // 快路径：大阈值下直接进行 O(1) 字符串 Rope 追加，零逐行原生边界跨越。
-      if (
-        this.#highWaterMark >= 1024 &&
-        this.#queuedBytes + this.#inFlightBytes + text.length * 3 <= this.#maxBufferBytes
-      ) {
-        this.#bufStr += text;
-        this.#queuedBytes += text.length;
-        this.#scheduleOrDrain();
-        return;
-      }
-
-      // 精确边界路径：在临近 maxBufferBytes 或极小 highWaterMark 时校对精确 UTF-8 字节数。
-      const failed = this.#failedBytes();
-      const currentStrBytes = this.#bufStr.length > 0 ? Buffer.byteLength(this.#bufStr, "utf8") : 0;
-      const queued = failed + currentStrBytes;
-      const bytes = Buffer.byteLength(text, "utf8");
-      if (queued + this.#inFlightBytes + bytes > this.#maxBufferBytes) {
+      const bytes = alreadyHasEol
+        ? Buffer.byteLength(text, "utf8")
+        : Buffer.byteLength(input, "utf8") + this.#eolLen;
+      if (this.#queuedBytes + this.#inFlightBytes + bytes > this.#maxBufferBytes) {
         this.#droppedCount++;
         this.#reportError(
           new LoggerTransportError(
@@ -269,7 +257,8 @@ export class FileTransport implements LogTransport {
         return;
       }
       this.#bufStr += text;
-      this.#queuedBytes = queued + bytes;
+      this.#bufBytes += bytes;
+      this.#queuedBytes += bytes;
       this.#scheduleOrDrain();
       return;
     }
@@ -381,13 +370,11 @@ export class FileTransport implements LogTransport {
         // 无失败重试积压的快路径：直接以回调式 fs.write(fd, str, null, "utf8") 落盘，消除 Buffer.from 拷贝与 fs/promises 封装开销。
         if (this.#failedBufs.length === 0) {
           const str = this.#bufStr;
+          const strBytes = this.#bufBytes;
           this.#bufStr = "";
-          const estBytes =
-            this.#highWaterMark >= 1024 && str.length * 3 <= this.#maxBufferBytes
-              ? str.length
-              : Buffer.byteLength(str, "utf8");
+          this.#bufBytes = 0;
           this.#queuedBytes = 0;
-          this.#inFlightBytes = estBytes;
+          this.#inFlightBytes = strBytes;
 
           try {
             await this.#file.ensureOpenFd();
@@ -428,6 +415,7 @@ export class FileTransport implements LogTransport {
         this.#failedBufs = [];
         const str = this.#bufStr;
         this.#bufStr = "";
+        this.#bufBytes = 0;
         if (str.length > 0) {
           chunks.push(Buffer.from(str, "utf8"));
         }

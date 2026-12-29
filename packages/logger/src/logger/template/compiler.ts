@@ -3,7 +3,7 @@ import { LoggerConfigurationError } from "../../errors.ts";
 import { hasOwnKeys } from "../../internal.ts";
 import type { ActiveLogLevel } from "../../levels.ts";
 import type { LogTemplateFieldSpec, LogTemplateFieldType, StructuredLogger } from "../../types.ts";
-import { REBIND_METHODS, type Rebindable } from "../state.ts";
+import { REBIND_METHODS, registerRebindable, type Rebindable } from "../state.ts";
 import type { LoggerRuntime } from "../runtime.ts";
 import type { LogEmitter } from "../methods.ts";
 import { isValidTemplateFieldType } from "./slots.ts";
@@ -106,7 +106,7 @@ export function createTemplateCompiler(
       value: rebindTemplate,
       enumerable: false,
     });
-    state.instances.add(new WeakRef(emitter as unknown as Rebindable));
+    registerRebindable(state, emitter as unknown as Rebindable);
     rebindTemplate();
     return emitter;
   };

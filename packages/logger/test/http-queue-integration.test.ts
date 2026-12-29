@@ -113,13 +113,13 @@ function makeHttpContext(
     get<T>(key: StateKey<T>): T | undefined {
       return state.get(key) as T | undefined;
     },
-    has(key: StateKey<unknown>): boolean {
+    has<T>(key: StateKey<T>): boolean {
       return state.has(key);
     },
     set<T>(key: StateKey<T>, value: T): void {
       state.set(key, value);
     },
-    delete(key: StateKey<unknown>): boolean {
+    delete<T>(key: StateKey<T>): boolean {
       return state.delete(key);
     },
     cookies: {} as HttpContext["cookies"],

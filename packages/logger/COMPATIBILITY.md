@@ -27,6 +27,8 @@
 ## 文件轮转与优雅关闭语义
 
 - `FileTransport` 以追加模式（`"a"`）打开活跃文件，重启不会截断存量日志；轮转前先释放当前文件句柄再执行 `rename`，兼容 Windows 与 POSIX；`maxFiles` 仅清理匹配本传输器归档命名规则的最旧历史文件。
+- `FileTransport` 无轮转 Rope 模式的排队缓冲与在途写入（`queued` + `inFlight` + 失败重试积压）均严格按精确 UTF-8 字节数与 `maxBufferBytes` 校对，不会因多字节字符（CJK/Emoji）发生缓冲上限穿透。
+- `StructuredLogger` 的 `child()` 与 `template()` 实例通过 `WeakRef` 注册以支持运行期动态 `setLevel()` / `setPackageLevel()` / `close()` 重绑定；同时通过 `FinalizationRegistry` 自动回收失活条目（无 `FinalizationRegistry` 环境降级为有界渐进清理），并在 `close()` 后清空注册表，避免短生命周期子实例无限累积。
 - `StructuredLogger` 提供幂等 `close()`、`dispose()`、`flush()` 与 `[Symbol.asyncDispose]()`；`LoggerModule` 为标准动态模块类（`forRoot()` / `forRootAsync()`），默认在停机与销毁钩子仅执行非破坏性 `flush()`（`closeOnDestroy` 默认 `false`），确保关闭与销毁阶段不丢日志。
 
 ## 错误类型契约

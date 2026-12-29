@@ -38,10 +38,27 @@ export interface Rebindable {
   [REBIND_METHODS]: () => void;
 }
 
+interface InstanceCleanupToken {
+  readonly instances: Set<WeakRef<Rebindable>>;
+  readonly ref: WeakRef<Rebindable>;
+}
+
+const INSTANCE_FINALIZER =
+  typeof FinalizationRegistry === "function"
+    ? new FinalizationRegistry<InstanceCleanupToken>((held) => {
+        held.instances.delete(held.ref);
+      })
+    : undefined;
+
+const PRUNE_STRIDE = 64;
+const PRUNE_BUDGET = 32;
+
 export interface RootLoggerState {
   level: LogLevel;
   version: number;
   readonly instances: Set<WeakRef<Rebindable>>;
+  addsSincePrune: number;
+  pruneIter: SetIterator<WeakRef<Rebindable>> | undefined;
   readonly packageLevels: Map<string, LogLevel>;
   readonly base: Readonly<Record<string, unknown>>;
   readonly hasBase: boolean;
@@ -60,6 +77,41 @@ export interface RootLoggerState {
   closing: Promise<void> | undefined;
 }
 
+export function registerRebindable(state: RootLoggerState, target: Rebindable): void {
+  if (state.closed) return;
+  const ref = new WeakRef(target);
+  state.instances.add(ref);
+  if (INSTANCE_FINALIZER !== undefined) {
+    INSTANCE_FINALIZER.register(target, { instances: state.instances, ref });
+    return;
+  }
+
+  // Fallback for environments without FinalizationRegistry: bounded incremental pruning.
+  state.addsSincePrune++;
+  if (state.addsSincePrune >= PRUNE_STRIDE) {
+    state.addsSincePrune = 0;
+    if (state.instances.size >= PRUNE_STRIDE) {
+      let iter = state.pruneIter;
+      if (iter === undefined) {
+        iter = state.instances.values();
+        state.pruneIter = iter;
+      }
+      for (let i = 0; i < PRUNE_BUDGET; i++) {
+        const step = iter.next();
+        if (step.done) {
+          state.pruneIter = undefined;
+          break;
+        }
+        if (step.value.deref() === undefined) {
+          state.instances.delete(step.value);
+        }
+      }
+    } else {
+      state.pruneIter = undefined;
+    }
+  }
+}
+
 export function rebindAll(state: RootLoggerState): void {
   for (const ref of state.instances) {
     const inst = ref.deref();
@@ -69,6 +121,8 @@ export function rebindAll(state: RootLoggerState): void {
     }
     inst[REBIND_METHODS]();
   }
+  state.pruneIter = undefined;
+  state.addsSincePrune = 0;
 }
 
 export function nonEmptyString(value: unknown): string | undefined {
