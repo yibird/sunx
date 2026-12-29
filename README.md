@@ -61,8 +61,10 @@ Explicit module boundaries, zero-reflection constructor dependency injection, de
 | `@sunxjs/prisma` | Prisma 8 integration (`@prisma/orm-postgres` / `@prisma/orm-sqlite`), `PrismaTransactionHost`, `@Transactional()`, error classification & health checks |
 | `@sunxjs/typeorm` | TypeORM 1.x integration with TC39 Stage 3 entity decorators, `BunSqliteDriver`, SQLite turn serialization & `@Transactional()` |
 | `@sunxjs/testing` | Zero-dependency testing harness: `Test.createTestingModule()`, `overrideModule()`, auto-mocking, zero-port HTTP client, ephemeral `TestServer`, event recorder & virtual clock |
+| `@sunxjs/devtools` | Runtime dependency graph, HTTP route, and diagnostics inspection module (`DevToolsModule`) |
+| `@sunxjs/mcp` | Model Context Protocol (`2025-03-26`) server module: `@McpServer`/`@McpTool`/`@McpResource`/`@McpPrompt`, Streamable HTTP (bounded LRU sessions, multi-SSE, dedup) & stdio transport |
 
-All 38 workspace packages ship ESM + `.d.ts` builds. The table above lists the 16 independently installable `@sunxjs/http-*` middleware packages alongside the HTTP core.
+All 40 workspace packages ship ESM + `.d.ts` builds. The table above lists all 24 core/infrastructure packages alongside the 16 independently installable `@sunxjs/http-*` middleware packages.
 
 Try the [HTTP status-map example](./packages/http/README.md#从函数式路由到状态映射) without opening a port. It checks the default GET 200 and POST 201 responses and an explicit 202 override.
 
@@ -166,7 +168,7 @@ await app.stop();  // onApplicationShutdown (reverse order)
 await app.close(); // Dispose open scopes, onModuleDestroy, dispose(), clear event listeners
 ```
 
-`APPLICATION_LIFECYCLE` exposes the app-level `signal` and `onReady()`; `app.events` provides the typed event bus; `app.config` provides a read-only config reader. Cross-package conventions for error classes, events, and log fields live in [design/conventions.md](design/conventions.md).
+`APPLICATION_LIFECYCLE` exposes the app-level `signal` and `onReady()`; `app.events` provides the typed event bus; `app.config` provides a read-only config reader. Core error classes, lifecycle contracts, and compatibility boundaries live in [packages/core/COMPATIBILITY.md](./packages/core/COMPATIBILITY.md).
 
 ## Examples
 
@@ -197,16 +199,18 @@ bun run lint             # Lint with built-in bun lint
 bun run lint:fix         # Auto-fix lint issues (bun lint --fix)
 bun run lint:check       # Run lint check with zero warnings allowed
 bun run commit           # Interactive Conventional Commit prompt (cz-git)
-bun run typecheck        # Typecheck all 15 packages and root scripts
-bun run test             # Run test suites across all 15 packages
-bun run test:coverage    # Run coverage across all 15 packages
-bun run build            # Build all 15 packages (1:1 ESM .js + .d.ts) in topological waves
+bun run typecheck        # Typecheck all 40 workspace packages and root scripts
+bun run type-tests       # Verify packed local tarballs against external TS consumer contracts
+bun run test             # Run test suites across all 40 workspace packages
+bun run test:gate        # Run fast core & HTTP dispatch regression gate
+bun run test:coverage    # Run coverage across all 40 workspace packages
+bun run build            # Build all 40 workspace packages (1:1 ESM .js + .d.ts) in topological waves
 bun run pack:check       # Pack tarballs, run strict publint, and run external consumer smoke test
 bun run docs:dev         # Start bilingual Rspress docs site locally
 bun run docs:build       # Build bilingual Rspress docs site
 bun run changeset        # Record a changeset for the fixed @sunxjs/* version group
-bun run release:dry-run  # Dry-run topological bun publish for all 15 packages
-bun run verify           # Full local CI gate (build + fmt:check + lint:check + typecheck + docs:typecheck + test + pack:check)
+bun run release:dry-run  # Dry-run topological bun publish for all 40 packages
+bun run verify           # Full local CI gate (build + fmt:check + lint:check + typecheck + docs:typecheck + test:gate + test + type-tests + pack:check)
 ```
 
 Run a single package's tests:

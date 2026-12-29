@@ -145,11 +145,11 @@ export class ChatGateway {
 | `ctx.send(data)` | `(string \| Uint8Array \| ArrayBuffer) => void` | 向当前连接发送文本或二进制帧 |
 | `ctx.close(code?, reason?)` | `(number?, string?) => void` | 主动关闭连接，默认关闭码 `1000` |
 | `ctx.data` | `Readonly<Record<string, unknown>>` | `@OnUpgrade` 透传的只读冻结数据 |
-| `ctx.state` | `Map<symbol, unknown>` | 连接级可变状态容器（懒创建，通常优先使用下列类型化读写方法） |
+| `ctx.state` | `ContextStateMap` | 连接级可变状态容器（懒创建，对 `StateKey<T>` 强类型校验，同时兼容普通 `symbol` 键） |
 | `ctx.get(key)` | `<T>(key: StateKey<T>) => T \| undefined` | 按 `createStateKey<T>()` 读取类型化连接状态 |
-| `ctx.has(key)` | `(key: StateKey<unknown>) => boolean` | 判断指定状态键是否已写入 |
-| `ctx.set(key, value)` | `<T>(key: StateKey<T>, value: T) => void` | 写入类型化连接状态（首次写入时懒创建 `state`） |
-| `ctx.delete(key)` | `(key: StateKey<unknown>) => boolean` | 删除指定状态键，返回删除前是否存在 |
+| `ctx.has(key)` | `<T>(key: StateKey<T>) => boolean` | 判断指定状态键是否已写入 |
+| `ctx.set(key, value)` | `<T>(key: StateKey<T>, value: NoInfer<T>) => void` | 写入类型化连接状态（首次写入时懒创建 `state`） |
+| `ctx.delete(key)` | `<T>(key: StateKey<T>) => boolean` | 删除指定状态键，返回删除前是否存在 |
 | `ctx.scope` | `ScopeContext` | 具备所属模块可见性的连接级 DI 作用域（`"custom"`），懒创建，`@OnClose` 完成后自动释放 |
 | `ctx.signal` | `AbortSignal` | 连接销毁时中止的取消信号，可用于取消该连接发起的下游任务 |
 | `ctx.gateway` | `string` | 端点类名 |

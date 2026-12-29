@@ -61,8 +61,10 @@
 | `@sunxjs/prisma` | Prisma 8 集成（`@prisma/orm-postgres` / `@prisma/orm-sqlite`）、`PrismaTransactionHost`、`@Transactional()`、错误分类与健康检查 |
 | `@sunxjs/typeorm` | TypeORM 1.x 集成：TC39 Stage 3 实体装饰器、`BunSqliteDriver`、SQLite 串行队列与 `@Transactional()` |
 | `@sunxjs/testing` | 零依赖测试底座：`Test.createTestingModule()`、`overrideModule()`、自动 Mock、零端口 HTTP 客户端、随机端口 `TestServer`、事件录制与虚拟时钟 |
+| `@sunxjs/devtools` | 运行时依赖图、HTTP 路由与诊断检查模块（`DevToolsModule`） |
+| `@sunxjs/mcp` | Model Context Protocol（`2025-03-26`）服务端模块：`@McpServer`/`@McpTool`/`@McpResource`/`@McpPrompt`、Streamable HTTP（有界 LRU 会话、多 SSE 与去重）与 Stdio 传输 |
 
-仓库共有 38 个 workspace 包，均构建 ESM 与 `.d.ts`。上表除 HTTP 核心外，还列出 16 个可独立安装的 `@sunxjs/http-*` 中间件包。
+仓库共有 40 个 workspace 包，均构建 ESM 与 `.d.ts`。上表完整列出 24 个核心/基础设施包与 16 个可独立安装的 `@sunxjs/http-*` 中间件包。
 
 [HTTP 状态映射示例](./packages/http/README.md#从函数式路由到状态映射) 无需监听端口，可直接验证 GET 默认 200、POST 默认 201 与显式 202 的响应。
 
@@ -170,7 +172,7 @@ await app.stop();     // onApplicationShutdown（逆序）
 await app.close();    // scope dispose、onModuleDestroy、dispose、清理事件订阅
 ```
 
-`APPLICATION_LIFECYCLE` 提供应用级 `signal` 与 `onReady()`；`app.events` 是应用级事件总线；`app.config` 是只读配置读取器。异常类、事件名与日志字段的跨包约定见 [design/conventions.md](design/conventions.md)。
+`APPLICATION_LIFECYCLE` 提供应用级 `signal` 与 `onReady()`；`app.events` 是应用级事件总线；`app.config` 是只读配置读取器。核心异常类、生命周期契约与兼容性边界见 [packages/core/COMPATIBILITY.md](./packages/core/COMPATIBILITY.md)。
 
 ## 示例
 
@@ -203,16 +205,18 @@ bun run lint             # 使用 Bun 内置检查工具（bun lint）
 bun run lint:fix         # 自动修复可安全修复的 Lint 问题（bun lint --fix）
 bun run lint:check       # 严格 Lint 检查（0 警告）
 bun run commit           # 使用 cz-git (czg) 交互式生成规范 Commit
-bun run typecheck        # 全部 15 个包及配置文件 TypeScript 类型检查（bun check）
-bun run test             # 运行全部 15 个包测试套件
+bun run typecheck        # 全部 40 个 workspace 包及配置文件 TypeScript 类型检查（bun check）
+bun run type-tests       # 基于本地打包产物运行外部消费端类型与运行契约测试
+bun run test             # 运行全部 40 个 workspace 包测试套件
+bun run test:gate        # 运行 Core 与 HTTP 分发核心回归门禁
 bun run test:coverage    # 运行覆盖率统计
-bun run build            # 拓扑并行构建全部 15 个包（1:1 ESM .js + .d.ts）
+bun run build            # 拓扑并行构建全部 40 个 workspace 包（1:1 ESM .js + .d.ts）
 bun run pack:check       # 打包校验、严格 publint 与外部消费端冒烟测试
 bun run docs:dev         # 本地启动中英文 Rspress 文档站
 bun run docs:build       # 构建中英文文档站
 bun run changeset        # 记录发版变更集（Changesets 统一版本组）
-bun run release:dry-run  # 拓扑序模拟发布全部 15 个 @sunxjs/* 包
-bun run verify           # 一键执行完整本地 CI 门禁（build + fmt:check + lint:check + typecheck + docs:typecheck + test + pack:check）
+bun run release:dry-run  # 拓扑序模拟发布全部 40 个 @sunxjs/* 包
+bun run verify           # 一键执行完整本地 CI 门禁（build + fmt:check + lint:check + typecheck + docs:typecheck + test:gate + test + type-tests + pack:check）
 ```
 
 单独运行模块测试：
