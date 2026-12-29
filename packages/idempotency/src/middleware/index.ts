@@ -246,7 +246,8 @@ export class IdempotencyMiddleware implements HttpMiddleware {
       fingerprint = await fingerprintOpt(ctx);
     }
 
-    // 4. 尝试原子进入幂等执行（仅在 onConflict === "wait" 时读取 ctx.signal，避免无谓分配 AbortController）
+    // 4. 尝试原子进入幂等执行（仅在最终生效策略为 "wait" 时读取 ctx.signal，避免无谓分配 AbortController）
+    const effectiveOnConflict = opts.onConflict ?? this.#service.onConflict;
     let began;
     try {
       began = await this.#service.begin<SerializedHttpResponse>({
@@ -260,7 +261,7 @@ export class IdempotencyMiddleware implements HttpMiddleware {
         ...(opts.waitTimeout === undefined ? {} : { waitTimeout: opts.waitTimeout }),
         ...(opts.pollInterval === undefined ? {} : { pollInterval: opts.pollInterval }),
         ...(opts.failureMode === undefined ? {} : { failureMode: opts.failureMode }),
-        ...(opts.onConflict === "wait" ? { signal: ctx.signal } : {}),
+        ...(effectiveOnConflict === "wait" ? { signal: ctx.signal } : {}),
       });
     } catch (error) {
       mapIdempotencyErrorToHttp(error, retryAfterSeconds);

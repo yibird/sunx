@@ -4,6 +4,7 @@
 
 ## 核心特性
 
+- **非 HTTP 独立入口（`@sunxjs/idempotency/core`）**：为队列、RPC、定时任务与后台 Worker 提供不加载 `@sunxjs/http` 的独立子路径，导出 `IdempotencyService`、`createIdempotencyService`、`IdempotencyCoreModule`、`MemoryIdempotencyStore`、`RedisIdempotencyStore` 及全部错误与事件常量。为保持根入口 `@sunxjs/idempotency`（`@Idempotent` / `IdempotencyMiddleware` / `IdempotencyModule`）的既有兼容性，包的 `dependencies` 仍保留 `@sunxjs/http`（安装本包时仍会安装 `@sunxjs/http`），但仅导入 `@sunxjs/idempotency/core` 时在运行时与 `.d.ts` 类型声明图中均不会加载或依赖 `@sunxjs/http`。
 - **声明式 `@Idempotent` 装饰器**：可标注在 Controller 端点方法或整个 Controller 类上（支持 `@SkipIdempotency()` 单端点豁免），支持自定义 `key` 解析器、请求头名、`keyPrefix` 与路由隔离。
 - **Redis 连接复用与严格所有权边界**：`RedisIdempotencyStore` 可直接复用外部已有的 `Bun.RedisClient`（或兼容 `ioredis` 客户端），默认 `ownsClient = false`，应用关闭或存储关闭时绝不会误关共享连接。
 - **原子 Lua 脚本 + 栅栏令牌（Fencing Token）**：`acquire`、`complete`、`release`、`extend` 全部通过原子 Lua 脚本校验 `lockToken`，彻底杜绝分布式锁过期后的误覆盖与误删除。

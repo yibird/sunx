@@ -1,7 +1,7 @@
 import type { HttpContext } from "@sunxjs/http";
 import type { SerializedHttpResponse } from "./contracts.ts";
-import { IdempotencyKeyError } from "./errors.ts";
-import { isString, isUint8Array } from "@sunxjs/core/internal";
+import { isUint8Array } from "@sunxjs/core/internal";
+export { buildStorageKey, normalizeIdempotencyKey } from "./key.ts";
 
 /** 默认忽略缓存的 hop-by-hop 与敏感响应头（小写）。 */
 export const DEFAULT_IGNORED_RESPONSE_HEADERS: readonly string[] = Object.freeze([
@@ -20,9 +20,6 @@ export const DEFAULT_IGNORED_RESPONSE_HEADERS: readonly string[] = Object.freeze
 
 /** 不允许携带非空 body 的 HTTP 状态码（Fetch Response 规范要求）。 */
 const NULL_BODY_STATUSES = new Set([101, 204, 205, 304]);
-
-/** 控制字符检测正则（含 CR、LF、NUL 等 ASCII 控制字符）。 */
-const CONTROL_CHAR_RE = /[\x00-\x1F\x7F]/;
 
 /** 内部符号：在进程内 `MemoryIdempotencyStore` 与 `deserializeHttpResponse` 间直传原始 `Uint8Array`，免除 Base64 编解码开销。 */
 export const RAW_BODY_BYTES = Symbol.for("sunx.idempotency.rawBodyBytes");
@@ -60,50 +57,6 @@ export function getRawBodyBytes(value: unknown): Uint8Array | undefined {
   if (value === null || typeof value !== "object") return undefined;
   const raw = (value as Record<symbol, unknown>)[RAW_BODY_BYTES];
   return isUint8Array(raw) ? raw : undefined;
-}
-
-/** 校验并裁剪幂等键：拒绝空字符串、超长键以及包含控制字符的非法输入。 */
-export function normalizeIdempotencyKey(rawKey: string, maxKeyLength: number): string {
-  if (!isString(rawKey)) {
-    throw new IdempotencyKeyError("Idempotency key must be a string.");
-  }
-  if (CONTROL_CHAR_RE.test(rawKey)) {
-    throw new IdempotencyKeyError("Idempotency key must not contain control characters.");
-  }
-  const trimmed = rawKey.trim();
-  if (trimmed.length === 0) {
-    throw new IdempotencyKeyError("Idempotency key must not be empty.");
-  }
-  if (trimmed.length > maxKeyLength) {
-    throw new IdempotencyKeyError(
-      `Idempotency key exceeds maximum length of ${maxKeyLength} characters.`,
-    );
-  }
-  return trimmed;
-}
-
-/**
- * 组合内部存储键：按可选 `keyPrefix`、路由范围与调用主体作用域隔离，
- * 避免不同端点或不同认证用户使用相同客户端 Key 时发生碰撞。
- */
-export function buildStorageKey(parts: {
-  readonly rawKey: string;
-  readonly keyPrefix?: string;
-  readonly routeScope?: string;
-  readonly scope?: string;
-}): string {
-  const segments: string[] = [];
-  if (parts.keyPrefix !== undefined && parts.keyPrefix.length > 0) {
-    segments.push(parts.keyPrefix);
-  }
-  if (parts.routeScope !== undefined && parts.routeScope.length > 0) {
-    segments.push(parts.routeScope);
-  }
-  if (parts.scope !== undefined && parts.scope.length > 0) {
-    segments.push(parts.scope);
-  }
-  segments.push(parts.rawKey);
-  return segments.join(":");
 }
 
 /**

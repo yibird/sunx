@@ -24,7 +24,7 @@ import {
   IdempotencyStoreError,
 } from "../errors.ts";
 import { IDEMPOTENCY_EVENTS } from "../events.ts";
-import { normalizeIdempotencyKey } from "../fingerprint.ts";
+import { normalizeIdempotencyKey } from "../key.ts";
 import { MemoryIdempotencyStore } from "../stores/memory.ts";
 import { RedisIdempotencyStore, type RedisIdempotencyStoreOptions } from "../stores/redis/index.ts";
 import { IdempotencyOutcomes } from "./outcomes.ts";
@@ -195,6 +195,11 @@ export class IdempotencyService implements OnApplicationShutdown, OnModuleDestro
   /** 默认最大键长度。 */
   get maxKeyLength(): number {
     return this.#maxKeyLength;
+  }
+
+  /** 服务级默认并发冲突策略（`"reject"` 或 `"wait"`）。 */
+  get onConflict(): IdempotencyConflictStrategy {
+    return this.#onConflict;
   }
 
   /**
