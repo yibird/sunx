@@ -4,6 +4,7 @@ import { HttpFactory, HttpModule } from "@sunxjs/http";
 import { z } from "zod";
 import {
   defineMcpServer,
+  createMcpHttpHandlers,
   MCP_HOST,
   McpDefinitionError,
   McpErrorCode,
@@ -12,6 +13,7 @@ import {
   McpRegistry,
   McpResource,
   McpServer,
+  McpSessionTracker,
   McpTestClient,
   McpTool,
   runMcpStdio,
@@ -447,6 +449,374 @@ test("stdio transport handles split UTF-8 chunks, blank lines, notifications, an
     expect(JSON.parse(out[0]!).error.code).toBe(McpErrorCode.ParseError);
     expect(JSON.parse(out[1]!).id).toBe(7);
     expect(JSON.parse(out[1]!).result.content[0].text).toBe("你好-chunked");
+  } finally {
+    await app.close();
+  }
+});
+
+test("H05: MCP sessions enforce maxSessions LRU, lazy sessionTtlMs, unified multi-SSE ownership, shutdown cleanup, and preserve concurrent dedup", async () => {
+  let toolExecutions = 0;
+  let now = 10_000;
+
+  const SlowServer = defineMcpServer({ name: "H05Server" }, (s) => {
+    s.tool(
+      "work",
+      {
+        description: "Async work for dedup test",
+        inputSchema: z.object({ tag: z.string() }),
+      },
+      async ({ tag }) => {
+        toolExecutions++;
+        await Bun.sleep(15);
+        return { tag, execution: toolExecutions };
+      },
+    );
+  });
+
+  // 1. Unit-level McpSessionTracker: maxSessions LRU eviction + lazy TTL + multi-SSE ownership
+  const removedIds: string[] = [];
+  const tracker = new McpSessionTracker({
+    maxSessions: 2,
+    sessionTtlMs: 1_000,
+    now: () => now,
+    onRemove: (id) => removedIds.push(id),
+  });
+
+  const makeMockStream = () => {
+    let closed = false;
+    const listeners: Array<() => void> = [];
+    return {
+      stream: {
+        send: () => true,
+        close: () => {
+          if (closed) return;
+          closed = true;
+          for (const fn of [...listeners]) fn();
+        },
+        onClose: (fn: () => void) => {
+          if (closed) {
+            fn();
+            return () => {};
+          }
+          listeners.push(fn);
+          return () => {
+            const i = listeners.indexOf(fn);
+            if (i >= 0) listeners.splice(i, 1);
+          };
+        },
+        get closed() {
+          return closed;
+        },
+      },
+      isClosed: () => closed,
+    };
+  };
+
+  tracker.ensure("s1");
+  const s1a = makeMockStream();
+  const s1b = makeMockStream();
+  let s1aCleaned = 0;
+  let s1bCleaned = 0;
+  tracker.attachStream("s1", s1a.stream as never, () => s1aCleaned++);
+  tracker.attachStream("s1", s1b.stream as never, () => s1bCleaned++);
+  expect(tracker.get("s1")?.streams.size).toBe(2);
+
+  // Closing one SSE stream detaches only that stream and runs its disconnect cleanup.
+  s1a.stream.close();
+  expect(s1aCleaned).toBe(1);
+  expect(s1b.isClosed()).toBe(false);
+  expect(tracker.get("s1")?.streams.size).toBe(1);
+
+  tracker.ensure("s2");
+  const s2a = makeMockStream();
+  tracker.attachStream("s2", s2a.stream as never);
+
+  // Touch s1 so s2 becomes LRU; adding s3 evicts s2 and closes s2's SSE stream.
+  now += 100;
+  tracker.ensure("s1");
+  tracker.ensure("s3");
+  expect(tracker.size()).toBe(2);
+  expect(tracker.get("s2")).toBeUndefined();
+  expect(s2a.isClosed()).toBe(true);
+  expect(removedIds).toContain("s2");
+
+  // Lazy TTL expiration: advance beyond 1000ms -> s1 and s3 expire on next access, closing s1b.
+  now += 2_000;
+  expect(tracker.get("s1")).toBeUndefined();
+  expect(s1b.isClosed()).toBe(true);
+  expect(s1bCleaned).toBe(1);
+  expect(tracker.size()).toBe(0);
+
+  // 2. Full HTTP integration: multi-SSE on GET /mcp, DELETE closes all SSE streams,
+  //    concurrent tools/call dedup preserved, DELETE clears dedup cache, and app.close() cleans up.
+  const app = await HttpFactory.create(
+    defineModule({
+      name: "H05HttpApp",
+      providers: [SlowServer],
+      imports: [
+        HttpModule.forRoot(),
+        McpModule.forRoot({
+          path: "/mcp",
+          serverInfo: { name: "h05-http", version: "0.0.1" },
+          maxSessions: 2,
+          sessionTtlMs: 60_000,
+          servers: [SlowServer],
+        }),
+      ],
+    }),
+    { logger: false },
+  );
+  await app.bootstrap();
+  try {
+    // Concurrent tools/call dedup on same session + id executes tool once
+    const rpc = {
+      jsonrpc: "2.0",
+      id: "dedup-1",
+      method: "tools/call",
+      params: { name: "work", arguments: { tag: "alpha" } },
+    };
+    const [r1, r2] = await Promise.all([
+      app.inject({
+        method: "POST",
+        path: "/mcp",
+        headers: { "mcp-session-id": "sess-dedup" },
+        json: rpc,
+      }),
+      app.inject({
+        method: "POST",
+        path: "/mcp",
+        headers: { "mcp-session-id": "sess-dedup" },
+        json: rpc,
+      }),
+    ]);
+    expect(r1.status).toBe(200);
+    expect(r2.status).toBe(200);
+    expect(toolExecutions).toBe(1);
+    const body1 = (await r1.json()) as { result: unknown };
+    const body2 = (await r2.json()) as { result: unknown };
+    expect(body1.result).toEqual(body2.result);
+
+    // Attach 2 SSE streams to sess-dedup
+    const ac1 = new AbortController();
+    const ac2 = new AbortController();
+    const sse1 = await app.inject(
+      new Request("http://localhost/mcp", {
+        method: "GET",
+        headers: { "mcp-session-id": "sess-dedup" },
+        signal: ac1.signal,
+      }),
+    );
+    const sse2 = await app.inject(
+      new Request("http://localhost/mcp", {
+        method: "GET",
+        headers: { "mcp-session-id": "sess-dedup" },
+        signal: ac2.signal,
+      }),
+    );
+    expect(sse1.status).toBe(200);
+    expect(sse2.status).toBe(200);
+
+    // Abort SSE 1 -> SSE 1 ends; SSE 2 stays open until DELETE /mcp
+    const reader1 = sse1.body!.getReader();
+    const reader2 = sse2.body!.getReader();
+    // Drain initial comment + endpoint event from both streams
+    expect((await reader1.read()).done).toBe(false);
+    expect((await reader1.read()).done).toBe(false);
+    expect((await reader2.read()).done).toBe(false);
+    expect((await reader2.read()).done).toBe(false);
+
+    ac1.abort();
+    expect((await reader1.read()).done).toBe(true);
+
+    // DELETE /mcp must close SSE 2 AND clear dedup cache for sess-dedup
+    const delRes = await app.inject({
+      method: "DELETE",
+      path: "/mcp",
+      headers: { "mcp-session-id": "sess-dedup" },
+    });
+    expect(delRes.status).toBe(204);
+    expect((await reader2.read()).done).toBe(true);
+
+    // After DELETE, same id executes again (dedup cache was cleared)
+    const r3 = await app.inject({
+      method: "POST",
+      path: "/mcp",
+      headers: { "mcp-session-id": "sess-dedup" },
+      json: rpc,
+    });
+    expect(r3.status).toBe(200);
+    expect(toolExecutions).toBe(2);
+
+    // Open a fresh SSE stream and verify app.close() closes it cleanly
+    const sseShutdown = await app.inject({
+      method: "GET",
+      path: "/mcp",
+      headers: { "mcp-session-id": "sess-shutdown" },
+    });
+    const shutdownReader = sseShutdown.body!.getReader();
+    expect((await shutdownReader.read()).done).toBe(false);
+    expect((await shutdownReader.read()).done).toBe(false);
+    await app.close();
+    expect((await shutdownReader.read()).done).toBe(true);
+  } finally {
+    await app.close();
+  }
+
+  // Option validation
+  expect(() => new McpSessionTracker({ maxSessions: 0 })).toThrow(McpDefinitionError);
+  expect(() => new McpSessionTracker({ sessionTtlMs: -1 })).toThrow(McpDefinitionError);
+  expect(typeof createMcpHttpHandlers).toBe("function");
+
+  // Blank sessionId in attachStream must use the ensured UUID record.id instead of crashing
+  const blankTracker = new McpSessionTracker();
+  const blankStream = makeMockStream();
+  blankTracker.attachStream("   ", blankStream.stream as never);
+  expect(blankTracker.size()).toBe(1);
+  blankTracker.close();
+  expect(blankStream.isClosed()).toBe(true);
+});
+
+test("H05 review: binds in-flight & completed dedup to session record lifecycle so late completions never pollute replacement sessions", async () => {
+  let now = 1_000;
+  let calls = 0;
+  const gates: Array<ReturnType<typeof Promise.withResolvers<string>>> = [];
+
+  const GatedServer = defineMcpServer({ name: "GatedDedupServer" }, (s) => {
+    s.tool(
+      "gated",
+      {
+        description: "Gated async tool",
+        inputSchema: z.object({ tag: z.string() }),
+      },
+      async ({ tag }) => {
+        const callIndex = ++calls;
+        const gate = Promise.withResolvers<string>();
+        gates.push(gate);
+        const value = await gate.promise;
+        return { callIndex, tag, value };
+      },
+    );
+  });
+
+  const app = createApp(
+    defineModule({
+      name: "H05DedupLifecycleMod",
+      providers: [GatedServer],
+      imports: [
+        McpModule.forRoot({
+          http: false,
+          serverInfo: { name: "gated-dedup", version: "0.0.1" },
+          servers: [GatedServer],
+        }),
+      ],
+    }),
+  );
+  await app.init();
+  try {
+    const handlers = createMcpHttpHandlers(app.get(MCP_HOST), {
+      maxSessions: 2,
+      sessionTtlMs: 1_000,
+      now: () => now,
+    });
+
+    const makeCtx = (sessionId: string, body?: unknown) => {
+      const headers = new Headers({ "mcp-session-id": sessionId });
+      const request = new Request("http://localhost/mcp", {
+        method: body === undefined ? "DELETE" : "POST",
+        headers,
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      return {
+        request,
+        headers,
+        signal: request.signal,
+        onAbort: () => () => {},
+      } as never;
+    };
+
+    const rpc = {
+      jsonrpc: "2.0",
+      id: "same-id",
+      method: "tools/call",
+      params: { name: "gated", arguments: { tag: "v" } },
+    };
+
+    // 1. Normal lifecycle: concurrent calls within same session coalesce, and completed result replays.
+    const p1a = handlers.post(makeCtx("s-normal", rpc));
+    const p1b = handlers.post(makeCtx("s-normal", rpc));
+    await Bun.sleep(5);
+    expect(calls).toBe(1);
+    gates[0]!.resolve("first-live");
+    const [r1a, r1b] = await Promise.all([p1a, p1b]);
+    const j1a = (await r1a.json()) as { result: { content: Array<{ text: string }> } };
+    const j1b = (await r1b.json()) as { result: { content: Array<{ text: string }> } };
+    expect(j1a.result).toEqual(j1b.result);
+    expect(j1a.result.content[0]!.text).toContain("first-live");
+
+    // Replay from completed cache without calling tool again
+    const r1c = await handlers.post(makeCtx("s-normal", rpc));
+    expect(calls).toBe(1);
+    const j1c = (await r1c.json()) as { result: { content: Array<{ text: string }> } };
+    expect(j1c.result).toEqual(j1a.result);
+
+    // 2. DELETE while in-flight: replacement session with SAME sessionId does NOT coalesce onto old task,
+    //    and old task finishing late MUST NOT overwrite replacement session's completed cache!
+    const oldP = handlers.post(makeCtx("s-reused", rpc));
+    await Bun.sleep(5);
+    expect(calls).toBe(2);
+    const oldGate = gates[1]!;
+
+    // Delete s-reused while call #2 is still in-flight
+    handlers.del(makeCtx("s-reused"));
+
+    // New call on SAME sessionId + SAME id creates a fresh record and runs call #3 (does not await oldP!)
+    const newP = handlers.post(makeCtx("s-reused", rpc));
+    await Bun.sleep(5);
+    expect(calls).toBe(3);
+    const newGate = gates[2]!;
+
+    // Resolve OLD task first (late completion after replacement session exists)
+    oldGate.resolve("stale-old-result");
+    const oldRes = (await (await oldP).json()) as { result: { content: Array<{ text: string }> } };
+    expect(oldRes.result.content[0]!.text).toContain("stale-old-result");
+
+    // Now resolve NEW task and verify subsequent replay returns NEW result, never stale-old-result!
+    newGate.resolve("fresh-new-result");
+    const newRes = (await (await newP).json()) as { result: { content: Array<{ text: string }> } };
+    expect(newRes.result.content[0]!.text).toContain("fresh-new-result");
+
+    const replayNew = (await (await handlers.post(makeCtx("s-reused", rpc))).json()) as {
+      result: { content: Array<{ text: string }> };
+    };
+    expect(calls).toBe(3);
+    expect(replayNew.result.content[0]!.text).toContain("fresh-new-result");
+
+    // 3. TTL expiration while in-flight: late completion MUST NOT populate replacement record
+    const expOldP = handlers.post(makeCtx("s-exp", rpc));
+    await Bun.sleep(5);
+    expect(calls).toBe(4);
+    const expOldGate = gates[3]!;
+
+    now += 2_000; // expires s-exp on next ensure()
+    // Ensure replacement session "s-exp" exists BEFORE old task finishes
+    const expRec = handlers.sessions.ensure("s-exp");
+    expect(expRec.id).toBe("s-exp");
+
+    // Old task finishes late
+    expOldGate.resolve("expired-stale");
+    await expOldP;
+
+    // A fresh call on replacement s-exp MUST execute (call #5), NOT replay "expired-stale"!
+    const expNewP = handlers.post(makeCtx("s-exp", rpc));
+    await Bun.sleep(5);
+    expect(calls).toBe(5);
+    gates[4]!.resolve("post-expiry-fresh");
+    const expNewRes = (await (await expNewP).json()) as {
+      result: { content: Array<{ text: string }> };
+    };
+    expect(expNewRes.result.content[0]!.text).toContain("post-expiry-fresh");
+
+    handlers.close();
   } finally {
     await app.close();
   }

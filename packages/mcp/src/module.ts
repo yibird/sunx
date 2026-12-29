@@ -12,7 +12,7 @@ import {
   type ScopeContext,
 } from "@sunxjs/core";
 import { defineController, type MetadataKey, type MiddlewareInput } from "@sunxjs/http";
-import { createMcpHttpHandlers } from "./http-transport.ts";
+import { createMcpHttpHandlers, validateMcpSessionOptions } from "./http-transport.ts";
 import type { McpProtocolHost } from "./protocol.ts";
 import { isAnyMcpServerClass, McpRegistry } from "./registry.ts";
 import type { McpServerInfo } from "./types.ts";
@@ -32,6 +32,10 @@ export interface McpModuleOptions {
   readonly imports?: readonly ModuleInput[];
   /** Expose MCP controller on HTTP. Default: `true`. */
   readonly http?: boolean;
+  /** Maximum concurrent tracked HTTP sessions (LRU eviction when exceeded). Default: `1_000`. */
+  readonly maxSessions?: number;
+  /** Idle HTTP session TTL in milliseconds (`0` disables expiration). Default: `1_800_000`. */
+  readonly sessionTtlMs?: number;
   /** Register as global module. Default: `false`. */
   readonly global?: boolean;
 }
@@ -39,12 +43,22 @@ export interface McpModuleOptions {
 export const MCP_REGISTRY = createToken<McpRegistry>("sunx:mcp:registry");
 export const MCP_HOST = createToken<McpProtocolHost>("sunx:mcp:host");
 
+const MCP_HTTP_HANDLERS = createToken<
+  ReturnType<typeof createMcpHttpHandlers> & {
+    onApplicationShutdown(): void;
+    onModuleDestroy(): void;
+  }
+>("sunx:mcp:http-handlers");
 const MCP_BASE = defineModule({ name: "McpModule" });
 const OPENAPI_EXCLUDE_META_KEY = Symbol.for("sunx:openapi:exclude") as MetadataKey<boolean>;
 
 export class McpModule {
   /** Registers an MCP server runtime with optional Streamable HTTP endpoint mounted on `@sunxjs/http`. */
   static forRoot(options: McpModuleOptions): DynamicModule {
+    validateMcpSessionOptions({
+      maxSessions: options.maxSessions,
+      sessionTtlMs: options.sessionTtlMs,
+    });
     const mountPath = options.path ?? "/mcp";
     const registry = new McpRegistry();
 
@@ -91,22 +105,40 @@ export class McpModule {
     const providers: ProviderLike[] = [{ provide: MCP_REGISTRY, useValue: registry }, hostProvider];
 
     if (options.http !== false) {
+      const httpHandlersProvider = {
+        provide: MCP_HTTP_HANDLERS,
+        inject: [MCP_HOST],
+        useFactory: (host: McpProtocolHost) => {
+          const handlers = createMcpHttpHandlers(host, {
+            maxSessions: options.maxSessions,
+            sessionTtlMs: options.sessionTtlMs,
+          });
+          return {
+            ...handlers,
+            onApplicationShutdown(): void {
+              handlers.close();
+            },
+            onModuleDestroy(): void {
+              handlers.close();
+            },
+          };
+        },
+      };
       const McpHttpController = defineController(
         {
           name: "McpHttpController",
           path: mountPath,
-          inject: [MCP_HOST],
+          inject: [MCP_HTTP_HANDLERS],
           metadata: [[OPENAPI_EXCLUDE_META_KEY, true]],
           ...(options.middleware ? { middleware: options.middleware } : {}),
         },
-        (r, host) => {
-          const handlers = createMcpHttpHandlers(host);
+        (r, handlers) => {
           r.post("/", (ctx) => handlers.post(ctx));
           r.get("/", (ctx) => handlers.get(ctx));
           r.delete("/", (ctx) => handlers.del(ctx));
         },
       );
-      providers.push(McpHttpController);
+      providers.push(httpHandlersProvider, McpHttpController);
     }
 
     (mod.providers as ProviderLike[]).push(...providers);

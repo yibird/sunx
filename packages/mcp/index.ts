@@ -7,6 +7,11 @@ export type {
 } from "./src/functional.ts";
 export { McpDefinitionError, McpError, McpErrorCode } from "./src/errors.ts";
 export { createMcpHttpHandlers, McpSessionTracker } from "./src/http-transport.ts";
+export type {
+  McpHttpHandlerOptions,
+  McpSessionRecord,
+  McpSessionTrackerOptions,
+} from "./src/http-transport.ts";
 export { MCP_HOST, MCP_REGISTRY, McpModule } from "./src/module.ts";
 export type { McpModuleOptions } from "./src/module.ts";
 export { handleMcpMessage, handleMcpPayload } from "./src/protocol.ts";
