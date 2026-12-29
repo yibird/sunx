@@ -92,6 +92,7 @@ export class DevToolsModule {
 
     const traceMw = createTraceMiddleware(collector, basePath);
     const dashboardHtml = renderDevToolsHtml(basePath);
+    const inFlightTriggers = new Set<string>();
 
     const DevToolsController = defineController(
       {
@@ -134,8 +135,58 @@ export class DevToolsModule {
         r.post("/api/schedules/:id/trigger", async (ctx) => {
           const scheduler = collector.getScheduler();
           if (!scheduler) return json({ error: "No scheduler attached." }, { status: 404 });
-          await scheduler.trigger(ctx.params.id ?? "");
-          return json({ ok: true, id: ctx.params.id });
+          const id = ctx.params.id ?? "";
+          if (inFlightTriggers.has(id)) {
+            return json({ ok: false, id, skipped: true, reason: "in-flight" }, { status: 409 });
+          }
+          inFlightTriggers.add(id);
+          try {
+            const result = await scheduler.trigger(id);
+            if (
+              result &&
+              typeof result === "object" &&
+              "status" in result &&
+              (result as { status?: unknown }).status === "skipped"
+            ) {
+              return json(
+                {
+                  ok: false,
+                  id,
+                  skipped: true,
+                  reason: (result as { skipReason?: unknown }).skipReason ?? "skipped",
+                },
+                { status: 409 },
+              );
+            }
+            return json({ ok: true, id });
+          } catch (error) {
+            const name = error instanceof Error ? error.name : "";
+            if (name === "ScheduleNotFoundError") {
+              return json(
+                {
+                  ok: false,
+                  id,
+                  error: error instanceof Error ? error.message : "Schedule not found.",
+                },
+                { status: 404 },
+              );
+            }
+            if (name === "ScheduleFinishedError") {
+              return json(
+                {
+                  ok: false,
+                  id,
+                  skipped: true,
+                  reason: "finished",
+                  error: error instanceof Error ? error.message : "Schedule already finished.",
+                },
+                { status: 409 },
+              );
+            }
+            throw error;
+          } finally {
+            inFlightTriggers.delete(id);
+          }
         });
         r.sse("/api/events", (ctx) => {
           const stream = new SseStream();
