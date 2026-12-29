@@ -1116,6 +1116,26 @@ describe("StorageModule", () => {
     await wrapped.cancel("not-needed");
     expect(readerAcquired).toBe(false);
     expect(cancelled).toBe(true);
+
+    // M03: enforceMaxObjectSize releases underlying reader lock when a subsequent pull read rejects
+    let step = 0;
+    const failingSource = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        step++;
+        if (step === 1) {
+          controller.enqueue(new Uint8Array([1, 2]));
+          return;
+        }
+        controller.error(new Error("source-pull-failed"));
+      },
+    });
+    const guarded = enforceMaxObjectSize(failingSource, 100) as ReadableStream<Uint8Array>;
+    const reader = guarded.getReader();
+    const first = await reader.read();
+    expect(first.value).toEqual(new Uint8Array([1, 2]));
+    await expect(reader.read()).rejects.toThrow("source-pull-failed");
+    reader.releaseLock();
+    expect(failingSource.locked).toBe(false);
   });
 
   test("StorageManager and StorageModule accept bare StorageDriver instances in disks and reject defaultDisk typo", async () => {

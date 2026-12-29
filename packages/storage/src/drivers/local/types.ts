@@ -18,6 +18,11 @@ export interface LocalStorageDriverOptions {
   readonly cleanupEmptyDirs?: boolean;
   /** 根目录不存在时是否在写入操作前自动创建，默认 `true`。 */
   readonly ensureRoot?: boolean;
+  /**
+   * 隔离内部元数据目录路径（用于存放 `customMetadata` 与非默认 `contentType`）；
+   * 默认在 `<root>/.sunx-meta` 下惰性创建，可配置到 `root` 之外以保持数据目录完全纯净。
+   */
+  readonly metadataDir?: string;
   /** 可选自定义预签名 URL 回调（例如接入自建签名下载网关）；未配置时 `presign()` 抛出 `StorageCapabilityError`。 */
   readonly presign?: (key: string, options?: StoragePresignOptions) => string | Promise<string>;
 }

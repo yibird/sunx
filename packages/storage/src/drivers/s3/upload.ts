@@ -1,3 +1,5 @@
+import { isUint8Array } from "@sunxjs/core/internal";
+
 export function prependChunkStream(
   firstChunk: Uint8Array,
   reader: {
@@ -7,30 +9,59 @@ export function prependChunkStream(
   },
 ): ReadableStream<Uint8Array> {
   let sentFirst = false;
+  let released = false;
+  const release = (): void => {
+    if (released) return;
+    released = true;
+    try {
+      reader.releaseLock();
+    } catch {
+      // 忽略已释放状态。
+    }
+  };
+
   return new ReadableStream<Uint8Array>({
     async pull(controller) {
-      if (!sentFirst) {
-        sentFirst = true;
-        if (firstChunk.byteLength > 0) {
-          controller.enqueue(firstChunk);
-          return;
+      try {
+        if (!sentFirst) {
+          sentFirst = true;
+          if (!isUint8Array(firstChunk)) {
+            throw new TypeError("S3 stream yielded a non-Uint8Array chunk.");
+          }
+          if (firstChunk.byteLength > 0) {
+            controller.enqueue(firstChunk);
+            return;
+          }
         }
-      }
-      const { done, value } = await reader.read();
-      if (done) {
-        reader.releaseLock();
-        controller.close();
-        return;
-      }
-      if (value !== undefined && value.byteLength > 0) {
-        controller.enqueue(value);
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) {
+            release();
+            controller.close();
+            return;
+          }
+          if (value !== undefined) {
+            if (!isUint8Array(value)) {
+              throw new TypeError("S3 stream yielded a non-Uint8Array chunk.");
+            }
+            if (value.byteLength > 0) {
+              controller.enqueue(value);
+              return;
+            }
+          }
+        }
+      } catch (error) {
+        release();
+        throw error;
       }
     },
     async cancel(reason) {
       try {
-        await reader.cancel(reason);
+        if (!released) {
+          await reader.cancel(reason);
+        }
       } finally {
-        reader.releaseLock();
+        release();
       }
     },
   });

@@ -1,7 +1,7 @@
 import path from "node:path";
 import type { StorageObjectMetadata } from "../../contracts.ts";
 import { compareStorageKeys } from "../../list.ts";
-import { TEMP_FILE_PREFIX, META_FILE_SUFFIX, isErrnoWithCode, isContainedPath } from "./paths.ts";
+import { TEMP_FILE_PREFIX, isErrnoWithCode, isContainedPath } from "./paths.ts";
 import type {
   SidecarMetadata,
   LocalDriverDirentLike,
@@ -13,6 +13,7 @@ import type {
 
 interface DirectoryListingHost {
   readonly fs: LocalDriverFsOps;
+  readonly isInternalMetaPath: (realRoot: string, fullPath: string) => boolean;
   readonly buildStatMetadata: (
     key: string,
     size: number,
@@ -59,6 +60,9 @@ export class DirectoryListing {
     let current = realRoot;
     for (const segment of segments) {
       const next = path.join(current, segment);
+      if (this.host.isInternalMetaPath(realRoot, next)) {
+        return undefined;
+      }
       let info: LocalDriverStatsLike;
       try {
         info = await this.host.fs.lstat(next);
@@ -69,12 +73,16 @@ export class DirectoryListing {
       if (info.isSymbolicLink()) {
         const linked = await this.#resolveContainedSymlink(realRoot, next);
         if (!linked || !linked.stat.isDirectory()) return undefined;
+        if (this.host.isInternalMetaPath(realRoot, linked.path)) return undefined;
         current = linked.path;
       } else if (info.isDirectory()) {
         current = next;
       } else {
         return undefined;
       }
+    }
+    if (this.host.isInternalMetaPath(realRoot, current)) {
+      return undefined;
     }
     return { dirPath: current, relativeDirPrefix: staticDirPrefix };
   }
@@ -120,10 +128,13 @@ export class DirectoryListing {
 
       const subDirs: string[] = [];
       for (const entry of entries) {
-        if (entry.name.startsWith(TEMP_FILE_PREFIX) || entry.name.endsWith(META_FILE_SUFFIX)) {
+        if (entry.name.startsWith(TEMP_FILE_PREFIX)) {
           continue;
         }
         const fullPath = path.join(dirPath, entry.name);
+        if (this.host.isInternalMetaPath(realRoot, fullPath)) {
+          continue;
+        }
         if (entry.isFile()) return true;
         if (entry.isDirectory()) {
           subDirs.push(fullPath);
@@ -169,10 +180,13 @@ export class DirectoryListing {
 
       const walkEntries: WalkEntry[] = [];
       for (const entry of entries) {
-        if (entry.name.startsWith(TEMP_FILE_PREFIX) || entry.name.endsWith(META_FILE_SUFFIX)) {
+        if (entry.name.startsWith(TEMP_FILE_PREFIX)) {
           continue;
         }
         const fullPath = path.join(dirPath, entry.name);
+        if (this.host.isInternalMetaPath(realRoot, fullPath)) {
+          continue;
+        }
 
         if (entry.isDirectory()) {
           walkEntries.push({

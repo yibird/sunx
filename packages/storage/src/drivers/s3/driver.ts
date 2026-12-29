@@ -187,28 +187,43 @@ export class S3StorageDriver implements StorageDriver {
     });
   }
 
+  /**
+   * 读取对象内容流与完整对象元数据（`metadata.size` 始终表示完整对象字节大小，含 Range 与空范围）。
+   *
+   * `Bun.S3File.stream()` 仅返回 `ReadableStream<Uint8Array>` 而不暴露 `Content-Length` / `Content-Range`
+   * 响应头，且驱动禁止为了获知长度而全量缓冲对象体；因此采用显式 `stat()`（`HEAD`）回退：
+   * - 缺失对象、0 字节对象、空范围（`start === end`）及越界范围（`start >= size`）均在单次 `HEAD`（1 RTT）内直接完成；
+   * - 非空流式读取执行 `HEAD + GET`（2 RTT），不缓冲整个对象；并发覆盖写场景下 `metadata` 与 `body` 分别对应 `HEAD` 与 `GET` 时刻的快照；
+   * - 若 Range 请求在 `HEAD` 与 `GET` 之间遭遇对象并发缩容或删除而返回 `416`，则补发一次 `HEAD`（共 3 RTT）刷新最新 `metadata`（对象已消失时返回 `undefined`）。
+   */
   async get(key: string, options?: StorageGetOptions): Promise<StorageReadResult | undefined> {
     const normalizedKey = normalizeStorageKey(key, { maxKeyLength: this.#maxKeyLength });
     assertValidRange(options?.range);
 
+    const metadata = await this.#statNormalized(normalizedKey);
+    if (metadata === undefined) return undefined;
+
+    if (metadata.size === 0) {
+      return Object.freeze({
+        body: bytesToStream(new Uint8Array(0)),
+        metadata,
+      });
+    }
+
     let targetFile = this.#client.file(normalizedKey);
     if (options?.range !== undefined) {
       const { start, end } = options.range;
-      // 对明确空范围直接返回空流，避免触发非法 S3 Range 请求。
-      if (end !== undefined && start === end) {
+      // 对明确空范围或越界范围直接返回空流并保留完整对象 metadata.size，避免多余的 416 请求。
+      if (start >= metadata.size || (end !== undefined && start === end)) {
         return Object.freeze({
           body: bytesToStream(new Uint8Array(0)),
-          metadata: freezeMetadata({
-            key: normalizedKey,
-            size: 0,
-            contentType: inferContentType(normalizedKey),
-          }),
+          metadata,
         });
       }
       targetFile = end === undefined ? targetFile.slice(start) : targetFile.slice(start, end);
     }
 
-    // 单次 GET 往返：直接消费流首块以识别 404/NoSuchKey，避免先发 HEAD 再发 GET。
+    // 仅预读首块以在返回流前识别 HEAD 与 GET 之间的并发删除（404）或缩容（416），不缓冲整个对象。
     const reader = targetFile.stream().getReader();
     let first: { readonly done: boolean; readonly value?: Uint8Array };
     try {
@@ -221,38 +236,41 @@ export class S3StorageDriver implements StorageDriver {
       }
       if (isS3NotFoundError(error)) return undefined;
       if (options?.range !== undefined && isS3InvalidRangeError(error)) {
+        const latest = await this.#statNormalized(normalizedKey);
+        if (latest === undefined) return undefined;
         return Object.freeze({
           body: bytesToStream(new Uint8Array(0)),
-          metadata: freezeMetadata({
-            key: normalizedKey,
-            size: 0,
-            contentType: inferContentType(normalizedKey),
-          }),
+          metadata: latest,
         });
       }
       throw error;
     }
 
     if (first.done) {
-      reader.releaseLock();
+      try {
+        reader.releaseLock();
+      } catch {
+        // 忽略已释放锁。
+      }
       return Object.freeze({
         body: bytesToStream(new Uint8Array(0)),
-        metadata: freezeMetadata({
-          key: normalizedKey,
-          size: 0,
-          contentType: inferContentType(normalizedKey),
-        }),
+        metadata,
       });
+    }
+
+    if (first.value !== undefined && !isUint8Array(first.value)) {
+      try {
+        reader.releaseLock();
+      } catch {
+        // 忽略已释放锁。
+      }
+      throw new TypeError("S3 stream yielded a non-Uint8Array chunk.");
     }
 
     const firstChunk = first.value ?? new Uint8Array(0);
     return Object.freeze({
       body: prependChunkStream(firstChunk, reader),
-      metadata: freezeMetadata({
-        key: normalizedKey,
-        size: firstChunk.byteLength,
-        contentType: inferContentType(normalizedKey),
-      }),
+      metadata,
     });
   }
 

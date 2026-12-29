@@ -1,5 +1,5 @@
 import path from "node:path";
-import { copyFile, readFile, rename, rm, stat } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rename, rm, stat } from "node:fs/promises";
 import type {
   StorageCopyOptions,
   StorageData,
@@ -33,7 +33,13 @@ import {
 import { decodeStorageCursor, encodeStorageCursor, normalizeListParams } from "../../list.ts";
 import { LocalPaths } from "./resolve.ts";
 import { DirectoryListing } from "./listing.ts";
-import { TEMP_FILE_PREFIX, META_FILE_SUFFIX, isErrnoWithCode, statEtag } from "./paths.ts";
+import {
+  TEMP_FILE_PREFIX,
+  isContainedPath,
+  isErrnoWithCode,
+  metadataFilePath,
+  statEtag,
+} from "./paths.ts";
 import {
   type SidecarMetadata,
   type LocalStorageDriverOptions,
@@ -65,6 +71,7 @@ export class LocalStorageDriver implements StorageDriver {
   readonly #presign:
     ((key: string, options?: StoragePresignOptions) => string | Promise<string>) | undefined;
   readonly #fs: LocalDriverFsOps;
+  readonly #keyLocks = new Map<string, Promise<void>>();
 
   constructor(options: LocalStorageDriverOptions, fsOps?: Partial<LocalDriverFsOps>) {
     if (
@@ -94,25 +101,46 @@ export class LocalStorageDriver implements StorageDriver {
     if (options.presign !== undefined && !isFunc(options.presign)) {
       throw new StorageConfigurationError("LocalStorageDriver presign must be a function.");
     }
+    let metadataDir: string | undefined;
+    if (options.metadataDir !== undefined) {
+      if (
+        !isString(options.metadataDir) ||
+        options.metadataDir.trim().length === 0 ||
+        options.metadataDir.includes("\0")
+      ) {
+        throw new StorageConfigurationError(
+          "LocalStorageDriver metadataDir must be a non-empty valid directory path.",
+        );
+      }
+      metadataDir = path.resolve(options.metadataDir);
+    }
 
     this.name = options.name?.trim() || "local";
     this.#root = path.resolve(options.root);
+    if (metadataDir !== undefined && isContainedPath(metadataDir, this.#root)) {
+      throw new StorageConfigurationError(
+        "LocalStorageDriver metadataDir must not equal or contain root directory.",
+      );
+    }
     this.#maxKeyLength = options.maxKeyLength ?? DEFAULT_MAX_KEY_LENGTH;
     this.#cleanupEmptyDirs = options.cleanupEmptyDirs ?? false;
     this.#ensureRoot = options.ensureRoot ?? true;
     this.#presign = options.presign;
     this.#fs = fsOps ? { ...DEFAULT_FS_OPS, ...fsOps } : DEFAULT_FS_OPS;
 
-    this.#listing = new DirectoryListing({
-      fs: this.#fs,
-      buildStatMetadata: this.#buildStatMetadata.bind(this),
-    });
-
     this.#paths = new LocalPaths({
       root: this.#root,
+      metadataDir,
       cleanupEmptyDirs: this.#cleanupEmptyDirs,
       ensureRoot: this.#ensureRoot,
       fs: this.#fs,
+    });
+
+    this.#listing = new DirectoryListing({
+      fs: this.#fs,
+      isInternalMetaPath: (realRoot, fullPath) =>
+        this.#paths.isInternalMetaPath(realRoot, fullPath),
+      buildStatMetadata: this.#buildStatMetadata.bind(this),
     });
   }
 
@@ -127,49 +155,51 @@ export class LocalStorageDriver implements StorageDriver {
     options?: StoragePutOptions,
   ): Promise<StorageObjectMetadata> {
     const normalizedKey = normalizeStorageKey(key, { maxKeyLength: this.#maxKeyLength });
-    const prepared = await this.#paths.preparePath(normalizedKey, true);
-    const realParent = await this.#paths.ensureParentDir(prepared, normalizedKey);
+    return this.#withKeyLock(normalizedKey, async () => {
+      const prepared = await this.#paths.preparePath(normalizedKey, true);
+      const realParent = await this.#paths.ensureParentDir(prepared, normalizedKey);
 
-    const tmpPath = path.join(realParent, `${TEMP_FILE_PREFIX}${crypto.randomUUID()}`);
-    try {
-      if (isReadableStream(data)) {
-        await this.#writeStreamToFile(tmpPath, data);
-      } else {
-        const bytes = await toUint8Array(data);
-        await Bun.write(tmpPath, bytes);
+      const tmpPath = path.join(realParent, `${TEMP_FILE_PREFIX}${crypto.randomUUID()}`);
+      try {
+        if (isReadableStream(data)) {
+          await this.#writeStreamToFile(tmpPath, data);
+        } else {
+          const bytes = await toUint8Array(data);
+          await Bun.write(tmpPath, bytes);
+        }
+        await rename(tmpPath, prepared.targetPath);
+      } catch (error) {
+        await rm(tmpPath, { force: true }).catch(() => undefined);
+        throw error;
       }
-      await rename(tmpPath, prepared.targetPath);
-    } catch (error) {
-      await rm(tmpPath, { force: true }).catch(() => undefined);
-      throw error;
-    }
 
-    const inferredContentType = inferContentType(normalizedKey);
-    const resolvedContentType = options?.contentType ?? inferredContentType;
-    const customMetadata =
-      options?.customMetadata !== undefined && Object.keys(options.customMetadata).length > 0
-        ? { ...options.customMetadata }
-        : undefined;
-    const sidecar: SidecarMetadata | undefined =
-      customMetadata !== undefined ||
-      (options?.contentType !== undefined && options.contentType !== inferredContentType)
-        ? {
-            ...(options?.contentType !== undefined && options.contentType !== inferredContentType
-              ? { contentType: options.contentType }
-              : {}),
-            ...(customMetadata !== undefined ? { customMetadata } : {}),
-          }
-        : undefined;
-    await this.#writeSidecar(prepared.targetPath, realParent, sidecar);
+      const inferredContentType = inferContentType(normalizedKey);
+      const resolvedContentType = options?.contentType ?? inferredContentType;
+      const customMetadata =
+        options?.customMetadata !== undefined && Object.keys(options.customMetadata).length > 0
+          ? { ...options.customMetadata }
+          : undefined;
+      const sidecar: SidecarMetadata | undefined =
+        customMetadata !== undefined ||
+        (options?.contentType !== undefined && options.contentType !== inferredContentType)
+          ? {
+              ...(options?.contentType !== undefined && options.contentType !== inferredContentType
+                ? { contentType: options.contentType }
+                : {}),
+              ...(customMetadata !== undefined ? { customMetadata } : {}),
+            }
+          : undefined;
+      await this.#writeMetadata(prepared.realRoot, normalizedKey, sidecar);
 
-    const fileStat = await stat(prepared.targetPath);
-    return freezeMetadata({
-      key: normalizedKey,
-      size: fileStat.size,
-      contentType: resolvedContentType,
-      etag: statEtag(fileStat.size, fileStat.mtimeMs),
-      lastModified: fileStat.mtime,
-      ...(customMetadata !== undefined ? { customMetadata } : {}),
+      const fileStat = await stat(prepared.targetPath);
+      return freezeMetadata({
+        key: normalizedKey,
+        size: fileStat.size,
+        contentType: resolvedContentType,
+        etag: statEtag(fileStat.size, fileStat.mtimeMs),
+        lastModified: fileStat.mtime,
+        ...(customMetadata !== undefined ? { customMetadata } : {}),
+      });
     });
   }
 
@@ -183,7 +213,7 @@ export class LocalStorageDriver implements StorageDriver {
     const fileStat = await this.#paths.resolveTargetStat(prepared);
     if (!fileStat || !fileStat.isFile()) return undefined;
 
-    const sidecar = await this.#readSidecar(prepared.targetPath);
+    const sidecar = await this.#readMetadata(prepared.realRoot, normalizedKey);
     const metadata = this.#buildStatMetadata(
       normalizedKey,
       fileStat.size,
@@ -218,7 +248,7 @@ export class LocalStorageDriver implements StorageDriver {
 
     const fileStat = await this.#paths.resolveTargetStat(prepared);
     if (!fileStat || !fileStat.isFile()) return undefined;
-    const sidecar = await this.#readSidecar(prepared.targetPath);
+    const sidecar = await this.#readMetadata(prepared.realRoot, normalizedKey);
     return this.#buildStatMetadata(
       normalizedKey,
       fileStat.size,
@@ -229,13 +259,16 @@ export class LocalStorageDriver implements StorageDriver {
   }
 
   async exists(key: string): Promise<boolean> {
-    return (await this.stat(key)) !== undefined;
+    const normalizedKey = normalizeStorageKey(key, { maxKeyLength: this.#maxKeyLength });
+    const prepared = await this.#paths.tryPrepareExistingPath(normalizedKey);
+    if (!prepared) return false;
+    const fileStat = await this.#paths.resolveTargetStat(prepared);
+    return Boolean(fileStat?.isFile());
   }
 
   async delete(key: string): Promise<boolean> {
-    return this.#paths.deleteNormalized(
-      normalizeStorageKey(key, { maxKeyLength: this.#maxKeyLength }),
-    );
+    const normalizedKey = normalizeStorageKey(key, { maxKeyLength: this.#maxKeyLength });
+    return this.#withKeyLock(normalizedKey, () => this.#paths.deleteNormalized(normalizedKey));
   }
 
   async deleteMany(keys: readonly string[]): Promise<number> {
@@ -246,7 +279,9 @@ export class LocalStorageDriver implements StorageDriver {
     let deleted = 0;
     for (let i = 0; i < uniqueKeys.length; i += DELETE_MANY_CONCURRENCY) {
       const batch = uniqueKeys.slice(i, i + DELETE_MANY_CONCURRENCY);
-      const results = await Promise.all(batch.map((key) => this.#paths.deleteNormalized(key)));
+      const results = await Promise.all(
+        batch.map((key) => this.#withKeyLock(key, () => this.#paths.deleteNormalized(key))),
+      );
       for (const removed of results) {
         if (removed) deleted++;
       }
@@ -264,59 +299,61 @@ export class LocalStorageDriver implements StorageDriver {
       maxKeyLength: this.#maxKeyLength,
     });
 
-    const sourcePrepared = await this.#paths.tryPrepareExistingPath(normalizedSource);
-    if (!sourcePrepared) {
-      throw new StorageNotFoundError(normalizedSource);
-    }
-    const sourceStat = await this.#paths.resolveTargetStat(sourcePrepared);
-    if (!sourceStat || !sourceStat.isFile()) {
-      throw new StorageNotFoundError(normalizedSource);
-    }
+    return this.#withKeyLock(normalizedDest, async () => {
+      const sourcePrepared = await this.#paths.tryPrepareExistingPath(normalizedSource);
+      if (!sourcePrepared) {
+        throw new StorageNotFoundError(normalizedSource);
+      }
+      const sourceStat = await this.#paths.resolveTargetStat(sourcePrepared);
+      if (!sourceStat || !sourceStat.isFile()) {
+        throw new StorageNotFoundError(normalizedSource);
+      }
 
-    const sourceSidecar = await this.#readSidecar(sourcePrepared.targetPath);
-    const destPrepared = await this.#paths.preparePath(normalizedDest, true);
-    const realParent = await this.#paths.ensureParentDir(destPrepared, normalizedDest);
+      const sourceSidecar = await this.#readMetadata(sourcePrepared.realRoot, normalizedSource);
+      const destPrepared = await this.#paths.preparePath(normalizedDest, true);
+      const realParent = await this.#paths.ensureParentDir(destPrepared, normalizedDest);
 
-    const tmpPath = path.join(realParent, `${TEMP_FILE_PREFIX}${crypto.randomUUID()}`);
-    try {
-      await copyFile(sourcePrepared.targetPath, tmpPath);
-      await rename(tmpPath, destPrepared.targetPath);
-    } catch (error) {
-      await rm(tmpPath, { force: true }).catch(() => undefined);
-      throw error;
-    }
+      const tmpPath = path.join(realParent, `${TEMP_FILE_PREFIX}${crypto.randomUUID()}`);
+      try {
+        await copyFile(sourcePrepared.targetPath, tmpPath);
+        await rename(tmpPath, destPrepared.targetPath);
+      } catch (error) {
+        await rm(tmpPath, { force: true }).catch(() => undefined);
+        throw error;
+      }
 
-    const inferredDestType = inferContentType(normalizedDest);
-    const resolvedContentType =
-      options?.contentType ?? sourceSidecar?.contentType ?? inferredDestType;
-    const rawCustomMeta =
-      options?.customMetadata !== undefined
-        ? options.customMetadata
-        : sourceSidecar?.customMetadata;
-    const customMetadata =
-      rawCustomMeta !== undefined && Object.keys(rawCustomMeta).length > 0
-        ? { ...rawCustomMeta }
-        : undefined;
-    const sidecar: SidecarMetadata | undefined =
-      customMetadata !== undefined ||
-      (resolvedContentType !== undefined && resolvedContentType !== inferredDestType)
-        ? {
-            ...(resolvedContentType !== undefined && resolvedContentType !== inferredDestType
-              ? { contentType: resolvedContentType }
-              : {}),
-            ...(customMetadata !== undefined ? { customMetadata } : {}),
-          }
-        : undefined;
-    await this.#writeSidecar(destPrepared.targetPath, realParent, sidecar);
+      const inferredDestType = inferContentType(normalizedDest);
+      const resolvedContentType =
+        options?.contentType ?? sourceSidecar?.contentType ?? inferredDestType;
+      const rawCustomMeta =
+        options?.customMetadata !== undefined
+          ? options.customMetadata
+          : sourceSidecar?.customMetadata;
+      const customMetadata =
+        rawCustomMeta !== undefined && Object.keys(rawCustomMeta).length > 0
+          ? { ...rawCustomMeta }
+          : undefined;
+      const sidecar: SidecarMetadata | undefined =
+        customMetadata !== undefined ||
+        (resolvedContentType !== undefined && resolvedContentType !== inferredDestType)
+          ? {
+              ...(resolvedContentType !== undefined && resolvedContentType !== inferredDestType
+                ? { contentType: resolvedContentType }
+                : {}),
+              ...(customMetadata !== undefined ? { customMetadata } : {}),
+            }
+          : undefined;
+      await this.#writeMetadata(destPrepared.realRoot, normalizedDest, sidecar);
 
-    const destStat = await stat(destPrepared.targetPath);
-    return freezeMetadata({
-      key: normalizedDest,
-      size: destStat.size,
-      contentType: resolvedContentType,
-      etag: statEtag(destStat.size, destStat.mtimeMs),
-      lastModified: destStat.mtime,
-      ...(customMetadata !== undefined ? { customMetadata } : {}),
+      const destStat = await stat(destPrepared.targetPath);
+      return freezeMetadata({
+        key: normalizedDest,
+        size: destStat.size,
+        contentType: resolvedContentType,
+        etag: statEtag(destStat.size, destStat.mtimeMs),
+        lastModified: destStat.mtime,
+        ...(customMetadata !== undefined ? { customMetadata } : {}),
+      });
     });
   }
 
@@ -394,6 +431,28 @@ export class LocalStorageDriver implements StorageDriver {
     return this.#presign(normalizedKey, options);
   }
 
+  /** 对同一 driver 实例上针对同一规范化目标键的变更操作按 FIFO 串行化，不同键完全并行且异常必释放。 */
+  async #withKeyLock<T>(normalizedKey: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.#keyLocks.get(normalizedKey);
+    let release!: () => void;
+    const current = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const tail = prev ? prev.then(() => current) : current;
+    this.#keyLocks.set(normalizedKey, tail);
+    if (prev) {
+      await prev;
+    }
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (this.#keyLocks.get(normalizedKey) === tail) {
+        this.#keyLocks.delete(normalizedKey);
+      }
+    }
+  }
+
   /** 将 `ReadableStream` 逐块写入临时文件并关闭句柄（兼容空流与 Windows 重命名语义）。 */
   async #writeStreamToFile(tmpPath: string, stream: ReadableStream<Uint8Array>): Promise<void> {
     const writer = Bun.file(tmpPath).writer();
@@ -452,14 +511,22 @@ export class LocalStorageDriver implements StorageDriver {
     });
   }
 
-  async #readSidecar(targetPath: string): Promise<SidecarMetadata | undefined> {
+  async #readMetadata(
+    realRoot: string,
+    normalizedKey: string,
+  ): Promise<SidecarMetadata | undefined> {
+    const metaRoot = this.#paths.resolveMetaRoot(realRoot);
+    const metaPath = metadataFilePath(metaRoot, normalizedKey);
     try {
-      const text = await readFile(`${targetPath}${META_FILE_SUFFIX}`, "utf8");
+      const text = await readFile(metaPath, "utf8");
       const parsed = JSON.parse(text) as unknown;
       if (typeof parsed !== "object" || parsed === null || isArray(parsed)) {
         return undefined;
       }
       const record = parsed as Record<string, unknown>;
+      if (record.version !== 1 || record.key !== normalizedKey) {
+        return undefined;
+      }
       const contentType = isString(record.contentType) ? record.contentType : undefined;
       let customMetadata: Record<string, string> | undefined;
       if (isObject(record.customMetadata) && !isArray(record.customMetadata)) {
@@ -484,20 +551,30 @@ export class LocalStorageDriver implements StorageDriver {
     }
   }
 
-  async #writeSidecar(
-    targetPath: string,
-    realParent: string,
+  async #writeMetadata(
+    realRoot: string,
+    normalizedKey: string,
     sidecar: SidecarMetadata | undefined,
   ): Promise<void> {
-    const sidecarPath = `${targetPath}${META_FILE_SUFFIX}`;
     if (sidecar === undefined) {
-      await rm(sidecarPath, { force: true }).catch(() => undefined);
+      await this.#paths.deleteMetadataFile(realRoot, normalizedKey);
       return;
     }
-    const tmpPath = path.join(realParent, `${TEMP_FILE_PREFIX}${crypto.randomUUID()}`);
+    const metaRoot = this.#paths.resolveMetaRoot(realRoot);
+    const metaPath = metadataFilePath(metaRoot, normalizedKey);
+    const shardDir = path.dirname(metaPath);
+    await mkdir(shardDir, { recursive: true });
+    const tmpPath = path.join(shardDir, `${TEMP_FILE_PREFIX}${crypto.randomUUID()}`);
     try {
-      await Bun.write(tmpPath, JSON.stringify(sidecar));
-      await rename(tmpPath, sidecarPath);
+      await Bun.write(
+        tmpPath,
+        JSON.stringify({
+          version: 1,
+          key: normalizedKey,
+          ...sidecar,
+        }),
+      );
+      await rename(tmpPath, metaPath);
     } catch (error) {
       await rm(tmpPath, { force: true }).catch(() => undefined);
       throw error;

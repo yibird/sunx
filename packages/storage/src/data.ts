@@ -94,14 +94,39 @@ export function enforceMaxObjectSize(
         return;
       }
       const activeReader = (reader ??= source.getReader());
-      const { done, value } = await activeReader.read();
+      let readResult: { readonly done: boolean; readonly value?: Uint8Array };
+      try {
+        readResult = await activeReader.read();
+      } catch (error) {
+        reader = undefined;
+        try {
+          activeReader.releaseLock();
+        } catch {
+          // 忽略已释放锁。
+        }
+        throw error;
+      }
+      const { done, value } = readResult;
       if (done) {
         reader = undefined;
         activeReader.releaseLock();
         controller.close();
         return;
       }
-      const chunk = toChunkBytes(value);
+      let chunk: Uint8Array;
+      try {
+        chunk = toChunkBytes(value);
+      } catch (error) {
+        reader = undefined;
+        try {
+          await activeReader.cancel(error);
+        } catch {
+          // 忽略上游 cancel 异常以保留原始块类型错误。
+        } finally {
+          activeReader.releaseLock();
+        }
+        throw error;
+      }
       total += chunk.byteLength;
       if (total > maxObjectSize) {
         const limitError = new StorageSizeLimitError(maxObjectSize, total);

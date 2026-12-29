@@ -1,11 +1,12 @@
 import path from "node:path";
 import { mkdir, rm, rmdir, unlink } from "node:fs/promises";
-import { StorageKeyError } from "../../errors.ts";
-import { META_FILE_SUFFIX, isErrnoWithCode, isContainedPath } from "./paths.ts";
+import { StorageConfigurationError, StorageKeyError } from "../../errors.ts";
+import { INTERNAL_META_DIR, isContainedPath, isErrnoWithCode, metadataFilePath } from "./paths.ts";
 import type { LocalDriverStatsLike, LocalDriverFsOps, PreparedPath } from "./types.ts";
 
 interface LocalPathsHost {
   readonly root: string;
+  readonly metadataDir: string | undefined;
   readonly cleanupEmptyDirs: boolean;
   readonly ensureRoot: boolean;
   readonly fs: LocalDriverFsOps;
@@ -15,6 +16,78 @@ export class LocalPaths {
   constructor(private readonly host: LocalPathsHost) {}
 
   #realRoot: string | undefined;
+  #resolvedMetaRoot: string | undefined;
+
+  /** 沿父级向上寻找已存在祖先以解析潜在软链接路径，用于实际目录边界校验与分区。 */
+  async #resolveExistingRealPath(targetPath: string): Promise<string> {
+    const tail: string[] = [];
+    let current = path.resolve(targetPath);
+    while (true) {
+      try {
+        const real = await this.host.fs.realpath(current);
+        return tail.length === 0 ? real : path.join(real, ...tail.reverse());
+      } catch (error) {
+        if (!isErrnoWithCode(error, ["ENOENT", "ENOTDIR"])) {
+          throw error;
+        }
+        const parent = path.dirname(current);
+        if (parent === current) {
+          return path.resolve(targetPath);
+        }
+        tail.push(path.basename(current));
+        current = parent;
+      }
+    }
+  }
+
+  async #computeMetaRoot(realRoot: string): Promise<string> {
+    if (this.host.metadataDir === undefined) {
+      return path.join(realRoot, INTERNAL_META_DIR);
+    }
+    const realMetaDir = await this.#resolveExistingRealPath(this.host.metadataDir);
+    if (isContainedPath(realMetaDir, realRoot)) {
+      throw new StorageConfigurationError(
+        "LocalStorageDriver metadataDir must not equal or contain root directory.",
+      );
+    }
+    if (isContainedPath(realRoot, realMetaDir)) {
+      return realMetaDir;
+    }
+    // 共享外部 metadataDir 时按真实 root 路径哈希分区，确保多 root 同名 Key 读写删除互不干扰。
+    const rootPartition = new Bun.CryptoHasher("sha256").update(realRoot).digest("hex");
+    return path.join(realMetaDir, rootPartition);
+  }
+
+  /** 计算隔离内部元数据目录的绝对路径（默认 `<realRoot>/.sunx-meta`，外部目录按真实 root 哈希分区）。 */
+  resolveMetaRoot(realRoot: string): string {
+    if (this.#resolvedMetaRoot !== undefined && this.#realRoot === realRoot) {
+      return this.#resolvedMetaRoot;
+    }
+    if (this.host.metadataDir === undefined) {
+      return path.join(realRoot, INTERNAL_META_DIR);
+    }
+    if (isContainedPath(this.host.root, this.host.metadataDir)) {
+      const rel = path.relative(this.host.root, this.host.metadataDir);
+      return path.join(realRoot, rel);
+    }
+    const rootPartition = new Bun.CryptoHasher("sha256").update(realRoot).digest("hex");
+    return path.join(this.host.metadataDir, rootPartition);
+  }
+
+  /** 判断列举到的目录项绝对路径是否位于内部隔离元数据根目录或其子树内。 */
+  isInternalMetaPath(realRoot: string, fullPath: string): boolean {
+    const metaRoot = this.resolveMetaRoot(realRoot);
+    return isContainedPath(metaRoot, fullPath);
+  }
+
+  #assertNotInMetaDir(realRoot: string, targetPath: string, normalizedKey: string): void {
+    const metaRoot = this.resolveMetaRoot(realRoot);
+    if (isContainedPath(metaRoot, targetPath)) {
+      throw new StorageKeyError(
+        `Storage key "${normalizedKey}" conflicts with internal metadata directory.`,
+      );
+    }
+  }
 
   /** 词法校验目标路径必须严格位于根目录内（不能等于根目录自身）。 */
   #resolveLexicalPath(normalizedKey: string): {
@@ -54,6 +127,17 @@ export class LocalPaths {
     return realParent;
   }
 
+  async deleteMetadataFile(realRoot: string, normalizedKey: string): Promise<void> {
+    const metaRoot = this.resolveMetaRoot(realRoot);
+    const metaPath = metadataFilePath(metaRoot, normalizedKey);
+    try {
+      await rm(metaPath, { force: true });
+    } catch (error) {
+      if (isErrnoWithCode(error, ["ENOENT", "ENOTDIR"])) return;
+      throw error;
+    }
+  }
+
   async deleteNormalized(normalizedKey: string): Promise<boolean> {
     const prepared = await this.tryPrepareExistingPath(normalizedKey);
     if (!prepared) return false;
@@ -62,11 +146,13 @@ export class LocalPaths {
       const entryStat = prepared.lastStat ?? (await this.host.fs.lstat(prepared.targetPath));
       if (entryStat.isDirectory()) return false;
       await unlink(prepared.targetPath);
-      await rm(`${prepared.targetPath}${META_FILE_SUFFIX}`, { force: true }).catch(() => undefined);
     } catch (error) {
       if (isErrnoWithCode(error, ["ENOENT", "ENOTDIR"])) return false;
       throw error;
     }
+
+    // 元数据删除位于正文 unlink 的 ENOENT/ENOTDIR 捕获之外，确保权限/目录冲突等非缺失错误直接传播而不被误判为正文不存在。
+    await this.deleteMetadataFile(prepared.realRoot, normalizedKey);
 
     if (this.host.cleanupEmptyDirs) {
       await this.#cleanupParents(path.dirname(prepared.targetPath), prepared.realRoot);
@@ -81,13 +167,17 @@ export class LocalPaths {
     }
     try {
       const resolved = await this.host.fs.realpath(this.host.root);
+      const resolvedMeta = await this.#computeMetaRoot(resolved);
       this.#realRoot = resolved;
+      this.#resolvedMetaRoot = resolvedMeta;
       return resolved;
     } catch (error) {
       if (createIfMissing && isErrnoWithCode(error, ["ENOENT"]) && this.host.ensureRoot) {
         await mkdir(this.host.root, { recursive: true });
         const resolved = await this.host.fs.realpath(this.host.root);
+        const resolvedMeta = await this.#computeMetaRoot(resolved);
         this.#realRoot = resolved;
+        this.#resolvedMetaRoot = resolvedMeta;
         return resolved;
       }
       if (!createIfMissing && isErrnoWithCode(error, ["ENOENT", "ENOTDIR"])) {
@@ -176,6 +266,7 @@ export class LocalPaths {
     ) {
       throw new StorageKeyError(`Storage key "${normalizedKey}" escapes root directory.`);
     }
+    this.#assertNotInMetaDir(realRoot, walk.targetPath, normalizedKey);
     return {
       targetPath: walk.targetPath,
       realRoot,
@@ -197,6 +288,7 @@ export class LocalPaths {
     ) {
       throw new StorageKeyError(`Storage key "${normalizedKey}" escapes root directory.`);
     }
+    this.#assertNotInMetaDir(realRoot, walk.targetPath, normalizedKey);
     if (!walk.exists) return undefined;
     return {
       targetPath: walk.targetPath,

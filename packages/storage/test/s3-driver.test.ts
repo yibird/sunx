@@ -347,12 +347,14 @@ describe("S3StorageDriver", () => {
     expect(await streamToText(tail!.body)).toBe("s3");
     expect(mock.sliceCalls[1]).toEqual({ path: "streams/msg.txt", begin: 16, end: undefined });
 
-    // 空范围直接返回 0 字节空流；单 RTT 越界 Range 直接请求 slice 并在 416 / EOF 时返回空流
+    // 空范围与越界范围在 stat 后直接返回 0 字节空流与完整对象大小，不触发多余的 slice GET 请求
     const emptyRange = await driver.get("streams/msg.txt", { range: { start: 4, end: 4 } });
+    expect(emptyRange!.metadata.size).toBe(18);
     expect((await streamToBytes(emptyRange!.body)).byteLength).toBe(0);
     const oobRange = await driver.get("streams/msg.txt", { range: { start: 999 } });
+    expect(oobRange!.metadata.size).toBe(18);
     expect((await streamToBytes(oobRange!.body)).byteLength).toBe(0);
-    expect(mock.sliceCalls.length).toBe(3);
+    expect(mock.sliceCalls.length).toBe(2);
 
     // 4. stat 各类 404 错误映射为 undefined，非 404 错误透传抛出
     const notFoundVariants: unknown[] = [
@@ -415,15 +417,16 @@ describe("S3StorageDriver", () => {
     expect(await driver.delete("media/a.png")).toBe(false);
     expect(await driver.deleteMany([])).toBe(0);
 
-    // 8. 0 字节对象 get() 走单 RTT stream()，不先发 HEAD stat() 请求
+    // 8. 0 字节对象 get() 仅通过 1 RTT stat() 直接返回空流，不发多余 GET stream() 请求
     await driver.put("empty.bin", new Uint8Array(0));
     const streamCountBefore = mock.streamCalls.length;
     const emptyRead = await driver.get("empty.bin");
+    expect(emptyRead!.metadata.size).toBe(0);
     expect((await streamToBytes(emptyRead!.body)).byteLength).toBe(0);
-    expect(mock.streamCalls.length).toBe(streamCountBefore + 1);
+    expect(mock.streamCalls.length).toBe(streamCountBefore);
   });
 
-  test("honors custom maxKeyLength, allows empty customMetadata, aborts writer on error, and does single-RTT get()", async () => {
+  test("honors custom maxKeyLength, allows empty customMetadata, aborts writer on error, and handles concurrent 404/416 after stat", async () => {
     const mock = createMockS3Client();
     let abortedReason: unknown;
     let endCalls = 0;
@@ -436,9 +439,11 @@ describe("S3StorageDriver", () => {
         return mock.client.stat(key);
       },
       file(key) {
-        const base = mock.client.file(key);
-        return {
+        const wrapFile = (base: S3FileLike): S3FileLike => ({
           ...base,
+          slice(begin?: number, end?: number) {
+            return wrapFile(base.slice(begin, end));
+          },
           writer(options) {
             const w = base.writer(options);
             return {
@@ -474,7 +479,8 @@ describe("S3StorageDriver", () => {
             }
             return base.stream();
           },
-        };
+        });
+        return wrapFile(mock.client.file(key));
       },
     };
     const driver = new S3StorageDriver({ client: clientWithAbort, maxKeyLength: 2048 });
@@ -494,20 +500,26 @@ describe("S3StorageDriver", () => {
     expect((abortedReason as Error).message).toBe("stream-boom");
     expect(endCalls).toBe(0);
 
-    // Single-RTT get(): 0 stat calls for hit, 404 -> undefined, 416 range -> empty stream
+    // Explicit stat fallback guarantees full object size while handling concurrent delete (404) and shrink (416)
     statCalls = 0;
     const hit = await driver.get(longKey);
+    expect(hit!.metadata.size).toBe(5);
     expect(await streamToText(hit!.body)).toBe("hello");
-    expect(statCalls).toBe(0);
+    expect(statCalls).toBe(1);
 
-    mode = "not-found";
+    // Missing key returns undefined in 1 RTT (stat only)
     expect(await driver.get("missing.txt")).toBeUndefined();
-    expect(statCalls).toBe(0);
+    expect(statCalls).toBe(2);
 
+    // Concurrent deletion between stat() and stream(): 404 from stream maps to undefined
+    mode = "not-found";
+    expect(await driver.get(longKey)).toBeUndefined();
+
+    // Concurrent shrink between stat() and range stream(): 416 re-stats and returns empty stream with latest full size
     mode = "range-416";
-    const r416 = await driver.get(longKey, { range: { start: 999 } });
+    const r416 = await driver.get(longKey, { range: { start: 2, end: 4 } });
+    expect(r416!.metadata.size).toBe(5);
     expect((await streamToBytes(r416!.body)).byteLength).toBe(0);
-    expect(statCalls).toBe(0);
   });
 
   test("supports skipExistenceCheckOnDelete and bounded-concurrency deleteMany with deduplication", async () => {
@@ -592,5 +604,258 @@ describe("S3StorageDriver", () => {
     expect(uploadUrl).toContain("X-Amz-Signature=");
 
     driver.close();
+  });
+
+  test("H06: get() always reports full object size (multi-chunk, range, empty-range, oob-range) without buffering full object", async () => {
+    const mock = createMockS3Client();
+    await mock.client.write("big.txt", "0123456789abcdefghij", { type: "text/plain" }); // 20 bytes
+
+    let chunksPulled = 0;
+    const chunkedClient: S3ClientLike = {
+      ...mock.client,
+      file(key) {
+        const base = mock.client.file(key);
+        const makeHandle = (sliceStart?: number, sliceEnd?: number): S3FileLike => ({
+          ...base,
+          slice(begin?: number, end?: number) {
+            return makeHandle(begin, end);
+          },
+          stream() {
+            const item = mock.objects.get(key);
+            if (!item) return base.stream();
+            const data =
+              sliceStart === undefined && sliceEnd === undefined
+                ? item.bytes
+                : item.bytes.subarray(sliceStart, sliceEnd);
+            let offset = 0;
+            return new ReadableStream<Uint8Array>({
+              pull(controller) {
+                if (offset >= data.byteLength) {
+                  controller.close();
+                  return;
+                }
+                chunksPulled++;
+                const next = data.subarray(offset, Math.min(offset + 4, data.byteLength));
+                offset += 4;
+                controller.enqueue(next);
+              },
+            });
+          },
+        });
+        return makeHandle();
+      },
+    };
+
+    const driver = new S3StorageDriver({ client: chunkedClient });
+
+    // Multi-chunk full read: metadata.size === 20 (not 4), and must not buffer all 5 chunks upfront
+    // (Web Streams default HWM=1 pulls at most 1 pre-read + 1 queued chunk = 2 chunks, never all 5)
+    chunksPulled = 0;
+    const full = await driver.get("big.txt");
+    expect(full).toBeDefined();
+    expect(full!.metadata.size).toBe(20);
+    expect(full!.metadata.contentType).toBe("text/plain");
+    expect(chunksPulled).toBeLessThanOrEqual(2);
+    expect(await streamToText(full!.body)).toBe("0123456789abcdefghij");
+    expect(chunksPulled).toBe(5);
+
+    // Partial range: metadata.size === 20 (full object size), body === 6 bytes
+    const mid = await driver.get("big.txt", { range: { start: 4, end: 10 } });
+    expect(mid!.metadata.size).toBe(20);
+    expect(await streamToText(mid!.body)).toBe("456789");
+
+    // Empty range on existing object: 0-byte body, metadata.size === 20
+    const emptyRange = await driver.get("big.txt", { range: { start: 4, end: 4 } });
+    expect(emptyRange).toBeDefined();
+    expect(emptyRange!.metadata.size).toBe(20);
+    expect((await streamToBytes(emptyRange!.body)).byteLength).toBe(0);
+
+    // Empty range on missing object: must return undefined
+    expect(await driver.get("missing.txt", { range: { start: 4, end: 4 } })).toBeUndefined();
+
+    // Out-of-bounds range on existing object: 0-byte body, metadata.size === 20
+    const oob = await driver.get("big.txt", { range: { start: 999 } });
+    expect(oob).toBeDefined();
+    expect(oob!.metadata.size).toBe(20);
+    expect((await streamToBytes(oob!.body)).byteLength).toBe(0);
+  });
+
+  test("M03: releases underlying stream reader lock when subsequent pull read fails", async () => {
+    const mock = createMockS3Client();
+    await mock.client.write("flaky.bin", "12345678");
+
+    let sourceStream!: ReadableStream<Uint8Array>;
+    const flakyClient: S3ClientLike = {
+      ...mock.client,
+      file(key) {
+        const base = mock.client.file(key);
+        return {
+          ...base,
+          stream() {
+            let step = 0;
+            sourceStream = new ReadableStream<Uint8Array>({
+              pull(controller) {
+                step++;
+                if (step === 1) {
+                  controller.enqueue(new Uint8Array([1, 2, 3, 4]));
+                  return;
+                }
+                controller.error(new Error("mid-stream-network-reset"));
+              },
+            });
+            return sourceStream;
+          },
+        };
+      },
+    };
+
+    const driver = new S3StorageDriver({ client: flakyClient });
+    const res = await driver.get("flaky.bin");
+    expect(res).toBeDefined();
+    await expect(streamToBytes(res!.body)).rejects.toThrow("mid-stream-network-reset");
+    expect(sourceStream.locked).toBe(false);
+  });
+
+  test("H06/M03 review: 416 triggers 3-RTT second HEAD (updated size or disappeared), and first-read error & invalid chunks release reader lock", async () => {
+    // 1. 416 -> second HEAD returns updated smaller size (3 RTT: HEAD + GET(416) + HEAD)
+    const mock = createMockS3Client();
+    await mock.client.write("shrink.bin", "0123456789"); // 10 bytes initially
+    let headCount = 0;
+    let getCount = 0;
+    let shrinkMode: "shrink" | "delete" = "shrink";
+
+    const race416Client: S3ClientLike = {
+      ...mock.client,
+      async stat(key) {
+        headCount++;
+        return mock.client.stat(key);
+      },
+      file(key) {
+        const base = mock.client.file(key);
+        const makeHandle = (): S3FileLike => ({
+          ...base,
+          slice() {
+            return makeHandle();
+          },
+          stream() {
+            getCount++;
+            return new ReadableStream<Uint8Array>({
+              async pull(controller) {
+                if (shrinkMode === "shrink") {
+                  await mock.client.write(key, "012"); // shrunk to 3 bytes concurrently
+                } else {
+                  await mock.client.delete(key); // deleted concurrently
+                }
+                controller.error(
+                  Object.assign(new Error("InvalidRange"), {
+                    code: "InvalidRange",
+                    statusCode: 416,
+                  }),
+                );
+              },
+            });
+          },
+        });
+        return makeHandle();
+      },
+    };
+
+    const driver416 = new S3StorageDriver({ client: race416Client });
+    const shrunk = await driver416.get("shrink.bin", { range: { start: 5, end: 9 } });
+    expect(shrunk).toBeDefined();
+    expect(shrunk!.metadata.size).toBe(3);
+    expect((await streamToBytes(shrunk!.body)).byteLength).toBe(0);
+    expect(headCount).toBe(2);
+    expect(getCount).toBe(1); // total 3 RTT: HEAD + GET(416) + HEAD
+
+    // 2. 416 -> second HEAD finds object disappeared -> returns undefined (3 RTT)
+    await mock.client.write("vanish.bin", "0123456789");
+    headCount = 0;
+    getCount = 0;
+    shrinkMode = "delete";
+    const vanished = await driver416.get("vanish.bin", { range: { start: 5, end: 9 } });
+    expect(vanished).toBeUndefined();
+    expect(headCount).toBe(2);
+    expect(getCount).toBe(1);
+
+    // 3. First-read non-404/416 error releases reader lock
+    let firstErrStream!: ReadableStream<Uint8Array>;
+    const firstErrClient: S3ClientLike = {
+      ...mock.client,
+      file(key) {
+        const base = mock.client.file(key);
+        return {
+          ...base,
+          stream() {
+            firstErrStream = new ReadableStream<Uint8Array>({
+              pull(controller) {
+                controller.error(new Error("first-read-boom"));
+              },
+            });
+            return firstErrStream;
+          },
+        };
+      },
+    };
+    await mock.client.write("err1.bin", "1234");
+    const err1Driver = new S3StorageDriver({ client: firstErrClient });
+    await expect(err1Driver.get("err1.bin")).rejects.toThrow("first-read-boom");
+    expect(firstErrStream.locked).toBe(false);
+
+    // 4. Invalid non-Uint8Array first chunk releases reader lock
+    let badFirstStream!: ReadableStream<Uint8Array>;
+    const badFirstClient: S3ClientLike = {
+      ...mock.client,
+      file(key) {
+        const base = mock.client.file(key);
+        return {
+          ...base,
+          stream() {
+            badFirstStream = new ReadableStream<Uint8Array>({
+              pull(controller) {
+                controller.enqueue("not-a-uint8array" as unknown as Uint8Array);
+              },
+            });
+            return badFirstStream;
+          },
+        };
+      },
+    };
+    await mock.client.write("bad1.bin", "1234");
+    const badFirstDriver = new S3StorageDriver({ client: badFirstClient });
+    await expect(badFirstDriver.get("bad1.bin")).rejects.toBeInstanceOf(TypeError);
+    expect(badFirstStream.locked).toBe(false);
+
+    // 5. Invalid non-Uint8Array subsequent chunk releases reader lock
+    let badNextStream!: ReadableStream<Uint8Array>;
+    const badNextClient: S3ClientLike = {
+      ...mock.client,
+      file(key) {
+        const base = mock.client.file(key);
+        return {
+          ...base,
+          stream() {
+            let n = 0;
+            badNextStream = new ReadableStream<Uint8Array>({
+              pull(controller) {
+                n++;
+                if (n === 1) {
+                  controller.enqueue(new Uint8Array([1, 2]));
+                  return;
+                }
+                controller.enqueue({ broken: true } as unknown as Uint8Array);
+              },
+            });
+            return badNextStream;
+          },
+        };
+      },
+    };
+    await mock.client.write("bad2.bin", "1234");
+    const badNextDriver = new S3StorageDriver({ client: badNextClient });
+    const badNextRes = await badNextDriver.get("bad2.bin");
+    expect(badNextRes).toBeDefined();
+    await expect(streamToBytes(badNextRes!.body)).rejects.toBeInstanceOf(TypeError);
+    expect(badNextStream.locked).toBe(false);
   });
 });

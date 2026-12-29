@@ -142,7 +142,8 @@ try {
 ## 安全边界
 
 - **Key 规范化**：拒绝空字符串、空字节 `\0`、ASCII 控制字符、反斜杠 `\`、Windows 盘符（`C:`）、UNC 路径（`//...`）、`.` / `..` 路径段、`//` 空段、末尾 `/` 与超过 `maxKeyLength`（默认 1024 UTF-8 字节）的 Key。
-- **本地驱动防护**：`LocalStorageDriver` 执行词法 Containment 校验与逐级 `lstat`/`realpath` 校验，阻断目录穿越与软链接逃逸；写入采用同目录临时文件（`.sunx-tmp-<uuid>`）+ `rename` 原子替换，失败自动清理临时文件。
+- **本地驱动防护与元数据隔离**：`LocalStorageDriver` 执行词法 Containment 校验与逐级 `lstat`/`realpath` 校验，阻断目录穿越与软链接逃逸；写入采用同目录临时文件（`.sunx-tmp-<uuid>`）+ `rename` 原子替换，失败自动清理临时文件。非默认 `contentType` 与 `customMetadata` 隔离存储在 `<root>/.sunx-meta/`（可通过 `metadataDir` 配置到 `root` 之外），不在业务目录生成 `*.meta.json` sidecar，也不禁用或隐藏 `.meta.json` 等业务后缀；不会自动读取或删除历史同级 `<key>.meta.json` 文件。
+- **S3 `get()` 元数据语义**：因 `Bun.S3File.stream()` 不暴露 HTTP `Content-Length`/`Content-Range` 头且禁止全量缓冲，`S3StorageDriver.get()` 通过 `stat()`（`HEAD`）获取完整对象 `metadata.size`（缺失/空对象/空范围/越界范围为 1 RTT，非空流式读取为 `HEAD + GET` 2 RTT）。
 - **流式体积上限**：`maxObjectSize` 对 `ReadableStream` 采用逐块计数透传流，超限立即中止上游并抛出 `StorageSizeLimitError`，不会无限缓存内存。
 - **旁路隔离**：`StorageObserver`（同步抛错与异步 Promise 拒绝）与 `Logger` 失败均被隔离，不影响业务结果。
 

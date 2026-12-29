@@ -128,15 +128,19 @@ export async function verifyStorageDriverContract(
 
     // 5. Range 切片读取
     const rangeMid = await driver.get(streamKey, { range: { start: 4, end: 10 } });
+    assertEqual("range start..end size", rangeMid!.metadata.size, 16);
     assertEqual("range start..end", await streamToText(rangeMid!.body), "456789");
 
     const rangeTail = await driver.get(streamKey, { range: { start: 10 } });
+    assertEqual("range start..eof size", rangeTail!.metadata.size, 16);
     assertEqual("range start..eof", await streamToText(rangeTail!.body), "abcdef");
 
     const rangeEmpty = await driver.get(streamKey, { range: { start: 5, end: 5 } });
+    assertEqual("range empty size", rangeEmpty!.metadata.size, 16);
     assertEqual("range empty slice", (await streamToBytes(rangeEmpty!.body)).byteLength, 0);
 
     const rangeOob = await driver.get(streamKey, { range: { start: 100 } });
+    assertEqual("range past eof size", rangeOob!.metadata.size, 16);
     assertEqual("range past eof", (await streamToBytes(rangeOob!.body)).byteLength, 0);
 
     // 6. 原生 copy()

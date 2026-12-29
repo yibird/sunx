@@ -498,7 +498,7 @@ describe("LocalStorageDriver", () => {
     expect((await driver.list({ prefix: "a.txt/" })).objects).toEqual([]);
   });
 
-  test("persists customMetadata and non-default contentType in .meta.json sidecar and honors maxKeyLength", async () => {
+  test("persists customMetadata and non-default contentType in isolated metadata store and honors maxKeyLength", async () => {
     const root = await makeTempDir();
     const driver = new LocalStorageDriver({ root, maxKeyLength: 2048 });
     const putMeta = await driver.put("assets/logo.bin", "bytes", {
@@ -537,9 +537,10 @@ describe("LocalStorageDriver", () => {
     expect(afterOverwrite?.customMetadata).toBeUndefined();
     expect(afterOverwrite?.contentType).toBe("application/octet-stream");
 
-    // delete removes sidecar file on disk
+    // delete removes isolated metadata without creating or touching sibling .meta.json files
     expect(await driver.delete("assets/copy.bin")).toBe(true);
     expect(await Bun.file(path.join(root, "assets", "copy.bin.meta.json")).exists()).toBe(false);
+    expect(await driver.stat("assets/copy.bin")).toBeUndefined();
 
     // Custom maxKeyLength > 1024 accepted without hitting hardcoded 1024 limit (use fake fs to avoid OS MAX_PATH limits)
     const deepName = Array.from({ length: 12 }, (_, i) => `seg${i}_${"a".repeat(95)}`).join("/");
@@ -558,5 +559,389 @@ describe("LocalStorageDriver", () => {
     const defaultKeyDriver = new LocalStorageDriver({ root });
     expect(await wideKeyDriver.exists(deepName)).toBe(false);
     await expect(defaultKeyDriver.exists(deepName)).rejects.toBeInstanceOf(StorageKeyError);
+  });
+
+  test("C01: isolates internal metadata so legitimate *.meta.json objects are never hidden, overwritten, or deleted", async () => {
+    const root = await makeTempDir();
+    const driver = new LocalStorageDriver({ root });
+
+    const businessPayload = JSON.stringify({
+      orderId: "ord-1",
+      contentType: "application/x-fake-business",
+      customMetadata: { fromBusiness: "true" },
+    });
+    await driver.put("orders.meta.json", businessPayload);
+    await driver.put("nested/orders.meta.json", businessPayload);
+
+    // 1. Writing sibling "orders" with metadata must NOT overwrite "orders.meta.json"
+    await driver.put("orders", "binary-order-data", {
+      contentType: "application/x-orders",
+      customMetadata: { owner: "billing" },
+    });
+    await driver.put("nested/orders", "nested-order-data", {
+      contentType: "application/x-orders",
+      customMetadata: { owner: "billing" },
+    });
+
+    expect(await streamToText((await driver.get("orders.meta.json"))!.body)).toBe(businessPayload);
+    expect(await streamToText((await driver.get("nested/orders.meta.json"))!.body)).toBe(
+      businessPayload,
+    );
+    expect((await driver.stat("orders"))?.contentType).toBe("application/x-orders");
+    expect((await driver.stat("orders"))?.customMetadata).toEqual({ owner: "billing" });
+
+    // 2. list() must expose legitimate *.meta.json objects and hide internal metadata store
+    const rootListed = await driver.list();
+    expect(rootListed.objects.map((o) => o.key)).toEqual([
+      "nested/orders",
+      "nested/orders.meta.json",
+      "orders",
+      "orders.meta.json",
+    ]);
+    const delimListed = await driver.list({ delimiter: "/" });
+    expect(delimListed.objects.map((o) => o.key)).toEqual(["orders", "orders.meta.json"]);
+    expect(delimListed.prefixes).toEqual(["nested/"]);
+
+    // 3. Overwriting "orders" without metadata must NOT delete "orders.meta.json"
+    await driver.put("orders", "plain-order-data");
+    expect((await driver.stat("orders"))?.customMetadata).toBeUndefined();
+    expect((await driver.stat("orders"))?.contentType).toBeUndefined();
+    expect(await driver.exists("orders.meta.json")).toBe(true);
+    expect(await streamToText((await driver.get("orders.meta.json"))!.body)).toBe(businessPayload);
+
+    // 4. Deleting "orders" must NOT delete "orders.meta.json"
+    expect(await driver.delete("orders")).toBe(true);
+    expect(await driver.exists("orders.meta.json")).toBe(true);
+    expect(await streamToText((await driver.get("orders.meta.json"))!.body)).toBe(businessPayload);
+
+    // 5. Historical ambiguous <key>.meta.json on disk is never misread or deleted
+    await writeFile(path.join(root, "legacy.bin"), "legacy-bytes");
+    await writeFile(
+      path.join(root, "legacy.bin.meta.json"),
+      JSON.stringify({ contentType: "text/csv", customMetadata: { legacy: "1" } }),
+    );
+    const legacyStat = await driver.stat("legacy.bin");
+    expect(legacyStat?.contentType).toBe("application/octet-stream");
+    expect(legacyStat?.customMetadata).toBeUndefined();
+    expect(await driver.delete("legacy.bin")).toBe(true);
+    expect(await Bun.file(path.join(root, "legacy.bin.meta.json")).exists()).toBe(true);
+
+    // 6. Keys colliding with internal .sunx-meta directory are rejected by default,
+    //    while configuring an external metadataDir keeps root completely clean
+    await expect(driver.put(".sunx-meta/hack.json", "{}")).rejects.toBeInstanceOf(StorageKeyError);
+
+    const extRoot = await makeTempDir("sunx-ext-root-");
+    const extMetaDir = await makeTempDir("sunx-ext-meta-");
+    expect(() => new LocalStorageDriver({ root: extRoot, metadataDir: extRoot })).toThrow(
+      StorageConfigurationError,
+    );
+    const extDriver = new LocalStorageDriver({ root: extRoot, metadataDir: extMetaDir });
+    await extDriver.put("orders", "payload", {
+      contentType: "application/x-custom",
+      customMetadata: { k: "v" },
+    });
+    expect((await extDriver.stat("orders"))?.customMetadata).toEqual({ k: "v" });
+    expect(await Bun.file(path.join(extRoot, ".sunx-meta")).exists()).toBe(false);
+    const extRootEntries = await readdir(extRoot);
+    expect(extRootEntries).toEqual(["orders"]);
+  });
+
+  test("serializes concurrent mutations on the same key while keeping different keys parallel and metadata shards race-free", async () => {
+    const root = await makeTempDir();
+    const driver = new LocalStorageDriver({ root });
+
+    // 1. 30 rounds of concurrent same-key put() with paired body rev & customMetadata.rev:
+    //    must never throw EPERM:rename and final body + metadata must always match the same rev.
+    const payloadA = JSON.stringify({ rev: "A", data: "x".repeat(4096) });
+    const payloadB = JSON.stringify({ rev: "B", data: "y".repeat(4096) });
+    for (let round = 0; round < 30; round++) {
+      const [r1, r2] = await Promise.all([
+        driver.put("reports/daily.json", payloadA, {
+          contentType: "application/json",
+          customMetadata: { rev: "A", round: String(round) },
+        }),
+        driver.put("reports/daily.json", payloadB, {
+          contentType: "application/json",
+          customMetadata: { rev: "B", round: String(round) },
+        }),
+      ]);
+      expect(r1.customMetadata?.rev).toBe("A");
+      expect(r2.customMetadata?.rev).toBe("B");
+
+      const got = await driver.get("reports/daily.json");
+      expect(got).toBeDefined();
+      const parsed = JSON.parse(await streamToText(got!.body)) as { rev: string };
+      expect(got!.metadata.customMetadata?.rev).toBe(parsed.rev);
+      expect(got!.metadata.customMetadata?.round).toBe(String(round));
+    }
+
+    // 2. Concurrent streaming put failure must release the per-key lock so queued writes succeed.
+    let releaseFirstChunk!: () => void;
+    const firstChunkGate = new Promise<void>((resolve) => {
+      releaseFirstChunk = resolve;
+    });
+    let firstStreamStarted!: () => void;
+    const firstStreamStartedPromise = new Promise<void>((resolve) => {
+      firstStreamStarted = resolve;
+    });
+    const failingStream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        firstStreamStarted();
+        controller.enqueue(new TextEncoder().encode("partial"));
+        await firstChunkGate;
+        controller.error(new Error("stream-abort"));
+      },
+    });
+    const pFail = driver.put("stream/key.txt", failingStream, {
+      customMetadata: { rev: "bad" },
+    });
+    await firstStreamStartedPromise;
+    const pFollowup = driver.put("stream/key.txt", "recovered", {
+      customMetadata: { rev: "ok" },
+    });
+    releaseFirstChunk();
+    await expect(pFail).rejects.toThrow("stream-abort");
+    const okMeta = await pFollowup;
+    expect(okMeta.customMetadata?.rev).toBe("ok");
+    const recovered = await driver.get("stream/key.txt");
+    expect(await streamToText(recovered!.body)).toBe("recovered");
+    expect(recovered!.metadata.customMetadata?.rev).toBe("ok");
+
+    // 3. Different keys run in parallel (holding key-a stream open must not block key-b put).
+    let unblockKeyA!: () => void;
+    const keyAGate = new Promise<void>((resolve) => {
+      unblockKeyA = resolve;
+    });
+    let keyAStarted!: () => void;
+    const keyAStartedPromise = new Promise<void>((resolve) => {
+      keyAStarted = resolve;
+    });
+    const slowStream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        keyAStarted();
+        await keyAGate;
+        controller.enqueue(new TextEncoder().encode("from-a"));
+        controller.close();
+      },
+    });
+    const pKeyA = driver.put("parallel/key-a.txt", slowStream);
+    await keyAStartedPromise;
+    const keyBMeta = await driver.put("parallel/key-b.txt", "from-b");
+    expect(keyBMeta.size).toBe(6);
+    unblockKeyA();
+    await pKeyA;
+
+    // 4. Concurrent copy -> dest and put/delete on the same dest serialize cleanly,
+    //    and concurrent metadata deletes/writes on keys sharing a shard bucket never race.
+    await driver.put("src/base.json", JSON.stringify({ rev: "SRC" }), {
+      customMetadata: { rev: "SRC" },
+    });
+    await Promise.all([
+      driver.copy("src/base.json", "dst/target.json"),
+      driver.put("dst/target.json", JSON.stringify({ rev: "PUT" }), {
+        customMetadata: { rev: "PUT" },
+      }),
+    ]);
+    const dstGot = await driver.get("dst/target.json");
+    expect(dstGot).toBeDefined();
+    const dstParsed = JSON.parse(await streamToText(dstGot!.body)) as { rev: string };
+    expect(dstGot!.metadata.customMetadata?.rev).toBe(dstParsed.rev);
+
+    // Find two distinct keys that hash into the exact same 2-hex-char metadata shard directory.
+    const shardOf = (k: string) =>
+      new Bun.CryptoHasher("sha256").update(k).digest("hex").slice(0, 2);
+    const key1 = "shard-race/key-0";
+    const targetShard = shardOf(key1);
+    let key2 = "";
+    for (let i = 1; i < 10_000; i++) {
+      const candidate = `shard-race/key-${i}`;
+      if (shardOf(candidate) === targetShard) {
+        key2 = candidate;
+        break;
+      }
+    }
+    expect(key2).not.toBe("");
+
+    for (let i = 0; i < 20; i++) {
+      await driver.put(key1, "v1", { customMetadata: { tag: "1" } });
+      await Promise.all([
+        driver.put(key1, "v1-plain"), // deletes metadata file for key1
+        driver.put(key2, `v2-${i}`, { customMetadata: { tag: String(i) } }), // writes metadata in same shard
+      ]);
+      const meta2 = await driver.stat(key2);
+      expect(meta2?.customMetadata?.tag).toBe(String(i));
+      await Promise.all([driver.delete(key1), driver.delete(key2)]);
+    }
+
+    const reportEntries = await readdir(path.join(root, "reports"));
+    expect(reportEntries.some((f) => f.startsWith(".sunx-tmp-"))).toBe(false);
+  });
+
+  test("C01 review: filters internal metadataDir on prefix/subtree/paginated list, partitions shared external metadataDir by realRoot, verifies physical deletion & migration", async () => {
+    const { metadataFilePath } = await import("../src/drivers/local/paths.ts");
+
+    // 1. Default .sunx-meta: prefix/subtree list + physical metadata deletion + legacy migration flow
+    const root = await makeTempDir("sunx-meta-prefix-");
+    const driver = new LocalStorageDriver({ root });
+    await driver.put("orders", "payload-v1", {
+      contentType: "application/x-orders",
+      customMetadata: { rev: "1" },
+    });
+    const realRoot = await realpath(root);
+    const metaPath = metadataFilePath(path.join(realRoot, ".sunx-meta"), "orders");
+    const shard = path.basename(path.dirname(metaPath));
+    expect(await Bun.file(metaPath).exists()).toBe(true);
+
+    // Prefix & subtree & delimited list targeting .sunx-meta must return empty (consistent with prefix-less list)
+    expect((await driver.list({ prefix: ".sunx-meta/" })).objects).toEqual([]);
+    expect((await driver.list({ prefix: `.sunx-meta/${shard}/` })).objects).toEqual([]);
+    expect((await driver.list({ prefix: ".sunx-meta", delimiter: "/" })).prefixes).toEqual([]);
+    expect((await driver.list({ prefix: ".sunx-meta", delimiter: "/" })).objects).toEqual([]);
+
+    // Overwriting without metadata must physically remove the isolated <sha256>.json file
+    await driver.put("orders", "payload-plain");
+    expect(await Bun.file(metaPath).exists()).toBe(false);
+
+    // Re-writing with metadata recreates it; delete() must physically remove it too
+    await driver.put("orders", "payload-v2", { customMetadata: { rev: "2" } });
+    expect(await Bun.file(metaPath).exists()).toBe(true);
+    expect(await driver.delete("orders")).toBe(true);
+    expect(await Bun.file(metaPath).exists()).toBe(false);
+
+    // Documented legacy migration compatibility flow:
+    // pre-existing legacy file + <key>.meta.json -> ignored on read -> re-put migrates to isolated store
+    // -> manual deletion of legacy <key>.meta.json leaves migrated object + metadata intact
+    await writeFile(path.join(root, "legacy-doc.bin"), "legacy-content");
+    const legacySidecar = path.join(root, "legacy-doc.bin.meta.json");
+    await writeFile(
+      legacySidecar,
+      JSON.stringify({ contentType: "application/x-legacy", customMetadata: { migrated: "no" } }),
+    );
+    expect((await driver.stat("legacy-doc.bin"))?.customMetadata).toBeUndefined();
+    const rawLegacy = JSON.parse(await Bun.file(legacySidecar).text()) as {
+      contentType: string;
+      customMetadata: Record<string, string>;
+    };
+    await driver.put("legacy-doc.bin", "legacy-content", {
+      contentType: rawLegacy.contentType,
+      customMetadata: rawLegacy.customMetadata,
+    });
+    await rm(legacySidecar);
+    const migratedStat = await driver.stat("legacy-doc.bin");
+    expect(migratedStat?.contentType).toBe("application/x-legacy");
+    expect(migratedStat?.customMetadata).toEqual({ migrated: "no" });
+    expect(await streamToText((await driver.get("legacy-doc.bin"))!.body)).toBe("legacy-content");
+
+    // 2. Custom in-root metadataDir: filtered on prefix, subtree prefix, and paginated list
+    const inRoot = await makeTempDir("sunx-inroot-meta-");
+    const customInRootMeta = path.join(inRoot, "internal", "meta");
+    const inRootDriver = new LocalStorageDriver({ root: inRoot, metadataDir: customInRootMeta });
+    await inRootDriver.put("internal/a.txt", "a", { customMetadata: { k: "a" } });
+    await inRootDriver.put("internal/z.txt", "z", { customMetadata: { k: "z" } });
+    expect((await inRootDriver.list({ prefix: "internal/meta/" })).objects).toEqual([]);
+    const inRootMetaPath = metadataFilePath(
+      path.join(await realpath(inRoot), "internal", "meta"),
+      "internal/a.txt",
+    );
+    const inRootShard = path.basename(path.dirname(inRootMetaPath));
+    expect((await inRootDriver.list({ prefix: `internal/meta/${inRootShard}/` })).objects).toEqual(
+      [],
+    );
+    // Paginated listing under "internal/" must only return a.txt and z.txt (skipping internal/meta/)
+    const p1 = await inRootDriver.list({ prefix: "internal/", limit: 1 });
+    expect(p1.objects.map((o) => o.key)).toEqual(["internal/a.txt"]);
+    expect(p1.truncated).toBe(true);
+    const p2 = await inRootDriver.list({ prefix: "internal/", limit: 1, cursor: p1.cursor });
+    expect(p2.objects.map((o) => o.key)).toEqual(["internal/z.txt"]);
+    expect(p2.truncated).toBe(false);
+
+    // 3. Two distinct roots sharing one external metadataDir: same key isolated by realRoot hash
+    const sharedMeta = await makeTempDir("sunx-shared-ext-meta-");
+    const rootA = await makeTempDir("sunx-shared-root-a-");
+    const rootB = await makeTempDir("sunx-shared-root-b-");
+    const driverA = new LocalStorageDriver({ root: rootA, metadataDir: sharedMeta });
+    const driverB = new LocalStorageDriver({ root: rootB, metadataDir: sharedMeta });
+
+    await driverA.put("orders", "from-A", {
+      contentType: "application/x-a",
+      customMetadata: { tenant: "A" },
+    });
+    await driverB.put("orders", "from-B", {
+      contentType: "application/x-b",
+      customMetadata: { tenant: "B" },
+    });
+
+    expect((await driverA.stat("orders"))?.contentType).toBe("application/x-a");
+    expect((await driverA.stat("orders"))?.customMetadata).toEqual({ tenant: "A" });
+    expect((await driverB.stat("orders"))?.contentType).toBe("application/x-b");
+    expect((await driverB.stat("orders"))?.customMetadata).toEqual({ tenant: "B" });
+
+    // Deleting or overwriting in A must NOT affect B's metadata
+    await driverA.delete("orders");
+    expect(await driverA.stat("orders")).toBeUndefined();
+    expect((await driverB.stat("orders"))?.contentType).toBe("application/x-b");
+    expect((await driverB.stat("orders"))?.customMetadata).toEqual({ tenant: "B" });
+
+    // 4. Realpath boundary validation: symlinked metadataDir resolving to equal/contain root must throw
+    const aliasBase = await makeTempDir("sunx-alias-meta-");
+    const realAliasBase = await realpath(aliasBase);
+    const aliasDriver = new LocalStorageDriver(
+      { root: path.join(aliasBase, "sub"), metadataDir: path.join(aliasBase, "meta-link") },
+      {
+        async realpath(p) {
+          if (p === path.resolve(aliasBase, "meta-link")) {
+            return realAliasBase; // resolves to parent of root!
+          }
+          return await realpath(p);
+        },
+      },
+    );
+    await expect(aliasDriver.put("x.txt", "hi")).rejects.toBeInstanceOf(StorageConfigurationError);
+
+    // 5. Partial failure boundary: if #writeMetadata fails after body rename succeeds,
+    //    put() propagates the error, cleans up temp files, and releases the per-key lock for recovery.
+    const metaFailRoot = await makeTempDir("sunx-meta-fail-");
+    const blockingMetaFile = path.join(metaFailRoot, ".sunx-meta");
+    await writeFile(blockingMetaFile, "not-a-directory");
+    const failDriver = new LocalStorageDriver({ root: metaFailRoot });
+    await expect(
+      failDriver.put("docs/item.txt", "new-body", { customMetadata: { rev: "1" } }),
+    ).rejects.toThrow();
+    // Body rename already succeeded on disk, no temp files remain, and per-key lock was released!
+    expect(await streamToText((await failDriver.get("docs/item.txt"))!.body)).toBe("new-body");
+    expect((await failDriver.stat("docs/item.txt"))?.customMetadata).toBeUndefined();
+    const docsEntries = await readdir(path.join(metaFailRoot, "docs"));
+    expect(docsEntries.some((f) => f.startsWith(".sunx-tmp-"))).toBe(false);
+
+    // Clearing the metadata dir obstacle allows subsequent mutations on the same key to succeed immediately
+    await rm(blockingMetaFile, { force: true });
+    const recovered = await failDriver.put("docs/item.txt", "recovered-body", {
+      customMetadata: { rev: "2" },
+    });
+    expect(recovered.customMetadata).toEqual({ rev: "2" });
+    expect((await failDriver.stat("docs/item.txt"))?.customMetadata).toEqual({ rev: "2" });
+
+    // 6. deleteMetadataFile must propagate non-missing errors (e.g. directory blocking metaPath)
+    //    on plain put(), copy(), and delete(), never returning false or leaving per-key lock stuck.
+    const metaDelRoot = await makeTempDir("sunx-meta-del-err-");
+    const delErrDriver = new LocalStorageDriver({ root: metaDelRoot });
+    await delErrDriver.put("items/a.txt", "v1", { customMetadata: { rev: "1" } });
+    const realDelRoot = await realpath(metaDelRoot);
+    const itemMetaPath = metadataFilePath(path.join(realDelRoot, ".sunx-meta"), "items/a.txt");
+    // Replace metadata file with a directory so rm(metaPath, { force: true }) throws EISDIR/ERR_FS_EISDIR!
+    await rm(itemMetaPath, { force: true });
+    await mkdir(itemMetaPath, { recursive: true });
+
+    // Plain put() (which clears stale metadata) must propagate the metadata deletion error & release lock
+    await expect(delErrDriver.put("items/a.txt", "v2-plain")).rejects.toThrow();
+    // delete() must propagate the error rather than misreporting false ("file not found")
+    await expect(delErrDriver.delete("items/a.txt")).rejects.toThrow();
+
+    // Remove the blocking directory -> per-key lock was released so follow-up put/delete recover cleanly!
+    await rm(itemMetaPath, { recursive: true, force: true });
+    await delErrDriver.put("items/a.txt", "v3-clean");
+    expect(await streamToText((await delErrDriver.get("items/a.txt"))!.body)).toBe("v3-clean");
+    expect((await delErrDriver.stat("items/a.txt"))?.customMetadata).toBeUndefined();
+    expect(await delErrDriver.delete("items/a.txt")).toBe(true);
   });
 });
