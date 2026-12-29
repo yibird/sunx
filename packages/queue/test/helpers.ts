@@ -25,6 +25,7 @@ import {
   ENQUEUE_JOB_LUA,
   PROMOTE_DELAYED_LUA,
   REMOVE_JOB_LUA,
+  REPLAY_DEAD_LETTER_LUA,
   REQUEUE_JOB_LUA,
   START_JOB_LUA,
   type RedisQueueClient,
@@ -908,6 +909,54 @@ export class FakeRedisQueueClient implements RedisQueueClient {
       if (typeof parsed.deduplicationKey === "string") {
         this.#cmdDel([`${dedupPrefix}${parsed.deduplicationKey}`]);
       }
+      return 1;
+    }
+
+    if (source === REPLAY_DEAD_LETTER_LUA) {
+      const dlqKey = keys[0]!;
+      const dlqIndexKey = keys[1]!;
+      const jobsKey = keys[2]!;
+      const completedKey = keys[3]!;
+      const streamKey = keys[4]!;
+      const jobId = argv[0]!;
+      const nowMs = Number(argv[1] ?? 0);
+
+      const entryId = this.#hashes.get(dlqIndexKey)?.get(jobId);
+      if (!entryId) return 0;
+      this.#cmdHDel([dlqIndexKey, jobId]);
+      const stream = this.#streams.get(dlqKey) ?? [];
+      const match = stream.find((item) => item.id === entryId);
+      if (!match) return 0;
+      const recordJson = match.fields.get("record");
+      if (!recordJson) return 0;
+      this.#cmdXDel([dlqKey, entryId]);
+      const record = JSON.parse(recordJson) as Record<string, unknown>;
+      const existingRaw = this.#hashes.get(jobsKey)?.get(jobId);
+      const existing = existingRaw
+        ? (JSON.parse(existingRaw) as Record<string, unknown>)
+        : undefined;
+      const replayed: Record<string, unknown> = {
+        id: record.id,
+        queue: record.queue,
+        name: record.name,
+        payload: record.payload,
+        headers: record.headers,
+        attempt: 0,
+        maxAttempts: record.maxAttempts,
+        delay: 0,
+        createdAt: record.createdAt,
+        availableAt: nowMs,
+        status: "waiting",
+      };
+      if (existing?.backoff !== undefined) replayed.backoff = existing.backoff;
+      if (existing?.timeout !== undefined) replayed.timeout = existing.timeout;
+      if (existing?.deduplicationKey !== undefined) {
+        replayed.deduplicationKey = existing.deduplicationKey;
+      }
+      if (existing?.driverOptions !== undefined) replayed.driverOptions = existing.driverOptions;
+      this.#cmdZRem([completedKey, jobId]);
+      this.#cmdHSet([jobsKey, jobId, JSON.stringify(replayed)]);
+      this.#cmdXAdd([streamKey, "*", "jobId", jobId]);
       return 1;
     }
 

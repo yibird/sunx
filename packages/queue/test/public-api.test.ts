@@ -45,6 +45,7 @@ test("@sunxjs/queue/redis exposes RedisQueueDriver and atomic Lua script constan
   expect(typeof redisEntry.PROMOTE_DELAYED_LUA).toBe("string");
   expect(typeof redisEntry.START_JOB_LUA).toBe("string");
   expect(typeof redisEntry.ACK_JOB_LUA).toBe("string");
+  expect(typeof redisEntry.REPLAY_DEAD_LETTER_LUA).toBe("string");
 });
 
 test("error classes preserve names, inheritance and metadata", () => {

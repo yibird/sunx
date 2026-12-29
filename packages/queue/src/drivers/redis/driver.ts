@@ -25,6 +25,7 @@ import {
   ENQUEUE_JOB_SCRIPT,
   PROMOTE_DELAYED_SCRIPT,
   REMOVE_JOB_SCRIPT,
+  REPLAY_DEAD_LETTER_SCRIPT,
 } from "./lua-scripts.ts";
 import {
   assertPrefix,
@@ -441,75 +442,21 @@ export class RedisQueueDriver implements QueueDriver {
 
   async replayDeadLetter(queue: string, id: string): Promise<boolean> {
     this.#assertOpen();
-    const dlqKey = this.#keys.dlq(queue);
-    const dlqIndexKey = this.#keys.dlqIndex(queue);
-    const entryIdRaw = await this.#commands.send(
-      "HGET",
-      [dlqIndexKey, id],
+    // 原子重放（1 次 RTT）：避免并发 replayDeadLetter 的 HGET/XRANGE/XADD TOCTOU 竞争导致死信任务被重复投递。
+    const reply = await this.#commands.evalScript(
+      REPLAY_DEAD_LETTER_SCRIPT,
+      [
+        this.#keys.dlq(queue),
+        this.#keys.dlqIndex(queue),
+        this.#keys.jobs(queue),
+        this.#keys.completed(queue),
+        this.#keys.stream(queue),
+      ],
+      [id, String(this.#clock.now())],
       "replayDeadLetter",
       queue,
     );
-    if (!isString(entryIdRaw) || entryIdRaw.length === 0) return false;
-
-    const raw = await this.#commands.send(
-      "XRANGE",
-      [dlqKey, entryIdRaw, entryIdRaw, "COUNT", "1"],
-      "replayDeadLetter",
-      queue,
-    );
-    const match = parseEntryList(raw)[0];
-    if (!match || !match.fields.record) {
-      await this.#commands.send("HDEL", [dlqIndexKey, id], "replayDeadLetter", queue);
-      return false;
-    }
-
-    const record = JSON.parse(match.fields.record) as DriverDeadLetterRecord;
-    await this.#commands.send("HDEL", [dlqIndexKey, id], "replayDeadLetter", queue);
-    await this.#commands.send("XDEL", [dlqKey, match.entryId], "replayDeadLetter", queue);
-
-    const existingRaw = await this.#commands.send(
-      "HGET",
-      [this.#keys.jobs(queue), id],
-      "replayDeadLetter",
-      queue,
-    );
-    const existing = isString(existingRaw)
-      ? (JSON.parse(existingRaw) as StoredRedisJob)
-      : undefined;
-    const replayed: StoredRedisJob = {
-      id: record.id,
-      queue: record.queue,
-      name: record.name,
-      payload: record.payload,
-      headers: record.headers,
-      attempt: 0,
-      maxAttempts: record.maxAttempts,
-      delay: 0,
-      ...(existing?.backoff === undefined ? {} : { backoff: existing.backoff }),
-      ...(existing?.timeout === undefined ? {} : { timeout: existing.timeout }),
-      ...(existing?.deduplicationKey === undefined
-        ? {}
-        : { deduplicationKey: existing.deduplicationKey }),
-      createdAt: record.createdAt,
-      availableAt: this.#clock.now(),
-      status: "waiting",
-      ...(existing?.driverOptions === undefined ? {} : { driverOptions: existing.driverOptions }),
-    };
-
-    await this.#commands.send("ZREM", [this.#keys.completed(queue), id], "replayDeadLetter", queue);
-    await this.#commands.send(
-      "HSET",
-      [this.#keys.jobs(queue), id, JSON.stringify(replayed)],
-      "replayDeadLetter",
-      queue,
-    );
-    await this.#commands.send(
-      "XADD",
-      [this.#keys.stream(queue), "*", "jobId", id],
-      "replayDeadLetter",
-      queue,
-    );
-    return true;
+    return Number(reply ?? 0) === 1;
   }
 
   async purgeDeadLetters(queue: string): Promise<number> {

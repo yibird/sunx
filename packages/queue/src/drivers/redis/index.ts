@@ -6,6 +6,7 @@ export {
   ENQUEUE_JOB_LUA,
   PROMOTE_DELAYED_LUA,
   REMOVE_JOB_LUA,
+  REPLAY_DEAD_LETTER_LUA,
   REQUEUE_JOB_LUA,
   START_JOB_LUA,
 } from "./lua-scripts.ts";

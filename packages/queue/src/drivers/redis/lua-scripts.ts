@@ -208,6 +208,48 @@ export const REMOVE_JOB_LUA = [
   "return 1",
 ].join("\n");
 
+/** 死信重放原子 Lua 脚本：校验并原子摘除 `dlq:index` 与 DLQ 流条目、重置状态并投递回主 Stream，杜绝并发重放导致的重复执行。 */
+export const REPLAY_DEAD_LETTER_LUA = [
+  "local entryId = redis.call('HGET', KEYS[2], ARGV[1])",
+  "if not entryId or entryId == '' then return 0 end",
+  "local entries = redis.call('XRANGE', KEYS[1], entryId, entryId, 'COUNT', 1)",
+  "redis.call('HDEL', KEYS[2], ARGV[1])",
+  "if #entries == 0 then return 0 end",
+  "local fields = entries[1][2]",
+  "local recordJson = nil",
+  "for i = 1, #fields, 2 do",
+  "  if fields[i] == 'record' then recordJson = fields[i + 1]; break end",
+  "end",
+  "if not recordJson then return 0 end",
+  "redis.call('XDEL', KEYS[1], entryId)",
+  "local record = cjson.decode(recordJson)",
+  "local existingRaw = redis.call('HGET', KEYS[3], ARGV[1])",
+  "local existing = existingRaw and cjson.decode(existingRaw) or nil",
+  "local replayed = {",
+  "  id = record.id,",
+  "  queue = record.queue,",
+  "  name = record.name,",
+  "  payload = record.payload,",
+  "  headers = record.headers,",
+  "  attempt = 0,",
+  "  maxAttempts = record.maxAttempts,",
+  "  delay = 0,",
+  "  createdAt = record.createdAt,",
+  "  availableAt = tonumber(ARGV[2]) or 0,",
+  "  status = 'waiting',",
+  "}",
+  "if existing then",
+  "  if existing.backoff ~= nil then replayed.backoff = existing.backoff end",
+  "  if existing.timeout ~= nil then replayed.timeout = existing.timeout end",
+  "  if existing.deduplicationKey ~= nil then replayed.deduplicationKey = existing.deduplicationKey end",
+  "  if existing.driverOptions ~= nil then replayed.driverOptions = existing.driverOptions end",
+  "end",
+  "redis.call('ZREM', KEYS[4], ARGV[1])",
+  "redis.call('HSET', KEYS[3], ARGV[1], cjson.encode(replayed))",
+  "redis.call('XADD', KEYS[5], '*', 'jobId', ARGV[1])",
+  "return 1",
+].join("\n");
+
 export const PROMOTE_DELAYED_SCRIPT = compileLuaScript(PROMOTE_DELAYED_LUA);
 export const START_JOB_SCRIPT = compileLuaScript(START_JOB_LUA);
 export const ACK_JOB_SCRIPT = compileLuaScript(ACK_JOB_LUA);
@@ -216,3 +258,4 @@ export const ENQUEUE_BATCH_SCRIPT = compileLuaScript(ENQUEUE_BATCH_LUA);
 export const REQUEUE_JOB_SCRIPT = compileLuaScript(REQUEUE_JOB_LUA);
 export const DEAD_LETTER_JOB_SCRIPT = compileLuaScript(DEAD_LETTER_JOB_LUA);
 export const REMOVE_JOB_SCRIPT = compileLuaScript(REMOVE_JOB_LUA);
+export const REPLAY_DEAD_LETTER_SCRIPT = compileLuaScript(REPLAY_DEAD_LETTER_LUA);

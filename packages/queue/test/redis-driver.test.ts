@@ -671,10 +671,17 @@ test("RedisQueueDriver persists XAUTOCLAIM cursor, sends XCLAIM JUSTID lease hea
   await flushMicrotasks(50);
   client.commandLog.length = 0;
   expect(await driver.replayDeadLetter("dlq-idx", "dead-1")).toBe(true);
-  expect(client.commandLog.some((c) => c.command === "HGET")).toBe(true);
+  expect(
+    client.commandLog.some(
+      (c) =>
+        (c.command === "EVALSHA" || c.command === "EVAL") &&
+        c.args.includes("perf:dlq-idx:dlq:index"),
+    ),
+  ).toBe(true);
   expect(
     client.commandLog.some((c) => c.command === "XRANGE" && c.args[1] === "-" && c.args[2] === "+"),
   ).toBe(false);
+  expect(await driver.replayDeadLetter("dlq-idx", "dead-1")).toBe(false);
   await driver.purgeDeadLetters("dlq-idx");
   expect(client.getHashSize("perf:dlq-idx:dlq:index")).toBe(0);
   await dlqSub.close();
