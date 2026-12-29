@@ -156,6 +156,7 @@ const routes = defineController({ middleware: [controller] }, (r) => {
     return { value, kind: typeof value };
   });
   r.get("/state", (ctx) => {
+    // @ts-expect-error TS2769 B02 Raw state writes reject wrong value for typed StateKey.
     ctx.state.set(num, "wrong");
     const value = ctx.get(num);
     type _Static = Check<Equal<typeof value, number | undefined>>;
@@ -238,6 +239,7 @@ assert.throws(
 );
 assert.throws(
   () =>
+    // @ts-expect-error TS2345 B09 Setup must be synchronous.
     defineController(async (r) => {
       r.get(() => "ok");
     }),

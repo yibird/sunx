@@ -61,7 +61,9 @@
     "commitlint": "commitlint",
     "audit": "bun audit",
     "typecheck": "bun run scripts/run-workspaces.ts typecheck",
+    "type-tests": "node type-tests/run.mjs",
     "test": "bun run scripts/run-workspaces.ts test",
+    "test:gate": "bun test packages/core/test/lifecycle.test.ts packages/core/test/shutdown-timeout.test.ts packages/core/test/audit-regressions.test.ts && bun test --preload ./packages/transform/src/preload.ts packages/http/test/dispatch-matrix.test.ts",
     "test:coverage": "bun run scripts/run-workspaces.ts test:coverage",
     "bench": "bun run --cwd packages/core bench",
     "build": "bun run scripts/build.ts",
@@ -77,7 +79,7 @@
     "docs:dev": "bun run --cwd docs dev --host 127.0.0.1",
     "docs:build": "bun run --cwd docs build",
     "docs:preview": "bun run --cwd docs preview",
-    "verify": "bun run build && bun run fmt:check && bun run lint:check && bun run typecheck && bun run docs:typecheck && bun run test && bun run pack:check"
+    "verify": "bun run build && bun run fmt:check && bun run lint:check && bun run typecheck && bun run docs:typecheck && bun run test:gate && bun run test && bun run type-tests && bun run pack:check"
   },
   "config": {
     "commitizen": {

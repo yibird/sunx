@@ -1,9 +1,13 @@
+import { Config, Module, createApp, createToken, defineModule, provideFactory } from "@sunxjs/core";
 import {
   Controller,
   Get,
+  HttpFactory,
+  HttpModule,
   Post,
   Sse,
   createMetadataKey,
+  createStateKey,
   defineController,
   defineRouteSchemas,
   type ControllerRouteBuilder,
@@ -103,3 +107,87 @@ r.get("/none", { response: result, responseMode: "none" }, () => ({ other: 1 }))
 r.get("/unmapped", { status: 202, response: byStatus, responseMode: "validate" }, () => ({
   other: 1,
 }));
+
+// Wave 3 M06 (B02): Context state.set & ctx.set<unknown> preserve typed StateKey contract while allowing plain symbols.
+declare const stateCtx: HttpContext;
+const numKey = createStateKey<number>("num");
+const plainSym = Symbol("plain");
+stateCtx.state.set(numKey, 42);
+const _typedStateVal = stateCtx.state.get(numKey);
+type _TypedStateCheck = Check<Equal<typeof _typedStateVal, number | undefined>>;
+stateCtx.state.set(plainSym, "anything");
+const _plainStateVal = stateCtx.state.get(plainSym);
+type _PlainStateCheck = Check<Equal<typeof _plainStateVal, unknown>>;
+stateCtx.set(numKey, 100);
+// @ts-expect-error TS2769 B02 Raw state writes violate the typed key contract.
+stateCtx.state.set(numKey, "wrong");
+// @ts-expect-error TS2345 B02 Explicit widening cannot violate the typed key contract.
+stateCtx.set<unknown>(numKey, "wrong");
+
+// Wave 3 M09 (B09): defineController setup rejects async/Promise-returning callbacks, keeps sync & chained forms.
+defineController((b) => {
+  b.get("/ok", () => "ok");
+});
+defineController("/chain", (b) => b.get("/ok", () => "ok"));
+// @ts-expect-error TS2345 B09 Setup must be synchronous.
+defineController(async (b) => {
+  b.get(() => "ok");
+});
+// @ts-expect-error TS2769 B09 Prefixed setup must be synchronous.
+defineController("/bad", async (b) => {
+  b.get(() => "ok");
+});
+// @ts-expect-error TS2769 B09 Options setup must be synchronous.
+defineController({ path: "/bad" }, async (b) => {
+  b.get(() => "ok");
+});
+
+// Wave 3 H07 & M09: createApp / HttpFactory.create check inline module object literals, raw factories, and constructor-arg classes.
+const NUM_TOK = createToken<number>("num");
+const STR_TOK = createToken<string>("str");
+class MyConfig extends Config<{ readonly port: number }> {}
+@Module({ providers: [{ provide: NUM_TOK, useValue: 1 }] })
+class ValidModClass {}
+@Module({ providers: [{ provide: NUM_TOK, useValue: 2 }] })
+class ReportsModule {
+  constructor(public name: string) {}
+}
+const okFactory = provideFactory({
+  provide: NUM_TOK,
+  inject: [STR_TOK] as const,
+  useFactory: (s) => s.length,
+});
+createApp(ValidModClass);
+createApp(ReportsModule);
+defineModule({ imports: [ReportsModule] });
+createApp<MyConfig>(ValidModClass);
+createApp({ module: ValidModClass, providers: [okFactory] });
+createApp({
+  providers: [
+    { provide: STR_TOK, useValue: "hi" },
+    { provide: NUM_TOK, inject: [STR_TOK], useFactory: (s: string) => s.length },
+  ],
+});
+// @ts-expect-error TS2322,TS2322 H07 createApp inline object literal rejects token<number> useValue: string.
+createApp({ providers: [{ provide: NUM_TOK, useValue: "bad" }] });
+void HttpFactory.create({
+  imports: [HttpModule.forRoot()],
+  // @ts-expect-error TS2322,TS2322 H07 HttpFactory.create inline object literal rejects token<number> useValue: string.
+  providers: [{ provide: NUM_TOK, useValue: "bad" }],
+});
+defineModule({
+  // @ts-expect-error TS2322 H07 Raw factory inject parameter mismatch.
+  providers: [{ provide: NUM_TOK, inject: [STR_TOK], useFactory: (n: number) => n }],
+});
+// @ts-expect-error TS2322 H07 Raw factory return value mismatch.
+createApp({ providers: [{ provide: NUM_TOK, inject: [STR_TOK], useFactory: (s: string) => s }] });
+createApp({
+  providers: [
+    {
+      provide: NUM_TOK,
+      inject: [{ token: STR_TOK, optional: true }],
+      // @ts-expect-error TS2322 H07 Raw factory optional dependency must accept undefined.
+      useFactory: (s: string) => s.length,
+    },
+  ],
+});

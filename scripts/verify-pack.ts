@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { publint } from "publint";
@@ -673,6 +673,341 @@ console.log("Minimal @sunxjs/observability consumer (zero optional peers) passed
     );
   }
   console.log(`  ✓ ${obsRun.stdout.trim()}`);
+
+  // 6. Isolated non-HTTP consumer test for @sunxjs/resilience (WITHOUT @sunxjs/http installed)
+  //    plus static verification that @sunxjs/idempotency/core packed output has zero @sunxjs/http imports
+  const noHttpDir = join(tempRoot, "consumer-no-http");
+  mkdirSync(noHttpDir, { recursive: true });
+  const noHttpDeps = {
+    "@sunxjs/core": `file:${packedTarballs.get("@sunxjs/core")}`,
+    "@sunxjs/resilience": `file:${packedTarballs.get("@sunxjs/resilience")}`,
+  };
+  await Bun.write(
+    join(noHttpDir, "package.json"),
+    JSON.stringify(
+      {
+        name: "sunxjs-no-http-smoke",
+        private: true,
+        type: "module",
+        dependencies: noHttpDeps,
+        overrides: noHttpDeps,
+      },
+      null,
+      2,
+    ) + "\n",
+  );
+  await Bun.write(
+    join(noHttpDir, "smoke.ts"),
+    `import { createApp, defineModule } from "@sunxjs/core";
+import { ResilienceModule, ResilienceRegistry, retry, timeout } from "@sunxjs/resilience";
+
+const app = createApp(
+  defineModule({
+    name: "NoHttpResilience",
+    imports: [
+      ResilienceModule.forRoot({
+        policies: {
+          job: () => retry({ maxAttempts: 2, baseDelay: 1 }),
+          fast: () => timeout({ timeout: 500 }),
+        },
+      }),
+    ],
+  }),
+);
+await app.init();
+const reg = app.get(ResilienceRegistry);
+const out = await reg.execute("job", () => "resilience-no-http-ok");
+if (out !== "resilience-no-http-ok") throw new Error("Unexpected resilience output");
+await app.close();
+console.log("Minimal @sunxjs/resilience consumer (without @sunxjs/http) passed");
+`,
+  );
+  const noHttpInstall = await exec([process.execPath, "install", "--no-cache"], noHttpDir);
+  if (noHttpInstall.code !== 0) {
+    throw new Error(
+      `Isolated @sunxjs/resilience install failed:\n${noHttpInstall.stdout}\n${noHttpInstall.stderr}`,
+    );
+  }
+  if (existsSync(join(noHttpDir, "node_modules", "@sunxjs", "http"))) {
+    throw new Error("@sunxjs/http must not be installed when consuming @sunxjs/resilience alone");
+  }
+  const noHttpRun = await exec([process.execPath, "smoke.ts"], noHttpDir);
+  if (noHttpRun.code !== 0) {
+    throw new Error(
+      `Isolated @sunxjs/resilience runtime failed:\n${noHttpRun.stdout}\n${noHttpRun.stderr}`,
+    );
+  }
+  console.log(`  ✓ ${noHttpRun.stdout.trim()}`);
+
+  // Verify packed @sunxjs/idempotency/core in a truly isolated consumer WITHOUT @sunxjs/http installed
+  // and with Bun auto-install disabled (both TypeScript declarations and runtime execution).
+  const idempCoreIsoDir = join(tempRoot, "consumer-idempotency-core-no-http");
+  const idempCoreIsoScope = join(idempCoreIsoDir, "node_modules", "@sunxjs");
+  mkdirSync(idempCoreIsoScope, { recursive: true });
+  cpSync(join(unpackedDir, "packages-core", "package"), join(idempCoreIsoScope, "core"), {
+    recursive: true,
+  });
+  cpSync(
+    join(unpackedDir, "packages-idempotency", "package"),
+    join(idempCoreIsoScope, "idempotency"),
+    { recursive: true },
+  );
+  if (existsSync(join(idempCoreIsoScope, "http"))) {
+    throw new Error("@sunxjs/http must not exist in isolated @sunxjs/idempotency/core consumer");
+  }
+  await Bun.write(
+    join(idempCoreIsoDir, "package.json"),
+    JSON.stringify({ name: "sunxjs-idempotency-core-no-http", private: true, type: "module" }) +
+      "\n",
+  );
+  await Bun.write(join(idempCoreIsoDir, "bunfig.toml"), '[install]\nauto = "disable"\n');
+  await Bun.write(
+    join(idempCoreIsoDir, "tsconfig.json"),
+    JSON.stringify(
+      {
+        compilerOptions: {
+          target: "ESNext",
+          module: "ESNext",
+          moduleResolution: "bundler",
+          strict: true,
+          noEmit: true,
+          skipLibCheck: true,
+          types: ["bun"],
+          typeRoots: [join(repoRoot, "node_modules", "@types")],
+        },
+        include: ["smoke.ts"],
+      },
+      null,
+      2,
+    ) + "\n",
+  );
+  await Bun.write(
+    join(idempCoreIsoDir, "smoke.ts"),
+    `import { createApp, defineModule } from "@sunxjs/core";
+import {
+  buildStorageKey,
+  IdempotencyCoreModule,
+  IdempotencyService,
+  MemoryIdempotencyStore,
+  normalizeIdempotencyKey,
+  type IdempotencyExecuteResult,
+} from "@sunxjs/idempotency/core";
+
+// Prove @sunxjs/http is genuinely unresolvable in this isolated consumer (auto-install disabled)
+let httpLoaded = false;
+const forbiddenHttpPkg: string = "@sunxjs/http";
+try {
+  await import(forbiddenHttpPkg);
+  httpLoaded = true;
+} catch {
+  // Expected: @sunxjs/http is absent and auto-install is disabled
+}
+if (httpLoaded) {
+  throw new Error("Expected @sunxjs/http to be unavailable in isolated consumer");
+}
+
+const normalized = normalizeIdempotencyKey("  k1  ", 256);
+const storageKey = buildStorageKey({ rawKey: normalized, keyPrefix: "jobs" });
+if (storageKey !== "jobs:k1") throw new Error("buildStorageKey failed");
+
+const store = new MemoryIdempotencyStore();
+const app = createApp(defineModule({ imports: [IdempotencyCoreModule.forRoot({ store })] }));
+await app.init();
+const svc = app.get(IdempotencyService);
+let runs = 0;
+const r1: IdempotencyExecuteResult<{ count: number }> = await svc.execute({ key: "k1" }, () => ({
+  count: ++runs,
+}));
+const r2 = await svc.execute({ key: "k1" }, () => ({ count: ++runs }));
+if (runs !== 1 || r1.replayed || !r2.replayed || r2.value.count !== 1) {
+  throw new Error("Isolated @sunxjs/idempotency/core replay failed");
+}
+await app.close();
+await store.close();
+console.log("Isolated packed @sunxjs/idempotency/core (no @sunxjs/http, auto-install disabled) passed");
+`,
+  );
+  const idempCoreTsc = await exec(
+    [tscBin, "-p", join(idempCoreIsoDir, "tsconfig.json"), "--listFiles"],
+    idempCoreIsoDir,
+  );
+  if (idempCoreTsc.code !== 0) {
+    throw new Error(
+      `Isolated @sunxjs/idempotency/core declaration check failed:\n${idempCoreTsc.stdout}\n${idempCoreTsc.stderr}`,
+    );
+  }
+  const loadedDtsFiles = idempCoreTsc.stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  if (
+    loadedDtsFiles.some((file) => file.includes("@sunxjs/http") || file.includes("@sunxjs\\http"))
+  ) {
+    throw new Error(
+      `Isolated @sunxjs/idempotency/core declaration graph unexpectedly loaded @sunxjs/http:\n${loadedDtsFiles.join("\n")}`,
+    );
+  }
+  for (const dtsFile of loadedDtsFiles) {
+    if (!dtsFile.includes("@sunxjs") || !dtsFile.endsWith(".d.ts")) continue;
+    const text = await Bun.file(dtsFile).text();
+    if (/(?:from|import)\s+["']@sunxjs\/http/.test(text)) {
+      throw new Error(`Loaded declaration ${dtsFile} must not import @sunxjs/http`);
+    }
+  }
+  const idempCoreRun = await exec([process.execPath, "smoke.ts"], idempCoreIsoDir);
+  if (idempCoreRun.code !== 0) {
+    throw new Error(
+      `Isolated @sunxjs/idempotency/core runtime failed:\n${idempCoreRun.stdout}\n${idempCoreRun.stderr}`,
+    );
+  }
+  console.log(`  ✓ ${idempCoreRun.stdout.trim()}`);
+
+  // Isolated packed @sunxjs/cli smoke: missing deps gives clear install guidance; project-installed deps succeed
+  const cliOnlyDir = join(tempRoot, "consumer-cli-only");
+  const cliNoDepsProject = join(tempRoot, "cli-project-no-deps");
+  const cliWithDepsProject = join(tempRoot, "cli-project-with-deps");
+  mkdirSync(cliOnlyDir, { recursive: true });
+  mkdirSync(join(cliNoDepsProject, "src"), { recursive: true });
+  mkdirSync(join(cliWithDepsProject, "src"), { recursive: true });
+
+  const cliOnlyDeps = {
+    "@sunxjs/cli": `file:${packedTarballs.get("@sunxjs/cli")}`,
+  };
+  await Bun.write(
+    join(cliOnlyDir, "package.json"),
+    JSON.stringify(
+      {
+        name: "sunxjs-cli-only-smoke",
+        private: true,
+        type: "module",
+        dependencies: cliOnlyDeps,
+        overrides: cliOnlyDeps,
+      },
+      null,
+      2,
+    ) + "\n",
+  );
+  const cliOnlyInstall = await exec([process.execPath, "install", "--no-cache"], cliOnlyDir);
+  if (cliOnlyInstall.code !== 0) {
+    throw new Error(
+      `Isolated @sunxjs/cli install failed:\n${cliOnlyInstall.stdout}\n${cliOnlyInstall.stderr}`,
+    );
+  }
+  const isolatedCliBin = join(
+    cliOnlyDir,
+    "node_modules",
+    "@sunxjs",
+    "cli",
+    "dist",
+    "src",
+    "cli.js",
+  );
+
+  // 1) Project without @sunxjs/core or @sunxjs/http must fail with explicit install guidance (never global cache)
+  await Bun.write(
+    join(cliNoDepsProject, "package.json"),
+    JSON.stringify({ name: "cli-no-deps", private: true, type: "module" }) + "\n",
+  );
+  await Bun.write(join(cliNoDepsProject, "src", "app.module.ts"), "export class AppModule {}\n");
+
+  const missingRoutes = await exec(
+    [process.execPath, isolatedCliBin, "routes", "--json"],
+    cliNoDepsProject,
+  );
+  if (missingRoutes.code === 0 || !missingRoutes.stderr.includes("bun add @sunxjs/http")) {
+    throw new Error(
+      `Isolated CLI routes without @sunxjs/http should fail with install guidance, got code=${missingRoutes.code}:\n${missingRoutes.stdout}\n${missingRoutes.stderr}`,
+    );
+  }
+  const missingGraph = await exec(
+    [process.execPath, isolatedCliBin, "graph", "--format", "json"],
+    cliNoDepsProject,
+  );
+  if (missingGraph.code === 0 || !missingGraph.stderr.includes("bun add @sunxjs/core")) {
+    throw new Error(
+      `Isolated CLI graph without @sunxjs/core should fail with install guidance, got code=${missingGraph.code}:\n${missingGraph.stdout}\n${missingGraph.stderr}`,
+    );
+  }
+
+  // 2) Project with @sunxjs/core + @sunxjs/http + @sunxjs/transform installed succeeds via isolated CLI binary
+  const cliProjectDeps = {
+    "@sunxjs/core": `file:${packedTarballs.get("@sunxjs/core")}`,
+    "@sunxjs/http": `file:${packedTarballs.get("@sunxjs/http")}`,
+    "@sunxjs/transform": `file:${packedTarballs.get("@sunxjs/transform")}`,
+  };
+  await Bun.write(
+    join(cliWithDepsProject, "package.json"),
+    JSON.stringify(
+      {
+        name: "cli-with-deps",
+        private: true,
+        type: "module",
+        dependencies: cliProjectDeps,
+        overrides: cliProjectDeps,
+      },
+      null,
+      2,
+    ) + "\n",
+  );
+  await Bun.write(
+    join(cliWithDepsProject, "src", "app.module.ts"),
+    `import { Injectable, Module } from "@sunxjs/core";
+import { Controller, Get, HttpModule } from "@sunxjs/http";
+
+@Injectable()
+class PingService {
+  ping() {
+    return "pong";
+  }
+}
+
+@Injectable()
+@Controller("/health")
+class PingController {
+  constructor(private readonly svc: PingService) {}
+  @Get("/ping")
+  ping() {
+    return { ok: this.svc.ping() };
+  }
+}
+
+@Module({
+  imports: [HttpModule.forRoot({ banner: false, session: false })],
+  providers: [PingService, PingController],
+})
+export class AppModule {}
+`,
+  );
+  const cliProjectInstall = await exec(
+    [process.execPath, "install", "--no-cache"],
+    cliWithDepsProject,
+  );
+  if (cliProjectInstall.code !== 0) {
+    throw new Error(
+      `CLI fixture project install failed:\n${cliProjectInstall.stdout}\n${cliProjectInstall.stderr}`,
+    );
+  }
+  const okRoutes = await exec(
+    [process.execPath, isolatedCliBin, "routes", "--json"],
+    cliWithDepsProject,
+  );
+  if (okRoutes.code !== 0 || !okRoutes.stdout.includes("/health/ping")) {
+    throw new Error(
+      `Isolated CLI routes with project deps failed (code=${okRoutes.code}):\n${okRoutes.stdout}\n${okRoutes.stderr}`,
+    );
+  }
+  const okGraph = await exec(
+    [process.execPath, isolatedCliBin, "graph", "--format", "json"],
+    cliWithDepsProject,
+  );
+  if (okGraph.code !== 0 || !okGraph.stdout.includes("PingController")) {
+    throw new Error(
+      `Isolated CLI graph with project deps failed (code=${okGraph.code}):\n${okGraph.stdout}\n${okGraph.stderr}`,
+    );
+  }
+  console.log(
+    "  ✓ Isolated packed @sunxjs/cli (missing-dep guidance + project-installed routes/graph) passed",
+  );
 
   console.log(
     `\nAll ${rootPkg.workspaces.length} packages passed tarball audit, publint, and external consumer verification!`,
