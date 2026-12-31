@@ -30,6 +30,7 @@ interface TrieNode<T> {
   shortStatics: Map<number, TrieNode<T>> | undefined;
   shortPrefix: string | undefined;
   linearStatics: readonly (readonly [string, TrieNode<T>])[] | undefined;
+  hashedStatics: Map<number, readonly [string, TrieNode<T>]> | undefined;
   param: TrieNode<T> | undefined;
   wild: TrieNode<T> | undefined;
   leaf: CompiledLeaf<T> | undefined;
@@ -54,6 +55,7 @@ const mkNode = <T>(): TrieNode<T> => ({
   shortStatics: undefined,
   shortPrefix: undefined,
   linearStatics: undefined,
+  hashedStatics: undefined,
   param: undefined,
   wild: undefined,
   leaf: undefined,
@@ -101,6 +103,27 @@ function shortKey(path: string, start: number, end: number): number {
   return key;
 }
 
+function spanKey(path: string, start: number, end: number): number {
+  let result = 0;
+  for (let index = start; index < end; index++) {
+    result = (Math.imul(result, 31) + path.charCodeAt(index)) | 0;
+  }
+  return result;
+}
+
+function findHashed<T>(
+  entries: Map<number, readonly [string, TrieNode<T>]>,
+  path: string,
+  start: number,
+  end: number,
+): TrieNode<T> | undefined {
+  if (end - start > 64) return undefined;
+  const entry = entries.get(spanKey(path, start, end));
+  return entry !== undefined && entry[0].length === end - start && path.startsWith(entry[0], start)
+    ? entry[1]
+    : undefined;
+}
+
 function compressTrie<T>(node: TrieNode<T>): void {
   while (isPureSingleStatic(node) && isPureSingleStatic(node.onlyChild!)) {
     const child = node.onlyChild!;
@@ -138,6 +161,19 @@ function compressTrie<T>(node: TrieNode<T>): void {
   if (node.statics !== undefined && node.statics.size <= 6) {
     node.linearStatics = [...node.statics];
     node.statics = undefined;
+  }
+  if (node.statics !== undefined && node.statics.size >= 16) {
+    const entries = new Map<number, readonly [string, TrieNode<T>]>();
+    for (const [label, child] of node.statics) {
+      if (label.length > 64) break;
+      const key = spanKey(label, 0, label.length);
+      if (entries.has(key)) break;
+      entries.set(key, [label, child]);
+    }
+    if (entries.size === node.statics.size) {
+      node.hashedStatics = entries;
+      node.statics = undefined;
+    }
   }
   if (node.param !== undefined) compressTrie(node.param);
   if (node.wild !== undefined) compressTrie(node.wild);
@@ -290,7 +326,9 @@ function searchTrieLazy<T>(
           : undefined
       : node.linearStatics !== undefined
         ? findLinear(node.linearStatics, path, pos, segEnd)
-        : node.statics?.get(path.slice(pos, segEnd));
+        : node.hashedStatics !== undefined
+          ? findHashed(node.hashedStatics, path, pos, segEnd)
+          : node.statics?.get(path.slice(pos, segEnd));
   if (child !== undefined) {
     const hit = searchTrieLazy(child, path, len, nextPos, depth + 1);
     if (hit !== undefined) return hit;

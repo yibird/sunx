@@ -152,6 +152,31 @@ test("small static tables preserve parameter and wildcard fallbacks", () => {
   }
 });
 
+test("large static tables verify full labels and preserve colliding siblings", () => {
+  const labels = ["Aa-service", ...Array.from({ length: 16 }, (_, index) => `region-${index}`)];
+  const fallback = "/services/:name/:id";
+  const make = (extra: readonly string[]) =>
+    compileRouteMatcher(
+      [...labels, ...extra]
+        .map((label) => `/services/${label}/:id`)
+        .concat(fallback)
+        .map((path) => ({ info: { method: "GET" as const, path } })),
+    );
+  const matcher = make([]);
+  expect(matchRouteFast(matcher, "GET", "/services/Aa-service/42")?.info.path).toBe(
+    "/services/Aa-service/:id",
+  );
+  expect(matchRouteFast(matcher, "GET", "/services/BB-service/42")?.info.path).toBe(fallback);
+  expect(lastMatchedParams).toEqual({ name: "BB-service", id: "42" });
+  const withCollision = make(["BB-service"]);
+  for (const label of ["Aa-service", "BB-service"]) {
+    expect(matchRouteFast(withCollision, "GET", `/services/${label}/42`)?.info.path).toBe(
+      `/services/${label}/:id`,
+    );
+    expect(lastMatchedParams).toEqual({ id: "42" });
+  }
+});
+
 test("both matcher entry points agree on root, backtracking, terminal params and wildcards", () => {
   const paths = [
     "/*",
