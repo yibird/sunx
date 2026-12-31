@@ -42,9 +42,6 @@ import { createCache, MemoryStore } from "@sunxjs/cache";
 import { LocalStorageDriver } from "@sunxjs/storage";
 import { createMailer } from "@sunxjs/email";
 import { WebhookEmailTransport } from "@sunxjs/email/webhook";
-import { createSaasAppModule } from "../examples/saas-api/src/app.module.ts";
-import { FullstackApiModule } from "../examples/monorepo-fullstack/api/app.module.ts";
-import { createRealtimeModule } from "../examples/realtime-collab/src/app.module.ts";
 
 /**
  * Aligns execution onto a fresh millisecond boundary and launches both calls
@@ -275,147 +272,9 @@ function createAsyncFakeRedis() {
 }
 
 describe("Same-millisecond duplicate firing across write endpoints, webhooks, and jobs", () => {
-  // ─── 1. Example Apps Write Endpoints ────────────────────────────────────────
+  // ─── 1. HTTP Session Concurrent Same-MS Mutations ───────────────────────────
 
-  test("examples/saas-api POST /api/users: double-click in same ms does not create duplicate users", async () => {
-    await using app = await HttpFactory.create(createSaasAppModule({ devTools: false }), {
-      logger: false,
-    });
-    await app.bootstrap();
-
-    const payload = { name: "Alice", email: "alice@example.com" };
-    const { results } = await fireTwiceSameMs(
-      () =>
-        app.inject({
-          method: "POST",
-          path: "/api/users",
-          headers: { "idempotency-key": "user-create-alice-1" },
-          json: payload,
-        }),
-      () =>
-        app.inject({
-          method: "POST",
-          path: "/api/users",
-          headers: { "idempotency-key": "user-create-alice-1" },
-          json: payload,
-        }),
-    );
-
-    const r1 = fulfilled(results[0]);
-    const r2 = fulfilled(results[1]);
-    expect(r1.status).toBeLessThan(500);
-    expect(r2.status).toBeLessThan(500);
-
-    const listRes = await app.inject("/api/users");
-    const users = (await listRes.json()) as Array<{ id: string; email: string }>;
-    const alices = users.filter((u) => u.email === "alice@example.com");
-    expect(alices).toHaveLength(1);
-  });
-
-  test("examples/saas-api POST /mcp create_user: duplicate call in same ms does not create duplicate users", async () => {
-    await using app = await HttpFactory.create(createSaasAppModule({ devTools: false }), {
-      logger: false,
-    });
-    await app.bootstrap();
-
-    const rpcBody = {
-      jsonrpc: "2.0",
-      id: "req-create-bob",
-      method: "tools/call",
-      params: { name: "create_user", arguments: { name: "Bob", email: "bob@example.com" } },
-    };
-    const { results } = await fireTwiceSameMs(
-      () =>
-        app.inject({
-          method: "POST",
-          path: "/mcp",
-          headers: { "mcp-session-id": "sess-1" },
-          json: rpcBody,
-        }),
-      () =>
-        app.inject({
-          method: "POST",
-          path: "/mcp",
-          headers: { "mcp-session-id": "sess-1" },
-          json: rpcBody,
-        }),
-    );
-
-    const r1 = fulfilled(results[0]);
-    const r2 = fulfilled(results[1]);
-    expect(r1.status).toBe(200);
-    expect(r2.status).toBe(200);
-
-    const listRes = await app.inject("/api/users");
-    const users = (await listRes.json()) as Array<{ id: string; email: string }>;
-    const bobs = users.filter((u) => u.email === "bob@example.com");
-    expect(bobs).toHaveLength(1);
-  });
-
-  test("examples/monorepo-fullstack POST /api/todos & PATCH /api/todos/:id: double-click does not duplicate or flip back", async () => {
-    await using app = await HttpFactory.create(FullstackApiModule, { logger: false });
-    await app.bootstrap();
-
-    const { results: createResults } = await fireTwiceSameMs(
-      () =>
-        app.inject({
-          method: "POST",
-          path: "/api/todos",
-          headers: { "idempotency-key": "todo-create-1" },
-          json: { title: "Ship idempotency" },
-        }),
-      () =>
-        app.inject({
-          method: "POST",
-          path: "/api/todos",
-          headers: { "idempotency-key": "todo-create-1" },
-          json: { title: "Ship idempotency" },
-        }),
-    );
-    const c1 = fulfilled(createResults[0]);
-    const c2 = fulfilled(createResults[1]);
-    expect(c1.status).toBeLessThan(500);
-    expect(c2.status).toBeLessThan(500);
-
-    const listAfterCreate = (await (await app.inject("/api/todos")).json()) as Array<{
-      id: string;
-      title: string;
-      done: boolean;
-    }>;
-    const matching = listAfterCreate.filter((t) => t.title === "Ship idempotency");
-    expect(matching).toHaveLength(1);
-
-    // Double-clicking toggle on the newly created todo in the exact same millisecond
-    const todoId = matching[0]!.id;
-    const { results: toggleResults } = await fireTwiceSameMs(
-      () =>
-        app.inject({
-          method: "PATCH",
-          path: `/api/todos/${todoId}`,
-          headers: { "idempotency-key": `todo-toggle-${todoId}-1` },
-        }),
-      () =>
-        app.inject({
-          method: "PATCH",
-          path: `/api/todos/${todoId}`,
-          headers: { "idempotency-key": `todo-toggle-${todoId}-1` },
-        }),
-    );
-    expect(fulfilled(toggleResults[0]).status).toBeLessThan(500);
-    expect(fulfilled(toggleResults[1]).status).toBeLessThan(500);
-
-    const listAfterToggle = (await (await app.inject("/api/todos")).json()) as Array<{
-      id: string;
-      title: string;
-      done: boolean;
-    }>;
-    const target = listAfterToggle.find((t) => t.id === todoId)!;
-    expect(target.done).toBe(true);
-  });
-
-  // ─── 2. HTTP Session Concurrent Same-MS Mutations ───────────────────────────
-
-  test("examples/realtime-collab & @sunxjs/http SessionManager: concurrent writes to same session do not lose updates", async () => {
+  test("@sunxjs/http SessionManager: concurrent writes to same session do not lose updates", async () => {
     const backing = new Map<string, SessionRecord>();
     const asyncStore: SessionStore = {
       async get(id) {
@@ -478,25 +337,9 @@ describe("Same-millisecond duplicate firing across write endpoints, webhooks, an
 
     const readRes = await app.inject({ method: "GET", path: "/sess/read", headers: { cookie } });
     expect(await readRes.json()).toEqual({ init: true, a: 1, b: 2 });
-
-    // Also verify realtime-collab POST /api/session with same cookie doesn't error
-    const { module: rtMod, pubsub } = createRealtimeModule();
-    try {
-      await using rtApp = await HttpFactory.create(rtMod, { logger: false });
-      const s0 = await rtApp.inject({ method: "POST", path: "/api/session" });
-      const rtCookie = s0.headers.get("set-cookie")!.split(";")[0]!;
-      const { results: rtRes } = await fireTwiceSameMs(
-        () => rtApp.inject({ method: "POST", path: "/api/session", headers: { cookie: rtCookie } }),
-        () => rtApp.inject({ method: "POST", path: "/api/session", headers: { cookie: rtCookie } }),
-      );
-      expect(fulfilled(rtRes[0]).status).toBe(201);
-      expect(fulfilled(rtRes[1]).status).toBe(201);
-    } finally {
-      pubsub.close();
-    }
   });
 
-  // ─── 3. DevTools Write Endpoint (/api/schedules/:id/trigger) ────────────────
+  // ─── 2. DevTools Write Endpoint (/api/schedules/:id/trigger) ────────────────
 
   test("packages/devtools POST /__sunx/api/schedules/:id/trigger: double-click does not run job twice or 500", async () => {
     let customRuns = 0;

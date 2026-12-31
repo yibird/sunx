@@ -13,7 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Add `global?: boolean` support to `AuthModule.forRealm()` and `AuthModule.forRealmAsync()` in `@sunxjs/auth`.
 - Add `AUTO_MIDDLEWARE` (`order: 150`, after `HttpAuthMiddleware` `100`), default per-subject `scopeByAuth: true` isolation, custom `scope(ctx)`, and `autoMount` to `IdempotencyMiddleware` in `@sunxjs/idempotency`.
 - Add `logger: false` support to `createApp()` in `@sunxjs/core`, `skip` predicate support to `@sunxjs/http-body-limit`, `--format <ascii|json|mermaid|dot>` flag to `sunx graph`, and `path` alias to `RpcModule.forRoot()`.
-- Add 46 standalone consumer verification projects under `sunx-examples/`.
+- Add 46 standalone consumer verification projects under `examples/`.
 
 ### Changed
 

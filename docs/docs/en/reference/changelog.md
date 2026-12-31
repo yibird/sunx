@@ -15,7 +15,7 @@ For the raw repository log, see [`CHANGELOG.md`](https://github.com/yibird/sunx/
 - **`@sunxjs/http`**: Added compile-time `HttpMiddleware.matchRoute?(route: RouteInfo): boolean` pruning hook (adopted by `IdempotencyMiddleware` and `HttpAuthMiddleware` to keep non-matching static/fast routes at zero middleware overhead) and decoded dynamic route `params` on `@WebSocket` `UpgradeContext` and `SocketContext`.
 - **`@sunxjs/auth`**: Added `global?: boolean` support to `AuthModule.forRealm()` and `AuthModule.forRealmAsync()`.
 - **`@sunxjs/idempotency`**: Added `AUTO_MIDDLEWARE` (`order: 150`, strictly after `HttpAuthMiddleware` `100`), default per-subject `scopeByAuth: true` key isolation, custom `scope(ctx)`, and `autoMount`.
-- **Ergonomics**: Added `logger: false` to `createApp()`, sync/async `skip` to `@sunxjs/http-body-limit`, `--format <ascii|json|mermaid|dot>` to `sunx graph`, `path` alias to `RpcModule.forRoot()`, and 46 standalone consumer verification projects under `sunx-examples/`.
+- **Ergonomics**: Added `logger: false` to `createApp()`, sync/async `skip` to `@sunxjs/http-body-limit`, `--format <ascii|json|mermaid|dot>` to `sunx graph`, `path` alias to `RpcModule.forRoot()`, and 46 standalone consumer verification projects under `examples/`.
 
 ### Changed
 

@@ -14,8 +14,6 @@
 
 路由 `response` 会参与生成文档，自动响应的 204、205、304 不带 `content`。显式 `ApiResponse` 不能为这些状态声明正文。如果 `ErrorFilter` 改写了 400，或处理器直接返回下载用的 `Response`，请用 `ApiResponse` 显式注明错误结构或下载媒体类型。生成器无法从过滤器或文件内容反推它们。
 
-仓库中的 `evaluation/http/users.ts` 是可运行的认证、上传和下载示例。按 `evaluation/http/REPORT.md` 末尾的命令安装独立依赖后，运行 `bun test --cwd evaluation/http ./users.test.ts`，同时核对注入与回环 HTTP 的响应和文档。
-
 ## 安装
 
 ```bash

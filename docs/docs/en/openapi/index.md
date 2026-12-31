@@ -12,8 +12,6 @@ If a route validates input and declares a business response schema for 400, the 
 
 A route's `response` schema contributes to the generated document. Automatic 204, 205 and 304 responses omit `content`; explicit `ApiResponse` declarations cannot attach a body schema to them. If an `ErrorFilter` changes the 400 envelope or a handler returns a download as a raw `Response`, declare the error schema or media type with `ApiResponse`. Neither can be inferred from arbitrary code.
 
-For a runnable authentication and file transfer example, see `evaluation/http/users.ts` in the repository. Follow the setup in `evaluation/http/REPORT.md`, then run `bun test --cwd evaluation/http ./users.test.ts` to compare the OpenAPI document with injection and loopback HTTP responses.
-
 ## 1. Zero-Boilerplate Setup (`OpenApiModule.forRoot`)
 
 When `controllers` and `modules` are omitted (and `autoDiscover` is not `false`), `OpenApiModule` automatically discovers every `@Controller` in the application graph during `app.init()` via `MODULES.classProviders()` (excluding its own docs controller):

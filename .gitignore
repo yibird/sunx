@@ -1,6 +1,6 @@
 # dependencies (bun install)
 node_modules
-sunx-examples/**/bun.lock
+examples/**/bun.lock
 
 # output
 out

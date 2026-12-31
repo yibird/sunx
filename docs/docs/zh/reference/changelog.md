@@ -15,7 +15,7 @@
 - **`@sunxjs/http`**：新增中间件编译期路由裁剪钩子 `matchRoute?(route: RouteInfo): boolean`（`IdempotencyMiddleware` 与 `HttpAuthMiddleware` 已接入，非目标静态/快路径路由恢复零中间件开销）；为动态 `@WebSocket("/ws/rooms/:id")` 网关的 `UpgradeContext` 与 `SocketContext` 补齐 URI 解码后的 `params`。
 - **`@sunxjs/auth`**：`AuthModule.forRealm()` / `forRealmAsync()` 支持 `global?: boolean`，多账号体系可在多模块应用内全局共享。
 - **`@sunxjs/idempotency`**：支持 `AUTO_MIDDLEWARE` 自动挂载（排序权重 `150`，严格位于 `HttpAuthMiddleware` `100` 之后），默认开启 `scopeByAuth: true` 按已认证主体隔离幂等键并新增自定义 `scope(ctx)` 与 `autoMount`。
-- **易用性对齐**：`@sunxjs/core` `createApp()` 支持 `logger: false`；`@sunxjs/http-body-limit` 补齐同步/异步 `skip`；`@sunxjs/cli` `sunx graph` 支持 `--format <ascii|json|mermaid|dot>`；`@sunxjs/rpc` 支持 `path` 别名；新增 46 个独立消费者验证工程 `sunx-examples/`。
+- **易用性对齐**：`@sunxjs/core` `createApp()` 支持 `logger: false`；`@sunxjs/http-body-limit` 补齐同步/异步 `skip`；`@sunxjs/cli` `sunx graph` 支持 `--format <ascii|json|mermaid|dot>`；`@sunxjs/rpc` 支持 `path` 别名；新增 46 个独立消费者验证工程 `examples/`。
 
 ### 变更与优化
 

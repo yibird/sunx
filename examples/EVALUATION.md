@@ -1,6 +1,6 @@
 # Sunx `0.0.5` 真实使用者综合评估报告
 
-> **评估方式**：在仓库根 `workspaces` 之外建立 [`sunx-examples/`](./README.md)，包含 **40 个完全独立的 `package.json` 项目**，全部直接从 npm 安装已发布的 `@sunxjs/*@^0.0.5`（零 `file:`、零 `overrides`）。本文以一名初次独立接入 Sunx 全家桶的真实开发者视角记录完整体验、实测数据、具体缺陷与后续路线图。
+> **评估方式**：在仓库根 `workspaces` 之外建立 [`examples/`](./README.md)，包含 **40 个完全独立的 `package.json` 项目**，全部直接从 npm 安装已发布的 `@sunxjs/*@^0.0.5`（零 `file:`、零 `overrides`）。本文以一名初次独立接入 Sunx 全家桶的真实开发者视角记录完整体验、实测数据、具体缺陷与后续路线图。
 >
 > **评估环境**：Windows (`win32/x64`) · Bun `1.5.0`（Rust 重写内核）· 2026-12-28 · 注：本机未安装 `oha`，HTTP 吞吐基准基于独立服务子进程 + `fetch()` Keep-Alive（`c=32`），仅作本机参考，Linux + `oha` 生产基准仍需 CI 补齐。
 
@@ -121,7 +121,7 @@
 2. **`@sunxjs/transform/preload` 开销极小**：在最小 HTTP 上仅增加 **+2.1 ms / +0.34 MiB**（JS Heap 反而从 2.11 MiB 降到 1.61 MiB）。
 3. **重度依赖才是冷启动与体积主因**：完整 `http` demo 比最小 HTTP 多了 **+51.8 ms / +11.78 MiB**（主要是 `zod` + `@sinclair/typebox` + 默认 `session` + WS/SSE）；`prisma` 8 RC 冷启动是 `drizzle` 的 **15.6 倍**、RSS 是 **3.9 倍**、`node_modules` 是 **4.5 倍**；`typeorm` 冷启动是 `drizzle` 的 **4.8 倍**。
 
-#### 4.2 `sunx-examples/http` Keep-Alive 吞吐与延迟（独立服务进程，`c=32`，Windows loopback + `fetch()`）
+#### 4.2 `examples/http` Keep-Alive 吞吐与延迟（独立服务进程，`c=32`，Windows loopback + `fetch()`）
 
 压测前服务端空闲 RSS：`41.49 MiB`（Heap `4.52 MiB`）。
 
@@ -174,7 +174,7 @@
 ## 五、后续迭代方向与路线图
 
 ### Phase 1：`v0.1` — 发布包可靠性与 API 一致性收敛（最优先）
-1. **修复 `@sunxjs/observability` 根入口可选 peer 泄漏**，并把 **“独立目录 `bun install` + 运行冒烟”**（可复用 `sunx-examples/verify-all.ts` 思路）接入发版 CI 与 `pack:check`——杜绝 monorepo `devDependencies` 掩盖缺失依赖。
+1. **修复 `@sunxjs/observability` 根入口可选 peer 泄漏**，并把 **“独立目录 `bun install` + 运行冒烟”**（可复用 `examples/verify-all.ts` 思路）接入发版 CI 与 `pack:check`——杜绝 monorepo `devDependencies` 掩盖缺失依赖。
 2. **补齐 Fail-Closed 校验盲区**：`loadEnvConfig` 未知键检查、`DrizzleModule.forRoot({ client })` 误传 DB 实例检测、`GraphQLModule.forRoot({ resolvers })` 误传类检测。
 3. **冻结跨包 API 命名规范 RFC**：在进入 `0.x` 稳定期前统一 `path`/`prefix`、`forRoot` 签名、`global` 默认策略、观测钩子（`onOperation`/`record`）与时间单位约定，保留一个 minor 周期的 `@deprecated` 别名。
 4. **文档首屏“5 分钟跑通 + 常见迁移避坑”**：集中标注与 NestJS/tRPC 的关键差异（Stage 3 `@Args` 写法、`AuthModule` `global`/多 realm、Prisma 8 `CONTRACT.SIGNATURE_MISSING`、`createEventRecorder().bus`、`rpc` `.query()/.stream()`）。
@@ -200,7 +200,7 @@
 > **修复与发版完成更新（Round 1 12 项 + Round 2 9 项 + Round 3 6 项 = 27/27 全部修复并随 `v0.0.6` 正式发布至 npm）**：
 > - 第四节（Round 1 单模块 12 项）、第六节（Round 2 多模块/压测 9 项）与第七节（Round 3 生产边界/安全/SDK 6 项）共 **27 项问题** 已全部修复并通过全仓 `bun run verify`（40/40 包构建、`fmt:check` 1,421 文件、`lint:check` 1,157 文件、`typecheck` 41 工作区、**1,676 tests pass / 0 fail**、`pack:check` 40/40 全绿）。
 > - 全部 40 个 `@sunxjs/*@0.0.6` 包已发布至 npm 官方仓库并推送 `v0.0.6` 标签。
-> - `sunx-examples/` 全部 **46 个独立项目**已统一升级至 `^0.0.6`，移除全部 `0.0.5` 临时 workaround（`observability` 零可选 peer 独立安装、纯 `pathPrefix`/`matchPaths`、动态 `@WebSocket("/ws/rooms/:roomId")` `ctx.params`、自动挂载 `IdempotencyMiddleware` 与跨用户隔离、`AuthModule.forRealm({ global: true })`、OpenAPI SDK 严格 `bun check`、无强转 `resilience.compose()`、校验路由 `getRequestLogger(ctx)`、`createApp({ logger: false })`），直接从 npm 安装并 **46 / 46 全部通过**。
+> - `examples/` 全部 **46 个独立项目**已统一升级至 `^0.0.6`，移除全部 `0.0.5` 临时 workaround（`observability` 零可选 peer 独立安装、纯 `pathPrefix`/`matchPaths`、动态 `@WebSocket("/ws/rooms/:roomId")` `ctx.params`、自动挂载 `IdempotencyMiddleware` 与跨用户隔离、`AuthModule.forRealm({ global: true })`、OpenAPI SDK 严格 `bun check`、无强转 `resilience.compose()`、校验路由 `getRequestLogger(ctx)`、`createApp({ logger: false })`），直接从 npm 安装并 **46 / 46 全部通过**。
 
 ---
 
@@ -273,13 +273,13 @@
 
 1. **立即修复上述 4 项 P0 跨包集成/安全缺陷**（`unmatchedChain` 条件过滤、`getRequestLogger/Trace` 兼容 `HandlerInput`、`QueueWorker` ALS 快照隔离、`Auth` vs `Idempotency` 中间件执行序）。
 2. **补齐 4 项 P1 性能与体验短板**（`GraphQLMiddleware.pathPrefix` 恢复全站 REST 静态快路径、`resilience.compose()` 幽灵品牌类型推导、`DevTools`/`MCP` 排除出 OpenAPI、Prometheus `prefix` 尾下划线去重）。
-3. **将 `fullstack-saas`、`multi-protocol-gateway`、`cli-and-aot-workflow` 纳入发版前 CI 门禁**（不仅测单包，更测 18 包联调与 `sunx new` → `generate` → `build` → `routes` 端到端闭环），之后统一发版 `0.0.6` 并同步升级 `sunx-examples/` 依赖版本、移除全部临时 workaround。
+3. **将 `fullstack-saas`、`multi-protocol-gateway`、`cli-and-aot-workflow` 纳入发版前 CI 门禁**（不仅测单包，更测 18 包联调与 `sunx new` → `generate` → `build` → `routes` 端到端闭环），之后统一发版 `0.0.6` 并同步升级 `examples/` 依赖版本、移除全部临时 workaround。
 
 ---
 
 ## 七、Round 3 生产级深度评估：实时通信、后台任务与 4-ORM 横评、安全攻防及 `0.0.6-rc` 实测
 
-在前两轮（40 单模块 + 3 多模块）的基础上，本轮继续向**真实生产高风险边界**下钻，新增 3 个完全独立的验证工程（`sunx-examples/` 扩展至 **46 / 46 全部通过**），并同步对当前工作区已修复的 **`0.0.6-rc` 产物执行零 workaround 真实联调与对比压测**：
+在前两轮（40 单模块 + 3 多模块）的基础上，本轮继续向**真实生产高风险边界**下钻，新增 3 个完全独立的验证工程（`examples/` 扩展至 **46 / 46 全部通过**），并同步对当前工作区已修复的 **`0.0.6-rc` 产物执行零 workaround 真实联调与对比压测**：
 
 1. [`realtime-collab-hub`](./realtime-collab-hub)：多房间 WebSocket PubSub 隔离与广播、SSE 背压丢弃与客户端中断清理、内置签名 Session 轮换与 CSRF 拦截、Multipart 文件上传至 `LocalStorageDriver`、`serveStatic` 点文件与路径穿越防护、`httpCache` + `etag` 304、BasicAuth 运维端点，以及 Kubernetes `shutdown.drainDelay` 零停机优雅排空。
 2. [`workers-and-data-layer`](./workers-and-data-layer)：Queue 重试退避、`UnrecoverableJobError` 直入 DLQ 与重放、超时 `AbortSignal` 协作取消、`scoped` Processor 逐任务销毁、50 并发 Cache `singleflight` 防击穿、Resilience 熔断/舱壁/对冲/限流全矩阵，以及 **`@sunxjs/sql` vs `@sunxjs/drizzle` vs `@sunxjs/prisma` vs `@sunxjs/typeorm`** 同口径独立子进程性能与内存横评。
@@ -355,18 +355,18 @@
    - 为 `AuthModule.forRealm()` / `forRealmAsync()` 补齐 `global?: boolean`；
    - 为 `HttpMiddleware` 增加编译期 `matchRoute?(route: RouteInfo): boolean`（`IdempotencyMiddleware` 与 `HttpAuthMiddleware` 立即接入，释放静态/快路径吞吐）；
    - 顺手补齐 `createApp({ logger: false })` 与 `bodyLimit({ skip })`。
-2. **发布 `v0.0.6` 并回切 `sunx-examples/` 验证零 workaround 全绿**：
+2. **发布 `v0.0.6` 并回切 `examples/` 验证零 workaround 全绿**：
    - 使用 Changesets 统一发布 40 个包的 `0.0.6`；
-   - 将 `sunx-examples/` 46 个项目升级至 `^0.0.6`，移除全部 `0.0.5` 临时 workaround（`observability` 冗余 peer、`skip` 兜底、`afterCommit` 规避、手工 `IdempotencyMiddleware` 顺序补丁、OpenAPI SDK TS2339 兼容断言），确认 **46 / 46 纯净全绿**。
+   - 将 `examples/` 46 个项目升级至 `^0.0.6`，移除全部 `0.0.5` 临时 workaround（`observability` 冗余 peer、`skip` 兜底、`afterCommit` 规避、手工 `IdempotencyMiddleware` 顺序补丁、OpenAPI SDK TS2339 兼容断言），确认 **46 / 46 纯净全绿**。
 3. **建立生产级多节点分布式验证与 Linux + `oha` CI 基准**：
    - 增加基于真实 Redis（或 Docker Compose）的 2 节点水平扩展验证工程，端到端压测跨进程 `RedisWebSocketPubSub`、分布式 `RedisIdempotencyStore`、Redis `AuthStore` 踢人同步、`RedisScheduleLock` 抢锁与 `RedisRateLimitStore`；
-   - 在 GitHub Actions Linux Runner 接入 `oha` 与 `sunx-examples/verify-all.ts`，形成每次 PR 的多模块集成与性能回归护城河。
+   - 在 GitHub Actions Linux Runner 接入 `oha` 与 `examples/verify-all.ts`，形成每次 PR 的多模块集成与性能回归护城河。
 
 ---
 
 ## 八、本次产出与复现说明
 
-- 独立验证项目：`sunx-examples/*`（**46 个子目录**：40 个单模块工程 + 6 个真实生产级多模块/多协议/实时协作/后台任务与 4-ORM/安全攻防/CLI 全链路工程，各自含独立 `package.json`、`tsconfig.json`、`src/index.ts`、`test/app.test.ts`）
+- 独立验证项目：`examples/*`（**46 个子目录**：40 个单模块工程 + 6 个真实生产级多模块/多协议/实时协作/后台任务与 4-ORM/安全攻防/CLI 全链路工程，各自含独立 `package.json`、`tsconfig.json`、`src/index.ts`、`test/app.test.ts`）
 - 批量验证器：[`verify-all.ts`](./verify-all.ts)（**46 / 46 全部通过**，支持 `--only` 与 `--out`）
 - 目录索引：[`README.md`](./README.md)
 - 根仓库检查：`bun run fmt:check`、`bun run lint:check`、`bun run typecheck`、`bun run verify` 全部 0 错误。
