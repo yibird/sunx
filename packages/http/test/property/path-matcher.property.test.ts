@@ -118,6 +118,24 @@ test("short static branches preserve segment boundaries, fallback, and precedenc
   expect(lastMatchedParams).toBeUndefined();
 });
 
+test("long siblings with a shared prefix match only within the segment", () => {
+  const paths = ["/org/organization-001/:id", "/org/organization-002/:id", "/org/:name/:id"];
+  const matcher = compileRouteMatcher(
+    paths.map((path) => ({ info: { method: "GET" as const, path } })),
+  );
+  for (const [input, route, params] of [
+    ["/org/organization-001/42", paths[0], { id: "42" }],
+    ["/org/organization-002/42", paths[1], { id: "42" }],
+    ["/org/organization-001x/42", paths[2], { name: "organization-001x", id: "42" }],
+    ["/org/organization/42", paths[2], { name: "organization", id: "42" }],
+    ["/org/Organization-001/42", paths[2], { name: "Organization-001", id: "42" }],
+  ] as const) {
+    const matched = matchCompiledRoute(matcher, "GET", input);
+    expect(matched?.route.info.path).toBe(route);
+    expect(matched?.params).toEqual(params);
+  }
+});
+
 test("both matcher entry points agree on root, backtracking, terminal params and wildcards", () => {
   const paths = [
     "/*",

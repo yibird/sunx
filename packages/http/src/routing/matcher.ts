@@ -28,6 +28,7 @@ interface TrieNode<T> {
   onlySegs: number;
   statics: Map<string, TrieNode<T>> | undefined;
   shortStatics: Map<number, TrieNode<T>> | undefined;
+  shortPrefix: string | undefined;
   param: TrieNode<T> | undefined;
   wild: TrieNode<T> | undefined;
   leaf: CompiledLeaf<T> | undefined;
@@ -50,6 +51,7 @@ const mkNode = <T>(): TrieNode<T> => ({
   onlySegs: 1,
   statics: undefined,
   shortStatics: undefined,
+  shortPrefix: undefined,
   param: undefined,
   wild: undefined,
   leaf: undefined,
@@ -107,14 +109,27 @@ function compressTrie<T>(node: TrieNode<T>): void {
   if (node.onlyChild !== undefined) compressTrie(node.onlyChild);
   if (node.statics !== undefined) {
     for (const child of node.statics.values()) compressTrie(child);
+    const keys = [...node.statics.keys()];
+    const first = keys[0]!;
+    let prefix = "";
+    if (keys.some((key) => key.length > 4)) {
+      let common = first.length;
+      for (const key of keys) {
+        let index = 0;
+        while (index < common && key.charCodeAt(index) === first.charCodeAt(index)) index++;
+        common = index;
+      }
+      prefix = first.slice(0, common);
+    }
     const shortStatics = new Map<number, TrieNode<T>>();
     for (const [key, child] of node.statics) {
-      const encoded = shortKey(key, 0, key.length);
+      const encoded = shortKey(key, prefix.length, key.length);
       if (encoded === -1) break;
       shortStatics.set(encoded, child);
     }
     if (shortStatics.size === node.statics.size) {
       node.shortStatics = shortStatics;
+      if (prefix.length !== 0) node.shortPrefix = prefix;
       node.statics = undefined;
     }
   }
@@ -245,9 +260,14 @@ function searchTrieLazy<T>(
   buf[off] = pos;
   buf[off + 1] = segEnd;
 
+  const prefix = node.shortPrefix;
   const child =
     node.shortStatics !== undefined
-      ? node.shortStatics.get(shortKey(path, pos, segEnd))
+      ? prefix === undefined
+        ? node.shortStatics.get(shortKey(path, pos, segEnd))
+        : pos + prefix.length <= segEnd && path.startsWith(prefix, pos)
+          ? node.shortStatics.get(shortKey(path, pos + prefix.length, segEnd))
+          : undefined
       : node.statics?.get(path.slice(pos, segEnd));
   if (child !== undefined) {
     const hit = searchTrieLazy(child, path, len, nextPos, depth + 1);
