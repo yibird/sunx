@@ -84,6 +84,40 @@ test("matcher precedence is static > param > wildcard regardless of registration
   }
 });
 
+test("short static branches preserve segment boundaries, fallback, and precedence", () => {
+  const paths = [
+    "/short/a/:id",
+    "/short/ab/:id/end",
+    "/short/abcd/:id",
+    "/short/:key/:id",
+    "/mixed/a/:id",
+    "/mixed/long-key/:id",
+  ];
+  const matcher = compileRouteMatcher(
+    paths.map((path) => ({ info: { method: "GET" as const, path } })),
+  );
+  const cases = [
+    ["/short/a/42", paths[0], { id: "42" }],
+    ["/short/ab/42/end", paths[1], { id: "42" }],
+    ["/short/ab/42", paths[3], { key: "ab", id: "42" }],
+    ["/short/abcd/42", paths[2], { id: "42" }],
+    ["/short/abcde/42", paths[3], { key: "abcde", id: "42" }],
+    ["/short/š/42", paths[3], { key: "š", id: "42" }],
+    ["/short/%61/42", paths[3], { key: "a", id: "42" }],
+    ["/mixed/a/42", paths[4], { id: "42" }],
+    ["/mixed/long-key/42", paths[5], { id: "42" }],
+  ] as const;
+  for (const [path, route, params] of cases) {
+    const match = matchCompiledRoute(matcher, "GET", path);
+    expect(match?.route.info.path).toBe(route);
+    expect(match?.params).toEqual(params);
+    expect(matchRouteFast(matcher, "GET", path)).toBe(match?.route);
+    expect(lastMatchedParams).toEqual(params);
+  }
+  expect(matchRouteFast(matcher, "GET", "/short//42")).toBeUndefined();
+  expect(lastMatchedParams).toBeUndefined();
+});
+
 test("both matcher entry points agree on root, backtracking, terminal params and wildcards", () => {
   const paths = [
     "/*",
