@@ -188,6 +188,19 @@ test("wildcard tail decoding keeps empty segments and trailing slashes", () => {
   }
 });
 
+test("malformed percent escapes preserve the original segment", () => {
+  const matcher = compileRouteMatcher([{ info: { method: "GET" as const, path: "/item/:id" } }]);
+  for (const [input, expected] of [
+    ["%A", "%A"],
+    ["%4z", "%4z"],
+    ["%41%", "%41%"],
+    ["%41%42", "AB"],
+    ["%F0%9F%98%80", "😀"],
+  ] as const) {
+    expect(matchCompiledRoute(matcher, "GET", `/item/${input}`)?.params).toEqual({ id: expected });
+  }
+});
+
 test("both matcher entry points agree on root, backtracking, terminal params and wildcards", () => {
   const paths = [
     "/*",

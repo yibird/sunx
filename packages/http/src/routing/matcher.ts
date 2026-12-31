@@ -63,7 +63,7 @@ const mkNode = <T>(): TrieNode<T> => ({
 });
 
 function decodeSeg(value: string): string {
-  if (value.indexOf("%") === -1) return value;
+  if (value.indexOf("%") === -1 || /%(?![\da-fA-F]{2})/.test(value)) return value;
   try {
     return decodeURIComponent(value);
   } catch {
