@@ -74,9 +74,15 @@ function decodeSeg(value: string): string {
 /** Decode ASCII escapes in one pass. Keep independent recovery for invalid or UTF-8 escapes. */
 function decodeEscapedTail(raw: string): string {
   if (!/%(?![0-7][\da-fA-F])/.test(raw)) return decodeURIComponent(raw);
-  const parts = raw.split("/");
-  let tail = decodeSeg(parts[0]!);
-  for (let i = 1; i < parts.length; i++) tail += "/" + decodeSeg(parts[i]!);
+  let start = 0;
+  let slash = raw.indexOf("/", start);
+  if (slash === -1) return decodeSeg(raw);
+  let tail = decodeSeg(raw.slice(0, slash));
+  do {
+    start = slash + 1;
+    slash = raw.indexOf("/", start);
+    tail += "/" + decodeSeg(raw.slice(start, slash === -1 ? raw.length : slash));
+  } while (slash !== -1);
   return tail;
 }
 

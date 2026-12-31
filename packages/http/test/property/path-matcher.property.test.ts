@@ -177,6 +177,17 @@ test("large static tables verify full labels and preserve colliding siblings", (
   }
 });
 
+test("wildcard tail decoding keeps empty segments and trailing slashes", () => {
+  const matcher = compileRouteMatcher([{ info: { method: "GET" as const, path: "/tail/*" } }]);
+  for (const [input, expected] of [
+    ["/tail/%41//%E2%82%AC/%/", "A//€/%/"],
+    ["/tail/%E2%82%AC", "€"],
+    ["/tail/%ZZ/%2F/", "%ZZ///"],
+  ] as const) {
+    expect(matchCompiledRoute(matcher, "GET", input)?.params).toEqual({ "*": expected });
+  }
+});
+
 test("both matcher entry points agree on root, backtracking, terminal params and wildcards", () => {
   const paths = [
     "/*",
