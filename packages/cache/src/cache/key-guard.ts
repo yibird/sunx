@@ -1,5 +1,14 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { Singleflight } from "../singleflight.ts";
 import type { KeyToken } from "./utils.ts";
+
+interface ResourceCallback {
+  readonly guard: CacheKeyGuard;
+  readonly parent: ResourceCallback | undefined;
+  active: boolean;
+}
+
+const resourceCallbacks = new AsyncLocalStorage<ResourceCallback>();
 
 /**
  * 物理 Key 与 namespace 级代际并发守卫（Epoch / Token 状态机）。
@@ -17,9 +26,44 @@ export class CacheKeyGuard {
   #namespaceEpoch = 0;
   #namespaceMutations = 0;
   #mutationSeq = 0;
+  #pendingMutations = 0;
+  #mutationDrain: PromiseWithResolvers<void> | undefined;
 
-  constructor(singleflight: Singleflight | undefined) {
+  constructor(
+    singleflight: Singleflight | undefined,
+    private readonly trackCallbacks: boolean,
+  ) {
     this.#singleflight = singleflight;
+  }
+
+  runResourceCallback<T>(operation: () => Promise<T>): Promise<T> {
+    const frame = { guard: this, parent: resourceCallbacks.getStore(), active: true };
+    return resourceCallbacks.run(frame, async () => {
+      try {
+        return await operation();
+      } finally {
+        frame.active = false;
+      }
+    });
+  }
+
+  isInResourceCallback(): boolean {
+    for (let frame = resourceCallbacks.getStore(); frame; frame = frame.parent) {
+      if (frame.active && frame.guard === this) return true;
+    }
+    return false;
+  }
+
+  drainMutations(): Promise<void> {
+    if (this.#pendingMutations === 0) return Promise.resolve();
+    return (this.#mutationDrain ??= Promise.withResolvers<void>()).promise;
+  }
+
+  #finishMutation(): void {
+    if (--this.#pendingMutations === 0) {
+      this.#mutationDrain?.resolve();
+      this.#mutationDrain = undefined;
+    }
   }
 
   /** 单调变更序号（任意写/删/失效/关闭开始与结束时递增），供 `getOrSet` L1 快路径低开销并发检测。 */
@@ -94,9 +138,11 @@ export class CacheKeyGuard {
     this.bumpKey(key);
     if (forgetSingleflight) this.#singleflight?.forget(key);
     this.#keyMutations.set(key, (this.#keyMutations.get(key) ?? 0) + 1);
+    this.#pendingMutations++;
     try {
-      return await operation();
+      return await (this.trackCallbacks ? this.runResourceCallback(operation) : operation());
     } finally {
+      this.#finishMutation();
       this.#mutationSeq++;
       this.bumpKey(key);
       if (forgetSingleflight) this.#singleflight?.forget(key);
@@ -114,9 +160,11 @@ export class CacheKeyGuard {
       this.#singleflight?.forget(key);
       this.#keyMutations.set(key, (this.#keyMutations.get(key) ?? 0) + 1);
     }
+    this.#pendingMutations++;
     try {
-      return await operation();
+      return await (this.trackCallbacks ? this.runResourceCallback(operation) : operation());
     } finally {
+      this.#finishMutation();
       this.#mutationSeq++;
       for (const key of keys) {
         this.bumpKey(key);
@@ -134,9 +182,11 @@ export class CacheKeyGuard {
     this.#namespaceEpoch++;
     this.#singleflight?.clear();
     this.#namespaceMutations++;
+    this.#pendingMutations++;
     try {
-      return await operation();
+      return await (this.trackCallbacks ? this.runResourceCallback(operation) : operation());
     } finally {
+      this.#finishMutation();
       this.#mutationSeq++;
       this.#namespaceEpoch++;
       this.#singleflight?.clear();

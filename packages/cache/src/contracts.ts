@@ -51,6 +51,7 @@ export interface CacheStore {
   /**
    * 可选能力：批量写入多条物理记录。
    * 未实现时 `Cache.mset()` 自动退化为逐条/并发调用 `set()`。
+   * 允许部分提交。实现必须等待该批所有变更完成或失败后再结算 Promise，以便 Cache 广播失效。
    */
   mset?(entries: readonly CacheStoreSetEntry[]): Promise<void>;
   /** 删除物理 Key；若删除前存在且未过期返回 `true`，否则返回 `false`。 */
@@ -80,7 +81,7 @@ export interface CacheStore {
 
 /** 调用 `Cache.set()` / `Cache.mset()` / `Cache.getOrSet()` 时的写入选项。 */
 export interface CacheSetOptions {
-  /** 过期时间（毫秒）；未提供时回退到 `CacheOptions.defaultTtl`；`0` 表示显式永不过期。 */
+  /** 过期毫秒数，上限为 `Number.MAX_SAFE_INTEGER`；缺省使用 `defaultTtl`，`0` 表示永不过期。 */
   readonly ttl?: number;
 }
 

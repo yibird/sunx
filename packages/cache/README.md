@@ -98,9 +98,9 @@ interface Cache {
 ### TTL
 
 - 统一毫秒。
-- `defaultTtl` 缺省为 `0`（永不过期）；可用 `set(..., { ttl })` 覆盖，`0` 显式永不过期。
+- `defaultTtl` 缺省为 `0`（永不过期）；可用 `set(..., { ttl })` 覆盖。TTL 的单位为毫秒，上限为 `Number.MAX_SAFE_INTEGER`。
 - 负数/非有限数在写入前报错。
-- 多级模式下，L2 命中后 L1 回填 TTL 为 `min(local TTL 上限, L2 剩余 TTL)`；L2 永不过期时使用 L1 上限。
+- 多级模式下，L2 命中后 L1 回填 TTL 为 `min(local TTL 上限, L2 剩余 TTL)`；L2 永不过期时使用 L1 上限。只有 L2 能在同一次读取返回值和 TTL 时，才支持永不过期的 L1 回填。拆分读取的 Store 会在回填前复查值。
 - `local.defaultTtl`（或 `consistency.localTtl`，二者同时设置时必须相等）定义 L1 回填上限，默认 30,000ms。
 
 ### Key、namespace 与 Pattern
@@ -148,7 +148,7 @@ Cache 在单个实例内维护 Key/namespace 代际和 L1 写队列：
 - L2 命中后的回填先记录代际；回填入队和真正写入前都会检查。期间发生 `set`/`del`/`delByPattern`/`clear` 或收到失效通知时，旧回填会被丢弃。
 - 正在执行的 Key/namespace 变更会阻止新的回填；完成前后递增代际，使变更期间启动的读取也不能把旧值写回 L1。
 - `getOrSet` 的 factory 执行期间如果发生显式 set/del 或范围失效，factory 结果会返回给调用方（符合本次调用的线性化点），但**不会写入缓存**覆盖新值。
-- 所有 L1 写操作按调用顺序串行执行；本地读不被串行化，远程 Store 也不被这个队列串行化。
+- L1 的写入、删除和清理按入队顺序执行。写入在完成序列化后入队，本地读取和远程 Store 操作独立执行。
 - 远端并发写、`clear` 与远端 set 的竞争、以及多实例间写入顺序仍由 Store 与失效通知的最终一致性决定；本保护不提供跨进程强一致。
 
 ## Store 契约

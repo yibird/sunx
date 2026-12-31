@@ -55,7 +55,9 @@ When implementing `delByPattern()` and optional `keys()` on Redis or Valkey, **a
 
 ### Complete Example: `RedisCacheStore` on Native `Bun.RedisClient`
 
-This production-ready implementation uses Bun's native `RedisClient` and implements every required method, all optional fast paths (`getWithTtl`, `mget`, `mset`, `mdel`, `keys`), and `ownsClient` lifecycle safety:
+This production-ready implementation uses Bun's native `RedisClient` and implements every required method, all optional fast paths (`getWithTtl`, `mgetWithTtl`, `mget`, `mset`, `mdel`, `keys`), and `ownsClient` lifecycle safety:
+
+Value/TTL reads use a Lua script so that both come from the same version of a key. The Redis user needs permission to execute the script and its GET and PTTL commands.
 
 ```ts
 import { RedisClient } from "bun";
@@ -67,12 +69,58 @@ import type {
 } from "@sunxjs/cache";
 
 export interface RedisCacheStoreOptions {
-  /** Shared or dedicated Bun.RedisClient instance */
   readonly client: RedisClient;
-  /** Whether store.close() closes the underlying RedisClient; default false for shared clients */
   readonly ownsClient?: boolean;
-  /** Hint passed to SCAN COUNT per iteration; default 200 */
   readonly scanCount?: number;
+}
+
+const readValuesWithTtl = [
+  "local result = {}",
+  "for i, key in ipairs(KEYS) do",
+  "  local value = redis.call('GET', key)",
+  "  if value then",
+  "    local ttl = redis.call('PTTL', key)",
+  "    if ttl == -2 then result[i] = false",
+  "    else result[i] = {value, ttl} end",
+  "  else result[i] = false end",
+  "end",
+  "return result",
+].join("\n");
+
+function remainingTtl(ttl: number): number {
+  if (ttl === -2) return 0;
+  if (ttl === -1) return -1;
+  return Math.max(1, ttl);
+}
+
+function ttlArgs(ttl: number | undefined): string[] {
+  if (ttl === undefined || ttl === 0) return [];
+  if (!Number.isFinite(ttl) || ttl < 0 || ttl > Number.MAX_SAFE_INTEGER) {
+    throw new RangeError("TTL must be between 0 and Number.MAX_SAFE_INTEGER milliseconds.");
+  }
+  return ["PX", String(Math.ceil(ttl))];
+}
+
+function matchCacheGlob(pattern: string, value: string): boolean {
+  const parts = Array.from(pattern);
+  const points = Array.from(value);
+  let p = 0, v = 0, star = -1, retry = 0;
+  while (v < points.length) {
+    if (parts[p] === "*") {
+      star = ++p;
+      retry = v;
+    } else if (parts[p] === "?" || parts[p] === points[v]) {
+      p++;
+      v++;
+    } else if (star !== -1) {
+      p = star;
+      v = ++retry;
+    } else {
+      return false;
+    }
+  }
+  while (parts[p] === "*") p++;
+  return p === parts.length;
 }
 
 export class RedisCacheStore implements CacheStore {
@@ -87,102 +135,106 @@ export class RedisCacheStore implements CacheStore {
     this.#scanCount = String(options.scanCount ?? 200);
   }
 
-  async get(key: string): Promise<string | undefined> {
-    const value = await this.#client.get(key);
-    return value === null ? undefined : value;
+  #assertOpen(): void {
+    if (this.#closed) throw new Error("RedisCacheStore is closed.");
   }
 
-  /** Optional fast-path: pipelines GET + PTTL concurrently to cut L2 backfill latency */
+  async get(key: string): Promise<string | undefined> {
+    this.#assertOpen();
+    return (await this.#client.get(key)) ?? undefined;
+  }
+
   async getWithTtl(key: string): Promise<CacheStoreValueWithTtl | undefined> {
-    const [raw, pttl] = await Promise.all([
-      this.#client.get(key),
-      this.#client.send("PTTL", [key]) as Promise<number>,
+    return (await this.mgetWithTtl([key]))[0];
+  }
+
+  async mgetWithTtl(keys: readonly string[]): Promise<(CacheStoreValueWithTtl | undefined)[]> {
+    this.#assertOpen();
+    if (keys.length === 0) return [];
+    const entries: unknown = await this.#client.send("EVAL", [
+      readValuesWithTtl, String(keys.length), ...keys,
     ]);
-    if (raw === null || pttl === -2) return undefined;
-    if (pttl === -1) return { value: raw, ttl: -1 };
-    return { value: raw, ttl: pttl > 0 ? pttl : 0 };
+    if (!Array.isArray(entries) || entries.length !== keys.length) {
+      throw new TypeError("Redis returned an invalid value/TTL batch.");
+    }
+    return entries.map((entry) => {
+      if (entry === null || entry === false) return undefined;
+      if (!Array.isArray(entry) || typeof entry[0] !== "string" || typeof entry[1] !== "number") {
+        throw new TypeError("Redis returned an invalid value/TTL pair.");
+      }
+      return { value: entry[0], ttl: remainingTtl(entry[1]) };
+    });
   }
 
   async mget(keys: readonly string[]): Promise<(string | undefined)[]> {
-    if (keys.length === 0) return [];
-    const values = (await this.#client.send("MGET", [...keys])) as (string | null)[];
-    return values.map((v) => (v === null ? undefined : v));
+    this.#assertOpen();
+    return keys.length === 0 ? [] : (await this.#client.mget(...keys)).map((value) => value ?? undefined);
   }
 
   async set(key: string, value: string, options?: CacheStoreSetOptions): Promise<void> {
-    const ttl = options?.ttl ?? 0;
-    if (ttl > 0) {
-      await this.#client.send("SET", [key, value, "PX", String(Math.ceil(ttl))]);
-    } else {
-      await this.#client.send("SET", [key, value]);
-    }
+    this.#assertOpen();
+    await this.#client.send("SET", [key, value, ...ttlArgs(options?.ttl)]);
   }
 
   async mset(entries: readonly CacheStoreSetEntry[]): Promise<void> {
-    if (entries.length === 0) return;
-    // Batch persistent entries into a single MSET; pipeline expiring SET PX commands concurrently
+    this.#assertOpen();
+    const commands = entries.map(({ key, value, ttl }) => [key, value, ...ttlArgs(ttl)]);
     const persistent: string[] = [];
-    const expiring: CacheStoreSetEntry[] = [];
-    for (const entry of entries) {
-      if ((entry.ttl ?? 0) > 0) {
-        expiring.push(entry);
-      } else {
-        persistent.push(entry.key, entry.value);
-      }
+    const expiring: string[][] = [];
+    for (const args of commands) {
+      if (args.length === 2) persistent.push(...args);
+      else expiring.push(args);
     }
-    const tasks: Promise<unknown>[] = [];
-    if (persistent.length > 0) {
-      tasks.push(this.#client.send("MSET", persistent));
-    }
-    for (const entry of expiring) {
-      tasks.push(this.#client.send("SET", [entry.key, entry.value, "PX", String(Math.ceil(entry.ttl!))]));
-    }
-    await Promise.all(tasks);
+    const tasks: Promise<unknown>[] = expiring.map((args) => this.#client.send("SET", args));
+    if (persistent.length > 0) tasks.push(this.#client.send("MSET", persistent));
+    const failed = (await Promise.allSettled(tasks)).find((result) => result.status === "rejected");
+    if (failed) throw failed.reason;
   }
 
   async del(key: string): Promise<boolean> {
-    const removed = (await this.#client.send("UNLINK", [key])) as number;
-    return removed > 0;
+    return (await this.mdel([key])) > 0;
   }
 
   async mdel(keys: readonly string[]): Promise<number> {
-    if (keys.length === 0) return 0;
-    return (await this.#client.send("UNLINK", [...keys])) as number;
+    this.#assertOpen();
+    return keys.length === 0 ? 0 : this.#client.unlink(...keys);
   }
 
   async has(key: string): Promise<boolean> {
-    return ((await this.#client.send("EXISTS", [key])) as number) > 0;
+    this.#assertOpen();
+    return this.#client.exists(key);
   }
 
   async getTtl(key: string): Promise<number> {
-    const pttl = (await this.#client.send("PTTL", [key])) as number;
-    // Redis PTTL: -2 missing, -1 no expiry, >= 0 remaining milliseconds
-    if (pttl === -2) return 0;
-    if (pttl === -1) return -1;
-    return pttl > 0 ? pttl : 0;
+    this.#assertOpen();
+    const ttl: unknown = await this.#client.send("PTTL", [key]);
+    if (typeof ttl !== "number") throw new TypeError("Redis returned an invalid TTL.");
+    return remainingTtl(ttl);
   }
 
-  /** Safe SCAN traversal (never KEYS); deduplicates with a Set since SCAN may repeat keys */
   async keys(pattern: string): Promise<string[]> {
+    this.#assertOpen();
+    // Redis MATCH uses byte-based wildcards and treats brackets and backslashes specially.
+    const prefix = pattern.split(/[*?]/, 1)[0]!.replace(/[[\]\\]/g, "\\$&");
     const found = new Set<string>();
     let cursor = "0";
     do {
-      const [next, batch] = (await this.#client.send("SCAN", [
-        cursor,
-        "MATCH",
-        pattern,
-        "COUNT",
-        this.#scanCount,
-      ])) as [string, string[]];
-      cursor = next;
-      for (const item of batch) found.add(item);
+      const result: unknown = await this.#client.send("SCAN", [
+        cursor, "MATCH", prefix + "*", "COUNT", this.#scanCount,
+      ]);
+      if (!Array.isArray(result) || typeof result[0] !== "string" || !Array.isArray(result[1])) {
+        throw new TypeError("Redis returned an invalid SCAN response.");
+      }
+      cursor = result[0];
+      for (const key of result[1]) {
+        if (typeof key === "string" && matchCacheGlob(pattern, key)) found.add(key);
+      }
     } while (cursor !== "0");
     return [...found];
   }
 
   async delByPattern(pattern: string): Promise<number> {
     const matched = await this.keys(pattern);
-    if (matched.length === 0) return 0;
     let deleted = 0;
     for (let i = 0; i < matched.length; i += 500) {
       deleted += await this.mdel(matched.slice(i, i + 500));
@@ -191,16 +243,14 @@ export class RedisCacheStore implements CacheStore {
   }
 
   async clear(): Promise<void> {
+    this.#assertOpen();
     await this.#client.send("FLUSHDB", []);
   }
 
-  /** Only closes the underlying client when ownsClient: true */
   async close(): Promise<void> {
     if (this.#closed) return;
     this.#closed = true;
-    if (this.#ownsClient) {
-      this.#client.close();
-    }
+    if (this.#ownsClient) this.#client.close();
   }
 }
 ```
@@ -246,14 +296,23 @@ import {
 import { RedisCacheStore } from "./redis-cache-store";
 
 export interface RedisPubSubNotifierOptions {
-  /** Client used for PUBLISH (can be shared with regular KV commands) */
   readonly pub: RedisClient;
-  /** Dedicated client used exclusively for SUBSCRIBE */
   readonly sub: RedisClient;
-  /** Pub/Sub channel name; default "sunx:cache:invalidation" */
   readonly channel?: string;
-  /** Whether close() closes pub/sub clients; default false */
   readonly ownsClients?: boolean;
+}
+
+type Listener = Parameters<CacheNotifier["subscribe"]>[0];
+
+function isInvalidation(value: unknown): value is CacheInvalidationMessage {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const { version, id, namespace, origin, createdAt, keys, pattern, clear } = value as Record<string, unknown>;
+  if (version !== 1 || typeof id !== "string" || typeof namespace !== "string"
+    || typeof origin !== "string" || typeof createdAt !== "number") return false;
+  if (clear === true) return keys === undefined && pattern === undefined;
+  if (clear !== undefined) return false;
+  if (typeof pattern === "string") return keys === undefined;
+  return pattern === undefined && Array.isArray(keys) && keys.every((key) => typeof key === "string");
 }
 
 export class RedisPubSubCacheNotifier implements CacheNotifier {
@@ -261,95 +320,137 @@ export class RedisPubSubCacheNotifier implements CacheNotifier {
   readonly #sub: RedisClient;
   readonly #channel: string;
   readonly #ownsClients: boolean;
-  readonly #handlers = new Set<(message: CacheInvalidationMessage) => void | Promise<void>>();
+  readonly #handlers = new Set<Listener>();
   readonly #reconnectHandlers = new Set<() => void | Promise<void>>();
   #subscribed = false;
-  #hasConnectedOnce = false;
   #closed = false;
+  #closing: Promise<void> | undefined;
+  #queue: Promise<void> = Promise.resolve();
+  #restoreOnConnect: (() => void) | undefined;
 
   constructor(options: RedisPubSubNotifierOptions) {
     this.#pub = options.pub;
     this.#sub = options.sub;
     this.#channel = options.channel ?? "sunx:cache:invalidation";
     this.#ownsClients = options.ownsClients ?? false;
-
-    // Skip initial connect; fire onReconnect handlers on every subsequent reconnect
-    const prevOnConnect = this.#sub.onconnect;
-    this.#sub.onconnect = () => {
-      prevOnConnect?.();
-      if (this.#hasConnectedOnce) {
-        this.emitReconnect();
-      } else {
-        this.#hasConnectedOnce = true;
-      }
-    };
   }
 
   async publish(message: CacheInvalidationMessage): Promise<void> {
+    this.#assertOpen();
     await this.#pub.publish(this.#channel, JSON.stringify(message));
   }
 
-  async subscribe(
-    handler: (message: CacheInvalidationMessage) => void | Promise<void>,
-  ): Promise<() => Promise<void>> {
-    this.#handlers.add(handler);
-    if (!this.#subscribed) {
-      await this.#sub.subscribe(this.#channel, (raw) => {
-        let parsed: CacheInvalidationMessage;
-        try {
-          parsed = JSON.parse(raw) as CacheInvalidationMessage;
-        } catch {
-          // Pass invalid payload through so Cache triggers its fail-safe L1 clear
-          parsed = raw as unknown as CacheInvalidationMessage;
+  subscribe(handler: Listener): Promise<() => Promise<void>> {
+    return this.#enqueue(async () => {
+      this.#assertOpen();
+      const listener: Listener = (message) => handler(message);
+      this.#handlers.add(listener);
+      try {
+        if (!this.#subscribed) {
+          await this.#sub.subscribe(this.#channel, (raw) => this.#deliver(raw));
+          this.#subscribed = true;
+          this.#assertOpen();
+          this.#watchReconnect();
         }
-        for (const listener of this.#handlers) {
-          void Promise.resolve(listener(parsed)).catch(() => undefined);
+      } catch (error) {
+        this.#handlers.delete(listener);
+        throw error;
+      }
+      return () => this.#enqueue(async () => {
+        if (this.#handlers.delete(listener) && this.#handlers.size === 0) {
+          await this.#unsubscribe();
         }
       });
-      this.#subscribed = true;
-    }
-
-    return async () => {
-      this.#handlers.delete(handler);
-      if (this.#handlers.size === 0 && this.#subscribed) {
-        this.#subscribed = false;
-        await this.#sub.unsubscribe(this.#channel);
-      }
-    };
+    });
   }
 
-  /** Registers a reconnect callback and returns an unsubscribe function */
   onReconnect(handler: () => void | Promise<void>): () => void {
+    this.#assertOpen();
     this.#reconnectHandlers.add(handler);
-    return () => {
-      this.#reconnectHandlers.delete(handler);
-    };
+    return () => { this.#reconnectHandlers.delete(handler); };
   }
 
-  /** Emits reconnect notifications (invoked by connection listener or contract tests) */
   emitReconnect(): void {
+    if (this.#closed || !this.#subscribed) return;
     for (const handler of this.#reconnectHandlers) {
-      void Promise.resolve(handler()).catch(() => undefined);
+      void Promise.resolve().then(handler).catch(() => undefined);
     }
   }
 
-  async close(): Promise<void> {
-    if (this.#closed) return;
+  close(): Promise<void> {
+    if (this.#closing) return this.#closing;
     this.#closed = true;
     this.#handlers.clear();
     this.#reconnectHandlers.clear();
-    if (this.#subscribed) {
-      this.#subscribed = false;
+    this.#restoreOnConnect?.();
+    this.#closing = this.#enqueue(async () => {
       try {
-        await this.#sub.unsubscribe(this.#channel);
-      } catch {
-        // Ignore unsubscribe failures during shutdown
+        await this.#unsubscribe();
+      } finally {
+        if (this.#ownsClients) {
+          this.#sub.close();
+          if (this.#pub !== this.#sub) this.#pub.close();
+        }
       }
+    });
+    return this.#closing;
+  }
+
+  #assertOpen(): void {
+    if (this.#closed) throw new Error("RedisPubSubCacheNotifier is closed.");
+  }
+
+  #enqueue<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.#queue.then(operation);
+    this.#queue = result.then(() => undefined, () => undefined);
+    return result;
+  }
+
+  async #unsubscribe(): Promise<void> {
+    if (!this.#subscribed) return;
+    await this.#sub.unsubscribe(this.#channel);
+    this.#subscribed = false;
+    this.#restoreOnConnect?.();
+  }
+
+  #deliver(raw: string): void {
+    let message: unknown;
+    try {
+      message = JSON.parse(raw);
+    } catch {
+      message = raw;
     }
-    if (this.#ownsClients) {
-      this.#sub.close();
-      if (this.#pub !== this.#sub) this.#pub.close();
+    if (!isInvalidation(message)) {
+      this.emitReconnect();
+      return;
     }
+    for (const listener of this.#handlers) {
+      void Promise.resolve().then(() => {
+        if (this.#handlers.has(listener)) return listener(message);
+      }).catch(() => undefined);
+    }
+  }
+
+  #watchReconnect(): void {
+    const previous = this.#sub.onconnect;
+    const connect = () => {
+      try {
+        previous?.call(this.#sub);
+      } finally {
+        // Bun schedules subscription replay after onconnect. A PING on the same
+        // connection, queued after replay, lets Redis acknowledge it first.
+        void Promise.resolve().then(async () => {
+          if (this.#closed || !this.#subscribed || this.#sub.onconnect !== connect) return;
+          await this.#sub.ping();
+          if (this.#sub.onconnect === connect) this.emitReconnect();
+        }).catch(() => undefined);
+      }
+    };
+    this.#sub.onconnect = connect;
+    this.#restoreOnConnect = () => {
+      if (this.#sub.onconnect === connect) this.#sub.onconnect = previous;
+      this.#restoreOnConnect = undefined;
+    };
   }
 }
 

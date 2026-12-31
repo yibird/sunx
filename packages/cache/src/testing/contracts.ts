@@ -215,12 +215,6 @@ export async function verifyCacheNotifierContract(
     assertEqual(KIND, "message namespace", delivered.namespace, first.namespace);
     assertEqual(KIND, "message keys", JSON.stringify(delivered.keys), JSON.stringify(first.keys));
 
-    await unsubscribe();
-    unsubscribed = true;
-    await notifier.publish(message(crypto.randomUUID()));
-    await defaultSleep(25);
-    assertEqual(KIND, "unsubscribe", received.length, 1);
-
     if (options.reconnect) {
       if (!isFunc(notifier.onReconnect)) {
         contractError(
@@ -250,6 +244,12 @@ export async function verifyCacheNotifierContract(
         await off();
       }
     }
+
+    await unsubscribe();
+    unsubscribed = true;
+    await notifier.publish(message(crypto.randomUUID()));
+    await defaultSleep(25);
+    assertEqual(KIND, "unsubscribe", received.length, 1);
 
     if (options.close) {
       if (!isFunc(notifier.close)) {
