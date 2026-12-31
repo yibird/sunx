@@ -136,6 +136,22 @@ test("long siblings with a shared prefix match only within the segment", () => {
   }
 });
 
+test("small static tables preserve parameter and wildcard fallbacks", () => {
+  const paths = ["/team/engineering/:id", "/team/sales-region/*", "/team/:name/:id"];
+  const matcher = compileRouteMatcher(
+    paths.map((path) => ({ info: { method: "GET" as const, path } })),
+  );
+  for (const [input, route, params] of [
+    ["/team/engineering/42", paths[0], { id: "42" }],
+    ["/team/engineering-extra/42", paths[2], { name: "engineering-extra", id: "42" }],
+    ["/team/sales-region/a/b", paths[1], { "*": "a/b" }],
+    ["/team/sales-regio/a", paths[2], { name: "sales-regio", id: "a" }],
+  ] as const) {
+    expect(matchRouteFast(matcher, "GET", input)?.info.path).toBe(route);
+    expect(lastMatchedParams).toEqual(params);
+  }
+});
+
 test("both matcher entry points agree on root, backtracking, terminal params and wildcards", () => {
   const paths = [
     "/*",

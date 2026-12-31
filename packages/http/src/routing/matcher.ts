@@ -29,6 +29,7 @@ interface TrieNode<T> {
   statics: Map<string, TrieNode<T>> | undefined;
   shortStatics: Map<number, TrieNode<T>> | undefined;
   shortPrefix: string | undefined;
+  linearStatics: readonly (readonly [string, TrieNode<T>])[] | undefined;
   param: TrieNode<T> | undefined;
   wild: TrieNode<T> | undefined;
   leaf: CompiledLeaf<T> | undefined;
@@ -52,6 +53,7 @@ const mkNode = <T>(): TrieNode<T> => ({
   statics: undefined,
   shortStatics: undefined,
   shortPrefix: undefined,
+  linearStatics: undefined,
   param: undefined,
   wild: undefined,
   leaf: undefined,
@@ -133,6 +135,10 @@ function compressTrie<T>(node: TrieNode<T>): void {
       node.statics = undefined;
     }
   }
+  if (node.statics !== undefined && node.statics.size <= 6) {
+    node.linearStatics = [...node.statics];
+    node.statics = undefined;
+  }
   if (node.param !== undefined) compressTrie(node.param);
   if (node.wild !== undefined) compressTrie(node.wild);
 }
@@ -212,6 +218,20 @@ export function compileRouteMatcher<T extends Routable>(
   return { staticByMethod, dynamicByMethod };
 }
 
+function findLinear<T>(
+  entries: readonly (readonly [string, TrieNode<T>])[],
+  path: string,
+  start: number,
+  end: number,
+): TrieNode<T> | undefined {
+  const length = end - start;
+  for (let index = 0; index < entries.length; index++) {
+    const entry = entries[index]!;
+    if (entry[0].length === length && path.startsWith(entry[0], start)) return entry[1];
+  }
+  return undefined;
+}
+
 let scratch = new Int32Array(128);
 
 function ensureScratch(pos: number): Int32Array {
@@ -268,7 +288,9 @@ function searchTrieLazy<T>(
         : pos + prefix.length <= segEnd && path.startsWith(prefix, pos)
           ? node.shortStatics.get(shortKey(path, pos + prefix.length, segEnd))
           : undefined
-      : node.statics?.get(path.slice(pos, segEnd));
+      : node.linearStatics !== undefined
+        ? findLinear(node.linearStatics, path, pos, segEnd)
+        : node.statics?.get(path.slice(pos, segEnd));
   if (child !== undefined) {
     const hit = searchTrieLazy(child, path, len, nextPos, depth + 1);
     if (hit !== undefined) return hit;
