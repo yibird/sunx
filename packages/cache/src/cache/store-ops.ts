@@ -26,18 +26,25 @@ export function isSyncMemoryStore(local: CacheStore | undefined): boolean {
 }
 
 /** 序列化缓存值并强制要求返回字符串。 */
-export async function serializeValue(serializer: CacheSerializer, value: unknown): Promise<string> {
-  try {
-    const serialized = await serializer.serialize(value);
-    if (!isString(serialized)) {
-      throw new CacheSerializationError("serialize", {
-        cause: new TypeError("Serializer must return a string."),
-      });
-    }
-    return serialized;
-  } catch (cause) {
+export function serializeValue(
+  serializer: CacheSerializer,
+  value: unknown,
+): string | Promise<string> {
+  const validate = (serialized: unknown): string => {
+    if (isString(serialized)) return serialized;
+    throw new TypeError("Serializer must return a string.");
+  };
+  const wrapError = (cause: unknown): never => {
     if (cause instanceof CacheSerializationError) throw cause;
     throw new CacheSerializationError("serialize", { cause });
+  };
+  try {
+    const result = serializer.serialize(value);
+    return isPromiseLike(result)
+      ? Promise.resolve(result).then(validate).catch(wrapError)
+      : validate(result);
+  } catch (cause) {
+    return wrapError(cause);
   }
 }
 
@@ -56,6 +63,14 @@ export function deserializeValue<T>(serializer: CacheSerializer, value: string):
     if (cause instanceof CacheSerializationError) throw cause;
     throw new CacheSerializationError("deserialize", { cause });
   }
+}
+
+export async function settleBatch<T>(operations: readonly Promise<T>[]): Promise<T[]> {
+  const outcomes = await Promise.allSettled(operations);
+  return outcomes.map((outcome) => {
+    if (outcome.status === "rejected") throw outcome.reason;
+    return outcome.value;
+  });
 }
 
 export async function readStoreKey(

@@ -71,16 +71,16 @@ test("L2 hits backfill L1 with bounded TTL and L1 hits skip L2", async () => {
   remote.resetCalls();
 
   expect(await c1.get("key")).toEqual({ value: 1 });
-  expect(remote.calls.get).toBe(1);
+  expect(remote.calls.get).toBe(2);
   expect(await local1.inner.getTtl("app:key")).toBe(30);
 
   await c1.get("key");
-  expect(remote.calls.get).toBe(1);
+  expect(remote.calls.get).toBe(2);
 
   advance(40);
   expect(await local1.inner.has("app:key")).toBe(false);
   expect(await c1.get("key")).toEqual({ value: 1 });
-  expect(remote.calls.get).toBe(2);
+  expect(remote.calls.get).toBe(4);
   expect(await local1.inner.getTtl("app:key")).toBe(30);
 
   await remote.inner.set("app:short", JSON.stringify("x"), { ttl: 5 });
@@ -545,7 +545,7 @@ test("multi-level mget, mset and mdel coordinate L1/L2, batch invalidations and 
     ["k1", "v1"],
     ["k2", "v2"],
   ]);
-  expect(remote.calls.get).toBe(2); // 仅查 L1 未命中的 k2 和 missing
+  expect(remote.calls.get).toBe(3); // k2 和 missing 初读，k2 回填前复查
   expect(await local2.inner.has("app:k2")).toBe(true);
 
   // c1 mdel 批量删除并发送 1 条批量失效消息，c2 的 L1 同步失效。

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { isFunc, isPromiseLike } from "@sunxjs/core/internal";
 import {
   createLogger,
@@ -13,6 +14,7 @@ import type {
   CacheSerializer,
   CacheSetOptions,
   CacheStore,
+  JsonData,
   JsonValue,
 } from "../contracts.ts";
 import {
@@ -47,6 +49,13 @@ import { handleInvalidationMessage, handleReconnectEvent } from "./invalidation.
 import { CacheKeyGuard } from "./key-guard.ts";
 import { createScopedCacheView, type ScopedCache } from "./scoped.ts";
 import { deserializeValue, isSyncMemoryStore } from "./store-ops.ts";
+
+const closingCache = new AsyncLocalStorage<object>();
+const normalizedCacheOptions = Symbol("normalized cache options");
+
+type CacheConstructorArgs<Value> = [Value] extends [JsonData<Value>]
+  ? [options?: CacheOptions<Value>]
+  : [options: CacheOptions<Value> & { readonly serializer: CacheSerializer<Value> }];
 
 /**
  * 公共缓存 API；请通过 `createCache()` 或 `CacheModule` 创建实例。
@@ -96,16 +105,18 @@ export class Cache<Value = JsonValue>
    * 推荐通过 `createCache()` 或 `CacheModule` 创建；直接 `new Cache(options)` 时会同步规范化配置，
    * 若配置了需要异步订阅的 `consistency.notifier` 则抛出 `CacheConfigurationError`。
    */
-  constructor(options?: CacheOptions<Value>);
+  constructor(...args: CacheConstructorArgs<Value>);
   /** @internal 供 `Cache.create()` 传入已规范化配置与初始化资源。 */
   constructor(
     options: NormalizedCacheOptions,
+    mode: typeof normalizedCacheOptions,
     local: CacheStore | undefined,
     remote: CacheStore | undefined,
     logger: Logger,
   );
   constructor(
     options?: CacheOptions<Value> | NormalizedCacheOptions,
+    mode?: typeof normalizedCacheOptions,
     local?: CacheStore | undefined,
     remote?: CacheStore | undefined,
     logger?: Logger,
@@ -114,13 +125,13 @@ export class Cache<Value = JsonValue>
     let resolvedLocal: CacheStore | undefined;
     let resolvedRemote: CacheStore | undefined;
     let resolvedLogger: Logger;
-    if (arguments.length >= 4 && logger !== undefined) {
+    if (mode === normalizedCacheOptions && logger !== undefined) {
       normalized = options as NormalizedCacheOptions;
       resolvedLocal = local;
       resolvedRemote = remote;
       resolvedLogger = logger;
     } else {
-      const rawOptions = (options ?? {}) as CacheOptions<Value>;
+      const rawOptions = (options === undefined ? {} : options) as CacheOptions<Value>;
       normalized = normalizeCacheOptions(rawOptions as CacheOptions<unknown>);
       if (normalized.notifier !== undefined) {
         throw new CacheConfigurationError(
@@ -151,7 +162,10 @@ export class Cache<Value = JsonValue>
     this.#ownsNotifier = normalized.ownsNotifier;
     this.#failures = normalized.failures;
     this.#singleflight = normalized.singleflightEnabled ? new Singleflight() : undefined;
-    this.#guard = new CacheKeyGuard(this.#singleflight);
+    this.#guard = new CacheKeyGuard(
+      this.#singleflight,
+      this.#remote !== undefined || this.#notifier !== undefined || !isSyncMemoryStore(this.#local),
+    );
     this.#telemetry = new CacheTelemetry(normalized.observers);
     this.#logger = resolvedLogger;
     this.#context = {
@@ -204,7 +218,13 @@ export class Cache<Value = JsonValue>
       });
     }
 
-    const cache = new Cache(normalized, local, normalized.remoteStore, logger);
+    const cache = new Cache(
+      normalized,
+      normalizedCacheOptions,
+      local,
+      normalized.remoteStore,
+      logger,
+    );
 
     try {
       await cache.#initialize();
@@ -410,7 +430,7 @@ export class Cache<Value = JsonValue>
         const value = await factory();
         // 计算期间如果发生变更或实例关闭，旧结果不得覆盖新值。
         if (value !== undefined && !this.#closed && this.#guard.isFresh(token)) {
-          await this.#telemetry.run("set", () => this.#writer.setValue(key, value, options, false));
+          await this.#telemetry.run("set", () => this.#writer.setValue(key, value, options, token));
         }
         return value;
       } finally {
@@ -424,57 +444,69 @@ export class Cache<Value = JsonValue>
 
   /** 取消通知订阅并关闭由 Cache 拥有的存储与通知器资源；幂等且不重复上报 `close` 观测事件。 */
   close(): Promise<void> {
-    if (this.#closing) return this.#closing;
-    if (!this.#telemetry.enabled) return this.#closeValue();
-    return this.#telemetry.run("close", () => this.#closeValue());
+    if (closingCache.getStore() === this) return Promise.resolve();
+    const closing =
+      this.#closing ??
+      (this.#telemetry.enabled
+        ? this.#telemetry.run("close", () => this.#closeValue())
+        : this.#closeValue());
+    if (this.#guard.isInResourceCallback()) {
+      // The drain is waiting for the current callback to return.
+      void closing.catch(() => undefined);
+      return Promise.resolve();
+    }
+    return closing;
   }
 
   #closeValue(): Promise<void> {
     if (this.#closing) return this.#closing;
     this.#closed = true;
     this.#guard.bumpNamespaceForClose();
-    this.#closing = (async () => {
-      const errors: unknown[] = [];
-      const unsubscribers = [this.#unsubscribeReconnect, this.#unsubscribeNotifier];
-      this.#unsubscribeReconnect = undefined;
-      this.#unsubscribeNotifier = undefined;
-      for (const unsubscribe of unsubscribers) {
-        if (!unsubscribe) continue;
-        try {
-          await unsubscribe();
-        } catch (cause) {
-          errors.push(cause);
+    this.#closing = Promise.resolve().then(() =>
+      closingCache.run(this, async () => {
+        await this.#guard.drainMutations();
+        const errors: unknown[] = [];
+        const unsubscribers = [this.#unsubscribeReconnect, this.#unsubscribeNotifier];
+        this.#unsubscribeReconnect = undefined;
+        this.#unsubscribeNotifier = undefined;
+        for (const unsubscribe of unsubscribers) {
+          if (!unsubscribe) continue;
+          try {
+            await unsubscribe();
+          } catch (cause) {
+            errors.push(cause);
+          }
         }
-      }
-      await this.#localTail.catch(() => undefined);
-      if (this.#ownsLocal && isFunc(this.#local?.close)) {
-        try {
-          await this.#local.close();
-        } catch (cause) {
-          errors.push(cause);
+        await this.#localTail.catch(() => undefined);
+        if (this.#ownsLocal && isFunc(this.#local?.close)) {
+          try {
+            await this.#local.close();
+          } catch (cause) {
+            errors.push(cause);
+          }
         }
-      }
-      if (
-        this.#ownsRemote &&
-        isFunc(this.#remote?.close) &&
-        !(this.#ownsLocal && this.#remote === this.#local)
-      ) {
-        try {
-          await this.#remote.close();
-        } catch (cause) {
-          errors.push(cause);
+        if (
+          this.#ownsRemote &&
+          isFunc(this.#remote?.close) &&
+          !(this.#ownsLocal && this.#remote === this.#local)
+        ) {
+          try {
+            await this.#remote.close();
+          } catch (cause) {
+            errors.push(cause);
+          }
         }
-      }
-      if (this.#ownsNotifier && isFunc(this.#notifier?.close)) {
-        try {
-          await this.#notifier.close();
-        } catch (cause) {
-          errors.push(cause);
+        if (this.#ownsNotifier && isFunc(this.#notifier?.close)) {
+          try {
+            await this.#notifier.close();
+          } catch (cause) {
+            errors.push(cause);
+          }
         }
-      }
-      if (errors.length > 0)
-        throw new AggregateError(errors, "Errors while closing cache resources.");
-    })();
+        if (errors.length > 0)
+          throw new AggregateError(errors, "Errors while closing cache resources.");
+      }),
+    );
     return this.#closing;
   }
 
@@ -556,7 +588,7 @@ export class Cache<Value = JsonValue>
         return Promise.reject(error);
       }
     }
-    const result = this.#localTail.then(operation);
+    const result = this.#localTail.then(() => this.#guard.runResourceCallback(operation));
     this.#localTail = result.then(
       () => undefined,
       () => undefined,

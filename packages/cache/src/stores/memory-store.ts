@@ -6,7 +6,7 @@ import type {
 } from "../contracts.ts";
 import { CacheConfigurationError, CacheError } from "../errors.ts";
 import { assertCacheKey, matchGlob } from "../key.ts";
-import { MAX_SWEEP_INTERVAL_MS } from "../validation.ts";
+import { assertCacheTtl, MAX_SWEEP_INTERVAL_MS } from "../validation.ts";
 import { isBoolean, isNumber, isString } from "@sunxjs/core/internal";
 
 /** 满载写入触发淘汰时单次最多检查的最老条目数，保证稳态写入严格 O(1)。 */
@@ -193,9 +193,7 @@ export class MemoryStore implements CacheStore {
     this.#assertOpen();
     assertCacheKey(key, 1_048_576);
     const ttl = options.ttl;
-    if (!isNumber(ttl) || !Number.isFinite(ttl) || ttl < 0) {
-      throw new CacheConfigurationError("MemoryStore ttl must be a non-negative number.");
-    }
+    assertCacheTtl(ttl, "MemoryStore ttl");
     const now = ttl > 0 ? this.#clock() : undefined;
     this.#writeEntry(key, value, ttl, now);
   }
@@ -209,9 +207,7 @@ export class MemoryStore implements CacheStore {
       const entry = entries[i]!;
       assertCacheKey(entry.key, 1_048_576);
       const ttl = entry.ttl ?? 0;
-      if (!isNumber(ttl) || !Number.isFinite(ttl) || ttl < 0) {
-        throw new CacheConfigurationError("MemoryStore ttl must be a non-negative number.");
-      }
+      assertCacheTtl(ttl, "MemoryStore ttl");
       if (ttl > 0) needsClock = true;
     }
     const now = needsClock ? this.#clock() : undefined;

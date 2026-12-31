@@ -9,6 +9,7 @@ import {
   readStoreBatchWithTtl,
   readStoreKey,
   readStoreTtl,
+  settleBatch,
 } from "./store-ops.ts";
 
 /** 从本地和远端读取，只有代际未变时才允许回填本地缓存。 */
@@ -61,12 +62,13 @@ export class CacheReader {
         return value;
       }
 
+      const startedAt = performance.now();
       const raw = await readStoreKey(remote, "remote", target, this.host.readError);
       if (raw === undefined) return undefined;
 
       const decoded = deserializeValue<T>(this.host.serializer, raw);
       const value = isPromiseLike(decoded) ? await decoded : decoded;
-      await this.#backfillLocal(target, raw, token);
+      await this.#backfillLocal(target, raw, token, startedAt);
       return value;
     } finally {
       this.host.guard.release(token);
@@ -107,16 +109,27 @@ export class CacheReader {
             misses.push({ index: i, key: item.key, target: item.target });
           }
         } else {
-          for (let i = 0; i < unique.length; i++) {
-            const raw = raws[i];
-            if (raw !== undefined) {
-              const decoded = deserializeValue<T>(this.host.serializer, raw);
-              found.set(i, isPromiseLike(decoded) ? await decoded : decoded);
-            } else {
-              const item = unique[i]!;
-              misses.push({ index: i, key: item.key, target: item.target });
+          const pending: Promise<unknown>[] = [];
+          try {
+            for (let i = 0; i < unique.length; i++) {
+              const raw = raws[i];
+              if (raw !== undefined) {
+                const decoded = deserializeValue<T>(this.host.serializer, raw);
+                if (isPromiseLike(decoded)) {
+                  pending.push(Promise.resolve(decoded).then((value) => found.set(i, value)));
+                } else {
+                  found.set(i, decoded);
+                }
+              } else {
+                const item = unique[i]!;
+                misses.push({ index: i, key: item.key, target: item.target });
+              }
             }
+          } catch (error) {
+            void Promise.allSettled(pending);
+            throw error;
           }
+          if (pending.length > 0) await Promise.all(pending);
         }
       } else {
         await Promise.all(
@@ -154,7 +167,7 @@ export class CacheReader {
             this.host.readError,
           );
           if (entries !== undefined) {
-            await Promise.all(
+            await settleBatch(
               misses.map(async (item, idx) => {
                 const entry = entries[idx];
                 if (entry === undefined) return;
@@ -174,10 +187,14 @@ export class CacheReader {
         } finally {
           for (const token of tokens) this.host.guard.release(token);
         }
-      } else if (isFunc(this.host.remote.mget)) {
+      } else if (
+        isFunc(this.host.remote.mget) &&
+        (!this.host.local || !isFunc(this.host.remote.getWithTtl))
+      ) {
         const tokens = this.host.local
           ? misses.map((item) => this.host.guard.capture(item.target))
           : undefined;
+        const startedAt = performance.now();
         try {
           const raws = await readStoreBatch(
             this.host.remote,
@@ -186,14 +203,14 @@ export class CacheReader {
             this.host.readError,
           );
           if (raws !== undefined) {
-            await Promise.all(
+            await settleBatch(
               misses.map(async (item, idx) => {
                 const raw = raws[idx];
                 if (raw === undefined) return;
                 const decoded = deserializeValue<T>(this.host.serializer, raw);
                 const value = isPromiseLike(decoded) ? await decoded : decoded;
                 found.set(item.index, value);
-                if (tokens) await this.#backfillLocal(item.target, raw, tokens[idx]!);
+                if (tokens) await this.#backfillLocal(item.target, raw, tokens[idx]!, startedAt);
               }),
             );
           }
@@ -252,7 +269,12 @@ export class CacheReader {
     return readStoreTtl(this.host.remote, "remote", target, this.host.readError);
   }
 
-  async #backfillLocal(target: string, raw: string, token: KeyToken): Promise<void> {
+  async #backfillLocal(
+    target: string,
+    raw: string,
+    token: KeyToken,
+    startedAt: number,
+  ): Promise<void> {
     if (
       this.host.isClosed() ||
       !this.host.local ||
@@ -260,10 +282,13 @@ export class CacheReader {
       !this.host.guard.isFresh(token)
     )
       return;
-    const startedAt = performance.now();
     let remaining: number;
     try {
       remaining = normalizeTtl(await this.host.remote.getTtl(target));
+      // Separate reads cannot establish that an eternal TTL belongs to the original value.
+      if (remaining === 0 || (remaining === -1 && this.host.localBackfillTtl === 0)) return;
+      if (!this.host.guard.isFresh(token) || this.host.isClosed()) return;
+      if ((await this.host.remote.get(target)) !== raw) return;
     } catch (cause) {
       this.host.logger.error("Cache L1 backfill TTL read failed.", cause, {
         event: "cache.l1BackfillFailed",

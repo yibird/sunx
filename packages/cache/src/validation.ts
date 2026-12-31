@@ -8,11 +8,13 @@ import { isArray, isBoolean, isFunc, isNumber } from "@sunxjs/core/internal";
  */
 export const MAX_SWEEP_INTERVAL_MS = 2_147_483_647;
 
-/** 校验 TTL 参数：必须是非负有限毫秒数（`0` 表示永不过期）。 */
+export const MAX_CACHE_TTL = Number.MAX_SAFE_INTEGER;
+
+/** 校验 TTL 参数：必须是可安全表示的非负毫秒数（`0` 表示永不过期）。 */
 export function assertCacheTtl(value: unknown, name: string): number {
-  if (!isNumber(value) || !Number.isFinite(value) || value < 0) {
+  if (!isNumber(value) || !Number.isFinite(value) || value < 0 || value > MAX_CACHE_TTL) {
     throw new CacheConfigurationError(
-      `${name} must be a non-negative finite number of milliseconds.`,
+      `${name} must be a finite number between 0 and ${MAX_CACHE_TTL} milliseconds.`,
     );
   }
   return value;

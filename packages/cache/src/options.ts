@@ -21,6 +21,18 @@ export function normalizeCacheOptions(options: CacheOptions<unknown> = {}): Norm
     throw new CacheConfigurationError("Cache options must be a plain object.");
   }
 
+  if ("ttl" in options && options.ttl !== undefined) {
+    throw new CacheConfigurationError(
+      'Unknown option "ttl" in CacheOptions. Use "defaultTtl" instead.',
+    );
+  }
+  for (const name of ["local", "remote", "consistency", "singleflight", "failures"] as const) {
+    const group = options[name];
+    if (group !== undefined && (typeof group !== "object" || group === null || isArray(group))) {
+      throw new CacheConfigurationError(`Cache option "${name}" must be an object.`);
+    }
+  }
+
   let namespace: string;
   try {
     // 显式区分 `undefined` 与 `null`/非字符串，防止 `null ?? ""` 静默吞掉非法配置。
@@ -38,28 +50,21 @@ export function normalizeCacheOptions(options: CacheOptions<unknown> = {}): Norm
 
   const local = options.local;
   const remote = options.remote;
-  if (
-    local &&
-    typeof local === "object" &&
-    "ttl" in local &&
-    (local as { ttl?: unknown }).ttl !== undefined
-  ) {
+  if (local && "ttl" in local && local.ttl !== undefined) {
     throw new CacheConfigurationError(
-      'Unknown option "local.ttl" in CacheOptions. Use "local.defaultTtl" instead.',
+      'Unknown option "local.ttl" in CacheOptions. Use "defaultTtl" for writes or "local.defaultTtl" for L1 backfills.',
     );
   }
-  if (
-    remote &&
-    typeof remote === "object" &&
-    "ttl" in remote &&
-    (remote as { ttl?: unknown }).ttl !== undefined
-  ) {
+  if (remote && "ttl" in remote && remote.ttl !== undefined) {
     throw new CacheConfigurationError(
       'Unknown option "remote.ttl" in CacheOptions. Use top-level "defaultTtl" or pass { ttl } per write.',
     );
   }
-  const localEnabled = local?.enabled ?? true;
-  const remoteEnabled = remote?.enabled ?? remote?.store !== undefined;
+  const localEnabled = assertOptionalBoolean(local?.enabled, "local.enabled") ?? true;
+  const remoteEnabled =
+    assertOptionalBoolean(remote?.enabled, "remote.enabled") ?? remote?.store !== undefined;
+  const singleflightEnabled =
+    assertOptionalBoolean(options.singleflight?.enabled, "singleflight.enabled") ?? true;
   const localOwnsOption = assertOptionalBoolean(local?.ownsStore, "local.ownsStore");
   const remoteOwnsOption = assertOptionalBoolean(remote?.ownsStore, "remote.ownsStore");
   const notifierOwnsOption = assertOptionalBoolean(
@@ -198,7 +203,7 @@ export function normalizeCacheOptions(options: CacheOptions<unknown> = {}): Norm
     ownsRemoteStore: remoteEnabled ? (remoteOwnsOption ?? false) : false,
     notifier,
     ownsNotifier: notifier !== undefined ? (notifierOwnsOption ?? false) : false,
-    singleflightEnabled: options.singleflight?.enabled ?? true,
+    singleflightEnabled,
     failures,
     observers,
   };

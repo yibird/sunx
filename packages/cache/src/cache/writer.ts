@@ -4,8 +4,10 @@ import { assertCachePattern, matchGlob, physicalPattern } from "../key.ts";
 import { MemoryStore } from "../stores/memory-store.ts";
 import type { CacheStoreContext } from "./store-context.ts";
 import { publishInvalidation, publishKeyInvalidations } from "./invalidation.ts";
-import { clearCacheStore, serializeValue } from "./store-ops.ts";
+import { clearCacheStore, serializeValue, settleBatch } from "./store-ops.ts";
 import { isArray, isFunc, isMap, isString } from "@sunxjs/core/internal";
+
+import type { KeyToken } from "./utils.ts";
 
 /** 统一处理本地失效、远端变更与跨实例通知的执行顺序。 */
 export class CacheWriter {
@@ -15,15 +17,20 @@ export class CacheWriter {
     key: string,
     value: T,
     options?: CacheSetOptions,
-    forgetSingleflight = true,
+    writeback?: KeyToken,
   ): Promise<void> {
     this.host.assertOpen();
     const target = this.host.physicalKey(key);
     const ttl = this.host.resolveTtl(options);
     // 在进入变更代际前先完成值校验与序列化，避免非法写入误递增代际或摘除 singleflight。
     if (value === undefined) throw new CacheConfigurationError("Cache values cannot be undefined.");
-    const serialized = await serializeValue(this.host.serializer, value);
-    this.host.assertOpen();
+    const encoded = serializeValue(this.host.serializer, value);
+    const serialized = typeof encoded === "string" ? encoded : await encoded;
+    if (writeback) {
+      if (this.host.isClosed() || !this.host.guard.isFresh(writeback)) return;
+    } else {
+      this.host.assertOpen();
+    }
 
     await this.host.guard.withKeyMutation(
       target,
@@ -46,7 +53,7 @@ export class CacheWriter {
         }
         await publishInvalidation(this.host, { keys: [key] });
       },
-      forgetSingleflight,
+      writeback === undefined,
     );
   }
 
@@ -88,9 +95,24 @@ export class CacheWriter {
     if (deduped.size === 0) return;
 
     const items = [...deduped.values()];
-    const serializedValues = await Promise.all(
-      items.map((item) => serializeValue(this.host.serializer, item.value)),
-    );
+    const serializedValues = new Array<string>(items.length);
+    const pending: Promise<void>[] = [];
+    try {
+      for (const [index, item] of items.entries()) {
+        const encoded = serializeValue(this.host.serializer, item.value);
+        if (typeof encoded === "string") serializedValues[index] = encoded;
+        else
+          pending.push(
+            encoded.then((value) => {
+              serializedValues[index] = value;
+            }),
+          );
+      }
+    } catch (error) {
+      void Promise.allSettled(pending);
+      throw error;
+    }
+    if (pending.length > 0) await Promise.all(pending);
     this.host.assertOpen();
 
     const targets = items.map((item) => item.target);
@@ -122,13 +144,14 @@ export class CacheWriter {
         if (isFunc(this.host.remote.mset)) {
           await this.host.remote.mset(toBatchEntries());
         } else {
-          await Promise.all(
-            items.map((item, i) =>
+          await settleBatch(
+            items.map(async (item, i) =>
               this.host.remote!.set(item.target, serializedValues[i]!, { ttl }),
             ),
           );
         }
       } catch (cause) {
+        await this.#publishAfterFailedBatch(logicalKeys);
         throw new CacheStoreError("set", "remote", { cause });
       }
       await publishKeyInvalidations(this.host, logicalKeys);
@@ -211,12 +234,13 @@ export class CacheWriter {
           if (isFunc(this.host.remote.mdel)) {
             deleted = await this.host.remote.mdel(targets);
           } else {
-            const results = await Promise.all(
-              targets.map((target) => this.host.remote!.del(target)),
+            const results = await settleBatch(
+              targets.map(async (target) => this.host.remote!.del(target)),
             );
             deleted = results.reduce((sum, existed) => sum + (existed ? 1 : 0), 0);
           }
         } catch (cause) {
+          await this.#publishAfterFailedBatch(logicalKeys);
           throw new CacheStoreError("del", "remote", { cause });
         }
       }
@@ -319,6 +343,16 @@ export class CacheWriter {
       }
       await publishInvalidation(this.host, { clear: true });
     });
+  }
+
+  async #publishAfterFailedBatch(keys: readonly string[]): Promise<void> {
+    try {
+      await publishKeyInvalidations(this.host, keys);
+    } catch (cause) {
+      this.host.logger.error("Cache invalidation after a failed batch also failed.", cause, {
+        event: "cache.notifyPublishFailed",
+      });
+    }
   }
 
   #keyStore(): { readonly store: CacheStore; readonly label: string } {
