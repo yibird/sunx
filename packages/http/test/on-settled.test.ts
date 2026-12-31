@@ -101,6 +101,30 @@ for (const live of [false, true]) {
   });
 }
 
+test("settlement observes the Request URL after routing selected the handler", async () => {
+  const events: HttpSettledEvent[] = [];
+  const Routes = defineController((routes) => routes.get("/selected", () => "selected"));
+  class ChangingUrlRequest extends Request {
+    #reads = 0;
+    override get url() {
+      return ++this.#reads === 1
+        ? "http://localhost/selected?first=yes"
+        : "http://localhost/observed?second=yes";
+    }
+  }
+  await using app = await HttpFactory.create(
+    {
+      providers: [Routes],
+      imports: [HttpModule.forRoot({ onSettled: (event) => events.push(event) })],
+    },
+    { autoBootstrap: true, logger: false },
+  );
+  const response = await app.inject(new ChangingUrlRequest("http://localhost/selected"));
+  expect(await response.text()).toBe("selected");
+  expect(events).toHaveLength(1);
+  expect(events[0]).toMatchObject({ route: "/selected", path: "/observed", status: 200 });
+});
+
 test("client abort wins once, even if the handler finishes later", async () => {
   const events: HttpSettledEvent[] = [];
   const entered = Promise.withResolvers<void>();

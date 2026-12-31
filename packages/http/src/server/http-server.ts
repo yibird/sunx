@@ -342,6 +342,8 @@ export class HttpServer {
     request: Request,
     route: string | undefined,
     run: () => T | Promise<T>,
+    matchedUrl?: string,
+    matchedPath?: string,
   ): T | Promise<T> {
     const started = performance.now();
     const { signal, method, url } = request;
@@ -362,7 +364,8 @@ export class HttpServer {
         const result: unknown = notify(
           Object.freeze({
             method,
-            path: extractPathname(url),
+            path:
+              matchedPath !== undefined && url === matchedUrl ? matchedPath : extractPathname(url),
             route,
             status: response?.status ?? null,
             aborted: signal.aborted,
@@ -435,16 +438,21 @@ export class HttpServer {
       }
     }
     if (this.#options.onSettled) {
-      return this.#observe(request, route?.info.path, () =>
-        this.#dispatchResolved(
-          request,
-          method as HttpMethod,
-          path,
-          route,
-          params,
-          server,
-          remoteAddress,
-        ),
+      return this.#observe(
+        request,
+        route?.info.path,
+        () =>
+          this.#dispatchResolved(
+            request,
+            method as HttpMethod,
+            path,
+            route,
+            params,
+            server,
+            remoteAddress,
+          ),
+        url,
+        path,
       );
     }
     return this.#dispatchResolved(
