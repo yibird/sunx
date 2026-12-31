@@ -76,6 +76,7 @@ export { ManagedStream } from "./src/managed-stream.ts";
 export { Sse } from "./src/sse/decorator.ts";
 export { SseStream, type SseEvent, type SseOptions } from "./src/sse/stream.ts";
 
+export { fastDecodeURIComponent } from "./src/routing/decode-uri-component.ts";
 export {
   defineController,
   defineRouteSchemas,

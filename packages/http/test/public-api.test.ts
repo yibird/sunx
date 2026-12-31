@@ -54,6 +54,7 @@ const RUNTIME_EXPORTS = [
   "defineController",
   "defineRouteSchemas",
   "extractJsonSchema",
+  "fastDecodeURIComponent",
   "getSession",
   "html",
   "json",
