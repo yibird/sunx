@@ -337,6 +337,14 @@ export class HttpServer {
     return new Response(null, res);
   }
 
+  readonly #observerFailed = (cause: unknown): void => {
+    try {
+      this.#logger.error("HTTP onSettled hook failed", cause, { event: "http.onSettled.failed" });
+    } catch {
+      // A custom logger must not turn an observer failure into a request failure.
+    }
+  };
+
   // Observe the final dispatch result, not the middleware chain: timeout and error mapping sit outside it.
   #observe<T extends Response | undefined>(
     request: Request,
@@ -349,13 +357,6 @@ export class HttpServer {
     const { signal, method, url } = request;
     const notify = this.#options.onSettled!;
     let done = false;
-    const failed = (cause: unknown) => {
-      try {
-        this.#logger.error("HTTP onSettled hook failed", cause, { event: "http.onSettled.failed" });
-      } catch {
-        // A custom logger must not turn an observer failure into a request failure.
-      }
-    };
     const finish = (response?: Response) => {
       if (done) return;
       done = true;
@@ -373,9 +374,9 @@ export class HttpServer {
             requestId: response?.headers.get("x-request-id") ?? undefined,
           }),
         );
-        if (isPromise(result)) void result.catch(failed);
+        if (isPromise(result)) void result.catch(this.#observerFailed);
       } catch (cause) {
-        failed(cause);
+        this.#observerFailed(cause);
       }
     };
     const abort = () => finish();
